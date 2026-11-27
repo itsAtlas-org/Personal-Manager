@@ -142,7 +142,6 @@ pub struct Conflict {
 
 /// A change to make to PM's person.
 #[derive(Clone)]
-#[allow(dead_code)] // g3's sync applies these to PM's rows; until then only the tests read them
 pub enum Apply {
     /// Set a single value (`None` clears it).
     Set(Single, Option<String>),
@@ -198,7 +197,6 @@ pub enum Send {
 }
 
 /// What a merge decided.
-#[allow(dead_code)] // g3 and g4 read every field after a merge; until then only the tests do
 pub struct Outcome {
     /// Changes to make to PM.
     pub apply: Vec<Apply>,
@@ -209,8 +207,11 @@ pub struct Outcome {
     /// PM rows (indices into the card's details) held by an open item conflict: leave their
     /// `src_key` as it is. This is not the whole reset exception: see [`Outcome::keep_src_rows`].
     pub frozen_rows: Vec<usize>,
-    /// The new snapshot: the other side's copy.
+    /// The new snapshot: the other side's copy. The read side stores `Snap::of` the mapped contact
+    /// itself; the outbound pass (g4) stores these after a send.
+    #[allow(dead_code)] // g4 stores the merged snapshot after a send; the read side doesn't
     pub snapshot: Card,
+    #[allow(dead_code)] // as `snapshot`
     pub snapshot_starred: bool,
 }
 
@@ -221,7 +222,6 @@ impl Outcome {
     /// Google item it came from, and the next merge would send a removal plus an addition, which
     /// drops every attribute of the Google item PM does not model. Every other row's `src_key`
     /// becomes its current `value_key` after the agreement. Sorted, without repeats.
-    #[allow(dead_code)] // the sync (g3) resets src_keys by this; until then only the tests do
     pub fn keep_src_rows(&self) -> Vec<usize> {
         let mut rows: BTreeSet<usize> = self.frozen_rows.iter().copied().collect();
         for s in &self.send {
@@ -458,7 +458,6 @@ struct Ctx<'a> {
 
 /// Merge `pm` and `google` against `base` (`None`: no base, as if both sides had added everything).
 /// `open` are the conflicts stored for the source; `now` stamps new ones.
-#[allow(dead_code)] // the sync and the outbound pass (g3, g4) run every merge; until then only the tests do
 pub fn merge(
     base: Option<&Side<'_>>,
     pm: &Side<'_>,

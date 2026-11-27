@@ -869,6 +869,85 @@ pub(crate) fn rekey_person(tx: &Connection, person_id: i64) -> Result<()> {
     Ok(())
 }
 
+/// What a display name is composed from: the stored display name, the name parts, and the
+/// `(kind, value)` details in display order.
+type NameAndDetails = (String, NameParts, Vec<(String, String)>);
+
+/// A person's stored name parts and `(kind, value)` details in display order, for composing the name
+/// they would be called by. `None` for an unknown id.
+fn stored_name_and_details(conn: &Connection, person_id: i64) -> Result<Option<NameAndDetails>> {
+    type Row = (
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+    let row: Option<Row> = conn
+        .query_row(
+            "SELECT display_name, given_name, middle_name, family_name, name_prefix, name_suffix \
+               FROM people WHERE id = ?1",
+            params![person_id],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((display, given, middle, family, prefix, suffix)) = row else {
+        return Ok(None);
+    };
+    let mut stmt = conn.prepare(
+        "SELECT kind, value FROM person_details WHERE person_id = ?1 ORDER BY kind, position, id",
+    )?;
+    let pairs = stmt
+        .query_map(params![person_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<std::result::Result<Vec<(String, String)>, _>>()?;
+    Ok(Some((
+        display,
+        NameParts {
+            prefix: prefix.unwrap_or_default(),
+            given: given.unwrap_or_default(),
+            middle: middle.unwrap_or_default(),
+            family: family.unwrap_or_default(),
+            suffix: suffix.unwrap_or_default(),
+        },
+        pairs,
+    )))
+}
+
+/// Whether a person's display name is still the one their parts compose (it was never typed, spec
+/// 2.2). The sync asks before it changes a person's parts, so a name the user typed is left alone
+/// and one that follows the parts keeps following them.
+pub(crate) fn display_follows_parts(conn: &Connection, person_id: i64) -> Result<bool> {
+    Ok(stored_name_and_details(conn, person_id)?
+        .is_some_and(|(display, name, pairs)| display == compose_display_name(&name, &pairs)))
+}
+
+/// Set a person's display name to the one their parts now compose, when that is not blank. The
+/// caller decided it should follow the parts ([`display_follows_parts`], asked before the change).
+pub(crate) fn recompose_display_name(tx: &Connection, person_id: i64) -> Result<()> {
+    require_transaction(tx)?;
+    let Some((_, name, pairs)) = stored_name_and_details(tx, person_id)? else {
+        return Ok(());
+    };
+    let (composed, _) = card::truncate_chars(&compose_display_name(&name, &pairs), VALUE_MAX);
+    if !composed.is_empty() {
+        tx.execute(
+            "UPDATE people SET display_name = ?2 WHERE id = ?1",
+            params![person_id, composed],
+        )?;
+    }
+    Ok(())
+}
+
 // --- create and update ----------------------------------------------------------------------------------
 
 fn insert_detail(

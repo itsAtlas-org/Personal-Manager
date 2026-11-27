@@ -114,7 +114,6 @@ pub fn is_expired_sync_token(status: u16, body: &str) -> bool {
 }
 
 /// Read Google's verdict on a request from its method, status and body.
-#[allow(dead_code)] // the sender (g3) classifies every answer; until then only the tests call it
 pub fn classify(method: Method, status: u16, body: &str) -> Verdict {
     if (200..300).contains(&status) {
         return Verdict::Ok;
@@ -165,7 +164,6 @@ pub fn classify(method: Method, status: u16, body: &str) -> Verdict {
 }
 
 /// Whether to send `method` once more after `verdict`. Only ever once (`attempt` counts from 1).
-#[allow(dead_code)] // the sender (g3) decides every retry here; until then only the tests call it
 pub fn should_retry(method: Method, verdict: Verdict, attempt: u32) -> bool {
     if attempt > 1 {
         return false;

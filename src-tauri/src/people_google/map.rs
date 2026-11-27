@@ -455,7 +455,6 @@ fn decode_entities(text: &str) -> String {
 // --- reading a Person ----------------------------------------------------------------------------
 
 /// What one Google Person is, for the callers of the sync: its ids, its state, and its card.
-#[allow(dead_code)] // g3's sync reads every field (ids, etag, groups, the cut flag); until then only the tests do
 pub struct Mapped {
     /// `people/c<digits>`.
     pub resource_name: String,
@@ -484,7 +483,6 @@ pub struct Mapped {
 
 /// The card's labels are group names, which a Person doesn't carry: the caller fills
 /// `Card::labels` from `groups` before a merge.
-#[allow(dead_code)] // the sync (g3) reads every listed contact through it; until then only the tests do
 pub fn read_person(person: &Value) -> Option<Mapped> {
     let resource_name = person.get("resourceName")?.as_str()?.to_string();
     if !is_contact_resource(&resource_name) {
@@ -1068,7 +1066,6 @@ pub struct Snap {
     pub sources: Vec<SnapSource>,
 }
 
-#[allow(dead_code)] // the sync (g3) stores and reads every snapshot through these; until then only the tests do
 impl Snap {
     /// The snapshot of a mapped contact, with its labels (names) filled in by the caller. `None`
     /// for a contact with no card.

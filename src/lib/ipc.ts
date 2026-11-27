@@ -80,8 +80,10 @@ import type {
   DuplicateReport,
   DriveStatus,
   DriveSyncState,
+  ContactChange,
   ContactsAccount,
   ContactsMode,
+  ContactsSyncStatus,
   EditingStatus,
   Entity,
   Flag,
@@ -1494,6 +1496,24 @@ export const stopContactsSyncing = (email: string) =>
  *  No person is touched. */
 export const forgetContactsLinks = (email: string) =>
   invoke<ForgotContactsLinks>("forget_contacts_links", { email });
+
+/** Every account's sync state: mode, last synced, signed out, changes to check, offline or backing
+ *  off. Reads the store and what the sync remembers; no network. Main window only. */
+export const contactsSyncStatus = () => invoke<ContactsSyncStatus[]>("contacts_sync_status");
+
+/** Read from Google now (one account, or every one), and answer with the state it left. A pass
+ *  already running isn't started twice. Main window only. */
+export const syncContactsNow = (email?: string) =>
+  invoke<ContactsSyncStatus[]>("sync_contacts_now", { email });
+
+/** The People tab opened or the window gained focus: read what is due, in the background, at most
+ *  once a minute. Answers at once. Main window only. */
+export const syncContactsIfDue = () => invoke<void>("sync_contacts_if_due");
+
+/** What waits for the user: fields both sides changed, people deleted in Google Contacts, and
+ *  labels deleted or renamed onto another label's name in Google. Main window only. */
+export const listContactsChangesToCheck = () =>
+  invoke<ContactChange[]>("list_contacts_changes_to_check");
 
 /** Connect an Outlook / Microsoft 365 calendar account (Graph OAuth) — opens the browser. */
 export const connectOutlookCalendar = () => invoke<CalendarAccount>("connect_outlook_calendar");

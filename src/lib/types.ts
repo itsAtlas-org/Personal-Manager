@@ -1222,6 +1222,66 @@ export interface ForgotContactsLinks {
   forgotten: { people: number; labels: number };
 }
 
+/** One account's sync state (`contacts_sync::status::AccountStatus`): what the status line reads. */
+export interface ContactsSyncStatus {
+  /** Lowercased. */
+  account: string;
+  mode: ContactsMode | null;
+  /** When the last pass finished (an ISO instant). */
+  last_synced_at: string | null;
+  /** Google signed PM out: nothing syncs until the account is reconnected. */
+  signed_out: boolean;
+  /** Items in "Changes to check" for the account. */
+  changes_to_check: number;
+  /** The last pass couldn't reach Google ("Offline, last synced 09:14"). */
+  offline: boolean;
+  /** Waiting out a rate limit or a failure before the next try. */
+  backing_off: boolean;
+  /** A pass is running now. */
+  syncing: boolean;
+  /** The People API isn't turned on: the sentence that says where to turn it on. */
+  error: string | null;
+}
+
+/** One question both sides answered differently (`people_google::merge::Conflict`). `field` is a
+ *  name part, `"birthday"`, `"notes"`, `"starred"`, a detail kind or `"label"`. */
+export interface ContactConflict {
+  field: string;
+  item_key?: string;
+  attribute?: string;
+  pm: unknown;
+  google: unknown;
+  seen_at: string;
+}
+
+/** One thing waiting for the user (`contacts_sync::status::ChangeItem`). */
+export type ContactChange =
+  | {
+      kind: "conflicts";
+      account: string;
+      source_id: number;
+      person_id: number;
+      person_name: string;
+      conflicts: ContactConflict[];
+    }
+  | {
+      kind: "deleted";
+      account: string;
+      source_id: number;
+      person_id: number;
+      person_name: string;
+      /** When PM learned of it (an ISO instant). */
+      deleted_at: string | null;
+    }
+  | { kind: "label_deleted"; account: string; label_id: number; label_name: string }
+  | {
+      kind: "label_collides";
+      account: string;
+      label_id: number;
+      label_name: string;
+      google_name: string;
+    };
+
 // --- Personal Assistant: Calendar connectors (multi-provider, read-only — cards 6A/6B) ---
 
 /** A connected calendar account (Google/Outlook) or iCal subscription — one connector source. */

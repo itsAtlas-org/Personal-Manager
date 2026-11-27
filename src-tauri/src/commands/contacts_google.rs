@@ -18,6 +18,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::calendar_editing::{Choice, ConsentVerdict};
 use crate::contacts_accounts::{self, AccountsRead, ContactsAccount, SyncMode};
+use crate::contacts_sync;
 use crate::error::{Error, Result};
 use crate::people::{self, sources::ForgottenLinks};
 use crate::{google, oauth_loopback, secrets, AppState};
@@ -199,12 +200,14 @@ fn read_unticked() -> Error {
     )
 }
 
-/// **The seam for the read path.** A freshly linked account is owed its first full sync: for Keep in
-/// sync it runs and the sign-in stays; for Copy once it runs and then the sign-in is let go
-/// ([`release_sign_in`] with `Some(SyncMode::Once)`), so the links stay and the access doesn't. The
-/// read path starts that here; this slice builds the account and its settings only, so a link
-/// copies nobody yet.
-fn start_first_sync(_app: &AppHandle, _email: &str, _mode: SyncMode) {}
+/// A freshly linked account is owed its first sync: for Keep in sync it runs and the sign-in stays;
+/// for Copy once it runs as a full sync and then the sign-in is let go ([`release_sign_in`] with
+/// `Some(SyncMode::Once)`), so the links stay and the access doesn't. Copy again and switching to Keep
+/// in sync are links too, and match everyone by Google's id with the normal merge, creating nobody
+/// twice. It runs in the background so the link returns at once.
+fn start_first_sync(app: &AppHandle, email: &str, mode: SyncMode) {
+    contacts_sync::start_first_sync(app, email, mode);
+}
 
 /// Ask for the sending consent: a second sign-in for `contacts.readonly contacts`, stated in full,
 /// through the client that minted the account's token, starting Google's chooser on that account.
@@ -432,6 +435,65 @@ pub async fn forget_contacts_links(
     })
 }
 
+/// Every Contacts account's sync state: its mode, when it last synced, whether Google signed it out,
+/// how many changes wait for the user, and whether it is offline or backing off. Reads the store and
+/// what the sync remembers; no network, no keychain.
+#[tauri::command]
+pub async fn contacts_sync_status(
+    window: tauri::Window,
+    app: AppHandle,
+) -> Result<Vec<contacts_sync::status::AccountStatus>> {
+    require_people_main_window(&window)?;
+    read_sync_status(&app)
+}
+
+/// Read what is due from Google now, for one account or every one, and answer with the state it left.
+/// A pass already running is not started twice: the answer is the state as it stands.
+#[tauri::command]
+pub async fn sync_contacts_now(
+    window: tauri::Window,
+    app: AppHandle,
+    email: Option<String>,
+) -> Result<Vec<contacts_sync::status::AccountStatus>> {
+    require_people_main_window(&window)?;
+    let only = email.map(|e| contacts_accounts::key_of(&e));
+    contacts_sync::run_accounts(&app, only.as_deref(), contacts_sync::Trigger::Manual).await;
+    read_sync_status(&app)
+}
+
+/// The People tab opened or the window gained focus: read what is due, in the background, at most
+/// once a minute. Answers at once.
+#[tauri::command]
+pub fn sync_contacts_if_due(window: tauri::Window, app: AppHandle) -> Result<()> {
+    require_people_main_window(&window)?;
+    contacts_sync::poke(&app);
+    Ok(())
+}
+
+/// What waits for the user: fields both sides changed, people deleted in Google Contacts, and labels
+/// deleted or renamed onto another label's name in Google. Nothing resolves silently; the answers are
+/// separate commands.
+#[tauri::command]
+pub async fn list_contacts_changes_to_check(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+) -> Result<Vec<contacts_sync::status::ChangeItem>> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    contacts_sync::status::changes(&conn, None)
+}
+
+/// The sync status of every account, read under one short guard.
+fn read_sync_status(app: &AppHandle) -> Result<Vec<contacts_sync::status::AccountStatus>> {
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    let epoch = state.store_epoch();
+    let now = chrono::Utc::now();
+    contacts_sync::status::account_statuses(&conn, |acct| {
+        state.contacts_sync.live_of(acct, epoch, now)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -448,6 +510,12 @@ mod tests {
         ("switch_contacts_to_copy_once", true),
         ("stop_contacts_syncing", true),
         ("forget_contacts_links", true),
+        // The read side: status, a pass, and what waits for the user. Nothing here signs anyone in
+        // or out, so none is the owner's alone.
+        ("contacts_sync_status", false),
+        ("sync_contacts_now", false),
+        ("sync_contacts_if_due", false),
+        ("list_contacts_changes_to_check", false),
     ];
 
     /// The shipped part of this file, and each command's body in it (name, body).

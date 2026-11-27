@@ -160,7 +160,6 @@ fn group(name: &str) -> Result<&str, PlanError> {
 
 /// The list call's pinned parameters as a hash, stored beside the sync token. A token is only
 /// valid for the call that issued it, so a changed hash means a full sync.
-#[allow(dead_code)] // the sync (g3) stores it beside the token; until then only the tests call it
 pub fn list_params_hash() -> String {
     let digest = Sha256::digest(pinned_params().as_bytes());
     hex::encode(digest)[..32].to_string()
@@ -177,7 +176,6 @@ fn pinned_params() -> String {
 
 /// `people.connections.list`: every page of a full sync, or the changes since `sync_token`.
 /// `page_token` is the previous page's `nextPageToken`.
-#[allow(dead_code)] // the sync (g3) sends it; until then only the tests build it
 pub fn list_connections(sync_token: Option<&str>, page_token: Option<&str>) -> RequestPlan {
     let size = LIST_PAGE_SIZE.to_string();
     let mut q = vec![
@@ -201,7 +199,6 @@ pub fn list_connections(sync_token: Option<&str>, page_token: Option<&str>) -> R
 }
 
 /// `people.get`: one contact fresh, with the same masks as every other read.
-#[allow(dead_code)] // the sync and the outbound pass (g3, g4) send it; until then only the tests build it
 pub fn get_person(resource: &str) -> Result<RequestPlan, PlanError> {
     let path = contact(resource)?;
     Ok(plan(
@@ -213,7 +210,7 @@ pub fn get_person(resource: &str) -> Result<RequestPlan, PlanError> {
 }
 
 /// `people:batchGet`: up to [`BATCH_GET_MAX`] contacts at once.
-#[allow(dead_code)] // the sync (g3) fetches capped contacts whole with it; until then only the tests build it
+#[allow(dead_code)] // the sync fetches one capped contact at a time with `get_person`; the outbound pass (g4) may batch
 pub fn batch_get(resources: &[&str]) -> Result<RequestPlan, PlanError> {
     if resources.len() > BATCH_GET_MAX {
         return Err(PlanError::TooMany);
@@ -234,7 +231,7 @@ pub fn batch_get(resources: &[&str]) -> Result<RequestPlan, PlanError> {
 
 /// `people/me` for the account's address, with **no `sources`**: the profile applies, because the
 /// address is read from the account and nothing from this call is stored or merged.
-#[allow(dead_code)] // g1's own sender builds this request today; the shared sender (g3) will use this plan
+#[allow(dead_code)] // g1's own sender builds this request today; the shared sender (g4) will use this plan
 pub fn me_address() -> RequestPlan {
     plan(
         Verb::Get,

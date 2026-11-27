@@ -520,6 +520,8 @@ pub async fn commit_vcard_import(
     let app2 = app.clone();
     let done = spawn_blocking_result("contacts import", move || {
         let state = app2.state::<AppState>();
+        // The Google Contacts sync leaves the store to the import while it commits.
+        let _importing = state.contacts_sync.importing();
         let conn = state.conn()?;
         let mut done = people::import::commit_held(
             &conn,
