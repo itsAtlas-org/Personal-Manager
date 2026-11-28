@@ -164,6 +164,18 @@ impl Health {
         map.remove(&Key::Model(provider, model.to_string()));
     }
 
+    /// "Try again now" on one row: forget what PM remembered about THAT row, which is the mark on
+    /// its provider (a key-level failure, a rate limit) AND the mark on its model (busy, model gone,
+    /// settings out of date). Another model of the same provider that failed for its own reason
+    /// stays remembered: the person said "try this one again", not "forget everything about
+    /// {Provider}". Clearing only the provider's mark left a busy or retired-by-the-server model
+    /// drawn as not working until its time ran out.
+    pub(crate) fn clear_row(&self, provider: CloudProvider, model: &str) {
+        let mut map = self.lock();
+        map.remove(&Key::Provider(provider));
+        map.remove(&Key::Model(provider, model.to_string()));
+    }
+
     /// A key save, delete or "Check again", or an opt-in change, for this provider.
     pub(crate) fn clear_provider(&self, provider: CloudProvider) {
         self.lock().retain(|k, _| match k {

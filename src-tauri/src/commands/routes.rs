@@ -9,7 +9,7 @@
 //! not on `WEBVIEW_PREFS`), and every row passes the gate its own kind has BEFORE it is stored:
 //!
 //! - a direct provider's row: [`direct_keys::gate_entry`] (turned on, a readable key, not paused
-//!   where the person is), the rule the role setter and the not-working card already ask;
+//!   where the person is), the rule the not-working card also asks;
 //! - this computer's row: Local AI is on and a model is chosen for the role;
 //! - an OpenRouter row needs no key to be WRITTEN (it says "no key" when read, as it always did).
 //!
@@ -41,7 +41,8 @@ use crate::AppState;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RowStatus {
     /// `ready`, `not_on` (the provider is not turned on), `no_key`, `key_unreadable`,
-    /// `paused_region`, `paused_limit`, `not_working`, `local_off`, `no_local_model`, and for a row
+    /// `paused_region`, `paused_limit`, `not_working`, `retired` (its company no longer offers the
+    /// model; the row stays until the person removes it), `local_off`, `no_local_model`, and for a row
     /// AFTER a this-computer row that cannot run: `after_local_off`, `after_local_pick` (never tried).
     pub kind: &'static str,
     /// For `not_working`: why, as the short fragment the walk's own notices use.
@@ -200,6 +201,12 @@ fn status_of(entry: &Entry, world: &World) -> RowStatus {
         Entry::Cloud {
             provider, model, ..
         } => {
+            // First, whatever else is true of the provider: its company no longer offers this
+            // model, so nothing about keys or limits can make it answer. The row stays where the
+            // person put it and says so; Remove is the way out.
+            if route::is_retired(entry) {
+                return RowStatus::of("retired");
+            }
             if provider.is_direct() {
                 let Some((_, w)) = world.direct.iter().find(|(p, _)| p == provider) else {
                     return RowStatus::of("not_on");
@@ -615,20 +622,28 @@ pub fn promote_entry(
     finish(&app, role, edited)
 }
 
-/// "Try again now": forget what PM remembered about this provider failing, so the next request
-/// tries its rows again.
+/// "Try again now" on one row: forget what PM remembered about THAT row failing (its provider's
+/// mark and its own model's), so the next request tries it again. The row is named by provider AND
+/// model, so another model of the same provider that failed for its own reason stays remembered.
 #[tauri::command]
-pub fn route_try_again(app: AppHandle, provider: String) -> Result<()> {
+pub fn route_try_again(app: AppHandle, provider: String, model: String) -> Result<()> {
+    forget_row(entry_health::global(), &provider, &model)?;
+    llm_gateway::route_changed(&app);
+    Ok(())
+}
+
+/// The memory change [`route_try_again`] makes, on a given memory so a test never touches the
+/// process-wide one. Only a provider PM knows is accepted; this computer has nothing to forget.
+fn forget_row(health: &entry_health::Health, provider: &str, model: &str) -> Result<()> {
     let target = EntryRef {
-        provider,
-        model: String::new(),
+        provider: provider.to_string(),
+        model: model.to_string(),
     }
     .target()?;
     match target {
-        Target::Cloud(p) => entry_health::global().clear_provider(p),
+        Target::Cloud(p) => health.clear_row(p, model.trim()),
         Target::Local => {}
     }
-    llm_gateway::route_changed(&app);
     Ok(())
 }
 
@@ -647,6 +662,83 @@ mod tests {
         }
     }
 
+    /// "Try again now" forgets THAT row: its provider's mark and its own model's mark (busy, model
+    /// gone, settings out of date), and no other model's. Clearing only the provider's mark left a
+    /// busy model drawn as not working until its time ran out.
+    #[test]
+    fn try_again_now_clears_the_rows_provider_mark_and_its_model_mark() {
+        use crate::error::FailureClass;
+        let h = entry_health::private_for_test();
+        // Model-level mark (busy) on the row the person clicks, and on another model of the same
+        // provider that failed for its own reason.
+        h.mark(CloudProvider::Anthropic, "a/one", FailureClass::Busy, None);
+        h.mark(
+            CloudProvider::Anthropic,
+            "a/two",
+            FailureClass::ModelGone,
+            None,
+        );
+        forget_row(&h, "anthropic", "a/one").unwrap();
+        assert!(h.is_down(CloudProvider::Anthropic, "a/one").is_none());
+        assert!(
+            h.is_down(CloudProvider::Anthropic, "a/two").is_some(),
+            "another model's own failure stays remembered"
+        );
+        // Provider-level mark (a dead key): every row of that provider is back, and another
+        // company's mark is untouched.
+        h.mark(
+            CloudProvider::Anthropic,
+            "a/one",
+            FailureClass::KeyBad,
+            None,
+        );
+        h.mark(CloudProvider::Gemini, "g/x", FailureClass::KeyBad, None);
+        forget_row(&h, "anthropic", "a/one").unwrap();
+        assert!(h.is_down(CloudProvider::Anthropic, "a/one").is_none());
+        assert!(h.is_down(CloudProvider::Gemini, "g/x").is_some());
+        // A provider PM does not know is refused; this computer has nothing to forget.
+        assert!(forget_row(&h, "nope", "x").is_err());
+        assert!(forget_row(&h, "local", "llama3").is_ok());
+    }
+
+    /// The command itself goes through `forget_row`, never through the provider-only clear: the
+    /// behaviour test above drives `forget_row`, so a command that called `clear_provider` instead
+    /// would pass it. A scan, because the command needs an `AppHandle`.
+    #[test]
+    fn the_try_again_command_forgets_the_row_not_just_its_provider() {
+        let live = include_str!("routes.rs")
+            .split("pub fn route_try_again(")
+            .nth(1)
+            .and_then(|s| s.split("\n}\n").next())
+            .expect("route_try_again");
+        assert!(live.contains("forget_row(entry_health::global(), &provider, &model)"));
+        assert!(!live.contains("clear_provider"));
+    }
+
+    /// A row whose model its company has retired reads "retired", before anything about keys or
+    /// limits, and stays where it is.
+    #[test]
+    fn a_retired_row_says_so_before_anything_else() {
+        let m = direct_models::default_for(CloudProvider::Anthropic, Role::Chat).unwrap();
+        let row = Entry::Cloud {
+            provider: CloudProvider::Anthropic,
+            model: m.id.clone(),
+            effort: None,
+        };
+        let w = world();
+        // Not retired and nothing known about the provider: the old answer.
+        assert_eq!(status_of(&row, &w).kind, "not_on");
+        let _retired = direct_models::RetiredForTest::ids(&[m.id.as_str()]);
+        assert_eq!(status_of(&row, &w).kind, "retired");
+        // An OpenRouter row is never retired by this rule.
+        let or = Entry::Cloud {
+            provider: CloudProvider::OpenRouter,
+            model: m.id.clone(),
+            effort: None,
+        };
+        assert_eq!(status_of(&or, &w).kind, "ready");
+    }
+
     /// The Settings payload is read on every settings call, so an unedited list is built with no
     /// keychain, limit or health read (delivery audit S6): its rows are all "ready", whatever the
     /// provider, because nothing reads a derived list's statuses from there. The full view is still
@@ -655,7 +747,12 @@ mod tests {
     fn the_settings_payload_reads_nothing_for_a_list_nobody_edited() {
         let claude = Entry::Cloud {
             provider: CloudProvider::Anthropic,
-            model: "claude-haiku-5-5".into(),
+            // A model the catalogue carries (an id it no longer carries reads "retired", which is
+            // not what this test is about).
+            model: direct_models::default_for(CloudProvider::Anthropic, Role::Chat)
+                .unwrap()
+                .id
+                .clone(),
             effort: None,
         };
         let v = light_view(&[or("a/1"), claude.clone(), Entry::Local]);
@@ -870,8 +967,8 @@ mod tests {
     }
 
     /// THE WRITE GATE: every command that puts a row INTO a list asks `gate_for_write` before it
-    /// calls the writer, and the gate for a direct row is the same `gate_entry` the role setter and
-    /// the not-working card ask. A scan, because the behaviour needs a keychain.
+    /// calls the writer, and the gate for a direct row is the same `gate_entry`
+    /// the not-working card asks. A scan, because the behaviour needs a keychain.
     #[test]
     fn a_row_is_gated_before_it_is_written() {
         let live = include_str!("routes.rs")

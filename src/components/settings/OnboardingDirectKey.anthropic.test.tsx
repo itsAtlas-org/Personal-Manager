@@ -17,7 +17,9 @@ const m = vi.hoisted(() => ({
   recheckDirectKey: vi.fn(),
   clearDirectKey: vi.fn(),
   setDirectDataSharing: vi.fn(),
-  setRoleCloudProvider: vi.fn(),
+  routeStatus: vi.fn(),
+  routeAdd: vi.fn(),
+  routeRemove: vi.fn(),
 }));
 
 vi.mock("../../lib/ipc", () => ({
@@ -26,7 +28,11 @@ vi.mock("../../lib/ipc", () => ({
   recheckDirectKey: (...a: unknown[]) => m.recheckDirectKey(...a),
   clearDirectKey: (...a: unknown[]) => m.clearDirectKey(...a),
   setDirectDataSharing: (...a: unknown[]) => m.setDirectDataSharing(...a),
-  setRoleCloudProvider: (...a: unknown[]) => m.setRoleCloudProvider(...a),
+  // The lists the wizard edits (`routeSteps`): read, add a row, take a row out.
+  routeStatus: () => m.routeStatus(),
+  routeAdd: (...a: unknown[]) => m.routeAdd(...a),
+  routeRemove: (...a: unknown[]) => m.routeRemove(...a),
+  onRouteChanged: () => Promise.resolve(() => {}),
 }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -34,6 +40,8 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
 }));
 
 import { anthropicView, openaiView, stateWith } from "../../lib/directProvidersFixture";
+import { localRow, orRow, routeView } from "../../lib/routeFixture";
+import type { RouteRow } from "../../lib/types";
 import type { DirectProvidersState } from "../../lib/types";
 import { OnboardingDirectKey } from "./OnboardingDirectKey";
 
@@ -53,13 +61,37 @@ function Harness({ initial, hasOr }: { initial: DirectProvidersState; hasOr: boo
   return <OnboardingDirectKey dp={dp} hasOpenRouterKey={hasOr} onError={() => {}} />;
 }
 
+/** Two lists that behave like the real ones: an add puts the row at the place asked, a remove takes
+ *  the row out, and the read answers what is there now. */
+const lists: { chat: RouteRow[]; background: RouteRow[] } = { chat: [], background: [] };
+const keys = (role: "chat" | "background") => lists[role].map((r) => r.key);
+
 const FAKE = "sk-ant-api03-test-key-not-real-0123456789";
 const OK = { outcome: "ok", saved: true, listed: [], listed_total: 15 };
 
 beforeEach(() => {
   next.current = null;
   m.saveDirectKey.mockResolvedValue(OK);
-  m.setRoleCloudProvider.mockResolvedValue(undefined);
+  lists.chat = [orRow("a/chat")];
+  lists.background = [localRow(), orRow("a/bg")];
+  m.routeStatus.mockImplementation(async () => ({
+    chat: routeView([...lists.chat]),
+    background: routeView([...lists.background]),
+  }));
+  m.routeAdd.mockImplementation(
+    async (role: "chat" | "background", provider: string, model: string, _e: null, at: number) => {
+      lists[role].splice(at ?? lists[role].length, 0, {
+        ...orRow(model),
+        provider: provider as RouteRow["provider"],
+        key: `${provider}:${model}`,
+      });
+      return { route: routeView([]), materialised: true, unused_saved: 0 };
+    },
+  );
+  m.routeRemove.mockImplementation(async (role: "chat" | "background", at: number) => {
+    lists[role].splice(at, 1);
+    return { route: routeView([]), materialised: false, unused_saved: 0 };
+  });
 });
 afterEach(() => {
   cleanup();
@@ -91,9 +123,25 @@ describe("the wizard with Anthropic", () => {
     render(<Harness initial={before} hasOr={false} />);
     fireEvent.change(screen.getByLabelText("Anthropic API key"), { target: { value: FAKE } });
     fireEvent.submit(screen.getByLabelText("Anthropic API key").closest("form")!);
-    await waitFor(() => expect(m.setRoleCloudProvider).toHaveBeenCalledTimes(2));
-    expect(m.setRoleCloudProvider).toHaveBeenCalledWith("chat", "anthropic");
-    expect(m.setRoleCloudProvider).toHaveBeenCalledWith("background", "anthropic");
+    // Both roles end on Anthropic's own model for the role through list edits: the OpenRouter row
+    // is replaced where it stood, and a local row the person already had keeps its place.
+    await waitFor(() => expect(keys("chat")).toEqual(["anthropic:anthropic/claude-sonnet-5-5"]));
+    await waitFor(() =>
+      expect(keys("background")).toEqual(["local", expect.stringMatching(/^anthropic:/)]),
+    );
+    expect(m.routeAdd).toHaveBeenCalledTimes(2);
+  });
+
+  it("changes nothing for a person with an OpenRouter key: the lists stay as they are", async () => {
+    const before = stateWith([anthropicView({ key: "absent", key_check: null })]);
+    next.current = stateWith([anthropicView()]);
+    render(<Harness initial={before} hasOr />);
+    fireEvent.change(screen.getByLabelText("Anthropic API key"), { target: { value: FAKE } });
+    fireEvent.submit(screen.getByLabelText("Anthropic API key").closest("form")!);
+    await screen.findAllByText("✓ Saved to your keychain.");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(m.routeAdd).not.toHaveBeenCalled();
+    expect(m.routeRemove).not.toHaveBeenCalled();
   });
 
   it("does not take a role that already left OpenRouter for OpenAI", async () => {
@@ -113,7 +161,8 @@ describe("the wizard with Anthropic", () => {
     await screen.findAllByText("✓ Saved to your keychain.");
     await new Promise((r) => setTimeout(r, 20));
     expect(m.saveDirectKey).toHaveBeenCalledTimes(1);
-    expect(m.setRoleCloudProvider).not.toHaveBeenCalled();
+    expect(m.routeAdd).not.toHaveBeenCalled();
+    expect(m.routeRemove).not.toHaveBeenCalled();
   });
 
   it("says Sonnet and Haiku will answer, and never names Fable", async () => {

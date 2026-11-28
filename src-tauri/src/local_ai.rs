@@ -581,48 +581,6 @@ fn write_role_model(
     Ok(())
 }
 
-/// The store half of [`set_local_llm_routing`]. Choosing where a role runs, with the Roles section
-/// saying beside it what that choice does, also ends the "pick a model" state switching Local AI
-/// off left it in: from here the route is the one chosen (AI & Models' "Use the cloud model" is one
-/// such choice). The role's LIST is what changes (this computer comes out, goes first, or stands
-/// alone: `route::edit::set_routing`); the older routing row is not written.
-fn write_routing(
-    conn: &rusqlite::Connection,
-    role: Role,
-    emptied_key: &str,
-    pref: llm_gateway::ProviderPref,
-) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
-    crate::route::edit::set_routing(&tx, role, pref)?;
-    db::delete_setting(&tx, emptied_key)?;
-    tx.commit()?;
-    Ok(())
-}
-
-#[tauri::command]
-pub fn set_local_llm_routing(app: AppHandle, role: String, pref: String) -> Result<()> {
-    let list_role = role_of(&role)?;
-    // Validate the preference string so an unknown value can't silently read back as "cloud".
-    let pref_kind = match pref.as_str() {
-        "cloud" => llm_gateway::ProviderPref::Cloud,
-        "local" => llm_gateway::ProviderPref::Local,
-        "local-then-cloud" => llm_gateway::ProviderPref::LocalThenCloud,
-        _ => return Err(Error::Other(format!("unknown routing preference '{pref}'"))),
-    };
-    // "cloud" is what AI & Models' model picker writes while Local AI is off, to give a role that
-    // has nothing to answer it the cloud model; a local preference then would answer nothing.
-    if pref != "cloud" {
-        crate::local_ai_switch::require_on(&app)?;
-    }
-    let state = app.state::<AppState>();
-    let conn = state.conn()?;
-    write_routing(&conn, list_role, role_emptied_key(&role)?, pref_kind)?;
-    drop(conn);
-    // Same as the role-model write: routing decides which model the sidebar names.
-    crate::llm_gateway::ping_status(&app);
-    Ok(())
-}
-
 /// A new token is a different server as far as a test result is concerned: the last pass proved a
 /// model answered with the OLD credential. Cleared here, as the endpoint commands do, because the
 /// view re-reads the backend's finished test every time it mounts. What PM learned about switching
@@ -647,14 +605,6 @@ fn role_model_key(role: &str) -> Result<&'static str> {
     match role {
         "chat" => Ok(LOCAL_CHAT_MODEL_KEY),
         "background" => Ok(LOCAL_BACKGROUND_MODEL_KEY),
-        other => Err(Error::Other(format!("unknown role '{other}'"))),
-    }
-}
-
-fn role_of(role: &str) -> Result<Role> {
-    match role {
-        "chat" => Ok(Role::Chat),
-        "background" => Ok(Role::Background),
         other => Err(Error::Other(format!("unknown role '{other}'"))),
     }
 }
@@ -7009,7 +6959,6 @@ mod tests {
         db::set_bool(&conn, llm_gateway::CHAT_MODEL_EMPTIED_KEY, true).unwrap();
         db::set_bool(&conn, llm_gateway::BACKGROUND_MODEL_EMPTIED_KEY, true).unwrap();
         let chat = role_emptied_key("chat").unwrap();
-        let background = role_emptied_key("background").unwrap();
 
         write_role_model(&conn, LOCAL_CHAT_MODEL_KEY, chat, "  ").unwrap();
         assert!(emptied(&conn).chat, "clearing a model is not picking one");
@@ -7029,13 +6978,17 @@ mod tests {
             }
         );
 
-        write_routing(
-            &conn,
-            Role::Background,
-            background,
-            llm_gateway::ProviderPref::Cloud,
-        )
-        .unwrap();
+        // A list edit that takes this computer out of the role (AI & Models' "Use the cloud model"
+        // is one) ends the wait too: the role is no longer routed to a model that is not there.
+        // The role waited as "this computer only" first, as a role Local AI was switched off on does.
+        crate::route::edit::set_routing(&conn, Role::Background, llm_gateway::ProviderPref::Local)
+            .unwrap();
+        assert!(
+            emptied(&conn).background,
+            "putting this computer in is not leaving it"
+        );
+        crate::route::edit::set_routing(&conn, Role::Background, llm_gateway::ProviderPref::Cloud)
+            .unwrap();
         assert_eq!(emptied(&conn), llm_gateway::Emptied::default());
         // The role's LIST says "cloud" now; the older routing row is never written.
         assert_eq!(

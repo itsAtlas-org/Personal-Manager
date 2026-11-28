@@ -294,44 +294,13 @@ pub fn set_indexing_speed(state: State<'_, AppState>, speed: String) -> Result<(
     db::set_setting(&conn, db::INDEXING_SPEED_KEY, value)
 }
 
-// The four commands below are the OLDER OpenRouter controls (a model list per role and an
-// auto-switch toggle). The role's list is the one truth now, so they edit the list's OpenRouter rows
-// and write none of the older rows; they stay only until the list editor replaces the Settings
-// controls that call them, and go with it.
-
-#[tauri::command]
-pub fn set_chat_models(state: State<'_, AppState>, models: Vec<String>) -> Result<usize> {
-    let conn = state.conn()?;
-    // How many saved models the first edit of a list nobody had edited left out (they were not in
-    // use): the caller that is not the list editor says it, never drops them without a word.
-    crate::route::edit::set_openrouter_models(&conn, Role::Chat, &models).map(|e| e.unused_saved)
-}
-
 /// The context meter's "use a larger model": the one OpenRouter model goes where chat's first
 /// OpenRouter row stands, and no other row moves (`edit::promote_openrouter`). Answers the same
-/// "saved models the first edit left out" count as `set_chat_models`.
+/// "saved models the first edit left out" count as the list edits.
 #[tauri::command]
 pub fn use_larger_chat_model(state: State<'_, AppState>, model: String) -> Result<usize> {
     let conn = state.conn()?;
     crate::route::edit::promote_openrouter(&conn, Role::Chat, &model).map(|e| e.unused_saved)
-}
-
-#[tauri::command]
-pub fn set_background_models(state: State<'_, AppState>, models: Vec<String>) -> Result<()> {
-    let conn = state.conn()?;
-    crate::route::edit::set_openrouter_models(&conn, Role::Background, &models).map(|_| ())
-}
-
-#[tauri::command]
-pub fn set_chat_auto_switch(state: State<'_, AppState>, enabled: bool) -> Result<()> {
-    let conn = state.conn()?;
-    crate::route::edit::set_openrouter_auto(&conn, Role::Chat, enabled).map(|_| ())
-}
-
-#[tauri::command]
-pub fn set_background_auto_switch(state: State<'_, AppState>, enabled: bool) -> Result<()> {
-    let conn = state.conn()?;
-    crate::route::edit::set_openrouter_auto(&conn, Role::Background, enabled).map(|_| ())
 }
 
 /// Toggle the UI help/explain mode (Step 4b). Stored in `settings` so it persists.

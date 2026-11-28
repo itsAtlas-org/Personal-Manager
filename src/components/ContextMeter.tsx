@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The chat context-usage meter + its ~80% alert (board card 7D, #143). A subtle, Depth-tiered indicator of
-// how full the SELECTED model's context window is — measured from the backend (`chat_context_status`), which
+// how full the context window of the model that ANSWERED the last reply is — measured from the backend (`chat_context_status`), which
 // reads the exact prompt size OpenRouter reported last turn over the model's catalogued window. When usage
 // crosses the alert line the meter offers the card's three actions: Compress (reclaim room by folding older
 // turns into the rolling summary, with a HITL "what was condensed" check + Undo), Continue (dismiss with a

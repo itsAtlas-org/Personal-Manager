@@ -53,7 +53,7 @@ const pullLocalModel = vi.fn();
 const acceptLocalModelTerms = vi.fn();
 const setLocalLlmEndpoint = vi.fn();
 const setLocalLlmRoleModel = vi.fn();
-const setLocalLlmRouting = vi.fn();
+const placeThisComputer = vi.fn();
 const setLocalLlmToken = vi.fn();
 const setLocalModelRescanCadence = vi.fn();
 const setLocalModelScanDir = vi.fn();
@@ -65,6 +65,11 @@ const resetLocalAiSettings = vi.fn();
 const push = vi.hoisted(() => ({ listener: null as null | (() => void) }));
 
 // A factory REPLACES the whole module, so every wrapper anything in the tab imports must be here.
+// Where this computer sits in a list is a list edit now (lib/routeSteps.ts, tested on its own);
+// these tests only watch WHAT it was asked to do.
+vi.mock("../../lib/routeSteps", () => ({
+  placeThisComputer: (role: string, pref: string) => placeThisComputer(role, pref),
+}));
 vi.mock("../../lib/ipc", () => ({
   activeLocalPull: () => activeLocalPull(),
   cancelLocalPull: () => cancelLocalPull(),
@@ -95,7 +100,6 @@ vi.mock("../../lib/ipc", () => ({
   acceptLocalModelTerms: (...a: unknown[]) => acceptLocalModelTerms(...a),
   setLocalLlmEndpoint: (...a: unknown[]) => setLocalLlmEndpoint(...a),
   setLocalLlmRoleModel: (...a: unknown[]) => setLocalLlmRoleModel(...a),
-  setLocalLlmRouting: (...a: unknown[]) => setLocalLlmRouting(...a),
   setLocalLlmToken: (...a: unknown[]) => setLocalLlmToken(...a),
   setLocalModelRescanCadence: (...a: unknown[]) => setLocalModelRescanCadence(...a),
   setLocalModelScanDir: (...a: unknown[]) => setLocalModelScanDir(...a),

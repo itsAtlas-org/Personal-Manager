@@ -1351,6 +1351,17 @@ fn a_model_not_in_the_catalogue_is_refused_before_the_network() {
     }
 }
 
+/// A catalogue row whose shutdown has come stays in a person's list and the planner passes it over;
+/// the send refuses it too, so nothing else can reach it.
+#[test]
+fn a_retired_catalogue_row_is_refused_before_the_network() {
+    assert!(requested_model(&arm(SONNET, None, None)).is_ok());
+    let _retired = direct_models::RetiredForTest::ids(&[SONNET]);
+    let e = requested_model(&arm(SONNET, None, None)).expect_err("refused");
+    assert!(e.to_string().contains("no longer lists"), "{e}");
+    assert!(requested_model(&arm(HAIKU, None, None)).is_ok());
+}
+
 #[test]
 fn the_roles_take_every_level_the_models_offer_and_refuse_default() {
     let dir = tempfile::tempdir().unwrap();

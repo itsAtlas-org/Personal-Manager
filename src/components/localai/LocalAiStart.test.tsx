@@ -50,7 +50,7 @@ const pullLocalModel = vi.fn();
 const acceptLocalModelTerms = vi.fn();
 const setLocalLlmEndpoint = vi.fn();
 const setLocalLlmRoleModel = vi.fn();
-const setLocalLlmRouting = vi.fn();
+const placeThisComputer = vi.fn();
 const setLocalLlmToken = vi.fn();
 const setLocalModelRescanCadence = vi.fn();
 const setLocalModelScanDir = vi.fn();
@@ -60,6 +60,11 @@ const localAiSettingsAreDefault = vi.fn();
 const resetLocalAiSettings = vi.fn();
 
 // A factory REPLACES the whole module, so every wrapper anything in the tab imports must be here.
+// Where this computer sits in a list is a list edit now (lib/routeSteps.ts, tested on its own);
+// these tests only watch WHAT it was asked to do.
+vi.mock("../../lib/routeSteps", () => ({
+  placeThisComputer: (role: string, pref: string) => placeThisComputer(role, pref),
+}));
 vi.mock("../../lib/ipc", () => ({
   activeLocalPull: () => activeLocalPull(),
   cancelLocalPull: () => cancelLocalPull(),
@@ -87,7 +92,6 @@ vi.mock("../../lib/ipc", () => ({
   acceptLocalModelTerms: (...a: unknown[]) => acceptLocalModelTerms(...a),
   setLocalLlmEndpoint: (...a: unknown[]) => setLocalLlmEndpoint(...a),
   setLocalLlmRoleModel: (...a: unknown[]) => setLocalLlmRoleModel(...a),
-  setLocalLlmRouting: (...a: unknown[]) => setLocalLlmRouting(...a),
   setLocalLlmToken: (...a: unknown[]) => setLocalLlmToken(...a),
   setLocalModelRescanCadence: (...a: unknown[]) => setLocalModelRescanCadence(...a),
   setLocalModelScanDir: (...a: unknown[]) => setLocalModelScanDir(...a),
@@ -312,7 +316,7 @@ beforeEach(() => {
   probeLocalLlmPorts.mockResolvedValue([]);
   setLocalLlmEndpoint.mockImplementation((u: string) => Promise.resolve(u));
   setLocalLlmRoleModel.mockResolvedValue(undefined);
-  setLocalLlmRouting.mockResolvedValue(undefined);
+  placeThisComputer.mockResolvedValue(undefined);
   pullLocalModel.mockResolvedValue(undefined);
   acceptLocalModelTerms.mockResolvedValue([]);
 });
@@ -600,7 +604,7 @@ describe("step 3 — one model for both jobs", () => {
       calls.push(`model ${r} ${m}`);
       return Promise.resolve();
     });
-    setLocalLlmRouting.mockImplementation((r: string, p: string) => {
+    placeThisComputer.mockImplementation((r: string, p: string) => {
       calls.push(`routing ${r} ${p}`);
       return Promise.resolve();
     });
@@ -911,7 +915,7 @@ describe("every start-card action makes the write its section control makes", ()
     setLocalLlmToken,
     pullLocalModel,
     setLocalLlmRoleModel,
-    setLocalLlmRouting,
+    placeThisComputer,
     testLocalLlm,
     releaseLocalGpu,
   };
@@ -1026,7 +1030,7 @@ describe("every start-card action makes the write its section control makes", ()
         fireEvent.click(
           within(start()).getByRole("button", { name: "Use Qwen2.5 7B Instruct for both" }),
         );
-        await waitFor(() => expect(setLocalLlmRouting).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect(placeThisComputer).toHaveBeenCalledTimes(2));
       },
       control: async () => {
         const roles = section("sec-localai-roles");

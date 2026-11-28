@@ -284,8 +284,26 @@ describe("every status is said in words", () => {
     const item = screen.getAllByRole("listitem")[0];
     expect(item.textContent).toMatch(/Not working since \d{1,2}:\d{2}.*: busy/);
     fireEvent.click(button("Try again now, Claude Sonnet 5.5"));
-    await waitFor(() => expect(m.routeTryAgain).toHaveBeenCalledWith("anthropic"));
+    // The row is named by provider AND model, so its model-level mark goes too.
+    await waitFor(() =>
+      expect(m.routeTryAgain).toHaveBeenCalledWith("anthropic", "anthropic/claude-sonnet-5-5"),
+    );
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it("a retired model stays in its place, says so, and can be removed", () => {
+    render(
+      <Harness
+        entries={[orRow("a/one"), claudeRow({ status: { kind: "retired" } }), orRow("a/three")]}
+      />,
+    );
+    const items = screen.getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[1].textContent).toContain("Claude Sonnet 5.5");
+    expect(items[1].textContent).toContain("No longer offered by Anthropic");
+    // It offers no "Try again now" (nothing to try), and Remove works as on any row.
+    expect(within(items[1]).queryByText("Try again now")).toBeNull();
+    expect(within(items[1]).getByRole("button", { name: /^Remove/ })).toBeTruthy();
   });
 
   it("is never colour alone: a row that can't answer has its words in the text", () => {

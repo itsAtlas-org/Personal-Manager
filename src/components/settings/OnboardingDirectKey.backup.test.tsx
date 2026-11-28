@@ -13,7 +13,6 @@ const m = vi.hoisted(() => ({
   routeAdd: vi.fn(),
   routeRemove: vi.fn(),
   routeStatus: vi.fn(),
-  setRoleCloudProvider: vi.fn(),
 }));
 
 vi.mock("../../lib/ipc", () => ({
@@ -21,7 +20,6 @@ vi.mock("../../lib/ipc", () => ({
   routeRemove: (...a: unknown[]) => m.routeRemove(...a),
   routeStatus: () => m.routeStatus(),
   onRouteChanged: () => Promise.resolve(() => {}),
-  setRoleCloudProvider: (...a: unknown[]) => m.setRoleCloudProvider(...a),
 }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -34,6 +32,8 @@ import type { DirectProvidersState } from "../../lib/types";
 import { OnboardingDirectKey } from "./OnboardingDirectKey";
 
 const OR_MODELS = { chat: "a/chat", background: "a/bg" };
+/** The own-key cards are drawn (the block under them, and the backup box, come in the same render). */
+const CARD_SHOWN = /Get a key at platform\.claude\.com/;
 const onError = vi.fn();
 
 function show(state: DirectProvidersState, hasOr: boolean) {
@@ -114,7 +114,7 @@ describe("the backup checkbox", () => {
       }),
       false,
     );
-    await screen.findByText(/Chat uses/);
+    await screen.findByText(CARD_SHOWN);
     expect(box()).toBeNull();
   });
 
@@ -124,7 +124,7 @@ describe("the backup checkbox", () => {
       background: "anthropic",
     });
     show(state, false);
-    await screen.findByText(/Chat uses/);
+    await screen.findByText(CARD_SHOWN);
     expect(box()).toBeNull();
     cleanup();
     const limited = openaiView({
@@ -134,7 +134,7 @@ describe("the backup checkbox", () => {
       stateWith([anthropicView(), limited], { chat: "anthropic", background: "anthropic" }),
       false,
     );
-    await screen.findByText(/Chat uses/);
+    await screen.findByText(CARD_SHOWN);
     expect(box()).toBeNull();
   });
 

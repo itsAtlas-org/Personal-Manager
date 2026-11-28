@@ -8,11 +8,12 @@
 // roles at itself only when there is no OpenRouter key to land on; and saving the wizard never
 // writes over a role that is on a provider of its own.
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { directState, geminiView, openaiView, stateWith } from "../lib/directProvidersFixture";
-import type { DirectProvidersState } from "../lib/types";
+import { orRow, routeRow, routeView } from "../lib/routeFixture";
+import type { DirectProvidersState, RouteRow } from "../lib/types";
 
 // Hoisted with the mock, which runs `rec` while building the module.
 const { calls, world, rec } = vi.hoisted(() => {
@@ -26,10 +27,25 @@ const { calls, world, rec } = vi.hoisted(() => {
   // `onSave` lets a test say what the key check answered and what the state is after it.
   return {
     calls,
-    world: { state: null as unknown, onSave: null as null | (() => unknown) },
+    world: {
+      state: null as unknown,
+      onSave: null as null | (() => unknown),
+      // The two lists, as the backend keeps them: the wizard edits these through the list commands.
+      lists: { chat: [], background: [] } as Record<"chat" | "background", unknown[]>,
+    },
     rec,
   };
 });
+
+/** After a list edit: the role's stored provider is that of the first cloud row. */
+function follow() {
+  const cur = world.state as DirectProvidersState;
+  type Who = "openrouter" | "openai" | "gemini";
+  const first = (r: "chat" | "background") =>
+    ((world.lists[r] as RouteRow[]).find((e) => e.kind === "cloud")?.provider ??
+      "openrouter") as Who;
+  world.state = stateWith(cur.providers, { chat: first("chat"), background: first("background") });
+}
 
 vi.mock("../lib/ipc", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -75,20 +91,38 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
       listed_total: 40,
     });
   },
-  setRoleCloudProvider: (role: string, provider: string) => {
-    calls.push(`setRoleCloudProvider("${role}","${provider}")`);
-    const cur = world.state as DirectProvidersState;
-    type Who = "openrouter" | "openai" | "gemini";
-    const keep = (r: "chat" | "background") =>
-      r === role ? (provider as Who) : (cur.roles[r].stored as Who);
-    world.state = stateWith(cur.providers, { chat: keep("chat"), background: keep("background") });
-    return Promise.resolve();
+  // The list commands the wizard edits through. Each keeps the lists as the backend would and moves
+  // `roles.stored` to the provider of the first cloud row, as the real state reads it.
+  routeStatus: () =>
+    Promise.resolve({
+      chat: routeView([...(world.lists.chat as RouteRow[])]),
+      background: routeView([...(world.lists.background as RouteRow[])]),
+    }),
+  routeAdd: (
+    role: "chat" | "background",
+    provider: string,
+    model: string,
+    _e: unknown,
+    at: number,
+  ) => {
+    calls.push(`routeAdd(${[role, provider, model, at].map((x) => JSON.stringify(x)).join(",")})`);
+    const list = world.lists[role];
+    list.splice(
+      at ?? list.length,
+      0,
+      routeRow({ provider: provider as RouteRow["provider"], model }),
+    );
+    follow();
+    return Promise.resolve({ route: routeView([]), materialised: true, unused_saved: 0 });
   },
+  routeRemove: (role: "chat" | "background", index: number, key: string) => {
+    calls.push(`routeRemove(${[role, index, key].map((x) => JSON.stringify(x)).join(",")})`);
+    world.lists[role].splice(index, 1);
+    follow();
+    return Promise.resolve({ route: routeView([]), materialised: false, unused_saved: 0 });
+  },
+  onRouteChanged: () => Promise.resolve(() => {}),
   setTimeZone: rec("setTimeZone"),
-  setChatModels: rec("setChatModels"),
-  setBackgroundModels: rec("setBackgroundModels"),
-  setChatAutoSwitch: rec("setChatAutoSwitch"),
-  setBackgroundAutoSwitch: rec("setBackgroundAutoSwitch"),
   setOpenRouterKey: rec("setOpenRouterKey"),
   setOnboardingDone: rec("setOnboardingDone"),
   setIndexingSpeed: rec("setIndexingSpeed"),
@@ -101,7 +135,7 @@ vi.mock("./settings/GeneralSettings", () => ({ GeneralSettings: () => <p>General
 vi.mock("./onboarding/OnboardingLocalConnect", () => ({
   OnboardingLocalConnect: () => <p>Connect your local server</p>,
 }));
-vi.mock("./ModelListEditor", () => ({ ModelListEditor: () => null }));
+vi.mock("./settings/RoleRoute", () => ({ RoleRoute: () => null }));
 vi.mock("./SignInStrip", () => ({ SignInStrip: () => null }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -121,9 +155,12 @@ beforeEach(() => {
   if (!Element.prototype.scrollTo) Element.prototype.scrollTo = () => {};
   calls.length = 0;
   world.onSave = null;
+  world.lists.chat = [orRow("anthropic/claude-sonnet-4.6")];
+  world.lists.background = [orRow("google/gemini-2.5-flash")];
 });
 afterEach(cleanup);
 
+const keys = (role: "chat" | "background") => (world.lists[role] as RouteRow[]).map((r) => r.key);
 const getStarted = () => screen.getByRole("button", { name: "Get started" }) as HTMLButtonElement;
 const keyField = () => screen.getByLabelText("OpenAI API key") as HTMLInputElement;
 
@@ -191,15 +228,10 @@ describe("Get started", () => {
     await mount(directState({ chat: "openai", background: "openai" }));
     fireEvent.click(getStarted());
     await waitFor(() => expect(calls).toContain("setOnboardingDone()"));
-    // OpenRouter's lists are saved as before, and nothing here re-points a role or its direct model.
-    expect(calls.some((c) => c.startsWith("setChatModels("))).toBe(true);
-    // The switch is saved BEFORE the models: a list nobody has edited reads it to decide how many
-    // saved models are in use (otherwise only the first survives the save).
-    const at = (prefix: string) => calls.findIndex((c) => c.startsWith(prefix));
-    expect(at("setChatAutoSwitch(")).toBeGreaterThanOrEqual(0);
-    expect(at("setChatAutoSwitch(")).toBeLessThan(at("setChatModels("));
-    expect(at("setBackgroundAutoSwitch(")).toBeLessThan(at("setBackgroundModels("));
-    expect(calls.some((c) => c.startsWith("setRoleCloudProvider("))).toBe(false);
+    // The wizard's lists are the AI & Models lists, written the moment they were edited: saving
+    // writes no model, no switch and no list, and nothing re-points a role or its direct model.
+    expect(calls.some((c) => c.startsWith("route") || c.startsWith("promoteEntry"))).toBe(false);
+    expect(calls.some((c) => /^set(Chat|Background)(Models|AutoSwitch)/.test(c))).toBe(false);
     expect(calls.some((c) => c.startsWith("setOpenRouterKey("))).toBe(false);
   });
 
@@ -218,8 +250,9 @@ describe("a good own key", () => {
     await typeAndSaveKey();
     await waitFor(() => expect(getStarted().disabled).toBe(false));
     expect(calls).toContain('saveDirectKey("openai","sk-test-key-not-real-0123456789")');
-    expect(calls).toContain('setRoleCloudProvider("chat","openai")');
-    expect(calls).toContain('setRoleCloudProvider("background","openai")');
+    // Both roles' lists now hold the provider's own model alone, written as list edits.
+    expect(keys("chat")).toEqual([expect.stringMatching(/^openai:/)]);
+    expect(keys("background")).toEqual([expect.stringMatching(/^openai:/)]);
     expect(await screen.findByText("✓ Saved to your keychain.")).toBeTruthy();
     expect(
       screen.getByText(
@@ -228,24 +261,20 @@ describe("a good own key", () => {
     ).toBeTruthy();
   });
 
-  it("leaves both roles on OpenRouter when an OpenRouter key is typed, and lets them be moved", async () => {
+  it("leaves both roles on OpenRouter when an OpenRouter key is typed, and has no setter of its own to move them", async () => {
     await mount(directState({ view: openaiView({ key: "absent", key_check: null }) }));
     fireEvent.change(screen.getByPlaceholderText("sk-or-..."), { target: { value: "sk-or-x" } });
     await typeAndSaveKey();
     await screen.findByText("✓ Saved to your keychain.");
-    expect(calls.some((c) => c.startsWith("setRoleCloudProvider("))).toBe(false);
-    // Two small selects, in their own words, to change that.
-    const chat = screen.getByLabelText("Chat uses") as HTMLSelectElement;
-    expect(chat.value).toBe("openrouter");
-    expect([...chat.options].map((o) => o.textContent)).toEqual([
-      "OpenRouter (asks for zero data retention)",
-      "OpenAI, direct (no zero data retention)",
-    ]);
-    await act(async () => {
-      fireEvent.change(chat, { target: { value: "openai" } });
-    });
-    await waitFor(() => expect(calls).toContain('setRoleCloudProvider("chat","openai")'));
-    expect((screen.getByLabelText("Chat uses") as HTMLSelectElement).value).toBe("openai");
+    expect(calls.some((c) => c.startsWith("routeAdd(") || c.startsWith("routeRemove("))).toBe(
+      false,
+    );
+    expect(keys("chat")).toEqual(["openrouter:anthropic/claude-sonnet-4.6"]);
+    expect(keys("background")).toEqual(["openrouter:google/gemini-2.5-flash"]);
+    // The lists above are the one way to move a role: this block carries no "Chat uses" /
+    // "Background uses" select that would rewrite a list the person built, silently.
+    expect(screen.queryByLabelText("Chat uses")).toBeNull();
+    expect(screen.queryByLabelText("Background uses")).toBeNull();
   });
 });
 
@@ -287,8 +316,8 @@ describe("a Google Gemini key in the wizard", () => {
     savesAs("paid");
     await typeGemini();
     await waitFor(() => expect(getStarted().disabled).toBe(false));
-    expect(calls).toContain('setRoleCloudProvider("chat","gemini")');
-    expect(calls).toContain('setRoleCloudProvider("background","gemini")');
+    expect(keys("chat")).toEqual([expect.stringMatching(/^gemini:/)]);
+    expect(keys("background")).toEqual([expect.stringMatching(/^gemini:/)]);
     expect(screen.queryByText(/Background work isn't set up yet/)).toBeNull();
   });
 
@@ -299,10 +328,11 @@ describe("a Google Gemini key in the wizard", () => {
       savesAs(tier);
       await typeGemini();
       await screen.findByText(
-        "Background work isn't set up yet. Pick where it should go, or add an OpenRouter key.",
+        "Background work isn't set up yet. Add a model to Background above, or add an OpenRouter key.",
       );
-      expect(calls).toContain('setRoleCloudProvider("chat","gemini")');
-      expect(calls).not.toContain('setRoleCloudProvider("background","gemini")');
+      expect(keys("chat")).toEqual([expect.stringMatching(/^gemini:/)]);
+      // Background is left exactly as it was: documents are never sent to be trained on unasked.
+      expect(keys("background")).toEqual(["openrouter:google/gemini-2.5-flash"]);
       // Background has nothing to answer it, so the wizard can't finish yet.
       expect(getStarted().disabled).toBe(true);
     },
@@ -340,7 +370,9 @@ describe("a Google Gemini key in the wizard", () => {
     };
     await typeGemini();
     await screen.findByText("✓ Saved to your keychain.");
-    expect(calls.some((c) => c.startsWith("setRoleCloudProvider("))).toBe(false);
+    expect(calls.some((c) => c.startsWith("routeAdd(") || c.startsWith("routeRemove("))).toBe(
+      false,
+    );
     expect(getStarted().disabled).toBe(true);
   });
 });

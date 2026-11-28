@@ -144,6 +144,45 @@ pub(crate) fn names_mythos(name: &str) -> bool {
     name.to_ascii_lowercase().contains("mythos")
 }
 
+/// Whether an OpenRouter model id names Anthropic's Mythos: an `anthropic/` id that says mythos, or
+/// any id carrying `claude-mythos` (OpenRouter spells it either way, and a leading `~` marks one of
+/// its moving aliases). It is NOT a substring test on "mythos": another vendor's model can carry the
+/// word (`gryphe/mythomax-l2-13b` is a roleplay model that has nothing to do with Anthropic), and
+/// refusing it would be refusing a person's choice on a coincidence. Case-insensitive.
+pub(crate) fn names_anthropic_mythos(id: &str) -> bool {
+    let id = id.trim().to_ascii_lowercase();
+    let id = id.trim_start_matches('~');
+    id.contains("claude-mythos") || (id.starts_with("anthropic/") && id.contains("mythos"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Catalogue ids a test declares retired, for the rows the committed catalogue has none to
+    /// show (no row there carries a shutdown date yet). Per thread, so a parallel test never sees
+    /// another's.
+    static RETIRED_FOR_TEST: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Declare catalogue ids retired until the guard drops (tests only).
+#[cfg(test)]
+pub(crate) struct RetiredForTest;
+
+#[cfg(test)]
+impl RetiredForTest {
+    pub(crate) fn ids(ids: &[&str]) -> Self {
+        RETIRED_FOR_TEST.with(|r| *r.borrow_mut() = ids.iter().map(|s| s.to_string()).collect());
+        RetiredForTest
+    }
+}
+
+#[cfg(test)]
+impl Drop for RetiredForTest {
+    fn drop(&mut self) {
+        RETIRED_FOR_TEST.with(|r| r.borrow_mut().clear());
+    }
+}
+
 impl DirectModel {
     /// The prices that apply on `today` (a UTC date): the last announced change that has taken effect,
     /// else the row's own. A string compare is right for YYYY-MM-DD. Google bills by Pacific date, so a
@@ -179,6 +218,10 @@ impl DirectModel {
 
     /// Whether the provider's announced shutdown date has come.
     pub(crate) fn retired(&self, today: &str) -> bool {
+        #[cfg(test)]
+        if RETIRED_FOR_TEST.with(|r| r.borrow().contains(&self.id)) {
+            return true;
+        }
         self.retires_on.as_deref().is_some_and(|d| d <= today)
     }
 }
@@ -724,6 +767,34 @@ mod tests {
         }
         for no in ["claude-fable-5-2", "anthropic/claude-haiku-5-5", ""] {
             assert!(!names_mythos(no), "{no}");
+        }
+    }
+
+    /// An OpenRouter id is Mythos only by Anthropic's own naming, so a roleplay model that happens to
+    /// carry the letters is never refused (a substring test would).
+    #[test]
+    fn anthropic_mythos_on_openrouter_is_matched_by_naming_not_by_a_word() {
+        for yes in [
+            "anthropic/claude-mythos-5-2",
+            "Anthropic/Claude-MYTHOS-preview",
+            "~anthropic/claude-mythos-latest",
+            "anthropic/mythos",
+            "anthropic/claude-mythos-5-2:thinking",
+            "  anthropic/claude-mythos-5-2  ",
+            "claude-mythos-5-2",
+        ] {
+            assert!(names_anthropic_mythos(yes), "{yes}");
+        }
+        for no in [
+            "gryphe/mythomax-l2-13b",
+            "gryphe/mythalion-13b",
+            "anthropic/claude-sonnet-5-5",
+            "anthropic/claude-haiku-5-5",
+            "openai/mythos",
+            "someone/mythos-8b",
+            "",
+        ] {
+            assert!(!names_anthropic_mythos(no), "{no}");
         }
     }
 

@@ -8,7 +8,7 @@
 //! keyed and not paused where the person is; is Local AI on with a model chosen) and then call in
 //! here. Everything here is a function of the stored list and its arguments:
 //!
-//! - **One gate.** Every write goes through [`save`], which runs [`super::normalise`] and REFUSES a
+//! - **One gate.** Every write goes through [`save`], which runs [`super::normalise_keeping`] and REFUSES a
 //!   list that loses a row to it or ends up empty, so a stored list always satisfies every limit and
 //!   a write never quietly repairs one row into another company's model.
 //! - **The first edit materialises.** A role nobody has edited reads from the older rows; the first
@@ -24,8 +24,8 @@
 use rusqlite::Connection;
 
 use super::{
-    derive_cloud, entries_for, normalise, route_key, stored_entries, to_json, DropReason, Entry,
-    RoleRoute,
+    derive_cloud, entries_for, normalise_keeping, route_key, stored_entries, to_json, DropReason,
+    Entry, RoleRoute,
 };
 use crate::direct_models;
 use crate::direct_providers;
@@ -111,7 +111,11 @@ fn unused_saved(conn: &Connection, role: Role, derived: &[Entry]) -> Result<usiz
 /// The one write. Normalises, refuses a list that loses a row or has none, stores it, and forgets
 /// what was remembered about rows not working. Returns the stored list.
 fn save(conn: &Connection, role: Role, entries: Vec<Entry>) -> Result<Vec<Entry>> {
-    let clean = normalise(role, entries);
+    // A model that has retired since the person wrote their list may stay in it (they can move the
+    // rows around it, or take it out); only a retired model that is NOT already theirs is refused.
+    // Without this one allowance a list holding a retired row could never be edited at all.
+    let theirs = stored_entries(conn, role)?.unwrap_or_default();
+    let clean = normalise_keeping(role, entries, &direct_models::utc_today(), &theirs);
     if let Some(first) = clean.dropped.first() {
         return Err(Error::Other(drop_sentence(first.why).into()));
     }
@@ -122,6 +126,13 @@ fn save(conn: &Connection, role: Role, entries: Vec<Entry>) -> Result<Vec<Entry>
         )));
     }
     db::set_setting(conn, route_key(role), &to_json(&clean.entries)?)?;
+    // A list with no this-computer row is a choice made after switching Local AI off, so the
+    // "pick a model" wait that switching off left this role in (D7) is over: it only ever applied to
+    // a role routed to this computer. (This is what choosing "the cloud model" in the Local AI
+    // tab's old routing control did; the list edits do it now.)
+    if !clean.entries.contains(&Entry::Local) {
+        db::delete_setting(conn, llm_gateway::local_model_keys(role).1)?;
+    }
     crate::entry_health::global().clear_all();
     Ok(clean.entries)
 }
@@ -293,8 +304,7 @@ pub(crate) fn reset(conn: &Connection, role: Role) -> Result<Edited> {
 }
 
 /// Replace the rows `matching` selects with `new`, which takes the place of the first row removed
-/// (the end when none was). What the older one-provider controls do in terms of the list. Writes
-/// nothing when the result is the list as it stands.
+/// (the end when none was). Writes nothing when the result is the list as it stands.
 pub(crate) fn replace_rows<M>(
     conn: &Connection,
     role: Role,
@@ -377,8 +387,9 @@ pub(crate) fn promote_openrouter(conn: &Connection, role: Role, model: &str) -> 
     })
 }
 
-/// The older "which models does OpenRouter try" control: the OpenRouter rows become exactly `ids`,
-/// in that order, where the first OpenRouter row was.
+/// The OpenRouter rows become exactly `ids`, in that order, where the first OpenRouter row was.
+/// What [`promote_openrouter`] does for a list nobody has edited; no command calls it on its own
+/// any more (the first-run setup edits the list as the editor does).
 pub(crate) fn set_openrouter_models(
     conn: &Connection,
     role: Role,
@@ -425,62 +436,6 @@ pub(crate) fn set_openrouter_models(
     replace_rows(conn, role, is_openrouter, rows)
 }
 
-/// The older "auto-switch" toggle, in terms of the list. On means every saved OpenRouter model is
-/// tried in order, which for a list nobody has edited is the whole saved list; a stored list already
-/// tries every OpenRouter row it holds, so there is nothing to turn on. Off means the first
-/// OpenRouter row alone. (The toggle itself goes in the new editor; this keeps the older Settings
-/// page truthful until it is replaced.)
-pub(crate) fn set_openrouter_auto(conn: &Connection, role: Role, on: bool) -> Result<Edited> {
-    let current = load(conn, role)?;
-    // A list nobody has edited reads this very row to decide how many saved models are in use, so
-    // the switch is remembered for it FIRST: the first-run wizard turns auto-switch on and saves its
-    // models in either order, and a save that found the switch still off would keep only the first
-    // model (and the switch, turned on after, would then have nothing left to switch between).
-    if current.derived {
-        let (_, auto_key) = llm_gateway::openrouter_keys(role);
-        if db::get_bool(conn, auto_key, false)? != on {
-            db::set_bool(conn, auto_key, on)?;
-        }
-    }
-    let rows: Vec<Entry> = if on {
-        // A role that is not on OpenRouter has no OpenRouter row to widen: turning the switch on
-        // there must not ADD one (a fallback the person never wrote, on a key they did not choose
-        // for this role), the same rule `set_openrouter_models` keeps.
-        if !current.derived || !current.entries.iter().any(is_openrouter) {
-            return Ok(Edited {
-                entries: current.entries,
-                materialised: false,
-                unused_saved: 0,
-            });
-        }
-        let (models_key, _) = llm_gateway::openrouter_keys(role);
-        settings::models_for(conn, models_key)?
-            .into_iter()
-            .map(|model| Entry::Cloud {
-                provider: CloudProvider::OpenRouter,
-                model,
-                effort: None,
-            })
-            .collect()
-    } else {
-        current
-            .entries
-            .iter()
-            .find(|e| is_openrouter(e))
-            .cloned()
-            .into_iter()
-            .collect()
-    };
-    if rows.is_empty() {
-        return Ok(Edited {
-            entries: current.entries,
-            materialised: false,
-            unused_saved: 0,
-        });
-    }
-    replace_rows(conn, role, is_openrouter, rows)
-}
-
 fn is_openrouter(e: &Entry) -> bool {
     matches!(
         e,
@@ -495,42 +450,10 @@ fn is_cloud(e: &Entry) -> bool {
     matches!(e, Entry::Cloud { .. })
 }
 
-/// The older "which provider answers this role" control: every cloud row becomes that provider's.
-/// OpenRouter gets the models the person last saved for the role (else the default); a direct
-/// provider gets its default model for the role, with that role's default effort. This computer's
-/// row stays where it is.
-pub(crate) fn use_provider(conn: &Connection, role: Role, p: CloudProvider) -> Result<Edited> {
-    let rows = if p.is_direct() {
-        let model = direct_models::default_for(p, role)
-            .ok_or_else(|| Error::Other("PM has no model for that provider.".into()))?;
-        vec![Entry::Cloud {
-            provider: p,
-            model: model.id.clone(),
-            effort: direct_providers::default_effort(role, model),
-        }]
-    } else {
-        let (models_key, auto_key) = llm_gateway::openrouter_keys(role);
-        let mut rows: Vec<Entry> = settings::models_for(conn, models_key)?
-            .into_iter()
-            .map(|model| Entry::Cloud {
-                provider: CloudProvider::OpenRouter,
-                model,
-                effort: None,
-            })
-            .collect();
-        // A role nobody has edited, with auto-switch off, used the FIRST saved model only: moving
-        // it onto OpenRouter must not start trying the rest (the same rule as
-        // `set_openrouter_models`).
-        if load(conn, role)?.derived && !db::get_bool(conn, auto_key, false)? {
-            rows.truncate(1);
-        }
-        rows
-    };
-    replace_rows(conn, role, is_cloud, rows)
-}
-
-/// The older routing control, in terms of the list: `cloud` takes this computer out; `local` leaves
-/// it alone; `local-then-cloud` puts it first and keeps (or restores) the cloud rows behind it.
+/// Where this computer sits in a list, in the older routing words: `cloud` takes this computer out;
+/// `local` leaves it alone; `local-then-cloud` puts it first and keeps (or restores) the cloud rows
+/// behind it. What a Local AI reset needs ([`local_reset`]); no command sets a routing word any
+/// more, the Local AI cards and the setup make the equivalent list edits.
 pub(crate) fn set_routing(conn: &Connection, role: Role, pref: ProviderPref) -> Result<Edited> {
     edit_with(conn, role, false, |list| {
         let cloud: Vec<Entry> = list.iter().filter(|e| is_cloud(e)).cloned().collect();
@@ -678,6 +601,34 @@ mod tests {
             .and_then(|raw| parse(&raw))
     }
 
+    /// A model that retired since the person wrote their list can be edited AROUND (moved past,
+    /// another row added or removed) and removed itself; it can never be added. Without the one
+    /// allowance in `save` the list holding it could not be edited at all.
+    #[test]
+    fn a_list_holding_a_retired_row_can_still_be_edited_and_the_row_removed() {
+        let gone = direct(CloudProvider::Anthropic);
+        let id = match &gone {
+            Entry::Cloud { model, .. } => model.clone(),
+            _ => unreachable!(),
+        };
+        let (_d, conn) = temp_db();
+        let list = vec![or("v/a"), gone.clone(), or("v/b")];
+        db::set_setting(&conn, route_key(Role::Chat), &to_json(&list).unwrap()).unwrap();
+        let _retired = direct_models::RetiredForTest::ids(&[id.as_str()]);
+        // Another row moves: the retired row stays in the list, where the move left it.
+        let moved = move_entry(&conn, Role::Chat, 0, 2).unwrap();
+        assert_eq!(moved.entries, vec![gone.clone(), or("v/b"), or("v/a")]);
+        // A row is added: still fine.
+        let added = add(&conn, Role::Chat, or("v/c"), None).unwrap();
+        assert_eq!(added.entries.len(), 4);
+        // The retired row itself is removed by the person.
+        let removed = remove(&conn, Role::Chat, 0).unwrap();
+        assert_eq!(removed.entries, vec![or("v/b"), or("v/a"), or("v/c")]);
+        // But a retired model that is NOT in their list cannot be added.
+        let err = add(&conn, Role::Chat, gone, None).unwrap_err().to_string();
+        assert!(err.contains("retired"), "{err}");
+    }
+
     #[test]
     fn the_first_edit_stores_the_whole_list_and_says_what_it_left_out() {
         let (_d, conn) = temp_db();
@@ -716,31 +667,25 @@ mod tests {
         );
     }
 
-    /// The first-run wizard saves its models and turns auto-switch on; in EITHER order every model
-    /// ends up in the list (review round 1: models first kept only the first, and the switch turned
-    /// on after had nothing left to switch between).
+    /// A list nobody has edited reads the older auto-switch row to decide how many saved models were
+    /// in use, so the first edit through a list command keeps exactly those: every saved model with
+    /// the switch on, the first alone with it off, and says how many it left out. (The first-run
+    /// wizard used to write the switch and the models itself; it edits the list now, and this is the
+    /// rule that edit lives by.)
     #[test]
-    fn auto_switch_and_the_model_list_agree_in_either_order() {
-        let three = ["a/1".to_string(), "b/2".to_string(), "c/3".to_string()];
-        let want = vec![or("a/1"), or("b/2"), or("c/3")];
-        for auto_first in [true, false] {
+    fn the_first_list_edit_keeps_the_saved_models_that_were_in_use() {
+        for (auto, kept, left_out) in [
+            (true, vec![or("a/1"), or("b/2"), or("c/3")], 0),
+            (false, vec![or("a/1")], 2),
+        ] {
             let (_d, conn) = temp_db();
-            if auto_first {
-                set_openrouter_auto(&conn, Role::Chat, true).unwrap();
-                set_openrouter_models(&conn, Role::Chat, &three).unwrap();
-            } else {
-                // The wizard's own old order, kept working: models, then the switch.
-                set_openrouter_models(&conn, Role::Chat, &three).unwrap();
-                set_openrouter_auto(&conn, Role::Chat, true).unwrap();
-            }
-            let got = entries_for(&conn, Role::Chat).unwrap().entries;
-            if auto_first {
-                assert_eq!(got, want, "switch first");
-            } else {
-                // Models first still keeps the one that was in use (nothing says more were wanted),
-                // which is why the wizard now saves the switch first.
-                assert_eq!(got, vec![or("a/1")], "models first");
-            }
+            db::set_setting(&conn, settings::CHAT_MODELS_KEY, r#"["a/1","b/2","c/3"]"#).unwrap();
+            db::set_bool(&conn, settings::CHAT_AUTO_SWITCH_KEY, auto).unwrap();
+            let e = add(&conn, Role::Chat, or("z/9"), None).unwrap();
+            let mut want = kept;
+            want.push(or("z/9"));
+            assert_eq!(e.entries, want, "auto-switch {auto}");
+            assert_eq!(e.unused_saved, left_out, "auto-switch {auto}");
         }
     }
 
@@ -751,8 +696,8 @@ mod tests {
         set_routing(&conn, Role::Chat, ProviderPref::Cloud).unwrap();
         // The same single OpenRouter model again.
         set_openrouter_models(&conn, Role::Chat, &[settings::DEFAULT_MODEL.to_string()]).unwrap();
-        // Auto-switch off when the list already has one row.
-        set_openrouter_auto(&conn, Role::Chat, false).unwrap();
+        // Putting the row that already leads the list first.
+        promote_openrouter(&conn, Role::Chat, settings::DEFAULT_MODEL).unwrap();
         assert_eq!(stored(&conn, Role::Chat), None, "no row was written");
         assert!(entries_for(&conn, Role::Chat).unwrap().derived);
     }
@@ -851,6 +796,54 @@ mod tests {
         assert_eq!(e.entries, vec![Entry::Local]);
         assert!(!e.materialised);
         assert_eq!(stored(&conn, Role::Chat), None);
+    }
+
+    /// "Use the cloud model" on a role that is only this computer (the Local AI tab, or the setup's
+    /// "finish with the cloud") is an ADD of a cloud row, then a REMOVE of this computer: Reset
+    /// does nothing for such a list, so the add is the only way a cloud row comes back. The remove
+    /// ends the "pick a model" wait, and the list is never empty between the two steps.
+    #[test]
+    fn a_local_only_list_goes_cloud_by_an_add_then_a_remove_and_ends_the_wait() {
+        // A role nobody edited that reads "local" from the older routing row: [This computer].
+        let (_d, conn) = temp_db();
+        db::set_setting(&conn, llm_gateway::CHAT_ROUTING_KEY, "local").unwrap();
+        db::set_bool(&conn, llm_gateway::CHAT_MODEL_EMPTIED_KEY, true).unwrap();
+        assert_eq!(load(&conn, Role::Chat).unwrap().entries, vec![Entry::Local]);
+        // Reset leaves it alone, so it cannot be what brings the cloud row back.
+        reset(&conn, Role::Chat).unwrap();
+        assert_eq!(load(&conn, Role::Chat).unwrap().entries, vec![Entry::Local]);
+
+        add(&conn, Role::Chat, or(settings::DEFAULT_MODEL), None).unwrap();
+        assert_eq!(
+            load(&conn, Role::Chat).unwrap().entries,
+            vec![Entry::Local, or(settings::DEFAULT_MODEL)]
+        );
+        assert!(
+            llm_gateway::routing_prefs(&conn).unwrap().emptied.chat,
+            "this computer is still in the list, so the wait goes on"
+        );
+        remove(&conn, Role::Chat, 0).unwrap();
+        assert_eq!(
+            load(&conn, Role::Chat).unwrap().entries,
+            vec![or(settings::DEFAULT_MODEL)]
+        );
+        assert!(
+            !llm_gateway::routing_prefs(&conn).unwrap().emptied.chat,
+            "taking this computer out ends the pick-a-model wait"
+        );
+    }
+
+    /// `src/lib/routeSteps.ts` puts OpenRouter's default back by name; it must be the one Rust uses.
+    #[test]
+    fn the_setups_copy_of_openrouters_default_is_the_real_one() {
+        let ts = include_str!("../../../src/lib/routeSteps.ts");
+        assert!(
+            ts.contains(&format!(
+                "OPENROUTER_DEFAULT_MODEL = \"{}\"",
+                settings::DEFAULT_MODEL
+            )),
+            "routeSteps.ts OPENROUTER_DEFAULT_MODEL drifted from settings::DEFAULT_MODEL"
+        );
     }
 
     /// Every write goes through the one gate: nothing a refused write asked for is stored, and the
@@ -1027,16 +1020,18 @@ mod tests {
         assert_eq!(e.unused_saved, 2);
     }
 
-    /// The first-run save turns auto-switch on for a role whose only cloud row is a direct one: it
-    /// must not add OpenRouter rows (delivery audit N1), the sibling of the models control's rule.
+    /// The OpenRouter models a role on a direct provider has saved stay inert: the models control
+    /// adds no OpenRouter row to a list nobody has edited that has none (delivery audit N1), and the
+    /// role stays the list nobody edited.
     #[test]
-    fn the_auto_switch_never_adds_openrouter_rows_to_a_role_that_is_not_on_openrouter() {
+    fn saved_openrouter_models_never_add_rows_to_a_role_that_is_not_on_openrouter() {
         let (_d, conn) = temp_db();
         direct_providers::set_opt_in(&conn, CloudProvider::Anthropic, true).unwrap();
         direct_providers::set_role_provider(&conn, Role::Chat, CloudProvider::Anthropic).unwrap();
         db::set_setting(&conn, settings::CHAT_MODELS_KEY, r#"["a/1","b/2"]"#).unwrap();
         let before = entries_for(&conn, Role::Chat).unwrap().entries;
-        let e = set_openrouter_auto(&conn, Role::Chat, true).unwrap();
+        let e = set_openrouter_models(&conn, Role::Chat, &["a/1".to_string(), "b/2".to_string()])
+            .unwrap();
         assert!(!e.materialised);
         assert_eq!(e.entries, before);
         assert_eq!(
@@ -1046,41 +1041,25 @@ mod tests {
         );
     }
 
-    /// Moving a role nobody has edited onto OpenRouter used the first saved model only while
-    /// auto-switch was off (delivery audit N2); with it on, every saved model was in use.
+    /// What the first-run wizard does when a key is saved is plain list edits (it has no setter of
+    /// its own any more): add the provider's row where the first cloud row stood, take the other
+    /// cloud rows out, and leave this computer's row where it stands. A role nobody has edited is
+    /// materialised by the first of them, as by any edit.
     #[test]
-    fn the_older_provider_control_moves_a_derived_role_to_openrouter_with_the_models_that_were_in_use(
-    ) {
-        for (auto, want) in [(false, vec![or("a/1")]), (true, vec![or("a/1"), or("b/2")])] {
-            let (_d, conn) = temp_db();
-            direct_providers::set_opt_in(&conn, CloudProvider::Anthropic, true).unwrap();
-            direct_providers::set_role_provider(&conn, Role::Chat, CloudProvider::Anthropic)
-                .unwrap();
-            db::set_setting(&conn, settings::CHAT_MODELS_KEY, r#"["a/1","b/2"]"#).unwrap();
-            db::set_bool(&conn, settings::CHAT_AUTO_SWITCH_KEY, auto).unwrap();
-            let e = use_provider(&conn, Role::Chat, CloudProvider::OpenRouter).unwrap();
-            assert_eq!(e.entries, want, "auto-switch {auto}");
-        }
-    }
-
-    #[test]
-    fn the_older_provider_control_swaps_the_cloud_rows_and_keeps_this_computer_in_place() {
+    fn the_wizards_swap_is_list_edits_that_keep_this_computer_in_place() {
         let (_d, conn) = temp_db();
         add(&conn, Role::Chat, Entry::Local, Some(0)).unwrap();
-        let e = use_provider(&conn, Role::Chat, CloudProvider::Anthropic).unwrap();
-        assert_eq!(e.entries.len(), 2);
+        let claude = direct(CloudProvider::Anthropic);
+        let e = add(&conn, Role::Chat, claude.clone(), Some(1)).unwrap();
+        assert_eq!(
+            e.entries,
+            vec![Entry::Local, claude.clone(), or(settings::DEFAULT_MODEL)]
+        );
+        let e = remove(&conn, Role::Chat, 2).unwrap();
+        assert_eq!(e.entries, vec![Entry::Local, claude]);
+        let e = promote(&conn, Role::Chat, Entry::Local).unwrap();
         assert_eq!(e.entries[0], Entry::Local);
-        assert!(matches!(
-            &e.entries[1],
-            Entry::Cloud {
-                provider: CloudProvider::Anthropic,
-                ..
-            }
-        ));
-        // And back to OpenRouter: the models the person last saved (the default here).
-        let e = use_provider(&conn, Role::Chat, CloudProvider::OpenRouter).unwrap();
-        assert_eq!(e.entries, vec![Entry::Local, or(settings::DEFAULT_MODEL)]);
-        // The older routing words, read from the list.
+        // Local first, the provider behind it; a stored list reads its routing words from the list.
         assert_eq!(
             llm_gateway::pref_of_list(&e.entries),
             ProviderPref::LocalThenCloud
@@ -1141,7 +1120,9 @@ mod tests {
             .next()
             .unwrap();
         assert!(body.contains("entry_health::global().clear_all()"));
-        assert!(body.contains("normalise(role, entries)"));
+        // The one gate is still the list's own normalise; it now keeps a retired row the person
+        // already has (`normalise_keeping`), and nothing else.
+        assert!(body.contains("normalise_keeping(role, entries,"));
         // And no other function here stores a list: `save` is the only writer of the row.
         assert_eq!(live.matches("set_setting(conn, route_key(").count(), 1);
     }

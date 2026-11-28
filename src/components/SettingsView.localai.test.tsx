@@ -9,11 +9,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { localRow, orRow, routeView } from "../lib/routeFixture";
 import type { LocalAiSwitch } from "../lib/types";
 
 const getLocalAiSwitch = vi.fn();
 const setLocalAiSwitch = vi.fn();
-const setLocalLlmRouting = vi.fn();
 // Hoisted with the mock, which runs `ok` while building the module.
 const { calls, ok } = vi.hoisted(() => {
   const calls: string[] = [];
@@ -35,10 +35,17 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
     calls.push(`setLocalAiSwitch(${on})`);
     return setLocalAiSwitch(on);
   },
-  setLocalLlmRouting: (role: string, pref: string) => {
-    calls.push(`setLocalLlmRouting("${role}","${pref}")`);
-    return setLocalLlmRouting(role, pref);
-  },
+  // Onboarding's local choice is list edits now: this computer's row comes out (or goes in) of each
+  // role's list through the same commands the AI & Models buttons use.
+  routeStatus: () =>
+    Promise.resolve({
+      chat: routeView([localRow(), orRow("a/chat")]),
+      background: routeView([localRow(), orRow("a/bg")]),
+    }),
+  routeRemove: ok("routeRemove"),
+  routeReset: ok("routeReset"),
+  promoteEntry: ok("promoteEntry"),
+  onRouteChanged: () => Promise.resolve(() => {}),
   hasOpenRouterKey: () => Promise.resolve(false),
   getSettings: () =>
     Promise.resolve({
@@ -58,10 +65,6 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
   languageOptions: () => Promise.reject(new Error("not in this test")),
   vaultStatus: () => Promise.resolve({ mode: "device" }),
   setTimeZone: ok("setTimeZone"),
-  setChatModels: ok("setChatModels"),
-  setBackgroundModels: ok("setBackgroundModels"),
-  setChatAutoSwitch: ok("setChatAutoSwitch"),
-  setBackgroundAutoSwitch: ok("setBackgroundAutoSwitch"),
   setOpenRouterKey: ok("setOpenRouterKey"),
   setOnboardingDone: ok("setOnboardingDone"),
   setIndexingSpeed: ok("setIndexingSpeed"),
@@ -75,7 +78,7 @@ vi.mock("./settings/GeneralSettings", () => ({ GeneralSettings: () => <p>General
 vi.mock("./onboarding/OnboardingLocalConnect", () => ({
   OnboardingLocalConnect: () => <p>Connect your local server</p>,
 }));
-vi.mock("./ModelListEditor", () => ({ ModelListEditor: () => null }));
+vi.mock("./settings/RoleRoute", () => ({ RoleRoute: () => null }));
 vi.mock("./SignInStrip", () => ({ SignInStrip: () => null }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -106,8 +109,6 @@ beforeEach(() => {
   calls.length = 0;
   getLocalAiSwitch.mockReset();
   setLocalAiSwitch.mockReset();
-  setLocalLlmRouting.mockReset();
-  setLocalLlmRouting.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
 
@@ -165,8 +166,8 @@ describe("onboarding's provider choice", () => {
     fireEvent.click(screen.getByRole("button", { name: "Get started" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
 
-    const routeChat = calls.indexOf('setLocalLlmRouting("chat","cloud")');
-    const routeBg = calls.indexOf('setLocalLlmRouting("background","cloud")');
+    const routeChat = calls.indexOf('routeRemove("chat",0,"local")');
+    const routeBg = calls.indexOf('routeRemove("background",0,"local")');
     const off = calls.indexOf("setLocalAiSwitch(false)");
     expect(routeChat).toBeGreaterThan(-1);
     expect(routeBg).toBeGreaterThan(-1);
@@ -185,6 +186,6 @@ describe("onboarding's provider choice", () => {
     fireEvent.click(screen.getByRole("button", { name: "Set up AI later" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(calls.filter((c) => c.startsWith("setLocalAiSwitch"))).toEqual([]);
-    expect(calls.filter((c) => c.startsWith("setLocalLlmRouting"))).toEqual([]);
+    expect(calls.filter((c) => c.startsWith("route") || c.startsWith("promoteEntry"))).toEqual([]);
   });
 });
