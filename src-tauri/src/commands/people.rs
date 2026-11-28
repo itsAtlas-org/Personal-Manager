@@ -113,9 +113,10 @@ pub fn update_person(
 }
 
 /// Move people to Trash. `google_delete` names the Google sources the user also asked to delete
-/// at Google (offered only for an account that is sending). Returns how many moved.
+/// at Google (offered only for an account that is sending). Returns how many moved. Async, since
+/// the sending check reads the keychain, which a sync command would do on the main thread.
 #[tauri::command]
-pub fn trash_people(
+pub async fn trash_people(
     window: tauri::Window,
     app: AppHandle,
     state: State<'_, AppState>,
@@ -906,11 +907,18 @@ mod tests {
     /// The merge preview and the duplicate snapshot say how many Google contacts a merge would
     /// update, which needs the keychain: asked before the guard is taken, and on an async command,
     /// since a sync one runs on the main thread and a keychain waiting on an unlock prompt would
-    /// freeze the app (checked as text).
+    /// freeze the app (checked as text). The Trash that also deletes at Google is the same case.
     #[test]
     fn the_merge_previews_ask_which_accounts_send_before_taking_the_guard() {
         let found = commands();
         let source = include_str!("people.rs");
+        // Trash with a Google delete reads the keychain through the sending check, so it is async
+        // for the same reason.
+        let trash = "trash_people";
+        assert!(
+            source.contains(&format!("pub async fn {trash}(")),
+            "{trash} is async"
+        );
         for (name, reads) in [
             ("merge_people_preview", "people::merge::preview("),
             ("people_duplicates_snapshot", "people::dupes::load_sending("),

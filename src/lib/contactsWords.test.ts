@@ -127,6 +127,13 @@ describe("the question before sending turns on (E21)", () => {
     expect(waitingWords(ME, { ...none, changes: 1, deletes: 1 })).toBe(
       `1 person has changes PM hasn't sent to ${ME} yet, and 1 contact you asked PM to delete from Google. Send them now?`,
     );
+    // Only deletes wait: the people count is not zero people with changes.
+    expect(waitingWords(ME, { ...none, changes: 0, deletes: 2 })).toBe(
+      `2 contacts you asked PM to delete from Google haven't been sent to ${ME} yet. Send them now?`,
+    );
+    expect(waitingWords(ME, { ...none, changes: 0, deletes: 1 })).toBe(
+      `1 contact you asked PM to delete from Google hasn't been sent to ${ME} yet. Send them now?`,
+    );
   });
 
   it("asks nothing when nothing waits, and says label changes apart from people", () => {

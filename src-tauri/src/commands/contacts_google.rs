@@ -598,8 +598,9 @@ fn sending_in(
         .collect()
 }
 
-/// What waits to be sent for an account: the changes PM owes it, and how many of them are deletes.
-/// Turning sending on with any waiting asks first (E21), and the confirm counts the deletes.
+/// What waits to be sent for an account: the people with changes PM owes it, and the contacts
+/// waiting to be deleted. Turning sending on with any waiting asks first (E21), and the confirm
+/// counts both.
 #[derive(Serialize)]
 pub struct WaitingChanges {
     pub changes: usize,
@@ -948,7 +949,12 @@ mod contacts_io {
     impl PeopleWire for Sender {
         async fn send(&self, plan: &RequestPlan) -> std::result::Result<Reply, WireError> {
             // Dev builds: never a change outside the label PM_CONTACTS_WRITE_ALLOW names, whichever
-            // path built the request. Refused before anything is sent.
+            // path built the request. Refused before anything is sent. A create first joins the
+            // allowed label (spec 7.5: "creates add it"), so a new person needs no test label.
+            #[cfg(debug_assertions)]
+            let joined = dev_allow::joining_the_label(&self.allow, plan);
+            #[cfg(debug_assertions)]
+            let plan = joined.as_ref().unwrap_or(plan);
             #[cfg(debug_assertions)]
             if plan.verb != Verb::Get {
                 let seen = self.in_label.lock().map_err(|_| WireError::Failed)?;
@@ -1111,6 +1117,40 @@ mod contacts_io {
             if member_of(&person, group) {
                 seen.insert(name.to_string());
             }
+        }
+
+        /// A createContact with the allowed group added to its memberships (a body already in it is
+        /// left as it is): what a dev build really sends for a create. `None` for any other
+        /// request, and when no one label is allowed (the rule then refuses the create anyway).
+        pub(in crate::commands) fn joining_the_label(
+            allow: &Resolved,
+            plan: &RequestPlan,
+        ) -> Option<RequestPlan> {
+            let Resolved::One { group, .. } = allow else {
+                return None;
+            };
+            if plan.verb != Verb::Post
+                || path_of(&plan.url).as_deref() != Some("people:createContact")
+            {
+                return None;
+            }
+            let mut body = plan.body.clone()?;
+            if member_of(&body, group) {
+                return None;
+            }
+            let entry = serde_json::json!({
+                "contactGroupMembership": { "contactGroupResourceName": group }
+            });
+            let object = body.as_object_mut()?;
+            match object.get_mut("memberships").and_then(Value::as_array_mut) {
+                Some(list) => list.push(entry),
+                None => {
+                    object.insert("memberships".to_string(), Value::Array(vec![entry]));
+                }
+            }
+            let mut joined = plan.clone();
+            joined.body = Some(body);
+            Some(joined)
         }
 
         fn member_of(person: &Value, group: &str) -> bool {
@@ -1381,7 +1421,9 @@ mod tests {
     #[cfg(debug_assertions)]
     #[test]
     fn dev_builds_refuse_group_writes_outside_the_allowed_label() {
-        use super::contacts_io::dev_allow::{note_read, permits, resolve, Resolved};
+        use super::contacts_io::dev_allow::{
+            joining_the_label, note_read, permits, resolve, Resolved,
+        };
         use crate::people_google::classify::Method;
         use crate::people_google::plan::{self, RequestPlan, Verb};
         use std::collections::HashSet;
@@ -1455,6 +1497,37 @@ mod tests {
         };
         assert!(permits(&allow, &into("contactGroups/77"), &seen));
         assert!(!permits(&allow, &into("contactGroups/88"), &seen));
+
+        // Creates add it: what the sender checks (and sends) has the allowed label whatever the
+        // person's own labels were, and keeps the memberships it already had.
+        let joined = |p: &RequestPlan| joining_the_label(&allow, p);
+        let elsewhere = into("contactGroups/88");
+        let sent = joined(&elsewhere).expect("a create outside the label is made to join it");
+        assert!(permits(&allow, &sent, &seen));
+        let groups: Vec<_> = sent.body.as_ref().unwrap()["memberships"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["contactGroupMembership"]["contactGroupResourceName"].clone())
+            .collect();
+        assert_eq!(
+            groups,
+            vec![
+                serde_json::json!("contactGroups/88"),
+                serde_json::json!("contactGroups/77")
+            ]
+        );
+        let bare = plan::create_contact(serde_json::json!({ "names": [] }));
+        assert!(permits(&allow, &joined(&bare).unwrap(), &seen));
+        assert!(
+            joined(&into("contactGroups/77")).is_none(),
+            "already in the label: nothing to add"
+        );
+        // Nothing else is touched: an update stays refused until its contact was read in the label.
+        assert!(joined(&update("people/c3")).is_none());
+        assert!(joined(&plan::create_group("Work")).is_none());
+        assert!(joining_the_label(&Resolved::Unset, &elsewhere).is_none());
+        assert!(!permits(&Resolved::Unset, &elsewhere, &seen));
 
         // No variable, or a name that matches nothing: no change at all.
         for refused in [Resolved::Unset, Resolved::NoMatch] {

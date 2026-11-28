@@ -1291,6 +1291,36 @@ async fn switching_on_a_local_only_person_never_creates_a_second_contact() {
 }
 
 #[tokio::test]
+async fn a_merge_never_leaves_a_second_create_beside_a_linked_contact() {
+    let env = env();
+    env.seed(vec![alex()]).await;
+    let linked = env.person("people/c1");
+    // A new person is waiting to be created, then the user merges them into the linked one.
+    let nia = new_person(&env, "Nia");
+    waiting_create(&env, nia);
+    let choices = people::merge::MergeChoices {
+        name: Some(people::merge::Side::Survivor),
+        ..Default::default()
+    };
+    env.run(|c| people::merge::merge_people(c, linked, nia, &choices).unwrap());
+    assert_eq!(
+        env.n("SELECT COUNT(*) FROM person_sources WHERE state = 'pending_create'"),
+        0
+    );
+    // The merged record is owed to the linked contact as an update; this test is about creates.
+    env.run(|c| {
+        c.execute("UPDATE person_sources SET dirty_at = NULL", [])
+            .unwrap()
+    });
+    // Only the read goes out: any createContact would be a write nobody scripted.
+    let (end, script) = env.pass(tail(), Utc::now()).await;
+    assert_eq!(end.stop, None);
+    script.finished();
+    assert_eq!(script.count(Verb::Post), 0);
+    assert_eq!(env.n("SELECT COUNT(*) FROM person_sources"), 1);
+}
+
+#[tokio::test]
 async fn a_switch_off_tick_is_cancelled_by_switching_back_on() {
     let env = env();
     env.seed(vec![alex()]).await;
@@ -2110,7 +2140,8 @@ async fn the_waiting_changes_confirm_counts_pending_deletes() {
     let source = env.source("people/c2");
     env.run(|c| people::trash_people(c, &[b], &[source]).unwrap());
     let waiting = env.run(|c| outbound::waiting_counts(c, ACCT).unwrap());
-    assert_eq!((waiting.changes, waiting.deletes), (2, 1));
+    // One person with changes, and one contact to delete: the delete is not also a person.
+    assert_eq!((waiting.changes, waiting.deletes), (1, 1));
     // Nothing waiting for an account with nothing owed.
     assert_eq!(
         env.run(|c| outbound::waiting_counts(c, "other@example.com").unwrap()),
@@ -2121,6 +2152,28 @@ async fn the_waiting_changes_confirm_counts_pending_deletes() {
             labels_deleted: 0
         }
     );
+}
+
+#[tokio::test]
+async fn the_waiting_changes_confirm_counts_people_not_links() {
+    let env = env();
+    env.seed(vec![alex(), bo()]).await;
+    let (a, b) = (env.person("people/c1"), env.person("people/c2"));
+    // The merge leaves one person with two marked links on the account, and a new person waits to
+    // be added: two people, three marked rows.
+    let choices = people::merge::MergeChoices {
+        name: Some(people::merge::Side::Survivor),
+        ..Default::default()
+    };
+    env.run(|c| people::merge::merge_people(c, a, b, &choices).unwrap());
+    let nia = new_person(&env, "Nia");
+    waiting_create(&env, nia);
+    assert_eq!(
+        env.n("SELECT COUNT(*) FROM person_sources WHERE dirty_at IS NOT NULL"),
+        3
+    );
+    let waiting = env.run(|c| outbound::waiting_counts(c, ACCT).unwrap());
+    assert_eq!((waiting.changes, waiting.deletes), (2, 0));
 }
 
 #[tokio::test]

@@ -129,14 +129,18 @@ export function waitingWords(acct: string, w: ContactsWaitingChanges): string | 
   if (w.changes === 0 && w.deletes === 0) {
     return `${labels.join(" and ")} in PM, not sent to ${acct} yet. Send them now?`;
   }
+  const contacts = `${w.deletes} ${w.deletes === 1 ? "contact" : "contacts"} you asked PM to delete from Google`;
+  // Only deletes wait (a count of people is separate from them): no "0 people have changes".
+  if (w.changes === 0) {
+    return `${contacts} ${w.deletes === 1 ? "hasn't" : "haven't"} been sent to ${acct} yet.${
+      labelsSaid ? ` ${labelsSaid}` : ""
+    } Send them now?`;
+  }
   const people =
     w.changes === 1
       ? `1 person has changes PM hasn't sent to ${acct} yet`
       : `${w.changes} people have changes PM hasn't sent to ${acct} yet`;
-  const deletes =
-    w.deletes > 0
-      ? `, and ${w.deletes} ${w.deletes === 1 ? "contact" : "contacts"} you asked PM to delete from Google`
-      : "";
+  const deletes = w.deletes > 0 ? `, and ${contacts}` : "";
   return `${people}${deletes}.${labelsSaid ? ` ${labelsSaid}` : ""} Send them now?`;
 }
 

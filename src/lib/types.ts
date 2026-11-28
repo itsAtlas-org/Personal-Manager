@@ -1510,8 +1510,8 @@ export type ContactChange =
     };
 
 /** What waits to be sent for an account (`commands::contacts_google::WaitingChanges`): the
- *  changes PM owes it, and how many of those are deletes. Labels renamed or deleted in PM are
- *  counted apart: they are not people or contacts. */
+ *  people with changes PM owes it, and the contacts waiting to be deleted (not people with
+ *  changes). Labels renamed or deleted in PM are counted apart: they are not people or contacts. */
 export interface ContactsWaitingChanges {
   changes: number;
   deletes: number;

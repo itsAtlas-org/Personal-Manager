@@ -39,6 +39,8 @@ use super::sources::parse_ident_list;
 use super::{
     empty_to_none, in_tx, new_ident, no_such_person, now, refuse, rekey_person,
     require_transaction, touch_people, LeapDay, DETAILS_MAX, LABELS_PER_PERSON_MAX, NOTES_MAX,
+    PROVIDER_GOOGLE, STATE_GONE, STATE_LINKED, STATE_LOCAL_ONLY, STATE_PENDING_CREATE,
+    STATE_PENDING_DELETE,
 };
 use crate::error::{Error, Result};
 
@@ -643,6 +645,9 @@ pub struct UndoStep {
     folded_projects: Vec<(String, String)>,
     added_projects: Vec<String>,
     moved_sources: Vec<i64>,
+    /// Waiting creates the merge dropped because the survivor already has a contact (or another
+    /// create) on that account, as they stood after the move; Undo puts them back first.
+    dropped_creates: Vec<RowImage>,
     pairs_before: Vec<RowImage>,
     /// The pair rows the merge wrote, `(low, high)`.
     pairs_created: Vec<(String, String)>,
@@ -990,6 +995,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         "UPDATE person_sources SET person_id = ?1 WHERE person_id = ?2",
         params![into, from],
     )?;
+    let dropped_creates = drop_redundant_creates(tx, into)?;
 
     // "Not the same person" pairs naming the folded uid move to the survivor's, ordered low to
     // high, and a pair that would name the survivor twice (the two were marked distinct) is
@@ -1092,9 +1098,69 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         folded_projects,
         added_projects,
         moved_sources,
+        dropped_creates,
         pairs_before,
         pairs_created,
     })
+}
+
+/// After the sources moved: one person must never send two creates for one Google account, nor a
+/// create beside a contact they already have there (that would make a second real contact). A
+/// create not yet sent (`dirty_at` set) is dropped when the person has a linked, local-only, gone
+/// or waiting-to-delete source on the account, or a create already sent there; of several unsent
+/// creates the lowest id stays. A create already sent is never dropped, so a lost answer can still
+/// be found by its `pm.uid`. Returns the dropped rows so Undo can put them back.
+fn drop_redundant_creates(tx: &Connection, person: i64) -> Result<Vec<RowImage>> {
+    let accounts: Vec<String> = {
+        let mut stmt = tx.prepare(
+            "SELECT DISTINCT account FROM person_sources \
+              WHERE person_id = ?1 AND provider = ?2 AND state = ?3 AND dirty_at IS NOT NULL",
+        )?;
+        let rows = stmt
+            .query_map(
+                params![person, PROVIDER_GOOGLE, STATE_PENDING_CREATE],
+                |r| r.get(0),
+            )?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        rows
+    };
+    let mut dropped = Vec::new();
+    for acct in accounts {
+        let covered: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM person_sources WHERE person_id = ?1 AND provider = ?2 \
+                AND account = ?3 AND (state IN (?4, ?5, ?6, ?7) \
+                     OR (state = ?8 AND dirty_at IS NULL)))",
+            params![
+                person,
+                PROVIDER_GOOGLE,
+                acct,
+                STATE_LINKED,
+                STATE_LOCAL_ONLY,
+                STATE_GONE,
+                STATE_PENDING_DELETE,
+                STATE_PENDING_CREATE
+            ],
+            |r| r.get(0),
+        )?;
+        let waiting = ids_of(
+            tx,
+            "SELECT id FROM person_sources WHERE person_id = ?1 AND provider = ?2 \
+                AND account = ?3 AND state = ?4 AND dirty_at IS NOT NULL ORDER BY id",
+            &[
+                int(person),
+                text(PROVIDER_GOOGLE),
+                text(&acct),
+                text(STATE_PENDING_CREATE),
+            ],
+        )?;
+        // Nothing else covers the account: the oldest waiting create is the one that stays.
+        let kept = usize::from(!covered);
+        for id in waiting.into_iter().skip(kept) {
+            dropped.extend(images(tx, "person_sources", "id = ?1", &[int(id)])?);
+            tx.execute("DELETE FROM person_sources WHERE id = ?1", params![id])?;
+        }
+    }
+    Ok(dropped)
 }
 
 /// What a merge answers: who stays, by what name, and how many merges it was.
@@ -1305,6 +1371,11 @@ fn undo_step(tx: &Connection, s: &UndoStep) -> Result<()> {
              SELECT ?1, name, ?3 FROM projects WHERE name = ?2",
             params![s.folded, project, created_at],
         )?;
+    }
+    // The dropped creates come back with their own ids on the survivor, then the loop below moves
+    // the folded person's own back with the rest.
+    for create in &s.dropped_creates {
+        create.insert(tx, "person_sources", false)?;
     }
     for source in &s.moved_sources {
         tx.execute(

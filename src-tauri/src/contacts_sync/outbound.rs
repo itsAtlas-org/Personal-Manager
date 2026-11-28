@@ -155,9 +155,10 @@ pub fn has_work(conn: &Connection, acct: &str, scope: Option<&str>, held: &[i64]
 /// changes wait for a restore).
 #[derive(Debug, PartialEq, Eq)]
 pub struct Waiting {
-    /// People with a marked link or an unsent create, and contacts waiting to be deleted.
+    /// People with a marked link or an unsent create (spec 9.4): a person with two marked links on
+    /// the account counts once, and a contact waiting to be deleted is counted in `deletes` only.
     pub changes: usize,
-    /// Contacts the user asked PM to delete from Google (a subset of the people above).
+    /// Contacts the user asked PM to delete from Google, whether or not the person is still in PM.
     pub deletes: usize,
     /// Labels renamed in PM that Google hasn't been told about.
     pub labels_renamed: usize,
@@ -167,7 +168,7 @@ pub struct Waiting {
 
 pub fn waiting_counts(conn: &Connection, acct: &str) -> Result<Waiting> {
     let marked: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM person_sources WHERE provider = ?1 AND account = ?2 \
+        "SELECT COUNT(DISTINCT person_id) FROM person_sources WHERE provider = ?1 AND account = ?2 \
             AND state IN (?3, ?4) AND dirty_at IS NOT NULL",
         params![PROVIDER, acct, STATE_LINKED, STATE_PENDING_CREATE],
         |r| r.get(0),
@@ -182,7 +183,7 @@ pub fn waiting_counts(conn: &Connection, acct: &str) -> Result<Waiting> {
         .filter(|o| o.kind == OP_RENAME)
         .count();
     Ok(Waiting {
-        changes: (marked + deletes) as usize,
+        changes: marked as usize,
         deletes: deletes as usize,
         labels_renamed,
         labels_deleted: outbox::label_deletes_owed(conn, acct)?,

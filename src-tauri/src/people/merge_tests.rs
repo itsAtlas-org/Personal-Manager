@@ -1222,6 +1222,107 @@ fn a_merge_preview_counts_a_person_with_one_link_and_a_person_with_none() {
     assert_eq!(merge::preview(&conn, b, a, &on).unwrap().google_links, 1);
 }
 
+/// A create on `acct` for `person_id`: waiting to be sent (`dirty_at` set) or already sent.
+fn create_on(conn: &Connection, person_id: i64, acct: &str, sent: bool) -> i64 {
+    google_link(conn, Some(person_id), acct, None, "pending_create");
+    let id = conn.last_insert_rowid();
+    if !sent {
+        conn.execute(
+            "UPDATE person_sources SET dirty_at = '2026-11-27T10:00:00.000Z' WHERE id = ?1",
+            params![id],
+        )
+        .unwrap();
+    }
+    id
+}
+
+fn creates_of(conn: &Connection, person_id: i64, acct: &str) -> Vec<i64> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id FROM person_sources WHERE person_id = ?1 AND account = ?2 \
+                AND state = 'pending_create' ORDER BY id",
+        )
+        .unwrap();
+    let rows = stmt
+        .query_map(params![person_id, acct], |r| r.get(0))
+        .unwrap();
+    rows.map(|r| r.unwrap()).collect()
+}
+
+#[test]
+fn a_merge_drops_a_waiting_create_beside_a_contact_the_survivor_has_and_undo_puts_it_back() {
+    let (_d, conn) = store();
+    let a = person(&conn, "Sam", "Reed");
+    let b = person(&conn, "Sam", "Reed");
+    google_link(
+        &conn,
+        Some(a),
+        "me@example.com",
+        Some("people/c1"),
+        "linked",
+    );
+    let waiting = create_on(&conn, b, "me@example.com", false);
+    let elsewhere = create_on(&conn, b, "other@example.com", false);
+    let before = sources_on_disk(&conn);
+
+    let step = merge_ab(&conn, a, b);
+    assert!(
+        creates_of(&conn, a, "me@example.com").is_empty(),
+        "no second create beside the linked contact"
+    );
+    assert_eq!(
+        creates_of(&conn, a, "other@example.com"),
+        vec![elsewhere],
+        "an account the survivor has no contact on still gets its create"
+    );
+
+    assert_eq!(merge::undo_steps(&conn, &[step]).unwrap(), 1);
+    assert_eq!(creates_of(&conn, b, "me@example.com"), vec![waiting]);
+    assert_eq!(sources_on_disk(&conn), before);
+}
+
+#[test]
+fn a_merge_leaves_one_waiting_create_when_both_people_had_one() {
+    let (_d, conn) = store();
+    let a = person(&conn, "Sam", "Reed");
+    let b = person(&conn, "Sam", "Reed");
+    let first = create_on(&conn, a, "me@example.com", false);
+    create_on(&conn, b, "me@example.com", false);
+    let before = sources_on_disk(&conn);
+
+    let step = merge_ab(&conn, a, b);
+    assert_eq!(creates_of(&conn, a, "me@example.com"), vec![first]);
+    merge::undo_steps(&conn, &[step]).unwrap();
+    assert_eq!(sources_on_disk(&conn), before);
+}
+
+#[test]
+fn a_merge_keeps_a_create_already_sent_and_drops_the_waiting_one_beside_it() {
+    let (_d, conn) = store();
+    let a = person(&conn, "Sam", "Reed");
+    let b = person(&conn, "Sam", "Reed");
+    // The survivor's create went out and its answer was lost; the folded person's was not sent.
+    let sent = create_on(&conn, b, "me@example.com", true);
+    create_on(&conn, a, "me@example.com", false);
+    merge_ab(&conn, a, b);
+    assert_eq!(creates_of(&conn, a, "me@example.com"), vec![sent]);
+
+    // A sent create beside a linked contact is kept: its answer may still turn up.
+    let (_d2, conn) = store();
+    let a = person(&conn, "Sam", "Reed");
+    let b = person(&conn, "Sam", "Reed");
+    google_link(
+        &conn,
+        Some(a),
+        "me@example.com",
+        Some("people/c1"),
+        "linked",
+    );
+    let sent = create_on(&conn, b, "me@example.com", true);
+    merge_ab(&conn, a, b);
+    assert_eq!(creates_of(&conn, a, "me@example.com"), vec![sent]);
+}
+
 #[test]
 fn the_nothing_differs_report_counts_each_persons_links_once() {
     let (_d, conn) = store();
