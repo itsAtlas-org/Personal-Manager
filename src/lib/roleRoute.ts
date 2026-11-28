@@ -12,6 +12,7 @@ import {
   directInfo,
   isDirect,
   isEligible,
+  LOCAL_ELSEWHERE_NAME,
   providerName,
   providerView,
   readsFree,
@@ -64,10 +65,6 @@ const SHORT: Record<string, string> = {
 export function shortName(provider: string): string {
   return SHORT[provider] ?? providerName(provider);
 }
-
-/** What a Local row is called where it names a place. The same words as the card and the strip
- *  (Rust's `local_company`): "your Local AI server" when the server is another machine. */
-export const LOCAL_ELSEWHERE_NAME = "Your Local AI server";
 
 /** The provider chip: "Claude, your key", "OpenRouter", "This computer" ("Your Local AI server"
  *  when Local AI is on another machine). */
@@ -122,6 +119,9 @@ export function statusText(status: RouteRowStatus, provider: string): string {
       const at = clockOf(status.since);
       return `Not working${at ? ` since ${at}` : ""}${status.reason ? `: ${status.reason}` : ""}`;
     }
+    // The company has retired the model. The row stays where the person put it; Remove is the way out.
+    case "retired":
+      return `No longer offered by ${name}`;
     case "local_off":
       return "Local AI is off";
     case "no_local_model":
@@ -283,7 +283,7 @@ export function somethingElseUsable(
 
 // `headIndex` and `fallbackCount` (the footer's "+N") live in directProviders.ts beside `footerRow`,
 // which this file's own imports come from; they are re-exported for the pages that word the list.
-export { fallbackCount, headIndex } from "./directProviders";
+export { fallbackCount, headIndex, LOCAL_ELSEWHERE_NAME } from "./directProviders";
 
 /** "Claude isn't working, Gemini is next": the composer chip's line when the FIRST row is down and a
  *  later one can answer. Null when the head is fine, or nothing is behind it.
@@ -384,6 +384,10 @@ export interface LocalFacts {
   /** Local AI points at a server on ANOTHER machine (the loopback test the rows and the card make):
    *  the section then says "Your Local AI server", because the text leaves this computer. */
   elsewhere?: boolean;
+  /** Where the page that draws the picker turns Local AI on and picks its model, when it is not the
+   *  AI & Models tab (the first-run setup has an "On this device" choice above its lists, and no
+   *  Local AI tab or switch below them). Said in the section's line in place of the tab's words. */
+  where?: { off: string; noModel: string };
 }
 export interface PickerSection {
   provider: CloudProviderId | "local";
@@ -414,12 +418,17 @@ export function sectionFor(
       return {
         provider,
         title,
-        line: "Local AI is off. Turn it on just below the lists first.",
+        line: local.where?.off ?? "Local AI is off. Turn it on just below the lists first.",
         blocked: true,
       };
     }
     if (!local.model) {
-      return { provider, title, line: "Pick a local model in Local AI first", blocked: true };
+      return {
+        provider,
+        title,
+        line: local.where?.noModel ?? "Pick a local model in Local AI first",
+        blocked: true,
+      };
     }
     return { provider, title, line: null, blocked: false };
   }

@@ -588,8 +588,9 @@ pub(crate) fn offers_for(failed: &Failed, facts: &Facts, tried: &[EntryRef]) -> 
 }
 
 /// The most entries a turn's tried list keeps: the page is untrusted, and a list is only ever an
-/// exclusion.
-const MAX_TRIED: usize = 8;
+/// exclusion. Sized for a whole list (it holds at most 50 rows, and a run of OpenRouter rows that
+/// failed together puts every one of them here), so a long run can never push its own rows out.
+const MAX_TRIED: usize = 60;
 
 /// The entries tried so far for this turn: what the page handed back, plus the attempt that just
 /// failed. A cloud failure with no model known is named by its provider alone (an empty model), which
@@ -752,6 +753,9 @@ fn list_row(
                     .iter()
                     .find(|f| f.provider == *provider)
                     .filter(|f| f.gate_ok && !f.limit_reached && !down(*provider, model))
+                    // A model its company has retired stays in the person's list, but is never
+                    // offered as a way out.
+                    .filter(|_| !crate::route::is_retired(entry))
                     .and_then(|f| {
                         direct_models::find(model).map(|m| {
                             direct_offer(
@@ -980,6 +984,62 @@ mod tests {
             FailureClass::Busy,
         );
         assert_eq!(keys(&offers_for(&f, &facts))[0], "openrouter:x/first");
+    }
+
+    /// A model its company has retired stays in the person's list, but the card never offers it as
+    /// a way out; the same row, not retired, is offered as before.
+    #[test]
+    fn a_retired_row_of_the_list_is_never_offered_by_the_card() {
+        use crate::route::Entry;
+        let directs = vec![direct(CloudProvider::Anthropic, true, false, &CLAUDE)];
+        let entry = Entry::Cloud {
+            provider: CloudProvider::Anthropic,
+            model: CLAUDE[0].0.into(),
+            effort: None,
+        };
+        assert!(list_row(&entry, &directs, None, true).offer.is_some());
+        let _retired = direct_models::RetiredForTest::ids(&[CLAUDE[0].0]);
+        let r = list_row(&entry, &directs, None, true);
+        assert!(r.offer.is_none());
+        // It keeps its place in the list so the rows after it are still found by position.
+        assert_eq!(r.model, CLAUDE[0].0);
+    }
+
+    /// Rows already named as tried (a whole OpenRouter run, as the chat widens it) are not offered
+    /// again, though they sit after the failed row in the list and could each answer.
+    #[test]
+    fn the_rest_of_an_openrouter_run_that_failed_is_not_offered() {
+        let list = vec![
+            row("openrouter", "v/a", true),
+            row("openrouter", "v/b", true),
+            row("anthropic", "anthropic/claude-sonnet-5-5", true),
+            row("openrouter", "v/c", true),
+        ];
+        let f = failed(
+            Some(CloudProvider::OpenRouter),
+            Some("v/a"),
+            FailureClass::Busy,
+        );
+        let facts = with_list(list);
+        // Without the widening the sibling is the first offer: the bug.
+        let narrow = list_offers(&f, &facts, &tried_with(&f, &[]));
+        assert_eq!(narrow[0].key, "openrouter:v/b");
+        // With the whole run named as tried, it is gone and the next company comes first.
+        let run = [
+            EntryRef {
+                provider: "openrouter".into(),
+                model: "v/b".into(),
+            },
+            EntryRef {
+                provider: "openrouter".into(),
+                model: "v/a".into(),
+            },
+        ];
+        let wide = list_offers(&f, &facts, &tried_with(&f, &run));
+        assert_eq!(
+            wide.iter().map(|o| o.key.as_str()).collect::<Vec<_>>(),
+            ["anthropic:anthropic/claude-sonnet-5-5", "openrouter:v/c"]
+        );
     }
 
     fn keys(o: &[Offer]) -> Vec<String> {
@@ -1336,6 +1396,18 @@ mod tests {
             })
             .collect();
         assert!(tried_with(&claude, &many).len() <= MAX_TRIED + 1);
+
+        // A long run of OpenRouter rows that failed together is kept whole: none of its own rows is
+        // pushed out of the exclusion list (they would be offered back as "something else").
+        let run: Vec<EntryRef> = (0..12)
+            .map(|i| EntryRef {
+                provider: "openrouter".into(),
+                model: format!("v/run-{i}"),
+            })
+            .collect();
+        let kept = tried_with(&claude, &run);
+        assert!(run.iter().all(|r| kept.contains(r)), "{kept:?}");
+        assert_eq!(kept.len(), run.len() + 1);
     }
 
     /// A refusal's headline does not say the model is down: it answered, and said no.
@@ -1444,7 +1516,7 @@ mod tests {
         assert!(offers[0].data_note.contains("free tier may train"));
     }
 
-    /// Opted out, no key or an unreadable keychain: each fails the same gate the role setter uses.
+    /// Opted out, no key or an unreadable keychain: each fails the same gate a list write uses.
     #[test]
     fn a_provider_that_is_off_or_keyless_builds_no_offer() {
         for (opted_in, key) in [

@@ -17,11 +17,11 @@ import {
   resetLocalAiSettings,
   setLocalLlmEndpoint,
   setLocalLlmRoleModel,
-  setLocalLlmRouting,
   setLocalModelRescanCadence,
   setLocalModelScanDir,
 } from "../../lib/ipc";
 import type { LocalRole } from "../../lib/localModelState";
+import { placeThisComputer } from "../../lib/routeSteps";
 import type {
   LocalBetterFit,
   LocalLlmConfig,
@@ -557,7 +557,7 @@ function LocalAiTab({
         await setLocalLlmRoleModel("background", plan.models.background);
       for (const role of ["chat", "background"] as const) {
         const pref = plan.routing[role];
-        if (pref) await setLocalLlmRouting(role, pref);
+        if (pref) await placeThisComputer(role, pref);
       }
       setJustAssigned(true);
     } catch (e) {

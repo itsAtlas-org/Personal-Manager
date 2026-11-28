@@ -684,6 +684,9 @@ pub(crate) fn providers_in(conn: &Connection, role: Role) -> Result<Vec<CloudPro
     };
     let mut out: Vec<CloudProvider> = Vec::new();
     for entry in &route.entries[..reach] {
+        // A retired row still counts here: readiness is "has a key", the first-run gate must not
+        // pop the setup wizard over a person who has keys and a list, and the send says why the
+        // role stops (`list_plan::ALL_RETIRED_SENTENCE`).
         if let crate::route::Entry::Cloud { provider, .. } = entry {
             let on = !provider.is_direct() || crate::direct_providers::opted_in(conn, *provider)?;
             if on && !out.contains(provider) {
@@ -1243,8 +1246,9 @@ pub(crate) const LOCAL_CHAT_MODEL_KEY: &str = "local_llm_chat_model";
 pub(crate) const LOCAL_BACKGROUND_MODEL_KEY: &str = "local_llm_background_model";
 
 /// Settings keys for [`Emptied`], `"true"` or absent. Written by `local_ai_switch::write_off`;
-/// deleted when a model or a routing is chosen for the role (`local_ai::set_local_llm_role_model`,
-/// `set_local_llm_routing`), when the server is forgotten while Local AI is on
+/// deleted when a model is chosen for the role (`local_ai::set_local_llm_role_model`) or a list edit
+/// leaves the role without this computer's row (`route::edit::save`), when the server is forgotten
+/// while Local AI is on
 /// (`clear_local_llm_endpoint`), and by the Local AI tab's reset.
 pub(crate) const CHAT_MODEL_EMPTIED_KEY: &str = "local_llm_chat_model_emptied";
 pub(crate) const BACKGROUND_MODEL_EMPTIED_KEY: &str = "local_llm_background_model_emptied";
@@ -1642,7 +1646,7 @@ pub(crate) fn local_offer_model(app: &AppHandle, role: Role) -> Option<LocalOffe
 /// The ONE-ENTRY plan for a reply the person chose to send to a specific model (a click on the
 /// not-working card): a single attempt on exactly that entry, no walk, no fallback, for this turn
 /// only. The entry comes from the webview, so NOTHING about it is trusted: a direct provider passes
-/// the same entry gate the role setter uses (opted in, a readable key, not paused where the person
+/// the same entry gate the list's write gate uses (opted in, a readable key, not paused where the person
 /// is, which is what refuses a free Gemini key in the UK) and the model must be a catalogue row (so
 /// Mythos is never reachable); OpenRouter's model must be one the person already lists; the local
 /// model must be the one chosen for the role with Local AI on. A mod never comes through here: this
@@ -1708,7 +1712,7 @@ pub(crate) fn plan_for_entry(
 
 /// The one-entry plan for a direct provider, from what the world says. PURE. The entry gate is asked
 /// FIRST (opted in, a readable key, not paused where the person is), so a free Gemini key in the UK
-/// is refused here exactly as the role setter refuses it; the model must then be a catalogue row for
+/// is refused here exactly as the list's write gate refuses it; the model must then be a catalogue row for
 /// that provider (so a made-up id and Mythos, which is not in the catalogue, are refused); the arm
 /// carries that ONE model, the role's stored effort only if this model offers it, and the key's
 /// tier only when it was stored beside this key.
@@ -3473,15 +3477,15 @@ pub fn no_provider_message_for(app: &AppHandle, role: Role) -> String {
                         model: Some(model.clone()),
                         local_elsewhere: false,
                     },
-                    unusable: if provider.is_direct() && !on.contains(provider) {
-                        Some(crate::error::SkipReason::NotOnForYou)
-                    } else {
-                        match key_for(*provider, role) {
-                            Ok(Some(_)) => None,
-                            Ok(None) => Some(crate::error::SkipReason::NoKey),
-                            Err(_) => Some(crate::error::SkipReason::KeyUnreadable),
-                        }
-                    },
+                    unusable: cloud_row_unusable(
+                        crate::route::is_retired(e),
+                        provider.is_direct() && !on.contains(provider),
+                        || {
+                            key_for(*provider, role)
+                                .map(|k| k.is_some())
+                                .map_err(|_| ())
+                        },
+                    ),
                 },
             })
             .collect();
@@ -3497,6 +3501,30 @@ pub fn no_provider_message_for(app: &AppHandle, role: Role) -> String {
         }
     }
     no_provider_message_with(&prefs, role)
+}
+
+/// Why a cloud row of a person's list cannot answer, in the order a person would fix it: a model
+/// that is no longer offered first (nothing to switch on or key), then a provider that is not turned
+/// on, then its key. `key` is asked only when nothing earlier decided, so a retired row never reads
+/// the keychain. `Err` is a key PM could not read. Pure, so the sentence a role stops with is
+/// tested without a keychain.
+pub(crate) fn cloud_row_unusable(
+    retired: bool,
+    provider_not_on: bool,
+    key: impl FnOnce() -> std::result::Result<bool, ()>,
+) -> Option<crate::error::SkipReason> {
+    use crate::error::SkipReason;
+    if retired {
+        Some(SkipReason::Retired)
+    } else if provider_not_on {
+        Some(SkipReason::NotOnForYou)
+    } else {
+        match key() {
+            Ok(true) => None,
+            Ok(false) => Some(SkipReason::NoKey),
+            Err(()) => Some(SkipReason::KeyUnreadable),
+        }
+    }
 }
 
 /// What a role on a direct provider says when that provider's key isn't on this device.
@@ -4293,10 +4321,10 @@ mod tests {
         assert!(!RoutePlan::Cloud(arm).is_power_routed());
     }
 
-    /// The re-send is gated like the role setter: a free Gemini key in the UK, a provider that is
+    /// The re-send is gated like a list write: a free Gemini key in the UK, a provider that is
     /// off, a missing key and an unreadable keychain are each refused BEFORE a plan exists.
     #[test]
-    fn a_forced_entry_is_refused_by_the_same_gate_as_the_role_setter() {
+    fn a_forced_entry_is_refused_by_the_same_gate_as_a_list_write() {
         use crate::region::region_of_on;
         let d = direct(CloudProvider::Gemini);
         let uk = region_of_on(Some("Europe/London"), false);
@@ -4832,6 +4860,48 @@ mod tests {
             "openrouter"
         );
         assert_eq!(CloudProvider::OpenAi.display_name(), "OpenAI");
+    }
+
+    /// A list whose every row is a model that is no longer offered stops the role with the ONE
+    /// sentence that points to the list, and a retired row is judged before the keychain is asked
+    /// (the seam `no_provider_message_for` maps each row through).
+    #[test]
+    fn a_list_of_only_retired_rows_stops_the_role_with_the_sentence_that_points_to_the_list() {
+        use crate::error::{AttemptEntry, SkipReason};
+        let must_not_read =
+            || -> std::result::Result<bool, ()> { panic!("a retired row reads no key") };
+        assert_eq!(
+            cloud_row_unusable(true, true, must_not_read),
+            Some(SkipReason::Retired)
+        );
+        assert_eq!(
+            cloud_row_unusable(false, true, must_not_read),
+            Some(SkipReason::NotOnForYou)
+        );
+        assert_eq!(cloud_row_unusable(false, false, || Ok(true)), None);
+        assert_eq!(
+            cloud_row_unusable(false, false, || Ok(false)),
+            Some(SkipReason::NoKey)
+        );
+        assert_eq!(
+            cloud_row_unusable(false, false, || Err(())),
+            Some(SkipReason::KeyUnreadable)
+        );
+        let rows: Vec<list_plan::RowStatus> = ["a", "b"]
+            .iter()
+            .map(|m| list_plan::RowStatus {
+                entry: AttemptEntry {
+                    provider: Some(CloudProvider::Anthropic),
+                    model: Some((*m).to_string()),
+                    local_elsewhere: false,
+                },
+                unusable: cloud_row_unusable(true, false, must_not_read),
+            })
+            .collect();
+        assert_eq!(
+            list_plan::explain(&rows, false),
+            list_plan::ALL_RETIRED_SENTENCE
+        );
     }
 
     /// The missing-key sentence (the state a restore onto a new machine leaves) names the provider

@@ -321,13 +321,6 @@ export const recheckDirectKey = (provider: CloudProviderId) =>
 export const clearDirectKey = (provider: CloudProviderId) =>
   invoke<RoleMove[]>("clear_direct_key", { provider });
 
-/** Choose which cloud provider answers a role. "openrouter" is always allowed; a direct provider
- *  only when it is opted in and its key is there (the error says which is missing). In terms of the
- *  role's list: every cloud row becomes that provider's and this computer's row stays where it is.
- *  Kept for the one-provider controls and the setup wizard until the list editor replaces them. */
-export const setRoleCloudProvider = (role: RoleName, provider: CloudProviderId) =>
-  invoke<void>("set_role_cloud_provider", { role, provider });
-
 // ---- A role's ordered list of models (commands/routes.rs) ----
 // Not `set_*`: a refused edit must never show the Settings "Saved" tick, and the editor announces
 // its own results. Every row is checked in Rust before it is stored (a provider must be on, keyed and
@@ -369,9 +362,11 @@ export const routeReset = (role: RoleName) => invoke<RouteEdited>("route_reset",
 export const promoteEntry = (role: RoleName, provider: CloudProviderId | "local", model: string) =>
   invoke<RouteEdited>("promote_entry", { role, provider, model });
 
-/** "Try again now": forget that this provider was remembered as not working. */
-export const routeTryAgain = (provider: CloudProviderId) =>
-  invoke<void>("route_try_again", { provider });
+/** "Try again now" on one row: forget that THIS row was remembered as not working, both the mark on
+ *  its provider (a bad key, a rate limit) and the one on its model (busy, gone, settings out of
+ *  date). Another model of the same provider that failed for its own reason stays remembered. */
+export const routeTryAgain = (provider: CloudProviderId, model: string) =>
+  invoke<void>("route_try_again", { provider, model });
 
 /** Fires when a list was edited or a row's health may have changed. */
 export const onRouteChanged = (handler: () => void): Promise<UnlistenFn> =>
@@ -466,28 +461,11 @@ export const getPref = (key: string) => invoke<string | null>("get_pref", { key 
  *  Pinboard is a mod now and its old board row is a frozen snapshot only Rust reads. */
 export const setPref = (key: string, value: string) => invoke<void>("set_pref", { key, value });
 
-/** Ordered preferred chat models (first = primary). Answers how many saved models the first edit of
- *  a list nobody had edited left out because they were not in use (0 on every later edit), so the
- *  caller can say it, as the list editor does. */
-export const setChatModels = (models: string[]) => invoke<number>("set_chat_models", { models });
-
 /** The context meter's "use a larger model": this one OpenRouter model goes where chat's first
  *  OpenRouter row stands and no other row moves. Answers how many saved models the first edit of a
- *  list nobody had edited left out, as `setChatModels` does. */
+ *  list nobody had edited left out, as the list edits do. */
 export const switchToLargerChatModel = (model: string) =>
   invoke<number>("use_larger_chat_model", { model });
-
-/** Ordered preferred background models (sorting proposals + Learning You). */
-export const setBackgroundModels = (models: string[]) =>
-  invoke<void>("set_background_models", { models });
-
-/** Toggle auto-switch (fallback to the next model on a rate-limit) for chat. */
-export const setChatAutoSwitch = (enabled: boolean) =>
-  invoke<void>("set_chat_auto_switch", { enabled });
-
-/** Toggle auto-switch for background work. */
-export const setBackgroundAutoSwitch = (enabled: boolean) =>
-  invoke<void>("set_background_auto_switch", { enabled });
 
 /** The OpenRouter model catalogue (id, name, pricing) for the Settings picker. */
 export const listModels = () => invoke<ModelInfo[]>("list_models");
@@ -771,7 +749,7 @@ export function sendMessage(
   showThinking = false,
   /** A click on the "not working" card: send THIS turn to exactly this model, once. The backend
    *  checks it against the person's own keys, settings and catalogue before anything is sent, and
-   *  refuses it (as the role setters would) when it isn't allowed. Absent for every ordinary send. */
+   *  refuses it (as a list write would) when it isn't allowed. Absent for every ordinary send. */
   routeOverride: EntryRef | null = null,
   /** The entries the card said were already tried for this turn, echoed back on a re-send so the next
    *  card never offers one again. Only an exclusion list; nothing is sent to any of them. */
@@ -2440,12 +2418,6 @@ export const clearLocalLlmEndpoint = () => invoke<void>("clear_local_llm_endpoin
 /** Assign (or clear, with an empty string) the model for a role. */
 export const setLocalLlmRoleModel = (role: "chat" | "background", model: string) =>
   invoke<void>("set_local_llm_role_model", { role, model });
-
-/** Set a role's routing preference. */
-export const setLocalLlmRouting = (
-  role: "chat" | "background",
-  pref: "cloud" | "local" | "local-then-cloud",
-) => invoke<void>("set_local_llm_routing", { role, pref });
 
 /** Store / clear the optional bearer token for a remote OpenAI-compatible endpoint (OS keychain). */
 export const setLocalLlmToken = (token: string) => invoke<void>("set_local_llm_token", { token });

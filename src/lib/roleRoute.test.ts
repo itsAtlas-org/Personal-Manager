@@ -133,6 +133,9 @@ describe("chips and names", () => {
 describe("a row's status words", () => {
   it("is the brief's list, and never the row's own colour", () => {
     expect(statusText({ kind: "ready" }, "anthropic")).toBe("Ready");
+    // A model its company has retired stays in the list and says so, by company.
+    expect(statusText({ kind: "retired" }, "anthropic")).toBe("No longer offered by Anthropic");
+    expect(statusText({ kind: "retired" }, "gemini")).toBe("No longer offered by Google Gemini");
     expect(statusText({ kind: "not_on" }, "anthropic")).toBe("Turn on Anthropic in Your own keys");
     expect(statusText({ kind: "no_key" }, "gemini")).toBe("No key saved");
     expect(statusText({ kind: "paused_region" }, "gemini")).toBe("Paused where you are");

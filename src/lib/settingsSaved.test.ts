@@ -13,7 +13,7 @@ describe("isSettingWrite", () => {
     for (const cmd of [
       "set_openrouter_key",
       "set_time_zone",
-      "set_chat_models",
+      "set_local_llm_role_model",
       "set_indexing_speed",
       "set_reranking",
       "set_app_lock",
@@ -26,9 +26,9 @@ describe("isSettingWrite", () => {
       "set_local_llm_endpoint",
       "set_help_mode",
       "set_pref",
-      // Your own provider keys: the opt-in, the role's provider, the tick-box.
+      // Your own provider keys: the opt-in, the daily limit, the tick-box.
       "set_direct_opt_in",
-      "set_role_cloud_provider",
+      "set_daily_limit",
       "set_direct_data_sharing",
     ]) {
       expect(isSettingWrite(cmd)).toBe(true);

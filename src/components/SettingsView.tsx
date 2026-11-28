@@ -6,12 +6,7 @@ import {
   getSettings,
   hasOpenRouterKey,
   languageOptions,
-  setBackgroundAutoSwitch,
-  setBackgroundModels,
-  setChatAutoSwitch,
-  setChatModels,
   setIndexingSpeed,
-  setLocalLlmRouting,
   setOnboardingDone,
   setOpenRouterKey,
   setTimeZone,
@@ -25,6 +20,7 @@ import {
   useLocalAiSwitch,
 } from "../lib/localAiSwitch";
 import { directReady } from "../lib/directProviders";
+import { placeThisComputer } from "../lib/routeSteps";
 import { useDirectProviders } from "../lib/useDirectProviders";
 import { useMcpOffered } from "../lib/mcpOffered";
 import { BackupSettings } from "./BackupSettings";
@@ -37,9 +33,8 @@ import { DeveloperSettings } from "./settings/DeveloperSettings";
 import { GeneralSettings } from "./settings/GeneralSettings";
 import { AccessibilitySettings } from "./settings/AccessibilitySettings";
 import { SearchSettings } from "./settings/SearchSettings";
-import { ModelListEditor } from "./ModelListEditor";
 import { OnboardingLocalConnect } from "./onboarding/OnboardingLocalConnect";
-import { OnboardingDirectKey } from "./settings/OnboardingDirectKey";
+import { OnboardingModels } from "./settings/OnboardingModels";
 import { ModNoticeStrips } from "./mods/ModNoticeStrips";
 import { ModsStrips } from "./mods/ModsStrips";
 import { PinboardMoveStrips } from "./mods/PinboardMoveStrips";
@@ -128,14 +123,6 @@ export function SettingsView({
   // Onboarding switched it on itself, so finishing with the cloud choice switches it back off.
   // A switch that was already on (an existing local user back in the wizard) is theirs, and left.
   const switchedOnHere = useRef(false);
-  const [chatModels, setChatModelsState] = useState<string[]>([]);
-  const [backgroundModels, setBackgroundModelsState] = useState<string[]>([]);
-  // True once getSettings() has populated the model lists. Save gates on this (not a non-empty
-  // list) so deliberately clearing a role to "use the default" persists, while a save that races
-  // ahead of the initial load still can't clobber the backend defaults with the empty init state.
-  const [settingsLoaded, setSettingsLoaded] = useState(false);
-  const [chatAuto, setChatAuto] = useState(false);
-  const [backgroundAuto, setBackgroundAuto] = useState(false);
   const [keyAlreadySet, setKeyAlreadySet] = useState(false);
   // The providers a person reaches with their own key, for the wizard's optional card.
   const dp = useDirectProviders(onboarding);
@@ -256,12 +243,6 @@ export function SettingsView({
       try {
         setKeyAlreadySet(await hasOpenRouterKey());
         const settings = await getSettings();
-        setChatModelsState(settings.chat_models);
-        setBackgroundModelsState(settings.background_models);
-        setChatAuto(settings.chat_auto_switch);
-        setBackgroundAuto(settings.background_auto_switch);
-        setSettingsLoaded(true); // model lists now reflect the backend — clearing them can persist
-
         if (settings.time_zone) {
           setTimeZoneState(settings.time_zone);
           setTzAuto(settings.time_zone === deviceTimeZone());
@@ -362,23 +343,13 @@ export function SettingsView({
       // cloud choice means. Routing first, while the switch is still on; off then empties the
       // local models that connecting chose.
       if (aiMode === "cloud" && switchedOnHere.current) {
-        await setLocalLlmRouting("chat", "cloud");
-        await setLocalLlmRouting("background", "cloud");
+        await placeThisComputer("chat", "cloud");
+        await placeThisComputer("background", "cloud");
         await setLocalAiEnabled(false);
         switchedOnHere.current = false;
       }
-      // Persist the model lists only once they've loaded from the backend — gating on the load
-      // flag (not a non-empty list) lets the user clear a role back to "use the default" and have
-      // it stick, while still refusing to overwrite the defaults with the empty pre-load state.
-      // Auto-switch FIRST: a list nobody has edited reads the switch to decide how many of the saved
-      // models are in use, so saving the models while it still read "off" kept only the first and
-      // the switch turned on after had nothing left to switch between.
-      await setChatAutoSwitch(chatAuto);
-      await setBackgroundAutoSwitch(backgroundAuto);
-      if (settingsLoaded) {
-        await setChatModels(chatModels);
-        await setBackgroundModels(backgroundModels);
-      }
+      // The models are not saved here: the wizard's lists are the AI & Models lists, and each edit
+      // was written the moment it was made.
       await setTimeZone(tzAuto ? deviceTimeZone() : timeZone);
       // Let the shared time/location context re-read the zone at once (it also re-reads on refocus).
       window.dispatchEvent(new Event("pm:settings-changed"));
@@ -487,33 +458,7 @@ export function SettingsView({
                 Get a key at openrouter.ai/keys →
               </a>
 
-              <div className="mt-5 space-y-5 border-t border-border pt-4">
-                <ModelListEditor
-                  label="Chat model"
-                  description="Answers your chats. Add several and turn on auto-switch to fall back when one runs out."
-                  helpId="settings-chat-models"
-                  models={chatModels}
-                  onChange={setChatModelsState}
-                  autoSwitch={chatAuto}
-                  onAutoSwitchChange={setChatAuto}
-                />
-                <ModelListEditor
-                  label="Background model"
-                  description="Runs sorting proposals and Learning You. Free models work well here; chain a few for daily limits."
-                  helpId="settings-background-models"
-                  models={backgroundModels}
-                  onChange={setBackgroundModelsState}
-                  autoSwitch={backgroundAuto}
-                  onAutoSwitchChange={setBackgroundAuto}
-                />
-              </div>
-
-              <OnboardingDirectKey
-                dp={dp}
-                hasOpenRouterKey={openRouterKeyHere}
-                openRouterModels={{ chat: chatModels[0], background: backgroundModels[0] }}
-                onError={setError}
-              />
+              <OnboardingModels dp={dp} openRouterKey={openRouterKeyHere} onError={setError} />
             </>
           ) : localAi?.on ? (
             <OnboardingLocalConnect onConfigured={setLocalReady} />

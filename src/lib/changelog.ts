@@ -24,6 +24,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.213.0-alpha",
+    date: "2026-11-28",
+    highlights: [
+      "The context meter and its 'use a larger model' offer now read the model that answered your last reply. If the first model in your list was down and a later one answered, the meter shows that model's window, not the first one's. Before the first reply they read the first model in your list that can answer (so a list you never edited reads as it always did).",
+      "A model its company has retired, or that PM's own list of models has since dropped, no longer vanishes from your list. It stays where you put it and says 'No longer offered by …', PM skips it and says so, and the Add a model picker never offers it. Remove takes it out (add another model first if it was the only one). If every model in a list has been retired, that role stops and tells you to add another in AI & Models; it doesn't quietly use something you never chose.",
+      "When models that sit together on OpenRouter fail, they went out as one request, so the 'not working' card no longer offers another model from that same group as 'something else'.",
+      "Anthropic's Mythos can't be used through OpenRouter either: it is left out of OpenRouter's picker, refused if typed by hand or stored, and never sent. Only Anthropic's own Mythos is refused; other models with a similar name still work.",
+      "'Try again now' on a row now clears everything PM remembered about that row failing, including the note that its model was busy or gone, not only the note about its provider. Other models that failed for their own reasons stay noted.",
+      "The first-run setup now shows the same ordered list of models for Chat and for Background as AI & Models, instead of a model list and an auto-switch switch of its own, and every button in it saves the moment you press it. Saving your own key, 'On this device' and finishing with the cloud do the same list edits the buttons in AI & Models do, and each is checked again before it is written. Choosing the cloud again for a role whose list was only this computer puts a cloud model back first (the one the role reads as its cloud answer, else OpenRouter's first saved model, else your own provider's model for the role when that key took it in the setup and you have no OpenRouter key, else OpenRouter's default), so the role is never left with nothing. What you get is unchanged: a paid key takes Chat and Background, a free Gemini key takes Chat only, a model on this computer keeps its place in a list, and nothing changes for someone who only uses OpenRouter. The unticked backup box is still there. The old one-provider and auto-switch controls are gone from the app.",
+      "When the first model in your list is down and the next one that can answer is this computer, the sidebar's model footer no longer names the model that is down. It shows the model running on this computer, or 'This computer' ('Your Local AI server' when it runs on another machine) when that model isn't known yet.",
+    ],
+  },
+  {
     version: "3.210.1-alpha",
     date: "2026-11-28",
     highlights: [

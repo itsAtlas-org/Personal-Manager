@@ -14,7 +14,20 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use crate::cloud_openai::{self, Flavour};
+use crate::direct_models::names_anthropic_mythos;
 use crate::error::{Error, FailureClass, Result};
+
+/// The last wall before a request leaves: an OpenRouter model list that names Anthropic's Mythos is
+/// refused with nothing sent, whichever way the id got there (a list, a backup, an old setting).
+/// The third layer beside the list's own gate and the picker, the same one the direct catalogue
+/// has in `requested_model`; matched by Anthropic's naming, never by a word another vendor's model
+/// could carry.
+fn refuse_mythos(models: &[String]) -> Result<()> {
+    if models.iter().any(|m| names_anthropic_mythos(m)) {
+        return Err(crate::anthropic_direct::never_mythos());
+    }
+    Ok(())
+}
 
 const ENDPOINT: &str = "https://openrouter.ai/api/v1/chat/completions";
 const MODELS_ENDPOINT: &str = "https://openrouter.ai/api/v1/models";
@@ -601,6 +614,7 @@ pub async fn stream_chat<F>(
 where
     F: FnMut(&str),
 {
+    refuse_mythos(models)?;
     // `cache_through` marks the end of the stable system prefix (the profile/agenda/rolling-summary
     // block, card 7C) so providers cache it and bill it cheaply turn after turn; the per-turn grounding
     // and growing history sit after it and stay uncached. `None` (no stable block) preserves the old
@@ -638,6 +652,7 @@ pub async fn complete(
     cache_prefix: bool,
     max_tokens: Option<u32>,
 ) -> Result<Completion> {
+    refuse_mythos(models)?;
     // Background callers cache from message 0 (their stable system instruction); `false` ⇒ no breakpoint.
     let body = chat_body(
         models,
@@ -681,6 +696,24 @@ mod tests {
         assert!(!src.contains(concat!("header::", "referer")));
         assert!(!src.contains(concat!("header::", "user_agent")));
         assert!(!src.contains(concat!(".user_", "agent(")));
+    }
+
+    /// The last wall: a request whose model list names Anthropic's Mythos is refused with nothing
+    /// sent (the walk is never asked), and a model another vendor happens to name alike is not. Both
+    /// send paths call it first, before the body is even built.
+    #[test]
+    fn a_request_naming_anthropics_mythos_is_refused_before_it_is_built() {
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(refuse_mythos(&ids(&["a/b", "gryphe/mythomax-l2-13b"])).is_ok());
+        let e = refuse_mythos(&ids(&["a/b", "anthropic/claude-mythos-5-2"])).unwrap_err();
+        assert!(e.to_string().contains("Mythos"), "{e}");
+        let src = include_str!("openrouter.rs");
+        let live = src.split("#[cfg(test)]\nmod tests {").next().unwrap();
+        for sig in ["pub async fn stream_chat<F>(", "pub async fn complete("] {
+            let body = live.split(sig).nth(1).unwrap();
+            let before_body = body.split("chat_body(").next().unwrap();
+            assert!(before_body.contains("refuse_mythos(models)?;"), "{sig}");
+        }
     }
 
     fn completion(text: &str, truncated: bool) -> Completion {

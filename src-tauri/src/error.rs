@@ -286,6 +286,9 @@ pub enum SkipReason {
     /// A this-computer row the walk reached while the role waits for its model to be picked: the
     /// list stops here for the same reason.
     PickAModel,
+    /// The row's model has been retired by its company: it stays in the person's list, in its place,
+    /// but can no longer answer. Passed over and said, never answered from another row's model.
+    Retired,
 }
 
 impl SkipReason {
@@ -302,6 +305,7 @@ impl SkipReason {
             SkipReason::TooLong => "too_long",
             SkipReason::LocalAiOff => "local_ai_off",
             SkipReason::PickAModel => "pick_a_model",
+            SkipReason::Retired => "retired",
         }
     }
 
@@ -318,6 +322,7 @@ impl SkipReason {
             SkipReason::TooLong => "too long for its window",
             SkipReason::LocalAiOff => "Local AI is off",
             SkipReason::PickAModel => "no model is picked for Local AI yet",
+            SkipReason::Retired => "no longer offered",
         }
     }
 
@@ -412,6 +417,7 @@ pub fn list_reason_words(slug: &str) -> Option<&'static str> {
             "too_long" => SkipReason::TooLong.why(),
             "local_ai_off" => SkipReason::LocalAiOff.why(),
             "pick_a_model" => SkipReason::PickAModel.why(),
+            "retired" => SkipReason::Retired.why(),
             "down" => "an earlier request to it had failed",
             _ => return None,
         });
@@ -674,6 +680,7 @@ mod tests {
             ("paused", SkipReason::Paused),
             ("limit_reached", SkipReason::LimitReached),
             ("too_long", SkipReason::TooLong),
+            ("retired", SkipReason::Retired),
         ] {
             assert_eq!(r.as_str(), token);
             assert_eq!(
@@ -1020,6 +1027,7 @@ mod tests {
             (SkipReason::TooLong, "too_long"),
             (SkipReason::LocalAiOff, "local_ai_off"),
             (SkipReason::PickAModel, "pick_a_model"),
+            (SkipReason::Retired, "retired"),
         ] {
             assert_eq!(why.as_str(), token);
             assert!(!why.why().is_empty());

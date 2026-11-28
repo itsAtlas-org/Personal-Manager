@@ -81,6 +81,7 @@ export type RouteStatusKind =
   | "paused_region"
   | "paused_limit"
   | "not_working"
+  | "retired"
   | "local_off"
   | "no_local_model"
   | "after_local_off"
@@ -839,7 +840,7 @@ export interface CompressDecision {
   reason: string | null;
 }
 
-/** How full the selected model's context window is for a conversation, plus what the user can do
+/** How full the context window of the model that answered the last reply is for a conversation, plus what the user can do
  *  about it (board card 7D, `chat_context_status`). `context_window`/`used_tokens`/`percent` are null
  *  when unknown (a custom model with no catalogued window, or no reply measured yet) ⇒ the meter shows
  *  "unknown" and never alerts. `percent` is a 0–1 fraction (the bar caps it at 1). */

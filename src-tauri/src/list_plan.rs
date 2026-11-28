@@ -369,6 +369,27 @@ pub(crate) fn plan(
                 }),
             },
             Step::Cloud(run) => {
+                // A model its company has retired stays in the person's list (it is theirs to
+                // remove) but can never be called: passed over and said, before its key is even
+                // asked for. A direct row is one model, so the first is the row.
+                if let Some(model) = run.models.first().filter(|_| run.provider.is_direct()) {
+                    let row = Entry::Cloud {
+                        provider: run.provider,
+                        model: model.clone(),
+                        effort: None,
+                    };
+                    if crate::route::is_retired(&row) {
+                        rungs.push(Rung::Unusable {
+                            entry: AttemptEntry {
+                                provider: Some(run.provider),
+                                model: Some(model.clone()),
+                                local_elsewhere: false,
+                            },
+                            why: SkipReason::Retired,
+                        });
+                        continue;
+                    }
+                }
                 let at = match seen.iter().position(|(p, _)| *p == run.provider) {
                     Some(at) => at,
                     None => {
@@ -530,12 +551,21 @@ pub(crate) struct RowStatus {
     pub unusable: Option<SkipReason>,
 }
 
+/// What a role says when every model in its list has been retired by its company.
+pub(crate) const ALL_RETIRED_SENTENCE: &str =
+    "Every model in your list is no longer offered. Add another in Settings > AI & Models.";
+
 /// One plain line about a list that nothing can answer, naming each row and why it can't: "Claude:
 /// no key saved. Gemini: paused where you are." A Local row while Local AI is off says that first,
 /// because the cloud rows after it are not tried.
 pub(crate) fn explain(rows: &[RowStatus], local_ai_off_with_local_row: bool) -> String {
     if local_ai_off_with_local_row {
         return "Local AI is off. Turn it on, or take the local model out of this list.".into();
+    }
+    // A list whose every row has been retired is still the person's list (a model that isn't in it
+    // is never used in its place), so the role stops with one sentence that says where to fix it.
+    if !rows.is_empty() && rows.iter().all(|r| r.unusable == Some(SkipReason::Retired)) {
+        return ALL_RETIRED_SENTENCE.into();
     }
     let parts: Vec<String> = rows
         .iter()
@@ -1582,5 +1612,96 @@ mod tests {
             p.sizing_arm().is_some(),
             "a local head sizes the batch to its window"
         );
+    }
+
+    /// A model its company has retired stays in a person's list in its place: the planner builds no
+    /// arm for it (so no request and no key read), says it was passed over, and the rows around it
+    /// keep their order. A list of only retired rows plans nothing (the role stops) and its
+    /// explanation points at the list; a mod's plan never reaches the retired direct row.
+    #[test]
+    fn a_retired_row_is_passed_over_in_place_and_never_called() {
+        let at = CloudProvider::Anthropic;
+        let a = direct(at);
+        let (am, gm) = match (&a, direct(CloudProvider::Gemini)) {
+            (Entry::Cloud { model: a, .. }, Entry::Cloud { model: g, .. }) => {
+                (a.clone(), g.clone())
+            }
+            _ => unreachable!(),
+        };
+        let _retired = direct_models::RetiredForTest::ids(&[am.as_str()]);
+        let asked = std::cell::RefCell::new(Vec::new());
+        let mut seat = |p: CloudProvider| {
+            asked.borrow_mut().push(p);
+            all_keyed(p)
+        };
+        // [Claude (retired), OpenRouter]: the OpenRouter row answers, Claude is said, in place.
+        let route = stored(vec![a.clone(), or("v/a")]);
+        assert_eq!(
+            shape(&run(
+                &route,
+                Mode::Person,
+                false,
+                true,
+                &INERT,
+                &mut seat,
+                true
+            )),
+            "Ladder[skip:Anthropic:retired,openrouter:v/a]"
+        );
+        assert!(
+            !asked.borrow().contains(&at),
+            "a retired row's key is never read"
+        );
+        // The order the person wrote is the order walked: nothing moved up into the head's place.
+        let route = stored(vec![or("v/a"), a.clone(), direct(CloudProvider::Gemini)]);
+        assert_eq!(
+            shape(&run(
+                &route,
+                Mode::Person,
+                false,
+                true,
+                &INERT,
+                &mut seat,
+                true
+            )),
+            format!("Ladder[openrouter:v/a,skip:Anthropic:retired,gemini:{gm}]")
+        );
+        // Every row retired: nothing can answer (never a silent fall back to some other model).
+        let only = stored(vec![a.clone()]);
+        assert_eq!(
+            shape(&run(
+                &only,
+                Mode::Person,
+                false,
+                true,
+                &INERT,
+                &mut seat,
+                true
+            )),
+            "nothing"
+        );
+        // A mod's call from a list whose first cloud row is the retired direct row gets nothing.
+        assert_eq!(
+            shape(&run(
+                &stored(vec![a.clone(), or("v/a")]),
+                Mode::Mod,
+                false,
+                true,
+                &INERT,
+                &mut seat,
+                true
+            )),
+            "nothing"
+        );
+        let rows = [RowStatus {
+            entry: AttemptEntry {
+                provider: Some(at),
+                model: Some(am),
+                local_elsewhere: false,
+            },
+            unusable: Some(SkipReason::Retired),
+        }];
+        assert_eq!(explain(&rows, false), ALL_RETIRED_SENTENCE);
+        assert!(ALL_RETIRED_SENTENCE.contains("Settings > AI & Models"));
     }
 }

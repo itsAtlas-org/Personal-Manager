@@ -47,7 +47,6 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
 }));
 vi.mock("./settings/AiModelsSettings", () => ({ AiModelsSettings: () => <p>AI tab</p> }));
 vi.mock("./settings/GeneralSettings", () => ({ GeneralSettings: () => <p>General tab</p> }));
-vi.mock("./ModelListEditor", () => ({ ModelListEditor: () => null }));
 vi.mock("./SignInStrip", () => ({ SignInStrip: () => null }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),

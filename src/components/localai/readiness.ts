@@ -188,11 +188,17 @@ export const ACTION_MIRRORS: Record<
   connect: { ipc: ["setLocalLlmEndpoint"], control: "Model server › Connect" },
   download: { ipc: ["pullLocalModel"], control: "All models › Download" },
   assign: {
-    ipc: ["setLocalLlmRoleModel", "setLocalLlmRouting"],
+    // `placeThisComputer` (lib/routeSteps.ts) is the list edits that put this computer where the
+    // plan says: the same promote / remove the list's own buttons make, checked again in Rust. It
+    // is NOT an ipc wrapper, so the mirror test compares calls against a mock of routeSteps, not a
+    // write; the edits themselves are pinned in routeSteps.test.ts, against a fake of the list
+    // commands that behaves as Rust does (including that Reset does nothing for a list of only
+    // this computer).
+    ipc: ["setLocalLlmRoleModel", "placeThisComputer"],
     // Where this computer sits in a role's list is that list's to set (one control, one home): the
     // card writes it through the same list edit AI & Models › Add a model › This computer makes.
     control: "Assign roles › the model selects, and AI & Models › Add a model › This computer",
-    elsewhere: ["setLocalLlmRouting"],
+    elsewhere: ["placeThisComputer"],
   },
   test: { ipc: ["testLocalLlm"], control: "Assign roles › Test it" },
   release: { ipc: ["releaseLocalGpu"], control: "Model memory › Release now" },

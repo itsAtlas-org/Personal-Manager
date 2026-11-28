@@ -10,30 +10,29 @@ import {
   directNames,
   eligibleProviders,
   orList,
-  providerOptionLabel,
   providerView,
-  roleName,
   wizardModelsLine,
 } from "../../lib/directProviders";
-import { routeAdd, routeRemove, routeStatus, setRoleCloudProvider } from "../../lib/ipc";
+import { routeAdd, routeRemove, routeStatus } from "../../lib/ipc";
 import { type BackupOffer, backupOffer } from "../../lib/roleRoute";
+import { adoptProvider } from "../../lib/routeSteps";
 import type { CloudProviderId, DirectProvidersState, RoleName } from "../../lib/types";
 import type { UseDirectProviders } from "../../lib/useDirectProviders";
 import { useRoutes } from "../../lib/useRoutes";
-import { SectionLabel, Select, SettingRow } from "../ui";
+import { SectionLabel } from "../ui";
 import { DirectProviderCard } from "./DirectProviderCard";
 
 const ROLES: RoleName[] = ["chat", "background"];
 
 /**
  * The first-run wizard's "Your own key (optional)" block: the same card as Settings (off until the
- * person turns it on, with its warning), and, once a key has checked out, which provider answers
- * each role. The card writes through IPC the moment a key is checked, so nothing here waits for
- * "Get started".
+ * person turns it on, with its warning), and the one-click backup offer once a key has checked out.
+ * The card writes through IPC the moment a key is checked, so nothing here waits for "Get started".
  *
  * With no OpenRouter key the roles are pointed at the new provider the moment its key is good,
  * because "Get started" would otherwise finish onboarding with an app that has nothing to answer
- * with. With one, both roles stay on OpenRouter, the default, and the person can move them below.
+ * with. With one, both roles stay on OpenRouter, the default, and the person changes them in the
+ * lists above (this block has no setter of its own for a role's provider).
  */
 export function OnboardingDirectKey({
   dp,
@@ -106,6 +105,17 @@ export function OnboardingDirectKey({
     }
   }
 
+  /** The model a role starts with on a provider of the person's own: its default for the role. */
+  function modelFor(
+    provider: CloudProviderId,
+    role: RoleName,
+    from: DirectProvidersState | null,
+  ): string {
+    const model = from && providerView(from, provider)?.roles[role].model;
+    if (!model) throw new Error("PM has no model for that provider.");
+    return model;
+  }
+
   async function adopt(provider: CloudProviderId, next: DirectProvidersState | null) {
     setSaved(true);
     if (hasOpenRouterKey || !next) return;
@@ -116,7 +126,7 @@ export function OnboardingDirectKey({
       const take = adoptRoles(providerView(next, provider));
       for (const role of ROLES) {
         if (take.includes(role) && next.roles[role].effective === "openrouter") {
-          await setRoleCloudProvider(role, provider);
+          await adoptProvider(role, provider, modelFor(provider, role, next));
         }
       }
       await dp.reload();
@@ -127,18 +137,6 @@ export function OnboardingDirectKey({
     } catch (e) {
       onError(String(e));
     }
-  }
-
-  async function pick(role: RoleName, provider: string) {
-    onError(null);
-    try {
-      await setRoleCloudProvider(role, provider as CloudProviderId);
-    } catch (e) {
-      onError(String(e));
-    }
-    setTicked(null);
-    await dp.reload();
-    await routes.reload();
   }
 
   return (
@@ -170,24 +168,6 @@ export function OnboardingDirectKey({
         })}
         {eligible.length > 0 && (
           <div className="space-y-2">
-            {ROLES.map((role) => (
-              <SettingRow key={role} label={`${roleName(role)} uses`} spacing="none">
-                {(a11y) => (
-                  <Select
-                    {...a11y}
-                    value={state.roles[role].stored}
-                    onChange={(e) => void pick(role, e.target.value)}
-                  >
-                    <option value="openrouter">{providerOptionLabel("openrouter")}</option>
-                    {eligible.map((p) => (
-                      <option key={p.provider} value={p.provider}>
-                        {providerOptionLabel(p.provider)}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </SettingRow>
-            ))}
             {eligible.map((p) => {
               const line = wizardModelsLine(
                 p,

@@ -1301,9 +1301,12 @@ pub(crate) fn build_state(
                 chat: role_view(conn, d.provider, Role::Chat)?,
                 background: role_view(conn, d.provider, Role::Background)?,
             },
+            // What the pickers draw: a model whose company has retired it is never offered (a row
+            // already in someone's list stays there and says so; it is not added from here).
             models: section
                 .models
                 .iter()
+                .filter(|m| !m.retired(&today))
                 .map(|m| DirectModelView::on(m, &today))
                 .collect(),
         });
@@ -2507,6 +2510,23 @@ mod tests {
             .free_tier,
             None
         );
+    }
+
+    /// The pickers draw what a provider offers today: a model its company has retired is not in the
+    /// provider's view, so "Add a model" never offers it (a row already in someone's list stays).
+    #[test]
+    fn a_retired_model_is_not_in_the_providers_view() {
+        let (_d, conn) = temp_db();
+        let outside = Region::Outside;
+        let state = [(OA, KeyPresence::Present, None)];
+        let before = build_state(&conn, &state, &outside).unwrap().providers[0]
+            .models
+            .len();
+        let gone = direct_models::models(OA)[0].id.clone();
+        let _retired = direct_models::RetiredForTest::ids(&[gone.as_str()]);
+        let after = build_state(&conn, &state, &outside).unwrap();
+        assert_eq!(after.providers[0].models.len(), before - 1);
+        assert!(after.providers[0].models.iter().all(|m| m.id != gone));
     }
 
     #[test]

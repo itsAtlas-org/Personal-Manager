@@ -7,8 +7,8 @@ import {
   probeLocalLlmPorts,
   setLocalLlmEndpoint,
   setLocalLlmRoleModel,
-  setLocalLlmRouting,
 } from "../../lib/ipc";
+import { placeThisComputer } from "../../lib/routeSteps";
 import { Button, Input, Select } from "../ui";
 
 /**
@@ -57,8 +57,8 @@ export function OnboardingLocalConnect({
     try {
       await setLocalLlmRoleModel("chat", m);
       await setLocalLlmRoleModel("background", m);
-      await setLocalLlmRouting("chat", "local");
-      await setLocalLlmRouting("background", "local");
+      await placeThisComputer("chat", "local");
+      await placeThisComputer("background", "local");
       onConfigured(true);
     } catch (e) {
       setError(String(e));
