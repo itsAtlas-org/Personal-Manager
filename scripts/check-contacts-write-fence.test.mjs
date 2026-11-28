@@ -197,6 +197,18 @@ describe("contacts write fence", () => {
         "src-tauri/src/new_helper.rs": `#[cfg(test)]\nuse crate::x;\n#[cfg(test)]\n#[allow(dead_code)]\nfn h() {}\nuse crate::people::list_people;`,
       }),
     ).toMatch(hit);
+    // An out-of-line test module declaration (with or without a #[path]) is one line, not the end
+    // of the file.
+    expect(
+      problems({
+        "src-tauri/src/new_helper.rs": `#[cfg(test)]\nmod x_tests;\nfn real() { crate::people::list_people(); }`,
+      }),
+    ).toMatch(hit);
+    expect(
+      problems({
+        "src-tauri/src/new_helper.rs": `#[cfg(test)]\n#[path = "t.rs"]\nmod x_tests;\nfn real() { crate::people::list_people(); }`,
+      }),
+    ).toMatch(hit);
     // What the test-only item itself names is not shipped, and a test module still ends the file.
     expect(
       problems({

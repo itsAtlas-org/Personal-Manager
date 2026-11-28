@@ -223,7 +223,7 @@ function itemEnd(text, from) {
 }
 
 /** What ships, for the rules about shipped code. A `#[cfg(test)]` module cuts the file there (test
- *  modules close a file), but a single `#[cfg(test)]` item (a helper fn, a `use`) is only blanked, in
+ *  modules close a file), but a single `#[cfg(test)]` item (a helper fn, a `use`, a `mod x;`) is only blanked, in
  *  place and keeping its newlines, so the real code after it is still read. */
 function shipped(text) {
   const TAG = "#[cfg(test)]";
@@ -235,7 +235,9 @@ function shipped(text) {
     const start = at + TAG.length;
     // Skip any further attributes to reach the item itself.
     const head = /^(?:\s*#\[[^\]]*\])*\s*(?:pub(?:\([^)]*\))?\s+)?(mod\s)?/.exec(out.slice(start));
-    if (head[1]) return out.slice(0, at);
+    // An inline `mod x { .. }` closes the file; an out-of-line `mod x;` is one line that can sit
+    // anywhere (mods/api/mod.rs has one mid-file), so it is blanked like any other single item.
+    if (head[1] && !/^\s*\w+\s*;/.test(out.slice(start + head[0].length))) return out.slice(0, at);
     const end = itemEnd(out, start + head[0].length);
     out = out.slice(0, at) + out.slice(at, end).replace(/[^\n]/g, " ") + out.slice(end);
     from = end;
