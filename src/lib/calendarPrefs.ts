@@ -11,6 +11,7 @@ import { isValidTimeZone } from "../theme/timezones";
 import type { EventKinds } from "./calendarFilters";
 import { readStored, writeStored } from "./storedPrefs";
 import type { Calendar } from "./types";
+import { sameZone } from "./wallTime";
 
 /** The calendar's view modes. Day = the N-day time grid with N=1 (see PR2). */
 export type CalendarViewMode = "month" | "week" | "day" | "year" | "agenda";
@@ -407,6 +408,18 @@ export function readZones(): string[] {
   } catch {
     return [];
   }
+}
+
+/** The extra zones the gutter draws: the chosen ones less any that is this computer's own zone
+ *  (`sameZone`: the same name, or another name for the same place such as Asia/Calcutta for
+ *  Asia/Kolkata), whose column would repeat the local one, as happens after a trip there (#1172). A
+ *  neighbour on the same time (Berlin while in Paris) stays: its city is often why it was added. The
+ *  same array back when nothing is dropped. Only the columns drop it: the zone menu edits the whole
+ *  saved list, so it comes back on the way home. */
+export function gutterZones(zones: string[], local: string | null): string[] {
+  if (!local) return zones;
+  const shown = zones.filter((z) => !sameZone(z, local));
+  return shown.length === zones.length ? zones : shown;
 }
 
 export function writeZones(zones: string[]): void {

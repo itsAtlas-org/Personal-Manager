@@ -18,7 +18,8 @@
 // window dragging, granted narrowly in capabilities/briefing.json.
 //
 // Both providers below were checked against that rule: ThemeProvider uses only getPref/setPref and
-// UserTimeProvider only getSettings — app commands, both.
+// UserTimeProvider (with no `surface`, so it neither writes the zone nor asks the OS for it) only
+// get_time_zone_setting — app commands, both.
 
 import { BriefingProvider } from "./lib/briefing";
 import { Briefing } from "./components/Briefing";

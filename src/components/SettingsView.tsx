@@ -9,7 +9,6 @@ import {
   setIndexingSpeed,
   setOnboardingDone,
   setOpenRouterKey,
-  setTimeZone,
   setVaultEmbedder,
   vaultStatus,
 } from "../lib/ipc";
@@ -42,7 +41,7 @@ import { SignInStrip } from "./SignInStrip";
 import { StorageSettings } from "./StorageSettings";
 import type { LanguageOptions } from "../lib/types";
 import { useScrollSpy } from "../lib/useScrollSpy";
-import { deviceTimeZone, scrollBehavior } from "../theme";
+import { scrollBehavior } from "../theme";
 import {
   fallbackTab,
   SETTINGS_GROUPS,
@@ -128,8 +127,6 @@ export function SettingsView({
   const dp = useDirectProviders(onboarding);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [timeZone, setTimeZoneState] = useState("");
-  const [tzAuto, setTzAuto] = useState(true);
   // Onboarding on a JOINED shared vault (issue #337): the vault already exists and its search
   // language travels with it, so the language chooser is replaced by a short "what's yours alone"
   // checklist and `set_vault_embedder` is suppressed. (First-run always creates a device vault;
@@ -243,23 +240,6 @@ export function SettingsView({
       try {
         setKeyAlreadySet(await hasOpenRouterKey());
         const settings = await getSettings();
-        if (settings.time_zone) {
-          setTimeZoneState(settings.time_zone);
-          setTzAuto(settings.time_zone === deviceTimeZone());
-        } else {
-          // First launch: detect the device zone and persist it so the backend's
-          // "today"/agenda reasoning has a zone from the start.
-          const detected = deviceTimeZone();
-          setTimeZoneState(detected);
-          setTzAuto(true);
-          // Best-effort: an exotic zone chrono-tz doesn't recognise stays unsaved and
-          // the backend reasons in UTC — don't let it block the rest of the load.
-          try {
-            await setTimeZone(detected);
-          } catch {
-            /* ignore — UTC fallback in the backend */
-          }
-        }
         setIndexingSpeedState(settings.indexing_speed === "gentle" ? "gentle" : "fast");
       } catch (e) {
         setError(String(e));
@@ -350,8 +330,8 @@ export function SettingsView({
       }
       // The models are not saved here: the wizard's lists are the AI & Models lists, and each edit
       // was written the moment it was made.
-      await setTimeZone(tzAuto ? deviceTimeZone() : timeZone);
-      // Let the shared time/location context re-read the zone at once (it also re-reads on refocus).
+      // Tell every surface in this window to read its settings again. The time zone isn't saved here: General
+      // saves it on change, and the main window keeps it following this computer (#1172).
       window.dispatchEvent(new Event("pm:settings-changed"));
       // First-run: record the chosen search language on the still-empty vault (only if the user
       // changed it from the default). Must happen before any documents exist. A JOINED vault
