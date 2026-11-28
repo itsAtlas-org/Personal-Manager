@@ -1298,8 +1298,9 @@ async fn a_response_body_never_reaches_a_stop() {
     ] {
         let script = Script::new(vec![Step::groups(answer)]);
         let end = env.pass(&script).await;
+        // No message on the assert: what a pass returns is never printed, even in a test.
         let words = format!("{:?}", end.stop);
-        assert!(!words.contains(sentinel), "{words}");
+        assert!(!words.contains(sentinel));
         assert!(end.stop.is_some());
     }
 }
