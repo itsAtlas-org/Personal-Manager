@@ -189,10 +189,57 @@ function where(path, text, re) {
   return m ? `${path}:${lineOf(text, m.index)}` : null;
 }
 
-/** A Rust file with its `#[cfg(test)]` module cut off: what ships, for the rules about shipped code. */
+/** Where the item that starts at `from` ends: its `;` or the `}` closing its first `{`, skipping
+ *  strings, comments and `'{'`-style chars so a brace in a fixture doesn't unbalance the count. */
+function itemEnd(text, from) {
+  const CHAR = /^'(?:\\.|[^\\'])'/;
+  let depth = 0;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    const two = text.slice(i, i + 2);
+    if (two === "//") {
+      const nl = text.indexOf("\n", i);
+      i = nl < 0 ? text.length : nl;
+    } else if (two === "/*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end < 0 ? text.length : end + 1;
+    } else if (c === "r" && !/\w/.test(text[i - 1] ?? " ") && /^r#*"/.test(text.slice(i, i + 12))) {
+      const hashes = /^r(#*)"/.exec(text.slice(i, i + 12))[1];
+      const end = text.indexOf(`"${hashes}`, i + 2 + hashes.length);
+      i = end < 0 ? text.length : end + hashes.length;
+    } else if (c === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
+    } else if (c === "'" && CHAR.test(text.slice(i, i + 4))) {
+      i += CHAR.exec(text.slice(i, i + 4))[0].length - 1;
+    } else if (c === "{") {
+      depth++;
+    } else if (c === "}") {
+      if (--depth <= 0) return i + 1;
+    } else if (c === ";" && depth === 0) {
+      return i + 1;
+    }
+  }
+  return text.length;
+}
+
+/** What ships, for the rules about shipped code. A `#[cfg(test)]` module cuts the file there (test
+ *  modules close a file), but a single `#[cfg(test)]` item (a helper fn, a `use`) is only blanked, in
+ *  place and keeping its newlines, so the real code after it is still read. */
 function shipped(text) {
-  const at = text.indexOf("#[cfg(test)]");
-  return at < 0 ? text : text.slice(0, at);
+  const TAG = "#[cfg(test)]";
+  let out = text;
+  let from = 0;
+  for (;;) {
+    const at = out.indexOf(TAG, from);
+    if (at < 0) return out;
+    const start = at + TAG.length;
+    // Skip any further attributes to reach the item itself.
+    const head = /^(?:\s*#\[[^\]]*\])*\s*(?:pub(?:\([^)]*\))?\s+)?(mod\s)?/.exec(out.slice(start));
+    if (head[1]) return out.slice(0, at);
+    const end = itemEnd(out, start + head[0].length);
+    out = out.slice(0, at) + out.slice(at, end).replace(/[^\n]/g, " ") + out.slice(end);
+    from = end;
+  }
 }
 
 export function scan(root) {

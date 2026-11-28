@@ -183,6 +183,28 @@ describe("contacts write fence", () => {
     ).toBe("");
   });
 
+  it("reads the shipped code after an early test-only item, not just up to it", () => {
+    const hit = /new_helper\.rs:\d+ names the address book/;
+    // A test-only fn, with a brace inside a string in it, then shipped code naming the address book.
+    expect(
+      problems({
+        "src-tauri/src/new_helper.rs": `#[cfg(test)]\nfn helper() { let _ = "{"; let _ = '}'; }\nfn real() { crate::people::list_people(); }`,
+      }),
+    ).toMatch(hit);
+    // A test-only `use` and an extra attribute before the item.
+    expect(
+      problems({
+        "src-tauri/src/new_helper.rs": `#[cfg(test)]\nuse crate::x;\n#[cfg(test)]\n#[allow(dead_code)]\nfn h() {}\nuse crate::people::list_people;`,
+      }),
+    ).toMatch(hit);
+    // What the test-only item itself names is not shipped, and a test module still ends the file.
+    expect(
+      problems({
+        "src-tauri/src/new_helper.rs": `#[cfg(test)]\nfn h() { crate::people::list_people(); }\nfn real() {}\n#[cfg(test)]\nmod t { use crate::people::x; }`,
+      }),
+    ).toBe("");
+  });
+
   it("reports a file that is both on a model path and off the allow-list once", () => {
     const text = problems({
       "src-tauri/src/briefing.rs": `use crate::openrouter::complete;\nuse crate::people::list_people;`,
