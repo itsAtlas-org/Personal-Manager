@@ -351,6 +351,82 @@ fn tried_in_list(e: &Error, walked: &[crate::error::Attempt]) -> Vec<crate::offe
         .collect()
 }
 
+/// Every cloud arm a plan could send, in order. A mod never gets here (this is the chat's own plan).
+fn cloud_arms(plan: &llm_gateway::Plan) -> Vec<&llm_gateway::CloudArm> {
+    use llm_gateway::{Plan, RoutePlan};
+    match plan {
+        Plan::Route(
+            RoutePlan::Cloud(arm)
+            | RoutePlan::CloudForPower { cloud: arm, .. }
+            | RoutePlan::LocalThenCloud { cloud: arm, .. },
+        ) => vec![arm],
+        Plan::Route(RoutePlan::LocalOnly(_)) => Vec::new(),
+        Plan::Ladder(ladder) => ladder
+            .rungs
+            .iter()
+            .filter_map(|r| match r {
+                crate::list_plan::Rung::Cloud(arm) => Some(arm),
+                _ => None,
+            })
+            .collect(),
+    }
+}
+
+/// The OpenRouter models that went in ONE request with `entry`: rows that sit together on OpenRouter
+/// are a single request (OpenRouter's own fallback tries them in order), so when that request fails
+/// every model of it was asked, and the card must never offer one of them as "something else". An
+/// entry with no model names the first OpenRouter request. Nothing for any other provider (each of
+/// their rows is a request of its own).
+fn sent_together(
+    plan: &llm_gateway::Plan,
+    entry: &crate::offers::EntryRef,
+) -> Vec<crate::offers::EntryRef> {
+    if entry.provider != llm_gateway::CloudProvider::OpenRouter.as_str() {
+        return Vec::new();
+    }
+    cloud_arms(plan)
+        .into_iter()
+        .find(|a| {
+            a.provider == llm_gateway::CloudProvider::OpenRouter
+                && (entry.model.is_empty() || a.models.contains(&entry.model))
+        })
+        .map(|a| {
+            a.models
+                .iter()
+                .map(|m| crate::offers::EntryRef {
+                    provider: entry.provider.clone(),
+                    model: m.clone(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// What this turn already asked, for the card to leave out: the rows the walk tried
+/// ([`tried_in_list`]) and the row that failed, each widened to everything that rode in its request
+/// ([`sent_together`]). The page's own earlier clicks are not widened: a one-click retry is one model.
+fn tried_this_turn(
+    e: &Error,
+    walked: &[crate::error::Attempt],
+    failed: &crate::offers::Failed,
+    plan: &llm_gateway::Plan,
+) -> Vec<crate::offers::EntryRef> {
+    let mut asked = tried_in_list(e, walked);
+    asked.push(crate::offers::EntryRef {
+        provider: failed.provider.map_or("local", |p| p.as_str()).to_string(),
+        model: failed.model.clone().unwrap_or_default(),
+    });
+    let mut out = tried_in_list(e, walked);
+    for entry in &asked {
+        for together in sent_together(plan, entry) {
+            if !out.contains(&together) {
+                out.push(together);
+            }
+        }
+    }
+    out
+}
+
 /// The card for a failed turn, or `None` for the plain error. Reads the keychain and the store (no
 /// guard held across the keychain), so it runs only on a failure.
 fn not_working_card(
@@ -858,7 +934,7 @@ pub async fn send_message(
     // omits it) is off. Only this streaming path can carry it; background work never sees it.
     show_thinking: Option<bool>,
     // A click on the not-working card: send THIS turn to exactly this model, once, with no walk and
-    // no fallback. It passes the same entry gate the role setters use (see `plan_for_entry`), so a
+    // no fallback. It passes the same entry gate a list write uses (see `plan_for_entry`), so a
     // free Gemini key in the UK is refused here as everywhere. `None` is every ordinary send.
     route_override: Option<crate::offers::EntryRef>,
     // The entries the card said were already tried for THIS turn, handed back on a re-send so the next
@@ -1133,7 +1209,7 @@ pub async fn send_message(
             // place of the plain error. The rejection below still carries the sentence.
             let card = failed_attempt(&e, &plan, &walked).and_then(|failed| {
                 let mut earlier = earlier_entries(tried.clone(), &plan);
-                earlier.extend(tried_in_list(&e, &walked));
+                earlier.extend(tried_this_turn(&e, &walked, &failed, &plan));
                 not_working_card(&app, conversation_id, &failed, &earlier)
             });
             let _ = match card {
@@ -1176,7 +1252,7 @@ pub async fn send_message(
             .and_then(|failed| {
                 // Rows this request's walk already asked (and walked past) are not offered again.
                 let mut earlier = earlier_entries(tried.clone(), &plan);
-                earlier.extend(tried_in_list(&e, &walked));
+                earlier.extend(tried_this_turn(&e, &walked, &failed, &plan));
                 not_working_card(&app, conversation_id, &failed, &earlier)
             });
         let _ = match card {
@@ -1341,6 +1417,164 @@ pub struct ContextStatus {
     pub provider: String,
 }
 
+/// What the last turn recorded about who answered it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ServedBy {
+    /// A company, by the token `usage_log.served_provider` keeps.
+    Company(String),
+    /// A model on this computer.
+    ThisComputer,
+    /// PM did not record it (a row from before it did): never guessed from a model id.
+    Unknown,
+}
+
+/// The last reply of a conversation, and what its usage row says about who answered it.
+#[derive(Debug, PartialEq, Eq)]
+struct ServedTurn {
+    /// The model the reply recorded.
+    model: String,
+    /// `None`: no usage row written for that reply was found. `Some(None)`: a row with no company (a
+    /// local reply, or one from before PM recorded it). `Some(Some(token))`: the company.
+    served_provider: Option<Option<String>>,
+}
+
+/// How far (seconds) a usage row may sit from the reply it was written for. The two are written one
+/// after the other under one lock, so they differ by milliseconds; the reply's own clock only has
+/// whole seconds.
+const USAGE_ROW_SLACK_SECS: f64 = 5.0;
+
+/// The conversation's last reply and its own usage row. `usage_log` has no conversation id, and the
+/// same model id can answer for two companies in two conversations (an Anthropic id on Claude and on
+/// OpenRouter), so the row is found by the model AND by being written at the moment the reply was
+/// stored, never the newest chat row of that model anywhere. A reply whose row is not found (a
+/// backup, a log that was pruned) says nothing about the company, and the meter then does not guess.
+fn last_served_turn(conn: &Connection, conversation_id: i64) -> Result<Option<ServedTurn>> {
+    let Some((model, at)): Option<(String, String)> = conn
+        .query_row(
+            "SELECT model, created_at FROM messages \
+             WHERE conversation_id = ?1 AND role = 'assistant' AND model IS NOT NULL \
+             ORDER BY id DESC LIMIT 1",
+            params![conversation_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let served_provider: Option<Option<String>> = conn
+        .query_row(
+            "SELECT served_provider FROM usage_log \
+             WHERE kind = 'chat' AND model = ?1 \
+               AND ABS(julianday(created_at) - julianday(?2)) * 86400.0 <= ?3 \
+             ORDER BY ABS(julianday(created_at) - julianday(?2)), id DESC LIMIT 1",
+            params![model, at, USAGE_ROW_SLACK_SECS],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(Some(ServedTurn {
+        model,
+        served_provider,
+    }))
+}
+
+/// Who answered, from what the usage row says (`last_served_turn`) and the person's list. A row with
+/// a company names it. A row with NO company is a local reply (or one from before PM recorded it):
+/// this computer when the list holds a Local row and no cloud row carries that exact model id. That
+/// decision reads the list only, never the in-memory window cache, which is empty after a restart or
+/// once another local model is picked, and an Unknown there would send the meter to the first cloud
+/// row and set its window against the local reply's token count. No usage row found says nothing, so
+/// nothing is guessed. Pure.
+fn served_by(
+    recorded: Option<Option<String>>,
+    list: &[crate::route::Entry],
+    model: &str,
+) -> ServedBy {
+    use crate::route::Entry;
+    match recorded {
+        Some(Some(token)) => ServedBy::Company(token),
+        Some(None)
+            if list.iter().any(|e| matches!(e, Entry::Local))
+                && !list
+                    .iter()
+                    .any(|e| matches!(e, Entry::Cloud { model: m, .. } if m == model)) =>
+        {
+            ServedBy::ThisComputer
+        }
+        Some(None) | None => ServedBy::Unknown,
+    }
+}
+
+/// The row of a person's list the context meter reads: the one that ANSWERED the last turn, found by
+/// the provider AND model the turn recorded (an id can look alike on two companies), else the first
+/// row that can answer. A turn whose company PM never recorded names a row only when its model is in
+/// the list exactly once; a turn whose row has since left the list falls to the first that can
+/// answer. Never the head's window against another row's token count. Pure.
+fn meter_row(
+    list: &[crate::route::Entry],
+    served: Option<(&str, &ServedBy)>,
+    can_answer: &dyn Fn(&crate::route::Entry) -> bool,
+) -> Option<crate::route::Entry> {
+    use crate::route::Entry;
+    let answered = served.and_then(|(model, by)| match by {
+        ServedBy::ThisComputer => list.iter().find(|e| matches!(e, Entry::Local)),
+        ServedBy::Company(token) => list.iter().find(|e| {
+            matches!(e, Entry::Cloud { provider, model: m, .. }
+                if provider.as_str() == token && m == model)
+        }),
+        ServedBy::Unknown => {
+            let hits: Vec<&Entry> = list
+                .iter()
+                .filter(|e| matches!(e, Entry::Cloud { model: m, .. } if m == model))
+                .collect();
+            if hits.len() == 1 {
+                hits.first().copied()
+            } else {
+                None
+            }
+        }
+    });
+    answered
+        .or_else(|| list.iter().find(|e| can_answer(e)))
+        .cloned()
+}
+
+/// The window the meter divides by, and where it came from (`Some` only for a local window, whose
+/// source is shown). Each kind of picked row has exactly ONE place its window is published: this
+/// computer's from the local cache, a direct row's from PM's catalogue of that provider, an
+/// OpenRouter row's from OpenRouter's catalogue. A list nobody edited (`picked` is `None`) keeps the
+/// older order: the direct provider's, then OpenRouter's, then this computer's. Pure: each source is
+/// a closure over the one model the meter reports.
+fn meter_window<S>(
+    picked: Option<&crate::route::Entry>,
+    direct: bool,
+    direct_window: impl Fn() -> Option<i64>,
+    catalogue_window: impl Fn() -> Option<i64>,
+    local_window: impl Fn() -> Option<(i64, S)>,
+) -> Option<(i64, Option<S>)> {
+    use crate::route::Entry;
+    let from_local = || local_window().map(|(w, s)| (w, Some(s)));
+    match picked {
+        Some(Entry::Local) => from_local(),
+        Some(Entry::Cloud { provider, .. }) if provider.is_direct() => {
+            direct_window().map(|w| (w, None))
+        }
+        Some(Entry::Cloud { .. }) => catalogue_window().map(|w| (w, None)),
+        None => direct
+            .then(&direct_window)
+            .flatten()
+            .map(|w| (w, None))
+            .or_else(|| catalogue_window().map(|w| (w, None)))
+            .or_else(from_local),
+    }
+}
+
+/// Whether the meter offers "switch to a larger model": OpenRouter's catalogue and chat list apply
+/// only to an answering row on OpenRouter, not to a direct provider's own key and not to a row on
+/// this computer. Pure.
+fn meter_offers_upgrade(picked: Option<&crate::route::Entry>, direct: bool) -> bool {
+    !(direct || matches!(picked, Some(crate::route::Entry::Local)))
+}
+
 /// The model the meter reports on. On OpenRouter it is the one that served the last reply, else the
 /// primary. With chat on a direct provider the last reply's `model` carries no provider, so after a
 /// switch it can be an OpenRouter-only id (an Anthropic model, say) whose `last_prompt_tokens` was
@@ -1413,16 +1647,69 @@ pub async fn chat_context_status(app: AppHandle, conversation_id: i64) -> Result
     // With chat on your own key, the meter reads PM's list for that provider, not OpenRouter's: its
     // primary comes from the direct role, and its window from the bundled catalogue first (the same id
     // on OpenRouter may carry a smaller provider window).
-    let provider = llm_gateway::role_cloud_provider(&conn, llm_gateway::Role::Chat)?;
+    //
+    // A role with a list of its own reads the row that ANSWERED the last turn (the served provider
+    // and model the turn recorded), else the first row that can answer: the window, the upgrade
+    // offer and the provider's name all come from that one row, never the head's window set against
+    // another row's token count. A list nobody edited keeps the reading it always had.
+    let stored = crate::route::stored_entries(&conn, llm_gateway::Role::Chat)?;
+    let served_turn = last_served_turn(&conn, conversation_id)?;
+    let served: Option<String> = served_turn.as_ref().map(|t| t.model.clone());
+    let picked = match &stored {
+        Some(list) => {
+            let served_by = match served.as_deref() {
+                None => None,
+                Some(m) => {
+                    let recorded: Option<Option<String>> =
+                        served_turn.and_then(|t| t.served_provider);
+                    Some(served_by(recorded, list, m))
+                }
+            };
+            let local_model_set = db::get_setting(
+                &conn,
+                llm_gateway::local_model_keys(llm_gateway::Role::Chat).0,
+            )?
+            .is_some_and(|m| !m.trim().is_empty());
+            let local_on = crate::local_ai_switch::read(&conn)?;
+            let can_answer = |e: &crate::route::Entry| match e {
+                crate::route::Entry::Local => local_on && local_model_set,
+                crate::route::Entry::Cloud { provider, .. } => {
+                    !crate::route::is_retired(e)
+                        && (!provider.is_direct()
+                            || crate::direct_providers::opted_in(&conn, *provider).unwrap_or(false))
+                }
+            };
+            meter_row(list, served.as_deref().zip(served_by.as_ref()), &can_answer)
+        }
+        None => None,
+    };
+    let provider = match &picked {
+        Some(crate::route::Entry::Cloud { provider, .. }) => *provider,
+        // This computer has no cloud provider to name: OpenRouter is the inert value, as it is for
+        // a list with no cloud row.
+        Some(crate::route::Entry::Local) => llm_gateway::CloudProvider::OpenRouter,
+        None => llm_gateway::role_cloud_provider(&conn, llm_gateway::Role::Chat)?,
+    };
     let direct = provider.is_direct();
-    // A role with a list of its own: the model of its first cloud row, whoever the provider is.
-    let list_head = crate::route::stored_entries(&conn, llm_gateway::Role::Chat)?.and_then(|l| {
-        l.into_iter().find_map(|e| match e {
-            crate::route::Entry::Cloud { model, .. } => Some(model),
+    let primary = if let Some(row) = &picked {
+        match row {
+            crate::route::Entry::Cloud { model, .. } => model.clone(),
+            crate::route::Entry::Local => match served.as_deref() {
+                Some(m) if local_budget_window(&app, &conn, m).is_some() => m.to_string(),
+                _ => db::get_setting(
+                    &conn,
+                    llm_gateway::local_model_keys(llm_gateway::Role::Chat).0,
+                )?
+                .unwrap_or_default(),
+            },
+        }
+    } else if let Some(model) = stored.as_ref().and_then(|l| {
+        l.iter().find_map(|e| match e {
+            crate::route::Entry::Cloud { model, .. } => Some(model.clone()),
             crate::route::Entry::Local => None,
         })
-    });
-    let primary = if let Some(model) = list_head {
+    }) {
+        // A list with no row that can answer: the first cloud row's model, as before.
         model
     } else if direct {
         crate::direct_providers::models_for(&conn, provider, llm_gateway::Role::Chat)?
@@ -1435,41 +1722,37 @@ pub async fn chat_context_status(app: AppHandle, conversation_id: i64) -> Result
             .next()
             .unwrap_or_else(|| DEFAULT_MODEL.to_string())
     };
-    let served: Option<String> = conn
-        .query_row(
-            "SELECT model FROM messages \
-             WHERE conversation_id = ?1 AND role = 'assistant' AND model IS NOT NULL \
-             ORDER BY id DESC LIMIT 1",
-            params![conversation_id],
-            |r| r.get(0),
-        )
-        .optional()?;
     let served_is_known = served.as_deref().is_some_and(|s| {
         crate::direct_models::find(s).is_some() || local_budget_window(&app, &conn, s).is_some()
     });
-    let model = meter_model(direct, served, primary, served_is_known);
+    // A picked row IS the model (it was matched against what the turn recorded); only a list nobody
+    // edited still decides between the served model and the primary.
+    let model = if picked.is_some() {
+        primary
+    } else {
+        meter_model(direct, served, primary, served_is_known)
+    };
 
     // The reported model's window + the catalogue (latest refresh batch), from the daily price/context fetch.
     let catalogue = cached_catalogue(&conn)?;
-    let direct_window = if direct {
-        direct_input_window(&model)
-    } else {
-        None
+    let from_catalogue = || {
+        catalogue
+            .iter()
+            .find(|m| m.id == model)
+            .and_then(|m| m.context_length)
+            .map(|v| v as i64)
     };
-    let context_window = direct_window
-        .map(|w| (w, None))
-        .or_else(|| {
-            catalogue
-                .iter()
-                .find(|m| m.id == model)
-                .and_then(|m| m.context_length)
-                .map(|v| v as i64)
-                .map(|w| (w, None))
-        })
-        // A local model is uncatalogued — read its window from the in-memory cache the gateway fills
-        // after the first local reply. `None` (never chatted locally yet) → the meter stays honestly
-        // "unknown" rather than guessing.
-        .or_else(|| local_budget_window(&app, &conn, &model).map(|(w, s)| (w, Some(s))));
+    // A local model is uncatalogued — read its window from the in-memory cache the gateway fills
+    // after the first local reply. `None` (never chatted locally yet) → the meter stays honestly
+    // "unknown" rather than guessing.
+    let from_local = || local_budget_window(&app, &conn, &model);
+    let context_window = meter_window(
+        picked.as_ref(),
+        direct,
+        || direct_input_window(&model),
+        from_catalogue,
+        from_local,
+    );
     let window_source = context_window.and_then(|(_, s)| s);
     let context_window = context_window.map(|(w, _)| w);
 
@@ -1494,8 +1777,9 @@ pub async fn chat_context_status(app: AppHandle, conversation_id: i64) -> Result
     let compress =
         context_budget::compress_plan(uncovered_pairs, summary_tokens_est, context_window);
     let upgrade = match context_window {
-        // OpenRouter's catalogue and OpenRouter's chat list don't apply to your own key.
-        _ if direct => Vec::new(),
+        // OpenRouter's catalogue and OpenRouter's chat list don't apply to your own key, nor to a
+        // row on this computer: only an answering row on OpenRouter has a larger model to offer.
+        _ if !meter_offers_upgrade(picked.as_ref(), direct) => Vec::new(),
         Some(w) => {
             let options: Vec<context_budget::ModelOption> = catalogue
                 .iter()
@@ -2169,6 +2453,348 @@ mod tests {
             )
             .unwrap();
         assert_eq!(named, "anthropic/claude-haiku-5-5");
+    }
+
+    /// The meter reads the row that ANSWERED the last turn, found by the provider and model the turn
+    /// recorded, else the first row that can answer: never the head's window against another row's
+    /// token count. An id that looks alike on two companies is told apart by the company.
+    #[test]
+    fn the_meter_reads_the_row_that_answered_not_the_head() {
+        use crate::route::Entry;
+        let cloud = |p: llm_gateway::CloudProvider, m: &str| Entry::Cloud {
+            provider: p,
+            model: m.into(),
+            effort: None,
+        };
+        use llm_gateway::CloudProvider::{Anthropic, Gemini, OpenRouter};
+        let head = cloud(Anthropic, "anthropic/claude-sonnet-5-5");
+        let or_same_id = cloud(OpenRouter, "anthropic/claude-sonnet-5-5");
+        let gem = cloud(Gemini, "gemini/gemini-3.8-flash");
+        let list = vec![head.clone(), or_same_id.clone(), gem.clone(), Entry::Local];
+        let any = |_: &Entry| true;
+        let none = |_: &Entry| false;
+        let by = |t: &str| ServedBy::Company(t.into());
+
+        // Gemini answered after the head failed: Gemini's row, not Claude's.
+        let s = by("gemini");
+        assert_eq!(
+            meter_row(&list, Some(("gemini/gemini-3.8-flash", &s)), &any),
+            Some(gem)
+        );
+        // The same id on two companies: the recorded company decides.
+        let s = by("openrouter");
+        assert_eq!(
+            meter_row(&list, Some(("anthropic/claude-sonnet-5-5", &s)), &any),
+            Some(or_same_id.clone())
+        );
+        let s = by("anthropic");
+        assert_eq!(
+            meter_row(&list, Some(("anthropic/claude-sonnet-5-5", &s)), &any),
+            Some(head.clone())
+        );
+        // This computer answered.
+        let s = ServedBy::ThisComputer;
+        assert_eq!(
+            meter_row(&list, Some(("llama3", &s)), &any),
+            Some(Entry::Local)
+        );
+        // A turn from before PM recorded the company: a model in the list once names its row; an id
+        // on two rows is never guessed (the first row that can answer is read instead).
+        let s = ServedBy::Unknown;
+        assert_eq!(
+            meter_row(&list, Some(("gemini/gemini-3.8-flash", &s)), &none),
+            Some(cloud(Gemini, "gemini/gemini-3.8-flash"))
+        );
+        assert_eq!(
+            meter_row(&list, Some(("anthropic/claude-sonnet-5-5", &s)), &none),
+            None
+        );
+        assert_eq!(
+            meter_row(&list, Some(("anthropic/claude-sonnet-5-5", &s)), &any),
+            Some(head.clone())
+        );
+        // Nothing answered yet, or the row left the list: the first row that can answer.
+        let skip_head = |e: &Entry| *e != head;
+        assert_eq!(meter_row(&list, None, &skip_head), Some(or_same_id));
+        let s = by("openai");
+        assert_eq!(
+            meter_row(&list, Some(("openai/gpt-6-luna", &s)), &skip_head),
+            meter_row(&list, None, &skip_head)
+        );
+        assert_eq!(meter_row(&list, None, &none), None);
+    }
+
+    /// Who answered is read from the usage row and the LIST, never from the in-memory window cache:
+    /// a local reply (a row with no company) must read as this computer after a restart too, or the
+    /// meter falls to the first cloud row and sets Claude's window against the local reply's tokens.
+    #[test]
+    fn a_reply_with_no_company_is_this_computer_whenever_the_list_holds_it() {
+        use crate::route::Entry;
+        use llm_gateway::CloudProvider::Anthropic;
+        let claude = Entry::Cloud {
+            provider: Anthropic,
+            model: "anthropic/claude-sonnet-5-5".into(),
+            effort: None,
+        };
+        let with_local = vec![claude.clone(), Entry::Local];
+        let cloud_only = vec![claude];
+        // A company on the row names it, local row or not.
+        assert_eq!(
+            served_by(Some(Some("gemini".into())), &with_local, "llama3"),
+            ServedBy::Company("gemini".into())
+        );
+        // No company, a Local row in the list, no cloud row with that id: this computer.
+        assert_eq!(
+            served_by(Some(None), &with_local, "llama3"),
+            ServedBy::ThisComputer
+        );
+        // No company but the id is a cloud row's: a turn from before PM recorded it, never guessed.
+        assert_eq!(
+            served_by(Some(None), &with_local, "anthropic/claude-sonnet-5-5"),
+            ServedBy::Unknown
+        );
+        // No Local row to name.
+        assert_eq!(
+            served_by(Some(None), &cloud_only, "llama3"),
+            ServedBy::Unknown
+        );
+        // No usage row found: says nothing.
+        assert_eq!(served_by(None, &with_local, "llama3"), ServedBy::Unknown);
+        // And the meter then reads this computer, not the head's window.
+        let by = served_by(Some(None), &with_local, "llama3");
+        assert_eq!(
+            meter_row(&with_local, Some(("llama3", &by)), &|_| true),
+            Some(Entry::Local)
+        );
+    }
+
+    /// The company that answered a conversation's last reply is read from the usage row written WITH
+    /// that reply, never the newest chat row of the model in any conversation: an Anthropic id on
+    /// Claude and on OpenRouter is the very case the company is recorded for.
+    #[test]
+    fn the_served_company_is_the_one_recorded_with_this_conversations_reply() {
+        let (_dir, conn) = temp_db();
+        let id = "anthropic/claude-sonnet-5-5";
+        let mut convs = Vec::new();
+        for _ in 0..2 {
+            conn.execute("INSERT INTO conversations(project) VALUES (NULL)", [])
+                .unwrap();
+            convs.push(conn.last_insert_rowid());
+        }
+        // Conversation A: answered by OpenRouter at 10:00. Conversation B, later: answered by Claude.
+        for (conv, at, usage_at, company) in [
+            (
+                convs[0],
+                "2026-11-28 10:00:00",
+                "2026-11-28T10:00:00.400Z",
+                "openrouter",
+            ),
+            (
+                convs[1],
+                "2026-11-28 11:00:00",
+                "2026-11-28T11:00:00.300Z",
+                "anthropic",
+            ),
+        ] {
+            conn.execute(
+                "INSERT INTO messages(conversation_id, role, content, model, created_at) \
+                 VALUES (?1, 'assistant', 'hi', ?2, ?3)",
+                params![conv, id, at],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO usage_log(model, kind, served_provider, created_at) \
+                 VALUES (?1, 'chat', ?2, ?3)",
+                params![id, company, usage_at],
+            )
+            .unwrap();
+        }
+        let turn = |conv: i64| last_served_turn(&conn, conv).unwrap().unwrap();
+        assert_eq!(
+            turn(convs[0]).served_provider,
+            Some(Some("openrouter".into()))
+        );
+        assert_eq!(
+            turn(convs[1]).served_provider,
+            Some(Some("anthropic".into()))
+        );
+        assert_eq!(turn(convs[0]).model, id);
+        // A reply whose own usage row is not there says nothing, however many other rows the model
+        // has: the meter then does not guess a company.
+        conn.execute(
+            "DELETE FROM usage_log WHERE served_provider = 'openrouter'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(turn(convs[0]).served_provider, None);
+        // A local reply's row has no company: recorded, and empty.
+        conn.execute(
+            "INSERT INTO usage_log(model, kind, served_provider, created_at) \
+             VALUES (?1, 'chat', NULL, '2026-11-28T10:00:01.000Z')",
+            params![id],
+        )
+        .unwrap();
+        assert_eq!(turn(convs[0]).served_provider, Some(None));
+        // A conversation with no reply yet has no turn.
+        conn.execute("INSERT INTO conversations(project) VALUES (NULL)", [])
+            .unwrap();
+        assert_eq!(
+            last_served_turn(&conn, conn.last_insert_rowid()).unwrap(),
+            None
+        );
+    }
+
+    /// The window the meter divides by comes from the ONE place the picked row's kind publishes it,
+    /// and only an answering OpenRouter row is offered a larger model. A table over the kinds of row,
+    /// with a distinct number at every source so a swapped source shows.
+    #[test]
+    fn the_meter_reads_the_window_of_the_picked_row_kind_and_offers_upgrades_only_on_openrouter() {
+        use crate::route::Entry;
+        use llm_gateway::CloudProvider::{Anthropic, OpenRouter};
+        let cloud = |p: llm_gateway::CloudProvider| Entry::Cloud {
+            provider: p,
+            model: "m".into(),
+            effort: None,
+        };
+        // direct 200k, OpenRouter's catalogue 1M, this computer 8k ("slots").
+        let read = |picked: Option<&Entry>, direct: bool| {
+            meter_window(
+                picked,
+                direct,
+                || Some(200_000),
+                || Some(1_000_000),
+                || Some((8_000, "slots")),
+            )
+        };
+        assert_eq!(
+            read(Some(&cloud(Anthropic)), true),
+            Some((200_000, None)),
+            "a direct row: its provider's catalogue"
+        );
+        assert_eq!(
+            read(Some(&cloud(OpenRouter)), false),
+            Some((1_000_000, None)),
+            "an OpenRouter row below a down direct head: OpenRouter's window, not the head's"
+        );
+        assert_eq!(
+            read(Some(&Entry::Local), false),
+            Some((8_000, Some("slots"))),
+            "this computer: its own window, with where it came from"
+        );
+        // A row whose source has nothing says nothing, rather than another source's number.
+        assert_eq!(
+            meter_window(
+                Some(&cloud(OpenRouter)),
+                false,
+                || Some(1),
+                || None,
+                || { Some((2, "slots")) }
+            ),
+            None
+        );
+        // A list nobody edited keeps the old order: direct, then OpenRouter, then this computer.
+        assert_eq!(read(None, true), Some((200_000, None)));
+        assert_eq!(read(None, false), Some((1_000_000, None)));
+        assert_eq!(
+            meter_window(None, false, || Some(1), || None, || Some((2, "slots"))),
+            Some((2, Some("slots")))
+        );
+
+        assert!(meter_offers_upgrade(Some(&cloud(OpenRouter)), false));
+        assert!(meter_offers_upgrade(None, false));
+        assert!(!meter_offers_upgrade(Some(&cloud(Anthropic)), true));
+        assert!(!meter_offers_upgrade(Some(&Entry::Local), false));
+    }
+
+    /// Rows that sit together on OpenRouter go as ONE request, so when it fails every model of it
+    /// was asked: the card is told all of them, and none of them is offered as "something else".
+    /// A one-click retry is one model, and another company's row is a request of its own.
+    #[test]
+    fn a_failed_openrouter_run_counts_every_row_of_the_run_as_tried() {
+        use llm_gateway::{CloudArm, CloudProvider, Plan};
+        let arm = |p: CloudProvider, models: &[&str]| {
+            crate::list_plan::Rung::Cloud(CloudArm::new(
+                p,
+                crate::secret::Secret::from("fake-abcdefghijklmnop"),
+                models.iter().map(|m| m.to_string()).collect(),
+            ))
+        };
+        let plan = Plan::Ladder(crate::list_plan::Ladder::new(vec![
+            arm(CloudProvider::OpenRouter, &["v/a", "v/b", "v/c"]),
+            arm(CloudProvider::Gemini, &["gemini/gemini-3.8-flash"]),
+            arm(CloudProvider::OpenRouter, &["v/d"]),
+        ]));
+        let named = |p: &str, m: &str| crate::offers::EntryRef {
+            provider: p.into(),
+            model: m.into(),
+        };
+        let failed = |p: CloudProvider, m: Option<&str>| crate::offers::Failed {
+            provider: Some(p),
+            model: m.map(str::to_string),
+            class: crate::error::FailureClass::Busy,
+            billing: Some(crate::error::Billing::NeverLeft),
+            message: String::new(),
+            earlier_asked: 0,
+            stopped_at_local: None,
+        };
+        let e = Error::Other("x".into());
+        // The run failed: the first model named, or none at all, widens to the whole run, and
+        // nothing from the other OpenRouter request or another company comes with it.
+        for m in [Some("v/a"), Some("v/c"), None] {
+            let got = tried_this_turn(&e, &[], &failed(CloudProvider::OpenRouter, m), &plan);
+            assert_eq!(
+                got,
+                vec![
+                    named("openrouter", "v/a"),
+                    named("openrouter", "v/b"),
+                    named("openrouter", "v/c")
+                ],
+                "{m:?}"
+            );
+        }
+        // The later single-row request is its own.
+        let got = tried_this_turn(
+            &e,
+            &[],
+            &failed(CloudProvider::OpenRouter, Some("v/d")),
+            &plan,
+        );
+        assert_eq!(got, vec![named("openrouter", "v/d")]);
+        // A direct row widens to nothing: its own row is excluded by the card already.
+        assert!(
+            tried_this_turn(&e, &[], &failed(CloudProvider::Gemini, Some("g")), &plan).is_empty()
+        );
+        // An OpenRouter run the walk already asked and passed is widened too.
+        let walked = [crate::error::Attempt {
+            entry: crate::error::AttemptEntry {
+                provider: Some(CloudProvider::OpenRouter),
+                model: Some("v/a".into()),
+                local_elsewhere: false,
+            },
+            outcome: crate::error::AttemptOutcome::Failed(crate::error::FailureClass::Busy),
+        }];
+        let got = tried_this_turn(
+            &e,
+            &walked,
+            &failed(CloudProvider::Gemini, Some("g")),
+            &plan,
+        );
+        assert_eq!(got.len(), 3, "{got:?}");
+        for m in ["v/a", "v/b", "v/c"] {
+            assert!(got.contains(&named("openrouter", m)), "{m} in {got:?}");
+        }
+        // Both places that build the card's list of tried rows widen a failed run; neither falls
+        // back to the narrow reading (a source pin: the behaviour needs a window and a provider).
+        let live = include_str!("conversations.rs")
+            .split("#[cfg(test)]\nmod tests {")
+            .next()
+            .unwrap();
+        assert_eq!(
+            live.matches("tried_this_turn(&e, &walked, &failed, &plan)")
+                .count(),
+            2
+        );
+        assert!(!live.contains("earlier.extend(tried_in_list("));
     }
 
     /// Chat on Google Gemini reads its window from PM's own list, and there is no OpenRouter upgrade

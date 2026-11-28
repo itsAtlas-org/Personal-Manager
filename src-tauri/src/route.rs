@@ -26,7 +26,7 @@
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use crate::direct_models::{self, names_mythos, DirectModel};
+use crate::direct_models::{self, names_anthropic_mythos, names_mythos, DirectModel};
 use crate::direct_providers;
 use crate::error::{Error, Result};
 use crate::llm_gateway::{self, CloudProvider, ProviderPref, Role};
@@ -42,6 +42,10 @@ pub(crate) const MAX_ENTRIES: usize = 50;
 
 /// The longest model id a list keeps (the OpenRouter cap, `settings::save_models`).
 pub(crate) const MAX_MODEL_ID_CHARS: usize = 200;
+
+/// The longest effort text kept on a stored row the catalogue no longer knows (every real level is a
+/// word or two).
+const MAX_KEPT_EFFORT_CHARS: usize = 32;
 
 /// The stored shape's version. A row with any other number is not read (it falls back to derive), so
 /// a later shape can never be half-understood by this one.
@@ -259,16 +263,35 @@ fn row_refusal(row: &DirectModel, today: &str) -> std::result::Result<(), DropRe
 /// - an id is trimmed, non-empty and at most [`MAX_MODEL_ID_CHARS`].
 ///
 /// PURE (the catalogue is a constant). Idempotent: normalising its own output changes nothing.
+///
+/// This is the WRITE gate: a model whose shutdown has come is refused, so nobody adds one. A list that
+/// is already stored is read with [`normalise_keeping`] instead, which keeps a retired row where the
+/// person put it.
 pub(crate) fn normalise(role: Role, entries: Vec<Entry>) -> Normalised {
     normalise_on(role, entries, &direct_models::utc_today())
 }
 
 /// [`normalise`] on a given day (a UTC date), so a test never reads the clock.
 pub(crate) fn normalise_on(role: Role, entries: Vec<Entry>, today: &str) -> Normalised {
+    normalise_keeping(role, entries, today, &[])
+}
+
+/// [`normalise_on`], except that a retired catalogue row which is one of `keep` stays in the list in
+/// its place. A model's shutdown date coming is not a mistake the person made, and dropping the row
+/// on read would move every row below it up (the head could change company without a word) and, for
+/// a list of only retired rows, make the role read as never edited. So a stored list is read with
+/// its own rows in `keep`, the row says "No longer offered", and the walk passes it over. A row that
+/// is NOT in `keep` (an add, a promote) is still refused when retired.
+pub(crate) fn normalise_keeping(
+    role: Role,
+    entries: Vec<Entry>,
+    today: &str,
+    keep: &[Entry],
+) -> Normalised {
     let mut kept: Vec<Entry> = Vec::new();
     let mut dropped: Vec<Dropped> = Vec::new();
     for (index, entry) in entries.into_iter().enumerate() {
-        match check(role, &entry, today) {
+        match check(role, &entry, today, keep) {
             Err(why) => dropped.push(Dropped { index, entry, why }),
             Ok(clean) => {
                 let why = if kept.iter().any(|k| k.same_slot(&clean)) {
@@ -296,7 +319,12 @@ pub(crate) fn normalise_on(role: Role, entries: Vec<Entry>, today: &str) -> Norm
 }
 
 /// One row against the limits that need no other row: the cleaned row, or why it is refused.
-fn check(role: Role, entry: &Entry, today: &str) -> std::result::Result<Entry, DropReason> {
+fn check(
+    role: Role,
+    entry: &Entry,
+    today: &str,
+    keep: &[Entry],
+) -> std::result::Result<Entry, DropReason> {
     let Entry::Cloud {
         provider,
         model,
@@ -313,6 +341,12 @@ fn check(role: Role, entry: &Entry, today: &str) -> std::result::Result<Entry, D
         return Err(DropReason::TooLong);
     }
     if !provider.is_direct() {
+        // OpenRouter takes any id, except one that names Anthropic's Mythos (typed by hand, or
+        // carried by a backup): the same refusal the direct catalogue makes, by Anthropic's own
+        // naming and never by a word another vendor's model could contain.
+        if names_anthropic_mythos(id) {
+            return Err(DropReason::Mythos);
+        }
         return Ok(Entry::Cloud {
             provider: *provider,
             model: id.to_string(),
@@ -323,11 +357,31 @@ fn check(role: Role, entry: &Entry, today: &str) -> std::result::Result<Entry, D
     if names_mythos(id) {
         return Err(DropReason::Mythos);
     }
-    let row = direct_models::models(*provider)
-        .iter()
-        .find(|m| m.id == id)
-        .ok_or(DropReason::NotListed)?;
-    row_refusal(row, today)?;
+    let Some(row) = direct_models::models(*provider).iter().find(|m| m.id == id) else {
+        // A model a later PM release pruned from the catalogue (long retired) is the same case as a
+        // retired one: the person's own row stays in its place and reads "No longer offered", so a
+        // list of only such rows is never mistaken for one nobody edited. An add of an unlisted
+        // model (not among `keep`) is still refused. Its effort stays as the person stored it (the
+        // catalogue no longer knows what the model offers), trimmed and capped so a hand-edited
+        // value can't ride along unbounded; the row is never sent.
+        if keep.iter().any(|k| k.same_slot(entry)) {
+            return Ok(Entry::Cloud {
+                provider: *provider,
+                model: id.to_string(),
+                effort: effort
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|e| !e.is_empty() && e.chars().count() <= MAX_KEPT_EFFORT_CHARS)
+                    .map(str::to_string),
+            });
+        }
+        return Err(DropReason::NotListed);
+    };
+    match row_refusal(row, today) {
+        // A retired row the person already has stays, and says so (see `normalise_keeping`).
+        Err(DropReason::Retired) if keep.iter().any(|k| k.same_slot(entry)) => {}
+        refused => refused?,
+    }
     let level = effort
         .as_deref()
         .map(str::trim)
@@ -343,10 +397,11 @@ fn check(role: Role, entry: &Entry, today: &str) -> std::result::Result<Entry, D
 
 // ---- the read: stored, else derived --------------------------------------------------------------
 
-/// The role's list: the stored one when it parses and keeps at least one row after [`normalise`],
-/// else the one DERIVED from today's rows. A stored list that normalises to nothing is treated like
-/// an unreadable one (a role is never empty by accident, and the derived rows are the configuration
-/// the person last set with the older controls). Never writes.
+/// The role's list: the stored one when it parses and keeps at least one row after
+/// [`normalise_keeping`] (which keeps the person's own retired rows), else the one DERIVED from
+/// today's rows. A stored list that reads as nothing is treated like an unreadable one (a role is
+/// never empty by accident, and the derived rows are the configuration the person last set with the
+/// older controls). Never writes.
 pub(crate) fn entries_for(conn: &Connection, role: Role) -> Result<RoleRoute> {
     if let Some(entries) = stored_entries(conn, role)? {
         return Ok(RoleRoute {
@@ -361,8 +416,9 @@ pub(crate) fn entries_for(conn: &Connection, role: Role) -> Result<RoleRoute> {
 }
 
 /// The person's own list, when there is one PM can read: the stored row, parsed and put through
-/// [`normalise`], with at least one row left. `None` means "nobody has edited this role's list" (no
-/// row, an unreadable row, or one that normalises to nothing). This is the only place that decides
+/// [`normalise_keeping`] (so the person's own retired rows stay), with at least one row left. `None`
+/// means "nobody has edited this role's list" (no row, an unreadable row, or one that reads as
+/// nothing). This is the only place that decides
 /// derived-or-stored, so the readers that must not derive (the provider shown for a role, the
 /// routing the Local AI tab reads) agree with [`entries_for`] by construction. Never writes.
 pub(crate) fn stored_entries(conn: &Connection, role: Role) -> Result<Option<Vec<Entry>>> {
@@ -372,8 +428,33 @@ pub(crate) fn stored_entries(conn: &Connection, role: Role) -> Result<Option<Vec
     let Some(parsed) = parse(&raw) else {
         return Ok(None);
     };
-    let clean = normalise(role, parsed);
+    // The person's own rows are the ones a retired model may stay among (`normalise_keeping`): a
+    // model that has retired since they wrote the list is theirs to see and to remove, not PM's to
+    // drop, so a list of only retired rows is still THEIR list and the role stops rather than
+    // falling back to a derived default (a model that isn't in the list is never used).
+    let clean = normalise_keeping(role, parsed.clone(), &direct_models::utc_today(), &parsed);
     Ok((!clean.entries.is_empty()).then_some(clean.entries))
+}
+
+/// Whether a row is a direct provider's model that can no longer answer: a catalogue row whose
+/// shutdown has come, or an id the catalogue no longer carries at all (a later release pruned it).
+/// Only a stored list can hold one (an add is refused by [`normalise`], and a list nobody edited is
+/// derived from rows that already dropped such models). PURE on `today`.
+pub(crate) fn is_retired_on(entry: &Entry, today: &str) -> bool {
+    match entry {
+        Entry::Cloud {
+            provider, model, ..
+        } if provider.is_direct() => direct_models::models(*provider)
+            .iter()
+            .find(|m| m.id == model.trim())
+            .is_none_or(|m| m.retired(today)),
+        _ => false,
+    }
+}
+
+/// [`is_retired_on`] today.
+pub(crate) fn is_retired(entry: &Entry) -> bool {
+    is_retired_on(entry, &direct_models::utc_today())
 }
 
 /// The list the older rows describe, which is exactly what the old code used, in the same order:
@@ -669,6 +750,125 @@ mod tests {
             let n = normalise_on(Role::Chat, list, TODAY);
             assert_eq!(n.dropped, vec![], "{}", s.provider);
         }
+    }
+
+    /// Anthropic's Mythos typed as an OpenRouter model is refused on write and on read, by
+    /// Anthropic's own naming; another vendor's model that carries the letters stays allowed.
+    #[test]
+    fn mythos_on_openrouter_is_refused_by_anthropics_naming_only() {
+        for id in [
+            "anthropic/claude-mythos-5-2",
+            "~anthropic/claude-mythos-latest",
+            "Anthropic/Mythos-9",
+        ] {
+            let n = normalise_on(Role::Chat, vec![or("vendor/a"), or(id)], TODAY);
+            assert_eq!(n.entries, vec![or("vendor/a")], "{id}");
+            assert_eq!(n.dropped[0].why, DropReason::Mythos, "{id}");
+        }
+        // Another vendor's model that carries the letters is the person's choice, not Anthropic's
+        // Mythos: a bare substring test would refuse the second and third.
+        let same = vec![
+            or("gryphe/mythomax-l2-13b"),
+            or("someone/mythos-8b"),
+            or("openai/mythos"),
+        ];
+        let ok = normalise_on(Role::Chat, same.clone(), TODAY);
+        assert_eq!(ok.entries, same);
+        assert_eq!(ok.dropped, vec![]);
+        // On read: a stored row that carries it (a backup, an old save) is not part of the list.
+        let (_d, conn) = temp_db();
+        let list = vec![
+            or("anthropic/claude-mythos-5-2"),
+            or("gryphe/mythomax-l2-13b"),
+        ];
+        db::set_setting(&conn, CHAT_ROUTE_KEY, &to_json(&list).unwrap()).unwrap();
+        assert_eq!(
+            stored_entries(&conn, Role::Chat).unwrap(),
+            Some(vec![or("gryphe/mythomax-l2-13b")])
+        );
+    }
+
+    /// A catalogue model that has retired stays in a stored list, in its place, when the list is
+    /// READ; it is still refused when someone tries to add it. A list of only retired rows is still
+    /// the person's list (never read as "nobody edited it", which would put a default in its place).
+    #[test]
+    fn a_retired_row_stays_in_a_stored_list_on_read_but_is_refused_on_write() {
+        let m = row_of(CloudProvider::Anthropic);
+        let gone = direct(CloudProvider::Anthropic, &m.id, None);
+        let _retired = direct_models::RetiredForTest::ids(&[m.id.as_str()]);
+        let (_d, conn) = temp_db();
+        let list = vec![or("vendor/a"), gone.clone(), or("vendor/b")];
+        db::set_setting(&conn, CHAT_ROUTE_KEY, &to_json(&list).unwrap()).unwrap();
+        // The write gate refuses it (nobody can add one)...
+        let strict = normalise(Role::Chat, list.clone());
+        assert_eq!(strict.dropped[0].why, DropReason::Retired);
+        // ...the read keeps it exactly where the person put it.
+        let read = entries_for(&conn, Role::Chat).unwrap();
+        assert!(!read.derived);
+        assert_eq!(read.entries, list.clone());
+        assert!(is_retired(&gone));
+        assert!(!is_retired(&or("vendor/a")));
+        // Only the person's own rows are kept: the same retired row not among `keep` is dropped.
+        let n = normalise_keeping(Role::Chat, list.clone(), TODAY, &[or("vendor/a")]);
+        assert_eq!(n.entries, vec![or("vendor/a"), or("vendor/b")]);
+        // A list of ONLY retired rows is not "never edited": no derived default replaces it.
+        db::set_setting(
+            &conn,
+            CHAT_ROUTE_KEY,
+            &to_json(std::slice::from_ref(&gone)).unwrap(),
+        )
+        .unwrap();
+        let read = entries_for(&conn, Role::Chat).unwrap();
+        assert!(!read.derived);
+        assert_eq!(read.entries, vec![gone]);
+    }
+
+    /// The normal end of a retired model's life is that a later release prunes it from the
+    /// catalogue. The person's row must not vanish then: a list of only such rows would read as
+    /// never edited and answer from the derived default (a model not in the list used).
+    #[test]
+    fn a_model_pruned_from_the_catalogue_stays_in_a_stored_list_and_reads_as_no_longer_offered() {
+        let pruned = direct(
+            CloudProvider::Anthropic,
+            "anthropic/claude-long-gone-1",
+            None,
+        );
+        assert!(direct_models::models(CloudProvider::Anthropic)
+            .iter()
+            .all(|m| m.id != "anthropic/claude-long-gone-1"));
+        let (_d, conn) = temp_db();
+        db::set_setting(
+            &conn,
+            CHAT_ROUTE_KEY,
+            &to_json(std::slice::from_ref(&pruned)).unwrap(),
+        )
+        .unwrap();
+        // Alone it is still the person's list, not "nobody edited this".
+        let read = entries_for(&conn, Role::Chat).unwrap();
+        assert!(!read.derived);
+        assert_eq!(read.entries, vec![pruned.clone()]);
+        assert!(is_retired_on(&pruned, TODAY));
+        // Among others it keeps its place.
+        let list = vec![or("vendor/a"), pruned.clone(), or("vendor/b")];
+        db::set_setting(&conn, CHAT_ROUTE_KEY, &to_json(&list).unwrap()).unwrap();
+        assert_eq!(entries_for(&conn, Role::Chat).unwrap().entries, list);
+        // The kept row's effort is the person's own text, trimmed, and a runaway value is not kept.
+        let with_effort = |e: &str| {
+            direct(
+                CloudProvider::Anthropic,
+                "anthropic/claude-long-gone-1",
+                Some(e),
+            )
+        };
+        let keep = [with_effort("high")];
+        let read_effort =
+            |e: &str| normalise_keeping(Role::Chat, vec![with_effort(e)], TODAY, &keep).entries;
+        assert_eq!(read_effort("  high "), vec![with_effort("high")]);
+        assert_eq!(read_effort(&"x".repeat(5000)), vec![pruned.clone()]);
+        // Nobody can ADD one: the write gate (no rows of their own to keep) still refuses it.
+        let strict = normalise_on(Role::Chat, vec![pruned], TODAY);
+        assert!(strict.entries.is_empty());
+        assert_eq!(strict.dropped[0].why, DropReason::NotListed);
     }
 
     #[test]

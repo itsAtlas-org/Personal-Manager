@@ -97,11 +97,15 @@ fn chat_body(
 /// any request leaves. A direct arm calls only its first model in this version.
 fn requested_model(arm: &CloudArm) -> Result<&'static DirectModel> {
     let id = arm.models.first().map(String::as_str).unwrap_or_default();
-    direct_models::find(id).ok_or_else(|| {
-        Error::Other(format!(
-            "PM no longer lists {id} for OpenAI. Pick another model in Settings > AI & Models."
-        ))
-    })
+    // A row whose shutdown has come is refused like one the catalogue lacks: the planner passes it
+    // over, and this is the same refusal at the send itself.
+    direct_models::find(id)
+        .filter(|m| !m.retired(&direct_models::utc_today()))
+        .ok_or_else(|| {
+            Error::Other(format!(
+                "PM no longer lists {id} for OpenAI. Pick another model in Settings > AI & Models."
+            ))
+        })
 }
 
 /// The output limit: the model's maximum, lowered to a caller's bound.
@@ -837,6 +841,24 @@ mod tests {
             .err()
             .unwrap();
         assert!(e.to_string().contains("x/y"), "{e}");
+    }
+
+    /// A catalogue row whose shutdown has come stays in a person's list and the planner passes it
+    /// over; the send refuses it too, so nothing else can reach it.
+    #[test]
+    fn a_retired_catalogue_row_is_refused_before_the_network() {
+        let arm = |id: &str| {
+            CloudArm::new(
+                crate::llm_gateway::CloudProvider::OpenAi,
+                crate::secret::Secret::from("k".to_string()),
+                vec![id.into()],
+            )
+        };
+        assert!(requested_model(&arm("openai/gpt-6.2-sol")).is_ok());
+        let _retired = direct_models::RetiredForTest::ids(&["openai/gpt-6.2-sol"]);
+        let e = requested_model(&arm("openai/gpt-6.2-sol")).unwrap_err();
+        assert!(e.to_string().contains("PM no longer lists"), "{e}");
+        assert!(requested_model(&arm("openai/gpt-6-luna")).is_ok());
     }
 
     // ---- settle and cost -------------------------------------------------------------------

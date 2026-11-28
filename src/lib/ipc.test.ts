@@ -159,11 +159,6 @@ describe("argument marshalling", () => {
     expect(invokeMock).toHaveBeenCalledWith("recheck_direct_key", { provider: "openai" });
     await ipc.clearDirectKey("openai");
     expect(invokeMock).toHaveBeenCalledWith("clear_direct_key", { provider: "openai" });
-    await ipc.setRoleCloudProvider("background", "openrouter");
-    expect(invokeMock).toHaveBeenCalledWith("set_role_cloud_provider", {
-      role: "background",
-      provider: "openrouter",
-    });
     await ipc.setDirectDataSharing("openai", true);
     expect(invokeMock).toHaveBeenCalledWith("set_direct_data_sharing", {
       provider: "openai",
@@ -221,8 +216,11 @@ describe("argument marshalling", () => {
       provider: "gemini",
       model: "gemini/gemini-3.5-flash",
     });
-    await ipc.routeTryAgain("anthropic");
-    expect(invokeMock).toHaveBeenCalledWith("route_try_again", { provider: "anthropic" });
+    await ipc.routeTryAgain("anthropic", "anthropic/claude-sonnet-5-5");
+    expect(invokeMock).toHaveBeenCalledWith("route_try_again", {
+      provider: "anthropic",
+      model: "anthropic/claude-sonnet-5-5",
+    });
   });
 
   /** A refused list edit must never show the Settings "Saved" tick: none of these is a `set_*`. */
@@ -235,7 +233,8 @@ describe("argument marshalling", () => {
 
   it("ticks 'Saved' for a provider setting and not for a key check, which can be refused", async () => {
     invokeMock.mockResolvedValue(undefined);
-    expect(await savedTicks(() => ipc.setRoleCloudProvider("chat", "openrouter"))).toBe(1);
+    // (A role's provider is a list edit now, so the tick's example is the data-sharing tick-box.)
+    expect(await savedTicks(() => ipc.setDirectDataSharing("openai", true))).toBe(1);
     expect(await savedTicks(() => ipc.saveDirectKey("openai", "typed-key"))).toBe(0);
     expect(await savedTicks(() => ipc.clearDirectKey("openai"))).toBe(0);
   });

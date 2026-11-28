@@ -12,6 +12,7 @@ import type { CalendarOverview, Conversation, LocalLlmStatus } from "../lib/type
 import { calendarOverview, listArchivedProjects, listProjects, onCalendarSynced } from "../lib/ipc";
 import { archivedSet, isArchived } from "../lib/archivedProjects";
 import { shortModel } from "../lib/format";
+import { isThisComputerName } from "../lib/directProviders";
 import {
   readHidden,
   readRosterOpen,
@@ -795,7 +796,8 @@ function ModelRow({
     : power === "on_battery"
       ? onBatteryRowTitle(id, parked)
       : local
-        ? `${local} — running on this machine${id ? `; ${id} is the cloud fallback` : ""}`
+        ? // "This computer" is this very row, not a cloud fallback beside the model it runs.
+          `${local} — running on this machine${id && !isThisComputerName(id) ? `; ${id} is the cloud fallback` : ""}`
         : id
           ? via
             ? viaTitle

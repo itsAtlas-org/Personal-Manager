@@ -1060,7 +1060,7 @@ export default function App() {
   }
 
   // Switch the chat to a larger-context model (the context meter's Upgrade option, card 7D). Promote the
-  // chosen model to primary, keep the others as auto-switch fallbacks, then re-read settings so the picker
+  // chosen model to the first row of the list (the others stay behind it), then re-read settings so the picker
   // and sidebar tag reflect it.
   function handleUpgrade(modelId: string) {
     // The meter's larger-model list is OpenRouter's. A chat on a provider of the person's own has no

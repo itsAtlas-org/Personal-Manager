@@ -116,10 +116,17 @@ fn requested_model(arm: &CloudArm) -> Result<&'static DirectModel> {
     if names_mythos(&m.wire) || names_mythos(&m.name) {
         return Err(never_mythos());
     }
+    // A row whose shutdown has come stays in a person's list and the planner passes it over; this
+    // is the same refusal at the send itself, so no later caller can reach it by mistake.
+    if m.retired(&direct_models::utc_today()) {
+        return Err(Error::Other(format!(
+            "PM no longer lists {id} for Anthropic. Pick another model in Settings > AI & Models."
+        )));
+    }
     Ok(m)
 }
 
-fn never_mythos() -> Error {
+pub(crate) fn never_mythos() -> Error {
     Error::Other(
         "PM never uses Anthropic's Mythos models. Pick another model in Settings > AI & Models."
             .into(),

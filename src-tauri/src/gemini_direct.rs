@@ -104,6 +104,9 @@ fn requested_model(arm: &CloudArm) -> Result<&'static DirectModel> {
     let id = arm.models.first().map(String::as_str).unwrap_or_default();
     direct_models::find(id)
         .filter(|m| m.id.starts_with("gemini/"))
+        // A row whose shutdown has come is refused like one the catalogue lacks: the planner passes
+        // it over, and this is the same refusal at the send itself.
+        .filter(|m| !m.retired(&direct_models::utc_today()))
         .ok_or_else(|| {
             Error::Other(format!(
                 "PM no longer lists {id} for Google Gemini. Pick another model in Settings > AI & Models."
@@ -2113,6 +2116,18 @@ mod tests {
                 "{e}"
             );
         }
+    }
+
+    /// A catalogue row whose shutdown has come stays in a person's list and the planner passes it
+    /// over; the send refuses it too, so nothing else can reach it.
+    #[test]
+    fn a_retired_catalogue_row_is_refused_before_the_network() {
+        let mut arm = arm_with(KEY_A, "x", Some(KeyTier::Paid), None);
+        arm.models = vec!["gemini/gemini-3.8-flash".into()];
+        assert!(requested_model(&arm).is_ok());
+        let _retired = direct_models::RetiredForTest::ids(&["gemini/gemini-3.8-flash"]);
+        let e = requested_model(&arm).unwrap_err().to_string();
+        assert!(e.contains("PM no longer lists"), "{e}");
     }
 
     // ---- usage and cost -----------------------------------------------------------------------------------

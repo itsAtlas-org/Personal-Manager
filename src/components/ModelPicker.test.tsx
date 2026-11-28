@@ -157,6 +157,56 @@ describe("ModelPicker rows already in the list", () => {
   });
 });
 
+// Anthropic's Mythos is never offered, on OpenRouter as much as on a direct key: not from its
+// catalogue, not as an id typed by hand. Matched by Anthropic's naming, so a roleplay model that
+// carries the letters stays pickable.
+describe("ModelPicker and Anthropic's Mythos", () => {
+  const info = (id: string, name: string) => ({
+    id,
+    name,
+    description: "",
+    context_length: 1000,
+    prompt_price: 1,
+    completion_price: 1,
+    input_modalities: ["text"],
+  });
+
+  it("leaves Mythos out of OpenRouter's catalogue and keeps another vendor's model", async () => {
+    listModels.mockResolvedValue([
+      info("anthropic/claude-mythos-5-2", "Claude Mythos 5.2"),
+      info("gryphe/mythomax-l2-13b", "MythoMax"),
+      info("a/one", "One"),
+    ]);
+    render(<ModelPicker value="" onChange={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Choose a model…" }));
+    await screen.findByText("One");
+    expect(screen.queryByText("Claude Mythos 5.2")).toBeNull();
+    expect(screen.getByText("MythoMax")).toBeTruthy();
+  });
+
+  it("offers no custom id that names it, and offers one that merely resembles it", async () => {
+    render(<ModelPicker value="" onChange={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Choose a model…" }));
+    const search = await screen.findByPlaceholderText("Search models…");
+    fireEvent.change(search, { target: { value: "anthropic/claude-mythos-5-2" } });
+    expect(screen.queryByText(/Use custom model id/)).toBeNull();
+    fireEvent.change(search, { target: { value: "~anthropic/claude-mythos-latest" } });
+    expect(screen.queryByText(/Use custom model id/)).toBeNull();
+    fireEvent.change(search, { target: { value: "gryphe/mythomax-l2-13b" } });
+    expect(screen.getByText(/Use custom model id/)).toBeTruthy();
+  });
+
+  it("says why a typed Mythos id is not offered, and says nothing for another vendor's model", async () => {
+    render(<ModelPicker value="" onChange={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Choose a model…" }));
+    const search = await screen.findByPlaceholderText("Search models…");
+    fireEvent.change(search, { target: { value: "anthropic/claude-mythos-5-2" } });
+    expect(screen.getByRole("status").textContent).toMatch(/Mythos isn.t offered/);
+    fireEvent.change(search, { target: { value: "gryphe/mythomax-l2-13b" } });
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
 // A person who only uses their own key hasn't opted into OpenRouter, so a direct list is handed in
 // and the picker never asks OpenRouter for anything.
 describe("ModelPicker with a provider's own list", () => {

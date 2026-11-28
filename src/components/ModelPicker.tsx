@@ -3,7 +3,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { listModels } from "../lib/ipc";
-import type { DirectPickerRow } from "../lib/directProviders";
+import { namesAnthropicMythos, type DirectPickerRow } from "../lib/directProviders";
 import { isKeyForDialogOver } from "../lib/useDialogLayer";
 import type { ModelInfo } from "../lib/types";
 import { Button, Input, Skeleton } from "./ui";
@@ -113,9 +113,12 @@ export function ModelPicker({
 
   const filtered = useMemo(() => {
     if (!models) return [];
+    // Anthropic's Mythos is never offered (Bobby, 2026-11-26), on OpenRouter's catalogue as much as
+    // on a direct key's: Rust refuses it again when a list stores it and when a request leaves.
+    const offered = models.filter((m) => !namesAnthropicMythos(m.id));
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-    if (terms.length === 0) return models;
-    return models.filter((m) => {
+    if (terms.length === 0) return offered;
+    return offered.filter((m) => {
       const hay = `${m.id} ${m.name}`.toLowerCase();
       return terms.every((t) => hay.includes(t));
     });
@@ -138,6 +141,7 @@ export function ModelPicker({
   const customAvailable =
     allowCustom &&
     trimmed.length > 0 &&
+    !namesAnthropicMythos(trimmed) &&
     !filtered.some((m) => m.id === trimmed) &&
     !disabledIds?.includes(trimmed);
 
@@ -303,6 +307,14 @@ export function ModelPicker({
                     PM can only use models it knows the price of.
                   </span>
                 )}
+              </div>
+            )}
+
+            {allowCustom && namesAnthropicMythos(trimmed) && (
+              // The custom row is withheld for Anthropic's Mythos; say why, so a screen-reader
+              // user (or anyone) isn't left with an empty list and no reason.
+              <div role="status" className="border-t border-rule px-3 py-2 text-sm text-ink3">
+                Anthropic’s Mythos isn’t offered.
               </div>
             )}
 

@@ -8,7 +8,6 @@ import { dayMonthYear, directInfo, isDirect } from "../../lib/directProviders";
 import { formatWhen } from "../../lib/format";
 import {
   costSummary,
-  getLocalLlmConfig,
   hasOpenRouterBackgroundKey,
   hasOpenRouterKey,
   importAiMemory,
@@ -52,7 +51,7 @@ import { TabResetSection } from "./ResetControls";
 import { LocalAiOffRow, LocalAiPickPrompt } from "./LocalAiOffControls";
 import { readReviewAiEnabled, writeReviewAiEnabled } from "../../lib/reviewPrefs";
 import { useLocalAiSwitch } from "../../lib/localAiSwitch";
-import { isLoopback } from "../localai/readiness";
+import { useLocalFacts } from "./useLocalFacts";
 
 /** Whether a role's ordered list is the one a fresh install has (the same cloud rows in the same
  *  order; this computer is the person's own choice and never what a reset is about): a reset is
@@ -126,44 +125,15 @@ export function AiModelsSettings({
   const dp = useDirectProviders();
   // Each role's ordered list and every row's status (the lists are Rust's; this only draws them).
   const routes = useRoutes();
-  // The model chosen on this computer for each role, which is what "This computer" in a list means.
-  // None while Local AI is off (nothing local can answer then) and until the read lands.
-  const [localModels, setLocalModels] = useState<{
-    chat: string | null;
-    background: string | null;
-  }>({ chat: null, background: null });
-  const localOn = localAi?.on === true;
-  // Local AI points at a server on another machine: the picker then says "Your Local AI server",
-  // never "This computer" (the rows, the card and the strip say the same, by the same loopback rule).
-  const [localElsewhere, setLocalElsewhere] = useState(false);
+  // What "This computer" in a list means for each role (the switch, the model chosen, whether the
+  // server is another machine): the same facts the first-run setup's picker words.
+  const localFacts = useLocalFacts();
   // A provider turned off, a key removed or a key saved changes the lists in Rust (its rows leave, or
   // a row's status moves): whenever the own-keys card re-reads, so do the lists.
   const { reload: reloadRoutes } = routes;
   useEffect(() => {
     if (dp.state) void reloadRoutes();
   }, [dp.state, reloadRoutes]);
-  useEffect(() => {
-    if (!localOn) {
-      setLocalModels({ chat: null, background: null });
-      setLocalElsewhere(false);
-      return;
-    }
-    let cancelled = false;
-    getLocalLlmConfig()
-      .then((c) => {
-        if (!cancelled) {
-          setLocalModels({
-            chat: c.chat_model?.trim() || null,
-            background: c.background_model?.trim() || null,
-          });
-          setLocalElsewhere(!!c.base_url?.trim() && !isLoopback(c.base_url));
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [localOn]);
   // The two key fields' label/control wiring. Both labels sat above their Input with no htmlFor, so
   // the placeholder was the last-resort accessible name: the most consequential input in PM
   // announced as "sk-or-... , password", and lost even that the moment typing started.
@@ -481,7 +451,7 @@ export function AiModelsSettings({
           route={routes.chat}
           dp={dp.state}
           openRouterKey={orKey.chat}
-          local={{ on: localOn, model: localModels.chat, elsewhere: localElsewhere }}
+          local={localFacts.chat}
           helpId="settings-chat-models"
           onRoute={onRoute}
           onChanged={() => void routes.reload()}
@@ -494,7 +464,7 @@ export function AiModelsSettings({
           route={routes.background}
           dp={dp.state}
           openRouterKey={orKey.background}
-          local={{ on: localOn, model: localModels.background, elsewhere: localElsewhere }}
+          local={localFacts.background}
           helpId="settings-background-models"
           onRoute={onRoute}
           onChanged={() => void routes.reload()}

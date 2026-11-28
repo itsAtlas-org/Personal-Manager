@@ -340,8 +340,8 @@ pub fn clear_direct_key(app: AppHandle, provider: String) -> Result<Vec<RoleMove
 }
 
 /// THE rule for putting a direct provider in front of a reply, or `Ok`: opted in, a readable key, and
-/// not paused where the person is (a free Gemini key in the UK, EEA or Switzerland). The role setter
-/// asks it to MOVE a role, the not-working card asks it before it BUILDS an offer, and a one-click
+/// not paused where the person is (a free Gemini key in the UK, EEA or Switzerland). The list's write
+/// gate (`gate_for_write`) asks it to ADD a row, the not-working card asks it before it BUILDS an offer, and a one-click
 /// re-send asks it again before it sends, so no way of choosing a provider can skip a refusal
 /// another way of choosing it gives. PURE. OpenRouter is always allowed and never
 /// reaches this. The sentences name what is missing; an unreadable keychain refuses with its own,
@@ -369,30 +369,6 @@ pub(crate) fn gate_entry(
             role_name(role)
         ))),
     }
-}
-
-/// Choose which cloud provider answers a role, in terms of the role's list: every cloud row becomes
-/// that provider's (its default model for a direct one), and this computer's row stays where it is.
-/// "openrouter" is always allowed; a direct provider only when opted in AND its key is there (the
-/// same [`gate_entry`] a list write asks). Kept for the one-provider Settings controls and the setup
-/// wizard; the list editor edits the list itself (`commands/routes.rs`).
-#[tauri::command]
-pub fn set_role_cloud_provider(app: AppHandle, role: String, provider: String) -> Result<()> {
-    let role = parse_role(&role)?;
-    let p = if provider.trim() == "openrouter" {
-        CloudProvider::OpenRouter
-    } else {
-        let d = parse_provider(&provider)?;
-        gate_entry_now(&app, role, d)?;
-        d.provider
-    };
-    {
-        let state = app.state::<AppState>();
-        let conn = state.conn()?;
-        crate::route::edit::use_provider(&conn, role, p)?;
-    }
-    llm_gateway::ping_status(&app);
-    Ok(())
 }
 
 /// What the world says about a direct provider right now, read with no guard held across it: the
@@ -435,7 +411,7 @@ pub(crate) fn read_entry_world(app: &AppHandle, d: &DirectProvider) -> Result<En
     })
 }
 
-/// [`gate_entry`] against the live world. Used by the role setter and by a one-click re-send.
+/// [`gate_entry`] against the live world. Used by the list's write gate (`gate_for_write`) and by a one-click re-send.
 pub(crate) fn gate_entry_now(app: &AppHandle, role: Role, d: &DirectProvider) -> Result<()> {
     let w = read_entry_world(app, d)?;
     gate_entry(d, role, w.opted_in, w.key, w.blocked.as_ref())

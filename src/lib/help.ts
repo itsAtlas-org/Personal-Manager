@@ -543,7 +543,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "context-meter": {
     title: "Context usage",
-    body: "How full the selected model's context window is for this conversation — the button sits on the message row so it's out of the way until you need it. It stays quiet on the calm preset and turns red near the limit; open it to Compress (fold older turns into a running summary, with an Undo), switch to a larger-context model, or continue anyway. Your full conversation is always kept word-for-word in your vault.",
+    body: "How full the context window of the model that answered your last reply is for this conversation (before a reply, the first model that can answer) — the button sits on the message row so it's out of the way until you need it. It stays quiet on the calm preset and turns red near the limit; open it to Compress (fold older turns into a running summary, with an Undo), switch to a larger-context model, or continue anyway. Your full conversation is always kept word-for-word in your vault.",
   },
   "chat-retrieval-explain": {
     title: "Explain retrieval",

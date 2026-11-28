@@ -4,7 +4,8 @@
 import { useState } from "react";
 
 import { shortModel } from "../../lib/format";
-import { clearLocalLlmEndpoint, setLocalLlmRouting } from "../../lib/ipc";
+import { clearLocalLlmEndpoint } from "../../lib/ipc";
+import { placeThisComputer } from "../../lib/routeSteps";
 import { refreshLocalAiSwitch, setLocalAiEnabled } from "../../lib/localAiSwitch";
 import type { LocalAiSwitch } from "../../lib/types";
 import { Button, Callout, ConfirmDialog, SettingRow } from "../ui";
@@ -53,7 +54,7 @@ export function LocalAiPickPrompt({
     onError(null);
     setBusy(role);
     try {
-      await setLocalLlmRouting(role, "cloud");
+      await placeThisComputer(role, "cloud");
       await refreshLocalAiSwitch();
     } catch (e) {
       onError(String(e));

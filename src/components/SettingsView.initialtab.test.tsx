@@ -59,7 +59,6 @@ vi.mock("./settings/DeveloperSettings", () => ({
   DeveloperSettings: () => <p>Developer tab</p>,
 }));
 vi.mock("./settings/StorageSettings", () => ({ StorageSettings: () => <p>Storage tab</p> }));
-vi.mock("./ModelListEditor", () => ({ ModelListEditor: () => null }));
 vi.mock("./SignInStrip", () => ({ SignInStrip: () => null }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),

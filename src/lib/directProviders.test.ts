@@ -26,6 +26,7 @@ import {
   keyVerdict,
   modelWarning,
   movedLine,
+  namesAnthropicMythos,
   notThereLine,
   offersRecheck,
   offersRecheckFor,
@@ -584,6 +585,33 @@ describe("the sidebar footer", () => {
     expect(footerRow(ok, "chat").id).toBe("anthropic/claude-sonnet-5-5");
   });
 
+  it("names This computer when the head is down and this computer is the first row that can answer", () => {
+    const down = { kind: "not_working" as const };
+    const edited = (local: ReturnType<typeof localRow>) =>
+      settingsFor({
+        chat_provider: "anthropic",
+        chat_cloud_model: "anthropic/claude-sonnet-5-5",
+        chat_route: routeView([claudeRow({ status: down }), local, geminiRow()], false),
+      });
+    const here = footerRow(edited(localRow()), "chat");
+    // Not the down head's model, and not a cloud route: the words the list's own rows use.
+    expect(here).toEqual({
+      id: "This computer",
+      fallbacks: 1,
+      via: null,
+      viaTitle: null,
+      viaDue: false,
+    });
+    // A server on another machine is never called this computer.
+    expect(footerRow(edited(localRow({ local_elsewhere: true })), "chat").id).toBe(
+      "Your Local AI server",
+    );
+    // A This-computer row that is itself down is stepped over, as any row is.
+    expect(footerRow(edited(localRow({ status: down })), "chat").id).toBe(
+      "gemini/gemini-3.8-flash",
+    );
+  });
+
   it("says a Gemini route's terms from Settings, due-tinted when it is free or paused", () => {
     const on = (terms: "paid" | "free" | "blocked" | null | undefined) =>
       footerRow(
@@ -627,10 +655,39 @@ describe("the context meter's larger-model switch", () => {
     expect(chatUpgradeApplies(settingsFor({ chat_provider: "gemini" }))).toBe(false);
   });
 
+  // The meter reads the row that answered, so a list whose head is a key of the person's own can be
+  // answering from an OpenRouter row lower down: the switch applies once an edited list holds one.
+  it("applies to an edited list with an OpenRouter row even when its head is the person's own key", () => {
+    const own = { chat_provider: "anthropic" as const };
+    const withOr = settingsFor({ ...own, chat_route: routeView([claudeRow(), orRow("a/one")]) });
+    expect(chatUpgradeApplies(withOr)).toBe(true);
+    const withoutOr = settingsFor({ ...own, chat_route: routeView([claudeRow(), geminiRow()]) });
+    expect(chatUpgradeApplies(withoutOr)).toBe(false);
+    // A list nobody edited keeps the head-only rule.
+    const derived = settingsFor({ ...own, chat_route: routeView([orRow("a/one")], true) });
+    expect(chatUpgradeApplies(derived)).toBe(false);
+  });
+
+  // `chat_provider` reads "openrouter" for an edited list with no cloud row at all (the inert value),
+  // and the click would then ADD an OpenRouter row the person never listed.
+  it("does not apply to an edited list with no OpenRouter row, whatever chat_provider reads", () => {
+    const localOnly = settingsFor({
+      chat_provider: "openrouter",
+      chat_route: routeView([localRow()]),
+    });
+    expect(chatUpgradeApplies(localOnly)).toBe(false);
+    const claudeOnly = settingsFor({
+      chat_provider: "openrouter",
+      chat_route: routeView([claudeRow()]),
+    });
+    expect(chatUpgradeApplies(claudeOnly)).toBe(false);
+  });
+
   // R11: the guard moved out of App into `upgradeChatModel` (lib/roleRoute.ts), so the unused saved
   // models a first edit leaves out can be said; its behaviour is pinned in roleRoute.test.ts ("never
   // writes the OpenRouter list for a chat on a provider of the person's own"). What is left to pin
-  // here is the wiring: App's handleUpgrade writes only through it, never with setChatModels itself.
+  // here is the wiring: App's handleUpgrade writes only through it, never with the one-model switch
+  // itself.
   // R11 (audit S1): the write is now the ONE-model switch (`switchToLargerChatModel`), which moves a
   // single row and leaves the rest of the list where it is, not the whole OpenRouter set.
   it("is what App's handleUpgrade goes through before it writes anything", () => {
@@ -638,7 +695,6 @@ describe("the context meter's larger-model switch", () => {
     const handler = body.slice(0, body.indexOf("\n  }\n"));
     const call = "upgradeChatModel(settings, modelId, switchToLargerChatModel)";
     expect(handler).toContain(call);
-    expect(handler.replace(call, "")).not.toContain("setChatModels(");
     expect(handler.replace(call, "")).not.toContain("switchToLargerChatModel(");
   });
 });
@@ -666,6 +722,35 @@ const freeView = (over = {}) =>
     },
     ...over,
   });
+
+// The same table as Rust's `anthropic_mythos_on_openrouter_is_matched_by_naming_not_by_a_word`
+// (direct_models.rs): the picker's wall and the engine's refusal must agree on every id.
+describe("Anthropic's Mythos on OpenRouter", () => {
+  it("is matched by Anthropic's own naming, never by a word another vendor's model carries", () => {
+    for (const yes of [
+      "anthropic/claude-mythos-5-2",
+      "Anthropic/Claude-MYTHOS-preview",
+      "~anthropic/claude-mythos-latest",
+      "anthropic/mythos",
+      "anthropic/claude-mythos-5-2:thinking",
+      "  anthropic/claude-mythos-5-2  ",
+      "claude-mythos-5-2",
+    ]) {
+      expect(namesAnthropicMythos(yes), yes).toBe(true);
+    }
+    for (const no of [
+      "gryphe/mythomax-l2-13b",
+      "gryphe/mythalion-13b",
+      "anthropic/claude-sonnet-5-5",
+      "anthropic/claude-haiku-5-5",
+      "openai/mythos",
+      "someone/mythos-8b",
+      "",
+    ]) {
+      expect(namesAnthropicMythos(no), no).toBe(false);
+    }
+  });
+});
 
 describe("Gemini's warning, by verdict", () => {
   it("says the free-tier rule before any key is pasted, and never claims zero data retention", () => {

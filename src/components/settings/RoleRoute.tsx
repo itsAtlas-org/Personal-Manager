@@ -180,10 +180,10 @@ export function RoleRoute({
     );
   }
 
-  async function tryAgain(provider: string) {
+  async function tryAgain(provider: string, model: string) {
     onError(null);
     try {
-      await routeTryAgain(provider as CloudProviderId);
+      await routeTryAgain(provider as CloudProviderId, model);
       setAnnounce("PM will try it again");
     } catch (e) {
       onError(String(e));
@@ -275,7 +275,7 @@ export function RoleRoute({
                 onMove: (dir) => move(i, dir),
                 onRemove: () => remove(i),
                 onEffort: (value) => effort(i, value),
-                onTryAgain: () => void tryAgain(row.provider),
+                onTryAgain: () => void tryAgain(row.provider, row.model),
               }}
             />
           ))}

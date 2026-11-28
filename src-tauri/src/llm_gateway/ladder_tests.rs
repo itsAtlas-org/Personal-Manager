@@ -1388,7 +1388,12 @@ fn or_row(model: &str) -> crate::route::Entry {
 fn claude_row() -> crate::route::Entry {
     crate::route::Entry::Cloud {
         provider: Anthropic,
-        model: "claude-a".into(),
+        // A model the catalogue carries: the planner passes over a row whose model it no longer
+        // lists (it reads as no longer offered), and these tests are about a usable Claude row.
+        model: crate::direct_models::default_for(Anthropic, Role::Chat)
+            .expect("a default row")
+            .id
+            .clone(),
         effort: None,
     }
 }

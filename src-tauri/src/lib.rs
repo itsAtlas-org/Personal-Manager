@@ -1923,7 +1923,6 @@ pub fn run() {
             commands::save_direct_key,
             commands::recheck_direct_key,
             commands::clear_direct_key,
-            commands::set_role_cloud_provider,
             commands::set_direct_data_sharing,
             // A role's ordered list of models: read it, edit it, put a row first. Not `set_*`: a
             // refused edit must never show the Settings "Saved" tick.
@@ -1943,7 +1942,6 @@ pub fn run() {
             local_ai::set_local_llm_endpoint,
             local_ai::clear_local_llm_endpoint,
             local_ai::set_local_llm_role_model,
-            local_ai::set_local_llm_routing,
             local_ai::set_local_llm_token,
             local_ai::clear_local_llm_token,
             local_ai::list_local_llm_models,
@@ -1976,11 +1974,7 @@ pub fn run() {
             settings::get_settings,
             settings::settings_defaults,
             settings::set_indexing_speed,
-            settings::set_chat_models,
             settings::use_larger_chat_model,
-            settings::set_background_models,
-            settings::set_chat_auto_switch,
-            settings::set_background_auto_switch,
             settings::set_help_mode,
             settings::set_reranking,
             duplicates::scan_duplicates,

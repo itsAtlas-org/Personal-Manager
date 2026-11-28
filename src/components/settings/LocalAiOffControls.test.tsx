@@ -13,12 +13,16 @@ import type { LocalAiSwitch } from "../../lib/types";
 
 const getLocalAiSwitch = vi.fn();
 const setLocalAiSwitch = vi.fn();
-const setLocalLlmRouting = vi.fn();
+const placeThisComputer = vi.fn();
 const clearLocalLlmEndpoint = vi.fn();
+// Where this computer sits in a list is a list edit now (lib/routeSteps.ts, tested on its own);
+// these tests only watch WHAT it was asked to do.
+vi.mock("../../lib/routeSteps", () => ({
+  placeThisComputer: (role: string, pref: string) => placeThisComputer(role, pref),
+}));
 vi.mock("../../lib/ipc", () => ({
   getLocalAiSwitch: () => getLocalAiSwitch(),
   setLocalAiSwitch: (on: boolean) => setLocalAiSwitch(on),
-  setLocalLlmRouting: (role: string, pref: string) => setLocalLlmRouting(role, pref),
   clearLocalLlmEndpoint: () => clearLocalLlmEndpoint(),
 }));
 
@@ -40,7 +44,7 @@ const sw = (over: Partial<LocalAiSwitch> = {}): LocalAiSwitch => ({
 });
 
 beforeEach(() => {
-  for (const f of [getLocalAiSwitch, setLocalAiSwitch, setLocalLlmRouting, clearLocalLlmEndpoint])
+  for (const f of [getLocalAiSwitch, setLocalAiSwitch, placeThisComputer, clearLocalLlmEndpoint])
     f.mockReset();
 });
 afterEach(cleanup);
@@ -64,7 +68,7 @@ describe("Bobby's words", () => {
 
 describe("the pick-a-model prompt", () => {
   it("says Bobby's words and offers the cloud model for each role with nothing to answer it", async () => {
-    setLocalLlmRouting.mockResolvedValue(undefined);
+    placeThisComputer.mockResolvedValue(undefined);
     getLocalAiSwitch.mockResolvedValue(sw({ background_needs_model: true }));
     const onError = vi.fn();
     render(
@@ -81,10 +85,10 @@ describe("the pick-a-model prompt", () => {
     expect(screen.getByRole("button", { name: "Use the cloud background model" })).toBeTruthy();
 
     fireEvent.click(useChat);
-    await waitFor(() => expect(setLocalLlmRouting).toHaveBeenCalledWith("chat", "cloud"));
+    await waitFor(() => expect(placeThisComputer).toHaveBeenCalledWith("chat", "cloud"));
     // Then the switch is re-read, so the prompt can drop the role it just fixed.
     await waitFor(() => expect(getLocalAiSwitch).toHaveBeenCalled());
-    expect(setLocalLlmRouting).not.toHaveBeenCalledWith("background", expect.anything());
+    expect(placeThisComputer).not.toHaveBeenCalledWith("background", expect.anything());
     expect(onError).not.toHaveBeenCalledWith(expect.stringMatching(/./));
   });
 
@@ -115,7 +119,7 @@ describe("the pick-a-model prompt", () => {
   });
 
   it("says a failed pick where the tab shows errors", async () => {
-    setLocalLlmRouting.mockRejectedValue("the vault is locked");
+    placeThisComputer.mockRejectedValue("the vault is locked");
     const onError = vi.fn();
     render(
       <LocalAiPickPrompt

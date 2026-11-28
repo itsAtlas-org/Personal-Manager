@@ -502,6 +502,16 @@ export function readsFree(p: DirectProviderView): boolean {
 
 const MYTHOS = /mythos/i;
 
+/** Whether an OpenRouter model id names Anthropic's Mythos (Rust `names_anthropic_mythos`): an
+ *  `anthropic/` id that says mythos, or any id carrying `claude-mythos` (a leading `~` marks one of
+ *  OpenRouter's moving aliases). Matched by Anthropic's naming, never by the bare word: another
+ *  vendor's model can carry it (`gryphe/mythomax-l2-13b`) and is not Anthropic's. This is the
+ *  picker's wall; Rust refuses the id again when it is stored and when it is sent. */
+export function namesAnthropicMythos(id: string): boolean {
+  const s = id.trim().toLowerCase().replace(/^~+/, "");
+  return s.includes("claude-mythos") || (s.startsWith("anthropic/") && s.includes("mythos"));
+}
+
 /** The catalogue as `ModelInfo` rows. Prices are per MILLION on the wire and per TOKEN in
  *  `ModelInfo`, which is what the picker multiplies back. */
 export function directPickerRows(p: DirectProviderView): DirectPickerRow[] {
@@ -1079,7 +1089,7 @@ export function adoptRoles(view: DirectProviderView | undefined): RoleName[] {
 
 /** The wizard's line beside the role Select when a free key took chat only. */
 export const BACKGROUND_NOT_SET_UP =
-  "Background work isn't set up yet. Pick where it should go, or add an OpenRouter key.";
+  "Background work isn't set up yet. Add a model to Background above, or add an OpenRouter key.";
 
 /** The sentence under a card or a role when a provider's rows left the lists. A role whose list
  *  would have been empty is back on OpenRouter (`orKey` says whether each such role has an
@@ -1202,11 +1212,32 @@ export function wizardModelsLine(
 
 // ---- The sidebar footer and the composer ---------------------------------------------------------
 
-/** Whether the context meter's "use a larger model" may rewrite chat's model list. That list is
- *  OpenRouter's: a chat on a provider of the person's own never reads it, so writing it would change
- *  a list nothing uses and leave the meter claiming a switch that didn't happen. */
+/** Whether the context meter's "use a larger model" may rewrite chat's model list. The switch moves
+ *  an OpenRouter model, so it needs an OpenRouter row to move: a chat on a provider of the person's
+ *  own with no OpenRouter row never reads one, and writing it would change a list nothing uses and
+ *  leave the meter claiming a switch that didn't happen. The meter reads the row that ANSWERED the
+ *  last turn, so a list whose head is on the person's own key can still be answering from an
+ *  OpenRouter row further down: it applies as soon as the edited list holds one. */
 export function chatUpgradeApplies(s: Settings | null): boolean {
+  const route = s?.chat_route;
+  // An edited list is the truth: with no OpenRouter row, `chat_provider` reads "openrouter" only as
+  // the inert value for "no cloud row", and a click would ADD a company the person never listed.
+  if (route && !route.derived) return route.entries.some((e) => e.provider === "openrouter");
   return (s?.chat_provider ?? "openrouter") === "openrouter";
+}
+
+/** What a This-computer row is called where it names a place. The same words as the card and the
+ *  strip (Rust's `local_company`): "Your Local AI server" when the server is another machine. Lives
+ *  here, beside the footer that names it, and is re-exported by roleRoute.ts. */
+export const LOCAL_ELSEWHERE_NAME = "Your Local AI server";
+
+/** What the footer calls this computer's row when it is the one answering. */
+export const THIS_COMPUTER_NAME = "This computer";
+
+/** Whether a footer name is this computer's row (it is not a cloud model, so it has no "fallback"
+ *  to be). */
+export function isThisComputerName(id: string | null): boolean {
+  return id === THIS_COMPUTER_NAME || id === LOCAL_ELSEWHERE_NAME;
 }
 
 /** The index of the row that answers first: the first row that can, else the first row. */
@@ -1246,9 +1277,20 @@ export function footerRow(
   const route = role === "chat" ? s.chat_route : s.background_route;
   // An edited list whose first row can't answer: the footer names the first row that CAN (the count
   // beside it is the rows behind that one), not a model that is down. This computer, when it is the
-  // one that answers, is shown by the local model's own line instead.
+  // one that answers, is named as itself just below.
   const live =
     route && !route.derived && headIndex(route) > 0 ? route.entries[headIndex(route)] : null;
+  // This computer is the first row that can answer: the footer says so, in the words the rows use,
+  // never the model of the head that is down (the local model's own line sits beside it).
+  if (live && live.kind === "local" && route) {
+    return {
+      id: live.local_elsewhere ? LOCAL_ELSEWHERE_NAME : THIS_COMPUTER_NAME,
+      fallbacks: fallbackCount(route),
+      via: null,
+      viaTitle: null,
+      viaDue: false,
+    };
+  }
   const stepped = live && live.kind === "cloud" ? live : null;
   const provider = stepped ? stepped.provider : headProvider;
   const cloud = stepped

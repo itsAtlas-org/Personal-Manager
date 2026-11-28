@@ -74,7 +74,7 @@ interface Props {
    *  (the cited chat may not be this project's) (board card 7E PR3). */
   onOpenChatCitation?: (conversationId: number, turnId: number | null) => void;
   /** Switch chat to a larger-context model (the meter's Upgrade action). The same App handler the
-   *  global chat uses — chat models are a single global setting, so both meters upgrade the same way. */
+   *  global chat uses — the chat list is a single global one, so both meters upgrade the same way. */
   onUpgrade: (modelId: string) => void | Promise<void>;
   onBack: () => void;
 }

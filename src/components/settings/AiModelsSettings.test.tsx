@@ -46,7 +46,6 @@ vi.mock("../../lib/ipc", async (importOriginal) => ({
   setOpenRouterKey: (key: string) => setOpenRouterKey(key),
   setOpenRouterBackgroundKey: (key: string) => setOpenRouterBackgroundKey(key),
 }));
-vi.mock("../ModelListEditor", () => ({ ModelListEditor: () => null }));
 // The primitives read the theme; the ThemeProvider itself pulls in IPC.
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),

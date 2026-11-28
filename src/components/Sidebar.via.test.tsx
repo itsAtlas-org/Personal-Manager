@@ -97,6 +97,26 @@ describe("the model footer's route", () => {
     ).toHaveLength(2);
   });
 
+  it("never calls this computer a cloud fallback beside the model it is running", () => {
+    const local = {
+      chat_local_model: "qwen3:8b",
+      background_local_model: null,
+    } as unknown as LocalLlmStatus;
+    renderSidebar({ chatModel: "This computer", localAi: local });
+    expect(screen.getByTitle("qwen3:8b — running on this machine")).toBeTruthy();
+    cleanup();
+    renderSidebar({ chatModel: "Your Local AI server", localAi: local });
+    expect(screen.getByTitle("qwen3:8b — running on this machine")).toBeTruthy();
+    cleanup();
+    // A real cloud model beside the local one is still the fallback.
+    renderSidebar({ chatModel: "anthropic/claude-sonnet-4.6", localAi: local });
+    expect(
+      screen.getByTitle(
+        "qwen3:8b — running on this machine; anthropic/claude-sonnet-4.6 is the cloud fallback",
+      ),
+    ).toBeTruthy();
+  });
+
   it("says nothing extra on OpenRouter, as before", () => {
     renderSidebar({ chatModel: "anthropic/claude-sonnet-4.6" });
     expect(screen.queryByText("OpenAI direct")).toBeNull();
