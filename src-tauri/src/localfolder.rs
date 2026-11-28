@@ -1910,6 +1910,38 @@ fn backoff_elapsed(since: Option<Duration>, min_gap_secs: u64) -> bool {
     since.is_none_or(|d| d.as_secs() >= min_gap_secs)
 }
 
+/// Whether a watcher batch means changes may have been missed: a watcher-level error, or an event
+/// the backend flagged for a rescan (an inotify, FSEvents or Windows queue overflow). Pure, so the
+/// rule is testable without a real watcher.
+fn batch_needs_heal(res: &DebounceEventResult) -> bool {
+    match res {
+        Err(_) => true,
+        Ok(events) => events.iter().any(|e| e.event.need_rescan()),
+    }
+}
+
+/// Run the self-heal reconcile (a detached full walk + diff, single-flight) unless one ran in the
+/// last `LOCAL_HEAL_MIN_GAP_SECS`.
+fn heal_if_due(app: &AppHandle) {
+    let due = {
+        let mut last = LAST_WATCH_HEAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let now = Instant::now();
+        let due = backoff_elapsed(last.map(|t| now.duration_since(t)), LOCAL_HEAL_MIN_GAP_SECS);
+        if due {
+            *last = Some(now);
+        }
+        due
+    };
+    if due {
+        let app2 = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = local_sync_core(&app2, None).await;
+        });
+    }
+}
+
 /// Start the live local-folder watcher: a debouncer feeding two background tasks for the life of the
 /// app. A no-op in practice until the user tracks a folder (nothing to watch), and quiet whenever the
 /// vault is locked (the manager drops its watches and the processor skips events; a lock→unlock
@@ -1927,12 +1959,19 @@ pub fn spawn_local_watcher(app: AppHandle) {
         // `follow_symlinks(false)`: the periodic walk refuses to descend a symlink, so a watcher that
         // followed them would register (and spend inotify watches on) trees the walk will never index
         // — including, for a link that points at or above its own root, an unbounded one.
+        // `EventKindMask::CORE` leaves out access events (opens, reads, closes): none of them is a
+        // change the walk would index, and on a large tree they are what fills the inotify queue.
+        let config = notify_debouncer_full::Config::default()
+            .with_timeout(Duration::from_secs(LOCAL_WATCH_DEBOUNCE_SECS))
+            .with_notify_config(
+                notify::Config::default()
+                    .with_event_kinds(notify::EventKindMask::CORE)
+                    .with_follow_symlinks(false),
+            );
         let mut debouncer = match new_debouncer_opt::<_, notify::RecommendedWatcher, _>(
-            Duration::from_secs(LOCAL_WATCH_DEBOUNCE_SECS),
-            None,
+            config,
             handler,
             RecommendedCache::new(),
-            notify::Config::default().with_follow_symlinks(false),
         ) {
             Ok(d) => d,
             Err(e) => {
@@ -2090,30 +2129,14 @@ async fn process_local_watch_batch(app: &AppHandle, res: DebounceEventResult) {
     // Rate-limited, because "an error burst folds into one pass" only holds while the errors stop: a
     // watcher wedged at the inotify limit keeps erroring, and single-flight does not damp that — a
     // busy run sets the rerun flag and the guard immediately runs another pass.
-    let events = match res {
-        Ok(events) => events,
-        Err(_) => {
-            let due = {
-                let mut last = LAST_WATCH_HEAL
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let now = Instant::now();
-                let due =
-                    backoff_elapsed(last.map(|t| now.duration_since(t)), LOCAL_HEAL_MIN_GAP_SECS);
-                if due {
-                    *last = Some(now);
-                }
-                due
-            };
-            if due {
-                let app2 = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    let _ = local_sync_core(&app2, None).await;
-                });
-            }
-            return;
-        }
-    };
+    //
+    // Since notify 9 a queue overflow usually arrives as an EVENT flagged for a rescan (often with no
+    // path at all), not as an error, so both mean the same here. The other events of a batch that
+    // carries a rescan flag are still applied: the heal is rate-limited and may not run this time.
+    if batch_needs_heal(&res) {
+        heal_if_due(app);
+    }
+    let Ok(events) = res else { return };
     // Snapshot the tracked roots once for this batch, to place each event's path to its folder (and
     // carry each folder's excludes so an event inside an excluded subtree is pruned like the walk does).
     let roots: Vec<LocalRoot> = {
@@ -3203,5 +3226,24 @@ mod tests {
                 "a heal floor inside the debounce window would not damp an error burst"
             );
         }
+    }
+
+    #[test]
+    fn a_batch_flagged_for_a_rescan_heals_like_a_watcher_error() {
+        let ev = |e: notify::Event| {
+            notify_debouncer_full::DebouncedEvent::new(e, std::time::Instant::now())
+        };
+        let edit =
+            || ev(notify::Event::new(EventKind::Modify(ModifyKind::Any)).add_path("a".into()));
+        // notify 9 reports a lost-events overflow as an event with the rescan flag and no path.
+        let lost =
+            || ev(notify::Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan));
+        assert!(!batch_needs_heal(&Ok(vec![edit()])));
+        assert!(!batch_needs_heal(&Ok(vec![])));
+        assert!(batch_needs_heal(&Ok(vec![lost()])));
+        assert!(batch_needs_heal(&Ok(vec![edit(), lost()])));
+        assert!(batch_needs_heal(&Err(vec![notify::Error::generic(
+            "overflow"
+        )])));
     }
 }
