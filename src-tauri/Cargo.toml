@@ -134,7 +134,7 @@ unicode-normalization = "0.1.26"
 # rename From→To pairs together, so a folder stays indexed without polling. Both fold
 # into the same reconcile the on-demand "Sync now" uses (walk + mtime→hash).
 file-id = "0.2"
-notify = "8"
+notify = "9"
 notify-debouncer-full = "0.7"
 
 # Hardware scan for the local-AI Workbench (#296): RAM / CPU / disk only. sysinfo had no
