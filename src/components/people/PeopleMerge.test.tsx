@@ -114,6 +114,7 @@ function report(over: Partial<DupesReport> = {}): DupesReport {
     skipped: [],
     cut_short: false,
     scanned: 5,
+    google_links: 0,
     ...over,
   };
 }
@@ -189,6 +190,7 @@ beforeEach(() => {
     timeline: 4,
     projects: 0,
     sources: 1,
+    google_links: 0,
     differs: NO_DIFF,
     lossless: true,
   });
@@ -365,6 +367,27 @@ describe("the review", () => {
     expect(screen.getByRole("button", { name: "Merge these 1" })).toBeTruthy();
   });
 
+  it("says how many Google contacts merging the group would update, and asks again with the count", async () => {
+    await open({ ...mixed(), google_links: 3 });
+    expect(
+      screen.getByText(
+        "1 pair merges with nothing lost. 1 is left for you. 3 Google contacts will be updated to match.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Merge these 1" }));
+    const sure = await screen.findByRole("dialog", { name: "Merge these 1?" });
+    expect(within(sure).getByText(/3 Google contacts will be updated to match\./)).toBeTruthy();
+  });
+
+  it("says '1 Google contact' for one link, and nothing about Google for none", async () => {
+    await open({ ...mixed(), google_links: 1 });
+    expect(screen.getByText(/ 1 Google contact will be updated to match\./)).toBeTruthy();
+    cleanup();
+    await open({ ...mixed(), google_links: 0 });
+    expect(screen.getByText("1 pair merges with nothing lost. 1 is left for you.")).toBeTruthy();
+    expect(screen.queryByText(/Google contact/)).toBeNull();
+  });
+
   it("a Similar name pair never joins the group, whatever the backend said", async () => {
     await open(
       report({
@@ -463,6 +486,7 @@ describe("the merge dialog", () => {
       timeline: 4,
       projects: 0,
       sources: 1,
+      google_links: 0,
       differs: NO_DIFF,
       lossless: true,
     });
@@ -475,6 +499,48 @@ describe("the merge dialog", () => {
     expect(within(dialog).queryByRole("radio")).toBeNull();
   });
 
+  it("says which Google contacts the merge will update, by how many there are", async () => {
+    const preview = (google_links: number) => ({
+      details: 3,
+      details_dropped: 0,
+      labels: 0,
+      timeline: 0,
+      projects: 0,
+      sources: google_links,
+      google_links,
+      differs: NO_DIFF,
+      lossless: true,
+    });
+    for (const [n, words] of [
+      [1, "Its Google contact will be updated to match."],
+      [2, "Both Google contacts will be updated to match."],
+      [3, "3 Google contacts will be updated to match."],
+    ] as const) {
+      ipc.mergePeoplePreview.mockResolvedValue(preview(n));
+      const dialog = await openDialog();
+      expect(within(dialog).getByText(words)).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it("says nothing about Google when sending is off or neither person is linked", async () => {
+    ipc.mergePeoplePreview.mockResolvedValue({
+      details: 3,
+      details_dropped: 0,
+      labels: 0,
+      timeline: 0,
+      projects: 0,
+      // Two links, but no account is sending: Rust counted none.
+      sources: 2,
+      google_links: 0,
+      differs: NO_DIFF,
+      lossless: true,
+    });
+    const dialog = await openDialog();
+    expect(within(dialog).getByText(/Everything from both moves to one record/)).toBeTruthy();
+    expect(within(dialog).queryByText(/Google contact/)).toBeNull();
+  });
+
   it("asks only where a field differs, and says which value is dropped", async () => {
     ipc.mergePeoplePreview.mockResolvedValue({
       details: 3,
@@ -483,6 +549,7 @@ describe("the merge dialog", () => {
       timeline: 0,
       projects: 0,
       sources: 0,
+      google_links: 0,
       differs: { name: false, birthday: true, met: false, notes: true },
       lossless: false,
     });
@@ -503,6 +570,7 @@ describe("the merge dialog", () => {
       timeline: 0,
       projects: 0,
       sources: 0,
+      google_links: 0,
       differs: { name: false, birthday: true, met: false, notes: false },
       lossless: false,
     });
@@ -530,6 +598,7 @@ describe("the merge dialog", () => {
       timeline: 0,
       projects: 0,
       sources: 0,
+      google_links: 0,
       differs: { name: false, birthday: true, met: false, notes: true },
       lossless: false,
     });

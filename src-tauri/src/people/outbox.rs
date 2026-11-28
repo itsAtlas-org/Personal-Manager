@@ -127,6 +127,69 @@ impl Watch {
     }
 }
 
+// --- what a merge will send ---------------------------------------------------------------------------
+
+/// The accounts of a person's Google links that a send could reach: `linked`, with a Google id (a
+/// `local_only` link, a waiting create and a tombstone are none of them), on an account in
+/// `sending`. One entry per link, so two links on one account are two.
+fn sendable_accounts(conn: &Connection, person_id: i64, sending: &[String]) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT account FROM person_sources \
+          WHERE person_id = ?1 AND provider = ?2 AND state = ?3 AND external_id IS NOT NULL",
+    )?;
+    let accts = stmt
+        .query_map(params![person_id, PROVIDER_GOOGLE, STATE_LINKED], |r| {
+            r.get::<_, String>(0)
+        })?
+        .collect::<std::result::Result<Vec<String>, _>>()?;
+    Ok(accts.into_iter().filter(|a| sending.contains(a)).collect())
+}
+
+/// How many Google contacts a merge of these people would have updated: their links on accounts
+/// whose sending is On right now (`sending` holds those accounts' lowercase addresses). Counts
+/// links, not people, and each person once however often they are listed. The merge itself marks
+/// every one of them (I-16: a send to Google is confirmed, so the screen says how many).
+pub fn links_to_update(conn: &Connection, person_ids: &[i64], sending: &[String]) -> Result<usize> {
+    if sending.is_empty() {
+        return Ok(0);
+    }
+    let mut ids = person_ids.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    let mut n = 0;
+    for id in ids {
+        n += sendable_accounts(conn, id, sending)?.len();
+    }
+    Ok(n)
+}
+
+/// [`links_to_update`] for everyone at once: each person's count, for the people who have any. The
+/// duplicate finder reads this once with its other input, so its pairs are counted without a read
+/// per pair.
+pub fn sendable_links_by_person(
+    conn: &Connection,
+    sending: &[String],
+) -> Result<std::collections::HashMap<i64, usize>> {
+    let mut by_person = std::collections::HashMap::new();
+    if sending.is_empty() {
+        return Ok(by_person);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT person_id, account FROM person_sources \
+          WHERE person_id IS NOT NULL AND provider = ?1 AND state = ?2 AND external_id IS NOT NULL",
+    )?;
+    let rows = stmt.query_map(params![PROVIDER_GOOGLE, STATE_LINKED], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+    })?;
+    for row in rows {
+        let (person_id, acct) = row?;
+        if sending.contains(&acct) {
+            *by_person.entry(person_id).or_insert(0) += 1;
+        }
+    }
+    Ok(by_person)
+}
+
 // --- labels ---------------------------------------------------------------------------------------
 
 /// One label change Google hasn't been told about.

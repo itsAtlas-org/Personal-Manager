@@ -295,6 +295,9 @@ pub async fn ask_contacts_sending_consent(
         }
         AccountsRead::read(&conn)?
     };
+    // Sending may have just come on: the open duplicates report counts Google contacts against the
+    // accounts that send, so it reads again (I-16: a merge that will reach Google says so).
+    people::announce_changed(&app);
     // The read-back asks the keychain, so it waits for the guard to go.
     account_from(&read, &email)
 }
@@ -322,6 +325,9 @@ pub async fn pause_contacts_sending(
         contacts_accounts::set_writing_choice(&conn, &email, Some(choice))?;
         AccountsRead::read(&conn)?
     };
+    // Resuming puts the account back in the sending set, pausing takes it out: the duplicates
+    // report's Google sentence follows (I-16).
+    people::announce_changed(&app);
     account_from(&read, &email)
 }
 
@@ -406,7 +412,10 @@ pub async fn switch_contacts_to_copy_once(
             "Only an account that is kept in sync can be switched to Copy once.".into(),
         ));
     }
-    release_sign_in(&app, &email, Some(SyncMode::Once)).await
+    let left = release_sign_in(&app, &email, Some(SyncMode::Once)).await?;
+    // Sending reads Off now: the duplicates report drops its Google sentence (I-16).
+    people::announce_changed(&app);
+    Ok(left)
 }
 
 /// Stop syncing an account: the sign-in is let go (revoked only if Contacts was the grant's last
@@ -420,7 +429,10 @@ pub async fn stop_contacts_syncing(
 ) -> Result<GoogleDisconnect> {
     require_people_main_window(&window)?;
     require_vault_owner(&app)?;
-    release_sign_in(&app, &email, None).await
+    let left = release_sign_in(&app, &email, None).await?;
+    // Same as switching to Copy once: sending reads Off, so the report re-reads (I-16).
+    people::announce_changed(&app);
+    Ok(left)
 }
 
 /// Forget this account's links. It stops syncing first (so the next pass can't list every contact
@@ -561,6 +573,29 @@ pub(crate) fn require_sending_for_sources(state: &AppState, source_ids: &[i64]) 
         require_sending(state, acct)?;
     }
     Ok(())
+}
+
+/// The accounts PM is sending for right now, by lowercase address: what a merge's confirmation
+/// counts its Google contacts against (I-16). The store's half is read under a short guard and the
+/// keychain's after it is released, so call this before taking the guard for the merge's own read.
+pub(crate) fn sending_accounts(state: &AppState) -> Result<Vec<String>> {
+    let read = {
+        let conn = state.conn()?;
+        AccountsRead::read(&conn)?
+    };
+    Ok(sending_in(&read, contacts_accounts::stored_token_scope))
+}
+
+/// [`sending_accounts`] from what the store holds and what each token holds, so a test builds both.
+fn sending_in(
+    read: &AccountsRead,
+    stored_scope: impl Fn(&str) -> Option<Option<String>>,
+) -> Vec<String> {
+    read.all(stored_scope)
+        .into_iter()
+        .filter(|a| a.sending == contacts_accounts::SendingStatus::On)
+        .map(|a| a.email)
+        .collect()
 }
 
 /// What waits to be sent for an account: the changes PM owes it, and how many of them are deletes.
@@ -1540,6 +1575,44 @@ mod tests {
             vec!["me@example.com".to_string(), "you@example.com".to_string()]
         );
         assert!(accounts_of_sources(&conn, &[9999]).unwrap().is_empty());
+    }
+
+    /// A merge's confirmation counts only accounts that are sending now: of two accounts with
+    /// links, the one that is live, chosen On and holds the write scope; not the paused one, the
+    /// Copy-once one, or one whose token reads only.
+    #[test]
+    fn the_merge_confirmation_counts_only_the_accounts_that_are_sending() {
+        let (_dir, conn) = super::super::shared::temp_db();
+        let write = format!(
+            "{} {}",
+            google::CONTACTS_READONLY_SCOPE,
+            google::CONTACTS_SCOPE
+        );
+        for (acct, mode, choice) in [
+            ("a-sends@example.com", SyncMode::Live, Some(Choice::On)),
+            ("b-paused@example.com", SyncMode::Live, Some(Choice::Paused)),
+            ("c-once@example.com", SyncMode::Once, Some(Choice::On)),
+            ("d-reads@example.com", SyncMode::Live, Some(Choice::On)),
+        ] {
+            contacts_accounts::upsert_source(&conn, acct).unwrap();
+            contacts_accounts::set_sync_mode(&conn, acct, Some(mode)).unwrap();
+            contacts_accounts::set_writing_choice(&conn, acct, choice).unwrap();
+        }
+        let read = AccountsRead::read(&conn).unwrap();
+        let scope_of = |acct: &str| -> Option<Option<String>> {
+            Some(Some(if acct.starts_with('d') {
+                google::CONTACTS_READONLY_SCOPE.to_string()
+            } else {
+                write.clone()
+            }))
+        };
+        assert_eq!(
+            sending_in(&read, scope_of),
+            vec!["a-sends@example.com".to_string()]
+        );
+        // No account at all: nothing is sending.
+        let (_dir, bare) = super::super::shared::temp_db();
+        assert!(sending_in(&AccountsRead::read(&bare).unwrap(), scope_of).is_empty());
     }
 
     /// The commands that carry the Google delete tick (and the switch on) ask the gate before they

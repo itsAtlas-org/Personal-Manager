@@ -478,6 +478,9 @@ pub struct MergePreview {
     pub projects: usize,
     /// Source links (a vCard file, a Google contact): every one moves, so none is lost.
     pub sources: usize,
+    /// How many of those Google contacts the merge would have updated: links on an account whose
+    /// sending is On right now (I-16: the dialog says so before a send is queued).
+    pub google_links: usize,
     pub differs: Differs,
     /// A merge loses nothing at all (the "Nothing differs" test).
     pub lossless: bool,
@@ -501,8 +504,15 @@ fn load_live_pair(conn: &Connection, into: i64, from: i64) -> Result<(Facts, Fac
 }
 
 /// What merging `from` into `into` would do. Read-only, and refuses what the merge would (the same
-/// person twice, someone in Trash, someone gone).
-pub fn preview(conn: &Connection, into: i64, from: i64) -> Result<MergePreview> {
+/// person twice, someone in Trash, someone gone). `sending` is the lowercase address of every Google
+/// Contacts account PM is sending for now: the keychain's say, read by the command before it took the
+/// guard.
+pub fn preview(
+    conn: &Connection,
+    into: i64,
+    from: i64,
+    sending: &[String],
+) -> Result<MergePreview> {
     let (a, b) = load_live_pair(conn, into, from)?;
     let plan = plan_details(&a.details, &b.details);
     Ok(MergePreview {
@@ -533,6 +543,7 @@ pub fn preview(conn: &Connection, into: i64, from: i64) -> Result<MergePreview> 
             into,
             from,
         )?,
+        google_links: super::outbox::links_to_update(conn, &[into, from], sending)?,
         differs: differences(&a, &b),
         lossless: nothing_differs(&a, &b),
     })

@@ -14,6 +14,7 @@ import {
   incompleteLine,
   mergeBody,
   mergeExtrasLine,
+  mergeGoogleLine,
   mergedNotice,
   nothingDiffersLine,
   reasonLabels,
@@ -44,7 +45,16 @@ function pair(a: number, b: number, over: Partial<DupePair> = {}): DupePair {
 }
 
 function report(over: Partial<DupesReport> = {}): DupesReport {
-  return { pairs: [], cards: [], hidden: 0, skipped: [], cut_short: false, scanned: 0, ...over };
+  return {
+    pairs: [],
+    cards: [],
+    hidden: 0,
+    skipped: [],
+    cut_short: false,
+    scanned: 0,
+    google_links: 0,
+    ...over,
+  };
 }
 
 describe("the button", () => {
@@ -90,6 +100,16 @@ describe("the Nothing differs group", () => {
   it("words its preview line in the spec's words", () => {
     expect(nothingDiffersLine(12, 4)).toBe("12 pairs merge with nothing lost. 4 are left for you.");
     expect(nothingDiffersLine(1, 1)).toBe("1 pair merges with nothing lost. 1 is left for you.");
+  });
+
+  it("adds the Google sentence only when Google contacts would be updated", () => {
+    expect(nothingDiffersLine(12, 4, 3)).toBe(
+      "12 pairs merge with nothing lost. 4 are left for you. 3 Google contacts will be updated to match.",
+    );
+    expect(nothingDiffersLine(2, 0, 1)).toBe(
+      "2 pairs merge with nothing lost. 0 are left for you. 1 Google contact will be updated to match.",
+    );
+    expect(nothingDiffersLine(12, 4, 0)).toBe(nothingDiffersLine(12, 4));
   });
 });
 
@@ -144,8 +164,17 @@ describe("the dialog's words", () => {
     timeline: 3,
     projects: 0,
     sources: 1,
+    google_links: 0,
     lossless: false,
   };
+  it("says which Google contacts a merge will update, by how many there are", () => {
+    const words = (n: number) => mergeGoogleLine({ ...p, google_links: n, differs: NO_DIFF });
+    expect(words(0)).toBeNull();
+    expect(words(1)).toBe("Its Google contact will be updated to match.");
+    expect(words(2)).toBe("Both Google contacts will be updated to match.");
+    expect(words(4)).toBe("4 Google contacts will be updated to match.");
+  });
+
   it("says what moves and asks only where they differ", () => {
     expect(mergeBody({ ...p, differs: { ...NO_DIFF, notes: true } })).toBe(
       "Everything from both moves to one record: 7 details, 3 timeline entries, 2 labels. Where they differ, choose which to keep. The one you don't choose is dropped.",

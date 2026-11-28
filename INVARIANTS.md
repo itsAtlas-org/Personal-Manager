@@ -331,8 +331,13 @@ ticked, the delete goes at the next send and Undo or Restore before then cancels
 Trash stays unasked, with the Undo strip. Turning "Send my PM changes to Google"
 on while changes wait asks first, with the account and the counts of people and of deletes. The
 import's "Also add these people to Google Contacts" tick is the bulk add, and leaves out look-alikes.
-Forget this account's links and Stop syncing each say what happens to the links. Nothing is sent
-without the account's sending being On, so none of these is skipped by a default.
+A merge says which Google contacts it will update, with the count taken in Rust over the links on
+accounts whose sending is On right now: the merge dialog ("Both Google contacts will be updated to
+match.", "Its Google contact…" for one, the number for more) and the "Nothing differs" preview
+("{g} Google contacts will be updated to match."). Both stay silent when sending is off, and what a
+merge marks is sent only after its Undo strip has gone. Forget this account's links and Stop
+syncing each say what happens to the links. Nothing is sent without the account's sending being
+On, so none of these is skipped by a default.
 
 ### I-17 · Ingested and inbound content is data, never instructions — **Held**
 

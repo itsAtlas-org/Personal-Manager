@@ -614,7 +614,7 @@ fn a_merge_asks_only_where_a_field_differs_and_the_other_is_dropped() {
     };
     let a = create_person(&conn, &mk("1990-01-01", "first", "the fair")).unwrap();
     let b = create_person(&conn, &mk("1991-02-02", "second", "the pub")).unwrap();
-    let p = merge::preview(&conn, a, b).unwrap();
+    let p = merge::preview(&conn, a, b, &[]).unwrap();
     assert!(p.differs.born_on && p.differs.notes && p.differs.met && !p.differs.name);
     // No answer: nothing is dropped unasked, and nothing is written.
     assert!(merge::merge_people(&conn, a, b, &MergeChoices::default()).is_err());
@@ -648,7 +648,7 @@ fn a_merge_keeps_the_leap_day_of_the_kept_birthday() {
     let (_d, conn) = store();
     let a = leapling(&conn, "--02-29", Some(LeapDay::Feb28));
     let b = leapling(&conn, "--02-29", Some(LeapDay::Mar1));
-    assert!(merge::preview(&conn, a, b).unwrap().differs.born_on);
+    assert!(merge::preview(&conn, a, b, &[]).unwrap().differs.born_on);
     assert!(merge::merge_people(&conn, a, b, &MergeChoices::default()).is_err());
     assert!(get_person(&conn, b).is_ok(), "nothing is dropped unasked");
     merge::merge_people(&conn, a, b, &pick(Side::Folded)).unwrap();
@@ -670,7 +670,7 @@ fn a_merge_keeps_the_leap_day_of_the_kept_birthday() {
         let (_d, conn) = store();
         let a = leapling(&conn, "--02-29", a_answer);
         let b = leapling(&conn, "--02-29", b_answer);
-        assert!(!merge::preview(&conn, a, b).unwrap().differs.born_on);
+        assert!(!merge::preview(&conn, a, b, &[]).unwrap().differs.born_on);
         merge_ab(&conn, a, b);
         assert_eq!(kept(&conn, a).1, Some(LeapDay::Mar1));
     }
@@ -740,7 +740,7 @@ fn a_merge_refuses_someone_in_trash_or_the_same_person_twice() {
     let b = person(&conn, "Sam", "Reed");
     assert!(merge::merge_people(&conn, a, a, &MergeChoices::default()).is_err());
     trash_people(&conn, &[b], &[]).unwrap();
-    assert!(merge::preview(&conn, a, b).is_err());
+    assert!(merge::preview(&conn, a, b, &[]).is_err());
     assert!(merge::merge_people(&conn, a, b, &MergeChoices::default()).is_err());
     assert!(merge::merge_people(&conn, a, 9_999, &MergeChoices::default()).is_err());
 }
@@ -785,7 +785,7 @@ fn merge_preview_counts_what_will_move() {
     add_source(&conn, a, "vcard", Some("c1"), "linked", None);
     add_source(&conn, b, "vcard", Some("c2"), "linked", None);
 
-    let p = merge::preview(&conn, a, b).unwrap();
+    let p = merge::preview(&conn, a, b, &[]).unwrap();
     assert_eq!(p.details, 3, "the email both have is counted once");
     assert_eq!(p.details_dropped, 1);
     assert_eq!(p.labels, 2);
@@ -1127,4 +1127,182 @@ fn a_merge_in_a_store_never_names_a_value_in_its_errors() {
     for shown in [format!("{done:?}"), format!("{step:?}")] {
         assert!(!shown.contains("Sentinelson") && !shown.contains("sentinel-note"));
     }
+}
+
+// --- Google contacts a merge would update (I-16) ----------------------------------------------------
+
+/// A Google link on `acct`, in `state`, for `person_id` (`None`: a tombstone, whose person is gone).
+fn google_link(
+    conn: &Connection,
+    person_id: Option<i64>,
+    acct: &str,
+    external: Option<&str>,
+    state: &str,
+) {
+    conn.execute(
+        "INSERT INTO person_sources(person_id, provider, account, external_id, state) \
+         VALUES (?1, 'google', ?2, ?3, ?4)",
+        params![person_id, acct, external, state],
+    )
+    .unwrap();
+}
+
+fn sending(accts: &[&str]) -> Vec<String> {
+    accts.iter().map(|a| a.to_string()).collect()
+}
+
+#[test]
+fn a_merge_preview_counts_the_google_links_it_would_update() {
+    let (_d, conn) = store();
+    let a = person(&conn, "Sam", "Reed");
+    let b = person(&conn, "Sam", "Reed");
+    // Two links on one account, one on another, one that is only PM's, one waiting to be created,
+    // one that went (a tombstone with no person), and a file's card.
+    google_link(
+        &conn,
+        Some(a),
+        "me@example.com",
+        Some("people/c1"),
+        "linked",
+    );
+    google_link(
+        &conn,
+        Some(b),
+        "me@example.com",
+        Some("people/c2"),
+        "linked",
+    );
+    google_link(
+        &conn,
+        Some(b),
+        "other@example.com",
+        Some("people/c3"),
+        "linked",
+    );
+    google_link(
+        &conn,
+        Some(b),
+        "me@example.com",
+        Some("people/c4"),
+        "local_only",
+    );
+    google_link(&conn, Some(b), "me@example.com", None, "pending_create");
+    google_link(&conn, None, "me@example.com", Some("people/c5"), "gone");
+    add_source(&conn, b, "vcard", Some("card-1"), "linked", None);
+
+    let count_with =
+        |sending: &[String]| merge::preview(&conn, a, b, sending).unwrap().google_links;
+    assert_eq!(
+        count_with(&sending(&["me@example.com", "other@example.com"])),
+        3
+    );
+    // Links, not people: the same two people, one account sending.
+    assert_eq!(count_with(&sending(&["me@example.com"])), 2);
+    assert_eq!(count_with(&sending(&["other@example.com"])), 1);
+    // Sending off everywhere: nothing is said.
+    assert_eq!(count_with(&[]), 0);
+    // Every link still moves (the tombstone has no person), whatever is counted as an update.
+    assert_eq!(merge::preview(&conn, a, b, &[]).unwrap().sources, 6);
+}
+
+#[test]
+fn a_merge_preview_counts_a_person_with_one_link_and_a_person_with_none() {
+    let (_d, conn) = store();
+    let a = person(&conn, "Sam", "Reed");
+    let b = person(&conn, "Sam", "Reed");
+    google_link(
+        &conn,
+        Some(a),
+        "me@example.com",
+        Some("people/c1"),
+        "linked",
+    );
+    let on = sending(&["me@example.com"]);
+    assert_eq!(merge::preview(&conn, a, b, &on).unwrap().google_links, 1);
+    assert_eq!(merge::preview(&conn, b, a, &on).unwrap().google_links, 1);
+}
+
+#[test]
+fn the_nothing_differs_report_counts_each_persons_links_once() {
+    let (_d, conn) = store();
+    let a = person(&conn, "Sam", "Reed");
+    let b = person(&conn, "Sam", "Reed");
+    let c = person(&conn, "Sam", "Reed");
+    // Three copies of one person make three pairs; each copy is counted once.
+    google_link(
+        &conn,
+        Some(a),
+        "me@example.com",
+        Some("people/c1"),
+        "linked",
+    );
+    google_link(
+        &conn,
+        Some(b),
+        "me@example.com",
+        Some("people/c2"),
+        "linked",
+    );
+    google_link(
+        &conn,
+        Some(b),
+        "other@example.com",
+        Some("people/c3"),
+        "linked",
+    );
+    google_link(
+        &conn,
+        Some(c),
+        "me@example.com",
+        Some("people/c4"),
+        "local_only",
+    );
+    let report_with =
+        |accts: &[&str]| dupes::scan(&dupes::load_sending(&conn, &sending(accts)).unwrap());
+    let r = report_with(&["me@example.com", "other@example.com"]);
+    assert_eq!(r.pairs.len(), 3);
+    assert!(r.pairs.iter().all(|p| p.nothing_differs));
+    assert_eq!(r.google_links, 3);
+    assert_eq!(report_with(&["me@example.com"]).google_links, 2);
+    assert_eq!(report_with(&[]).google_links, 0);
+    assert_eq!(
+        report(&conn).google_links,
+        0,
+        "the plain load names no account"
+    );
+}
+
+#[test]
+fn a_pair_that_differs_adds_no_google_links_to_the_nothing_differs_count() {
+    let (_d, conn) = store();
+    let mk = |born: &str| PersonDraft {
+        born_on: Some(born.into()),
+        ..draft("Sam", "Reed")
+    };
+    let a = create_person(&conn, &mk("1990-01-01")).unwrap();
+    let b = create_person(&conn, &mk("1991-02-02")).unwrap();
+    google_link(
+        &conn,
+        Some(a),
+        "me@example.com",
+        Some("people/c1"),
+        "linked",
+    );
+    google_link(
+        &conn,
+        Some(b),
+        "me@example.com",
+        Some("people/c2"),
+        "linked",
+    );
+    let r = dupes::scan(&dupes::load_sending(&conn, &sending(&["me@example.com"])).unwrap());
+    assert_eq!(r.pairs.len(), 1);
+    assert!(
+        !r.pairs[0].nothing_differs,
+        "a differing birthday is reviewed one by one"
+    );
+    assert_eq!(
+        r.google_links, 0,
+        "those two are not merged by the group's button"
+    );
 }

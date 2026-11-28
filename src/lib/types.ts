@@ -4052,6 +4052,9 @@ export interface DupesReport {
   /** The scan stopped at its pair limit: there may be more. */
   cut_short: boolean;
   scanned: number;
+  /** The Google contacts a merge of the whole "Nothing differs" group would update: their links on an
+   *  account whose sending is on right now, each person once. Counted in Rust. */
+  google_links: number;
 }
 
 /** What a merge would do, counted from the rows (`people::merge::PeopleMergePreview`). Counts are of the
@@ -4063,6 +4066,9 @@ export interface PeopleMergePreview {
   timeline: number;
   projects: number;
   sources: number;
+  /** The Google contacts the merge would update: links of either person on an account whose sending
+   *  is on right now. Counted in Rust. */
+  google_links: number;
   differs: MergeDiffers;
   lossless: boolean;
 }

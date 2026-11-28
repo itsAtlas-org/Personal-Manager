@@ -319,29 +319,35 @@ pub fn unlink_person_project(
 /// DB guard, which is dropped before anything is compared (a big address book never holds the one
 /// connection while it thinks).
 #[tauri::command]
-pub fn people_duplicates_snapshot(
+pub async fn people_duplicates_snapshot(
     window: tauri::Window,
     state: State<'_, AppState>,
 ) -> Result<DupesReport> {
     require_people_main_window(&window)?;
+    // Which accounts are sending is the keychain's say, asked before the guard is taken: the
+    // "Nothing differs" preview counts the Google contacts a merge of the group would update (I-16).
+    let sending = super::contacts_google::sending_accounts(&state)?;
     let input = {
         let conn = state.conn()?;
-        people::dupes::load(&conn)?
+        people::dupes::load_sending(&conn, &sending)?
     };
     Ok(people::dupes::scan(&input))
 }
 
 /// What merging `from` into `into` would move, and which single-value fields differ.
 #[tauri::command]
-pub fn merge_people_preview(
+pub async fn merge_people_preview(
     window: tauri::Window,
     state: State<'_, AppState>,
     into: i64,
     from: i64,
 ) -> Result<MergePreview> {
     require_people_main_window(&window)?;
+    // The keychain first, the guard after: the dialog says how many Google contacts the merge
+    // would update (I-16).
+    let sending = super::contacts_google::sending_accounts(&state)?;
     let conn = state.conn()?;
-    people::merge::preview(&conn, into, from)
+    people::merge::preview(&conn, into, from, &sending)
 }
 
 /// Merge `from` into `into`. `choices` answers each single-value field that differs; the value not
@@ -895,6 +901,34 @@ mod tests {
             .find("contacts_google::require_sending_for_sources(&state, &google_delete)?")
             .expect("gated");
         assert!(gate < body.find("people::trash_people(").unwrap());
+    }
+
+    /// The merge preview and the duplicate snapshot say how many Google contacts a merge would
+    /// update, which needs the keychain: asked before the guard is taken, and on an async command,
+    /// since a sync one runs on the main thread and a keychain waiting on an unlock prompt would
+    /// freeze the app (checked as text).
+    #[test]
+    fn the_merge_previews_ask_which_accounts_send_before_taking_the_guard() {
+        let found = commands();
+        let source = include_str!("people.rs");
+        for (name, reads) in [
+            ("merge_people_preview", "people::merge::preview("),
+            ("people_duplicates_snapshot", "people::dupes::load_sending("),
+        ] {
+            assert!(
+                source.contains(&format!("pub async fn {name}(")),
+                "{name} is async"
+            );
+            let (_, body) = found
+                .iter()
+                .find(|(n, _)| n == name)
+                .unwrap_or_else(|| panic!("{name} is a command"));
+            let asked = body
+                .find("contacts_google::sending_accounts(&state)?")
+                .unwrap_or_else(|| panic!("{name} asks which accounts send"));
+            assert!(asked < body.find("state.conn()?").unwrap(), "{name}");
+            assert!(body.contains(reads), "{name}");
+        }
     }
 
     /// A command that changes the address book drops the DB guard, then announces once; a read

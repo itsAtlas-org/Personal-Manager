@@ -283,7 +283,7 @@ export function DuplicatePeoplePanel({
                 </Button>
               </div>
               <p className="mt-1 text-xs text-ink3">
-                {nothingDiffersLine(identical.length, rest.length)}
+                {nothingDiffersLine(identical.length, rest.length, report.google_links)}
               </p>
               <details className="mt-2">
                 <summary className="cursor-pointer text-xs text-ink3 hover:text-ink">
@@ -332,8 +332,8 @@ export function DuplicatePeoplePanel({
         onClose={() => setConfirming(false)}
       >
         <p className="mt-2 text-sm text-ink2">
-          {nothingDiffersLine(identical.length, rest.length)} You can undo this for 30 seconds
-          afterwards.
+          {nothingDiffersLine(identical.length, rest.length, report?.google_links ?? 0)} You can
+          undo this for 30 seconds afterwards.
         </p>
       </ConfirmDialog>
     </section>

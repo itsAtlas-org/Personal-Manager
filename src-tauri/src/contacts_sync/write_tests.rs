@@ -535,6 +535,73 @@ async fn nothing_is_sent_while_a_merge_undo_strip_is_showing() {
     assert!(env.dirty("people/c1"));
 }
 
+/// The bulk merge ("Nothing differs") the way the command runs it: one Undo for every pair, shelved
+/// with the store's epoch, and the pass told which people the shelf still holds.
+#[tokio::test]
+async fn a_bulk_merge_marks_every_link_and_nothing_is_sent_until_its_undo_has_gone() {
+    use crate::people::merge::{UndoShelf, UNDO_HOLD};
+    use std::time::{Duration as Wait, Instant};
+
+    let env = env();
+    // Two copies of one person: the second also holds a number, so nothing differs (a merge drops
+    // nothing) and the first copy's Google contact is owed the number.
+    let mut twin = contact(3, "Alex", "Example", "alex@example.com");
+    twin["phoneNumbers"] = json!([{ "value": "555-0101", "type": "mobile" }]);
+    env.seed(vec![alex(), twin.clone()]).await;
+    let (a, b) = (env.person("people/c1"), env.person("people/c3"));
+    assert!(!env.dirty("people/c1") && !env.dirty("people/c3"));
+
+    let (done, steps) = env.run(|c| people::merge::merge_identical_pairs(c, &[(a, b)]).unwrap());
+    assert_eq!(done.merged, 1);
+    assert_eq!(
+        env.person("people/c1"),
+        env.person("people/c3"),
+        "both Google contacts now belong to the survivor"
+    );
+    assert!(
+        env.dirty("people/c1") && env.dirty("people/c3"),
+        "the bulk merge marks every link it moved"
+    );
+
+    let mut shelf = UndoShelf::default();
+    let (epoch, shown_at) = (7, Instant::now());
+    shelf.put(epoch, steps, shown_at).expect("a token");
+
+    // The Undo strip is showing: a pass reads and sends nothing, and both marks wait.
+    let script = Script::new(tail());
+    let mut ctl = ctl_at(Utc::now());
+    ctl.held = shelf.held_people(epoch, shown_at + Wait::from_secs(1));
+    assert!(!ctl.held.is_empty());
+    let end = sync_account(&env.store, &script, ACCT, &ctl).await;
+    assert_eq!(end.stop, None);
+    script.finished();
+    assert_eq!(end.report.sent, 0);
+    assert!(env.dirty("people/c1") && env.dirty("people/c3"));
+
+    // The strip has gone (its hold is up): the next pass sends, the first copy's contact getting
+    // the number and the second, which already has it, no change.
+    let after = shown_at + UNDO_HOLD + Wait::from_secs(1);
+    let mut ctl = ctl_at(Utc::now());
+    ctl.held = shelf.held_people(epoch, after);
+    assert!(ctl.held.is_empty());
+    let a2 = changed(alex(), 2, |p| {
+        p["phoneNumbers"] = json!([{ "value": "555-0101", "type": "mobile" }])
+    });
+    let script = Script::new(then(vec![
+        Step::get("people/c1", Answer::Json(alex())),
+        Step::update("people/c1", "phoneNumbers", Answer::Json(a2))
+            .body("/phoneNumbers/0/value", json!("555-0101")),
+        Step::get("people/c3", Answer::Json(twin)),
+    ]));
+    let end = sync_account(&env.store, &script, ACCT, &ctl).await;
+    assert_eq!(end.stop, None);
+    script.finished();
+    // Both marks are settled; the script allows one update only, so the second contact was read and
+    // found to agree.
+    assert_eq!(end.report.sent, 2);
+    assert!(!env.dirty("people/c1") && !env.dirty("people/c3"));
+}
+
 #[tokio::test]
 async fn a_stale_etag_rereads_once_then_becomes_a_conflict() {
     let env = env();
