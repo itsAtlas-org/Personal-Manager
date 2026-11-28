@@ -156,6 +156,7 @@ function contactsOf(over: Partial<ContactsState> = {}): ContactsState {
     sending,
     isSendingFor: (a) => sending.includes(a),
     reload: vi.fn(),
+    reloadSettling: vi.fn(),
     ...over,
   };
 }

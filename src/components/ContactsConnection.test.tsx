@@ -413,6 +413,68 @@ describe("a pass that changes nothing", () => {
       vi.useRealTimers();
     }
   });
+
+  it("reads twice more after a link, so a pass the first read missed still shows, and then stops", async () => {
+    vi.useFakeTimers();
+    try {
+      // The read right after the link lands before the pass has started (not syncing, nothing
+      // synced), the pass then ends with no change and announces nothing.
+      ipc.contactsGoogleStatus.mockResolvedValueOnce([]).mockResolvedValue([account()]);
+      ipc.contactsSyncStatus
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([status({ last_synced_at: null })])
+        .mockResolvedValue([status()]);
+      render(
+        <ThemeProvider>
+          <ContactsConnection configured />
+        </ThemeProvider>,
+      );
+      await act(async () => {});
+      fireEvent.click(screen.getByRole("button", { name: "Link a Google account" }));
+      await act(async () => {});
+      expect(screen.queryByText(`Synced ${formatClockIso(AT)}`)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3500);
+      });
+      expect(screen.getByText(`Synced ${formatClockIso(AT)}`)).toBeTruthy();
+      // The second extra read, and nothing after it.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(7000);
+      });
+      const reads = ipc.contactsSyncStatus.mock.calls.length;
+      expect(reads).toBe(4); // mount, the link's own, +3 s, +10 s
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120_000);
+      });
+      expect(ipc.contactsSyncStatus.mock.calls.length).toBe(reads);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not read after the screen is gone", async () => {
+    vi.useFakeTimers();
+    try {
+      ipc.contactsGoogleStatus.mockResolvedValue([]);
+      ipc.contactsSyncStatus.mockResolvedValue([]);
+      render(
+        <ThemeProvider>
+          <ContactsConnection configured />
+        </ThemeProvider>,
+      );
+      await act(async () => {});
+      fireEvent.click(screen.getByRole("button", { name: "Link a Google account" }));
+      await act(async () => {});
+      const reads = ipc.contactsSyncStatus.mock.calls.length;
+      cleanup();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(ipc.contactsSyncStatus.mock.calls.length).toBe(reads);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("forgetting an account's links", () => {

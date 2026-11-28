@@ -202,6 +202,61 @@ fn a_birthday_google_holds_as_written_is_kept_unless_pm_fills_it_in() {
 }
 
 #[test]
+fn a_fill_in_takes_pms_copy_of_the_partial_birthday_with_it() {
+    let label = crate::people_google::map::BIRTHDAY_AS_WRITTEN;
+    let written = d("custom", label, "1990");
+    let pet = d("custom", "Pet", "cat");
+    let google = card(&[pet.clone(), written.clone()]);
+    let mut pm = google.clone();
+    pm.born_on = Some("1990-05-01".into());
+    let o = run(&google, &pm, &["", ""], &google, &[]);
+    assert!(
+        matches!(o.send.as_slice(), [Send::Set(Single::BornOn, Some(d))] if d == "1990-05-01"),
+        "the date goes to Google"
+    );
+    assert!(
+        matches!(o.apply.as_slice(), [Apply::RemoveItem { row: 1 }]),
+        "and PM's copy of the partial one (not the Pet row) goes in the same merge"
+    );
+
+    // Google's reply: the date, no as-written text. PM has dropped the copy: the next merge is quiet.
+    let mut replied = card(std::slice::from_ref(&pet));
+    replied.born_on = Some("1990-05-01".into());
+    let pm_after = replied.clone();
+    quiet(
+        &run(&replied, &pm_after, &[""], &replied, &[]),
+        "after the reply",
+    );
+
+    // An as-written row the user added by hand stays when nothing is filled in: Google holds no
+    // as-written text, or PM's date is not a fill-in of it.
+    let hand = d("custom", label, "May 1st");
+    let bare = card(&[]);
+    let mut pm = card(std::slice::from_ref(&hand));
+    pm.born_on = Some("1990-05-01".into());
+    let o = run(&bare, &pm, &[""], &bare, &[]);
+    assert!(
+        o.apply.is_empty(),
+        "no partial birthday in Google: the row stays"
+    );
+    let mut pm = google.clone();
+    pm.born_on = Some("1985-05-01".into());
+    quiet(
+        &run(&google, &pm, &["", ""], &google, &[]),
+        "a different year is no fill-in: nothing is removed or sent",
+    );
+    // A hand-added row with other text stays beside a real fill-in.
+    let mut pm = card(&[written, hand]);
+    pm.born_on = Some("1990-05-01".into());
+    let google = card(&[d("custom", label, "1990")]);
+    let o = run(&google, &pm, &["", ""], &google, &[]);
+    assert!(
+        matches!(o.apply.as_slice(), [Apply::RemoveItem { row: 0 }]),
+        "only the copy of Google's text goes"
+    );
+}
+
+#[test]
 fn a_key_edited_in_google_is_the_same_row_edited_in_pm() {
     let mut old = d("email", "work", "sam@example.com");
     old.from_date = Some("2019-01-01".into());

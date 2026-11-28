@@ -469,6 +469,9 @@ struct Ctx<'a> {
     primary_ok: bool,
     /// The text of Google's birthday as written, when it holds one PM can't read as a day.
     g_written: Option<String>,
+    /// PM's own rows (indexes into its details) that carry that same as-written text: the copy of
+    /// Google's partial birthday a fill-in replaces.
+    p_written_rows: Vec<usize>,
 }
 
 /// Merge `pm` and `google` against `base` (`None`: no base, as if both sides had added everything).
@@ -487,6 +490,23 @@ pub fn merge(
         src_keys: &[],
     };
     let base = base.unwrap_or(&no_base);
+    let g_written = google
+        .card
+        .details
+        .iter()
+        .find(|d| is_as_written(d))
+        .map(|d| d.value.clone());
+    let p_written_rows = match &g_written {
+        Some(w) => pm
+            .card
+            .details
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| is_as_written(d) && d.value == *w)
+            .map(|(row, _)| row)
+            .collect(),
+        None => Vec::new(),
+    };
     let mut ctx = Ctx {
         now,
         apply: Vec::new(),
@@ -495,12 +515,8 @@ pub fn merge(
         new: Vec::new(),
         frozen_rows: Vec::new(),
         primary_ok: false,
-        g_written: google
-            .card
-            .details
-            .iter()
-            .find(|d| is_as_written(d))
-            .map(|d| d.value.clone()),
+        g_written,
+        p_written_rows,
     };
 
     for single in Single::ALL {
@@ -578,6 +594,14 @@ fn merge_single(
         // Google has, so it stays PM's and Google's is kept.
         if f == Single::BornOn && !born_may_replace(p.as_deref(), ctx.g_written.as_deref()) {
             return;
+        }
+        // The date fills the partial one in, so Google's reply will hold the date and no as-written
+        // text. PM's copy of that text goes in the same merge: left, it would sit beside the date
+        // for good (the next merge sees PM's row alone and keeps it as PM's own).
+        if f == Single::BornOn && p.is_some() {
+            let rows = std::mem::take(&mut ctx.p_written_rows);
+            ctx.apply
+                .extend(rows.into_iter().map(|row| Apply::RemoveItem { row }));
         }
         ctx.send.push(Send::Set(f, p));
     } else if p == b {

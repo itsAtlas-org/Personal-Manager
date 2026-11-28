@@ -186,11 +186,7 @@ pub async fn link_google_contacts(
         let conn = state.conn()?;
         // Checked again under the guard: the save above awaited.
         require_same_store(&state, epoch)?;
-        contacts_accounts::upsert_source(&conn, &email)?;
-        contacts_accounts::set_sync_mode(&conn, &email, Some(mode))?;
-        // A read-only consent can't carry sending along: the choice goes, the grant on record stays.
-        let had_sending = contacts_accounts::writing_choice(&conn, &email)?.is_some();
-        contacts_accounts::set_writing_choice(&conn, &email, None)?;
+        let had_sending = record_link(&conn, &email, mode)?;
         (AccountsRead::read(&conn)?, had_sending)
     };
     let account = account_from(&read, &email)?;
@@ -199,6 +195,19 @@ pub async fn link_google_contacts(
         account,
         sending_turned_off,
     })
+}
+
+/// What a link writes to the store, in the caller's one guard: the account's row and mode, its sending
+/// choice gone (a read-only consent can't carry sending along; the grant on record stays) and the
+/// last copy's note gone too, so the status reads the new link's own state and not the date and
+/// skipped count of a copy made under an earlier link. Says whether sending was on.
+fn record_link(conn: &rusqlite::Connection, email: &str, mode: SyncMode) -> Result<bool> {
+    contacts_accounts::upsert_source(conn, email)?;
+    contacts_accounts::set_sync_mode(conn, email, Some(mode))?;
+    let had_sending = contacts_accounts::writing_choice(conn, email)?.is_some();
+    contacts_accounts::set_writing_choice(conn, email, None)?;
+    contacts_accounts::set_full_sync(conn, email, None)?;
+    Ok(had_sending)
 }
 
 /// The read box was unticked on Google's screen.
@@ -355,8 +364,15 @@ pub(crate) async fn release_finished_copy(
         .is_some())
 }
 
+/// Whether the store a finished copy ran in (`copied_in`) is still the open one (`now`): a vault
+/// opened meanwhile has its own account of this address, which a release must not reach. A pure
+/// fn so the epoch half of the check is tested without an app.
+fn copy_epoch_holds(copied_in: u64, now: u64) -> bool {
+    copied_in == now
+}
+
 /// Whether a finished copy may let go of the account's sign-in: the account is still linked and still
-/// Copy once. (The store epoch is checked beside it, by [`release_inner`].)
+/// Copy once. (The store epoch is checked beside it, by [`copy_epoch_holds`] in [`release_inner`].)
 fn copy_release_applies(conn: &rusqlite::Connection, email: &str) -> Result<bool> {
     Ok(contacts_accounts::is_linked(conn, email)?
         && contacts_accounts::sync_mode(conn, email)? == Some(SyncMode::Once))
@@ -378,12 +394,14 @@ async fn release_inner(
     // so a refresh already in flight can't save its token back after it, and no link, switch or Stop
     // syncing can change the account between the check below and the delete.
     let _refresh = oauth_loopback::refresh_lock(&token_key).await;
-    let still_owed = |conn: &rusqlite::Connection| -> Result<bool> {
-        match copied_in {
-            None => Ok(true),
-            Some(epoch) => Ok(state.store_epoch() == epoch && copy_release_applies(conn, &email)?),
-        }
-    };
+    let still_owed =
+        |conn: &rusqlite::Connection| -> Result<bool> {
+            match copied_in {
+                None => Ok(true),
+                Some(epoch) => Ok(copy_epoch_holds(epoch, state.store_epoch())
+                    && copy_release_applies(conn, &email)?),
+            }
+        };
     // Read the account's users under a short lock, released before the revoke's await.
     let plan = {
         let conn = state.conn()?;
@@ -657,7 +675,7 @@ pub struct WaitingChanges {
     pub labels_deleted: usize,
 }
 
-/// How many changes (and deletes among them) wait for an account.
+/// The people with changes, and the contacts waiting to be deleted, for an account.
 #[tauri::command]
 pub async fn contacts_waiting_changes(
     window: tauri::Window,
@@ -1482,6 +1500,60 @@ mod tests {
         contacts_accounts::set_sync_mode(&conn, "me@example.com", Some(SyncMode::Once)).unwrap();
         contacts_accounts::remove_source(&conn, "me@example.com").unwrap();
         assert!(!applies(&conn).unwrap());
+    }
+
+    /// Linking an account again starts its status over: the earlier copy's date and skipped count go,
+    /// sending goes off, and another account's note is left alone.
+    #[test]
+    fn linking_again_clears_the_earlier_copys_note() {
+        let (_dir, conn) = super::super::shared::temp_db();
+        let note = |at: &str| contacts_accounts::FullSync {
+            at: at.to_string(),
+            skipped: 3,
+        };
+        contacts_accounts::set_full_sync(
+            &conn,
+            "me@example.com",
+            Some(note("2026-11-01T10:00:00Z")),
+        )
+        .unwrap();
+        contacts_accounts::set_full_sync(
+            &conn,
+            "you@example.com",
+            Some(note("2026-11-02T10:00:00Z")),
+        )
+        .unwrap();
+        contacts_accounts::set_writing_choice(&conn, "me@example.com", Some(Choice::On)).unwrap();
+        for mode in [SyncMode::Once, SyncMode::Live] {
+            let sending = record_link(&conn, "me@example.com", mode).unwrap();
+            let copies = contacts_accounts::full_syncs(&conn).unwrap();
+            assert!(!copies.contains_key("me@example.com"));
+            assert!(copies.contains_key("you@example.com"));
+            assert_eq!(
+                contacts_accounts::sync_mode(&conn, "me@example.com").unwrap(),
+                Some(mode)
+            );
+            assert_eq!(
+                contacts_accounts::writing_choice(&conn, "me@example.com").unwrap(),
+                None
+            );
+            // Only the first link found sending on.
+            assert_eq!(sending, mode == SyncMode::Once);
+            contacts_accounts::set_full_sync(
+                &conn,
+                "me@example.com",
+                Some(note("2026-11-03T10:00:00Z")),
+            )
+            .unwrap();
+        }
+    }
+
+    /// The epoch half of the same check: another vault opened while the copy ran, or the pass's own.
+    #[test]
+    fn a_finished_copy_lets_go_only_in_the_store_it_ran_in() {
+        assert!(copy_epoch_holds(7, 7));
+        assert!(!copy_epoch_holds(7, 8));
+        assert!(!copy_epoch_holds(8, 7));
     }
 
     /// Dev builds change only the label `PM_CONTACTS_WRITE_ALLOW` names: contacts read to be in it,

@@ -22,6 +22,9 @@ const REFRESH_DELAY_MS = 300;
 /** How soon to read again while an account is mid-pass, and how many such reads at most (about 4 min). */
 const SYNC_RECHECK_MS = 2000;
 const MAX_SYNC_RECHECKS = 120;
+/** When the two extra reads after a link or Sync now run: the first read can land before the pass has
+ *  started, and a pass that changes nothing announces nothing. Two, never a loop. */
+export const SETTLING_READS_MS = [3000, 10_000];
 
 export interface ContactsState {
   accounts: ContactsAccount[];
@@ -34,6 +37,9 @@ export interface ContactsState {
   /** Whether PM is sending for this account. */
   isSendingFor: (acct: string) => boolean;
   reload: () => void;
+  /** [`reload`], then two more reads a few seconds on: for after a link or Sync now, whose pass starts
+   *  in the background and, changing nothing, announces nothing. */
+  reloadSettling: () => void;
 }
 
 /** Whether a record has anything to put under Sources: a link of any kind, or an account PM is
@@ -53,6 +59,7 @@ export const NO_CONTACTS: ContactsState = {
   sending: [],
   isSendingFor: () => false,
   reload: () => {},
+  reloadSettling: () => {},
 };
 
 export function useContactsState(watch?: unknown): ContactsState {
@@ -80,12 +87,26 @@ export function useContactsState(watch?: unknown): ContactsState {
   useEffect(() => {
     reload();
   }, [reload, watch]);
-  // Gone with the screen: a read still in flight must not set state afterwards.
+
+  // The extra reads after a link or Sync now; a newer action replaces the ones still waiting.
+  const settling = useRef<number[]>([]);
+  const clearSettling = useCallback(() => {
+    for (const t of settling.current) window.clearTimeout(t);
+    settling.current = [];
+  }, []);
+  const reloadSettling = useCallback(() => {
+    reload();
+    clearSettling();
+    settling.current = SETTLING_READS_MS.map((ms) => window.setTimeout(reload, ms));
+  }, [reload, clearSettling]);
+
+  // Gone with the screen: a read still in flight must not set state afterwards, and none waits.
   useEffect(
     () => () => {
       sent.current++;
+      clearSettling();
     },
-    [],
+    [clearSettling],
   );
 
   // A pass that changes nothing announces nothing, so a read that caught an account mid-pass (the
@@ -131,6 +152,7 @@ export function useContactsState(watch?: unknown): ContactsState {
       sending,
       isSendingFor: (acct: string) => sending.includes(acct),
       reload,
+      reloadSettling,
     };
-  }, [accounts, statuses, changes, loaded, reload]);
+  }, [accounts, statuses, changes, loaded, reload, reloadSettling]);
 }

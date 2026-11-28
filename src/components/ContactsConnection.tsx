@@ -109,7 +109,7 @@ export function ContactsConnection({
           ? RECONNECT_TURNED_SENDING_OFF
           : `Linked ${out.account.email}. PM is reading its contacts now.`,
       );
-      contacts.reload();
+      contacts.reloadSettling();
     });
 
   const switchToCopyOnce = (email: string) =>
@@ -158,7 +158,7 @@ export function ContactsConnection({
   const syncNow = (email: string) =>
     run(`sync:${email}`, async () => {
       await syncContactsNow(email);
-      contacts.reload();
+      contacts.reloadSettling();
     });
 
   // Turning sending on: Google's consent the first time (or when it must be asked again), PM's alone

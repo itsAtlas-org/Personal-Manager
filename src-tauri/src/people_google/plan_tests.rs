@@ -757,7 +757,24 @@ fn a_birthday_google_holds_as_a_year_is_not_overwritten_unless_filled_in() {
             src_keys: &src,
         };
         let out = merge(Some(&plain(&base)), &mine, &plain(&base), &[], "now");
-        assert!(out.conflicts.is_empty() && out.apply.is_empty());
+        assert!(out.conflicts.is_empty());
+        // Only a fill-in takes PM's copy of the partial birthday (the as-written detail) with it.
+        let written = base
+            .details
+            .iter()
+            .position(|d| d.label == crate::people_google::map::BIRTHDAY_AS_WRITTEN)
+            .expect("the year is shown as written");
+        assert!(
+            if born == "1990-05-01" {
+                matches!(
+                    out.apply.as_slice(),
+                    [crate::people_google::merge::Apply::RemoveItem { row }] if *row == written
+                )
+            } else {
+                out.apply.is_empty()
+            },
+            "{born}: only a fill-in removes PM's copy"
+        );
         update_contact(&UpdateInput {
             resource: "people/c1234567890",
             fresh: &f,
