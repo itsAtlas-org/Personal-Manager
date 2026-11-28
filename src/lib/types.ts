@@ -61,6 +61,76 @@ export interface Settings {
    *  uses paid ones). null for OpenRouter and OpenAI. Optional so an older-shaped mock still types. */
   chat_route_terms?: RouteTerms | null;
   background_route_terms?: RouteTerms | null;
+  /** Each role's ordered list of models and every row's status (commands/routes.rs). The list is the
+   *  one truth for which models answer, in what order and with what effort; `chat_models`,
+   *  `chat_provider`, `chat_cloud_model` and `chat_route_terms` above are DERIVED from it. Optional so
+   *  an older-shaped mock still types; the backend always sends both. */
+  chat_route?: RouteView;
+  background_route?: RouteView;
+}
+
+// ---- A role's ordered list of models (commands/routes.rs, route.rs) -----------------------------
+// "PM tries these top to bottom." Serde names are frozen; the Rust types ARE the contract.
+
+/** Whether a row can answer right now, and why not, as a token the page words (`lib/roleRoute.ts`). */
+export type RouteStatusKind =
+  | "ready"
+  | "not_on"
+  | "no_key"
+  | "key_unreadable"
+  | "paused_region"
+  | "paused_limit"
+  | "not_working"
+  | "local_off"
+  | "no_local_model"
+  | "after_local_off"
+  | "after_local_pick";
+
+export interface RouteRowStatus {
+  kind: RouteStatusKind;
+  /** For `not_working`: why, as a short fragment ("busy", "no credit left or at a spend limit"). */
+  reason?: string;
+  /** For `not_working`: when it failed (RFC 3339), for "Not working since 14:05". */
+  since?: string;
+}
+
+/** One row of a list. `provider` is `local` for this computer; `model` is then the model chosen for
+ *  the role (empty when none is). `effort_options` is empty for every row but a direct model. */
+export interface RouteRow {
+  /** Stable within a list: `local`, or `provider:model`. */
+  key: string;
+  kind: "local" | "cloud";
+  provider: CloudProviderId | "local";
+  model: string;
+  name: string;
+  effort: string | null;
+  effort_options: string[];
+  /** The catalogue's note for the model (Fable carries one). */
+  warning?: string;
+  /** This computer's row, when Local AI points at a server on ANOTHER machine (a LAN or public
+   *  address): the text leaves this computer, so no label says "this computer". Absent otherwise. */
+  local_elsewhere?: boolean;
+  status: RouteRowStatus;
+}
+
+/** A role's list. `derived` is true until the person's first edit. */
+export interface RouteView {
+  entries: RouteRow[];
+  derived: boolean;
+}
+
+/** What a list edit answers: the list now, and the two things the first edit says aloud. */
+export interface RouteEdited {
+  route: RouteView;
+  /** This edit stored the list for the first time. */
+  materialised: boolean;
+  /** On that first edit: saved OpenRouter models the list leaves out because they were not in use. */
+  unused_saved: number;
+}
+
+export interface RouteStatusResult {
+  chat: RouteView;
+  background: RouteView;
 }
 
 // ---- Your own provider keys (opt-in; commands/direct_keys.rs, direct_providers.rs) --------------
@@ -114,6 +184,10 @@ export interface RoleMove {
   role: RoleName;
   from: CloudProviderId;
   to: CloudProviderId;
+  /** The role's list would have been empty, so OpenRouter's default came back. False means the
+   *  provider's rows left the list and the rest stayed ("Removed Claude from Chat"). Optional so an
+   *  older-shaped mock still types. */
+  restored_default?: boolean;
 }
 /** The answer to a key check. `listed` is the OpenRouter-style catalogue ids the key can see. */
 export interface KeyCheckResult {
@@ -184,10 +258,33 @@ export interface DirectProviderView {
   /** Set when the provider is on, its key is here, the verdict reads free and this computer is where
    *  PM only uses paid keys. The UI never computes this: Rust read the region. */
   blocked?: RegionRefusal | null;
+  /** The person's daily spend limit for this provider and where today stands against it. A sibling
+   *  of `blocked`: Rust works out the day, the spend and whether the limit is reached. */
+  limit: LimitView;
   catalogue_checked_on: string;
   terms_checked_on: string;
   roles: { chat: DirectRoleView; background: DirectRoleView };
   models: DirectModelView[];
+}
+/** A provider's daily spend limit as the card, the chip and the Usage read-out show it
+ *  (daily_limit.rs LimitView). Never computed in the page. */
+export interface LimitView {
+  /** The limit in dollars, or null while it is off. */
+  limit_usd: number | null;
+  /** What PM has logged today. Zero while the limit is off: nothing is read then. */
+  spent_today_usd: number;
+  /** Calls today PM could not price: the figure is a floor when this is above zero. */
+  unpriced_today: number;
+  /** Paused for today. Also true when the limit is on but PM could not read it. */
+  reached: boolean;
+  /** The pause is because PM could not read the limit or today's usage, not because it was reached. */
+  unreadable: boolean;
+  /** When the pause lifts by itself: the next midnight in the person's zone (UTC, RFC 3339). */
+  resumes_at: string;
+  /** A key proven free (a free Gemini key): nothing to limit. */
+  free_key: boolean;
+  /** What the field starts from when the limit is turned on. */
+  suggested_usd: number;
 }
 /** `stored` and `effective` differ when a stored direct provider was demoted at read. */
 export interface RoleProviderView {
@@ -481,7 +578,23 @@ export interface ModelSpend {
   completion_tokens: number;
   request_count: number;
   cost_usd: number | null;
+  /** Which road the calls took. `null` is a cloud row from before PM recorded it ("Before PM
+   *  recorded this"): never guessed from the model id. */
+  served: ServedRoad | null;
+  /** Prompt tokens read from the provider's cache, and tokens spent thinking (already inside
+   *  `completion_tokens`, so never added to a cost). */
+  cached_tokens: number;
+  thinking_tokens: number;
+  /** Replies the provider's safety system refused. Only Anthropic reports it in a way PM reads. */
+  refused_requests: number;
+  /** Calls PM could not price, or could only price in part. */
+  unpriced_requests: number;
+  /** `cost_usd` is a floor ("at least"), or unknown, for a model that isn't local. */
+  partial: boolean;
 }
+
+/** Which road a Usage row took: OpenRouter, one of the person's own keys, or this computer. */
+export type ServedRoad = "openrouter" | "openai" | "gemini" | "anthropic" | "local";
 
 /** Spend for one mod, all time. `name` is null once the mod is uninstalled (its history stays); the
  *  page words that as "removed mod". `cost_usd` is null when nothing it spent could be priced. */
@@ -492,6 +605,18 @@ export interface ModAiSpend {
   completion_tokens: number;
   request_count: number;
   cost_usd: number | null;
+  /** Some of what the mod spent could not be priced, so `cost_usd` is a floor. */
+  partial: boolean;
+}
+
+/** The token types PM can't price, as the fixed slugs the log stores (never a vendor's own words). */
+export type UnpricedTokenSlug =
+  "audio_tokens" | "prediction_tokens" | "non_text_prompt" | "server_tool_use" | "new_token_type";
+
+/** How many replies in the last 30 days carried one such token type. */
+export interface PartialReason {
+  slug: UnpricedTokenSlug;
+  replies: number;
 }
 
 /** The Settings "Usage & cost" payload (token spend priced from OpenRouter). */
@@ -502,7 +627,25 @@ export interface CostSummary {
   by_mod: ModAiSpend[];
   total_30d_usd: number | null;
   total_all_time_usd: number | null;
+  /** The totals are floors: some calls in the window couldn't be priced ("at least"). */
+  total_30d_partial: boolean;
+  total_all_time_partial: boolean;
+  /** Calls in the last 30 days that couldn't be priced. */
+  unpriced_30d: number;
+  /** The named token types PM can't price in the last 30 days, with how many replies each. */
+  partial_reasons: PartialReason[];
+  /** Replies in the last 30 days a LATER row of the person's own list answered. Absent or null
+   *  when there were none (older fixtures omit it; the backend always sends it). */
+  list_walks?: ListWalks | null;
   pricing_updated_at: string | null;
+}
+
+/** The persistent record of a list's walks: how many, why the earliest moved, and when. */
+export interface ListWalks {
+  replies: number;
+  first_reason: string;
+  /** RFC 3339; the page words the date as DD-MM-YYYY. */
+  first_at: string;
 }
 
 /** A document an answer cited — the provenance shown under it. */
@@ -539,8 +682,62 @@ export interface GroundingConfidence {
 /** Mirrors `llm_gateway::ThinkingNote`. */
 export type ThinkingNote = "fell_back" | "no_room";
 
+/** One one-click offer on the "not working" card. Mirrors `offers::Offer`. `provider` and `model` are
+ *  what a click sends back (the backend re-checks them); `kind` says where the offer comes from. */
+export interface NotWorkingOffer {
+  key: string;
+  provider: "openrouter" | "openai" | "gemini" | "anthropic" | "local";
+  model: string;
+  /** The model as a person names it. */
+  label: string;
+  /** Who gets the reply: "Google", "Anthropic", "OpenAI", "OpenRouter", "this computer". */
+  company: string;
+  /** One line on what that company does with the reply, from the provider's own warning. */
+  data_note: string;
+  kind: "same_key" | "other_company" | "openrouter" | "local";
+}
+
+/** The person's daily limit as the card shows it. Mirrors `offers::LimitInfo`. */
+export interface NotWorkingLimit {
+  provider: string;
+  limit_usd: number;
+  spent_today_usd: number;
+  /** RFC 3339: when the pause lifts by itself. */
+  resumes_at: string;
+}
+
+/** The card a failed chat reply shows. Mirrors `offers::NotWorking`. */
+export interface NotWorkingInfo {
+  /** The id of the user turn that failed. */
+  turn_id: number;
+  /** The failure class token (`busy`, `no_credit`, `refused`, `limit_reached`, ...). */
+  class: string;
+  headline: string;
+  reason: string;
+  /** The error's own sentence when the reason is only a class line (what to do about it: where to add
+   *  credit, make a new key, how long to wait); null when the reason already says it. */
+  detail: string | null;
+  /** Said only when it is true; absent otherwise. */
+  reassurance: string | null;
+  offers: NotWorkingOffer[];
+  can_edit_list: boolean;
+  limit: NotWorkingLimit | null;
+  /** Every entry already tried for this turn, this failure included. Handed back unchanged with the
+   *  next click so the next card never offers one of them again. */
+  tried: EntryRef[];
+}
+
+/** What a click on an offer sends: the provider token and the model id the offer carried. */
+export interface EntryRef {
+  provider: NotWorkingOffer["provider"];
+  model: string;
+}
+
 export type ChatEvent =
   | { type: "token"; text: string }
+  // Sent INSTEAD of `error` when the reply could not be answered and there is something to offer
+  // (or the failure is one the person can act on).
+  | ({ type: "not_working" } & NotWorkingInfo)
   // Developer mode only: the exact assembled request + the confidence readout, once before streaming.
   | { type: "prompt"; messages: PromptMessage[]; confidence: GroundingConfidence }
   // `served_by` is which provider actually answered ("local"/"cloud"), for the per-message footer.
@@ -558,8 +755,10 @@ export type ChatEvent =
   // The reply was served by cloud despite a local-endpoint preference (#297): local failed or was
   // resting, so cloud answered. NOT an error — the reply is real. `reason` is the backend slug
   // (`hard_failure:<kind>` / `cooldown`); `FallbackStrip` maps it to friendly copy. Arrives after
-  // the tokens, before `done`.
-  | { type: "fallback"; from_model: string; to_model: string; reason: string }
+  // the tokens, before `done`. `kind` is which strip: "local" is the local-to-cloud path above;
+  // "list" is a later row of the person's own list answering because the ones above it could not
+  // (`steps` says what became of each of those, `answered` who replied).
+  | ({ type: "fallback" } & ChatFallback)
   // The model's thinking, live, only when the send asked for it (showThinking). Never persisted,
   // never part of `done.content`. Arrives before the answer's tokens.
   | { type: "thinking"; text: string }
@@ -598,9 +797,32 @@ export type ServedBy = "local" | "cloud" | "cloud-on-battery";
 /** A cloud-served fallback the chat honesty strip renders (#297). Mirrors `ChatEvent`'s `fallback`
  *  arm minus the discriminant. Shared by `useChatStream`'s transient state and `FallbackStrip`. */
 export interface ChatFallback {
+  kind: "local" | "list";
   from_model: string;
   to_model: string;
+  /** "local": `hard_failure:<kind>` / `cooldown` / `endpoint_refused`. "list": the first note's
+   *  log token (`list_<class>` / `list_skip_<reason>`). */
   reason: string;
+  /** "list" only: each row above the answering one, in order. Empty for "local". */
+  steps: FallbackStep[];
+  /** "list" only: the row that replied. `null` for "local". */
+  answered: FallbackAnswered | null;
+}
+
+/** A row of the person's list that did not answer a turn. `how`: "failed" (a request came back
+ *  unanswered), "paused" (PM held it back: paused where the person is, or by their daily limit) or
+ *  "skipped" (passed over for another reason, nothing sent). `why` is Rust's short class wording. */
+export interface FallbackStep {
+  label: string;
+  company: string;
+  why: string;
+  how: "failed" | "paused" | "skipped";
+}
+
+/** The row that replied: its model, and the company that got the reply. */
+export interface FallbackAnswered {
+  label: string;
+  via: string;
 }
 
 /** A larger-context model the Upgrade option can switch to (board card 7D). */
@@ -3454,7 +3676,13 @@ export type PowerRoute = "unchanged" | "needs_consent" | "kept_local" | "cloud";
 /** Why the policy can never move a role, in the order the copy prefers (llm_gateway.rs
  *  PowerBlocked). */
 export type PowerBlocked =
-  "cloud_routing" | "no_local_model" | "no_key" | "key_unreadable" | "local_only" | "paused";
+  | "cloud_routing"
+  | "no_local_model"
+  | "no_key"
+  | "key_unreadable"
+  | "local_only"
+  | "paused"
+  | "limit_reached";
 
 /** One role's half of the On battery answer (local_ai.rs PowerRoleView). */
 export interface PowerRoleView {
@@ -3478,12 +3706,19 @@ export interface PowerRoleView {
   route_terms?: RouteTerms | null;
 }
 
-/** Where a role's requests really go (llm_gateway.rs EffectiveRoute). `cloud_for_power` is a
+/** Where a role's requests really go (llm_gateway.rs EffectiveRoute). `cloud_then_local` is a list
+ *  that asks the cloud first and has this computer behind it; `cloud_for_power` is a
  *  "Local, fall back to cloud" role the On battery policy has moved; `nothing` is a role with no key
  *  for its cloud route or no local model for its local one; `unknown` is a role PM can't place
  *  because it couldn't read the saved keys. */
 export type EffectiveRoute =
-  "cloud" | "local_only" | "local_then_cloud" | "cloud_for_power" | "nothing" | "unknown";
+  | "cloud"
+  | "local_only"
+  | "local_then_cloud"
+  | "cloud_then_local"
+  | "cloud_for_power"
+  | "nothing"
+  | "unknown";
 
 /** Whether a role's cloud key can be read (llm_gateway.rs KeyPresence). `unreadable` is never "no
  *  key": the store couldn't be read, so it may well be there. */

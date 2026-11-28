@@ -45,6 +45,7 @@ import {
   Toggle,
   VisuallyHidden,
 } from "../ui";
+import { DailyLimitControl } from "./DailyLimitControl";
 
 interface Props {
   info: DirectProviderInfo;
@@ -136,7 +137,7 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
     if (!next) setTyped("");
     try {
       const moves = await setDirectOptIn(view.provider, next);
-      setMoved(next ? null : movedLine(moves, orKey));
+      setMoved(next ? null : movedLine(moves, orKey, name));
       await reload();
       setAnnounce(
         next
@@ -236,7 +237,7 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
       setRefusal(null);
       setHeldRefusal(null);
       setTyped("");
-      setMoved(movedLine(moves, orKey));
+      setMoved(movedLine(moves, orKey, name));
       await reload();
       setFocusTick((t) => t + 1);
     } catch (e) {
@@ -485,6 +486,15 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
                 ))}
             </div>
           </form>
+
+          {/* The limit lives beside the provider it brakes. Its pause line stands inside it. */}
+          <DailyLimitControl
+            provider={view.provider}
+            name={name}
+            limit={view.limit}
+            onChanged={reload}
+            onError={onError}
+          />
 
           {info.sharesDataOption && (
             <div className="mt-3 flex items-start gap-2 rounded-[var(--radius-sm)] py-1 hover:bg-surface">

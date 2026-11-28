@@ -3,28 +3,35 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { dayMonthYear, isDirect, roleDefaultEffort, roleModel } from "../../lib/directProviders";
+import { msUntilResume, todayLine } from "../../lib/dailyLimit";
+import { dayMonthYear, directInfo, isDirect } from "../../lib/directProviders";
 import { formatWhen } from "../../lib/format";
 import {
   costSummary,
   getLocalLlmConfig,
-  getSettings,
   hasOpenRouterBackgroundKey,
   hasOpenRouterKey,
   importAiMemory,
+  openrouterLimitState,
   refreshPricing,
-  setBackgroundAutoSwitch,
-  setBackgroundModels,
-  setChatAutoSwitch,
-  setChatModels,
-  setDirectRole,
+  routeReset,
   setOpenRouterBackgroundKey,
   setOpenRouterKey,
-  setRoleCloudProvider,
   settingsDefaults,
 } from "../../lib/ipc";
 import { useDirectProviders } from "../../lib/useDirectProviders";
-import type { CostSummary, RoleName, Settings } from "../../lib/types";
+import { atDefaultCloudRows } from "../../lib/roleRoute";
+import { useRoutes } from "../../lib/useRoutes";
+import type { CostSummary, LimitView, RoleName, RouteView, Settings } from "../../lib/types";
+import {
+  atLeast,
+  detailLine,
+  fmtUsd,
+  listWalksLine,
+  partialTitle,
+  unpricedWarning,
+  viaLabel,
+} from "../../lib/usageFormat";
 import { IngestProgress } from "../IngestProgress";
 import { modText } from "../mods/modText";
 import {
@@ -38,34 +45,32 @@ import {
   useFieldA11y,
   VisuallyHidden,
 } from "../ui";
+import { DailyLimitControl } from "./DailyLimitControl";
 import { DirectProviders } from "./DirectProviders";
-import { RoleBlock } from "./RoleBlock";
+import { RoleRoute } from "./RoleRoute";
 import { TabResetSection } from "./ResetControls";
 import { LocalAiOffRow, LocalAiPickPrompt } from "./LocalAiOffControls";
 import { readReviewAiEnabled, writeReviewAiEnabled } from "../../lib/reviewPrefs";
 import { useLocalAiSwitch } from "../../lib/localAiSwitch";
+import { isLoopback } from "../localai/readiness";
 
-/** Order-sensitive equality for the two model-role lists — a reset is offered only when a role's
- *  ordered list (or its auto-switch) differs from the default. */
-function sameList(a: string[], b: string[]): boolean {
-  return a.length === b.length && a.every((m, i) => m === b[i]);
-}
-
-/** Format a USD cost, or "—" when unknown (the model isn't in the price cache yet). */
-function fmtUsd(v: number | null): string {
-  if (v == null) return "—";
-  if (v === 0) return "$0.00";
-  return v < 0.01 ? `$${v.toFixed(4)}` : `$${v.toFixed(2)}`;
+/** Whether a role's ordered list is the one a fresh install has (the same cloud rows in the same
+ *  order; this computer is the person's own choice and never what a reset is about): a reset is
+ *  offered only when it isn't. Until both are read there is nothing to reset. */
+function isDefaultRoute(route: RouteView | null, defaults: RouteView | undefined): boolean {
+  if (!route || !defaults) return true;
+  return atDefaultCloudRows(route, defaults);
 }
 
 /** What mods spent, all time, from the by-mod rows: the sum of what could be priced, and whether
- *  some could not (then the sum is a floor, never presented as the whole). */
+ *  some could not (then the sum is a floor, never presented as the whole). PM says which rows are
+ *  incomplete (`partial`); a mod that only used a model on this computer cost nothing and is not. */
 function modTotal(rows: CostSummary["by_mod"]): { usd: number; partial: boolean } {
   let usd = 0;
   let partial = false;
   for (const r of rows) {
-    if (r.cost_usd == null) partial = true;
-    else usd += r.cost_usd;
+    if (r.partial) partial = true;
+    if (r.cost_usd != null) usd += r.cost_usd;
   }
   return { usd, partial };
 }
@@ -102,18 +107,13 @@ export function AiModelsSettings({
   const [bgKeyAlreadySet, setBgKeyAlreadySet] = useState(false);
   const [keySaved, setKeySaved] = useState(false);
   const [bgKeySaved, setBgKeySaved] = useState(false);
-  const [chatModels, setChatModelsState] = useState<string[]>([]);
-  const [backgroundModels, setBackgroundModelsState] = useState<string[]>([]);
-  const [chatAuto, setChatAuto] = useState(false);
-  const [backgroundAuto, setBackgroundAuto] = useState(false);
-  // True once getSettings() has populated the model lists. Model writes gate on this (not a non-empty
-  // list) so clearing a role back to "use the default" persists, while a write can never fire against
-  // the empty pre-load state.
-  const [settingsLoaded, setSettingsLoaded] = useState(false);
   // The out-of-the-box defaults (one backend source), for the per-role + per-tab reset affordances.
   const [defaults, setDefaults] = useState<Settings | null>(null);
   const [cost, setCost] = useState<CostSummary | null>(null);
   const [refreshingPrices, setRefreshingPrices] = useState(false);
+  // OpenRouter's daily limit, read from Rust (it has no card of its own; the three direct providers'
+  // ride in the own-keys state). null until it answers, or if it can't: then no control is drawn.
+  const [orLimit, setOrLimit] = useState<LimitView | null>(null);
   // Whether Review asks the model to suggest a project/tags/importance per item. A per-device frontend
   // gate (localStorage), shared with the Review tab's "Turn on AI" banner — off by default.
   const [reviewAi, setReviewAi] = useState(readReviewAiEnabled);
@@ -124,19 +124,40 @@ export function AiModelsSettings({
   // The providers a person reaches with their own key, shared by the "Your own keys" card and both
   // role blocks so they never disagree about what is on, keyed, or moved.
   const dp = useDirectProviders();
-  // Each role's routing, which decides what the note under a direct provider says. "cloud" while
-  // Local AI is off (nothing local can answer then) and until the read lands.
-  const [routing, setRouting] = useState({ chat: "cloud", background: "cloud" });
+  // Each role's ordered list and every row's status (the lists are Rust's; this only draws them).
+  const routes = useRoutes();
+  // The model chosen on this computer for each role, which is what "This computer" in a list means.
+  // None while Local AI is off (nothing local can answer then) and until the read lands.
+  const [localModels, setLocalModels] = useState<{
+    chat: string | null;
+    background: string | null;
+  }>({ chat: null, background: null });
   const localOn = localAi?.on === true;
+  // Local AI points at a server on another machine: the picker then says "Your Local AI server",
+  // never "This computer" (the rows, the card and the strip say the same, by the same loopback rule).
+  const [localElsewhere, setLocalElsewhere] = useState(false);
+  // A provider turned off, a key removed or a key saved changes the lists in Rust (its rows leave, or
+  // a row's status moves): whenever the own-keys card re-reads, so do the lists.
+  const { reload: reloadRoutes } = routes;
+  useEffect(() => {
+    if (dp.state) void reloadRoutes();
+  }, [dp.state, reloadRoutes]);
   useEffect(() => {
     if (!localOn) {
-      setRouting({ chat: "cloud", background: "cloud" });
+      setLocalModels({ chat: null, background: null });
+      setLocalElsewhere(false);
       return;
     }
     let cancelled = false;
     getLocalLlmConfig()
       .then((c) => {
-        if (!cancelled) setRouting({ chat: c.chat_routing, background: c.background_routing });
+        if (!cancelled) {
+          setLocalModels({
+            chat: c.chat_model?.trim() || null,
+            background: c.background_model?.trim() || null,
+          });
+          setLocalElsewhere(!!c.base_url?.trim() && !isLoopback(c.base_url));
+        }
       })
       .catch(() => {});
     return () => {
@@ -153,21 +174,15 @@ export function AiModelsSettings({
     let cancelled = false;
     void (async () => {
       try {
-        const [hasKey, hasBgKey, settings, defs] = await Promise.all([
+        const [hasKey, hasBgKey, defs] = await Promise.all([
           hasOpenRouterKey(),
           hasOpenRouterBackgroundKey(),
-          getSettings(),
           settingsDefaults(),
         ]);
         if (cancelled) return;
         setKeyAlreadySet(hasKey);
         setBgKeyAlreadySet(hasBgKey);
-        setChatModelsState(settings.chat_models);
-        setBackgroundModelsState(settings.background_models);
-        setChatAuto(settings.chat_auto_switch);
-        setBackgroundAuto(settings.background_auto_switch);
         setDefaults(defs);
-        setSettingsLoaded(true);
       } catch (e) {
         if (!cancelled) setError(String(e));
       }
@@ -185,6 +200,26 @@ export function AiModelsSettings({
       .catch(() => {});
   }, []);
   useEffect(loadCost, [loadCost]);
+
+  // OpenRouter's limit state: read on opening and after every write to it. A read that fails leaves
+  // the control out rather than showing an invented "off".
+  const loadOrLimit = useCallback(async () => {
+    try {
+      setOrLimit(await openrouterLimitState());
+    } catch {
+      /* the control just isn't drawn */
+    }
+  }, []);
+  useEffect(() => {
+    void loadOrLimit();
+  }, [loadOrLimit]);
+  // A pause lifts at midnight on its own: an open page reads it again then (as the own-key cards do).
+  useEffect(() => {
+    const wait = msUntilResume([orLimit], Date.now());
+    if (wait == null) return;
+    const t = setTimeout(() => void loadOrLimit(), wait);
+    return () => clearTimeout(t);
+  }, [orLimit, loadOrLimit]);
 
   // The green "Saved" confirmations fade a couple of seconds after a key is stored.
   useEffect(() => {
@@ -232,22 +267,6 @@ export function AiModelsSettings({
     }
   }
 
-  function changeChatModels(models: string[]) {
-    setChatModelsState(models);
-    if (settingsLoaded) void setChatModels(models).catch((e) => setError(String(e)));
-  }
-  function changeBackgroundModels(models: string[]) {
-    setBackgroundModelsState(models);
-    if (settingsLoaded) void setBackgroundModels(models).catch((e) => setError(String(e)));
-  }
-  function changeChatAuto(on: boolean) {
-    setChatAuto(on);
-    void setChatAutoSwitch(on).catch((e) => setError(String(e)));
-  }
-  function changeBackgroundAuto(on: boolean) {
-    setBackgroundAuto(on);
-    void setBackgroundAutoSwitch(on).catch((e) => setError(String(e)));
-  }
   function changeReviewAi(on: boolean) {
     setReviewAi(on);
     writeReviewAiEnabled(on); // shared with the Review tab's "Turn on AI" banner
@@ -297,63 +316,36 @@ export function AiModelsSettings({
     }
   }
 
-  // A role is at its default when its ordered list AND auto-switch match the backend defaults. Until
-  // the defaults load, nothing is offered a reset. Reset restores both the list and the auto toggle
-  // (reusing the same change* handlers, so it persists exactly like a manual edit).
-  const chatRoleIsDefault = !defaults || (sameList(chatModels, defaults.chat_models) && !chatAuto);
-  const backgroundRoleIsDefault =
-    !defaults || (sameList(backgroundModels, defaults.background_models) && !backgroundAuto);
-  function resetChatRole() {
-    if (!defaults) return;
-    changeChatModels(defaults.chat_models);
-    changeChatAuto(false);
-  }
-  function resetBackgroundRole() {
-    if (!defaults) return;
-    changeBackgroundModels(defaults.background_models);
-    changeBackgroundAuto(false);
-  }
-
-  // The provider half of a reset: a role on a provider of its own goes back to OpenRouter, and an
-  // effort someone chose goes back to the role's default. It narrows toward zero data retention, so
-  // it can only ever lose a choice, never widen where data goes. It turns no provider off and
-  // deletes no key. The model chosen on a direct provider is left: the wire has no "default model".
+  // A role is at its default when its ordered list is the one a fresh install has. Until the
+  // defaults load, nothing is offered a reset. Reset writes that list as the role's own, through the
+  // same one list writer as every other edit: it narrows toward zero data retention (OpenRouter's
+  // default row), so it can only ever lose a choice, never widen where data goes. It turns no
+  // provider off and deletes no key.
   const roles: RoleName[] = ["chat", "background"];
-  function roleOnOwnProvider(role: RoleName): boolean {
-    return dp.state !== null && isDirect(dp.state.roles[role].stored);
-  }
-  function roleEffortChosen(role: RoleName): boolean {
-    return (dp.state?.providers ?? []).some((p) => {
-      const eff = p.roles[role].effort;
-      return eff !== roleDefaultEffort(role, roleModel(p, role));
-    });
-  }
-  const directDefault = roles.every((r) => !roleOnOwnProvider(r) && !roleEffortChosen(r));
-  async function resetDirect() {
-    if (!dp.state) return;
+  const chatRoleIsDefault = isDefaultRoute(routes.chat, defaults?.chat_route);
+  const backgroundRoleIsDefault = isDefaultRoute(routes.background, defaults?.background_route);
+  async function resetRoles() {
     for (const role of roles) {
-      if (roleOnOwnProvider(role)) await setRoleCloudProvider(role, "openrouter");
-      for (const p of dp.state.providers) {
-        const model = roleModel(p, role);
-        if (model && p.roles[role].effort !== roleDefaultEffort(role, model)) {
-          await setDirectRole(p.provider, role, [model.id], null);
-        }
-      }
+      // A role already on the default list is left alone: nothing is stored for a role nobody edited.
+      if (role === "chat" ? chatRoleIsDefault : backgroundRoleIsDefault) continue;
+      const fresh = await routeReset(role);
+      routes.set(role, fresh.route);
     }
-    await dp.reload();
   }
 
-  // The cloud model each role will really use, for the Local AI prompt: a direct role's one model,
-  // else the first of OpenRouter's list.
+  // The cloud model each role will really use, for the Local AI prompt: the first cloud row of its
+  // list.
   function cloudModelOf(role: RoleName): string | null {
-    const list = role === "chat" ? chatModels : backgroundModels;
-    if (dp.state && isDirect(dp.state.roles[role].effective)) {
-      const view = dp.state.providers.find((p) => p.provider === dp.state?.roles[role].effective);
-      return view ? view.roles[role].model : null;
-    }
-    return list[0] ?? null;
+    const route = role === "chat" ? routes.chat : routes.background;
+    return route?.entries.find((e) => e.kind === "cloud")?.model ?? null;
   }
   const orKey = { chat: keyAlreadySet, background: keyAlreadySet || bgKeyAlreadySet };
+  // An edit answered with the list as it now is. The own-keys card reads which provider each role is
+  // on from the same list, so it is read again too.
+  function onRoute(role: RoleName, route: RouteView) {
+    routes.set(role, route);
+    void dp.reload();
+  }
   // "Refresh prices" asks OpenRouter for its list, which a person using only their own keys has
   // never opted into: hide it for them, and only them.
   const noOpenRouterAtAll =
@@ -363,6 +355,13 @@ export function AiModelsSettings({
     isDirect(dp.state.roles.chat.effective) &&
     isDirect(dp.state.roles.background.effective);
   const catalogueDate = dp.state?.providers[0]?.catalogue_checked_on ?? null;
+  // One "Today: $1.20 of $5.00" line per provider whose limit is on, OpenRouter first.
+  const todayLines = [
+    orLimit ? todayLine("OpenRouter", orLimit) : null,
+    ...(dp.state?.providers ?? []).map((p) =>
+      todayLine(directInfo(p.provider)?.name ?? p.provider, p.limit),
+    ),
+  ].filter((l): l is string => l !== null);
   // Gemini's cost copy is only worth reading by someone who has turned it on or kept a key.
   const geminiInUse =
     dp.state?.providers.find(
@@ -448,6 +447,18 @@ export function AiModelsSettings({
         </p>
       </SectionInfo>
 
+      {/* The limit lives beside the key it brakes. Drawn for a person who uses OpenRouter, or who
+          already has a limit on it (a restore can bring one onto a machine with no key yet). */}
+      {orLimit && (keyAlreadySet || bgKeyAlreadySet || orLimit.limit_usd != null) && (
+        <DailyLimitControl
+          provider="openrouter"
+          name="OpenRouter"
+          limit={orLimit}
+          onChanged={loadOrLimit}
+          onError={setError}
+        />
+      )}
+
       <DirectProviders dp={dp} orKey={orKey} onError={setError} />
 
       <div
@@ -460,52 +471,46 @@ export function AiModelsSettings({
         {localAi && (
           <LocalAiPickPrompt
             sw={localAi}
-            chatModel={settingsLoaded ? cloudModelOf("chat") : null}
-            backgroundModel={settingsLoaded ? cloudModelOf("background") : null}
+            chatModel={routes.chat ? cloudModelOf("chat") : null}
+            backgroundModel={routes.background ? cloudModelOf("background") : null}
             onError={setError}
           />
         )}
-        <RoleBlock
+        <RoleRoute
           role="chat"
-          label="Chat model"
-          description="Answers your chats. Add several and turn on auto-switch to fall back when one runs out."
+          route={routes.chat}
+          dp={dp.state}
+          openRouterKey={orKey.chat}
+          local={{ on: localOn, model: localModels.chat, elsewhere: localElsewhere }}
           helpId="settings-chat-models"
-          dp={dp}
-          routing={routing.chat}
-          openRouter={{
-            models: chatModels,
-            onChange: changeChatModels,
-            autoSwitch: chatAuto,
-            onAutoSwitchChange: changeChatAuto,
-            onReset: chatRoleIsDefault ? undefined : resetChatRole,
-          }}
+          onRoute={onRoute}
+          onChanged={() => void routes.reload()}
           onError={setError}
+          defaultRoute={defaults?.chat_route}
+          failed={routes.failed}
         />
-        <RoleBlock
+        <RoleRoute
           role="background"
-          label="Background model"
-          description="Runs sorting proposals and Learning You. Free models work well here; chain a few for daily limits."
+          route={routes.background}
+          dp={dp.state}
+          openRouterKey={orKey.background}
+          local={{ on: localOn, model: localModels.background, elsewhere: localElsewhere }}
           helpId="settings-background-models"
-          dp={dp}
-          routing={routing.background}
-          openRouter={{
-            models: backgroundModels,
-            onChange: changeBackgroundModels,
-            autoSwitch: backgroundAuto,
-            onAutoSwitchChange: changeBackgroundAuto,
-            onReset: backgroundRoleIsDefault ? undefined : resetBackgroundRole,
-          }}
+          onRoute={onRoute}
+          onChanged={() => void routes.reload()}
           onError={setError}
+          defaultRoute={defaults?.background_route}
+          failed={routes.failed}
         />
-        {/* A pointer, deliberately not a mirror: the local controls keep one home, in the Local AI
-         *  tab. Without this, the two roles above read as the whole of model choice. While Local AI
-         *  is off that tab is gone, and the pointer becomes the switch's one way back on (its home
-         *  while on is the top of the tab, so it is never in two places at once). */}
+        {/* A pointer, deliberately not a mirror: this computer's model, server and battery rules keep
+         *  one home, in the Local AI tab. Where this computer SITS in each list is set here, in the
+         *  lists above, and the Local AI tab says so the other way round. While Local AI is off that
+         *  tab is gone, and the pointer becomes the switch's one way back on (its home while on is
+         *  the top of the tab, so it is never in two places at once). */}
         {localAi?.on && (
           <p className="text-xs text-ink4">
-            These are cloud models. Which cloud provider answers each role is set above. A model on
-            your own machine is chosen separately: same two roles, plus whether each one uses local,
-            cloud, or local with a cloud fallback.{" "}
+            To use a model on your own computer, add This computer to a list above. Which model it
+            is, your server and the On battery rules are set separately.{" "}
             {onOpenLocalAi && (
               <button
                 type="button"
@@ -642,38 +647,110 @@ export function AiModelsSettings({
           <div className="mt-3 flex gap-6 text-sm">
             <div>
               <div className="text-xs text-ink4">Last 30 days</div>
-              <div className="font-mono text-ink2">{fmtUsd(cost.total_30d_usd)}</div>
+              <div
+                className="font-mono text-ink2"
+                title={partialTitle(cost.total_30d_usd, cost.total_30d_partial)}
+              >
+                {atLeast(cost.total_30d_usd, cost.total_30d_partial)}
+              </div>
             </div>
             <div>
               <div className="text-xs text-ink4">All time</div>
-              <div className="font-mono text-ink2">{fmtUsd(cost.total_all_time_usd)}</div>
+              <div
+                className="font-mono text-ink2"
+                title={partialTitle(cost.total_all_time_usd, cost.total_all_time_partial)}
+              >
+                {atLeast(cost.total_all_time_usd, cost.total_all_time_partial)}
+              </div>
             </div>
           </div>
+          {/* A read-out of each limit that is on: today against it. The control lives with the key it
+              brakes; this only reads. "At least" appears only when some of today's calls had no
+              price (the same count the totals use). */}
+          {todayLines.length > 0 && (
+            <ul
+              className="mt-2 space-y-0.5 text-xs text-ink3"
+              aria-label="Today against your daily limits"
+            >
+              {todayLines.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          )}
+          {/* Status, so it is never folded: how many calls the 30-day figure leaves out, and the
+              named token types PM can't price. The "Why?" beside it is the explanation. */}
+          {/* The count covers the last 30 days only; the "Why?" shows whenever either total says "at
+              least", because an all-time floor can come from calls older than that. */}
+          {cost.unpriced_30d > 0 && (
+            <p className="mt-1 text-xs text-ink3">
+              {cost.unpriced_30d === 1
+                ? "1 call in the last 30 days couldn't be priced in full"
+                : `${cost.unpriced_30d} calls in the last 30 days couldn't be priced in full`}
+            </p>
+          )}
+          {/* Status, never folded: the record of replies a later row of the list answered. Background
+              and Review have no strip, so this is where a bad first row would otherwise hide. */}
+          {cost.list_walks && (
+            <p className="mt-1 text-xs text-ink3" data-testid="list-walks">
+              {listWalksLine(cost.list_walks)}
+            </p>
+          )}
+          {(cost.unpriced_30d > 0 || cost.total_30d_partial || cost.total_all_time_partial) && (
+            <SectionInfo title="Why?">
+              <p>
+                Some replies don&apos;t say what they cost: ones that came back with no token count,
+                ones PM can only price in part, or ones that used a kind of token PM doesn&apos;t
+                know how to price. Your provider&apos;s own usage page has the exact figure.
+              </p>
+            </SectionInfo>
+          )}
+          {cost.partial_reasons.map((r) => {
+            const words = unpricedWarning(r.slug, r.replies);
+            return words ? (
+              <Callout key={r.slug} tone="warning" body="ink" live={false} className="mt-2">
+                {words}
+              </Callout>
+            ) : null;
+          })}
           {cost.all_time.length > 0 ? (
             <div className="mt-3">
               <p className="pb-1 font-mono text-[0.625rem] uppercase tracking-wide text-ink4">
                 By model · most expensive first (all time)
               </p>
-              <table className="w-full text-left text-xs">
+              <table className="w-full text-left text-xs" data-help="settings-usage-via">
                 <thead className="font-mono uppercase tracking-wide text-ink4">
                   <tr className="border-b border-rule">
                     <th className="py-1 font-medium">Model</th>
+                    <th className="py-1 font-medium">Via</th>
                     <th className="py-1 text-right font-medium">Reqs</th>
                     <th className="py-1 text-right font-medium">Tokens in/out</th>
                     <th className="py-1 text-right font-medium">Cost</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {cost.all_time.map((s) => (
-                    <tr key={s.model} className="border-b border-rule">
-                      <td className="py-1 pr-2 text-ink2">{s.model}</td>
-                      <td className="py-1 text-right text-ink3">{s.request_count}</td>
-                      <td className="py-1 text-right font-mono text-ink4">
-                        {s.prompt_tokens.toLocaleString()} / {s.completion_tokens.toLocaleString()}
-                      </td>
-                      <td className="py-1 text-right font-mono text-ink3">{fmtUsd(s.cost_usd)}</td>
-                    </tr>
-                  ))}
+                  {cost.all_time.map((s) => {
+                    const detail = detailLine(s);
+                    return (
+                      <tr key={`${s.model}|${s.served ?? ""}`} className="border-b border-rule">
+                        <td className="py-1 pr-2 text-ink2">
+                          {s.model}
+                          {detail && <div className="text-ink4">{detail}</div>}
+                        </td>
+                        <td className="py-1 pr-2 text-ink3">{viaLabel(s.served)}</td>
+                        <td className="py-1 text-right text-ink3">{s.request_count}</td>
+                        <td className="py-1 text-right font-mono text-ink4">
+                          {s.prompt_tokens.toLocaleString()} /{" "}
+                          {s.completion_tokens.toLocaleString()}
+                        </td>
+                        <td
+                          className="py-1 text-right font-mono text-ink3"
+                          title={partialTitle(s.cost_usd, s.partial)}
+                        >
+                          {s.served === "local" ? "No cost" : atLeast(s.cost_usd, s.partial)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -706,7 +783,16 @@ export function AiModelsSettings({
                       <td className="py-1 text-right font-mono text-ink4">
                         {m.prompt_tokens.toLocaleString()} / {m.completion_tokens.toLocaleString()}
                       </td>
-                      <td className="py-1 text-right font-mono text-ink3">{fmtUsd(m.cost_usd)}</td>
+                      <td
+                        className="py-1 text-right font-mono text-ink3"
+                        title={partialTitle(m.cost_usd, m.partial)}
+                      >
+                        {/* A mod that only used models on this computer cost nothing (a dash would
+                            read as "couldn't be priced"). */}
+                        {m.cost_usd == null && !m.partial
+                          ? "No cost"
+                          : atLeast(m.cost_usd, m.partial)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -722,11 +808,12 @@ export function AiModelsSettings({
               </p>
             </div>
           )}
-          {/* Names a tab that only exists while Local AI is on. */}
+          {/* Names a tab that only exists while Local AI is on. The table above lists the models on
+              this computer (the log keeps them), so this says what that listing means. */}
           {localAi?.on && (
             <p className="mt-2 text-xs text-ink4">
-              Local models (Settings → Local AI) aren&apos;t counted here — this ledger tracks only
-              your paid cloud calls.
+              Models on this computer are listed with their request count. They don&apos;t cost
+              anything.
             </p>
           )}
           <SectionInfo title="How this is calculated">
@@ -753,6 +840,12 @@ export function AiModelsSettings({
               open this page, so a later price change re-prices your history. A model with no
               reported cost and not yet in the price cache shows{" "}
               <span className="font-mono text-ink4">—</span>, never an understated&nbsp;$0.
+            </p>
+            <p>
+              Cached tokens are billed at a lower price and thinking tokens are billed as output; PM
+              shows both so a total makes sense. A figure that says &ldquo;at least&rdquo; leaves
+              out calls PM couldn&apos;t price. A reply that failed after the provider began billing
+              it, and anything done with a key outside PM, isn&apos;t in this log at all.
             </p>
             {catalogueDate && (
               <p>
@@ -788,24 +881,24 @@ export function AiModelsSettings({
 
       <TabResetSection
         tabName="AI & Models"
-        isDefault={chatRoleIsDefault && backgroundRoleIsDefault && directDefault && !reviewAi}
+        isDefault={chatRoleIsDefault && backgroundRoleIsDefault && !reviewAi}
         onReset={async () => {
-          resetChatRole();
-          resetBackgroundRole();
           changeReviewAi(false);
           try {
-            await resetDirect();
+            await resetRoles();
           } catch (e) {
             // Like the tab's other writes: say so instead of an unhandled rejection.
             setError(String(e));
-            await dp.reload();
           }
+          await dp.reload();
+          await routes.reload();
         }}
         confirmBody={
           <>
-            Restores the chat and background models and their auto-switch, sends both roles back to
-            OpenRouter, and turns Review filing suggestions back off. Your saved API keys, and which
-            providers you&apos;ve turned on, aren&apos;t affected.
+            Puts the chat and background lists back to PM&apos;s default model on OpenRouter, and
+            turns Review filing suggestions back off. Your saved API keys, and which providers
+            you&apos;ve turned on, aren&apos;t affected. Nor are your daily limits: they only ever
+            hold spending back, so a reset leaves them as they are.
           </>
         }
       />

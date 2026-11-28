@@ -218,7 +218,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "sidebar-models": {
     title: "Models in use",
-    body: "The models PM is currently using — 'Chat' for your conversations and 'Tasks' for background work (sorting and learning). Each row names whatever will actually answer: if you have pointed that role at a model on your own machine, that is the name you see, and the cloud model behind it becomes the fallback. A row that says 'pick a model' is set to use a model on your own machine and has none right now (Local AI is off, or its model was cleared when you switched it off), so nothing answers it until you pick one. A '+N' badge means auto-switch is on with N fallback models behind it. 'Local' below them is your own model server's connection. Click to change any of it in Settings. On battery, a row can say 'on battery': PM has moved that role to your cloud model under your On battery setting, and the row names the cloud model answering. 'kept local' means you asked PM to stay on this machine anyway.",
+    body: "The models PM is currently using — 'Chat' for your conversations and 'Tasks' for background work (sorting and learning). Each row names whatever will actually answer: if you have pointed that role at a model on your own machine, that is the name you see, and the cloud model behind it becomes the fallback. A row that says 'pick a model' is set to use a model on your own machine and has none right now (Local AI is off, or its model was cleared when you switched it off), so nothing answers it until you pick one. A '+N' badge means N more models behind it in that role's list can answer if the first one can't. 'Local' below them is your own model server's connection. Click to change any of it in Settings. On battery, a row can say 'on battery': PM has moved that role to your cloud model under your On battery setting, and the row names the cloud model answering. 'kept local' means you asked PM to stay on this machine anyway.",
   },
   "sidebar-search": {
     title: "Search",
@@ -553,6 +553,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Idle conversation",
     body: "This chat has been quiet for a while. Starting a new one keeps each topic separate and gives the assistant a clean slate, rather than carrying a stale thread forward. Dismiss to keep writing in this one — nothing is deleted either way.",
   },
+  "chat-not-working": {
+    title: "A reply that didn't work",
+    body: "When a model can't answer, PM says why in plain words, with the provider's own message under it when that adds something, and offers up to three other models you can use for this one reply: another model on the same key, each other company you have a key for, OpenRouter, or your Local AI model. PM never sends the reply anywhere else by itself: nothing is sent until you press one, and the line under the reason says so only when it is true. A button sends this reply once; 'Use … from now on' also makes it the model for Chat. A reply a provider's safety system stopped isn't re-sent either: rephrase it, or ask another model. A company you have turned off, haven't a key for, have paused with your daily limit, or can't use where you are (a free Google Gemini key in the UK, the EU or Switzerland) is never offered. 'Edit my list' opens AI & Models.",
+  },
   "chat-resumed": {
     title: "Where you left off",
     body: "Marks where an earlier conversation picks back up, with when it was last active — so a long-running chat you return to reads in order instead of looking brand-new.",
@@ -656,12 +660,16 @@ export const HELP: Record<string, HelpEntry> = {
     body: "A normal project key from platform.openai.com/api-keys. PM checks it when you press Save and check: it asks OpenAI which models the key can use, then sends one tiny test message (\"Reply with OK.\") to prove it can chat. That costs a tiny fraction of a cent and isn't listed in Usage. A key with no credit (or at a spend limit), or one that can't chat, is saved with a note, and Check again tries it once you've fixed that. A key that OpenAI refuses isn't saved.",
   },
   "settings-role-provider": {
-    title: "Provider",
-    body: "Which provider answers this job. Chat and Background each choose their own. OpenRouter asks for zero data retention. A provider you've added yourself doesn't give you zero data retention unless you arrange it with them. A Gemini key that reads as free where PM only uses paid ones shows as paused here. Turn a provider off above and its jobs go back to OpenRouter.",
+    title: "Who gets the reply",
+    body: 'Each row says who it sends to. OpenRouter asks for zero data retention. A row marked "your key" goes straight to that company with your own key, and doesn\'t give you zero data retention unless you arrange it with them. A Gemini key that reads as free where PM only uses paid ones shows as paused. Turn a provider off in Your own keys and its rows leave your lists.',
   },
   "settings-role-effort": {
     title: "Effort",
-    body: "How hard the model thinks before it answers, in that model's own levels. More effort is slower and costs more. Background work starts on Low. Chat uses the model's default until you choose.",
+    body: "How hard a model thinks before it answers, in that model's own levels, set on its own row. More effort is slower and costs more. Background work starts on Low. Chat uses the model's default until you choose.",
+  },
+  "settings-role-route": {
+    title: "The order of the list",
+    body: "PM tries a role's models top to bottom, and a model that isn't in the list is never used. It goes on to the next row only when it knows the one above didn't charge for this request: a key that is turned away, a service that is busy, a model that has gone. If a reply had already started, or PM can't tell, it stops and asks you. A daily limit stops a request and doesn't move it to another company's paid model on its own; this computer is the one row it moves on to. Rows from OpenRouter that sit together go out as one request. A mod only uses the OpenRouter rows, and only when your first cloud row is OpenRouter. Every move has a button and is announced; there is no dragging.",
   },
   "settings-background-key": {
     title: "Background API key",
@@ -674,11 +682,11 @@ export const HELP: Record<string, HelpEntry> = {
   // that provider's models, with the provider's own terms, and says so (settings-direct-keys).
   "settings-chat-models": {
     title: "Chat model",
-    body: "Which model answers your chats. On OpenRouter, add one from the picker: search the models PM can actually use, compare the input → output price per million tokens, sort by price, and use the tags (Free, Reasoning, Vision, Coding…). That list is OpenRouter's, filtered to models offering zero data retention, which PM asks for on every request. Add more than one and turn on auto-switch to fall through to the next when one hits its daily limit. With your own provider, the list is PM's own list of that provider's models, with prices, and holds one model. PM is never locked to one model.",
+    body: "The models that answer your chats, in the order PM tries them. Add one from the picker: for OpenRouter, search the models PM can actually use, compare the input → output price per million tokens, sort by price, and use the tags (Free, Reasoning, Vision, Coding…). That list is OpenRouter's, filtered to models offering zero data retention, which PM asks for on every request. For a provider you added with your own key, the picker is PM's own list of that provider's models, with prices. This computer can be a row too. Several models make a way out: when one isn't working, PM tries the next. PM is never locked to one model.",
   },
   "settings-background-models": {
     title: "Background model",
-    body: "Which model does PM's behind-the-scenes work — the sorting proposals in Review and the Learning You profile. It can differ from your chat model; free models work well here. On OpenRouter, chain several with auto-switch so background work keeps going when a free model's daily cap is reached. With your own provider, it's PM's own list of that provider's models, and holds one.",
+    body: "Which model does PM's behind-the-scenes work — the sorting proposals in Review and the Learning You profile. It can differ from your chat model; free models work well here. Chain several OpenRouter models so background work keeps going when a free model's daily cap is reached, or put another provider or this computer behind it. The list works the same way as Chat's.",
   },
   "settings-indexing-speed": {
     title: "Indexing speed",
@@ -713,11 +721,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-localai-roles": {
     title: "Assign roles",
-    body: "Choose where chat and background work run — Cloud, Local only, or Local with a fall-back to your cloud model when your server can't answer (it isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model) — and which local model each uses. Each line says what will really happen with your keys and server as they are. The On battery section is separate: it can move a job set to Local, fall back to cloud onto your cloud model while the battery is low, and asks before it first does.",
+    body: "Choose which local model each job uses. Where this computer sits in each job's list is set in AI & Models: as the first row it is tried first, and the next row answers when your server can't (it isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model). Each line says what will really happen with your keys and server as they are. The On battery section is separate: it can move a job whose first row is this computer onto the cloud row after it while the battery is low, and asks before it first does.",
   },
   "settings-localai-power": {
     title: "On battery",
-    body: 'When your laptop is on battery and the charge falls to the level you choose, PM can send new requests from your local model to your cloud model instead. That reduces power use by not running inference on your GPU. You choose what moves — chat, background work, or both — and only roles set to Local, fall back to cloud ever move. PM waits a minute before acting on any change, comes back to your local model about a minute after you plug in, and asks you before it first moves anything — once for what it asks about, and once more only if something else could move later. A reply that has started always finishes where it began. "Keep using local until I quit PM" keeps your own model for the rest of the session and is never saved. On battery PM can also hand your graphics card\'s memory back after a quiet spell — set in this section — which saves power even when nothing moves to the cloud.',
+    body: 'When your laptop is on battery and the charge falls to the level you choose, PM can send new requests from your local model to your cloud model instead. That reduces power use by not running inference on your GPU. You choose what moves — chat, background work, or both — and only a role whose list starts with This computer, with a cloud model after it, ever moves. PM waits a minute before acting on any change, comes back to your local model about a minute after you plug in, and asks you before it first moves anything — once for what it asks about, and once more only if something else could move later. A reply that has started always finishes where it began. "Keep using local until I quit PM" keeps your own model for the rest of the session and is never saved. On battery PM can also hand your graphics card\'s memory back after a quiet spell — set in this section — which saves power even when nothing moves to the cloud.',
   },
   "settings-localai-lifecycle": {
     title: "Model memory",
@@ -757,11 +765,19 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-usage-cost": {
     title: "Usage & cost",
-    body: "What you've spent on model calls, priced from OpenRouter's public rates (refreshed about once a day once an OpenRouter key is saved; without one, only when you press 'Refresh prices'). Shows last-30-days and all-time totals; expand 'How this is calculated' for the method and a per-model spend ranking. 'Refresh prices' re-pulls the latest rates. Costs are computed from token counts at read time, so a price change re-prices your history. Calls to your own provider key are priced from the tokens it reports times PM's built-in list of that provider's prices. A free Google Gemini key shows $0.00 on free-tier models.",
+    body: "What you've spent on model calls, priced from OpenRouter's public rates (refreshed about once a day once an OpenRouter key is saved; without one, only when you press 'Refresh prices'). Shows last-30-days and all-time totals; expand 'How this is calculated' for the method and a per-model spend ranking. 'Refresh prices' re-pulls the latest rates. Costs are computed from token counts at read time, so a price change re-prices your history. Calls to your own provider key are priced from the tokens it reports times PM's built-in list of that provider's prices. A free Google Gemini key shows $0.00 on free-tier models. A figure that says 'at least' leaves out calls PM couldn't price (ones that came back with no token count, ones PM can only price in part, or ones that used a kind of token PM doesn't know how to price); the line under the total counts the last 30 days' calls and names the token type. For each provider with a daily limit on, a 'Today' line shows what PM has logged since 00:00 in your day against that limit, using the same prices as the totals. Your provider's own usage page has the exact figure.",
+  },
+  "settings-daily-limit": {
+    title: "Daily limit",
+    body: "A brake you set for one provider: once PM has logged that much spent on it today, PM stops sending new requests to it until 00:00 in your day, or until you raise or clear the limit. Off by default; turning it on starts from $5. It applies to OpenRouter too, so a paused OpenRouter also stops a mod's AI calls. PM stops new requests once it has logged the amount, so the reply that crosses the line, and any already on their way, can go over a little. PM counts only what it logged: a reply that fails halfway can still cost something, anything done with the key outside PM isn't counted, and another computer on the same key isn't either. For a hard stop, also set a spending limit in your provider's own account. A paused provider never sends the reply to another company on its own: PM tells you, and you choose. A limit stays when you reset this tab, and a key that PM has found to be free can't have one.",
+  },
+  "settings-usage-via": {
+    title: "Which road a call took",
+    body: "'Via' says where each call went: OpenRouter, one of your own keys (OpenAI, Gemini or Anthropic), or a model on this computer. The same model name reached by two roads is two lines, because they are priced differently. Calls from before PM recorded this say 'Before PM recorded this'; PM doesn't guess from the model name. Under a model, 'Cached' is input the provider read from its cache at a lower price, 'thinking' is output spent thinking (billed as output, already in the cost), and 'refused' counts replies the provider's safety system stopped (PM can see this only for Anthropic). Models on this computer cost nothing.",
   },
   "settings-usage-by-mod": {
     title: "Spend by mod",
-    body: "What each mod's AI requests have used, all time, from the same log as the table above (a mod's requests are in that table too). A mod you have uninstalled keeps its history under 'removed mod'. A dash means nothing it used could be priced yet; the total then says 'at least'. A mod's monthly limit, in the Mods tab, is counted from its own ledger and can differ a little from this log.",
+    body: "What each mod's AI requests have used, all time, from the same log as the table above (a mod's requests are in that table too). A mod you have uninstalled keeps its history under 'removed mod'. A dash means nothing it used could be priced yet, and 'No cost' means it only used models on this computer; any figure that leaves something out says 'at least', and so does the total. A mod's monthly limit, in the Mods tab, is counted from its own ledger and can differ a little from this log.",
   },
   "settings-mods-notice": {
     title: "Mods notice",

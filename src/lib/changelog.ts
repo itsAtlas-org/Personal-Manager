@@ -24,12 +24,79 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "3.205.0-alpha",
-    date: "2026-11-27",
+    version: "3.210.0-alpha",
+    date: "2026-11-28",
     highlights: [
       "People now syncs with Google Contacts. Copy your Google contacts in once, or keep them in sync both ways, so a birthday you add in PM shows up on your phone. PM keeps its own copy, so if you ever stop syncing, everyone stays in PM.",
       "PM only changes Google when you say so. Reading is the default; sending your changes is a separate switch for each account, and PM deletes a Google contact only when you tick the box that says so. If you and Google changed the same detail, PM asks which to keep in Changes to check instead of choosing for you.",
       "Add a person to Google Contacts as you create them, or tick one box when you import a vCard file to copy those people over, with look-alikes held back for you to review first.",
+    ],
+  },
+  {
+    version: "3.209.1-alpha",
+    date: "2026-11-28",
+    highlights: [
+      "Under-the-hood tidying: routine updates to the building blocks underneath PM, bundled together. The compression PM uses for backups gets its makers' security fix, the part that writes your exports gets small fixes for reading unusual zip files, and the editor inside the Pinboard mod gets fixes for typing, scrolling and right-to-left text. The part that watches your local folders (and a mod's own folder while you develop it) moves to its next major version, with fixes for renamed files and for very large folders, and it no longer asks the system to report files merely being opened or read. When the system reports that it dropped some changes, PM now looks the folder over again instead of missing them. The rest are updates to the tools PM is built and checked with.",
+    ],
+  },
+  {
+    version: "3.209.0-alpha",
+    date: "2026-11-28",
+    highlights: [
+      "Chat and Background each have one ordered list of models now, in AI & Models. Put any mix in it: a model on OpenRouter, one on your own Claude, Gemini or OpenAI key, or the model on this computer (once, anywhere in the list). PM tries them top to bottom. A model that isn't in the list is never used, and you move, add and remove rows with plain buttons, so it works from the keyboard. The provider picker and the auto-switch switch are gone from AI & Models (the first-run setup keeps its own for now): models you list one after another on OpenRouter are still sent together, as before.",
+      "If you never edit a list, nothing changes: Chat and Background work as they did, the lists just show it. Your first edit turns what you have into the list and tells you how many other saved models weren't in use. A row says in words whether it's ready, has no key, is paused where you are or by your daily limit, or isn't working (since when, and why), with a button to try it again now.",
+      "A row after the first is tried only when the one above it failed without being charged: no credit, a key the company won't accept, busy, a model that's gone, too much text for it, or PM holding it back. It is never tried after the reply has started, after the model refused, or when PM can't tell whether the request was charged. The chat then says which model couldn't answer and why, which one did, and which company got the reply. The Usage tab keeps a line saying how many replies in the last 30 days went to a later row, why the first one did, and when, for the jobs that have no chat to tell you.",
+      "Your daily limit stops the reply instead of moving it to another company: you get the 'not working' card with the next row of your list as the first button. The only row PM goes on to by itself after a limit is this computer, because it costs nothing. With Local AI off, PM still tries the models above this computer in your list as usual, and stops when it reaches this computer: nothing after it is tried, so it never moves to the cloud. A list that starts with this computer stops at once. Turning Local AI off leaves your list exactly as it is.",
+      "On the 'not working' card, the rows of your own list after the one that failed come first, then the other models PM offered before. 'Use … from now on' puts that model first in your list, and 'Edit my list' opens Chat's list. The setup wizard offers, unticked, to add a second company as a backup when you save a key and another company could answer right now.",
+      "Mods get AI from a list only when its first model that isn't on this computer is on OpenRouter (or the list is only this computer), and then only from its OpenRouter rows, and this computer when it sits above them. If your first cloud row is your own Claude, Gemini or OpenAI key, a mod that asks for AI gets no answer, exactly as before, and a mod never gets your own keys or a walk down your list. In Local AI, where this computer sits in each list is now set in AI & Models.",
+    ],
+  },
+  {
+    version: "3.208.0-alpha",
+    date: "2026-11-27",
+    highlights: [
+      "When a chat reply can't be answered, PM now says why in plain words instead of a red line, with the provider's own message under it when that adds something, and offers up to three other models for that one reply: another model on the same key, each other company you have a key for, OpenRouter, or your Local AI model. Each button names the model and who gets the reply (this computer, or your Local AI server when it runs on another machine), with that company's own data line under it.",
+      "Nothing is sent until you press one. PM never moves a reply to another company by itself. A click sends only that reply, once; 'Use … from now on' also makes that model your Chat model. 'Edit my list' opens AI & Models, and a reply stopped by your daily limit has 'Raise your limit' too.",
+      "The card says 'Nothing was sent anywhere else' only when that is true, and says so plainly when a reply stopped partway or PM can't tell whether it was charged. A reply a provider's safety system stopped is never re-sent by PM: rephrase it, or ask another model.",
+      "A company you've turned off, have no key for, have paused with your daily limit, or can't use where you are (a free Google Gemini key in the UK, the EU or Switzerland) is never offered, nor is a model PM already tried for that reply, and PM checks it again when you press the button. In a project's chat you get the reason in plain words and a pointer to AI & Models, without the buttons.",
+    ],
+  },
+  {
+    version: "3.207.0-alpha",
+    date: "2026-11-27",
+    highlights: [
+      "PM's repository can now also check every week, by itself, that the prices and the data-use wording OpenAI, Google and Anthropic publish still match what PM expects, and say so when something does not. Nothing changes in the app.",
+    ],
+  },
+  {
+    version: "3.206.0-alpha",
+    date: "2026-11-27",
+    highlights: [
+      "You can now set a daily spending limit for OpenRouter, OpenAI, Gemini or Anthropic. It's off until you turn it on, and starts from $5 a day. Once PM has logged that much spent on a provider, it stops sending new requests there until 00:00 in your day, or until you raise or clear the limit. It's on each provider's card in Your own keys, and under your OpenRouter key.",
+      "A paused own-key provider (OpenAI, Gemini or Anthropic) says so on its card, in the chat chip and under Chat or Background. A paused OpenRouter says so under its key. The reply that was refused says why. PM never sends it to another company on its own: you choose. If OpenRouter is paused, a mod's AI calls are paused with it, and the mod is told that your daily limit paused them (never how much you spent).",
+      "Usage shows a 'Today' line for each limit that is on. It says 'at least' when some of today's calls couldn't be priced in full. The reply that crosses the line can go over a little, and PM counts only what it logged: a reply that fails halfway, or a key used outside PM or on another computer, isn't counted. For a hard stop, also set a limit in your provider's account.",
+      "A limit stays when you reset the tab, and it travels in a backup. A Gemini key that PM has found to be free has nothing to limit, so its switch can't be turned on. If PM can't read today's usage while a limit is on, it pauses that provider to be safe and says so.",
+      "On battery, PM never moves a role onto a provider your limit has paused.",
+      "Fixed: when a provider refused to summarise a stretch of a chat, PM asked again every few minutes, paying each time. It now asks once until PM restarts.",
+    ],
+  },
+  {
+    version: "3.205.0-alpha",
+    date: "2026-11-27",
+    highlights: [
+      "Usage & cost now says which way each call went: through OpenRouter, through one of your own keys (OpenAI, Gemini or Anthropic), or on this computer. Calls from before PM recorded this say so, and PM doesn't guess from the model name.",
+      "Under a model, Usage shows how many cached tokens, thinking tokens and refused replies there were. PM can see refused replies only on your Anthropic key.",
+      "When PM can't put a price on some calls, the totals and costs now say 'at least', and a line under the total counts the calls from the last 30 days that it couldn't price. If a reply carried a kind of token PM can't price, such as audio, predicted output or tool use, the Usage tab names it.",
+      "Models on this computer are listed in Usage with their request count. They don't cost anything.",
+      "A new call on your own key can no longer be priced from an OpenRouter model that happens to have the same name. Older calls keep the price they had.",
+      "In 'How this is calculated', PM now says that a reply that failed after the provider began billing it, and anything done with a key outside PM, isn't in this log.",
+    ],
+  },
+  {
+    version: "3.204.0-alpha",
+    date: "2026-11-27",
+    highlights: [
+      "PM's repository can now check every week, automatically, that OpenAI, Google and Anthropic still answer the way PM expects. Nothing changes in the app.",
     ],
   },
   {

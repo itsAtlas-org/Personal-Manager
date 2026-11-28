@@ -349,7 +349,7 @@ pub fn batch_within(
 /// vocabulary the store already has instead of coining a near-duplicate of it.
 pub async fn propose_batch(
     app: &tauri::AppHandle,
-    plan: &crate::llm_gateway::RoutePlan,
+    plan: &crate::llm_gateway::Plan,
     docs: &[DocInput<'_>],
     existing_projects: &[String],
     existing_tags: &[String],
@@ -730,6 +730,7 @@ mod tests {
             latency_ms: 5,
             fallback: None,
             displaced_local_model: None,
+            cloud_provider: Some(crate::llm_gateway::CloudProvider::Anthropic),
         };
         let refused = openrouter::Completion {
             text: String::new(),

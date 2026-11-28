@@ -286,7 +286,7 @@ jobs:
       - name: Rust — cargo-deny (advisories + licences + bans + sources)
         # Runs `cargo deny check` against src-tauri/ (finds src-tauri/deny.toml next
         # to the manifest) — identical to local `just deny`.
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
         with:
           manifest-path: ./src-tauri/Cargo.toml
       # Every step below runs even when an earlier audit has already failed (`!cancelled()`), so the
@@ -404,6 +404,8 @@ jobs:
         run: just people-emit
       - name: scripts/ stays zero-dependency (allowlisted exceptions only)
         run: just script-deps
+      - name: Provider canary scripts (offline suite)
+        run: just provider-checks-offline
       - name: Every workflow `uses:` is SHA-pinned
         run: just action-pins
       - name: The sidecar dependency locks are current, pinned and hashed

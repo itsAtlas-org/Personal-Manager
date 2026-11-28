@@ -291,6 +291,9 @@ pub(crate) fn parse_usage(value: &serde_json::Value) -> Usage {
         cache_write_tokens: value["usage"]["prompt_tokens_details"]["cache_write_tokens"].as_i64(),
         output_partial: false,
         refused: false,
+        // Thinking is already inside `completion_tokens` and priced there; this only says how much.
+        thinking_tokens: value["usage"]["completion_tokens_details"]["reasoning_tokens"].as_i64(),
+        cost_note: None,
     }
 }
 
@@ -336,9 +339,13 @@ where
 
     if !response.status().is_success() {
         let status = response.status();
+        // A rate limit's own wait, for the entry-health memory (read before the body consumes it).
+        crate::wire_mark::note_retry_after(response.headers());
         // The raw body, bounded: each flavour shortens it for display (see `Flavour::request_error`).
         let detail = bounded_error_body(&response.text().await.unwrap_or_default());
-        return Err((flavour.request_error)(status, &detail));
+        // The one place that sees a failed STATUS before any body byte streamed, so the one place
+        // that may call the failure unbilled (and only for a status the vendors document as such).
+        return Err((flavour.request_error)(status, &detail).with_response_status(status.as_u16()));
     }
 
     // Untrusted model output (rule #6): bound both the assembled reply and any
@@ -461,8 +468,10 @@ pub(crate) async fn complete(
 
     if !response.status().is_success() {
         let status = response.status();
+        crate::wire_mark::note_retry_after(response.headers());
         let detail = bounded_error_body(&response.text().await.unwrap_or_default());
-        return Err((flavour.request_error)(status, &detail));
+        // As in `stream`: a status with no body consumed, so this is a site that may mark it unbilled.
+        return Err((flavour.request_error)(status, &detail).with_response_status(status.as_u16()));
     }
 
     let value: serde_json::Value = response.json().await?;

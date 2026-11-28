@@ -23,7 +23,7 @@ use crate::region::{self, Region, RegionRefusal};
 use crate::AppState;
 
 /// "chat" or "background". Anything else is refused rather than guessed.
-fn parse_role(role: &str) -> Result<Role> {
+pub(crate) fn parse_role(role: &str) -> Result<Role> {
     match role.trim() {
         "chat" => Ok(Role::Chat),
         "background" => Ok(Role::Background),
@@ -108,8 +108,46 @@ pub fn set_direct_opt_in(app: AppHandle, provider: String, enabled: bool) -> Res
         let conn = state.conn()?;
         direct_providers::set_opt_in(&conn, d.provider, enabled)?
     };
+    crate::entry_health::global().clear_provider(d.provider);
     llm_gateway::ping_status(&app);
     Ok(direct_providers::moves_to_openrouter(d.provider, &moved))
+}
+
+/// Set, or with `None` clear, a provider's daily spend limit (OpenRouter included). Copied from
+/// [`set_direct_opt_in`]: written only here, never by the webview's own settings door, and refused
+/// when the amount isn't above zero (turn it off with `None`, never with 0). A new limit lifts a
+/// pause that the old one had set, at once.
+#[tauri::command]
+pub fn set_daily_limit(app: AppHandle, provider: String, usd: Option<f64>) -> Result<()> {
+    // Exact words only: an unknown provider must not fall through to OpenRouter's limit.
+    let p = match provider.trim() {
+        "openrouter" => CloudProvider::OpenRouter,
+        "openai" => CloudProvider::OpenAi,
+        "gemini" => CloudProvider::Gemini,
+        "anthropic" => CloudProvider::Anthropic,
+        _ => return Err(Error::Other("unknown provider".into())),
+    };
+    {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        crate::daily_limit::write(&conn, p, usd)?;
+    }
+    // The On battery status judges a role on a provider the limit just paused or freed afresh.
+    llm_gateway::ping_status(&app);
+    Ok(())
+}
+
+/// OpenRouter's daily limit as the key block shows it. OpenRouter has no card of its own, so its
+/// state rides here; the three direct providers' ride in [`direct_providers_state`].
+#[tauri::command]
+pub fn openrouter_limit_state(app: AppHandle) -> Result<crate::daily_limit::LimitView> {
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    Ok(crate::daily_limit::view_now(
+        &conn,
+        CloudProvider::OpenRouter,
+        false,
+    ))
 }
 
 /// Check a pasted key and keep it only if the provider accepts it. A key that isn't the shape of a
@@ -179,6 +217,8 @@ pub async fn save_direct_key(
             &direct_providers::key_fp(&key),
         )?;
     }
+    // A new key is a fresh chance for a row that was remembered as not working (6.6).
+    crate::entry_health::global().clear_provider(d.provider);
     Ok(KeyCheckResult {
         outcome: check.outcome,
         saved: true,
@@ -268,6 +308,8 @@ pub async fn recheck_direct_key(app: AppHandle, provider: String) -> Result<KeyC
             None
         }
     };
+    // "Check again" is the person asking for a fresh look (6.6): the memory of a failure goes.
+    crate::entry_health::global().clear_provider(d.provider);
     Ok(KeyCheckResult {
         outcome: check.outcome,
         saved: true,
@@ -292,14 +334,19 @@ pub fn clear_direct_key(app: AppHandle, provider: String) -> Result<Vec<RoleMove
         direct_providers::clear_key_check(&conn, d.provider)?;
         direct_providers::retire_roles(&conn, d.provider)?
     };
+    crate::entry_health::global().clear_provider(d.provider);
     llm_gateway::ping_status(&app);
     Ok(direct_providers::moves_to_openrouter(d.provider, &moved))
 }
 
-/// Why a role can't be pointed at a provider, or `Ok`. PURE. OpenRouter is always allowed and
-/// never reaches this. The sentences name what is missing; an unreadable keychain refuses with its
-/// own, because "no key" would be a guess.
-fn gate_role_provider(
+/// THE rule for putting a direct provider in front of a reply, or `Ok`: opted in, a readable key, and
+/// not paused where the person is (a free Gemini key in the UK, EEA or Switzerland). The role setter
+/// asks it to MOVE a role, the not-working card asks it before it BUILDS an offer, and a one-click
+/// re-send asks it again before it sends, so no way of choosing a provider can skip a refusal
+/// another way of choosing it gives. PURE. OpenRouter is always allowed and never
+/// reaches this. The sentences name what is missing; an unreadable keychain refuses with its own,
+/// because "no key" would be a guess.
+pub(crate) fn gate_entry(
     d: &DirectProvider,
     role: Role,
     opted_in: bool,
@@ -324,61 +371,79 @@ fn gate_role_provider(
     }
 }
 
-/// Choose which cloud provider answers a role. "openrouter" is always allowed (and deletes the
-/// row); a direct provider only when opted in AND its key is there.
+/// Choose which cloud provider answers a role, in terms of the role's list: every cloud row becomes
+/// that provider's (its default model for a direct one), and this computer's row stays where it is.
+/// "openrouter" is always allowed; a direct provider only when opted in AND its key is there (the
+/// same [`gate_entry`] a list write asks). Kept for the one-provider Settings controls and the setup
+/// wizard; the list editor edits the list itself (`commands/routes.rs`).
 #[tauri::command]
 pub fn set_role_cloud_provider(app: AppHandle, role: String, provider: String) -> Result<()> {
     let role = parse_role(&role)?;
-    if provider.trim() == "openrouter" {
-        let state = app.state::<AppState>();
-        let conn = state.conn()?;
-        direct_providers::set_role_provider(&conn, role, CloudProvider::OpenRouter)?;
+    let p = if provider.trim() == "openrouter" {
+        CloudProvider::OpenRouter
     } else {
         let d = parse_provider(&provider)?;
-        // The keychain first, then where this computer is, with no guard held.
-        let (key, fp) = direct_providers::key_state_of(d);
-        let region = if d.tiers {
-            region::assumed()
-        } else {
-            Region::Outside
-        };
+        gate_entry_now(&app, role, d)?;
+        d.provider
+    };
+    {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        let opted = direct_providers::opted_in(&conn, d.provider)?;
-        let blocked = if d.tiers && key == KeyPresence::Present {
-            let tier = direct_providers::tier_now(&conn, d.provider, fp.as_deref())?;
-            direct_providers::refuses(d.provider, tier, &region)
-        } else {
-            None
-        };
-        gate_role_provider(d, role, opted, key, blocked.as_ref())?;
-        direct_providers::set_role_provider(&conn, role, d.provider)?;
+        crate::route::edit::use_provider(&conn, role, p)?;
     }
     llm_gateway::ping_status(&app);
     Ok(())
 }
 
-/// Choose a role's model and effort on a provider in ONE write, so the effort is checked against
-/// the new model. One model per role in this version; `effort` is `null` (the role's default) or
-/// a level that model offers. The word "default" is refused: it is not a level.
-#[tauri::command]
-pub fn set_direct_role(
-    app: AppHandle,
-    provider: String,
-    role: String,
-    models: Vec<String>,
-    effort: Option<String>,
-) -> Result<()> {
-    let d = parse_provider(&provider)?;
-    let role = parse_role(&role)?;
-    {
-        let state = app.state::<AppState>();
-        let conn = state.conn()?;
-        direct_providers::set_role_model(&conn, d.provider, role, &models, effort.as_deref())?;
-    }
-    llm_gateway::ping_status(&app);
-    Ok(())
+/// What the world says about a direct provider right now, read with no guard held across it: the
+/// keychain first, then where this computer is, then one short store read.
+pub(crate) struct EntryWorld {
+    pub opted_in: bool,
+    pub key: KeyPresence,
+    /// Why the provider is paused here, if it is.
+    pub blocked: Option<RegionRefusal>,
+    /// On whose terms the key is, for a provider with tiers (Gemini); `None` otherwise or when there
+    /// is no usable verdict (which reads as free).
+    pub tier: Option<KeyTier>,
 }
+
+pub(crate) fn read_entry_world(app: &AppHandle, d: &DirectProvider) -> Result<EntryWorld> {
+    let (key, fp) = direct_providers::key_state_of(d);
+    let region = if d.tiers {
+        region::assumed()
+    } else {
+        Region::Outside
+    };
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    let opted_in = direct_providers::opted_in(&conn, d.provider)?;
+    let tier = if d.tiers && key == KeyPresence::Present {
+        direct_providers::tier_now(&conn, d.provider, fp.as_deref())?
+    } else {
+        None
+    };
+    let blocked = if d.tiers && key == KeyPresence::Present {
+        direct_providers::refuses(d.provider, tier, &region)
+    } else {
+        None
+    };
+    Ok(EntryWorld {
+        opted_in,
+        key,
+        blocked,
+        tier,
+    })
+}
+
+/// [`gate_entry`] against the live world. Used by the role setter and by a one-click re-send.
+pub(crate) fn gate_entry_now(app: &AppHandle, role: Role, d: &DirectProvider) -> Result<()> {
+    let w = read_entry_world(app, d)?;
+    gate_entry(d, role, w.opted_in, w.key, w.blocked.as_ref())
+}
+
+// The older "choose a role's model and effort on a provider" command is gone: a row's model is
+// chosen by adding it to the list and its effort by `route_set_effort` (commands/routes.rs), which
+// check the level against that row's own model.
 
 /// The person's own "my project shares data with this provider" tick-box. Display only: it changes
 /// the warning's headline and the chip, and never gates a call.
@@ -411,15 +476,14 @@ mod tests {
     #[test]
     fn a_role_moves_to_a_provider_only_when_it_is_on_and_keyed() {
         let d = parse_provider("openai").unwrap();
-        assert!(gate_role_provider(d, Role::Chat, true, KeyPresence::Present, None).is_ok());
-        let off = gate_role_provider(d, Role::Chat, false, KeyPresence::Present, None).unwrap_err();
+        assert!(gate_entry(d, Role::Chat, true, KeyPresence::Present, None).is_ok());
+        let off = gate_entry(d, Role::Chat, false, KeyPresence::Present, None).unwrap_err();
         assert!(off.to_string().contains("Turn on OpenAI"), "{off}");
-        let none = gate_role_provider(d, Role::Chat, true, KeyPresence::Absent, None).unwrap_err();
+        let none = gate_entry(d, Role::Chat, true, KeyPresence::Absent, None).unwrap_err();
         assert!(none.to_string().contains("Add your OpenAI key"), "{none}");
         // An unreadable keychain refuses too, in its own words: it is not "no key".
         let unreadable =
-            gate_role_provider(d, Role::Background, true, KeyPresence::Unreadable, None)
-                .unwrap_err();
+            gate_entry(d, Role::Background, true, KeyPresence::Unreadable, None).unwrap_err();
         assert!(
             unreadable.to_string().contains("can't read"),
             "{unreadable}"
@@ -438,7 +502,7 @@ mod tests {
         let uk = region::region_of_on(Some("Europe/London"), false);
         let blocked = direct_providers::refuses(CloudProvider::Gemini, Some(KeyTier::Free), &uk);
         assert!(blocked.is_some());
-        let e = gate_role_provider(d, Role::Chat, true, KeyPresence::Present, blocked.as_ref())
+        let e = gate_entry(d, Role::Chat, true, KeyPresence::Present, blocked.as_ref())
             .unwrap_err()
             .to_string();
         assert!(
@@ -446,9 +510,9 @@ mod tests {
             "{e}"
         );
         // Paid: nothing blocks it. Turned off still says "turn on" first.
-        assert!(gate_role_provider(d, Role::Chat, true, KeyPresence::Present, None).is_ok());
-        let off = gate_role_provider(d, Role::Chat, false, KeyPresence::Present, blocked.as_ref())
-            .unwrap_err();
+        assert!(gate_entry(d, Role::Chat, true, KeyPresence::Present, None).is_ok());
+        let off =
+            gate_entry(d, Role::Chat, false, KeyPresence::Present, blocked.as_ref()).unwrap_err();
         assert!(off.to_string().contains("Turn on Google Gemini"), "{off}");
     }
 
@@ -744,11 +808,17 @@ mod tests {
 
     #[test]
     fn a_role_move_serialises_as_role_from_to() {
-        let moved = direct_providers::moves_to_openrouter(CloudProvider::OpenAi, &[Role::Chat]);
+        let retired = [crate::route::edit::Retired {
+            role: Role::Chat,
+            removed: 1,
+            restored_default: true,
+        }];
+        let moved = direct_providers::moves_to_openrouter(CloudProvider::OpenAi, &retired);
         let v = serde_json::to_value(&moved).unwrap();
         assert_eq!(v[0]["role"], "chat");
         assert_eq!(v[0]["from"], "openai");
         assert_eq!(v[0]["to"], "openrouter");
+        assert_eq!(v[0]["restored_default"], true);
     }
 
     /// No command in this file hands a key back: nothing it returns can carry one. A source check,

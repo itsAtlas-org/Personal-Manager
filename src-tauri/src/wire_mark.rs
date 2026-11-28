@@ -13,8 +13,9 @@
 //! leg followed by a refused second one still reads as "a request left".
 
 use std::future::Future;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 tokio::task_local! {
     static MARK: WireMark;
@@ -26,6 +27,14 @@ struct Counts {
     sending: AtomicU32,
     /// Sends that failed before a connection existed, so nothing was written to the provider.
     never_left: AtomicU32,
+    /// The mark that was current when this one was made by [`WireMark::nested`], which every
+    /// request here is also counted on. A mod's booking is judged by the OUTER mark, so an attempt's
+    /// own mark must never hide a send from it.
+    parent: Option<WireMark>,
+    /// The longest `Retry-After` (whole seconds) a rate-limited reply of this attempt asked for, 0 =
+    /// none. A side channel on purpose: the typed failure the walk reads is shared with code that
+    /// builds it field by field, and the wait is only needed by the entry-health memory.
+    retry_after_secs: AtomicU64,
 }
 
 /// What one call's requests did. Cheap to clone; clones share the counts.
@@ -44,16 +53,53 @@ impl WireMark {
         MARK.scope(self.clone(), fut).await
     }
 
+    /// A fresh mark for ONE attempt, that also counts everything it sees on the mark that is current
+    /// (a mod's), if there is one. "Did this attempt send anything?" is read from the new mark, so
+    /// the answer is about this attempt alone; the outer mark still sees every request, so a mod's
+    /// booking refund is judged exactly as before. Chat has no outer mark, and then this is a plain
+    /// fresh one.
+    pub fn nested() -> Self {
+        WireMark(Arc::new(Counts {
+            parent: MARK.try_with(Clone::clone).ok(),
+            ..Counts::default()
+        }))
+    }
+
     /// A request is about to be written. Every request counts until its failure proves it did not
     /// leave ([`Self::never_left`]).
     pub fn sending(&self) {
         self.0.sending.fetch_add(1, Ordering::SeqCst);
+        if let Some(parent) = &self.0.parent {
+            parent.sending();
+        }
     }
 
     /// The request just announced failed before a connection was made (DNS, refused, a connect
     /// timeout): nothing of it reached the provider.
     pub fn never_left(&self) {
         self.0.never_left.fetch_add(1, Ordering::SeqCst);
+        if let Some(parent) = &self.0.parent {
+            parent.never_left();
+        }
+    }
+
+    /// A reply asked to be retried after `wait`. Counted on every mark above this one too, so the
+    /// walk's own holder (made with [`Self::nested`]) sees what the attempt inside it saw.
+    pub fn retry_after_seen(&self, wait: Duration) {
+        self.0
+            .retry_after_secs
+            .fetch_max(wait.as_secs(), Ordering::SeqCst);
+        if let Some(parent) = &self.0.parent {
+            parent.retry_after_seen(wait);
+        }
+    }
+
+    /// What the replies of this mark's requests asked to wait, if any did.
+    pub fn retry_after(&self) -> Option<Duration> {
+        match self.0.retry_after_secs.load(Ordering::SeqCst) {
+            0 => None,
+            secs => Some(Duration::from_secs(secs)),
+        }
     }
 
     /// Whether any request may have reached the provider. `sending` is counted before `never_left`
@@ -62,6 +108,34 @@ impl WireMark {
         let never_left = self.0.never_left.load(Ordering::SeqCst);
         self.0.sending.load(Ordering::SeqCst) > never_left
     }
+}
+
+/// A `Retry-After` value in whole seconds. The HTTP-date form is ignored (the memory's own default
+/// applies): nobody here sends it, and guessing a clock is how a row gets skipped for a day.
+pub fn parse_retry_after(value: &str) -> Option<Duration> {
+    value
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .filter(|s| *s > 0)
+        .map(Duration::from_secs)
+}
+
+/// Note the `Retry-After` of a failed reply on the current mark, when a scope is current. Called at
+/// the sites that see a failed STATUS, so a rate limit's wait reaches the entry-health memory.
+pub fn note_retry_after(headers: &reqwest::header::HeaderMap) {
+    let wait = headers
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(parse_retry_after);
+    if let Some(wait) = wait {
+        note_retry_after_for(wait);
+    }
+}
+
+/// [`note_retry_after`] for a wait the caller already parsed.
+pub fn note_retry_after_for(wait: Duration) {
+    let _ = MARK.try_with(|m| m.retry_after_seen(wait));
 }
 
 /// Whether a failed send proves the request never left: the connection was never made.
@@ -198,6 +272,57 @@ mod tests {
         let mark = marked(format!("http://127.0.0.1:{port}/")).await;
         peer.join().unwrap();
         assert!(mark.may_have_reached_the_wire());
+    }
+
+    /// Two attempts under one mod mark: the first fails at connect (it never left), the second
+    /// sends. Each attempt's OWN mark answers for that attempt alone, and the outer mark, which is
+    /// what a mod's booking refund reads, says a request left. This is the per-attempt rule the
+    /// typed failures rest on: an inner scope can never hide a send from the outer one.
+    #[tokio::test]
+    async fn an_attempts_own_mark_answers_for_that_attempt_and_the_outer_mark_sees_all() {
+        let outer = WireMark::new();
+        let (first, second) = outer
+            .scope(async {
+                let first = WireMark::nested();
+                let client = reqwest::Client::new();
+                let url = format!("http://127.0.0.1:{}/", closed_port());
+                let _ = first.scope(send(client.post(url))).await;
+
+                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+                let port = listener.local_addr().unwrap().port();
+                let peer = std::thread::spawn(move || drop(listener.accept()));
+                let second = WireMark::nested();
+                let _ = second
+                    .scope(send(client.post(format!("http://127.0.0.1:{port}/"))))
+                    .await;
+                peer.join().unwrap();
+                (first, second)
+            })
+            .await;
+        assert!(!first.may_have_reached_the_wire(), "the refused connect");
+        assert!(second.may_have_reached_the_wire(), "the one that connected");
+        assert!(
+            outer.may_have_reached_the_wire(),
+            "the mod's mark sees both"
+        );
+    }
+
+    /// With only a refused connect, the outer mark also says nothing left: nesting changes no
+    /// answer a mod's booking already got.
+    #[tokio::test]
+    async fn a_refused_attempt_inside_a_mod_mark_still_reads_as_never_left_outside() {
+        let outer = WireMark::new();
+        let inner = outer
+            .scope(async {
+                let inner = WireMark::nested();
+                let client = reqwest::Client::new();
+                let url = format!("http://127.0.0.1:{}/", closed_port());
+                let _ = inner.scope(send(client.post(url))).await;
+                inner
+            })
+            .await;
+        assert!(!inner.may_have_reached_the_wire());
+        assert!(!outer.may_have_reached_the_wire());
     }
 
     #[tokio::test]

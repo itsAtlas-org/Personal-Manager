@@ -11,10 +11,13 @@ import { CalendarView } from "./components/calendar/CalendarView";
 import { watchHeldDeletes } from "./components/calendar/edit/useEventWrites";
 import { ChatView } from "./components/ChatView";
 import { DirectRouteChip } from "./components/DirectRouteChip";
-import { chatUpgradeApplies, footerRow } from "./lib/directProviders";
+import { footerRow } from "./lib/directProviders";
+import { firstEditLine, upgradeChatModel } from "./lib/roleRoute";
 import { ProviderChip } from "./components/ProviderChip";
 import { ThinkingToggle } from "./components/ThinkingToggle";
 import { FallbackStrip } from "./components/FallbackStrip";
+import { NotWorkingCard } from "./components/NotWorkingCard";
+import { useNotWorkingActions } from "./lib/useNotWorkingActions";
 import { PowerConsentStrip } from "./components/PowerConsentStrip";
 import { SignInStrip } from "./components/SignInStrip";
 import { ConversationTitle } from "./components/ConversationTitle";
@@ -54,6 +57,7 @@ import { DeletedVaultNotice } from "./components/VaultRecovery";
 import { VaultUnlock } from "./components/VaultUnlock";
 import { WhatsNew } from "./components/WhatsNew";
 import { Callout, ErrorBoundary, Skeleton } from "./components/ui";
+import { ListNotice } from "./components/ListNotice";
 import { HelpContext } from "./lib/help";
 import { ReaderProvider } from "./lib/reader";
 import { ModPageHooksHost } from "./components/mods/ModPageHooksHost";
@@ -120,7 +124,8 @@ import {
   resumeLocalFolderSync,
   resumeOneDriveSync,
   reviewQueueCount,
-  setChatModels,
+  promoteEntry,
+  switchToLargerChatModel,
   setConversationProject,
   setHelpMode,
   syncCalendar,
@@ -198,6 +203,9 @@ export default function App() {
   // A non-blocking notice when a vault's metadata was repaired on open (M-3): a downgraded
   // encryption policy PM forced back on, or a failed integrity check. Dismissible.
   const [metaWarning, setMetaWarning] = useState<string | null>(null);
+  // The one line a list's first edit says when it left saved models out (Q7): a neutral, dismissible
+  // notice, never the error banner.
+  const [listNotice, setListNotice] = useState<string | null>(null);
   // PM lost access to the shared vault folder MID-SESSION (`vault://fault` — the store
   // closed, or the writer-lock heartbeat started failing while open handles still work).
   // A dismissible banner naming the real problem, so it never masquerades as "locked"
@@ -207,8 +215,12 @@ export default function App() {
   // The Settings page the next open lands on. Every way in names one (`openSettings`), so a deep link
   // (a mod paused for developer mode points at "developer") never leaves the NEXT plain open there.
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
-  const openSettings = (tab: SettingsTab = "general") => {
+  // An element on that page to scroll to ("Edit my list" lands on the role's own list); cleared by
+  // every other way in, for the same reason as the tab.
+  const [settingsSection, setSettingsSection] = useState<string | null>(null);
+  const openSettings = (tab: SettingsTab = "general", section: string | null = null) => {
     setSettingsTab(tab);
+    setSettingsSection(section);
     setShowSettings(true);
   };
   const [view, setView] = useState<View>("focus");
@@ -1053,14 +1065,48 @@ export default function App() {
   function handleUpgrade(modelId: string) {
     // The meter's larger-model list is OpenRouter's. A chat on a provider of the person's own has no
     // such list (the backend sends none), and writing one here would change the OpenRouter list for
-    // a role that never reads it.
-    if (!chatUpgradeApplies(settings)) return Promise.resolve();
-    const rest = (settings?.chat_models ?? []).filter((m) => m !== modelId);
-    // Return the promise so the context meter can re-read AFTER the switch has landed.
-    return setChatModels([modelId, ...rest])
-      .then(refreshSettings)
+    // a role that never reads it (`upgradeChatModel` does nothing for it). The first edit of a list
+    // leaves out saved models that were not in use; that is said here in the list editor's own line
+    // rather than dropped without a word. Return the promise so the context meter can re-read AFTER
+    // the switch has landed. The line is information, not a failure, so it is a neutral notice and
+    // not the error banner.
+    return upgradeChatModel(settings, modelId, switchToLargerChatModel)
+      .then((note) => {
+        if (note) setListNotice(note);
+        return refreshSettings();
+      })
       .catch(() => {});
   }
+
+  // A click on the "not working" card. `fromNowOn` first puts the offered row at the head of Chat's
+  // list (one list edit: the backend refuses a provider that isn't allowed, and the error shows),
+  // and either way the turn goes once to exactly the model the offer named, through the backend's
+  // own checks. Never automatic: only a click gets
+  // here. The wiring itself lives in `useNotWorkingActions` (one click at a time, tested there).
+  const notWorkingActions = useNotWorkingActions({
+    card: chat.notWorking,
+    // The list keeps an effort it already had for this row; a new row starts at the role's default.
+    // The first edit of a list nobody had edited leaves saved models out: said once, as a notice
+    // (Q7), the way the list editor and the larger-model switch say it.
+    promote: async (entry) => {
+      const edited = await promoteEntry("chat", entry.provider, entry.model);
+      const line = edited.materialised ? firstEditLine(edited.unused_saved) : null;
+      if (line) setListNotice(line);
+    },
+    resend: chat.resend,
+    setError: chat.setError,
+    settled: async (convId) => {
+      const [msgs, convs] = await Promise.all([getMessages(convId), listConversations()]);
+      setConversations(convs);
+      if (activeIdRef.current === convId) chat.setMessages(msgs);
+    },
+    refreshSettings,
+    focusComposer: () =>
+      document.querySelector<HTMLTextAreaElement>('[data-help="chat-composer"] textarea')?.focus(),
+    dropFailedSend: () => {
+      if (queue.failedId != null) queue.remove(queue.failedId);
+    },
+  });
 
   if (loading) {
     // A wireframe of the app shell (sidebar + content) rather than a bare spinner, so
@@ -1390,6 +1436,9 @@ export default function App() {
                         {chat.error}
                       </Callout>
                     )}
+                    {listNotice && (
+                      <ListNotice text={listNotice} onDismiss={() => setListNotice(null)} />
+                    )}
                     {chat.fallback && (
                       <FallbackStrip fallback={chat.fallback} onDismiss={chat.dismissFallback} />
                     )}
@@ -1423,6 +1472,17 @@ export default function App() {
                       onOpenChatCitation={openChatCitation}
                       focusTurn={focusTurn}
                     />
+                    {chat.notWorking && (
+                      <NotWorkingCard
+                        info={chat.notWorking.info}
+                        busy={chat.sending || notWorkingActions.busy}
+                        focusOnMount={notWorkingActions.afterClick}
+                        onUse={(offer) => void notWorkingActions.use(offer, false)}
+                        onUseFromNowOn={(offer) => void notWorkingActions.use(offer, true)}
+                        onEditList={() => openSettings("ai", "sec-ai-route-chat")}
+                        onRaiseLimit={() => openSettings("ai")}
+                      />
+                    )}
                     <QueuedMessages
                       queued={queue.queued}
                       stalled={queue.stalled}
@@ -1448,7 +1508,11 @@ export default function App() {
                             onUpgrade={handleUpgrade}
                           />
                           <ProviderChip status={localAi} />
-                          <DirectRouteChip settings={settings} localAi={localAi} />
+                          <DirectRouteChip
+                            settings={settings}
+                            localAi={localAi}
+                            busy={chat.sending}
+                          />
                           <ThinkingToggle status={localAi} />
                         </div>
                       }
@@ -1488,6 +1552,7 @@ export default function App() {
                   <SettingsView
                     onboarding={false}
                     initialTab={settingsTab}
+                    initialSection={settingsSection}
                     onClose={() => {
                       setShowSettings(false);
                       refreshSettings();

@@ -20,13 +20,16 @@ mod canon;
 mod connectors;
 mod contacts_google;
 mod conversations;
-mod direct_keys;
+// `pub(crate)`: the entry gate (`gate_entry`, `gate_entry_now`) is the one rule for putting a provider
+// in front of a reply, and the not-working card (`crate::offers`) asks it too.
+pub(crate) mod direct_keys;
 mod export;
 mod keys;
 mod organise;
 mod people;
 mod prefs;
 mod reader;
+mod routes;
 mod shared;
 mod spend;
 mod tasks;
@@ -53,6 +56,7 @@ pub use organise::*;
 pub use people::*;
 pub use prefs::*;
 pub use reader::*;
+pub use routes::*;
 pub use spend::*;
 pub use tasks::*;
 pub use vaults::*;

@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.205.0-alpha"
+version = "3.210.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -134,8 +134,8 @@ unicode-normalization = "0.1.26"
 # rename From→To pairs together, so a folder stays indexed without polling. Both fold
 # into the same reconcile the on-demand "Sync now" uses (walk + mtime→hash).
 file-id = "0.2"
-notify = "8"
-notify-debouncer-full = "0.7"
+notify = "9"
+notify-debouncer-full = "0.8"
 
 # Hardware scan for the local-AI Workbench (#296): RAM / CPU / disk only. sysinfo had no
 # GPU/VRAM/battery when this was written, so GPU/VRAM is hand-rolled in hardware.rs and AC/battery in

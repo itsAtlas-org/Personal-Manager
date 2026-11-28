@@ -459,6 +459,101 @@ fn bobbys_real_thinking_stream_skips_the_empty_thinking_block() {
     assert_eq!(c.usage.prompt_tokens, Some(45));
 }
 
+/// The recorded thinking stream reports `output_tokens_details.thinking_tokens` 32 inside its 36
+/// output tokens. It is carried as information; the cost is the same as for the same counts with no
+/// thinking figure, because thinking is priced inside the output.
+#[test]
+fn the_recorded_thinking_stream_carries_its_thinking_tokens_and_the_same_cost() {
+    let (c, _) = ok(SONNET, STREAM_SONNET_THINKING);
+    assert_eq!(c.usage.thinking_tokens, Some(32));
+    assert_eq!(
+        c.usage.cost_note, None,
+        "a real reply names no unpriced type"
+    );
+    let mut plain = c.usage;
+    plain.thinking_tokens = None;
+    let with = settle(c, row(SONNET)).usage.cost;
+    let without = settle(
+        Completion {
+            text: String::new(),
+            model: None,
+            usage: plain,
+            truncated: false,
+        },
+        row(SONNET),
+    )
+    .usage
+    .cost;
+    assert!(with.is_some());
+    assert_eq!(with, without);
+    // And the plain Haiku stream reports none beyond a zero.
+    let (h, _) = ok(HAIKU, STREAM_HAIKU);
+    assert_eq!(h.usage.thinking_tokens, Some(0));
+    assert_eq!(h.usage.cost_note, None);
+}
+
+/// A token type PM has no price for, in either usage object, is NAMED and the cost PM can work out
+/// is left exactly as it was: a server tool, a key Anthropic has just invented, and (already a dash
+/// through `output_partial`) a one-hour cache write.
+#[test]
+fn an_unpriced_token_type_is_noted_and_the_cost_is_unchanged() {
+    let stream = |start_usage: Value, end_usage: Value| {
+        start("claude-sonnet-5-5", start_usage)
+            + &text_block(0, &["x"])
+            + &finish_with("end_turn", end_usage)
+    };
+    let plain = json!({"input_tokens":100,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":50});
+    let (base, _) = ok(
+        SONNET,
+        &stream(json!({"input_tokens":100,"output_tokens":1}), plain.clone()),
+    );
+    let want = settle(base, row(SONNET)).usage.cost;
+    assert!(want.is_some());
+    let with = |extra: Value| {
+        let mut u = plain.clone();
+        for (k, v) in extra.as_object().unwrap() {
+            u[k] = v.clone();
+        }
+        u
+    };
+    for (extra, note) in [
+        (
+            json!({"server_tool_use":{"web_search_requests":2}}),
+            CostNote::ServerToolUse,
+        ),
+        (json!({"batch_tokens":7}), CostNote::NewTokenType),
+    ] {
+        let (c, _) = ok(
+            SONNET,
+            &stream(
+                json!({"input_tokens":100,"output_tokens":1}),
+                with(extra.clone()),
+            ),
+        );
+        assert_eq!(c.usage.cost_note, Some(note), "{extra}");
+        assert_eq!(settle(c, row(SONNET)).usage.cost, want, "{extra}");
+    }
+    // The type may show up in `message_start` alone: a later event does not erase it.
+    let (c, _) = ok(
+        SONNET,
+        &stream(
+            json!({"input_tokens":100,"output_tokens":1,"server_tool_use":{"web_fetch_requests":1}}),
+            plain.clone(),
+        ),
+    );
+    assert_eq!(c.usage.cost_note, Some(CostNote::ServerToolUse));
+    // One-hour writes: noted AND already a dash, as before.
+    let (c, _) = ok(
+        SONNET,
+        &stream(
+            json!({"input_tokens":100,"output_tokens":1}),
+            with(json!({"cache_creation":{"ephemeral_1h_input_tokens":40}})),
+        ),
+    );
+    assert_eq!(c.usage.cost_note, Some(CostNote::PartialUsage));
+    assert_eq!(settle(c, row(SONNET)).usage.cost, None);
+}
+
 /// A canned stream with a cache hit: the prompt is the TOTAL input (uncached + written + read), and
 /// the cost is the Sonnet formula over it.
 #[test]
@@ -1121,6 +1216,39 @@ fn the_test_chat_tries_the_cheapest_and_never_fable_unless_it_is_alone() {
     assert_eq!(ids(&[SONNET.to_string(), OPUS.to_string()]), [SONNET, OPUS]);
 }
 
+/// The weekly provider canary sends these bodies (tests/golden/request_bodies.json), so they are built
+/// here by the real builders and compared byte for byte. Haiku is the canary's model, and the arm is
+/// the cheap background job at `low`, the one row of the matrix where PM also sends `thinking`.
+#[test]
+fn request_bodies_match_the_canary_golden() {
+    use crate::golden_request_bodies::{assert_matches, SYSTEM, USER};
+    let say = [msg("system", SYSTEM), msg("user", USER)];
+    let a = arm(HAIKU, Some(Role::Background), Some("low"));
+    let stream = prepare(&a, &say, Some(0), Some(64)).unwrap();
+    assert_eq!(
+        stream.body["thinking"],
+        json!({"type": "disabled"}),
+        "the canary's body is the one that carries thinking, so it covers that field too"
+    );
+    let m = row(HAIKU);
+    let plain = chat_body(
+        m,
+        wire_effort(m, &a),
+        thinking_setting(m, a.role, wire_effort(m, &a)),
+        to_wire(&say, None).unwrap(),
+        false,
+        64,
+    );
+    assert_matches(
+        "anthropic",
+        &[
+            ("stream", stream.body),
+            ("plain", plain),
+            ("key_check", probe_body(m)),
+        ],
+    );
+}
+
 #[test]
 fn the_test_chat_body_is_the_smallest_proof_a_chat_works() {
     for id in ALL_FOUR {
@@ -1275,7 +1403,7 @@ fn opting_out_of_anthropic_moves_only_its_roles() {
     direct_providers::set_role_provider(&conn, Role::Chat, CloudProvider::Anthropic).unwrap();
     direct_providers::set_role_provider(&conn, Role::Background, CloudProvider::OpenAi).unwrap();
     let moved = direct_providers::set_opt_in(&conn, CloudProvider::Anthropic, false).unwrap();
-    assert_eq!(moved, vec![Role::Chat]);
+    assert_eq!(crate::route::edit::roles_of(&moved), vec![Role::Chat]);
     assert_eq!(
         crate::llm_gateway::role_cloud_provider(&conn, Role::Chat).unwrap(),
         CloudProvider::OpenRouter
@@ -1661,6 +1789,94 @@ fn a_one_hour_cache_write_makes_the_cost_unknown_never_under_priced() {
         );
     let (c, _) = ok(SONNET, &late);
     assert_eq!(settle(c, row(SONNET)).usage.cost, None);
+}
+
+// ---- typed failures: the class and the billing, through the real request path --------------------
+
+/// The status table: only the documented unbilled statuses are `Rejected` (an error RESPONSE before
+/// the stream began). The server answers twice so a status that earns the adapter's one retry still
+/// ends in the failure; the retry does not change the billing rule.
+#[tokio::test]
+async fn a_failed_status_is_rejected_only_for_the_documented_unbilled_ones() {
+    use crate::error::Billing::{MaybeBilled, Rejected};
+    for (status, want) in [
+        (400u16, Rejected),
+        (401, Rejected),
+        (402, Rejected),
+        (403, Rejected),
+        (404, Rejected),
+        (413, Rejected),
+        (422, Rejected),
+        (429, Rejected),
+        (503, Rejected),
+        (529, Rejected),
+        (408, MaybeBilled),
+        (500, MaybeBilled),
+        (502, MaybeBilled),
+        (504, MaybeBilled),
+        (524, MaybeBilled),
+    ] {
+        let reply = || Reply::Http(status, body("api_error", "x"));
+        let (base, _) = serve(vec![reply(), reply()]);
+        let p = prepared(SONNET, Role::Chat, None, &user_list());
+        let mut tokens = Vec::new();
+        let (c, _) = run_at(&format!("{base}/v1/messages"), &p, &mut tokens).await;
+        let e = c.err().expect("an error");
+        let f = e.provider_failure().expect("typed");
+        assert_eq!(f.billing, want, "{status}");
+        assert_eq!(f.provider, CloudProvider::Anthropic);
+    }
+}
+
+/// Anthropic can send an `overloaded_error` as an event AFTER a 200: PM cannot prove that unbilled,
+/// so it is class Busy and `MaybeBilled` (not `Rejected`), and nothing is tried after it.
+#[tokio::test]
+async fn an_overloaded_event_after_the_200_is_busy_and_may_have_billed() {
+    let stream = start("claude-sonnet-5-5", json!({"input_tokens":5}))
+        + &ev(json!({"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}));
+    let (base, _) = serve(vec![Reply::Sse(chunks(&stream, 128))]);
+    let p = prepared(SONNET, Role::Chat, None, &user_list());
+    let mut tokens = Vec::new();
+    let (c, _) = run_at(&format!("{base}/v1/messages"), &p, &mut tokens).await;
+    let e = c.err().expect("an error");
+    let f = e.provider_failure().expect("typed");
+    assert_eq!(f.class, FailureClass::Busy);
+    assert_eq!(f.billing, crate::error::Billing::MaybeBilled);
+}
+
+/// Every Anthropic failure is told as its class, and the sentence is the table's own.
+#[test]
+fn every_failure_maps_to_its_class_and_keeps_its_sentence() {
+    use FailureClass as C;
+    let cases = [
+        (Failure::KeyRejected, C::KeyBad),
+        (Failure::OnHold, C::KeyBad),
+        (Failure::NotAllowed, C::KeyBad),
+        (Failure::OutOfCredit, C::NoCredit),
+        (Failure::SpendCap, C::NoCredit),
+        (Failure::OwnSpendLimit, C::NoCredit),
+        (Failure::RampLimit, C::RateLimited),
+        (Failure::RateLimited, C::RateLimited),
+        (Failure::NeedsRetention, C::NeedsRetention),
+        (Failure::OutputLimitStale, C::SetupStale),
+        (Failure::EffortRejected, C::SetupStale),
+        (Failure::SetupStale, C::SetupStale),
+        (Failure::ContextTooLong, C::ContextTooLong),
+        (Failure::TooLarge, C::ContextTooLong),
+        (Failure::ModelUnavailable, C::ModelGone),
+        (Failure::Overloaded, C::Busy),
+        (Failure::Other, C::Other),
+    ];
+    for (failure, class) in cases {
+        assert_eq!(class_of(&failure), class, "{failure:?}");
+        let f = ErrorFields::default();
+        let e = failure_error(&failure, Some(400), &f, row(SONNET), None);
+        assert_eq!(e.provider_failure().unwrap().class, class);
+        assert_eq!(
+            e.to_string(),
+            failure_text(&failure, Some(400), &f, row(SONNET), None)
+        );
+    }
 }
 
 /// A mid-stream error event arrives after the 200, so the request is billed and PM never retries it.

@@ -172,7 +172,7 @@ export function blockedReason(role: LocalRole, blocked: PowerBlocked, power: Pow
     case "cloud_routing":
       return `${name} already uses the cloud`;
     case "local_only":
-      return `${name} is set to Local only, which never uses the cloud`;
+      return `${name}'s list is only This computer, which never uses the cloud`;
     case "no_local_model":
       return `${name} has no local model`;
     case "no_key": {
@@ -193,6 +193,13 @@ export function blockedReason(role: LocalRole, blocked: PowerBlocked, power: Pow
       // that would fail every call.
       const provider = roleView(power, role).cloud_provider ?? "openrouter";
       return `${name} is on ${providerName(provider)}, which is paused (PM only uses paid ${providerName(provider)} keys where you are)`;
+    }
+    case "limit_reached": {
+      // The person's own daily limit: the policy never moves a role onto a provider the send seam
+      // would refuse. No "for today": a limit PM can't read also lands here, and that one does not
+      // lift at midnight (the settings card carries the exact words).
+      const provider = roleView(power, role).cloud_provider ?? "openrouter";
+      return `${name} is on ${providerName(provider)}, which your daily limit has paused`;
     }
   }
 }
@@ -347,7 +354,7 @@ export function powerSummary(gate: PowerGate, power: PowerView | null): string |
     case "key_unreadable":
       return "On battery, PM stays on your local model while it can't read your saved keys.";
     case "not_with_roles":
-      return "On battery, PM stays on your local model — your roles aren't set to Local, fall back to cloud.";
+      return "On battery, PM stays on your local model — no role's list starts with This computer and has a cloud model after it.";
     case "ready":
       break;
   }
