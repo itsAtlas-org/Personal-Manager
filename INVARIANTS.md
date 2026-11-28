@@ -235,7 +235,10 @@ tables of v63 are owned in `people/mod.rs`, one const per vocabulary: `DETAIL_KI
 (`meet_prompt_answers.answer`) and `LEAP_DAYS` (`people.leap_day`, the day a 29 February birthday is
 marked in years without one). A writer takes its value from the const (or an enum that maps onto it,
 like `LeapDay`) or checks the value against the const before SQL, so a bad one is a clear refusal,
-not a stored row nothing reads.
+not a stored row nothing reads. Google Contacts (PR B) adds no column vocabulary, but the words it
+keeps in settings and notes each have one owner too: an account's mode (`SyncMode`, "once" or
+"live") and its settings keys in `contacts_accounts.rs`, the label notes ("deleted", "collides")
+in `contacts_sync/groups.rs`, and the label outbox's two operations in `people/outbox.rs`.
 
 ### I-13 · Models with no zero-data-retention endpoint are uncallable ON OPENROUTER, and the carve-outs are visible — **Held**
 
@@ -319,9 +322,17 @@ People (v63) applies it to the actions that destroy a person's record: "Delete n
 timeline entry are irreversible, so they always ask and say it cannot be undone. Deleting a label
 and merging every identical pair at once ask too, even though Undo exists. A single merge shows its
 preview with a Merge button but needs no typed confirmation, and moving someone to Trash and
-applying a label do not ask: they are reversible (the 30-day Trash, the Undo strip). A merge or a delete
-that would reach a Google contact says so, with the account and the count, in the confirmation
-(PR B); PR A has no Google link to confirm.
+applying a label do not ask: they are reversible (the 30-day Trash, the Undo strip).
+
+Google Contacts (PR B) adds the confirmations for what reaches a real address book, each naming
+the account. Moving a person to Trash asks only when they have a linked Google contact on an
+account PM is sending for, with an "Also delete them from Google Contacts" tick that starts off;
+ticked, the delete goes at the next send and Undo or Restore before then cancels it. Otherwise
+Trash stays unasked, with the Undo strip. Turning "Send my PM changes to Google"
+on while changes wait asks first, with the account and the counts of people and of deletes. The
+import's "Also add these people to Google Contacts" tick is the bulk add, and leaves out look-alikes.
+Forget this account's links and Stop syncing each say what happens to the links. Nothing is sent
+without the account's sending being On, so none of these is skipped by a default.
 
 ### I-17 · Ingested and inbound content is data, never instructions — **Held**
 
@@ -337,7 +348,11 @@ A contact is the plainest case. A person's names, notes and a vCard file's text 
 words, so they are rendered as text (never as Markdown or HTML), and nothing on a model path, in a
 mod or behind the MCP server names `people::` or `commands::people`: the assistant does not see people
 in v1. When a later feature lets it, it gets names, last met and birthdays through a permission
-designed then, never phones, emails or addresses by default.
+designed then, never phones, emails or addresses by default. The same goes for what comes back from
+Google Contacts: a contact's fields are stored and shown as text, a Google reply's body never reaches
+an error, a log or a model, and `scripts/check-contacts-write-fence.mjs` (I-40) is the gate that
+fails the build when a model path, a mod or the MCP server names `people::`, `commands::people`, the
+People API or the sync.
 
 ### I-19 · `safeUrl` gets the last word on a rendered URL — **Enforced**
 

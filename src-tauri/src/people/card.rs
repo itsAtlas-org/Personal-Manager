@@ -5,7 +5,7 @@
 //! card and a card into a [`PersonDraft`] (spec 2.1 and 5).
 //!
 //! A vCard file is parsed into cards (`vcard`), a person is read into a card to be exported
-//! (`export`), and the Google PR will map Google's contacts to and from the same shape. Everything
+//! (`export`), and `people_google::map` maps Google's contacts to and from the same shape. Everything
 //! that crosses the file boundary goes through here, so what an export writes is exactly what an
 //! import reads back (`export_then_import_is_identity`). A card is also what a `vcard` source row
 //! keeps as its snapshot: the copy of the source's contact at the last agreement.

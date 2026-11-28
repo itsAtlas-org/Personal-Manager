@@ -61,7 +61,8 @@ chunked, embedded, indexed and retrievable, with bounded context cost); **index-
 connectors** for Google Drive, OneDrive and local folders (pointer + embedding, bytes
 fetched live — never imported); a **multi-provider calendar** (Google events editable, #884) with a unified
 **Calendar** view tab; a **People** address book (a permanent id per person, vCard in and out,
-duplicates and merging, a timeline, and "who did you meet?" after a meeting); **project
+duplicates and merging, a timeline, and "who did you meet?" after a meeting) that can copy
+from, or sync both ways with, **Google Contacts**; **project
 milestones** and a **structured flag layer**; **encrypted
 portable backups** (Proton Drive / Google Drive); the **Document Map** and the **Pinboard**, two mods
 PM downloads once for people who used them; **spreadsheet**
@@ -137,6 +138,15 @@ release remain the open post-v1 work.
     tool names them (INVARIANTS.md I-17). `people://changed` is emitted only by
     `people::announce_changed` (`just people-emit`). Contact values never reach a log, a panic or an
     error string, and a type holding them never derives `Debug`: CodeQL gates on it.
+  - **Google Contacts** — `contacts_accounts.rs` (the per-account link, the consent and the
+    settings keys), `contacts_sync/` (the scheduler and one pass per account: PM's changes sent,
+    then Google's read and merged; `outbound.rs` is the sending half), `people_google/` (the pure
+    core: mapping, the three-way merge, request plans, the error classifier) and
+    `commands/contacts_google.rs`, whose private `contacts_io` is the only code that sends a change
+    to Google (INVARIANTS.md I-40, gated by `just contacts-write-fence`). A Google reply's body
+    never reaches an error or a log, and sign-in lives under `google_oauth_token_contacts::<email>`
+    in the keychain. A dev build refuses every change unless `PM_CONTACTS_WRITE_ALLOW` names one
+    Google label; run it against a throwaway account only.
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only
     indexing), `chat_summary.rs` (rolling summary), `chat_title.rs`, `chat_prefs.rs`,
     `context_budget.rs`.
@@ -150,7 +160,8 @@ release remain the open post-v1 work.
     `calendar_ask.rs` (whom to ask for edit access to a Google calendar shared to view only, and the
     email PM opens for the user to send, pure: Google has no API for it);
     `calendar_write/` + `commands/calendar_edit.rs` (Google event writes, fenced off from every
-    model path: INVARIANTS.md I-22). Everything fetched is untrusted DATA (rule #6).
+    model path: INVARIANTS.md I-22); Google Contacts has its own entry above. Everything fetched is
+    untrusted DATA (rule #6).
   - **Backup** — `backup/`: portable passphrase-encrypted zstd `.pmbackup`; a
     `destination.rs` enum fans out to the Proton Drive CLI (`proton.rs`) + Google Drive REST
     (`gdrive.rs`); `schedule.rs`. `strip.rs` is the one way a copy of the store leaves (every

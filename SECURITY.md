@@ -19,8 +19,10 @@ signature; plus, for a mod you install from the catalogue, its package and its u
 of PM's on-device models and Python dependencies (your local model runner, if you use one, fetches
 model weights itself — PM does not); and, only if you configure them, a calendar fetch
 (read-only unless you turn on editing for a Google account, after which PM also sends the
-event changes you make to Google), a read-only sync of the cloud accounts you connect (Google
-Drive, Google Sheets, OneDrive), and encrypted backups to your own cloud. PM itself has no
+event changes you make to Google), a read of the contacts of a Google account you link for People
+(PM talks to Google's People API, people.googleapis.com, and, only if you turn on sending changes
+for that account, also writes the changes you make in PM), a read-only sync of the cloud accounts
+you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your own cloud. PM itself has no
 telemetry, analytics, or crash reporting, and switches off the usage reporting of the libraries in
 its document engine (onnxruntime, huggingface_hub, hf-xet) and the system profile pip would send
 PyPI. Two components do reporting of their own: on Windows, Microsoft's Edge WebView2 Runtime
@@ -40,8 +42,13 @@ calendar that account can edit, put them on another of its calendars, add video 
 invitations, and replies to invitations, in its name.
 "Turn off editing" in PM stops
 PM using it at once but doesn't narrow what Google granted. Disconnecting the account removes
-the grant at Google only when nothing else in PM uses that account; while Google Drive or
-backups still do, the calendar write permission stays granted until you remove PM at
+the grant at Google only when nothing else in PM uses that account; while Google Drive, backups
+or Contacts still do, the calendar write permission stays granted until you remove PM at
+myaccount.google.com/permissions. **Sending changes to Google Contacts raises them the same way:** a
+Google account with that on holds a token that can change and permanently delete every contact in
+its address book, not only the ones PM made. Turning sending off or stopping syncing stops PM
+using it at once but doesn't narrow what Google granted, which is removed only when nothing else of
+PM's (Calendar, Google Drive, backups) uses that account, or when you remove PM at
 myaccount.google.com/permissions. At rest, the **SQLCipher store** (settings, search index) is encrypted with
 a key held in the OS keychain. The webview's **`localStorage` holds interface state only** — theme
 and accent, panel sizes, view modes, which sections you have folded away — while anything that names
@@ -89,6 +96,28 @@ monthly limit in US dollars before it first can cost money. Cloud calls ask for 
 and a local model stays on your own endpoint. The limit and the spend are kept in PM's database
 with the mod's record, so two edges are accepted: uninstalling and reinstalling a mod starts its month's spend at
 zero again, and restoring an older backup puts the spend back to what it was then.
+
+**Google Contacts.** Linking an account for People asks Google for two scopes: `contacts.readonly`,
+to read its contacts, and `userinfo.email`, a non-sensitive scope that tells PM which account signed
+in. Sending your changes back is a second, separate consent for `contacts`, whose wording on
+Google's screen is "see, edit, download, and permanently delete your contacts", asked only when you
+turn on "Send my PM changes to Google" for that account. Each account's sign-in is its own keychain
+entry, `google_oauth_token_contacts::<email>`, never the database, a backup or a log. Nothing PM
+changes is sent to Google, and nothing in Google is changed, unless that switch is on. Even then PM deletes a Google contact only when you tick "Also
+delete them from Google Contacts", and a Google label only when you delete that label in PM. Every
+update to an existing contact is built from a fresh copy of it, so what PM doesn't model (photos, phonetic names,
+fields Google adds) is kept, and a change Google made meanwhile becomes a question in "Changes to
+check" and is never overwritten. All of it goes through one sender, which in a debug build refuses
+every change unless `PM_CONTACTS_WRITE_ALLOW` names one Google label, and then only contacts in it. A
+reply's body from Google never reaches an error message or a log: a failure shows a status and a
+fixed sentence, because Google can echo contact fields back in a refusal; the one exception is the
+"People API isn't turned on" answer, whose body is only Google's enable link. Contacts are third
+parties' personal data: they live in the encrypted store, travel in every backup and export, and can
+be read by everyone who can open a shared vault; Google sync runs only on the profile that holds the
+account's sign-in. They never reach a model, a mod or the connected-apps socket: no code on a model
+path, in a mod or on that socket may name the address book, the People API or the sender, and
+`just contacts-write-fence` fails the build if it does (INVARIANTS.md I-40, I-17). Reports of a
+way around any of that are in scope.
 
 **Connected apps: the one standing inbound surface.** Everything above is traffic PM sends. PM can also
 answer an AI app running on the same computer, over MCP, through a local Unix socket (no network

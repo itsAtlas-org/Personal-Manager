@@ -41,8 +41,8 @@ pub const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.readonly";
 /// A Drive consent's `include_granted_scopes=true` ([`merges_granted_scopes`]) unions it onto the
 /// account's existing Drive grant.
 pub const SHEETS_SCOPE: &str = "https://www.googleapis.com/auth/spreadsheets.readonly";
-/// The Drive **write** scope, least-privilege, granted just for encrypted backup (PM's one other
-/// Google write scope is [`CALENDAR_EVENTS_SCOPE`]). `drive.file` can create and manage only
+/// The Drive **write** scope, least-privilege, granted just for encrypted backup (PM's other Google
+/// write scopes are [`CALENDAR_EVENTS_SCOPE`] and [`CONTACTS_SCOPE`]). `drive.file` can create and manage only
 /// files/folders the app itself created (PM's "Personal Manager Backups" folder and its `.pmbackup`
 /// archives); it can never touch the user's other Drive content. Requested via a dedicated
 /// re-consent (the connector scopes are read-only), which UNIONS it with any existing

@@ -27,7 +27,9 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "3.205.0-alpha",
     date: "2026-11-27",
     highlights: [
-      "People can now copy your contacts from Google Contacts, or stay in sync with them. PM keeps its own copy, so you can stop syncing at any time and keep everyone.",
+      "People now syncs with Google Contacts. Copy your Google contacts in once, or keep them in sync both ways, so a birthday you add in PM shows up on your phone. PM keeps its own copy, so if you ever stop syncing, everyone stays in PM.",
+      "PM only changes Google when you say so. Reading is the default; sending your changes is a separate switch for each account, and PM deletes a Google contact only when you tick the box that says so. If you and Google changed the same detail, PM asks which to keep in Changes to check instead of choosing for you.",
+      "Add a person to Google Contacts as you create them, or tick one box when you import a vCard file to copy those people over, with look-alikes held back for you to review first.",
     ],
   },
   {

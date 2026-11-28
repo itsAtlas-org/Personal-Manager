@@ -30,8 +30,7 @@
 //!   holding ids (spec 2.2).
 //!
 //! Not model-path code: nothing here may be named from `chat`, `briefing`, `mods` or the MCP tools
-//! (E13; the fence that fails the build on it, `scripts/check-contacts-write-fence.mjs`, arrives
-//! with PR B).
+//! (E13; the fence that fails the build on it is `scripts/check-contacts-write-fence.mjs`, I-40).
 
 pub mod card;
 pub mod dupes;
@@ -89,10 +88,10 @@ pub const DETAIL_KINDS: [&str; 12] = [
     "location",
 ];
 /// `person_sources.provider` (and `label_sources.provider`). `icloud` comes later.
-#[allow(dead_code)] // PR B (Google sync) reads the list; a test pins its width until then
+#[allow(dead_code)] // the sync names the members; a test pins the list's width (I-12)
 pub const PROVIDERS: [&str; 2] = [PROVIDER_VCARD, PROVIDER_GOOGLE];
 /// `person_sources.state`.
-#[allow(dead_code)] // PR B (Google sync) reads the list; a test pins its width until then
+#[allow(dead_code)] // the sync names the members; a test pins the list's width (I-12)
 pub const SOURCE_STATES: [&str; 6] = [
     STATE_LINKED,
     STATE_PENDING_CREATE,
@@ -137,7 +136,7 @@ impl LeapDay {
 
 /// A card imported from a vCard file.
 pub const PROVIDER_VCARD: &str = "vcard";
-/// A Google contact (the Google PR).
+/// A Google contact.
 pub const PROVIDER_GOOGLE: &str = "google";
 pub const STATE_LINKED: &str = "linked";
 pub const STATE_PENDING_CREATE: &str = "pending_create";
@@ -1931,9 +1930,10 @@ pub fn unlink_person_project_in(tx: &Connection, id: i64, project: &str) -> Resu
 
 /// Move people to Trash. `google_delete` names Google sources (by `person_sources.id`) whose
 /// contact the user also asked to delete at Google (P2's tick): each linked source with a Google
-/// id becomes `pending_delete`. It is always empty in PR A. A source that doesn't belong to one of
-/// these people is refused (nothing is written). A person already in Trash keeps the date they went
-/// in, so trashing twice never extends the 30 days. Returns how many people moved.
+/// id becomes `pending_delete`. It is empty unless the user ticked it for an account PM is sending
+/// for; the command checks the sending state before this is called. A source that doesn't belong to
+/// one of these people is refused (nothing is written). A person already in Trash keeps the date
+/// they went in, so trashing twice never extends the 30 days. Returns how many people moved.
 pub fn trash_people(conn: &Connection, ids: &[i64], google_delete: &[i64]) -> Result<usize> {
     in_tx(conn, |tx| trash_people_in(tx, ids, google_delete))
 }

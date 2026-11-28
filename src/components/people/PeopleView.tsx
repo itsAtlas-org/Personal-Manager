@@ -469,8 +469,10 @@ export function PeopleView({
 
   /** Delete a label after the person said yes. Who carried it is read first, Trash included (the
    *  list hides those people), so Undo can put it back on the same people. Undo re-creates the label
-   *  with its name and labels them again: the label's id changes, which is fine because nothing else
-   *  keys a label by id in this PR (a Google link to it arrives in PR B and will need its own care). */
+   *  with its name and labels them again: the label's id changes. A Google group is linked to a label
+   *  by its id (`label_sources`), and deleting the label queued the group's delete in the label
+   *  outbox, so the re-created label starts with no link: the next sync adopts a group of the same
+   *  name or makes a new one. */
   async function confirmDeleteLabel() {
     if (!dropping) return;
     const label = dropping;

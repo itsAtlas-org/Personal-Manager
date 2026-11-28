@@ -1257,8 +1257,8 @@ export const createPerson = (draft: PersonDraft) => invoke<number>("create_perso
 export const updatePerson = (id: number, draft: PersonDraft, baseUpdatedAt: string) =>
   invoke<PersonSaved>("update_person", { id, draft, baseUpdatedAt });
 
-/** Move people to Trash. `googleDelete` names Google sources to also delete at Google; empty until
- *  the Google PR. Resolves to how many moved. */
+/** Move people to Trash. `googleDelete` names the Google sources ticked under "Also delete them from
+ *  Google Contacts"; empty when nothing is ticked. Resolves to how many moved. */
 export const trashPeople = (ids: number[], googleDelete: number[] = []) =>
   invoke<number>("trash_people", { ids, googleDelete });
 
@@ -1463,7 +1463,8 @@ export const setCalendarEditingPaused = (email: string, paused: boolean) =>
   invoke<EditingStatus>("set_calendar_editing_paused", { email, paused });
 
 // Google Contacts accounts. Every command is the main window's, and the ones that sign in or out are
-// the vault owner's. The sign-in links nobody's contacts yet: the sync is a later slice.
+// the vault owner's. The sync itself runs in Rust; the user's answers and the counts of changes
+// waiting come through the wrappers further down.
 
 /** The accounts Contacts knows: signed in, restored without a sign-in ("Reconnect"), or only kept
  *  links ("Not syncing"), each with its mode and whether PM may send for it. No network. */

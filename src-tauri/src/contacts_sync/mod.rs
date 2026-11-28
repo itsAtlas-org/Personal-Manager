@@ -1,15 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Reading from Google Contacts (Contacts PR B, spec 7.3, 7.4 and 7.6): the scheduler, one pass per
-//! account, matching Google's contacts to PM's people, applying them with the three-way merge, and
-//! the status the screens read.
+//! Syncing with Google Contacts (Contacts PR B, spec 7.3 to 7.6): the scheduler, one pass per
+//! account (PM's changes sent first, then Google's read), matching Google's contacts to PM's people,
+//! applying them with the three-way merge, and the status the screens read.
 //!
 //! - [`wire`]: where requests go ([`wire::PeopleWire`]): Google in the app, a script in the tests.
 //! - [`cursor`]: where an account's sync has got to, and when a full sync is owed.
 //! - [`pass`]: one account's pass, groups then people, full or incremental.
+//! - [`outbound`]: the sending half, run before the read in each pass and only for an account whose
+//!   sending is On (I-40: the one sender is private to `commands/contacts_google.rs`).
 //! - [`matching`] and [`apply`]: finding the person for a contact, and writing what the merge decided.
 //! - [`groups`]: Google's contact groups as PM's labels.
+//! - [`answers`]: what the user's answers in "Changes to check" do to the links.
 //! - [`status`]: what the screens read.
 //!
 //! **When it runs.** A 60-second tick (spawned beside the other schedulers in `setup()`) syncs every

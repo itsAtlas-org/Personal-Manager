@@ -40,7 +40,8 @@ mod commands_dev;
 mod components;
 mod connector_sync;
 mod contacts_accounts;
-// Reading from Google Contacts (PR B): the scheduler, one pass per account, matching and applying.
+// Syncing with Google Contacts (PR B): the scheduler, one pass per account (send, then read),
+// matching and applying.
 mod contacts_sync;
 mod context_budget;
 mod cost;

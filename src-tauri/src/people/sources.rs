@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A person's links to the places their record came from (`person_sources`): a vCard file, and in
-//! the Google PR a Google contact. This module owns the one rule that keeps those links from
+//! A person's links to the places their record came from (`person_sources`): a vCard file, or a
+//! Google contact. This module owns the one rule that keeps those links from
 //! outliving the person's data: [`retire`] and the tombstone it leaves (spec 2.2).
 //!
 //! A purge deletes the person, but a Google link must not simply vanish: the next sync would list
@@ -394,8 +394,9 @@ fn parse_ident_list_len(json_text: Option<&str>) -> usize {
 /// The person a provider's item is linked to: `(provider, account, external id)` is unique among
 /// links that have an id. A purged tombstone (no person) answers `None`; a `state = 'ignored'`
 /// tombstone of a delete Google confirmed keeps its `person_id` until the purge, so it still
-/// answers `Some`. The sync (PR B) must read `state` before it re-links a contact through this,
-/// and [`sources_of`] and the list's `google_state` likewise report such a row as the person's link.
+/// answers `Some`. The Google sync finds its people through its own query, which carries `state`
+/// (`contacts_sync::matching`), so it never re-links a tombstone through this; [`sources_of`] and
+/// the list's `google_state` likewise report such a row as the person's link.
 pub fn person_for_source(
     conn: &Connection,
     provider: &str,

@@ -99,6 +99,9 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   and the projects they belong to. Import a vCard file from your phone or iCloud, export one any
   time, merge duplicates (with Undo), and keep a timeline of when you met. After a meeting with
   guests PM asks who you met, and remembers. Deleting someone keeps them in a 30-day Trash.
+  Link a Google account to copy its contacts in once, or keep them in sync: PM keeps its own
+  copy, sends your changes back only after a separate switch, deletes a Google contact only when
+  you tick the box, and asks you which side to keep when you and Google changed the same detail.
 - **Bring your own model.** Choose your model through OpenRouter — separate chat and
   background models, spend at a glance, and zero-data-retention requested on every call. The
   list offers only models a provider will actually serve on those terms, so a model can't
@@ -318,7 +321,9 @@ a generic `PM-mods/1` user agent and which PM accepts only if they carry the pro
 (and, for a mod you install from the catalogue, its package and its updates from the same place, checked against that list's hash before PM reads them). PM also installs the Document Map once from that same catalogue, for a vault that already had documents when the Map stopped being built in; the screen where you turn it on says PM downloaded it for you; the websites each installed mod declares it will fetch from and you allow (only those exact hostnames, over HTTPS to the public internet, never to an address on this machine or your network, with no proxy), and, if a mod uses AI, its requests through your own Background AI route with the monthly limit you set; a one-time first-run download of PM's on-device models
 and Python dependencies (your local model runner, if you use one, fetches model weights itself —
 PM does not); and — only if you turn them on — a calendar fetch (plus the event changes you make,
-if you turn on editing for a Google account), a read-only sync of the cloud accounts you connect
+if you turn on editing for a Google account), a read of the contacts of a Google account you link
+for People (plus the changes you make in PM, if you turn on sending them for that account), a
+read-only sync of the cloud accounts you connect
 (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
 chosen cloud (Proton Drive or Google Drive). Nothing else leaves the machine from PM itself: it
 has no telemetry, analytics, or crash reporting, and it switches off the usage reporting of the
