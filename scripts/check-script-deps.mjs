@@ -98,6 +98,13 @@ const ALLOWED = [
       "Same reason as the neighbouring entries: vitest is the repo-wide test runner on a `^` range, governed by the normal npm/Dependabot flow. A scripts/ test must not dictate the whole repo's runner version.",
   },
   {
+    file: "scripts/check-contacts-write-fence.test.mjs",
+    specifier: "vitest",
+    why: "The repo's existing test runner, on the same terms as the entries around it. This gate is what keeps every model path away from the code that changes someone's Google Contacts (I-40), and a text fence is only as good as the shapes it is shown — each rule is pinned against a tree that breaks it; `just frontend-test` already collects this file through a vitest include glob, so no dependency is added.",
+    pinExempt:
+      "Same reason as the neighbouring entries: vitest is the repo-wide test runner on a `^` range, governed by the normal npm/Dependabot flow. A scripts/ test must not dictate the whole repo's runner version.",
+  },
+  {
     file: "scripts/check-tasks-emit.test.mjs",
     specifier: "vitest",
     why: 'The repo\'s existing test runner, on the same terms as the entries around it. This gate is what keeps "the task list changed" announced from one place as writers are added (the mod handlers of PR C), and a text gate is only as good as the shapes it is shown, so each rule is pinned against a tree that breaks it; `just frontend-test` already collects this file through a vitest include glob, so no dependency is added.',

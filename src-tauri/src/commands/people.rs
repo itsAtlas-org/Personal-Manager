@@ -113,7 +113,7 @@ pub fn update_person(
 }
 
 /// Move people to Trash. `google_delete` names the Google sources the user also asked to delete
-/// at Google; it is always empty until the Google PR. Returns how many moved.
+/// at Google (offered only for an account that is sending). Returns how many moved.
 #[tauri::command]
 pub fn trash_people(
     window: tauri::Window,
@@ -123,6 +123,11 @@ pub fn trash_people(
     google_delete: Vec<i64>,
 ) -> Result<usize> {
     require_people_main_window(&window)?;
+    // A delete at Google is offered only where PM is sending (the keychain is asked before the
+    // guard is taken).
+    if !google_delete.is_empty() {
+        super::contacts_google::require_sending_for_sources(&state, &google_delete)?;
+    }
     let conn = state.conn()?;
     let moved = people::trash_people(&conn, &ids, &google_delete)?;
     drop(conn);
@@ -868,6 +873,21 @@ mod tests {
                 "{name}: no command starts with `set_`"
             );
         }
+    }
+
+    /// A Trash that also deletes at Google asks the sending gate before it moves anyone (checked as
+    /// text: the command needs a window and the keychain to run).
+    #[test]
+    fn a_trash_with_google_deletes_asks_the_sending_gate_first() {
+        let found = commands();
+        let (_, body) = found
+            .iter()
+            .find(|(n, _)| n == "trash_people")
+            .expect("trash_people is a command");
+        let gate = body
+            .find("contacts_google::require_sending_for_sources(&state, &google_delete)?")
+            .expect("gated");
+        assert!(gate < body.find("people::trash_people(").unwrap());
     }
 
     /// A command that changes the address book drops the DB guard, then announces once; a read

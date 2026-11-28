@@ -34,6 +34,7 @@ const GATES = [
   "check-action-pins",
   "check-calendar-write-fence",
   "check-ci-membership",
+  "check-contacts-write-fence",
   "check-files-in-place",
   "check-ipc-commands",
   "check-license-subset",

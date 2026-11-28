@@ -210,7 +210,7 @@ pub fn get_person(resource: &str) -> Result<RequestPlan, PlanError> {
 }
 
 /// `people:batchGet`: up to [`BATCH_GET_MAX`] contacts at once.
-#[allow(dead_code)] // the sync fetches one capped contact at a time with `get_person`; the outbound pass (g4) may batch
+#[allow(dead_code)] // the sync and the outbound pass read one capped contact at a time with `get_person`; nothing batches
 pub fn batch_get(resources: &[&str]) -> Result<RequestPlan, PlanError> {
     if resources.len() > BATCH_GET_MAX {
         return Err(PlanError::TooMany);
@@ -231,7 +231,7 @@ pub fn batch_get(resources: &[&str]) -> Result<RequestPlan, PlanError> {
 
 /// `people/me` for the account's address, with **no `sources`**: the profile applies, because the
 /// address is read from the account and nothing from this call is stored or merged.
-#[allow(dead_code)] // g1's own sender builds this request today; the shared sender (g4) will use this plan
+#[allow(dead_code)] // consent time asks with its own GET before the token is saved (contacts_accounts); this pins that request's shape
 pub fn me_address() -> RequestPlan {
     plan(
         Verb::Get,
@@ -245,7 +245,6 @@ pub fn me_address() -> RequestPlan {
 
 /// `createContact` with `body` (see [`map::person_for_create`], which carries the `pm.uid`
 /// `clientData`). The reply is read with the same masks as every read.
-#[allow(dead_code)] // the outbound pass (g4) sends it; until then only the tests build it
 pub fn create_contact(body: Value) -> RequestPlan {
     plan(
         Verb::Post,
@@ -259,7 +258,6 @@ pub fn create_contact(body: Value) -> RequestPlan {
 }
 
 /// `deleteContact`.
-#[allow(dead_code)] // the outbound pass (g4) sends it; until then only the tests build it
 pub fn delete_contact(resource: &str) -> Result<RequestPlan, PlanError> {
     let path = format!("{}:deleteContact", contact(resource)?);
     Ok(plan(Verb::Delete, Method::Delete, url(&path, &[]), None))
@@ -309,7 +307,6 @@ pub struct UpdateInput<'a> {
 
 /// Google's fresh arrays with PM's changes applied, as an `updateContact` request. `Ok(None)` when
 /// nothing would change (what PM wants is already what Google holds).
-#[allow(dead_code)] // the outbound pass (g4) sends it; until then only the tests build it
 pub fn update_contact(input: &UpdateInput<'_>) -> Result<Option<RequestPlan>, PlanError> {
     let resource = contact(input.resource)?;
     let etag = contact_etag(input.fresh).ok_or(PlanError::MissingEtag)?;
@@ -621,7 +618,6 @@ fn memberships_of(person: &Value) -> Vec<String> {
 // --- contact groups -------------------------------------------------------------------------------
 
 /// `contactGroups.list`, with its own sync token.
-#[allow(dead_code)] // the label sync (g5) sends it; until then only the tests build it
 pub fn list_groups(sync_token: Option<&str>, page_token: Option<&str>) -> RequestPlan {
     let size = LIST_PAGE_SIZE.to_string();
     let mut q = vec![("pageSize", size.as_str()), ("groupFields", GROUP_FIELDS)];
@@ -635,7 +631,6 @@ pub fn list_groups(sync_token: Option<&str>, page_token: Option<&str>) -> Reques
 }
 
 /// `contactGroups.create`.
-#[allow(dead_code)] // the label sync (g5) sends it; until then only the tests build it
 pub fn create_group(name: &str) -> RequestPlan {
     plan(
         Verb::Post,
@@ -646,7 +641,6 @@ pub fn create_group(name: &str) -> RequestPlan {
 }
 
 /// `contactGroups.update`: a rename, guarded by the group's etag.
-#[allow(dead_code)] // the label sync (g5) sends it; until then only the tests build it
 pub fn rename_group(resource: &str, etag: &str, name: &str) -> Result<RequestPlan, PlanError> {
     let path = group(resource)?;
     Ok(plan(
@@ -663,7 +657,6 @@ pub fn rename_group(resource: &str, etag: &str, name: &str) -> Result<RequestPla
 
 /// `contactGroups.delete`, with **`deleteContacts=false` always**: deleting a label never deletes
 /// people.
-#[allow(dead_code)] // the label sync (g5) sends it; until then only the tests build it
 pub fn delete_group(resource: &str) -> Result<RequestPlan, PlanError> {
     let path = group(resource)?;
     Ok(plan(

@@ -31,7 +31,7 @@ use crate::contacts_accounts::PROVIDER;
 use crate::db;
 use crate::error::Result;
 use crate::people::fold::fold_key;
-use crate::people::{self, touch_people};
+use crate::people::{self, outbox, touch_people};
 
 /// `settings` key holding the group notes (see the module docs).
 pub const NOTES_KEY: &str = "contacts_label_notes";
@@ -146,7 +146,12 @@ fn put_note(conn: &Connection, acct: &str, note: LabelNote) -> Result<bool> {
     Ok(true)
 }
 
-fn drop_notes(conn: &Connection, acct: &str, label_id: i64, kind: Option<&str>) -> Result<bool> {
+pub(super) fn drop_notes(
+    conn: &Connection,
+    acct: &str,
+    label_id: i64,
+    kind: Option<&str>,
+) -> Result<bool> {
     let mut all = read_all_notes(conn)?;
     let Some(mine) = all.get_mut(acct) else {
         return Ok(false);
@@ -169,7 +174,8 @@ pub struct LabelMap {
     pub names: HashMap<String, String>,
     /// Folded names of the labels whose group Google deleted and the user hasn't answered for. A
     /// membership can't name a deleted group, so the merge keeps these labels as PM has them rather
-    /// than reading their absence as Google taking them off everyone.
+    /// than reading their absence as Google taking them off everyone. Also the labels kept in PM
+    /// only, which no group of this account holds.
     pub held: HashSet<String>,
 }
 
@@ -196,6 +202,17 @@ pub fn label_map(conn: &Connection, acct: &str) -> Result<LabelMap> {
             held.extend(key);
         }
     }
+    // A label kept in PM only (its link has no id) has no group to be a member of: PM's labelling of
+    // it is PM's, and a snapshot taken while its group still stood must not read as Google taking it
+    // off everyone.
+    let mut kept = conn.prepare(
+        "SELECT l.name_key FROM label_sources s JOIN contact_labels l ON l.id = s.label_id \
+          WHERE s.provider = ?1 AND s.account = ?2 AND s.external_id IS NULL",
+    )?;
+    let kept = kept
+        .query_map(params![PROVIDER, acct], |r| r.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    held.extend(kept);
     Ok(LabelMap { names, held })
 }
 
@@ -214,7 +231,7 @@ fn linked_label(conn: &Connection, acct: &str, external: &str) -> Result<Option<
         .optional()?)
 }
 
-fn label_by_key(conn: &Connection, key: &str) -> Result<Option<i64>> {
+pub(super) fn label_by_key(conn: &Connection, key: &str) -> Result<Option<i64>> {
     Ok(conn
         .query_row(
             "SELECT id FROM contact_labels WHERE name_key = ?1",
@@ -226,7 +243,11 @@ fn label_by_key(conn: &Connection, key: &str) -> Result<Option<i64>> {
 
 /// The account's link row of a label: `Some(external id)` for a row, `None` for none; the inner
 /// `None` is a row that means "keep this label in PM only".
-fn link_row(conn: &Connection, acct: &str, label_id: i64) -> Result<Option<Option<String>>> {
+pub(super) fn link_row(
+    conn: &Connection,
+    acct: &str,
+    label_id: i64,
+) -> Result<Option<Option<String>>> {
     Ok(conn
         .query_row(
             "SELECT external_id FROM label_sources \
@@ -245,6 +266,9 @@ fn set_link(conn: &Connection, acct: &str, label_id: i64, entry: &GroupEntry) ->
              external_id = excluded.external_id, etag = excluded.etag",
         params![label_id, PROVIDER, acct, entry.resource_name, entry.etag],
     )?;
+    // The group is here, so a delete PM owed it for this group no longer stands (a label PM deleted
+    // while not sending comes back on the next sync, which the confirm said it would).
+    outbox::drop_label_ops(conn, acct, &entry.resource_name, Some(outbox::OP_DELETE))?;
     Ok(())
 }
 
@@ -300,11 +324,22 @@ fn apply_group(tx: &Connection, acct: &str, entry: &GroupEntry) -> Result<bool> 
               WHERE provider = ?1 AND account = ?2 AND label_id = ?3",
             params![PROVIDER, acct, label_id, entry.etag],
         )?;
+        // A rename PM owes this group, and the group still has the name it had when PM queued it:
+        // only its etag moved, so the next send (with the etag just read) carries PM's name.
+        // Compared folded: a label adopted by folded name can differ from its group in case or
+        // accents, and that must not read as Google having renamed the group.
+        if outbox::pending_rename_from(tx, acct, &entry.resource_name)?
+            .is_some_and(|from| fold_key(&from) == key)
+        {
+            return Ok(changed);
+        }
         if key == current_key {
             // Only the case or the accents of the name changed: the same label, written as Google
             // writes it now.
             if name != current_name {
                 rename_label(tx, label_id, &name, &key)?;
+                // Google's name stands: a rename PM owed it is moot.
+                outbox::drop_label_ops(tx, acct, &entry.resource_name, Some(outbox::OP_RENAME))?;
                 changed = true;
             }
             changed |= drop_notes(tx, acct, label_id, Some(NOTE_COLLIDES))?;
@@ -323,6 +358,7 @@ fn apply_group(tx: &Connection, acct: &str, entry: &GroupEntry) -> Result<bool> 
                 )?),
             _ => {
                 rename_label(tx, label_id, &name, &key)?;
+                outbox::drop_label_ops(tx, acct, &entry.resource_name, Some(outbox::OP_RENAME))?;
                 drop_notes(tx, acct, label_id, Some(NOTE_COLLIDES))?;
                 Ok(true)
             }

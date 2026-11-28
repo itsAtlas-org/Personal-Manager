@@ -3,8 +3,14 @@
 
 //! Google accounts for Contacts (PR B, spec 7.1 and 7.2): link an account, ask for the sending
 //! consent, pause sending, switch to Copy once, Stop syncing and Forget this account's links. Thin
-//! commands over [`crate::contacts_accounts`], which owns the rules; nothing here reads or writes a
-//! contact. The sync itself comes in later slices.
+//! commands over [`crate::contacts_accounts`], which owns the rules.
+//!
+//! **Writing to Google (spec 7.5, I-40).** This module is also the one home of what PM sends: the
+//! user's answers, the "In Google Contacts" switch and the waiting counts are commands here (each
+//! only queues work in the store, in [`crate::contacts_sync::answers`]), and `contacts_io`, private
+//! to this file, is the only code that sends a change to Google Contacts (consent time also reads
+//! `people/me` with a GET of its own, before a token is saved), with the dev allow-list enforced
+//! there. `scripts/check-contacts-write-fence.mjs` keeps every name of it out of the model paths.
 //!
 //! Every command belongs to the main window (the Undo strips and confirmations are there), and
 //! every one that signs in, signs out or forgets is the vault owner's, like every connector change.
@@ -13,12 +19,16 @@
 //! value, and no body Google sent, ever reaches one (the one address named is the user's own
 //! account, as Calendar's "you chose X but signed in as Y" names it).
 
+use rusqlite::OptionalExtension;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use crate::calendar_editing::{Choice, ConsentVerdict};
 use crate::contacts_accounts::{self, AccountsRead, ContactsAccount, SyncMode};
-use crate::contacts_sync;
+use crate::contacts_sync::{
+    self,
+    wire::{PeopleWire, WireError},
+};
 use crate::error::{Error, Result};
 use crate::people::{self, sources::ForgottenLinks};
 use crate::{google, oauth_loopback, secrets, AppState};
@@ -494,6 +504,626 @@ fn read_sync_status(app: &AppHandle) -> Result<Vec<contacts_sync::status::Accoun
     })
 }
 
+// --- what PM sends, and what the user decides about it ----------------------------------------------------
+
+/// Whether an account's sending is on now, checked before a command queues something for Google. The
+/// keychain is asked first and the guard taken after.
+fn require_sending(state: &AppState, email: &str) -> Result<()> {
+    let email = contacts_accounts::key_of(email);
+    let scope = contacts_accounts::stored_token_scope(&email).flatten();
+    let conn = state.conn()?;
+    sending_gate(&conn, &email, scope.as_deref())
+}
+
+/// The refusal itself, apart from the keychain and the guard so it can be tested on its own.
+fn sending_gate(conn: &rusqlite::Connection, email: &str, scope: Option<&str>) -> Result<()> {
+    if contacts_sync::outbound::sending_on(conn, email, scope)? {
+        Ok(())
+    } else {
+        Err(Error::Other(
+            "Turn on sending to Google for that account first.".into(),
+        ))
+    }
+}
+
+/// The accounts that hold these Google sources, each once, in the order met.
+fn accounts_of_sources(conn: &rusqlite::Connection, source_ids: &[i64]) -> Result<Vec<String>> {
+    let mut found = Vec::new();
+    for id in source_ids {
+        let acct: Option<String> = conn
+            .query_row(
+                "SELECT account FROM person_sources WHERE id = ?1 AND provider = ?2",
+                rusqlite::params![id, contacts_accounts::PROVIDER],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(acct) = acct {
+            if !found.contains(&acct) {
+                found.push(acct);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// [`require_sending`] for the account of each Google source a Trash asks to delete at Google: the
+/// tick is offered only where PM is sending, so the backend holds the same line as the screen.
+pub(crate) fn require_sending_for_sources(state: &AppState, source_ids: &[i64]) -> Result<()> {
+    let accts = {
+        let conn = state.conn()?;
+        accounts_of_sources(&conn, source_ids)?
+    };
+    for acct in &accts {
+        require_sending(state, acct)?;
+    }
+    Ok(())
+}
+
+/// What waits to be sent for an account: the changes PM owes it, and how many of them are deletes.
+/// Turning sending on with any waiting asks first (E21), and the confirm counts the deletes.
+#[derive(Serialize)]
+pub struct WaitingChanges {
+    pub changes: usize,
+    pub deletes: usize,
+    /// Labels renamed or deleted in PM that Google hasn't been told about: counted apart, since
+    /// they are not people or contacts.
+    pub labels_renamed: usize,
+    pub labels_deleted: usize,
+}
+
+/// How many changes (and deletes among them) wait for an account.
+#[tauri::command]
+pub async fn contacts_waiting_changes(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    email: String,
+) -> Result<WaitingChanges> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    let waiting =
+        contacts_sync::outbound::waiting_counts(&conn, &contacts_accounts::key_of(&email))?;
+    Ok(WaitingChanges {
+        changes: waiting.changes,
+        deletes: waiting.deletes,
+        labels_renamed: waiting.labels_renamed,
+        labels_deleted: waiting.labels_deleted,
+    })
+}
+
+/// Answer one "same field changed" question: Keep PM's, Use Google's, or Keep both.
+#[tauri::command]
+pub async fn answer_contacts_conflict(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source_id: i64,
+    which: contacts_sync::answers::ConflictRef,
+    answer: contacts_sync::answers::ConflictAnswer,
+) -> Result<()> {
+    require_people_main_window(&window)?;
+    {
+        let conn = state.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        contacts_sync::answers::answer_conflict(&tx, source_id, &which, answer)?;
+        tx.commit()?;
+    }
+    people::announce_changed(&app);
+    Ok(())
+}
+
+/// Answer "this contact was deleted in Google Contacts": Keep in PM only, Move to Trash, or Add back
+/// to Google (only for an account that is sending).
+#[tauri::command]
+pub async fn answer_contacts_deleted(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source_id: i64,
+    answer: contacts_sync::answers::DeletedAnswer,
+) -> Result<()> {
+    require_people_main_window(&window)?;
+    if answer == contacts_sync::answers::DeletedAnswer::AddBack {
+        let acct: String = state.conn()?.query_row(
+            "SELECT account FROM person_sources WHERE id = ?1",
+            rusqlite::params![source_id],
+            |r| r.get(0),
+        )?;
+        require_sending(&state, &acct)?;
+    }
+    {
+        let conn = state.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        contacts_sync::answers::answer_deleted(&tx, source_id, answer)?;
+        tx.commit()?;
+    }
+    people::announce_changed(&app);
+    Ok(())
+}
+
+/// Answer "the label X was deleted in Google Contacts": delete it in PM, or keep it in PM only.
+#[tauri::command]
+pub async fn answer_contacts_label_deleted(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    email: String,
+    label_id: i64,
+    answer: contacts_sync::answers::LabelDeletedAnswer,
+) -> Result<()> {
+    require_people_main_window(&window)?;
+    {
+        let conn = state.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        contacts_sync::answers::answer_label_deleted(
+            &tx,
+            &contacts_accounts::key_of(&email),
+            label_id,
+            answer,
+        )?;
+        tx.commit()?;
+    }
+    people::announce_changed(&app);
+    Ok(())
+}
+
+/// Answer "{google name} is already a label in PM": keep PM's name, or merge them.
+#[tauri::command]
+pub async fn answer_contacts_label_collision(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    email: String,
+    label_id: i64,
+    answer: contacts_sync::answers::CollisionAnswer,
+) -> Result<()> {
+    require_people_main_window(&window)?;
+    {
+        let conn = state.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        contacts_sync::answers::answer_label_collision(
+            &tx,
+            &contacts_accounts::key_of(&email),
+            label_id,
+            answer,
+        )?;
+        tx.commit()?;
+    }
+    people::announce_changed(&app);
+    Ok(())
+}
+
+/// Switch "In Google Contacts" on or off for one person on one account. Switching on is offered only
+/// for an account that is sending; off may carry the tick that deletes the contact at Google too.
+#[tauri::command]
+pub async fn switch_person_in_google(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    person_id: i64,
+    email: String,
+    on: bool,
+    delete_in_google: bool,
+) -> Result<()> {
+    require_people_main_window(&window)?;
+    // Switching on, and the tick that also deletes the contact at Google, are offered only where PM
+    // is sending.
+    if on || delete_in_google {
+        require_sending(&state, &email)?;
+    }
+    {
+        let conn = state.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        contacts_sync::answers::switch_person(
+            &tx,
+            person_id,
+            &contacts_accounts::key_of(&email),
+            on,
+            delete_in_google,
+        )?;
+        tx.commit()?;
+    }
+    people::announce_changed(&app);
+    Ok(())
+}
+
+/// Add people to Google Contacts ("Also add to Google"): each gets a waiting create that the next
+/// pass sends once. For an account that is sending. Returns how many were added.
+#[tauri::command]
+pub async fn add_people_to_google(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<i64>,
+    email: String,
+) -> Result<usize> {
+    require_people_main_window(&window)?;
+    require_sending(&state, &email)?;
+    let added = {
+        let conn = state.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        let added =
+            contacts_sync::answers::add_people(&tx, &ids, &contacts_accounts::key_of(&email))?;
+        tx.commit()?;
+        added
+    };
+    people::announce_changed(&app);
+    Ok(added)
+}
+
+/// Send a create again after Google never showed it: offered only once a complete listing has
+/// looked for it and not found it.
+#[tauri::command]
+pub async fn retry_google_create(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source_id: i64,
+) -> Result<()> {
+    require_people_main_window(&window)?;
+    {
+        let conn = state.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        contacts_sync::answers::retry_create(&tx, source_id)?;
+        tx.commit()?;
+    }
+    people::announce_changed(&app);
+    Ok(())
+}
+
+/// The accounts a label is a group in, and whether each is sending: the label-delete confirm names an
+/// account that isn't ("{label} stays in Google Contacts for {account}, and will come back as a label
+/// on the next sync unless you turn sending on.").
+#[tauri::command]
+pub async fn google_accounts_of_label(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    label_id: i64,
+) -> Result<Vec<contacts_sync::answers::LabelAccount>> {
+    require_people_main_window(&window)?;
+    // What each account's token holds is read from the keychain before the guard is taken.
+    let scopes: std::collections::HashMap<String, Option<String>> = {
+        let accts: Vec<String> = {
+            let conn = state.conn()?;
+            contacts_sync::answers::label_accounts(&conn, label_id, |_| false)?
+                .into_iter()
+                .map(|a| a.acct)
+                .collect()
+        };
+        accts
+            .into_iter()
+            .map(|a| {
+                let scope = contacts_accounts::stored_token_scope(&a).flatten();
+                (a, scope)
+            })
+            .collect()
+    };
+    let conn = state.conn()?;
+    contacts_sync::answers::label_accounts(&conn, label_id, |acct| {
+        contacts_sync::outbound::sending_on(
+            &conn,
+            acct,
+            scopes.get(acct).and_then(|s| s.as_deref()),
+        )
+        .unwrap_or(false)
+    })
+}
+
+// --- the one sender ---------------------------------------------------------------------------------------
+
+/// The wire PM's sync sends through for `acct`: [`contacts_io::Sender`], the only code that sends a
+/// change, and the one the sync reads through (I-40, `scripts/check-contacts-write-fence.mjs`). In a dev build
+/// it first resolves `PM_CONTACTS_WRITE_ALLOW` against the account's labels, under a short guard
+/// that is released before anything is sent.
+pub(crate) fn contacts_wire(
+    app: &AppHandle,
+    acct: &str,
+) -> std::result::Result<impl PeopleWire, WireError> {
+    contacts_io::Sender::for_account(app, acct)
+}
+
+/// The private sender. Nothing outside this module names it: the sync takes [`contacts_wire`]'s
+/// answer as a [`PeopleWire`], and the tests take a script.
+mod contacts_io {
+    use std::time::Duration;
+
+    use tauri::AppHandle;
+    #[cfg(debug_assertions)]
+    use tauri::Manager;
+
+    use super::PeopleWire;
+    use crate::contacts_sync::wire::{Reply, WireError};
+    use crate::error::Error;
+    use crate::google;
+    use crate::people_google::classify::{self, Verdict};
+    use crate::people_google::plan::{RequestPlan, Verb};
+    #[cfg(debug_assertions)]
+    use crate::AppState;
+
+    /// The most PM reads of one answer: a page of 1,000 contacts is a few megabytes.
+    const MAX_REPLY_BYTES: usize = 32 * 1024 * 1024;
+
+    /// Google under one account's sign-in. Sends one request at a time (the caller awaits each),
+    /// retries once where [`classify::should_retry`] says that can't apply a change twice, and
+    /// hands back a body only for a success and for the API-disabled 403, whose body is Google's
+    /// enable link and holds no contact data (a 400 can echo contact fields, so no other failure's
+    /// body leaves this function).
+    pub(super) struct Sender {
+        token_key: String,
+        client: reqwest::Client,
+        #[cfg(debug_assertions)]
+        allow: dev_allow::Resolved,
+        /// Contacts this sender has read that are in the allowed label (dev builds only).
+        #[cfg(debug_assertions)]
+        in_label: std::sync::Mutex<std::collections::HashSet<String>>,
+    }
+
+    impl Sender {
+        pub(super) fn for_account(
+            app: &AppHandle,
+            acct: &str,
+        ) -> std::result::Result<Sender, WireError> {
+            let client = reqwest::Client::builder()
+                .timeout(Duration::from_secs(60))
+                .build()
+                .map_err(|_| WireError::Failed)?;
+            #[cfg(not(debug_assertions))]
+            let _ = app;
+            #[cfg(debug_assertions)]
+            let allow = {
+                let state = app.state::<AppState>();
+                let conn = state.conn().map_err(|_| WireError::Failed)?;
+                dev_allow::resolve_for(&conn, acct).map_err(|_| WireError::Failed)?
+            };
+            Ok(Sender {
+                token_key: crate::contacts_accounts::token_key(acct),
+                client,
+                #[cfg(debug_assertions)]
+                allow,
+                #[cfg(debug_assertions)]
+                in_label: Default::default(),
+            })
+        }
+    }
+
+    /// `plan` as the request that goes out, under `bearer`. A POST, PUT or PATCH with no body says
+    /// its length: without a body, hyper writes no length header at all and Google's front end
+    /// answers such a request with 411.
+    fn request(c: &reqwest::Client, plan: &RequestPlan, bearer: &str) -> reqwest::RequestBuilder {
+        let rb = match plan.verb {
+            Verb::Get => c.get(&plan.url),
+            Verb::Post => c.post(&plan.url),
+            Verb::Put => c.put(&plan.url),
+            Verb::Patch => c.patch(&plan.url),
+            Verb::Delete => c.delete(&plan.url),
+        }
+        .bearer_auth(bearer);
+        match (&plan.body, plan.verb) {
+            (Some(body), _) => rb.json(body),
+            (None, Verb::Post | Verb::Put | Verb::Patch) => {
+                rb.header(reqwest::header::CONTENT_LENGTH, "0")
+            }
+            (None, _) => rb,
+        }
+    }
+
+    impl PeopleWire for Sender {
+        async fn send(&self, plan: &RequestPlan) -> std::result::Result<Reply, WireError> {
+            // Dev builds: never a change outside the label PM_CONTACTS_WRITE_ALLOW names, whichever
+            // path built the request. Refused before anything is sent.
+            #[cfg(debug_assertions)]
+            if plan.verb != Verb::Get {
+                let seen = self.in_label.lock().map_err(|_| WireError::Failed)?;
+                if !dev_allow::permits(&self.allow, plan, &seen) {
+                    return Err(WireError::Failed);
+                }
+            }
+            let mut attempt = 1;
+            // An earlier copy met a server error and may have been applied.
+            let mut maybe_applied = false;
+            loop {
+                // A 429 is handed back at once (`CHECK` never waits): the sync backs off on its ladder.
+                let sent = google::authorized_send_with(
+                    &self.client,
+                    &self.token_key,
+                    google::SendPolicy::CHECK,
+                    |c, bearer| request(c, plan, bearer),
+                )
+                .await;
+                let resp = match sent {
+                    Ok(resp) => resp,
+                    Err(Error::Reauth(_)) => return Err(WireError::SignedOut),
+                    // A connection that was never made sent nothing; any other failure of a write
+                    // may have landed.
+                    Err(Error::Http(e)) => {
+                        return Err(
+                            if plan.verb == Verb::Get || (e.is_connect() && !maybe_applied) {
+                                WireError::Offline
+                            } else {
+                                WireError::Lost
+                            },
+                        )
+                    }
+                    Err(_) => return Err(WireError::Failed),
+                };
+                let status = resp.status().as_u16();
+                let body = match read_capped(resp).await {
+                    Ok(body) => body,
+                    Err(_) if plan.verb == Verb::Get => return Err(WireError::Offline),
+                    Err(_) => return Err(WireError::Lost),
+                };
+                let mut reply = Reply::new(plan.method, status, body);
+                maybe_applied |= reply.verdict == Verdict::ServerError && plan.verb != Verb::Get;
+                if status != 429 && classify::should_retry(plan.method, reply.verdict, attempt) {
+                    attempt += 1;
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    continue;
+                }
+                #[cfg(debug_assertions)]
+                if plan.verb == Verb::Get && reply.verdict == Verdict::Ok {
+                    if let Ok(mut seen) = self.in_label.lock() {
+                        dev_allow::note_read(&self.allow, &reply.body, &mut seen);
+                    }
+                }
+                // Nothing but a success and the enable link leaves with a body.
+                if reply.verdict != Verdict::Ok && reply.verdict != Verdict::ApiDisabled {
+                    reply.body = String::new();
+                }
+                return Ok(reply);
+            }
+        }
+    }
+
+    /// The answer's body as text, refusing one past [`MAX_REPLY_BYTES`] rather than buffering it.
+    async fn read_capped(resp: reqwest::Response) -> std::result::Result<String, WireError> {
+        use futures_util::StreamExt;
+        let mut stream = resp.bytes_stream();
+        let mut buf: Vec<u8> = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|_| WireError::Offline)?;
+            if buf.len() + chunk.len() > MAX_REPLY_BYTES {
+                return Err(WireError::Failed);
+            }
+            buf.extend_from_slice(&chunk);
+        }
+        Ok(String::from_utf8_lossy(&buf).into_owned())
+    }
+
+    /// Dev builds only: which Google label a change may touch (`PM_CONTACTS_WRITE_ALLOW`, a label's
+    /// name; the calendar's `dev_allow` shape). Unset, every change is refused; set, only contacts
+    /// that are in the label may be changed or deleted, a contact PM creates is put in it, and a
+    /// contact group is created, renamed or deleted only if it is that label. A name that matches no
+    /// group, or two, refuses every change. Release builds have none of this.
+    #[cfg(debug_assertions)]
+    pub(super) mod dev_allow {
+        use std::collections::HashSet;
+
+        use rusqlite::{params, Connection};
+        use serde_json::Value;
+
+        use crate::error::Result;
+        use crate::people::fold::fold_key;
+        use crate::people_google::plan::{RequestPlan, Verb};
+
+        const VAR: &str = "PM_CONTACTS_WRITE_ALLOW";
+
+        /// What the variable resolved to for one account.
+        pub(in crate::commands) enum Resolved {
+            /// No variable: no change is sent.
+            Unset,
+            /// The name matched no group, or two: no change is sent.
+            NoMatch,
+            /// The one group named: its resource name.
+            One { group: String, name: String },
+        }
+
+        /// Read the variable and resolve it against the account's groups.
+        pub(in crate::commands) fn resolve_for(conn: &Connection, acct: &str) -> Result<Resolved> {
+            let var = std::env::var(VAR).ok().filter(|v| !v.trim().is_empty());
+            let Some(var) = var else {
+                return Ok(Resolved::Unset);
+            };
+            let mut stmt = conn.prepare(
+                "SELECT s.external_id, l.name FROM label_sources s \
+                   JOIN contact_labels l ON l.id = s.label_id \
+                  WHERE s.provider = 'google' AND s.account = ?1 AND s.external_id IS NOT NULL",
+            )?;
+            let groups = stmt
+                .query_map(params![acct], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(resolve(&var, &groups))
+        }
+
+        /// The group a name means among `groups` (resource name, name): exactly one, or none.
+        pub(in crate::commands) fn resolve(var: &str, groups: &[(String, String)]) -> Resolved {
+            let key = fold_key(var.trim());
+            let mut hits = groups.iter().filter(|(_, n)| fold_key(n) == key);
+            match (hits.next(), hits.next()) {
+                (Some((group, name)), None) => Resolved::One {
+                    group: group.clone(),
+                    name: name.clone(),
+                },
+                _ => Resolved::NoMatch,
+            }
+        }
+
+        fn path_of(url: &str) -> Option<String> {
+            let parsed = reqwest::Url::parse(url).ok()?;
+            Some(parsed.path().trim_start_matches("/v1/").to_string())
+        }
+
+        /// Whether a contact read back is in the allowed label: remembered, so a later change to
+        /// that contact is allowed.
+        pub(in crate::commands) fn note_read(
+            allow: &Resolved,
+            body: &str,
+            seen: &mut HashSet<String>,
+        ) {
+            let Resolved::One { group, .. } = allow else {
+                return;
+            };
+            let Ok(person) = serde_json::from_str::<Value>(body) else {
+                return;
+            };
+            let Some(name) = person.get("resourceName").and_then(Value::as_str) else {
+                return;
+            };
+            if member_of(&person, group) {
+                seen.insert(name.to_string());
+            }
+        }
+
+        fn member_of(person: &Value, group: &str) -> bool {
+            person
+                .get("memberships")
+                .and_then(Value::as_array)
+                .is_some_and(|a| {
+                    a.iter().any(|m| {
+                        m.pointer("/contactGroupMembership/contactGroupResourceName")
+                            .and_then(Value::as_str)
+                            == Some(group)
+                    })
+                })
+        }
+
+        /// The rule, for one change: `seen` holds the contacts read in the allowed label.
+        pub(in crate::commands) fn permits(
+            allow: &Resolved,
+            plan: &RequestPlan,
+            seen: &HashSet<String>,
+        ) -> bool {
+            let Resolved::One { group, name } = allow else {
+                return false;
+            };
+            let Some(path) = path_of(&plan.url) else {
+                return false;
+            };
+            match (plan.verb, path.as_str()) {
+                // A new group, only the allowed one.
+                (Verb::Post, "contactGroups") => plan
+                    .body
+                    .as_ref()
+                    .and_then(|b| b.pointer("/contactGroup/name"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|n| fold_key(n) == fold_key(name)),
+                // A new contact, only into the allowed label.
+                (Verb::Post, "people:createContact") => {
+                    plan.body.as_ref().is_some_and(|b| member_of(b, group))
+                }
+                (Verb::Put | Verb::Delete, p) if p.starts_with("contactGroups/") => p == group,
+                (Verb::Patch, p) if p.ends_with(":updateContact") => {
+                    seen.contains(p.trim_end_matches(":updateContact"))
+                }
+                (Verb::Delete, p) if p.ends_with(":deleteContact") => {
+                    seen.contains(p.trim_end_matches(":deleteContact"))
+                }
+                _ => false,
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -516,6 +1146,17 @@ mod tests {
         ("sync_contacts_now", false),
         ("sync_contacts_if_due", false),
         ("list_contacts_changes_to_check", false),
+        // The write side: what waits to be sent, the user's answers, and the switch. Each only
+        // queues work in the store (the outbound pass sends it), so none is the owner's alone.
+        ("contacts_waiting_changes", false),
+        ("answer_contacts_conflict", false),
+        ("answer_contacts_deleted", false),
+        ("answer_contacts_label_deleted", false),
+        ("answer_contacts_label_collision", false),
+        ("switch_person_in_google", false),
+        ("add_people_to_google", false),
+        ("retry_google_create", false),
+        ("google_accounts_of_label", false),
     ];
 
     /// The shipped part of this file, and each command's body in it (name, body).
@@ -695,6 +1336,98 @@ mod tests {
         }
     }
 
+    /// Dev builds change only the label `PM_CONTACTS_WRITE_ALLOW` names: contacts read to be in it,
+    /// new contacts put in it, and that one group; every other change is refused at the sender, and
+    /// a name that matches no group or two refuses all.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn dev_builds_refuse_group_writes_outside_the_allowed_label() {
+        use super::contacts_io::dev_allow::{note_read, permits, resolve, Resolved};
+        use crate::people_google::classify::Method;
+        use crate::people_google::plan::{self, RequestPlan, Verb};
+        use std::collections::HashSet;
+
+        let groups = vec![
+            ("contactGroups/77".to_string(), "Climbing".to_string()),
+            ("contactGroups/88".to_string(), "Work".to_string()),
+        ];
+        let allow = resolve("climbing", &groups);
+        assert!(matches!(allow, Resolved::One { .. }), "folded, by name");
+        assert!(matches!(resolve("Nope", &groups), Resolved::NoMatch));
+        let twice = vec![
+            ("contactGroups/1".to_string(), "Climbing".to_string()),
+            ("contactGroups/2".to_string(), "climbing".to_string()),
+        ];
+        assert!(matches!(resolve("Climbing", &twice), Resolved::NoMatch));
+
+        // A contact is known to be in the label only once it has been read.
+        let mut seen: HashSet<String> = HashSet::new();
+        let inside = serde_json::json!({ "resourceName": "people/c1", "memberships": [
+            { "contactGroupMembership": { "contactGroupResourceName": "contactGroups/77" } }] });
+        let outside = serde_json::json!({ "resourceName": "people/c2", "memberships": [
+            { "contactGroupMembership": { "contactGroupResourceName": "contactGroups/88" } }] });
+        note_read(&allow, &inside.to_string(), &mut seen);
+        note_read(&allow, &outside.to_string(), &mut seen);
+
+        let update = |resource: &str| RequestPlan {
+            verb: Verb::Patch,
+            method: Method::Update,
+            url: format!("https://people.googleapis.com/v1/{resource}:updateContact?a=b"),
+            body: None,
+        };
+        assert!(permits(&allow, &update("people/c1"), &seen));
+        assert!(
+            !permits(&allow, &update("people/c2"), &seen),
+            "not in the label"
+        );
+        assert!(!permits(&allow, &update("people/c3"), &seen), "never read");
+        assert!(permits(
+            &allow,
+            &plan::delete_contact("people/c1").unwrap(),
+            &seen
+        ));
+        assert!(!permits(
+            &allow,
+            &plan::delete_contact("people/c2").unwrap(),
+            &seen
+        ));
+
+        // Groups: only the named one is made, renamed or deleted.
+        assert!(permits(&allow, &plan::create_group("Climbing"), &seen));
+        assert!(!permits(&allow, &plan::create_group("Work"), &seen));
+        let rename = |group: &str| plan::rename_group(group, "etag", "Anything").unwrap();
+        assert!(permits(&allow, &rename("contactGroups/77"), &seen));
+        assert!(!permits(&allow, &rename("contactGroups/88"), &seen));
+        assert!(permits(
+            &allow,
+            &plan::delete_group("contactGroups/77").unwrap(),
+            &seen
+        ));
+        assert!(!permits(
+            &allow,
+            &plan::delete_group("contactGroups/88").unwrap(),
+            &seen
+        ));
+
+        // A new contact must go into the label.
+        let into = |group: &str| {
+            plan::create_contact(serde_json::json!({ "memberships": [
+                { "contactGroupMembership": { "contactGroupResourceName": group } }] }))
+        };
+        assert!(permits(&allow, &into("contactGroups/77"), &seen));
+        assert!(!permits(&allow, &into("contactGroups/88"), &seen));
+
+        // No variable, or a name that matches nothing: no change at all.
+        for refused in [Resolved::Unset, Resolved::NoMatch] {
+            assert!(!permits(&refused, &plan::create_group("Climbing"), &seen));
+            assert!(!permits(
+                &refused,
+                &plan::delete_contact("people/c1").unwrap(),
+                &seen
+            ));
+        }
+    }
+
     /// The words the page reads.
     #[test]
     fn a_link_and_a_forget_serialize_to_the_shapes_the_page_names() {
@@ -737,5 +1470,96 @@ mod tests {
             SyncMode::Live
         );
         assert!(serde_json::from_str::<SyncMode>("\"sometimes\"").is_err());
+    }
+
+    /// The tick that deletes at Google, and switching on, are refused for an account that is not
+    /// sending (not live, paused, or without the write scope), and let through for one that is.
+    #[test]
+    fn the_sending_gate_refuses_an_account_that_is_not_sending() {
+        let (_dir, conn) = super::super::shared::temp_db();
+        let write = format!(
+            "{} {}",
+            google::CONTACTS_READONLY_SCOPE,
+            google::CONTACTS_SCOPE
+        );
+        let gate = |scope: Option<&str>| sending_gate(&conn, "me@example.com", scope);
+        assert!(gate(Some(&write)).is_err(), "no mode, no choice");
+
+        contacts_accounts::upsert_source(&conn, "me@example.com").unwrap();
+        contacts_accounts::set_sync_mode(&conn, "me@example.com", Some(SyncMode::Live)).unwrap();
+        assert!(gate(Some(&write)).is_err(), "live, but no sending choice");
+
+        contacts_accounts::set_writing_choice(&conn, "me@example.com", Some(Choice::On)).unwrap();
+        assert!(gate(None).is_err(), "no write scope on the token");
+        assert!(gate(Some(google::CONTACTS_READONLY_SCOPE)).is_err());
+        assert!(gate(Some(&write)).is_ok());
+
+        contacts_accounts::set_writing_choice(&conn, "me@example.com", Some(Choice::Paused))
+            .unwrap();
+        assert!(gate(Some(&write)).is_err(), "paused");
+
+        contacts_accounts::set_writing_choice(&conn, "me@example.com", Some(Choice::On)).unwrap();
+        contacts_accounts::set_sync_mode(&conn, "me@example.com", Some(SyncMode::Once)).unwrap();
+        assert!(gate(Some(&write)).is_err(), "copy once never sends");
+    }
+
+    /// A Trash that asks for deletes at Google is judged by the account of each source it names.
+    #[test]
+    fn a_google_delete_is_judged_by_the_account_of_each_source() {
+        let (_dir, conn) = super::super::shared::temp_db();
+        let person = people::create_person(
+            &conn,
+            &people::PersonDraft {
+                given_name: "Sam".into(),
+                family_name: "Example".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut ids = Vec::new();
+        for (acct, resource) in [
+            ("me@example.com", "people/c1"),
+            ("me@example.com", "people/c2"),
+            ("you@example.com", "people/c3"),
+        ] {
+            conn.execute(
+                "INSERT INTO person_sources(person_id, provider, account, external_id) \
+                 VALUES (?1, 'google', ?2, ?3)",
+                rusqlite::params![person, acct, resource],
+            )
+            .unwrap();
+            ids.push(conn.last_insert_rowid());
+        }
+        assert_eq!(
+            accounts_of_sources(&conn, &ids).unwrap(),
+            vec!["me@example.com".to_string(), "you@example.com".to_string()]
+        );
+        assert!(accounts_of_sources(&conn, &[9999]).unwrap().is_empty());
+    }
+
+    /// The commands that carry the Google delete tick (and the switch on) ask the gate before they
+    /// queue anything; checked as text, since a command needs a window and the keychain to run.
+    #[test]
+    fn switching_and_the_delete_tick_ask_the_sending_gate_before_queueing() {
+        let found = commands();
+        let body = |name: &str| {
+            found
+                .iter()
+                .find(|(n, _)| n == name)
+                .unwrap_or_else(|| panic!("{name} is a command"))
+                .1
+                .clone()
+        };
+        let switch = body("switch_person_in_google");
+        let gate = switch
+            .find("require_sending(&state, &email)?")
+            .expect("gated");
+        assert!(switch.contains("on || delete_in_google"));
+        assert!(gate < switch.find("answers::switch_person").unwrap());
+        let add = body("add_people_to_google");
+        assert!(
+            add.find("require_sending(&state, &email)?").unwrap()
+                < add.find("answers::add_people").unwrap()
+        );
     }
 }

@@ -60,6 +60,27 @@ const CALENDAR_WRITES = {
   message: "Calendar edits go only through src/components/calendar/edit/useEventWrites.ts (#884).",
 };
 
+// What PM sends to Google Contacts (I-40) is the same shape: its wrappers have one importer, the
+// People hook, so every screen that answers a Google question or switches a person goes through it
+// and nothing else (chat, briefing, a mod) can. `scripts/check-contacts-write-fence.mjs` compares
+// this list with the wrappers `ipc.ts` declares.
+const CONTACTS_WRITES = {
+  regex: "(^|/)ipc$",
+  importNames: [
+    "contactsWaitingChanges",
+    "answerContactsConflict",
+    "answerContactsDeleted",
+    "answerContactsLabelDeleted",
+    "answerContactsLabelCollision",
+    "switchPersonInGoogle",
+    "addPeopleToGoogle",
+    "retryGoogleCreate",
+    "googleAccountsOfLabel",
+  ],
+  message:
+    "Contacts changes for Google go only through src/components/people/useContactsWrites.ts.",
+};
+
 // Nothing in the page parses HTML or writes an HTML string into it (C19, #884; INVARIANTS.md I-23).
 // CodeQL reads each of these as an XSS sink, and its highs block merges. Google's formatted
 // descriptions are read by src/lib/calendarEdit/descriptionTokens.ts and drawn as React elements or
@@ -396,7 +417,10 @@ export default tseslint.config(
       // keep the surface auditable. Scoped to the exact path, NOT `@tauri-apps/api/*` — the
       // builtin plugin APIs (api/event, api/app, api/window, api/webview, plugin-*) legitimately
       // cross from ~15 components and must not be caught. ipc.ts itself is exempted below.
-      "no-restricted-imports": ["error", { paths: IPC_BOUNDARY, patterns: [CALENDAR_WRITES] }],
+      "no-restricted-imports": [
+        "error",
+        { paths: IPC_BOUNDARY, patterns: [CALENDAR_WRITES, CONTACTS_WRITES] },
+      ],
       // The HTML sinks (HTML_SINKS above): nothing in the page parses HTML or writes it in. And no
       // frame outside ModFrame.tsx (FRAME_SINKS and the two NO_IFRAME lists above).
       "no-restricted-syntax": [
@@ -484,7 +508,10 @@ export default tseslint.config(
       globals: globals.browser,
     },
     rules: {
-      "no-restricted-imports": ["error", { paths: IPC_BOUNDARY, patterns: [CALENDAR_WRITES] }],
+      "no-restricted-imports": [
+        "error",
+        { paths: IPC_BOUNDARY, patterns: [CALENDAR_WRITES, CONTACTS_WRITES] },
+      ],
       "no-restricted-syntax": [
         "error",
         ...HTML_SINKS,
@@ -565,6 +592,14 @@ export default tseslint.config(
     files: ["src/components/calendar/edit/useEventWrites.ts", "src/**/*.test.{ts,tsx}"],
     rules: {
       "no-restricted-imports": ["error", { paths: IPC_BOUNDARY }],
+    },
+  },
+  // The People hook is the one importer of the contacts write wrappers (I-40). Its other restriction,
+  // the calendar's, is restated so it is not lost.
+  {
+    files: ["src/components/people/useContactsWrites.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { paths: IPC_BOUNDARY, patterns: [CALENDAR_WRITES] }],
     },
   },
   // The one sanctioned caller of @tauri-apps/api/core: ipc.ts wraps invoke/Channel for the

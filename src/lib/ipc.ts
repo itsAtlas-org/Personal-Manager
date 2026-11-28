@@ -81,9 +81,16 @@ import type {
   DriveStatus,
   DriveSyncState,
   ContactChange,
+  ContactConflictAnswer,
+  ContactConflictRef,
+  ContactDeletedAnswer,
+  ContactLabelCollisionAnswer,
+  ContactLabelDeletedAnswer,
   ContactsAccount,
   ContactsMode,
   ContactsSyncStatus,
+  ContactsWaitingChanges,
+  LabelGoogleAccount,
   EditingStatus,
   Entity,
   Flag,
@@ -1514,6 +1521,63 @@ export const syncContactsIfDue = () => invoke<void>("sync_contacts_if_due");
  *  labels deleted or renamed onto another label's name in Google. Main window only. */
 export const listContactsChangesToCheck = () =>
   invoke<ContactChange[]>("list_contacts_changes_to_check");
+
+// What PM sends to Google Contacts, and the user's answers about it (I-40). Each only queues work in
+// the store: the outbound pass sends it when the account is sending. These wrappers are importable
+// from one hook only (`useContactsWrites.ts`; ESLint's CONTACTS_WRITES and the contacts write
+// fence). Main window only.
+
+/** How many changes (and deletes among them) wait to be sent for an account: turning sending on
+ *  with any waiting asks first, and the confirm counts the deletes. */
+export const contactsWaitingChanges = (email: string) =>
+  invoke<ContactsWaitingChanges>("contacts_waiting_changes", { email });
+
+/** Answer a "same field changed" question: Keep PM's, Use Google's, or Keep both. */
+export const answerContactsConflict = (
+  sourceId: number,
+  which: ContactConflictRef,
+  answer: ContactConflictAnswer,
+) => invoke<void>("answer_contacts_conflict", { sourceId, which, answer });
+
+/** Answer "this contact was deleted in Google Contacts": Keep in PM only, Move to Trash, or Add
+ *  back to Google (an account that is sending). */
+export const answerContactsDeleted = (sourceId: number, answer: ContactDeletedAnswer) =>
+  invoke<void>("answer_contacts_deleted", { sourceId, answer });
+
+/** Answer "the label X was deleted in Google Contacts". */
+export const answerContactsLabelDeleted = (
+  email: string,
+  labelId: number,
+  answer: ContactLabelDeletedAnswer,
+) => invoke<void>("answer_contacts_label_deleted", { email, labelId, answer });
+
+/** Answer "{google name} is already a label in PM": keep PM's name, or merge them. */
+export const answerContactsLabelCollision = (
+  email: string,
+  labelId: number,
+  answer: ContactLabelCollisionAnswer,
+) => invoke<void>("answer_contacts_label_collision", { email, labelId, answer });
+
+/** Switch "In Google Contacts" for one person on one account; off may also delete the contact at
+ *  Google (the tick). Switching on is for an account that is sending. */
+export const switchPersonInGoogle = (
+  personId: number,
+  email: string,
+  on: boolean,
+  deleteInGoogle: boolean,
+) => invoke<void>("switch_person_in_google", { personId, email, on, deleteInGoogle });
+
+/** Add people to Google Contacts ("Also add to Google"): a waiting create each. Returns how many. */
+export const addPeopleToGoogle = (ids: number[], email: string) =>
+  invoke<number>("add_people_to_google", { ids, email });
+
+/** Send a create again, once, after Google never showed it (Retry). */
+export const retryGoogleCreate = (sourceId: number) =>
+  invoke<void>("retry_google_create", { sourceId });
+
+/** The accounts a label is a group in, and whether each is sending (the label-delete confirm). */
+export const googleAccountsOfLabel = (labelId: number) =>
+  invoke<LabelGoogleAccount[]>("google_accounts_of_label", { labelId });
 
 /** Connect an Outlook / Microsoft 365 calendar account (Graph OAuth) — opens the browser. */
 export const connectOutlookCalendar = () => invoke<CalendarAccount>("connect_outlook_calendar");

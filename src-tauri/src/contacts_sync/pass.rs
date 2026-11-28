@@ -33,6 +33,7 @@ use super::apply::{self, Ctx, Stats};
 use super::cursor::{self, Cursor, FullReason};
 use super::groups::{self, GroupEntry, LabelMap};
 use super::matching::Index;
+use super::outbound;
 use super::wire::{PeopleWire, Reply, WireError};
 use crate::contacts_accounts;
 use crate::error::Result;
@@ -70,15 +71,15 @@ pub enum Stop {
 
 /// What a store failure is called: the cause (a constraint, a full disk) is never put in words.
 pub const DB_FAILED: &str = "PM couldn't save what Google sent.";
-const UNREADABLE: &str = "Google sent something PM couldn't read.";
-const REFUSED: &str = "Google refused the request.";
-const SERVER: &str = "Google had a problem answering.";
+pub(super) const UNREADABLE: &str = "Google sent something PM couldn't read.";
+pub(super) const REFUSED: &str = "Google refused the request.";
+pub(super) const SERVER: &str = "Google had a problem answering.";
 const TOO_BIG: &str = "Google's list of contacts was longer than PM reads.";
 
 impl From<WireError> for Stop {
     fn from(e: WireError) -> Stop {
         match e {
-            WireError::Offline => Stop::Offline,
+            WireError::Offline | WireError::Lost => Stop::Offline,
             WireError::SignedOut => Stop::SignedOut,
             WireError::Failed => Stop::Failed("PM couldn't ask Google."),
         }
@@ -100,6 +101,12 @@ pub struct Ctl {
     /// A full sync that was due was refused with a 429 earlier and is waiting out its ladder: keep
     /// using the incremental token meanwhile (until day 7).
     pub full_blocked: bool,
+    /// The scopes the account's token holds (the keychain's answer, read before the pass): with the
+    /// account's mode and choice they say whether PM may send ([`contacts_accounts::sending_status`]).
+    /// `None` reads as Off, so a pass built without one only reads.
+    pub scope: Option<String>,
+    /// People whose merge Undo strip is still showing: nothing is sent for them yet (spec 7.5).
+    pub held: Vec<i64>,
 }
 
 /// What a pass did. Counts only.
@@ -115,6 +122,11 @@ pub struct Report {
     pub skipped: usize,
     /// The full sync that was due got a 429 on its first page and the pass used the token instead.
     pub full_rate_limited: bool,
+    /// Contacts the outbound pass sent a change, a create or a delete for.
+    pub sent: usize,
+    /// Items the outbound pass could not send (Google refused one, or it couldn't be read): each
+    /// stays waiting, and the account backs off its ladder.
+    pub send_failed: usize,
 }
 
 /// How a pass ended: what it did, and why it stopped early if it did.
@@ -145,24 +157,35 @@ async fn run<S: Store, W: PeopleWire>(
     let mut cur = store.with(|c| cursor::load(c, acct))?;
 
     // The outbound pass (PM's changes to Google) runs here, before the read: a change made while a
-    // read was pending would otherwise be read back over before it was sent. The write slice puts
-    // its call on this line.
+    // read was pending would otherwise be read back over before it was sent.
+    outbound::run(store, wire, acct, ctl, report).await?;
 
     let groups_changed = sync_groups(store, wire, acct, &mut cur).await?;
     report.changed |= groups_changed;
     let mut labels = store.with(|c| groups::label_map(c, acct))?;
 
-    let reason = cur.full_reason(ctl.now, ctl.force_full);
+    // A create sent 15 minutes ago that no listing has shown: one full listing, at most one an
+    // hour, to find the contact by its `pm.uid` (spec 7.5).
+    let lost = !ctl.force_full
+        && cur.lost_listing_allowed(ctl.now)
+        && store.with(|c| outbound::lost_create_due(c, acct, ctl.now))?;
+    let reason = cur
+        .full_reason(ctl.now, ctl.force_full)
+        .or(lost.then_some(FullReason::LostCreate));
     let mut ran_full = false;
     if let Some(reason) = reason {
         // A due-but-not-yet-needed full sync that was rate limited waits its ladder out: the token
         // still works until day 7.
+        let optional = matches!(reason, FullReason::Aged | FullReason::LostCreate);
         let wait = reason == FullReason::Aged && ctl.full_blocked && cur.token_usable(ctl.now);
+        if reason == FullReason::LostCreate {
+            cur.lost_full_at = Some(ctl.now.to_rfc3339());
+        }
         if !wait {
             match list_people(store, wire, acct, &mut cur, true, ctl, &mut labels, report).await? {
                 Listed::Done => ran_full = true,
                 Listed::Busy => {
-                    if reason == FullReason::Aged && cur.token_usable(ctl.now) {
+                    if optional && cur.token_usable(ctl.now) {
                         report.full_rate_limited = true;
                     } else {
                         return Err(Stop::Busy);
@@ -200,13 +223,13 @@ async fn run<S: Store, W: PeopleWire>(
 
 // --- answers --------------------------------------------------------------------------------------------
 
-fn parse_json(body: &str) -> std::result::Result<Value, Stop> {
+pub(super) fn parse_json(body: &str) -> std::result::Result<Value, Stop> {
     serde_json::from_str(body).map_err(|_| Stop::Failed(UNREADABLE))
 }
 
 /// Why a reply that isn't a success stops the pass. The body is read for nothing but the API-disabled
 /// 403's enable link.
-fn stop_for(reply: &Reply) -> Stop {
+pub(super) fn stop_for(reply: &Reply) -> Stop {
     match reply.verdict {
         Verdict::RateLimited => Stop::Busy,
         Verdict::ApiDisabled => {

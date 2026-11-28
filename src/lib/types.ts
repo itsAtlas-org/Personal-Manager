@@ -1282,6 +1282,34 @@ export type ContactChange =
       google_name: string;
     };
 
+/** What waits to be sent for an account (`commands::contacts_google::WaitingChanges`): the
+ *  changes PM owes it, and how many of those are deletes. Labels renamed or deleted in PM are
+ *  counted apart: they are not people or contacts. */
+export interface ContactsWaitingChanges {
+  changes: number;
+  deletes: number;
+  labels_renamed: number;
+  labels_deleted: number;
+}
+
+/** Which question an answer is for: the entry's own `field`, `item_key` and `attribute`. */
+export interface ContactConflictRef {
+  field: string;
+  item_key?: string;
+  attribute?: string;
+}
+
+export type ContactConflictAnswer = "keep_pm" | "use_google" | "keep_both";
+export type ContactDeletedAnswer = "keep_in_pm_only" | "move_to_trash" | "add_back";
+export type ContactLabelDeletedAnswer = "delete_in_pm" | "keep_in_pm_only";
+export type ContactLabelCollisionAnswer = "keep_pm_name" | "merge_them";
+
+/** An account a label is a group in, and whether PM is sending for it now. */
+export interface LabelGoogleAccount {
+  account: string;
+  sending: boolean;
+}
+
 // --- Personal Assistant: Calendar connectors (multi-provider, read-only — cards 6A/6B) ---
 
 /** A connected calendar account (Google/Outlook) or iCal subscription — one connector source. */
@@ -3736,6 +3764,10 @@ export interface PersonSource {
   dirty: boolean;
   /** How many "same field changed" questions are open. */
   open_conflicts: number;
+  /** A create PM sent was never found in a complete listing since: the record offers Retry. */
+  retry?: boolean;
+  /** Fields Google would not keep ("Google didn't keep: ..."): field words, never values. */
+  didnt_keep?: string[];
 }
 
 /** One person, everything (`people::Person`). */

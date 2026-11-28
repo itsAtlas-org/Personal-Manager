@@ -48,7 +48,6 @@ pub const SOURCE_ID_PREFIX: &str = "gcontacts:";
 /// Google account carry it.
 // Named here so the one-way-door table pins it with the others; the request plans (the pure core
 // and the write path) put it on a created contact.
-#[allow(dead_code)]
 pub const PM_UID_CLIENT_DATA_KEY: &str = "pm.uid";
 
 /// `settings` key: `{ "<lowercased email>": "once" | "live" }`. An account that isn't listed is not
@@ -235,18 +234,6 @@ pub fn sending_status(
         return SendingStatus::Off;
     }
     calendar_editing::status_with(choice, token_scope, google::CONTACTS_SCOPE)
-}
-
-/// [`sending_status`] for one account as stored now: the answer every write checks.
-// Every send checks it, which the write path adds; nothing sends yet.
-#[allow(dead_code)]
-pub fn sending(conn: &Connection, email: &str) -> Result<SendingStatus> {
-    let scope = stored_token_scope(email).flatten();
-    Ok(sending_status(
-        sync_mode(conn, email)?,
-        writing_choice(conn, email)?,
-        scope.as_deref(),
-    ))
 }
 
 /// Classify a finished consent from the scopes Google `granted` and the address it signed in as

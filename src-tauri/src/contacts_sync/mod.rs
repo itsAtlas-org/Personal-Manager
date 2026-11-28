@@ -26,10 +26,12 @@
 //! **What it never does.** It never deletes a person, never marks a person for sending, and never
 //! puts a token, an address, a contact value or a response body into an error or a log.
 
+pub mod answers;
 pub mod apply;
 pub mod cursor;
 pub mod groups;
 pub mod matching;
+pub mod outbound;
 pub mod pass;
 pub mod status;
 pub mod wire;
@@ -40,6 +42,8 @@ mod fake;
 mod test_support;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod write_tests;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -56,7 +60,7 @@ use crate::error::Result;
 use crate::AppState;
 use pass::{Ctl, End, Stop, Store};
 use status::Live;
-use wire::{GoogleWire, PeopleWire};
+use wire::PeopleWire;
 
 /// How often an account is read while PM is open.
 const CADENCE: Duration = Duration::from_secs(15 * 60);
@@ -83,6 +87,11 @@ pub struct AccountRun {
     full_retry_at: Option<DateTime<Utc>>,
     offline: bool,
     error: Option<String>,
+    /// The scopes the account's token holds, read from the keychain just before a turn (never
+    /// kept): with the account's mode and choice they decide whether PM may send.
+    scope: Option<String>,
+    /// People whose merge Undo strip is showing, read just before a turn: nothing is sent for them.
+    held: Vec<i64>,
 }
 
 /// Why a pass is being run.
@@ -119,10 +128,19 @@ impl AccountRun {
         self.offline = false;
         match &end.stop {
             None => {
+                let prior = self.failures;
                 self.failures = 0;
                 self.not_before = None;
                 self.error = None;
                 self.next_due = Some(after(CADENCE));
+                // The read finished, but an item PM owed Google was refused or couldn't be sent:
+                // the account backs off its ladder, so one stuck contact is tried again no more
+                // than every 15 minutes at the end of it, and never held the others back (they
+                // were sent in this pass).
+                if end.report.send_failed > 0 {
+                    self.failures = prior + 1;
+                    self.not_before = Some(after(backoff(self.failures)));
+                }
                 if end.report.full_rate_limited {
                     self.full_failures += 1;
                     self.full_retry_at = Some(after(backoff(self.full_failures)));
@@ -316,6 +334,8 @@ pub async fn run_turn<S: Store, W: PeopleWire>(
         // A Copy once account's turn is its copy: everything, diffed against what PM holds.
         force_full: force_full || due.mode == SyncMode::Once,
         full_blocked: run.full_blocked(now),
+        scope: run.scope.clone(),
+        held: run.held.clone(),
     };
     let end = pass::sync_account(store, wire, &due.acct, &ctl).await;
     if matches!(end.stop, Some(Stop::SignedOut)) {
@@ -370,10 +390,31 @@ pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger)
     for due in accounts {
         let now = Utc::now();
         let mut run = runtime.run_of(&due.acct, epoch);
-        if !run.may_run(now, trigger) {
+        // What the keychain says the token may do, and who is waiting out a merge's Undo strip: read
+        // before the turn, never under the guard (a keychain can wait on an unlock prompt).
+        let scope = contacts_accounts::stored_token_scope(&due.acct).flatten();
+        let held = state
+            .people_undo
+            .lock()
+            .map(|shelf| shelf.held_people(epoch, Instant::now()))
+            .unwrap_or_default();
+        // Changes waiting to be sent go out at the next tick, not at the next 15 minutes: PM's
+        // edits reach Google within a minute or so. (A stuck item backs the account off its ladder,
+        // which `may_run` honours first.)
+        let owes = state.conn().is_ok_and(|conn| {
+            outbound::has_work(&conn, &due.acct, scope.as_deref(), &held).unwrap_or(false)
+        });
+        let effective = if owes && trigger == Trigger::Tick {
+            Trigger::Poke
+        } else {
+            trigger
+        };
+        if !run.may_run(now, effective) {
             continue;
         }
-        let Ok(wire) = GoogleWire::for_account(&due.acct) else {
+        run.scope = scope;
+        run.held = held;
+        let Ok(wire) = crate::commands::contacts_wire(app, &due.acct) else {
             continue;
         };
         let end = run_turn(&store, &wire, &due, &mut run, now, false).await;

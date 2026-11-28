@@ -32,7 +32,7 @@ use crate::people::{
     self, partial_date, LeapDay, DETAILS_MAX, LABELS_PER_PERSON_MAX, STATE_GONE, STATE_LINKED,
 };
 use crate::people_google::map::{Mapped, Snap, MAPPED_KINDS};
-use crate::people_google::merge::{merge, Apply, Conflict, Outcome, Side, Single};
+use crate::people_google::merge::{merge, Apply, Conflict, Outcome, Send, Side, Single};
 
 /// Why a contact is skipped when the person has no room for one more detail or label. Fixed words.
 const NO_ROOM: &str = "That person has no room for more.";
@@ -187,14 +187,14 @@ enum Mode {
 
 /// PM's side of one merge: the person as a card, their star, and the row id and `src_key` of each
 /// detail, in the card's order.
-struct PmSide {
-    card: Card,
-    starred: bool,
-    ids: Vec<i64>,
-    src_keys: Vec<String>,
+pub(super) struct PmSide {
+    pub(super) card: Card,
+    pub(super) starred: bool,
+    pub(super) ids: Vec<i64>,
+    pub(super) src_keys: Vec<String>,
 }
 
-fn load_pm(conn: &Connection, person_id: i64) -> Result<PmSide> {
+pub(super) fn load_pm(conn: &Connection, person_id: i64) -> Result<PmSide> {
     let person = people::get_person_core(conn, person_id)?;
     let mut keys: HashMap<i64, String> = HashMap::new();
     let mut stmt = conn.prepare(
@@ -231,6 +231,19 @@ fn label_names_of(ctx: &Ctx<'_>, m: &Mapped) -> Vec<String> {
         .collect()
 }
 
+/// What a merge left for the outbound pass: what PM changed that Google lacks, and which of PM's
+/// rows are still paired by their `src_key` with a Google item (an edit not written yet, an open
+/// conflict).
+#[derive(Default)]
+pub struct Merged {
+    /// What PM changed and Google lacks (frozen fields left out).
+    pub send: Vec<Send>,
+    /// PM's rows (ids) whose `src_key` must stay: held by an open conflict, or with a send pending.
+    pub keep_ids: Vec<i64>,
+    /// PM's rows (ids) held by an open item conflict only.
+    pub frozen_ids: Vec<i64>,
+}
+
 fn merge_contact(
     tx: &Connection,
     ctx: &mut Ctx<'_>,
@@ -239,9 +252,34 @@ fn merge_contact(
     row: Option<SourceRow>,
     mode: Mode,
 ) -> Result<Effect> {
+    merge_contact_full(tx, ctx, m, person_id, row, mode).map(|(effect, _)| effect)
+}
+
+/// The three-way merge of a contact Google has just answered with, for the outbound pass: Google's
+/// changes apply to PM or become conflicts exactly as a pull would, the snapshot, etag and conflicts
+/// are those of Google's fresh copy, `dirty_at` stays as it is, and what PM changed that Google
+/// lacks comes back for the request (spec 7.5, Update: R1 and R2).
+pub fn merge_for_send(
+    tx: &Connection,
+    ctx: &mut Ctx<'_>,
+    m: &Mapped,
+    person_id: i64,
+    row: SourceRow,
+) -> Result<Merged> {
+    merge_contact_full(tx, ctx, m, person_id, Some(row), Mode::Found).map(|(_, merged)| merged)
+}
+
+fn merge_contact_full(
+    tx: &Connection,
+    ctx: &mut Ctx<'_>,
+    m: &Mapped,
+    person_id: i64,
+    row: Option<SourceRow>,
+    mode: Mode,
+) -> Result<(Effect, Merged)> {
     // A contact with nothing to call it by has no card: there is nothing to merge.
     let Some(card) = m.card.clone() else {
-        return Ok(Effect::Nothing);
+        return Ok((Effect::Nothing, Merged::default()));
     };
     let names = label_names_of(ctx, m);
 
@@ -351,11 +389,85 @@ fn merge_contact(
             ctx.seen.insert(tx.last_insert_rowid());
         }
     }
-    Ok(if changed || !outcome.conflicts.is_empty() {
+    let ids_of = |rows: Vec<usize>| -> Vec<i64> {
+        rows.into_iter()
+            .filter_map(|i| pm.ids.get(i).copied())
+            .collect()
+    };
+    let merged = Merged {
+        keep_ids: ids_of(outcome.keep_src_rows()),
+        frozen_ids: ids_of(outcome.frozen_rows.clone()),
+        send: outcome.send,
+    };
+    let effect = if changed || !outcome.conflicts.is_empty() {
         Effect::Updated
     } else {
         Effect::Nothing
-    })
+    };
+    Ok((effect, merged))
+}
+
+/// After a write Google accepted, every row's `src_key` is its current `value_key` again, except
+/// the rows in `keep` (an open conflict, or a change still waiting to be sent).
+pub fn reset_src_keys_after_send(tx: &Connection, person_id: i64, keep: &[i64]) -> Result<()> {
+    let ids: Vec<i64> = {
+        let mut stmt = tx.prepare("SELECT id FROM person_details WHERE person_id = ?1")?;
+        let rows = stmt
+            .query_map(params![person_id], |r| r.get(0))?
+            .collect::<std::result::Result<Vec<i64>, _>>()?;
+        rows
+    };
+    let keep_at: Vec<usize> = keep
+        .iter()
+        .filter_map(|k| ids.iter().position(|i| i == k))
+        .collect();
+    reset_src_keys(tx, person_id, &keep_at, &ids)
+}
+
+/// The snapshot (JSON) of a contact as Google answered it: its card, its star, and the labels its
+/// groups are in this account. `None` for a contact with no card.
+pub fn snapshot_json(labels: &LabelMap, m: &Mapped) -> Option<String> {
+    let mut seen = HashSet::new();
+    let names: Vec<String> = m
+        .groups
+        .iter()
+        .filter_map(|g| labels.names.get(g))
+        .filter(|name| seen.insert(fold_key(name)))
+        .cloned()
+        .collect();
+    Snap::of(m, names).map(|s| s.to_json())
+}
+
+/// The fields PM holds that Google's answer `m` lacks, once `m` is the base: what a write Google
+/// partly ignored (a read-only source field) left behind. Field words only, never values; labels
+/// are left out (a label with no group is PM's own by choice).
+pub fn unkept_fields(
+    tx: &Connection,
+    person_id: i64,
+    m: &Mapped,
+    labels: &LabelMap,
+    now: &str,
+) -> Result<Vec<String>> {
+    let Some(snap) = snapshot_json(labels, m).as_deref().and_then(Snap::parse) else {
+        return Ok(Vec::new());
+    };
+    let pm = load_pm(tx, person_id)?;
+    let base = Side {
+        card: &snap.card,
+        starred: snap.starred,
+        src_keys: &[],
+    };
+    let pm_side = Side {
+        card: &pm.card,
+        starred: pm.starred,
+        src_keys: &pm.src_keys,
+    };
+    let outcome = merge(Some(&base), &pm_side, &base, &[], now);
+    Ok(outcome
+        .changed_fields()
+        .into_iter()
+        .filter(|f| f != crate::people_google::merge::LABEL_KIND)
+        .collect())
 }
 
 /// A new person from a contact PM has no link for.
@@ -439,7 +551,12 @@ fn write_outcome(tx: &Connection, person_id: i64, pm: &PmSide, outcome: &Outcome
 }
 
 /// A name part, the birthday, the notes or the star.
-fn set_single(tx: &Connection, person_id: i64, single: Single, v: Option<&str>) -> Result<()> {
+pub(super) fn set_single(
+    tx: &Connection,
+    person_id: i64,
+    single: Single,
+    v: Option<&str>,
+) -> Result<()> {
     let text = |column: &'static str| -> Result<()> {
         tx.execute(
             &format!("UPDATE people SET {column} = ?2 WHERE id = ?1"),
@@ -485,7 +602,7 @@ fn set_single(tx: &Connection, person_id: i64, single: Single, v: Option<&str>) 
     }
 }
 
-fn insert_item(
+pub(super) fn insert_item(
     tx: &Connection,
     person_id: i64,
     d: &CardDetail,
@@ -538,7 +655,7 @@ fn insert_item(
 }
 
 /// One row changed to read as `to`, and moved first of its kind when Google made it the primary.
-fn edit_item(
+pub(super) fn edit_item(
     tx: &Connection,
     person_id: i64,
     id: i64,
@@ -577,7 +694,7 @@ fn edit_item(
 }
 
 /// Put a label on a person by its name, making the label if PM has none of that name.
-fn add_label(tx: &Connection, person_id: i64, name: &str) -> Result<()> {
+pub(super) fn add_label(tx: &Connection, person_id: i64, name: &str) -> Result<()> {
     let key = fold_key(name);
     let found: Option<i64> = tx
         .query_row(
@@ -608,7 +725,7 @@ fn add_label(tx: &Connection, person_id: i64, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn remove_label(tx: &Connection, person_id: i64, name: &str) -> Result<()> {
+pub(super) fn remove_label(tx: &Connection, person_id: i64, name: &str) -> Result<()> {
     tx.execute(
         "DELETE FROM person_labels WHERE person_id = ?1 \
            AND label_id IN (SELECT id FROM contact_labels WHERE name_key = ?2)",

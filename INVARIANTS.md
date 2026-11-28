@@ -1084,6 +1084,44 @@ Another table that holds anything a client may read is added to the strip and th
 build offers the section only on an operating system whose live test passed
 (`mcp::commands::OFFERED_OSES`; a debug build always offers it).
 
+### I-40 · Contact writes to Google have one path, and nothing on a model path reaches it — **Enforced**
+
+PM changes the user's real Google Contacts (Contacts PR B: updates, creates, deletes and label
+changes under their own sign-in) through one path. `contacts_io::send`, private to
+`commands/contacts_google.rs`, is the only code that sends a change to Google Contacts (the one
+other request is the read-only GET of `people/me` at consent time, before a token is saved), and
+hands back a status and a reason from a fixed table, never a response body (the one body that leaves it is a
+success, and the API-disabled 403's enable link, which holds no contact data). A dev build refuses
+every change unless `PM_CONTACTS_WRITE_ALLOW` names one Google label, and then only contacts in it
+(and groups it names) may change; that check is at the sender, so no caller can skip it. What is
+sent is built by the pure `people_google::plan` from a fresh read of the contact (R1), a change
+Google made meanwhile is a conflict and never overwritten (R2), and PM's copy of Google's contact is
+written only from Google's reply (R3). The webview's wrappers (answers, the switch, what waits) only
+queue work in the store, are imported only by `useContactsWrites.ts`, and nothing is sent until the
+outbound pass finds the account's sending On. No module that calls a model, no mod's Rust and not
+the MCP server names any of it, sends an authorised Google request, holds the People API URL, or
+names the address book (`people::`, `commands::people`: E13); and no other module holds that URL
+beside anything that could send more than a read. `scripts/check-contacts-write-fence.mjs`
+(`just contacts-write-fence`) and an `eslint.config.js` import rule fail the build when any of that
+slips, and the fence checks its own lists of commands and wrappers against contacts_google.rs,
+ipc.ts and the ESLint rule. (The one thing a model-path module may take from `people::` is
+`touch_people`, which the project rename uses to move the people linked to it: a timestamp, no
+contact value.)
+
+**Why.** Contacts are third parties' personal data. Each step that would let model output edit or
+read someone's address book is small and plausible on its own: a chat helper that imports a wrapper
+"to add a number", a briefing that calls a People command, a model path that builds a People URL and
+sends it with the stored token. None would fail a test, and a sync bug that edits, duplicates or
+deletes real Google contacts is not something a user can take back.
+
+**Co-signers.** A new write is a command in `contacts_google.rs` with a wrapper in `ipc.ts`, added to
+the fence's `WRITE_COMMANDS` and the ESLint rule (the fence fails until it is), and a new kind of
+request goes through `contacts_io` and a plan in `people_google::plan`. A PM write to a field Google
+holds marks the person's Google link for sending (`people::outbox`), and the sync's own apply path
+never does. Anything on a model path, in a mod or on the MCP server that wants contacts is a
+deliberate design of its own that changes this entry and the fence on purpose rather than routing
+around them.
+
 ---
 
 ## 6. Build tooling and dependencies

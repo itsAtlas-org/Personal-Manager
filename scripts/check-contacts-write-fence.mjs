@@ -1,0 +1,383 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Writing to Google Contacts has one path, and nothing that talks to a model can reach it (I-40).
+//
+// WHY. Contacts PR B sends PM's changes to the user's real Google Contacts: updates, creates,
+// deletes and label changes under their own sign-in. Contacts are third parties' personal data,
+// and no model call in PM has tools, but that says nothing about the NEXT change: a helper that
+// imports a write wrapper into the chat view, a briefing tweak that "just adds a phone number"
+// through a People command, a model path that builds a People API URL and sends it with the stored
+// token. Each would compile, pass review on a busy day, and quietly let model output edit someone's
+// address book, or hand it contact values to read. Reading the address book from a model path is
+// its own decision, not something to arrive by accident (E13).
+//
+// So the write path has a fixed shape, checked here as text (the calendar fence's rules 1 to 7, for
+// people.googleapis.com):
+//   1. The Rust command names appear only where they are defined and registered, and in ipc.ts,
+//      where each is invoked exactly once, by its own wrapper.
+//   2. The frontend write wrappers are named only in ipc.ts, the People hook and tests (ESLint
+//      enforces the imports; this also sees namespace access and dynamic imports).
+//   3. `contacts_io`, the only code that sends a change to Google Contacts (consent time also reads
+//      `people/me` with a GET of its own, before a token is saved), is named only in its own module,
+//      and the wire it hands the sync (`contacts_wire`) only where the sync takes it.
+//   4. No module on a model path, no mod's Rust and not the MCP server names any of it, sends an
+//      authorised Google request, holds the People API URL, or names the address book itself
+//      (`people::`, `commands::people`, `people_google`, `contacts_sync`).
+//   5. The write path calls no model.
+//   6. No other module both holds a People API URL and can send something other than a read.
+// And the gate checks its own lists against the code, so a new or renamed write command can't
+// quietly fall outside it: the commands contacts_google.rs defines, the wrappers ipc.ts declares and
+// the names eslint.config.js restricts must all be the ones listed here.
+//
+// ZERO-DEPENDENCY (INVARIANTS.md I-18): plain text matching, no parser — pr.yml's `hygiene` job runs
+// with no `npm ci`.
+
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+export const RUST_ROOT = "src-tauri/src";
+export const WEB_ROOT = "src";
+
+/** The write commands, as Rust names each one and as its ipc.ts wrapper does: the user's answers,
+ *  the switch, and what waits to be sent. Each only queues work; the outbound pass sends it. */
+export const WRITE_COMMANDS = [
+  ["contacts_waiting_changes", "contactsWaitingChanges"],
+  ["answer_contacts_conflict", "answerContactsConflict"],
+  ["answer_contacts_deleted", "answerContactsDeleted"],
+  ["answer_contacts_label_deleted", "answerContactsLabelDeleted"],
+  ["answer_contacts_label_collision", "answerContactsLabelCollision"],
+  ["switch_person_in_google", "switchPersonInGoogle"],
+  ["add_people_to_google", "addPeopleToGoogle"],
+  ["retry_google_create", "retryGoogleCreate"],
+  ["google_accounts_of_label", "googleAccountsOfLabel"],
+];
+export const COMMANDS = WRITE_COMMANDS.map(([command]) => command);
+export const WRAPPERS = WRITE_COMMANDS.map(([, wrapper]) => wrapper);
+
+/** The module's other commands: the accounts, their sign-in, and what the sync reads. They write
+ *  nothing to Google, so they are free to be named wherever they are used; they are listed so a new
+ *  command in the module has to be sorted into one list or the other. */
+export const ACCOUNT_COMMANDS = [
+  "contacts_google_status",
+  "link_google_contacts",
+  "ask_contacts_sending_consent",
+  "pause_contacts_sending",
+  "switch_contacts_to_copy_once",
+  "stop_contacts_syncing",
+  "forget_contacts_links",
+  "contacts_sync_status",
+  "sync_contacts_now",
+  "sync_contacts_if_due",
+  "list_contacts_changes_to_check",
+];
+
+const COMMANDS_RS = "src-tauri/src/commands/contacts_google.rs";
+const LIB_RS = "src-tauri/src/lib.rs";
+const IPC_TS = "src/lib/ipc.ts";
+const ESLINT_CONFIG = "eslint.config.js";
+const WRITES_HOOK = "src/components/people/useContactsWrites.ts";
+/** The one place the sync takes the sender's wire. */
+const WIRE_TAKEN_BY = "src-tauri/src/contacts_sync/mod.rs";
+/** What the write path is made of, for "it calls no model". */
+const WRITE_PATH = (path) =>
+  path === COMMANDS_RS ||
+  path.startsWith("src-tauri/src/contacts_sync/") ||
+  path.startsWith("src-tauri/src/people_google/") ||
+  path === "src-tauri/src/people/outbox.rs";
+
+/** Mentions that put a file on a model path. */
+const MODEL_PATH = /\b(llm_gateway|openrouter|openai_compat|model_gateway)::/;
+/** The model gateways themselves, which are on the path by definition. */
+const MODEL_GATEWAYS = new Set([
+  "src-tauri/src/llm_gateway.rs",
+  "src-tauri/src/openrouter.rs",
+  "src-tauri/src/openai_compat.rs",
+  "src-tauri/src/model_gateway.rs",
+]);
+/** lib.rs names every module and registers every command; it carries no model output anywhere. */
+const NOT_A_MODEL_PATH = new Set([LIB_RS]);
+/** Rust that is not a model path by the matcher but must be kept off the address book all the same:
+ *  a mod's side of the host, and the MCP server's shim. */
+const ALSO_KEPT_OFF = (path) =>
+  path.startsWith("src-tauri/src/mods/") ||
+  path === "src-tauri/src/mods.rs" ||
+  path.startsWith("src-tauri/src/mcp_shim");
+/** Fewest model-path modules there can plausibly be; below this the matching has broken. */
+const MODEL_PATH_FLOOR = 10;
+
+/** The one thing a model-path module may take from the address book: the project rename moves the
+ *  `updated_at` of the people linked to the project (`projects.rs`, spec 6.4), a timestamp and no
+ *  contact value. Scrubbed from the text before the rules read it, so it can't stand in for more. */
+const MAY_NAME_PEOPLE = new Map([
+  ["src-tauri/src/projects.rs", /\bcrate::people::touch_people\b/g],
+]);
+
+/** What a model path (or a mod, or the MCP server) must never name. */
+const FORBIDDEN_ON_MODEL_PATH = [
+  [/\bcontacts_google\b/, "the contacts write commands' module"],
+  [/\bcontacts_io\b/, "the contacts sender"],
+  [/\bcontacts_wire\b/, "the contacts sender's wire"],
+  [/\bcontacts_sync\b/, "the Google Contacts sync"],
+  [/\bpeople_google\b/, "the Google Contacts core"],
+  [/\bpeople::/, "the address book (E13)"],
+  [/\bcommands::people\b/, "the address book's commands (E13)"],
+  [/\bauthorized_send(_with)?\b/, "an authorised Google request"],
+  [/people\.googleapis\.com|\bPEOPLE_API\b/, "the Google People API"],
+  ...COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
+];
+
+/** A People API URL, and what could send something other than a read with it. */
+const PEOPLE_API = /people\.googleapis\.com|\bPEOPLE_API\b/;
+const CAN_WRITE =
+  /\b(authorized_send(_with)?|valid_access_token|refresh_now)\b|\.(patch|delete|post|put)\(/;
+
+/** A People API request plan in hand (it carries its own URL), and sending an authorised request. */
+const PLAN_USE = /\bpeople_google\b/;
+const SENDS_AUTHORISED = /\bauthorized_send(_with)?\b/;
+
+/** Every file under `dir` (repo-relative, `/`-separated) whose name passes `keep`. */
+function walk(root, dir, keep) {
+  const out = [];
+  const visit = (abs) => {
+    for (const entry of readdirSync(abs, { withFileTypes: true })) {
+      const path = join(abs, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== "node_modules" && entry.name !== "target") visit(path);
+      } else if (keep(entry.name)) {
+        out.push(relative(root, path).split(sep).join("/"));
+      }
+    }
+  };
+  visit(join(root, dir));
+  return out.sort();
+}
+
+const isTest = (path) => /\.test\.(ts|tsx|mjs)$/.test(path);
+const lineOf = (text, index) => text.slice(0, index).split("\n").length;
+
+/** The first match of `re` in `text`, as `path:line`, or null. */
+function where(path, text, re) {
+  const m = new RegExp(re.source, re.flags.replace("g", "")).exec(text);
+  return m ? `${path}:${lineOf(text, m.index)}` : null;
+}
+
+/** A Rust file with its `#[cfg(test)]` module cut off: what ships, for the rules about shipped code. */
+function shipped(text) {
+  const at = text.indexOf("#[cfg(test)]");
+  return at < 0 ? text : text.slice(0, at);
+}
+
+export function scan(root) {
+  const read = (rel) => readFileSync(join(root, rel), "utf8");
+  const rust = walk(root, RUST_ROOT, (n) => n.endsWith(".rs")).map((p) => [p, read(p)]);
+  const web = walk(root, WEB_ROOT, (n) => /\.(ts|tsx)$/.test(n)).map((p) => [p, read(p)]);
+  const problems = [];
+
+  // 1. Command names: defined and registered in Rust, invoked from ipc.ts (and checked by its
+  //    tests), and nowhere else.
+  for (const command of COMMANDS) {
+    const re = new RegExp(`\\b${command}\\b`);
+    for (const [path, text] of [...rust, ...web]) {
+      if (path === COMMANDS_RS || path === LIB_RS || path === IPC_TS || isTest(path)) continue;
+      const at = where(path, text, re);
+      if (at) {
+        problems.push(
+          `${at} names the contacts write command \`${command}\`, which only ${COMMANDS_RS}, ` +
+            `${LIB_RS} and ${IPC_TS} may`,
+        );
+      }
+    }
+  }
+
+  // 2. Wrapper names: ipc.ts defines them, the People hook calls them, tests drive them.
+  for (const wrapper of WRAPPERS) {
+    const re = new RegExp(`\\b${wrapper}\\b`);
+    for (const [path, text] of web) {
+      if (path === IPC_TS || path === WRITES_HOOK || isTest(path)) continue;
+      const at = where(path, text, re);
+      if (at) {
+        problems.push(
+          `${at} names the contacts write wrapper \`${wrapper}\`; changes for Google Contacts go ` +
+            `only through ${WRITES_HOOK}`,
+        );
+      }
+    }
+  }
+
+  // 3. The sender is private to its module, and its wire is taken in one place.
+  for (const [path, text] of rust) {
+    if (path === COMMANDS_RS) continue;
+    const at = where(path, text, /\bcontacts_io\b/);
+    if (at) problems.push(`${at} names \`contacts_io\`, the contacts sender`);
+  }
+  for (const [path, text] of rust) {
+    if (path === COMMANDS_RS || path === WIRE_TAKEN_BY || path === LIB_RS) continue;
+    const at = where(path, shipped(text), /\bcontacts_wire\b/);
+    if (at) {
+      problems.push(`${at} names \`contacts_wire\`; only ${COMMANDS_RS} and ${WIRE_TAKEN_BY} may`);
+    }
+  }
+
+  // 4. Nothing on a model path, in a mod or in the MCP server reaches any of it.
+  const modelPath = rust.filter(
+    ([path, text]) =>
+      !NOT_A_MODEL_PATH.has(path) && (MODEL_GATEWAYS.has(path) || MODEL_PATH.test(text)),
+  );
+  const kept = [
+    ...modelPath.map(([path, text]) => [
+      path,
+      text,
+      "is on a model path (it calls a model, or is a gateway)",
+    ]),
+    ...rust
+      .filter(([path]) => ALSO_KEPT_OFF(path) && !modelPath.some(([p]) => p === path))
+      .map(([path, text]) => [path, text, "is a mod's or the MCP server's Rust"]),
+  ];
+  for (const [path, raw, why] of kept) {
+    const scrub = MAY_NAME_PEOPLE.get(path);
+    // Same length, same lines: the scrub blanks the allowed name, so a report's line is right.
+    const text = scrub ? raw.replace(scrub, (m) => " ".repeat(m.length)) : raw;
+    for (const [re, what] of FORBIDDEN_ON_MODEL_PATH) {
+      const at = where(path, text, re);
+      if (at) {
+        problems.push(
+          `${at} ${why} and names ${what}; nothing a model's output passes through may reach ` +
+            `Google Contacts or the address book`,
+        );
+      }
+    }
+  }
+  if (modelPath.length < MODEL_PATH_FLOOR) {
+    problems.push(
+      `only ${modelPath.length} model-path modules found (expected at least ${MODEL_PATH_FLOOR}) — ` +
+        `the matching has stopped working, not the model calls gone away`,
+    );
+  }
+
+  // 5. The write path calls no model.
+  for (const [path, text] of rust) {
+    if (!WRITE_PATH(path)) continue;
+    const at = where(path, text, MODEL_PATH);
+    if (at) problems.push(`${at} is on the contacts write path and calls a model`);
+  }
+
+  // 6. No second sender: a module holding a People API URL can't also send anything but a read.
+  for (const [path, text] of rust) {
+    if (path === COMMANDS_RS || !PEOPLE_API.test(text)) continue;
+    const at = where(path, shipped(text), CAN_WRITE);
+    if (at) {
+      problems.push(
+        `${at} holds a Google People API URL and can send more than a read; contacts writes go ` +
+          `only through ${COMMANDS_RS}`,
+      );
+    }
+  }
+
+  // 6b. Nor one that never names the URL: it takes a request plan (the URL is inside it) and sends it.
+  for (const [path, text] of rust) {
+    if (path === COMMANDS_RS || path.startsWith(`${RUST_ROOT}/people_google/`)) continue;
+    const code = shipped(text);
+    if (!PLAN_USE.test(code)) continue;
+    const at = where(path, code, SENDS_AUTHORISED);
+    if (at) {
+      problems.push(
+        `${at} takes a People API request plan and sends an authorised request; contacts writes ` +
+          `go only through ${COMMANDS_RS}`,
+      );
+    }
+  }
+
+  // The gate's own lists are the code's: what contacts_google.rs defines, ipc.ts declares and ESLint
+  // restricts. Otherwise a new or renamed command would simply fall outside every rule above.
+  const sources = new Map([...rust, ...web]);
+  const module = sources.get(COMMANDS_RS);
+  if (module === undefined) {
+    problems.push(`${COMMANDS_RS} is missing`);
+  } else {
+    if (!/\bmod contacts_io\b/.test(module)) {
+      problems.push(`${COMMANDS_RS} no longer declares \`mod contacts_io\``);
+    }
+    const defined = [
+      ...shipped(module).matchAll(/#\[tauri::command\]\s*pub\s+(?:async\s+)?fn\s+(\w+)/g),
+    ].map((m) => m[1]);
+    const listed = [...COMMANDS, ...ACCOUNT_COMMANDS];
+    if (!sameSet(defined, listed)) {
+      problems.push(
+        `${COMMANDS_RS} defines the commands [${defined.join(", ")}] but this fence lists ` +
+          `[${listed.join(", ")}]; add a new command to WRITE_COMMANDS (with its wrapper) or to ` +
+          `ACCOUNT_COMMANDS`,
+      );
+    }
+    // `commands/mod.rs` re-exports the module with a glob, so any other `pub fn` is reachable as
+    // `crate::commands::<name>` without naming the module at all.
+    for (const m of shipped(module).matchAll(/^pub\s+(?:async\s+)?fn\s+(\w+)/gm)) {
+      if (!defined.includes(m[1])) {
+        problems.push(
+          `${COMMANDS_RS}:${lineOf(module, m.index)} has a plain \`pub fn ${m[1]}\`, which the ` +
+            `commands glob re-exports; make it \`pub(crate)\` or narrower`,
+        );
+      }
+    }
+  }
+  const lib = sources.get(LIB_RS) ?? "";
+  for (const command of COMMANDS) {
+    if (!new RegExp(`commands::${command}\\b`).test(lib)) {
+      problems.push(`${LIB_RS} doesn't register \`commands::${command}\``);
+    }
+  }
+  const ipc = sources.get(IPC_TS) ?? "";
+  for (const [command, wrapper] of WRITE_COMMANDS) {
+    const literal = `"${command}"`;
+    const uses = ipc.split(literal).length - 1;
+    const declared = ipc.indexOf(`export const ${wrapper} =`);
+    const next = declared < 0 ? -1 : ipc.indexOf("\nexport ", declared + 1);
+    const own = declared < 0 ? "" : ipc.slice(declared, next < 0 ? undefined : next);
+    if (declared < 0 || !own.includes(literal)) {
+      problems.push(`${IPC_TS} has no \`export const ${wrapper}\` invoking ${literal}`);
+    } else if (uses !== 1) {
+      problems.push(
+        `${IPC_TS} invokes ${literal} ${uses} times; only its own wrapper \`${wrapper}\` may, so ` +
+          `every way to the command stays under the import rule`,
+      );
+    }
+  }
+  const eslint = read(ESLINT_CONFIG);
+  const restricted = /CONTACTS_WRITES\s*=\s*\{[\s\S]*?importNames:\s*\[([^\]]*)\]/.exec(eslint);
+  const names = restricted ? [...restricted[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]) : [];
+  if (!sameSet(names, WRAPPERS)) {
+    problems.push(
+      `${ESLINT_CONFIG} restricts the imports [${names.join(", ")}] but the write wrappers are ` +
+        `[${WRAPPERS.join(", ")}]`,
+    );
+  }
+
+  return { problems, rust: rust.length, web: web.length, modelPath: modelPath.length };
+}
+
+/** The same names, as sets: a name given twice can't stand in for one left out. */
+const sameSet = (a, b) => {
+  const x = new Set(a);
+  const y = new Set(b);
+  return x.size === y.size && [...x].every((name) => y.has(name));
+};
+
+function main() {
+  const { problems, rust, web, modelPath } = scan(repoRoot);
+  if (problems.length > 0) {
+    console.error("✗ contacts write fence:\n");
+    for (const p of problems) console.error(`  • ${p}`);
+    process.exit(1);
+  }
+  console.log(
+    `✓ contacts write fence: ${rust} Rust and ${web} TypeScript files checked; none of the ` +
+      `${modelPath} model-path modules reaches a Google Contacts write`,
+  );
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main();
+}

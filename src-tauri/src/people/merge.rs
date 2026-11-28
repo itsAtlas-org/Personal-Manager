@@ -1056,6 +1056,9 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
     tx.execute("DELETE FROM people WHERE id = ?1", params![from])?;
     rekey_person(tx, into)?;
     touch_people(tx, &[into])?;
+    // The survivor now holds what the folded person had, and every Google link moved to them: each
+    // linked contact is owed the merged record (sent after the merge's Undo strip has gone).
+    super::outbox::mark_dirty(tx, &[into])?;
     let written_at: String = tx.query_row(
         "SELECT updated_at FROM people WHERE id = ?1",
         params![into],
@@ -1307,6 +1310,9 @@ fn undo_step(tx: &Connection, s: &UndoStep) -> Result<()> {
     for pair in &s.pairs_before {
         pair.insert(tx, "person_distinct_pairs", true)?;
     }
+    // Both people read as they did before the merge; a Google contact the merge had updated needs
+    // putting back (the merge's own mark may already have been sent).
+    super::outbox::mark_dirty(tx, &[s.survivor, s.folded])?;
     Ok(())
 }
 
@@ -1378,6 +1384,17 @@ impl UndoShelf {
         while self.entries.len() > UNDO_SHELF_MAX {
             self.entries.remove(0);
         }
+    }
+
+    /// The people whose merge can still be taken back, for the store open now: nothing is sent to
+    /// Google for them while the Undo strip is showing (spec 7.5). Ends with the strip: an entry
+    /// whose hold is up no longer counts, so the next pass sends.
+    pub fn held_people(&self, epoch: u64, at: Instant) -> Vec<i64> {
+        self.entries
+            .iter()
+            .filter(|e| e.epoch == epoch && e.expires > at)
+            .flat_map(|e| e.steps.iter().flat_map(|s| [s.survivor, s.folded]))
+            .collect()
     }
 
     /// Drop everything held: the store changed, so no before-image is of any use.

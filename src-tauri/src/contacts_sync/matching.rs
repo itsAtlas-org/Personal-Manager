@@ -199,7 +199,7 @@ fn source_by_name(conn: &Connection, acct: &str, name: &str) -> Result<Option<So
         .optional()?)
 }
 
-fn source_by_row(conn: &Connection, id: i64) -> Result<Option<SourceRow>> {
+pub(super) fn source_by_row(conn: &Connection, id: i64) -> Result<Option<SourceRow>> {
     Ok(conn
         .query_row(
             &format!("SELECT {SOURCE_COLUMNS} FROM person_sources WHERE id = ?1"),

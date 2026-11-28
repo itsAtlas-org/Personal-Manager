@@ -88,24 +88,8 @@ impl Single {
         }
     }
 
-    #[allow(dead_code)] // the conflict answers (g5) read a stored field word; until then only the tests do
     pub fn from_word(word: &str) -> Option<Single> {
         Single::ALL.into_iter().find(|s| s.word() == word)
-    }
-
-    /// The Google array this field is written through (the `updatePersonFields` word).
-    #[allow(dead_code)] // the outbound pass (g4) names the fields it changed; until then nothing does
-    pub fn google_field(self) -> &'static str {
-        match self {
-            Single::GivenName
-            | Single::MiddleName
-            | Single::FamilyName
-            | Single::NamePrefix
-            | Single::NameSuffix => "names",
-            Single::BornOn => "birthdays",
-            Single::Notes => "biographies",
-            Single::Starred => "memberships",
-        }
     }
 
     /// The field's value on one side; `None` when empty. The star is `Some("1")` or nothing.
@@ -169,7 +153,6 @@ pub enum Apply {
 
 /// A change PM made that the other side doesn't have yet.
 #[derive(Clone)]
-#[allow(dead_code)] // g4's outbound pass plans these into requests; until then only the tests read them
 pub enum Send {
     Set(Single, Option<String>),
     /// A row PM added (`row` is its index in the card's details).
@@ -207,9 +190,10 @@ pub struct Outcome {
     /// PM rows (indices into the card's details) held by an open item conflict: leave their
     /// `src_key` as it is. This is not the whole reset exception: see [`Outcome::keep_src_rows`].
     pub frozen_rows: Vec<usize>,
-    /// The new snapshot: the other side's copy. The read side stores `Snap::of` the mapped contact
-    /// itself; the outbound pass (g4) stores these after a send.
-    #[allow(dead_code)] // g4 stores the merged snapshot after a send; the read side doesn't
+    /// The other side's copy as the merge saw it. Neither pass stores this: the read side stores
+    /// `Snap::of` the mapped contact, and a send stores Google's reply (R3), never PM's merge. Kept
+    /// for the merge's own tests.
+    #[allow(dead_code)] // read by the merge tests only
     pub snapshot: Card,
     #[allow(dead_code)] // as `snapshot`
     pub snapshot_starred: bool,
@@ -234,7 +218,6 @@ impl Outcome {
 
     /// The fields PM changed and the other side lacks, as [`Single::word`]s and detail kinds
     /// (`"label"` for the labels), sorted and without repeats.
-    #[allow(dead_code)] // the outbound pass (g4) lists what it sends; until then only the tests do
     pub fn changed_fields(&self) -> Vec<String> {
         let mut out = BTreeSet::new();
         for s in &self.send {
@@ -392,7 +375,7 @@ fn edited(kind: &str, a: &Item, b: &Item) -> bool {
 }
 
 /// Copy one attribute from `src` onto `dst`.
-fn copy_attr(dst: &mut CardDetail, src: &CardDetail, attr: &str) {
+pub fn copy_attr(dst: &mut CardDetail, src: &CardDetail, attr: &str) {
     match attr {
         "value" => dst.value = src.value.clone(),
         "label" => dst.label = src.label.clone(),

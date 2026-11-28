@@ -997,7 +997,6 @@ pub fn notes_array(notes: &str) -> Value {
 /// memberships given (always `myContacts`, the star when set), and the `clientData` that lets a
 /// lost create be found again. `groups` are the resource names of the card's labels in this
 /// account.
-#[allow(dead_code)] // the outbound pass (g4) builds every create with it; until then only the tests do
 pub fn person_for_create(card: &Card, starred: bool, groups: &[String], ident: &str) -> Value {
     let mut p = Map::new();
     let any_part = [

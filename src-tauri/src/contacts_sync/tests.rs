@@ -31,6 +31,8 @@ fn ctl(force_full: bool) -> Ctl {
         now: now(),
         force_full,
         full_blocked: false,
+        scope: None,
+        held: Vec::new(),
     }
 }
 
@@ -1081,6 +1083,8 @@ async fn a_429_on_the_due_full_sync_keeps_the_token_until_day_seven() {
             now: later,
             force_full: false,
             full_blocked: false,
+            scope: None,
+            held: Vec::new(),
         },
     )
     .await;
@@ -1100,6 +1104,8 @@ async fn a_429_on_the_due_full_sync_keeps_the_token_until_day_seven() {
             now: later,
             force_full: false,
             full_blocked: true,
+            scope: None,
+            held: Vec::new(),
         },
     )
     .await;
@@ -1123,6 +1129,8 @@ async fn a_429_on_the_due_full_sync_keeps_the_token_until_day_seven() {
             now: late,
             force_full: false,
             full_blocked: true,
+            scope: None,
+            held: Vec::new(),
         },
     )
     .await;

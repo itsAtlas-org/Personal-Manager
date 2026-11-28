@@ -40,6 +40,7 @@ pub mod fold;
 pub mod import;
 pub mod meet;
 pub mod merge;
+pub mod outbox;
 pub mod partial_date;
 pub mod sources;
 pub mod timeline;
@@ -139,15 +140,12 @@ pub const PROVIDER_VCARD: &str = "vcard";
 /// A Google contact (the Google PR).
 pub const PROVIDER_GOOGLE: &str = "google";
 pub const STATE_LINKED: &str = "linked";
-#[allow(dead_code)] // PR B (Google sync) sets these states
 pub const STATE_PENDING_CREATE: &str = "pending_create";
 /// The user ticked "Also delete them from Google" and Google's delete is not confirmed yet.
 pub const STATE_PENDING_DELETE: &str = "pending_delete";
-#[allow(dead_code)] // PR B (Google sync) sets these states
 pub const STATE_GONE: &str = "gone";
 /// A tombstone holding ids only.
 pub const STATE_IGNORED: &str = "ignored";
-#[allow(dead_code)] // PR B (Google sync) sets these states
 pub const STATE_LOCAL_ONLY: &str = "local_only";
 
 const KIND_EMAIL: &str = "email";
@@ -1110,6 +1108,9 @@ pub fn update_person_in(
         return Err(refuse("That person is in Trash. Restore them to edit."));
     }
     let clean = clean_draft(draft)?;
+    // A save that changes a field Google holds marks the person's Google link for sending; one that
+    // changes only PM's own fields (where you met) does not.
+    let watch = outbox::Watch::begin(tx, &[id])?;
 
     // The old details, in display order, to learn whether the old name was ever typed.
     let old_details: Vec<(i64, String, String)> = {
@@ -1214,6 +1215,7 @@ pub fn update_person_in(
     }
     rekey_person(tx, id)?;
     touch_people(tx, &[id])?;
+    watch.finish(tx)?;
     let updated_at: String = tx.query_row(
         "SELECT updated_at FROM people WHERE id = ?1",
         params![id],
@@ -1637,6 +1639,7 @@ pub fn star_people_in(tx: &Connection, ids: &[i64], starred: bool) -> Result<usi
         }
     }
     touch_people(tx, &changed)?;
+    outbox::mark_dirty(tx, &changed)?;
     Ok(changed.len())
 }
 
@@ -1743,14 +1746,24 @@ pub fn rename_label_in(tx: &Connection, label_id: i64, name: &str) -> Result<()>
     if clash {
         return Err(refuse("A label with that name already exists."));
     }
-    let n = tx.execute(
+    let was: Option<String> = tx
+        .query_row(
+            "SELECT name FROM contact_labels WHERE id = ?1",
+            params![label_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(was) = was else {
+        return Err(refuse("That label isn't in PM any more."));
+    };
+    tx.execute(
         "UPDATE contact_labels SET name = ?2, name_key = ?3 WHERE id = ?1",
         params![label_id, name, key],
     )?;
-    if n == 0 {
-        return Err(refuse("That label isn't in PM any more."));
-    }
     touch_people(tx, &carriers_of(tx, label_id)?)?;
+    // Google's group is owed the new name (sent when the account is sending); the name it has now
+    // is remembered, so a listing that only moved the group's etag can't undo the rename.
+    outbox::queue_label_rename(tx, label_id, &was)?;
     Ok(())
 }
 
@@ -1773,6 +1786,8 @@ pub fn delete_label(conn: &Connection, label_id: i64) -> Result<usize> {
 pub fn delete_label_in(tx: &Connection, label_id: i64) -> Result<usize> {
     require_transaction(tx)?;
     let carriers = carriers_of(tx, label_id)?;
+    // Before the row goes: its links to Google's groups go with it, and the group is owed a delete.
+    outbox::queue_label_delete(tx, label_id)?;
     tx.execute(
         "DELETE FROM contact_labels WHERE id = ?1",
         params![label_id],
@@ -1829,6 +1844,7 @@ pub fn label_people_in(tx: &Connection, ids: &[i64], label_id: i64) -> Result<us
         added.push(id);
     }
     touch_people(tx, &added)?;
+    outbox::mark_dirty(tx, &added)?;
     Ok(added.len())
 }
 
@@ -1851,6 +1867,7 @@ pub fn unlabel_people_in(tx: &Connection, ids: &[i64], label_id: i64) -> Result<
         }
     }
     touch_people(tx, &removed)?;
+    outbox::mark_dirty(tx, &removed)?;
     Ok(removed.len())
 }
 

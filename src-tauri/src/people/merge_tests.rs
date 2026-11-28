@@ -61,11 +61,15 @@ fn pairs_on_disk(conn: &Connection) -> Vec<String> {
     rows.map(|r| r.unwrap()).collect()
 }
 
+/// The links as they are on disk: whose, and the copy each holds. Not `dirty_at`: a merge and its Undo
+/// mark a linked Google source for sending (spec 7.5; the mark is safe to keep, since a send is
+/// diffed against a fresh read and sends nothing for a contact that already agrees), which
+/// `a_merge_keeps_every_source_link` pins on its own.
 fn sources_on_disk(conn: &Connection) -> Vec<String> {
     let mut stmt = conn
         .prepare(
             "SELECT id || '|' || IFNULL(person_id, '-') || '|' || IFNULL(etag, '-') || '|' || \
-                    IFNULL(snapshot, '-') || '|' || IFNULL(dirty_at, '-') \
+                    IFNULL(snapshot, '-') \
                FROM person_sources ORDER BY id",
         )
         .unwrap();
@@ -422,7 +426,19 @@ fn a_merge_keeps_every_source_link() {
     let mut ids: Vec<i64> = kept.sources.iter().map(|s| s.id).collect();
     ids.sort_unstable();
     assert_eq!(ids, [one, two], "the survivor keeps every provider link");
-    // Nothing about the link changed but whose it is: etag, snapshot and dirty_at are as they were.
+    // Nothing about the link changed but whose it is: etag and snapshot are as they were, and the
+    // Google link (only) is now marked for sending the merged record.
+    let marked = |id: i64| -> String {
+        conn.query_row(
+            "SELECT dirty_at FROM person_sources WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    // (The helper marks every link as of 1 November; the merge moves only the Google one on.)
+    assert_eq!(marked(one), "2026-11-01T00:00:00.000Z");
+    assert!(marked(two).as_str() > "2026-11-01T00:00:00.000Z");
     let after = sources_on_disk(&conn);
     assert_eq!(after.len(), before.len());
     assert!(after[1].starts_with(&format!("{two}|{a}|")));

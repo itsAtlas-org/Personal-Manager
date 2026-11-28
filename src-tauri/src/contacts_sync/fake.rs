@@ -14,6 +14,7 @@ use std::sync::Mutex;
 use serde_json::{json, Value};
 
 use super::wire::{PeopleWire, Reply, WireError};
+use crate::people_google::classify::Verdict;
 use crate::people_google::plan::{RequestPlan, Verb};
 
 /// What a step answers.
@@ -26,24 +27,91 @@ pub enum Answer {
     Offline,
     /// Google no longer honours the sign-in.
     SignedOut,
+    /// The request went and no answer came back.
+    Lost,
 }
 
 /// One scripted request and its answer.
 pub struct Step {
+    verb: Verb,
     path: String,
     has: Vec<(String, String)>,
     lacks: Vec<String>,
+    /// JSON pointers into the body and the value each must hold.
+    body_has: Vec<(String, Value)>,
+    /// JSON pointers the body must not have.
+    body_lacks: Vec<String>,
     answer: Answer,
 }
 
 impl Step {
     fn on(path: &str, answer: Answer) -> Step {
         Step {
+            verb: Verb::Get,
             path: path.to_string(),
             has: Vec::new(),
             lacks: Vec::new(),
+            body_has: Vec::new(),
+            body_lacks: Vec::new(),
             answer,
         }
+    }
+
+    fn write(verb: Verb, path: &str, answer: Answer) -> Step {
+        let mut step = Step::on(path, answer);
+        step.verb = verb;
+        step
+    }
+
+    /// `updateContact` of `resource`, listing exactly `fields` in `updatePersonFields`.
+    pub fn update(resource: &str, fields: &str, answer: Answer) -> Step {
+        let mut step = Step::write(Verb::Patch, &format!("{resource}:updateContact"), answer);
+        step.has = vec![
+            ("updatePersonFields".into(), fields.into()),
+            ("sources".into(), "READ_SOURCE_TYPE_CONTACT".into()),
+        ];
+        step
+    }
+
+    /// `createContact`.
+    pub fn create(answer: Answer) -> Step {
+        let mut step = Step::write(Verb::Post, "people:createContact", answer);
+        step.has = vec![("sources".into(), "READ_SOURCE_TYPE_CONTACT".into())];
+        step
+    }
+
+    /// `deleteContact` of `resource`.
+    pub fn delete(resource: &str, answer: Answer) -> Step {
+        Step::write(Verb::Delete, &format!("{resource}:deleteContact"), answer)
+    }
+
+    /// `contactGroups.create`.
+    pub fn group_create(answer: Answer) -> Step {
+        Step::write(Verb::Post, "contactGroups", answer)
+    }
+
+    /// `contactGroups.update` of `group` (a rename).
+    pub fn group_rename(group: &str, answer: Answer) -> Step {
+        Step::write(Verb::Put, group, answer)
+    }
+
+    /// `contactGroups.delete` of `group`, with `deleteContacts=false`.
+    pub fn group_delete(group: &str, answer: Answer) -> Step {
+        let mut step = Step::write(Verb::Delete, group, answer);
+        step.has = vec![("deleteContacts".into(), "false".into())];
+        step
+    }
+
+    /// The body must hold `value` at the JSON pointer `at`.
+    pub fn body(mut self, at: &str, value: Value) -> Step {
+        self.body_has.push((at.into(), value));
+        self
+    }
+
+    /// The body must have nothing at the JSON pointer `at`.
+    pub fn body_without(mut self, at: &str) -> Step {
+        self.body_lacks.push(at.into());
+        self
     }
 
     /// A page of the connections listing. Always the pinned parameters.
@@ -119,19 +187,29 @@ impl Script {
         }
     }
 
-    /// Every step was asked for, and nothing but reads went out.
+    /// Every step was asked for. (A write in a script of reads fails where it is sent: each step
+    /// names its own verb.)
     pub fn finished(&self) {
         assert_eq!(
             self.next.load(Ordering::SeqCst),
             self.steps.len(),
             "not every scripted request was sent"
         );
-        assert!(self
-            .sent
+    }
+
+    /// Every request sent so far, in order.
+    pub fn sent(&self) -> Vec<RequestPlan> {
+        self.sent.lock().unwrap().clone()
+    }
+
+    /// How many requests of `verb` were sent.
+    pub fn count(&self, verb: Verb) -> usize {
+        self.sent
             .lock()
             .unwrap()
             .iter()
-            .all(|p| p.verb == Verb::Get));
+            .filter(|p| p.verb == verb)
+            .count()
     }
 }
 
@@ -149,8 +227,8 @@ impl PeopleWire for Script {
         let url = reqwest::Url::parse(&plan.url).expect("a plan is a URL");
         let query: BTreeMap<String, String> = url.query_pairs().into_owned().collect();
         assert!(
-            plan.verb == Verb::Get,
-            "request {i} wasn't a read: nothing is written in this slice"
+            plan.verb == step.verb,
+            "request {i} used another verb than the step names"
         );
         assert_eq!(
             url.path(),
@@ -170,11 +248,34 @@ impl PeopleWire for Script {
                 "request {i}: the query carries {key}"
             );
         }
+        for (at, want) in &step.body_has {
+            let got = plan.body.as_ref().and_then(|b| b.pointer(at));
+            assert_eq!(
+                got,
+                Some(want),
+                "request {i}: the body at {at} isn't what the step names"
+            );
+        }
+        for at in &step.body_lacks {
+            assert!(
+                plan.body.as_ref().and_then(|b| b.pointer(at)).is_none(),
+                "request {i}: the body carries {at}"
+            );
+        }
+        // What the one sender hands back: a body only for a success and the enable link.
+        let reply = |status: u16, body: &Value| {
+            let mut r = Reply::new(plan.method, status, body.to_string());
+            if r.verdict != Verdict::Ok && r.verdict != Verdict::ApiDisabled {
+                r.body = String::new();
+            }
+            r
+        };
         std::future::ready(match &step.answer {
-            Answer::Json(body) => Ok(Reply::new(plan.method, 200, body.to_string())),
-            Answer::Status(status, body) => Ok(Reply::new(plan.method, *status, body.to_string())),
+            Answer::Json(body) => Ok(reply(200, body)),
+            Answer::Status(status, body) => Ok(reply(*status, body)),
             Answer::Offline => Err(WireError::Offline),
             Answer::SignedOut => Err(WireError::SignedOut),
+            Answer::Lost => Err(WireError::Lost),
         })
     }
 }

@@ -46,6 +46,10 @@ pub struct Cursor {
     pub full_at: Option<String>,
     #[serde(default)]
     pub groups_token: Option<String>,
+    /// When PM last listed everything to look for a contact it created and never heard back about
+    /// (spec 7.5, Create): at most one such listing an hour.
+    #[serde(default)]
+    pub lost_full_at: Option<String>,
 }
 
 /// Why a full sync is run now.
@@ -59,6 +63,9 @@ pub enum FullReason {
     ParamsChanged,
     /// The last full sync is past day 6: the token is about to expire.
     Aged,
+    /// A contact PM created was sent 15 minutes ago and no listing has shown it: one full listing,
+    /// to find it by its `pm.uid`.
+    LostCreate,
     // A token Google says has expired (HTTP 410 or the `EXPIRED_SYNC_TOKEN` reason) is not a reason
     // the cursor can know: the listing finds it out, and the pass answers with a full sync.
 }
@@ -117,6 +124,16 @@ impl Cursor {
     }
 }
 
+impl Cursor {
+    /// Whether a listing for a lost create may run now: the last one was over an hour ago.
+    pub fn lost_listing_allowed(&self, now: DateTime<Utc>) -> bool {
+        self.lost_full_at
+            .as_deref()
+            .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+            .is_none_or(|at| now - at.with_timezone(&Utc) >= Duration::hours(1))
+    }
+}
+
 /// The account's cursor: a missing row, an empty or damaged value, or another version reads as the
 /// empty cursor (a full sync).
 pub fn load(conn: &Connection, acct: &str) -> Result<Cursor> {
@@ -162,6 +179,7 @@ mod tests {
             token: token.map(str::to_string),
             full_at: full_day.map(|d| at(d).to_rfc3339()),
             groups_token: None,
+            lost_full_at: None,
         }
     }
 
