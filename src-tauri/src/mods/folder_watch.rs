@@ -30,7 +30,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use notify::{EventKind, RecursiveMode};
-use notify_debouncer_full::{new_debouncer_opt, DebounceEventResult, Debouncer, RecommendedCache};
+use notify_debouncer_full::{
+    new_debouncer_opt, DebounceEventResult, DebouncedEvent, Debouncer, RecommendedCache,
+};
 use tauri::{AppHandle, Manager};
 
 use super::headers::APP_DIR;
@@ -134,6 +136,22 @@ pub fn is_change(kind: &EventKind) -> bool {
 /// Told when loaded folders changed: the paths of the batch, or `None` when events were lost.
 pub type OnChange = Arc<dyn Fn(Option<Vec<PathBuf>>) + Send + Sync>;
 
+/// What a batch of debounced events asks of [`OnChange`]: `Some(None)` to rescan everything,
+/// `Some(Some(paths))` for the paths that changed, `None` for nothing to tell. Since notify 9 a
+/// queue overflow usually arrives as an event flagged for a rescan (often with no path), not as an
+/// error, so that flag means events were lost, as an error does.
+fn batch_change(events: Vec<DebouncedEvent>) -> Option<Option<Vec<PathBuf>>> {
+    if events.iter().any(|e| e.event.need_rescan()) {
+        return Some(None);
+    }
+    let paths: Vec<PathBuf> = events
+        .into_iter()
+        .filter(|e| is_change(&e.event.kind))
+        .flat_map(|e| e.event.paths)
+        .collect();
+    (!paths.is_empty()).then_some(Some(paths))
+}
+
 type Dbc = Debouncer<notify::RecommendedWatcher, RecommendedCache>;
 
 #[derive(Default)]
@@ -189,25 +207,27 @@ impl FolderWatch {
             let notify_me = on_change();
             let handler = move |res: DebounceEventResult| match res {
                 Ok(events) => {
-                    let paths: Vec<PathBuf> = events
-                        .into_iter()
-                        .filter(|e| is_change(&e.event.kind))
-                        .flat_map(|e| e.event.paths)
-                        .collect();
-                    if !paths.is_empty() {
-                        notify_me(Some(paths));
+                    if let Some(change) = batch_change(events) {
+                        notify_me(change);
                     }
                 }
                 // Events were lost (a queue overflow): rescan everything.
                 Err(_) => notify_me(None),
             };
+            // Access events (reads) are never a change (module doc, "No feedback"), so the backend
+            // isn't asked for them. A link inside a folder is refused by the scan, so it is not
+            // followed here either.
+            let config = notify_debouncer_full::Config::default()
+                .with_timeout(DEBOUNCE)
+                .with_notify_config(
+                    notify::Config::default()
+                        .with_event_kinds(notify::EventKindMask::CORE)
+                        .with_follow_symlinks(false),
+                );
             match new_debouncer_opt::<_, notify::RecommendedWatcher, _>(
-                DEBOUNCE,
-                None,
+                config,
                 handler,
                 RecommendedCache::new(),
-                // A link inside a folder is refused by the scan, so it is not followed here either.
-                notify::Config::default().with_follow_symlinks(false),
             ) {
                 Ok(d) => inner.debouncer = Some(d),
                 Err(e) => {
@@ -416,6 +436,24 @@ mod tests {
             AccessMode::Read
         ))));
         assert!(!is_change(&EventKind::Other));
+    }
+
+    #[test]
+    fn a_batch_flagged_for_a_rescan_rescans_everything() {
+        let ev = |e: notify::Event| DebouncedEvent::new(e, std::time::Instant::now());
+        let edit =
+            || ev(notify::Event::new(EventKind::Modify(ModifyKind::Any)).add_path("a".into()));
+        let read = ev(notify::Event::new(EventKind::Access(AccessKind::Read)).add_path("b".into()));
+        // notify 9 reports a lost-events overflow as an event with the rescan flag and no path.
+        let lost = ev(notify::Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan));
+        assert_eq!(
+            batch_change(vec![edit()]),
+            Some(Some(vec![PathBuf::from("a")]))
+        );
+        assert_eq!(batch_change(vec![read.clone()]), None);
+        assert_eq!(batch_change(vec![]), None);
+        assert_eq!(batch_change(vec![edit(), lost.clone()]), Some(None));
+        assert_eq!(batch_change(vec![read, lost]), Some(None));
     }
 
     /// The real watcher over a real folder: an edit under `app/` and a new `manifest.json` are

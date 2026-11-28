@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.209.1-alpha",
+    date: "2026-11-28",
+    highlights: [
+      "Under-the-hood tidying: routine updates to the building blocks underneath PM, bundled together. The compression PM uses for backups gets its makers' security fix, the part that writes your exports gets small fixes for reading unusual zip files, and the editor inside the Pinboard mod gets fixes for typing, scrolling and right-to-left text. The part that watches your local folders (and a mod's own folder while you develop it) moves to its next major version, with fixes for renamed files and for very large folders, and it no longer asks the system to report files merely being opened or read. When the system reports that it dropped some changes, PM now looks the folder over again instead of missing them. The rest are updates to the tools PM is built and checked with.",
+    ],
+  },
+  {
     version: "3.209.0-alpha",
     date: "2026-11-28",
     highlights: [
