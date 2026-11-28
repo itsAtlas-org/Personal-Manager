@@ -26,6 +26,8 @@
 //      (`people::`, `commands::people`, `people_google`, `contacts_sync`).
 //   5. The write path calls no model.
 //   6. No other module both holds a People API URL and can send something other than a read.
+//   7. Deny by default: only the modules on MAY_NAME_ADDRESS_BOOK name the address book at all,
+//      so a module that builds a model's context without calling a gateway can't slip past rule 4.
 // And the gate checks its own lists against the code, so a new or renamed write command can't
 // quietly fall outside it: the commands contacts_google.rs defines, the wrappers ipc.ts declares and
 // the names eslint.config.js restricts must all be the ones listed here.
@@ -116,8 +118,8 @@ const MAY_NAME_PEOPLE = new Map([
   ["src-tauri/src/projects.rs", /\bcrate::people::touch_people\b/g],
 ]);
 
-/** What a model path (or a mod, or the MCP server) must never name. */
-const FORBIDDEN_ON_MODEL_PATH = [
+/** The ways Rust names the address book and its Google sync. */
+const ADDRESS_BOOK = [
   [/\bcontacts_google\b/, "the contacts write commands' module"],
   [/\bcontacts_io\b/, "the contacts sender"],
   [/\bcontacts_wire\b/, "the contacts sender's wire"],
@@ -125,6 +127,28 @@ const FORBIDDEN_ON_MODEL_PATH = [
   [/\bpeople_google\b/, "the Google Contacts core"],
   [/\bpeople::/, "the address book (E13)"],
   [/\bcommands::people\b/, "the address book's commands (E13)"],
+];
+
+/** Deny by default (rule 7): the Rust that may name the address book at all, each entry a file or a
+ *  folder (ending in `/`) with the reason it does. Rule 4 only sees a module that calls a gateway,
+ *  and a module that builds a model's context without calling one (calendar_ask.rs, a briefing
+ *  helper) would slip past it, so every other file is kept off the address book here. Add a module
+ *  only when nothing it produces reaches a model, a mod or the MCP server. */
+export const MAY_NAME_ADDRESS_BOOK = [
+  ["src-tauri/src/people/", "the address book itself"],
+  ["src-tauri/src/people_google/", "the Google Contacts core: mapping, merge and request plans"],
+  ["src-tauri/src/contacts_sync/", "the Google Contacts sync"],
+  ["src-tauri/src/contacts_accounts.rs", "the accounts' links and sync settings"],
+  ["src-tauri/src/commands/people.rs", "the address book's own commands"],
+  ["src-tauri/src/commands/contacts_google.rs", "the Google Contacts commands"],
+  ["src-tauri/src/commands/mod.rs", "declares the command modules and re-exports them"],
+  ["src-tauri/src/lib.rs", "names every module and registers every command"],
+  ["src-tauri/src/db/migrations.rs", "the schema's own words in SQL comments, no contact value"],
+];
+
+/** What a model path (or a mod, or the MCP server) must never name. */
+const FORBIDDEN_ON_MODEL_PATH = [
+  ...ADDRESS_BOOK,
   [/\bauthorized_send(_with)?\b/, "an authorised Google request"],
   [/people\.googleapis\.com|\bPEOPLE_API\b/, "the Google People API"],
   ...COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
@@ -256,6 +280,38 @@ export function scan(root) {
       `only ${modelPath.length} model-path modules found (expected at least ${MODEL_PATH_FLOOR}) — ` +
         `the matching has stopped working, not the model calls gone away`,
     );
+  }
+
+  // 7. Deny by default: outside the allow-list no Rust file names the address book (what ships,
+  //    comments aside, with the project rename's one timestamp call scrubbed as in rule 4). A file
+  //    rule 4 already reports is not reported twice.
+  const covers = (entry, path) => path === entry || (entry.endsWith("/") && path.startsWith(entry));
+  for (const [entry, reason] of MAY_NAME_ADDRESS_BOOK) {
+    if (!reason.trim() || !rust.some(([path]) => covers(entry, path))) {
+      problems.push(
+        `MAY_NAME_ADDRESS_BOOK lists \`${entry}\` with no reason or no such file; fix or drop it`,
+      );
+    }
+  }
+  const reported = new Set(kept.map(([path]) => path));
+  for (const [path, raw] of rust) {
+    if (MAY_NAME_ADDRESS_BOOK.some(([entry]) => covers(entry, path)) || reported.has(path))
+      continue;
+    const scrub = MAY_NAME_PEOPLE.get(path);
+    const code = shipped(raw)
+      .split("\n")
+      .map((line) => (line.trimStart().startsWith("//") ? "" : line))
+      .join("\n");
+    const text = scrub ? code.replace(scrub, (m) => " ".repeat(m.length)) : code;
+    for (const [re, what] of ADDRESS_BOOK) {
+      const at = where(path, text, re);
+      if (at) {
+        problems.push(
+          `${at} names ${what} but is not on MAY_NAME_ADDRESS_BOOK; add it there only if nothing ` +
+            `it produces reaches a model, a mod or the MCP server`,
+        );
+      }
+    }
   }
 
   // 5. The write path calls no model.

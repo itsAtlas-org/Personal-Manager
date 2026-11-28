@@ -143,7 +143,9 @@ release remain the open post-v1 work.
     then Google's read and merged; `outbound.rs` is the sending half), `people_google/` (the pure
     core: mapping, the three-way merge, request plans, the error classifier) and
     `commands/contacts_google.rs`, whose private `contacts_io::Sender` (its `PeopleWire::send`) is the
-    only code that sends a change to Google (INVARIANTS.md I-40, gated by `just contacts-write-fence`).
+    only code that sends a change to Google (INVARIANTS.md I-40, gated by `just contacts-write-fence`,
+    which also fails any Rust file that names the address book without a reasoned entry on its
+    `MAY_NAME_ADDRESS_BOOK` list: add one only when nothing it produces reaches a model, a mod or the MCP server).
     A Google reply's body never reaches an error or a log, except the console link `api_disabled_error`
     copies out of the People-API-off 403 (a Google console host, URL characters only); sign-in lives under `google_oauth_token_contacts::<email>`
     in the keychain. A dev build refuses every change unless `PM_CONTACTS_WRITE_ALLOW` names one

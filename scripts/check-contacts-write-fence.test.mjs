@@ -12,7 +12,12 @@ import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { ACCOUNT_COMMANDS, scan, WRITE_COMMANDS } from "./check-contacts-write-fence.mjs";
+import {
+  ACCOUNT_COMMANDS,
+  MAY_NAME_ADDRESS_BOOK,
+  scan,
+  WRITE_COMMANDS,
+} from "./check-contacts-write-fence.mjs";
 
 const roots = [];
 afterEach(() => {
@@ -41,6 +46,9 @@ function fixture(extra = {}) {
     "src-tauri/src/people_google/plan.rs": `const API: &str = "https://people.googleapis.com/v1";\nenum Verb { Post }`,
     "src-tauri/src/contacts_accounts.rs": `const ME_URL: &str = "https://people.googleapis.com/v1/people/me";`,
     "src-tauri/src/people/outbox.rs": `pub fn mark_dirty() {}`,
+    "src-tauri/src/commands/people.rs": `use crate::people::list_people;`,
+    "src-tauri/src/commands/mod.rs": `pub mod people;\npub use contacts_google::*;`,
+    "src-tauri/src/db/migrations.rs": `// people::PROVIDERS`,
     "src-tauri/src/mods/host.rs": `fn host() {}`,
     "src-tauri/src/mcp_shim.rs": `fn shim() {}`,
     "src/lib/ipc.ts": `export const syncContactsNow = () => invoke<number>("sync_contacts_now");\n${wrappers.join("")}export const last = 1;\n`,
@@ -145,6 +153,53 @@ describe("contacts write fence", () => {
     expect(
       problems({ "src-tauri/src/mcp_shim/tools.rs": `use crate::people::search_people;` }),
     ).toMatch(/tools\.rs:1 is a mod's or the MCP server's Rust and names the address book/);
+  });
+
+  it("denies by default: a module off the allow-list can't name the address book, gateway or not", () => {
+    // Nothing here calls a gateway, so rule 4 can't see it; the allow-list does.
+    expect(problems({ "src-tauri/src/new_helper.rs": `use crate::people::list_people;` })).toMatch(
+      /new_helper\.rs:1 names the address book \(E13\) but is not on MAY_NAME_ADDRESS_BOOK/,
+    );
+    expect(
+      problems({ "src-tauri/src/calendar_ask.rs": `use crate::people_google::map::to_card;` }),
+    ).toMatch(
+      /calendar_ask\.rs:1 names the Google Contacts core but is not on MAY_NAME_ADDRESS_BOOK/,
+    );
+    expect(
+      problems({ "src-tauri/src/commands/briefing.rs": `use crate::contacts_sync::status;` }),
+    ).toMatch(/briefing\.rs:1 names the Google Contacts sync but is not on/);
+    // A file inside an allowed folder is covered, as is the project rename's one timestamp call.
+    expect(problems({ "src-tauri/src/people/new_part.rs": `use crate::people_google::map;` })).toBe(
+      "",
+    );
+    expect(
+      problems({ "src-tauri/src/projects.rs": `crate::people::touch_people(conn, &ids)?;` }),
+    ).toBe("");
+    // A comment is a mention, not a use; test code does not ship.
+    expect(
+      problems({
+        "src-tauri/src/calendar.rs": `/// read like \`people::meet\`\nfn f() {}\n#[cfg(test)]\nmod t { use crate::people::x; }`,
+      }),
+    ).toBe("");
+  });
+
+  it("reports a file that is both on a model path and off the allow-list once", () => {
+    const text = problems({
+      "src-tauri/src/briefing.rs": `use crate::openrouter::complete;\nuse crate::people::list_people;`,
+    });
+    expect(text.match(/briefing\.rs/g)).toHaveLength(1);
+  });
+
+  it("fails when an allow-list entry has no file, so it can't go stale", () => {
+    expect(problems({ "src-tauri/src/db/migrations.rs": null })).toMatch(
+      /MAY_NAME_ADDRESS_BOOK lists `src-tauri\/src\/db\/migrations\.rs` with no reason or no such file/,
+    );
+  });
+
+  it("gives every allow-list entry a reason", () => {
+    for (const [entry, reason] of MAY_NAME_ADDRESS_BOOK) {
+      expect(reason.trim(), entry).not.toBe("");
+    }
   });
 
   it("counts a model gateway as a model path even when it names no other gateway", () => {

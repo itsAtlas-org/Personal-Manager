@@ -117,7 +117,8 @@ parties' personal data: they live in the encrypted store, travel in every backup
 be read by everyone who can open a shared vault; Google sync runs only on the profile that holds the
 account's sign-in. They never reach a model, a mod or the connected-apps socket: no code on a model
 path, in a mod or on that socket may name the address book, the People API or the sender, and
-`just contacts-write-fence` fails the build if it does (INVARIANTS.md I-40, I-17). Reports of a
+`just contacts-write-fence` fails the build if it does, and also if any other Rust file names the
+address book without a reasoned entry on its allow-list (INVARIANTS.md I-40, I-17). Reports of a
 way around any of that are in scope.
 
 **Connected apps: the one standing inbound surface.** Everything above is traffic PM sends. PM can also

@@ -1135,7 +1135,10 @@ names the address book (`people::`, `commands::people`: E13); and no other modul
 beside anything that could send more than a read. `scripts/check-contacts-write-fence.mjs`
 (`just contacts-write-fence`) and an `eslint.config.js` import rule fail the build when any of that
 slips, and the fence checks its own lists of commands and wrappers against contacts_google.rs,
-ipc.ts and the ESLint rule. (The one thing a model-path module may take from `people::` is
+ipc.ts and the ESLint rule. It also denies by default: only the modules on its
+`MAY_NAME_ADDRESS_BOOK` list, each with a one-line reason, may name the address book at all, so a
+module that builds a model's context without calling a gateway can't slip past the model-path rule.
+(The one thing a model-path module may take from `people::` is
 `touch_people`, which the project rename uses to move the people linked to it: a timestamp, no
 contact value.)
 

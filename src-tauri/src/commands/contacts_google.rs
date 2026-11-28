@@ -198,15 +198,23 @@ pub async fn link_google_contacts(
 }
 
 /// What a link writes to the store, in the caller's one guard: the account's row and mode, its sending
-/// choice gone (a read-only consent can't carry sending along; the grant on record stays) and the
-/// last copy's note gone too, so the status reads the new link's own state and not the date and
-/// skipped count of a copy made under an earlier link. Says whether sending was on.
+/// choice gone (a read-only consent can't carry sending along; the grant on record stays) and, when
+/// it could no longer describe the account, the last copy's note gone too, so the status reads the
+/// new link's own state and not the date and skipped count of a copy made under an earlier link.
+/// The note goes for an account with no row before this link (new, or let go of after a copy) and
+/// for Copy once, whose pass is always a full one and writes it again; a Keep in sync link of an
+/// account that still has its row (a reconnect) keeps it, because its next pass resumes from the
+/// stored token and is not a full sync, so nothing would write the note back. Says whether sending
+/// was on.
 fn record_link(conn: &rusqlite::Connection, email: &str, mode: SyncMode) -> Result<bool> {
+    let was_linked = contacts_accounts::is_linked(conn, email)?;
     contacts_accounts::upsert_source(conn, email)?;
     contacts_accounts::set_sync_mode(conn, email, Some(mode))?;
     let had_sending = contacts_accounts::writing_choice(conn, email)?.is_some();
     contacts_accounts::set_writing_choice(conn, email, None)?;
-    contacts_accounts::set_full_sync(conn, email, None)?;
+    if !was_linked || mode == SyncMode::Once {
+        contacts_accounts::set_full_sync(conn, email, None)?;
+    }
     Ok(had_sending)
 }
 
@@ -364,18 +372,38 @@ pub(crate) async fn release_finished_copy(
         .is_some())
 }
 
-/// Whether the store a finished copy ran in (`copied_in`) is still the open one (`now`): a vault
-/// opened meanwhile has its own account of this address, which a release must not reach. A pure
-/// fn so the epoch half of the check is tested without an app.
-fn copy_epoch_holds(copied_in: u64, now: u64) -> bool {
-    copied_in == now
+/// Whether a release is still owed, the whole decision in one pure fn so a test can pin every
+/// half of it. Not a finished copy (`copied_in` is `None`: Stop syncing, Forget, a switch) it is
+/// always owed. A finished copy lets go of the sign-in only in the store it ran in (`copied_in` is
+/// still the open `now`: a vault opened meanwhile has its own account of this address, which a
+/// release must not reach) and only while the account is still linked and still Copy once
+/// (choosing Keep in sync, Stop syncing or Forget while the pass ran leaves it as it is).
+fn copy_release_still_owed(
+    copied_in: Option<u64>,
+    now: u64,
+    linked: bool,
+    mode: Option<SyncMode>,
+) -> bool {
+    match copied_in {
+        None => true,
+        Some(epoch) => epoch == now && linked && mode == Some(SyncMode::Once),
+    }
 }
 
-/// Whether a finished copy may let go of the account's sign-in: the account is still linked and still
-/// Copy once. (The store epoch is checked beside it, by [`copy_epoch_holds`] in [`release_inner`].)
-fn copy_release_applies(conn: &rusqlite::Connection, email: &str) -> Result<bool> {
-    Ok(contacts_accounts::is_linked(conn, email)?
-        && contacts_accounts::sync_mode(conn, email)? == Some(SyncMode::Once))
+/// [`copy_release_still_owed`] for the account as the store holds it: the one question
+/// [`release_inner`] asks, before the revoke and again after it.
+fn release_still_owed(
+    conn: &rusqlite::Connection,
+    email: &str,
+    copied_in: Option<u64>,
+    now: u64,
+) -> Result<bool> {
+    Ok(copy_release_still_owed(
+        copied_in,
+        now,
+        contacts_accounts::is_linked(conn, email)?,
+        contacts_accounts::sync_mode(conn, email)?,
+    ))
 }
 
 /// The one release: `copied_in` is `Some(epoch)` for a finished copy (see [`release_finished_copy`]),
@@ -394,14 +422,9 @@ async fn release_inner(
     // so a refresh already in flight can't save its token back after it, and no link, switch or Stop
     // syncing can change the account between the check below and the delete.
     let _refresh = oauth_loopback::refresh_lock(&token_key).await;
-    let still_owed =
-        |conn: &rusqlite::Connection| -> Result<bool> {
-            match copied_in {
-                None => Ok(true),
-                Some(epoch) => Ok(copy_epoch_holds(epoch, state.store_epoch())
-                    && copy_release_applies(conn, &email)?),
-            }
-        };
+    let still_owed = |conn: &rusqlite::Connection| -> Result<bool> {
+        release_still_owed(conn, &email, copied_in, state.store_epoch())
+    };
     // Read the account's users under a short lock, released before the revoke's await.
     let plan = {
         let conn = state.conn()?;
@@ -1479,81 +1502,114 @@ mod tests {
         }
     }
 
-    /// A finished copy lets go of the sign-in only while the account is still the Copy once one it
-    /// copied: choosing Keep in sync, Stop syncing or Forget while the pass ran leaves it as it is.
+    /// Linking an account again clears the earlier copy's date and skipped count only when it can no
+    /// longer describe the account: no row before the link (new, or let go of after a copy), or Copy
+    /// once, whose pass is a full one and writes the note again. A Keep in sync relink of an account
+    /// that still has its row keeps it, since its next pass is not a full sync. Sending always goes
+    /// off, and another account's note is never touched.
     #[test]
-    fn a_finished_copy_lets_go_only_of_an_account_still_copy_once() {
+    fn linking_again_clears_the_earlier_copys_note_only_when_it_is_stale() {
         let (_dir, conn) = super::super::shared::temp_db();
-        let applies = |conn: &rusqlite::Connection| copy_release_applies(conn, "me@example.com");
-        // Not linked at all.
-        assert!(!applies(&conn).unwrap());
-        // Linked, Copy once: the copy it made is let go.
-        contacts_accounts::upsert_source(&conn, "me@example.com").unwrap();
-        contacts_accounts::set_sync_mode(&conn, "me@example.com", Some(SyncMode::Once)).unwrap();
-        assert!(applies(&conn).unwrap());
-        // The user chose Keep in sync while the pass ran.
-        contacts_accounts::set_sync_mode(&conn, "me@example.com", Some(SyncMode::Live)).unwrap();
-        assert!(!applies(&conn).unwrap());
-        // Or Stop syncing: no mode, no row.
-        contacts_accounts::set_sync_mode(&conn, "me@example.com", None).unwrap();
-        assert!(!applies(&conn).unwrap());
-        contacts_accounts::set_sync_mode(&conn, "me@example.com", Some(SyncMode::Once)).unwrap();
-        contacts_accounts::remove_source(&conn, "me@example.com").unwrap();
-        assert!(!applies(&conn).unwrap());
-    }
-
-    /// Linking an account again starts its status over: the earlier copy's date and skipped count go,
-    /// sending goes off, and another account's note is left alone.
-    #[test]
-    fn linking_again_clears_the_earlier_copys_note() {
-        let (_dir, conn) = super::super::shared::temp_db();
+        let me = "me@example.com";
         let note = |at: &str| contacts_accounts::FullSync {
             at: at.to_string(),
             skipped: 3,
         };
-        contacts_accounts::set_full_sync(
-            &conn,
-            "me@example.com",
-            Some(note("2026-11-01T10:00:00Z")),
-        )
-        .unwrap();
-        contacts_accounts::set_full_sync(
-            &conn,
-            "you@example.com",
-            Some(note("2026-11-02T10:00:00Z")),
-        )
-        .unwrap();
-        contacts_accounts::set_writing_choice(&conn, "me@example.com", Some(Choice::On)).unwrap();
-        for mode in [SyncMode::Once, SyncMode::Live] {
-            let sending = record_link(&conn, "me@example.com", mode).unwrap();
-            let copies = contacts_accounts::full_syncs(&conn).unwrap();
-            assert!(!copies.contains_key("me@example.com"));
-            assert!(copies.contains_key("you@example.com"));
-            assert_eq!(
-                contacts_accounts::sync_mode(&conn, "me@example.com").unwrap(),
-                Some(mode)
+        let put = |who: &str, at: &str| {
+            contacts_accounts::set_full_sync(&conn, who, Some(note(at))).unwrap()
+        };
+        let has_note = || {
+            contacts_accounts::full_syncs(&conn)
+                .unwrap()
+                .contains_key(me)
+        };
+        put("you@example.com", "2026-11-02T10:00:00Z");
+
+        // 1. No row before the link (an earlier copy was let go of): the note goes, Live or Once.
+        for mode in [SyncMode::Live, SyncMode::Once] {
+            contacts_accounts::remove_source(&conn, me).unwrap();
+            put(me, "2026-11-01T10:00:00Z");
+            contacts_accounts::set_writing_choice(&conn, me, Some(Choice::On)).unwrap();
+            let sending = record_link(&conn, me, mode).unwrap();
+            assert!(
+                !has_note(),
+                "a new link of {mode:?} starts without the old note"
             );
-            assert_eq!(
-                contacts_accounts::writing_choice(&conn, "me@example.com").unwrap(),
-                None
-            );
-            // Only the first link found sending on.
-            assert_eq!(sending, mode == SyncMode::Once);
-            contacts_accounts::set_full_sync(
-                &conn,
-                "me@example.com",
-                Some(note("2026-11-03T10:00:00Z")),
-            )
-            .unwrap();
+            assert_eq!(contacts_accounts::sync_mode(&conn, me).unwrap(), Some(mode));
+            assert_eq!(contacts_accounts::writing_choice(&conn, me).unwrap(), None);
+            assert!(sending);
+        }
+
+        // 2. Still linked, Keep in sync again (a reconnect): the note stays, sending still goes off.
+        record_link(&conn, me, SyncMode::Live).unwrap();
+        put(me, "2026-11-03T10:00:00Z");
+        contacts_accounts::set_writing_choice(&conn, me, Some(Choice::On)).unwrap();
+        assert!(record_link(&conn, me, SyncMode::Live).unwrap());
+        assert!(has_note(), "a Keep in sync relink keeps the skipped count");
+        assert_eq!(contacts_accounts::writing_choice(&conn, me).unwrap(), None);
+        // Also when it moves to Keep in sync from Copy once with its row still there.
+        record_link(&conn, me, SyncMode::Once).unwrap();
+        put(me, "2026-11-04T10:00:00Z");
+        record_link(&conn, me, SyncMode::Live).unwrap();
+        assert!(has_note());
+
+        // 3. Still linked, Copy once: the forced full pass writes the note again, so it goes now.
+        record_link(&conn, me, SyncMode::Once).unwrap();
+        assert!(!has_note(), "a Copy once link starts its note over");
+
+        // Another account's note is never touched.
+        assert!(contacts_accounts::full_syncs(&conn)
+            .unwrap()
+            .contains_key("you@example.com"));
+    }
+
+    /// The whole release decision, every combination: a release that is not for a finished copy is
+    /// always owed; a finished copy's only in the store it ran in AND while the account is still
+    /// linked and Copy once. A release that dropped either half fails a row here.
+    #[test]
+    fn a_release_is_owed_by_the_whole_decision_not_half_of_it() {
+        let modes = [None, Some(SyncMode::Once), Some(SyncMode::Live)];
+        for now in [7, 8] {
+            for linked in [false, true] {
+                for mode in modes {
+                    // Not a finished copy: nothing to check.
+                    assert!(copy_release_still_owed(None, now, linked, mode));
+                    // A finished copy that ran in store 7.
+                    let owed = copy_release_still_owed(Some(7), now, linked, mode);
+                    let expected = now == 7 && linked && mode == Some(SyncMode::Once);
+                    assert_eq!(owed, expected, "now {now}, linked {linked}, mode {mode:?}");
+                }
+            }
         }
     }
 
-    /// The epoch half of the same check: another vault opened while the copy ran, or the pass's own.
+    /// The same decision read from the store, the way release_inner asks it.
     #[test]
-    fn a_finished_copy_lets_go_only_in_the_store_it_ran_in() {
-        assert!(copy_epoch_holds(7, 7));
-        assert!(!copy_epoch_holds(7, 8));
-        assert!(!copy_epoch_holds(8, 7));
+    fn the_release_reads_the_account_as_the_store_holds_it() {
+        let (_dir, conn) = super::super::shared::temp_db();
+        let me = "me@example.com";
+        let owed = |conn: &rusqlite::Connection, ran_in: u64, now: u64| {
+            release_still_owed(conn, me, Some(ran_in), now).unwrap()
+        };
+        // Not linked at all.
+        assert!(!owed(&conn, 1, 1));
+        // Linked, Copy once, same store: the copy it made is let go.
+        contacts_accounts::upsert_source(&conn, me).unwrap();
+        contacts_accounts::set_sync_mode(&conn, me, Some(SyncMode::Once)).unwrap();
+        assert!(owed(&conn, 1, 1));
+        // Another vault opened meanwhile.
+        assert!(!owed(&conn, 1, 2));
+        // The user chose Keep in sync while the pass ran.
+        contacts_accounts::set_sync_mode(&conn, me, Some(SyncMode::Live)).unwrap();
+        assert!(!owed(&conn, 1, 1));
+        // Or Stop syncing: no mode, no row.
+        contacts_accounts::set_sync_mode(&conn, me, None).unwrap();
+        assert!(!owed(&conn, 1, 1));
+        contacts_accounts::set_sync_mode(&conn, me, Some(SyncMode::Once)).unwrap();
+        contacts_accounts::remove_source(&conn, me).unwrap();
+        assert!(!owed(&conn, 1, 1));
+        // Not a finished copy: owed whatever the store holds.
+        assert!(release_still_owed(&conn, me, None, 5).unwrap());
     }
 
     /// Dev builds change only the label `PM_CONTACTS_WRITE_ALLOW` names: contacts read to be in it,
