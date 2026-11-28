@@ -49,6 +49,18 @@ impl World {
         std::fs::create_dir(self.folder()).unwrap();
         std::fs::set_permissions(self.folder(), std::fs::Permissions::from_mode(0o700)).unwrap();
     }
+
+    /// What a crashed run leaves: a socket file nobody listens on, and its pid file. A process
+    /// another test forks in this binary holds a copy of every open descriptor until it execs, so
+    /// under a full parallel run the dropped listener can still answer for a moment; wait (at most
+    /// five seconds) until the socket reads as stale, which is the state these tests start from.
+    fn leave_a_crashed_run(&self) {
+        drop(self.bind().unwrap());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while probe(&self.socket()) != Probe::Stale && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
 }
 
 fn mode(path: &Path) -> u32 {
@@ -177,7 +189,7 @@ async fn a_live_listener_is_never_taken_over() {
 #[tokio::test]
 async fn a_stale_pid_file_is_recovered() {
     let w = World::new();
-    drop(w.bind().unwrap());
+    w.leave_a_crashed_run();
     // A process that can't exist (past the largest pid).
     std::fs::write(w.pid_file(), "4194999\n").unwrap();
     let _listener = w.bind().unwrap();
@@ -189,7 +201,7 @@ async fn a_stale_pid_file_is_recovered() {
 #[tokio::test]
 async fn a_pid_file_with_nonsense_in_it_is_stale() {
     let w = World::new();
-    drop(w.bind().unwrap());
+    w.leave_a_crashed_run();
     std::fs::write(w.pid_file(), "not a pid").unwrap();
     assert!(w.bind().is_ok());
 }
@@ -272,7 +284,7 @@ async fn a_pid_file_naming_a_live_copy_of_pm_stops_the_start() {
 #[tokio::test]
 async fn a_pid_file_naming_some_other_program_is_stale() {
     let w = World::new();
-    drop(w.bind().unwrap());
+    w.leave_a_crashed_run();
     // A running process that is not PM (a reused pid, in real life).
     let other = Child(
         std::process::Command::new("sleep")
