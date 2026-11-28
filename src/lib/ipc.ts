@@ -474,7 +474,7 @@ export const getPref = (key: string) => invoke<string | null>("get_pref", { key 
 
 /** Persist a UI preference blob. The backend only accepts a fixed allowlist of keys
  *  (`WEBVIEW_PREFS` in settings.rs: `appearance`, `project_ui`, `milestone_ui`, `calendar_ui`,
- *  `backup_ui`), so this can't touch schema-critical settings. Developer mode is not one of them:
+ *  `backup_ui`, `contacts_ui`), so this can't touch schema-critical settings. Developer mode is not one of them:
  *  it is Rust's alone, per device (`devModeState` / `devModeSwitch`). Neither is `pinboard`: the
  *  Pinboard is a mod now and its old board row is a frozen snapshot only Rust reads. */
 export const setPref = (key: string, value: string) => invoke<void>("set_pref", { key, value });

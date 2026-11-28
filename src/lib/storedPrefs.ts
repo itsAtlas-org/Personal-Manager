@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The three UI-preference blobs that hold USER CONTENT, kept in the encrypted `settings` table
+// The UI-preference blobs that hold USER CONTENT, kept in the encrypted `settings` table
 // instead of the webview's localStorage.
 //
 // WHY THESE THREE AND NOT THE REST. The per-project milestone sort is keyed by PROJECT NAME; the
@@ -11,7 +11,9 @@
 // SQLCipher store that exists to hold exactly this, absent from a `.pmbackup` (pack.rs archives the
 // DB snapshot and the vault, not the webview profile), and described in the "remove PM data" panel
 // as "on-device interface preferences". View state — view mode, panel sizes, theme, fold state, the
-// calendar cursor — is genuine chrome and deliberately STAYS in localStorage.
+// calendar cursor — is genuine chrome and deliberately STAYS in localStorage. A fourth, `contacts_ui`,
+// holds the Google account the last new person went to: an email address, so it lives beside the
+// others (its adoption only carries over a copy a pre-release Contacts build wrote to localStorage).
 //
 // THE TRICK THAT KEEPS THE DIFF SMALL: every read site is a synchronous `useState` initialiser or an
 // effect body, and `getPref` is async. So this module owns a module-level cache, hydrated once per
@@ -34,11 +36,11 @@
 import { announceStoredPref, getPref, onStoredPref, setPref } from "./ipc";
 import { subscribeUntilCleanup } from "./subscribe";
 
-/** The three store keys. Each is its own row: `project_ui` is rewritten whole by useSidebarSplit on
+/** The store keys. Each is its own row: `project_ui` is rewritten whole by useSidebarSplit on
  *  every divider drag, so anything folded in there is silently deleted on the next drag. */
-export type StoredPrefKey = "milestone_ui" | "calendar_ui" | "backup_ui";
+export type StoredPrefKey = "milestone_ui" | "calendar_ui" | "backup_ui" | "contacts_ui";
 
-const KEYS: readonly StoredPrefKey[] = ["milestone_ui", "calendar_ui", "backup_ui"];
+const KEYS: readonly StoredPrefKey[] = ["milestone_ui", "calendar_ui", "backup_ui", "contacts_ui"];
 
 /** A stored blob is JSON we wrote; every FIELD is still validated by the module that reads it, so a
  *  hand-edited or newer-build row degrades to that module's fallback rather than throwing. */
@@ -50,6 +52,7 @@ const cache: Record<StoredPrefKey, PrefBlob> = {
   milestone_ui: EMPTY,
   calendar_ui: EMPTY,
   backup_ui: EMPTY,
+  contacts_ui: EMPTY,
 };
 
 let hydrated = false;
@@ -112,7 +115,7 @@ export function followStoredPrefs(): () => void {
 }
 
 /**
- * Read all three blobs from the store once per session, adopting any pre-upgrade localStorage copy.
+ * Read every blob from the store once per session, adopting any pre-upgrade localStorage copy.
  *
  * Idempotent and one-shot: a second call while the first is in flight shares its promise, and a call
  * after it resolved is a no-op — StrictMode's double-invoked effect must not double-read. A REJECTED
@@ -192,6 +195,7 @@ const CAL_HIDDEN_LS = "pm.calendar.hidden";
 /** The composite that followed this prefix — `<destination>.<account ?? "">` — IS the stored id, so
  *  the account may be empty and may itself contain dots (it is an email address). Nothing splits it. */
 const BACKUP_DISMISSED_LS_PREFIX = "pm.backup.reconcileDismissed.";
+const CONTACTS_LAST_ACCOUNT_LS = "pm.contacts.lastAccount";
 
 const ADOPT: Record<StoredPrefKey, () => Adopted | null> = {
   milestone_ui: () => {
@@ -244,6 +248,12 @@ const ADOPT: Record<StoredPrefKey, () => Adopted | null> = {
       return null; // localStorage unavailable (private mode / disabled)
     }
     return from.length ? { blob: { reconcileDismissed: dismissed }, from } : null;
+  },
+
+  contacts_ui: () => {
+    const raw = readLs(CONTACTS_LAST_ACCOUNT_LS);
+    if (raw === null) return null;
+    return { blob: { lastAccount: raw }, from: [CONTACTS_LAST_ACCOUNT_LS] };
   },
 };
 

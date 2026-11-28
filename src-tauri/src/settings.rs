@@ -516,6 +516,10 @@ pub fn set_time_zone(state: State<'_, AppState>, zone: String) -> Result<()> {
 /// than joining `project_ui`: `useSidebarSplit` rewrites that blob whole on every divider drag, so a
 /// co-tenant would be silently deleted.
 ///
+/// `contacts_ui` is the fourth for the same reason: it holds the Google account the last new person
+/// was sent to, an email address (the Contacts sync's add-to-Google tick holds none and stays in
+/// `localStorage`).
+///
 /// `dev_mode` is no longer one of them: developer mode is per device and decides whether unsigned
 /// mods may install and run, so the page can't write it (`mods::devmode`, the `dev_mode_state` and
 /// `dev_mode_switch` commands). The old row stays in the store, never read by anything.
@@ -531,6 +535,7 @@ const WEBVIEW_PREFS: &[&str] = &[
     "milestone_ui",
     "calendar_ui",
     "backup_ui",
+    "contacts_ui",
 ];
 
 /// Read a UI preference blob the webview previously stored (theme axes, sidebar and calendar
@@ -845,8 +850,8 @@ mod tests {
     #[test]
     fn webview_prefs_allowlist_excludes_sensitive_settings() {
         // I-04: get_pref/set_pref gate on this list, so a compromised webview can read or write ONLY
-        // its own UI blobs. Lock it: the five UI keys are in, and schema-critical / sensitive rows
-        // are out — a future edit that accidentally adds one trips this test. The last three carry
+        // its own UI blobs. Lock it: the six UI keys are in, and schema-critical / sensitive rows
+        // are out — a future edit that accidentally adds one trips this test. The last four carry
         // user content (project names, calendar ids, backup account ids) that used to sit in the
         // webview's plaintext localStorage, so dropping one of them silently sends it back there.
         for ui in [
@@ -855,6 +860,7 @@ mod tests {
             "milestone_ui",
             "calendar_ui",
             "backup_ui",
+            "contacts_ui",
         ] {
             assert!(WEBVIEW_PREFS.contains(&ui), "{ui} should be webview-owned");
         }

@@ -84,6 +84,9 @@ export function ContactsConnection({
   const [stopping, setStopping] = useState<string | null>(null);
   const [forgetting, setForgetting] = useState<string | null>(null);
   const [asking, setAsking] = useState<WaitingAsk | null>(null);
+  // Which action the shown error came from: a link that failed linked nothing, an error from any
+  // other action or from an account's last pass belongs to an account that is linked.
+  const [errorFrom, setErrorFrom] = useState<string | null>(null);
 
   const { accounts, statuses, loaded } = contacts;
   const statusOf = (email: string) => statuses.find((s) => s.account === email);
@@ -91,6 +94,7 @@ export function ContactsConnection({
   // Each action starts with a clean note line (the shared latch already clears the error).
   function run(label: string, fn: () => Promise<void>) {
     setNote(null);
+    setErrorFrom(label);
     onGrantOutcome?.(null);
     return runBusy(label, fn);
   }
@@ -141,10 +145,12 @@ export function ContactsConnection({
         keptFor: out.disconnect.kept_for,
         contactsWrite: out.disconnect.contacts_write,
       });
+      // `forgotten.people` counts link rows (a person can hold several, and a deleted contact's
+      // tombstone is one too), so it is said as links, never as a number of people.
       setNote(
-        `PM forgot which Google contact each of ${out.forgotten.people} ${
-          out.forgotten.people === 1 ? "person is" : "people are"
-        } for ${email}. Nobody was deleted.`,
+        `PM forgot ${out.forgotten.people} ${
+          out.forgotten.people === 1 ? "link" : "links"
+        } to Google contacts for ${email}. Nobody was deleted.`,
       );
       contacts.reload();
     });
@@ -197,10 +203,12 @@ export function ContactsConnection({
 
   // The People API switched off in the user's Cloud project shows up in an action's error or in an
   // account's last pass; either way the answer is the same enable link.
+  const fromAction = contactsApiDisabled(error);
   const apiDisabled =
-    contactsApiDisabled(error) ??
-    statuses.map((s) => contactsApiDisabled(s.error)).find((d) => d !== null) ??
-    null;
+    fromAction ?? statuses.map((s) => contactsApiDisabled(s.error)).find((d) => d !== null) ?? null;
+  // Google answers the sign-in's first question ("which account is this?") before anything is saved,
+  // so a link that met the closed API linked nothing: the words must not say it did.
+  const linkFailed = fromAction !== null && errorFrom?.startsWith("link:") === true;
   const anyBusy = busy != null;
 
   return (
@@ -290,7 +298,9 @@ export function ContactsConnection({
       {apiDisabled ? (
         <Callout className="mt-2">
           <p>
-            Your Google account is linked, but the{" "}
+            {linkFailed
+              ? "PM couldn't link your Google account yet: the"
+              : "Your Google account is linked, but the"}{" "}
             <span className="font-medium">Google People API</span> isn&apos;t turned on in your
             Google Cloud project yet.
           </p>
@@ -303,7 +313,8 @@ export function ContactsConnection({
             >
               Turn on the Google People API
             </a>{" "}
-            (with your project selected), give it a minute, then Sync now.
+            (with your project selected), give it a minute, then{" "}
+            {linkFailed ? "link again." : "Sync now."}
           </p>
         </Callout>
       ) : (

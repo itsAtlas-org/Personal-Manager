@@ -142,9 +142,10 @@ release remain the open post-v1 work.
     settings keys), `contacts_sync/` (the scheduler and one pass per account: PM's changes sent,
     then Google's read and merged; `outbound.rs` is the sending half), `people_google/` (the pure
     core: mapping, the three-way merge, request plans, the error classifier) and
-    `commands/contacts_google.rs`, whose private `contacts_io` is the only code that sends a change
-    to Google (INVARIANTS.md I-40, gated by `just contacts-write-fence`). A Google reply's body
-    never reaches an error or a log, and sign-in lives under `google_oauth_token_contacts::<email>`
+    `commands/contacts_google.rs`, whose private `contacts_io::Sender` (its `PeopleWire::send`) is the
+    only code that sends a change to Google (INVARIANTS.md I-40, gated by `just contacts-write-fence`).
+    A Google reply's body never reaches an error or a log, except the console link `api_disabled_error`
+    copies out of the People-API-off 403 (a Google console host, URL characters only); sign-in lives under `google_oauth_token_contacts::<email>`
     in the keychain. A dev build refuses every change unless `PM_CONTACTS_WRITE_ALLOW` names one
     Google label; run it against a throwaway account only.
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only

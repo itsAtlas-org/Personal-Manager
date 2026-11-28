@@ -362,5 +362,72 @@ describe("when Google's People API is off", () => {
     );
     const link = screen.getByRole("link", { name: "Turn on the Google People API" });
     expect(link.getAttribute("href")).toMatch(/^https:\/\/console\.cloud\.google\.com\//);
+    // The account is linked and Sync now exists, so that is what the note points at.
+    expect(screen.getByText(/Your Google account is linked, but the/)).toBeTruthy();
+    expect(screen.getByText(/then\s+Sync now\./)).toBeTruthy();
+  });
+
+  it("does not say an account is linked when the link itself was refused", async () => {
+    ipc.linkGoogleContacts.mockRejectedValue(
+      "Google's People API isn't turned on for your Google Cloud project, so Contacts can't reach Google yet. Turn it on at https://console.cloud.google.com/apis/library/people.googleapis.com, wait a minute, then try again.",
+    );
+    await show([]);
+    fireEvent.click(screen.getByRole("button", { name: "Link a Google account" }));
+    await act(async () => {});
+    expect(screen.getByRole("link", { name: "Turn on the Google People API" })).toBeTruthy();
+    expect(screen.queryByText(/is linked, but/)).toBeNull();
+    expect(screen.getByText(/couldn't link your Google account yet/)).toBeTruthy();
+    expect(screen.getByText(/then\s+link again\./)).toBeTruthy();
+    expect(screen.queryByText(/Sync now/)).toBeNull();
+  });
+});
+
+describe("a pass that changes nothing", () => {
+  it("reads the status again while an account is syncing, so Syncing… does not stick", async () => {
+    vi.useFakeTimers();
+    try {
+      // The read right after a link catches the first pass mid-run, and the pass ends with no change,
+      // so the backend announces nothing: the next read is the only way the line learns of it.
+      ipc.contactsGoogleStatus.mockResolvedValue([account()]);
+      ipc.contactsSyncStatus
+        .mockResolvedValueOnce([status({ syncing: true, last_synced_at: null })])
+        .mockResolvedValue([status()]);
+      render(
+        <ThemeProvider>
+          <ContactsConnection configured />
+        </ThemeProvider>,
+      );
+      await act(async () => {});
+      expect(screen.getByText("Syncing…", { selector: "p" })).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2500);
+      });
+      expect(screen.getByText(`Synced ${formatClockIso(AT)}`)).toBeTruthy();
+      // Nothing is syncing now, so nothing reads again.
+      const reads = ipc.contactsSyncStatus.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(ipc.contactsSyncStatus.mock.calls.length).toBe(reads);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("forgetting an account's links", () => {
+  it("counts links, not people", async () => {
+    ipc.forgetContactsLinks.mockResolvedValue({
+      disconnect: { kept_for: [], calendar_write: false },
+      forgotten: { people: 5, labels: 1 },
+    });
+    await show([account()]);
+    await menu();
+    fireEvent.click(screen.getByRole("button", { name: /Forget this account.s links/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Forget links" }));
+    await act(async () => {});
+    expect(
+      screen.getByText(`PM forgot 5 links to Google contacts for ${ME}. Nobody was deleted.`),
+    ).toBeTruthy();
   });
 });

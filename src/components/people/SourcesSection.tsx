@@ -69,9 +69,10 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
   const linked = new Set(rows.filter((s) => s.provider === "google").map((s) => s.account));
   const offers = trashed ? [] : contacts.sending.filter((acct) => !linked.has(acct));
 
-  /** After a row's own write, focus must not drop to the page if its control went with it. */
-  async function act(write: () => Promise<unknown>) {
-    if (pending) return;
+  /** After a row's own write, focus must not drop to the page if its control went with it. Resolves
+   *  to whether the write was attempted: another answer in flight means it was not. */
+  async function act(write: () => Promise<unknown>): Promise<boolean> {
+    if (pending) return false;
     setPending(true);
     try {
       await run(write);
@@ -80,11 +81,15 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
     }
     const active = document.activeElement;
     if (!active || active === document.body) box.current?.focus();
+    return true;
   }
 
   // The delete tick is for a link that exists in Google and an account that is sending.
   const offersDelete =
     switching !== null && switching.state === "linked" && contacts.isSendingFor(switching.account);
+
+  // A create still waiting to be sent: there is no copy in Google to keep (spec 7.5).
+  const unsent = switching !== null && switching.state === "pending_create" && switching.dirty;
 
   const switchOn = (acct: string) =>
     void act(() => writes.switchPerson(person.id, acct, true, false));
@@ -94,8 +99,10 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
     const s = switching;
     const withTick = tick && s.state === "linked" && contacts.isSendingFor(s.account);
     setBusy(true);
-    await act(() => writes.switchPerson(person.id, s.account, false, withTick));
+    const ran = await act(() => writes.switchPerson(person.id, s.account, false, withTick));
     setBusy(false);
+    // An answer already in flight means nothing was switched off: the question stays open.
+    if (!ran) return;
     setSwitching(null);
     setTick(false);
   }
@@ -176,7 +183,9 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
           {switching ? ` on ${switching.account}` : ""}.{" "}
           {offersDelete
             ? "Google keeps its copy unless you tick the box below."
-            : "Google keeps its copy."}{" "}
+            : unsent
+              ? "Nothing has been sent to Google for them yet."
+              : "Google keeps its copy."}{" "}
           You can switch it on again later.
         </p>
         {switching && offersDelete && (

@@ -35,6 +35,10 @@ import type {
 import { Button, Callout } from "../ui";
 import { useContactsWrites } from "./useContactsWrites";
 
+/** How long after an answer a change in the list still counts as its result: the owner's re-read
+ *  (a short debounce and three local reads) lands well inside it. */
+const REFOCUS_WINDOW_MS = 5000;
+
 interface Props {
   /** What waits: the whole list on the People tab, one person's on their record. */
   changes: readonly ContactChange[];
@@ -63,7 +67,10 @@ export function ChangesToCheck({
   const [problem, setProblem] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const emptyRef = useRef<HTMLParagraphElement>(null);
-  const refocus = useRef(false);
+  // Until when a change in the list is the answer's doing (0: none is). An answer that leaves the
+  // list as it was (the reload landed the same rows) must not leave this armed for a later, unrelated
+  // change to pull focus.
+  const refocusUntil = useRef(0);
   // The last open question was answered here: the list is gone, so a quiet line stands in as the
   // place focus lands (and says so to a screen reader) instead of the page.
   const [answeredAll, setAnsweredAll] = useState(false);
@@ -72,12 +79,18 @@ export function ChangesToCheck({
   // An answered row is gone: if focus fell to the page with it, it goes to the list.
   const signature = changes.map(rowKey).join("\n");
   useEffect(() => {
-    if (!refocus.current) return;
-    refocus.current = false;
+    const armed = Date.now() <= refocusUntil.current;
+    refocusUntil.current = 0;
+    if (!armed) return;
     const active = document.activeElement;
     if (active && active !== document.body) return;
     (listRef.current ?? emptyRef.current)?.focus();
   }, [signature]);
+  // New questions after the list was emptied: the "nothing left" line has served its turn.
+  const open = changes.length > 0;
+  useEffect(() => {
+    if (open) setAnsweredAll(false);
+  }, [open]);
 
   if (changes.length === 0) {
     return answeredAll ? (
@@ -93,7 +106,7 @@ export function ChangesToCheck({
     setProblem(null);
     try {
       await write();
-      refocus.current = true;
+      refocusUntil.current = Date.now() + REFOCUS_WINDOW_MS;
       setAnsweredAll(true);
     } catch (err) {
       const words = errorWords(err);

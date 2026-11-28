@@ -19,6 +19,9 @@ import { subscribeUntilCleanup } from "../../lib/subscribe";
 import type { ContactChange, ContactsAccount, ContactsSyncStatus, Person } from "../../lib/types";
 
 const REFRESH_DELAY_MS = 300;
+/** How soon to read again while an account is mid-pass, and how many such reads at most (about 4 min). */
+const SYNC_RECHECK_MS = 2000;
+const MAX_SYNC_RECHECKS = 120;
 
 export interface ContactsState {
   accounts: ContactsAccount[];
@@ -84,6 +87,25 @@ export function useContactsState(watch?: unknown): ContactsState {
     },
     [],
   );
+
+  // A pass that changes nothing announces nothing, so a read that caught an account mid-pass (the
+  // first read after a link runs in the background) would keep saying "Syncing…". While some account
+  // is syncing, read again shortly: the loop ends the moment none is (and after a bounded number of
+  // tries, should a pass never report its end), so nothing polls while nothing happens.
+  const rechecks = useRef(0);
+  const anySyncing = statuses.some((s) => s.syncing);
+  useEffect(() => {
+    if (!anySyncing) {
+      rechecks.current = 0;
+      return;
+    }
+    if (rechecks.current >= MAX_SYNC_RECHECKS) return;
+    const t = window.setTimeout(() => {
+      rechecks.current++;
+      reload();
+    }, SYNC_RECHECK_MS);
+    return () => window.clearTimeout(t);
+  }, [anySyncing, statuses, reload]);
 
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => {

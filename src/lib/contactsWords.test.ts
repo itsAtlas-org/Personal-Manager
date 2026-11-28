@@ -260,6 +260,51 @@ describe("changes to check", () => {
     expect(conflictValue({ field: "email" }, { odd: true })).toBe("something else");
   });
 
+  it("words every attribute the merge can name, and 1 and 0 as yes and no", () => {
+    // The names `people_google/merge.rs::attrs_for` emits (address parts are `map.rs`'s
+    // ADDRESS_PARTS): none may reach the screen as a raw key.
+    const words: Array<[string, string, string]> = [
+      ["phone", "value", "Phone"],
+      ["email", "label", "Email label"],
+      ["email", "primary", "Email is the main one"],
+      ["work", "parts.title", "Work job title"],
+      ["work", "parts.department", "Work department"],
+      ["work", "from", "Work start"],
+      ["work", "to", "Work end"],
+      ["work", "current", "Work is current"],
+      ["school", "parts.field", "School field of study"],
+      ["address", "parts.po_box", "Address PO box"],
+      ["address", "parts.extended", "Address extra address line"],
+      ["address", "parts.street", "Address street"],
+      ["address", "parts.city", "Address city"],
+      ["address", "parts.region", "Address region"],
+      ["address", "parts.postal_code", "Address postal code"],
+      ["address", "parts.country", "Address country"],
+    ];
+    for (const [field, attribute, said] of words) {
+      expect(fieldWords({ field, attribute })).toBe(said);
+      expect(said).not.toMatch(/[._]/);
+    }
+    // A name PM doesn't know yet is still readable.
+    expect(fieldWords({ field: "address", attribute: "parts.sub_locality" })).toBe(
+      "Address sub locality",
+    );
+    expect(
+      conflictLine(conflict({ field: "work", attribute: "current", pm: "1", google: "0" })),
+    ).toBe("Work is current: in PM yes, in Google no");
+    expect(
+      conflictLine(conflict({ field: "email", attribute: "primary", pm: "0", google: "1" })),
+    ).toBe("Email is the main one: in PM no, in Google yes");
+    expect(
+      conflictLine(
+        conflict({ field: "work", attribute: "parts.title", pm: "Engineer", google: "Manager" }),
+      ),
+    ).toBe("Work job title: in PM Engineer, in Google Manager");
+    // A job's dates read as dates, an empty side as nothing.
+    expect(conflictValue({ field: "work", attribute: "from" }, "2020-03")).toBe("03-2020");
+    expect(conflictValue({ field: "work", attribute: "to" }, "")).toBe("nothing");
+  });
+
   it("offers Keep both for a whole item only, and Keep PM's in PM only while not sending", () => {
     expect(offersKeepBoth({ item_key: "k" })).toBe(true);
     expect(offersKeepBoth({ item_key: "k", attribute: "label" })).toBe(false);

@@ -1115,11 +1115,14 @@ build offers the section only on an operating system whose live test passed
 ### I-40 · Contact writes to Google have one path, and nothing on a model path reaches it — **Enforced**
 
 PM changes the user's real Google Contacts (Contacts PR B: updates, creates, deletes and label
-changes under their own sign-in) through one path. `contacts_io::send`, private to
-`commands/contacts_google.rs`, is the only code that sends a change to Google Contacts (the one
-other request is the read-only GET of `people/me` at consent time, before a token is saved), and
-hands back a status and a reason from a fixed table, never a response body (the one body that leaves it is a
-success, and the API-disabled 403's enable link, which holds no contact data). A dev build refuses
+changes under their own sign-in) through one path. `contacts_io::Sender`, private to
+`commands/contacts_google.rs` and sending through its `PeopleWire::send`, is the only code that sends
+a change to Google Contacts (the one other request is the read-only GET of `people/me` at consent
+time, before a token is saved), and hands back a status and a reason from a fixed table. A reply's
+body leaves `send` in two cases only: a success (the contact data PM asked to read or wrote) and the
+API-disabled 403, whose body only `contacts_accounts::api_disabled_error` reads, taking nothing but a
+Google console link from it (a Google console host, URL characters only). Every other failure's body
+is emptied there, so no body reaches an error string or a log. A dev build refuses
 every change unless `PM_CONTACTS_WRITE_ALLOW` names one Google label, and then only contacts in it
 (and groups it names) may change; that check is at the sender, so no caller can skip it. What is
 sent is built by the pure `people_google::plan` from a fresh read of the contact (R1), a change

@@ -67,6 +67,7 @@ vi.mock("../../lib/ipc", () => {
 import { ThemeProvider } from "../../theme";
 import { ContextMenuHost } from "../ui/ContextMenuHost";
 import { formatClockIso, formatDateFull as fullDate } from "../../lib/format";
+import { ChangesToCheck } from "./ChangesToCheck";
 import { PeopleView } from "./PeopleView";
 import { PersonRecord } from "./PersonRecord";
 import type { ContactsState } from "./useContactsState";
@@ -256,6 +257,53 @@ describe("the record's Sources rows", () => {
     );
     fireEvent.click(sources().getByRole("switch", { name: `In Google Contacts (${ME})` }));
     expect(screen.queryByRole("checkbox", { name: /Also delete them/ })).toBeNull();
+  });
+
+  it("does not say Google keeps a copy of a create that was never sent", async () => {
+    await record(
+      person({ sources: [source({ state: "pending_create", dirty: true })] }),
+      contactsOf(),
+    );
+    fireEvent.click(sources().getByRole("switch", { name: `In Google Contacts (${ME})` }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/Nothing has been sent to Google for them yet\./)).toBeTruthy();
+    expect(within(dialog).queryByText(/Google keeps its copy/)).toBeNull();
+    cleanup();
+    // One that was sent (Google may have it) keeps the old sentence.
+    await record(
+      person({ sources: [source({ state: "pending_create", dirty: false, retry: true })] }),
+      contactsOf(),
+    );
+    fireEvent.click(sources().getByRole("switch", { name: `In Google Contacts (${ME})` }));
+    expect(within(screen.getByRole("dialog")).getByText(/Google keeps its copy/)).toBeTruthy();
+  });
+
+  it("keeps the switch-off question open when another answer is still on its way", async () => {
+    const { run } = await record(
+      person({ sources: [source()] }),
+      contactsOf({ accounts: [account(), account({ email: OTHER })] }),
+    );
+    // The question is open for ME, and a write for OTHER is still in flight.
+    fireEvent.click(sources().getByRole("switch", { name: `In Google Contacts (${ME})` }));
+    let finish: () => void = () => {};
+    run.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = () => resolve(true);
+        }),
+    );
+    fireEvent.click(sources().getByRole("switch", { name: `In Google Contacts (${OTHER})` }));
+    await act(async () => {});
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Switch off" }));
+    await act(async () => {});
+    // Nothing was switched off, and the question is still there to answer again.
+    expect(ipc.switchPersonInGoogle).not.toHaveBeenCalledWith(1, ME, false, false);
+    expect(screen.queryByRole("dialog")).not.toBeNull();
+    await act(async () => finish());
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Switch off" }));
+    await act(async () => {});
+    expect(ipc.switchPersonInGoogle).toHaveBeenCalledWith(1, ME, false, false);
   });
 
   it("words a copy once with its date and gives it no switch", async () => {
@@ -737,5 +785,50 @@ describe("deleting a label that is a Google group", () => {
       ),
     ).toBeTruthy();
     expect(within(dialog).queryByText(new RegExp(`for ${ME}`))).toBeNull();
+  });
+});
+
+describe("Changes to check keeps its focus and status lines to the answer that earned them", () => {
+  const deleted = (id: number): ContactChange => ({
+    kind: "deleted",
+    account: ME,
+    source_id: id,
+    person_id: id,
+    person_name: `Ben ${id}`,
+    deleted_at: AT,
+  });
+  const list = (changes: ContactChange[]) => (
+    <ThemeProvider>
+      <ChangesToCheck changes={changes} isSendingFor={() => true} showPerson onAnswered={vi.fn()} />
+    </ThemeProvider>
+  );
+
+  it("does not pull focus on a later change when an answer left the list as it was", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { rerender } = render(list([deleted(3)]));
+      fireEvent.click(screen.getByRole("button", { name: "Move to Trash" }));
+      await act(async () => {});
+      // The re-read landed the same rows, so nothing used the focus return; minutes later a new
+      // change arrives while focus sits on the page.
+      vi.setSystemTime(Date.now() + 60_000);
+      (document.activeElement as HTMLElement | null)?.blur();
+      rerender(list([deleted(3), deleted(4)]));
+      expect(document.activeElement).toBe(document.body);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says nothing is left only after an answer emptied the list, once per emptying", async () => {
+    const { rerender } = render(list([deleted(3)]));
+    fireEvent.click(screen.getByRole("button", { name: "Move to Trash" }));
+    await act(async () => {});
+    rerender(list([]));
+    expect(screen.getByText("Nothing left to check")).toBeTruthy();
+    // New questions arrive, then the list empties some other way: no answer, so no such line.
+    rerender(list([deleted(5)]));
+    rerender(list([]));
+    expect(screen.queryByText("Nothing left to check")).toBeNull();
   });
 });

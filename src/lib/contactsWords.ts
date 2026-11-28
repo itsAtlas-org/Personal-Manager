@@ -253,11 +253,41 @@ const FIELD_WORDS: Record<string, string> = {
   label: "Label",
 };
 
+/** What one attribute of an item is called in a conflict row: every name `people_google/merge.rs`
+ *  `attrs_for` can emit. `value` is the item itself, so it adds nothing after the field's name
+ *  ("Phone", not "Phone value"). */
+const ATTRIBUTE_WORDS: Record<string, string> = {
+  value: "",
+  label: "label",
+  primary: "is the main one",
+  current: "is current",
+  from: "start",
+  to: "end",
+  "parts.title": "job title",
+  "parts.department": "department",
+  "parts.field": "field of study",
+  "parts.po_box": "PO box",
+  "parts.extended": "extra address line",
+  "parts.street": "street",
+  "parts.city": "city",
+  "parts.region": "region",
+  "parts.postal_code": "postal code",
+  "parts.country": "country",
+};
+
+/** The attribute in words. A name PM doesn't know yet reads as itself with the dots and underscores
+ *  taken out, never as a raw key like `parts.title`. */
+const attributeWords = (attribute: string) =>
+  ATTRIBUTE_WORDS[attribute] ?? attribute.replace(/^parts\./, "").replace(/[._]/g, " ");
+
+/** The attributes that are yes or no flags: Google and PM hand them over as "1" and "0". */
+const FLAG_ATTRIBUTES = new Set(["primary", "current"]);
+
 /** The field's name for a conflict row: "Birthday", or "Email label" for one attribute of an item. */
 export function fieldWords(c: Pick<ContactConflict, "field" | "attribute">): string {
   const field = FIELD_WORDS[c.field] ?? "Field";
-  const attr = c.attribute ? ` ${c.attribute.replace(/_/g, " ")}` : "";
-  return `${field}${attr}`;
+  const attr = c.attribute ? attributeWords(c.attribute) : "";
+  return attr ? `${field} ${attr}` : field;
 }
 
 /** One side of a conflict as text. A single field is its text, an item its value (an address is
@@ -267,7 +297,13 @@ export function conflictValue(c: Pick<ContactConflict, "field" | "attribute">, v
     return c.field === "starred" ? "not starred" : "nothing";
   if (c.field === "starred") return "starred";
   if (typeof v === "string") {
-    if (c.field === "birthday" || (c.field === "date" && c.attribute === "value")) {
+    if (c.attribute && FLAG_ATTRIBUTES.has(c.attribute)) return v === "1" ? "yes" : "no";
+    if (
+      c.field === "birthday" ||
+      (c.field === "date" && c.attribute === "value") ||
+      c.attribute === "from" ||
+      c.attribute === "to"
+    ) {
       return formatPartial(v);
     }
     return v;

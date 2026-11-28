@@ -3,11 +3,16 @@
 
 // Two device-local choices behind P1's ticks (spec 7.2, "Which account new people go to"): whether
 // the Add person dialog starts with "In Google Contacts" ticked, and which account was used last.
-// Neither is a synced setting: a second computer asks again. Like the People sort they live in
-// localStorage, and a blocked or empty store just means the defaults.
+// Neither is a synced setting: a second computer asks again. The tick holds no address, so like the
+// People sort it lives in localStorage (a blocked or empty store just means the defaults). The
+// account IS an email address, so it lives in the encrypted store under `contacts_ui` (see
+// storedPrefs.ts), the way the calendar's last-used calendar does; SECURITY.md promises that nothing
+// naming a cloud account sits in the webview's plaintext localStorage.
+
+import { readStored, writeStored } from "./storedPrefs";
 
 const ADD_KEY = "pm.contacts.addToGoogle";
-const ACCOUNT_KEY = "pm.contacts.lastAccount";
+const PREF_KEY = "contacts_ui";
 
 /** The Add dialog's tick: on the first time, then whatever it was left at. */
 export function readAddToGoogle(): boolean {
@@ -27,19 +32,12 @@ export function writeAddToGoogle(on: boolean): void {
 }
 
 export function readLastAccount(): string | null {
-  try {
-    return localStorage.getItem(ACCOUNT_KEY);
-  } catch {
-    return null;
-  }
+  const last = readStored(PREF_KEY).lastAccount;
+  return typeof last === "string" && last !== "" ? last : null;
 }
 
 export function writeLastAccount(account: string): void {
-  try {
-    localStorage.setItem(ACCOUNT_KEY, account);
-  } catch {
-    // Best-effort, as above.
-  }
+  writeStored(PREF_KEY, { lastAccount: account });
 }
 
 /** The account a new person goes to: the last one used while it is still sending, else the first. */

@@ -52,7 +52,8 @@ PM's (Calendar, Google Drive, backups) uses that account, or when you remove PM 
 myaccount.google.com/permissions. At rest, the **SQLCipher store** (settings, search index) is encrypted with
 a key held in the OS keychain. The webview's **`localStorage` holds interface state only** — theme
 and accent, panel sizes, view modes, which sections you have folded away — while anything that names
-your content (project names, calendar ids, the cloud accounts you back up to) lives in the encrypted
+your content (project names, calendar ids, the cloud accounts you back up to, the Google account you
+last added a contact to) lives in the encrypted
 store, not beside it. **How PM's secrets (the database key, your API key, any OAuth
 tokens) are stored differs by platform.** On **macOS** they share a *single keychain item*, so one
 "Always Allow" covers all of them instead of a separate prompt per secret — a deliberate

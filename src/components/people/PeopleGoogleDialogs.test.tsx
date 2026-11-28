@@ -17,7 +17,12 @@ const ipc = vi.hoisted(() => ({
   pickVcardAndPreview: vi.fn(),
   commitVcardImport: vi.fn(),
   discardVcardPreview: vi.fn(),
+  getPref: vi.fn(),
+  setPref: vi.fn(),
+  announceStoredPref: vi.fn(),
 }));
+/** The encrypted store's `settings` rows the account preference lives in. */
+const store = vi.hoisted(() => new Map<string, string>());
 vi.mock("../../lib/ipc", () => {
   const known: Record<string, unknown> = { ...ipc };
   return new Proxy(known, {
@@ -32,6 +37,7 @@ vi.mock("../../lib/ipc", () => {
   });
 });
 
+import { __resetStoredPrefs, hydrateStoredPrefs } from "../../lib/storedPrefs";
 import { ThemeProvider } from "../../theme";
 import { ImportVcardDialog } from "./ImportVcardDialog";
 import { PersonEditor } from "./PersonEditor";
@@ -49,9 +55,17 @@ beforeAll(() => {
   }
   Element.prototype.scrollIntoView ??= () => {};
 });
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks();
   localStorage.clear();
+  store.clear();
+  ipc.getPref.mockImplementation(async (key: string) => store.get(key) ?? null);
+  ipc.setPref.mockImplementation(async (key: string, value: string) => {
+    store.set(key, value);
+  });
+  ipc.announceStoredPref.mockResolvedValue(undefined);
+  __resetStoredPrefs();
+  await hydrateStoredPrefs();
   ipc.createPerson.mockResolvedValue(42);
   ipc.addPeopleToGoogle.mockResolvedValue(1);
   ipc.discardVcardPreview.mockResolvedValue(undefined);
@@ -143,7 +157,9 @@ describe("the Add person dialog's Google tick", () => {
   });
 
   it("offers an account choice only with more than one, defaulting to the last one used", async () => {
-    localStorage.setItem("pm.contacts.lastAccount", OTHER);
+    store.set("contacts_ui", JSON.stringify({ lastAccount: OTHER }));
+    __resetStoredPrefs();
+    await hydrateStoredPrefs();
     await add([ME, OTHER]);
     const pick = screen.getByRole("combobox", {
       name: "Google account for this person",
@@ -152,7 +168,23 @@ describe("the Add person dialog's Google tick", () => {
     fireEvent.change(pick, { target: { value: ME } });
     await save();
     expect(ipc.addPeopleToGoogle).toHaveBeenCalledWith([42], ME);
-    expect(localStorage.getItem("pm.contacts.lastAccount")).toBe(ME);
+    // The address lives in the encrypted store, never in the webview's plaintext localStorage.
+    expect(JSON.parse(store.get("contacts_ui") ?? "{}")).toEqual({ lastAccount: ME });
+    expect(localStorage.getItem("pm.contacts.lastAccount")).toBeNull();
+    expect(JSON.stringify({ ...localStorage })).not.toContain(ME);
+  });
+
+  it("adopts the account a pre-release build left in localStorage, and removes that copy", async () => {
+    localStorage.setItem("pm.contacts.lastAccount", OTHER);
+    __resetStoredPrefs();
+    await hydrateStoredPrefs();
+    expect(JSON.parse(store.get("contacts_ui") ?? "{}")).toEqual({ lastAccount: OTHER });
+    expect(localStorage.getItem("pm.contacts.lastAccount")).toBeNull();
+    await add([ME, OTHER]);
+    const pick = screen.getByRole("combobox", {
+      name: "Google account for this person",
+    }) as HTMLSelectElement;
+    expect(pick.value).toBe(OTHER);
   });
 
   it("keeps the person and says so when Google could not be asked", async () => {
@@ -256,6 +288,23 @@ describe("the import's Google tick", () => {
   it("is not drawn when no account is sending", async () => {
     await importing([]);
     expect(screen.queryByRole("checkbox", { name: /Also add these/ })).toBeNull();
+  });
+
+  it("says a label reaches Google beside the label option, even with nobody to add", async () => {
+    // Everyone in the file is already in PM: no tick is offered, yet a label still goes onto people
+    // who are already synced, so the sentence belongs to the label option.
+    await importing([ME], { people: 5, already: 5, look_alike: 0 });
+    expect(screen.queryByRole("checkbox", { name: /Also add/ })).toBeNull();
+    expect(screen.queryByText(/appears in Google Contacts/)).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Label everyone imported:" }));
+    expect(
+      screen.getByText("A label on synced people also appears in Google Contacts."),
+    ).toBeTruthy();
+    cleanup();
+    // With no account sending nothing reaches Google, so nothing is said.
+    await importing([], { people: 5, already: 5, look_alike: 0 });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Label everyone imported:" }));
+    expect(screen.queryByText(/appears in Google Contacts/)).toBeNull();
   });
 
   it("keeps the import and says so when Google could not be asked", async () => {

@@ -326,6 +326,13 @@ export function ImportVcardDialog({ labels, onClose, onReview, googleAccounts = 
                 : "PM makes this label."}
             </p>
           )}
+          {/* Said with the label option itself, not the Google tick: a label also reaches people who
+              are already synced, whether or not anyone in this file is offered to Google. */}
+          {labelling && googleAccounts.length > 0 && (
+            <p className="mt-1 text-xs text-ink3">
+              A label on synced people also appears in Google Contacts.
+            </p>
+          )}
           {googleAccounts.length > 0 && account !== null && googleOfferCount(step.preview) > 0 && (
             <div className="mt-3 flex flex-col gap-1" data-help="people-import">
               <div className="flex flex-wrap items-center gap-2">
@@ -368,11 +375,6 @@ export function ImportVcardDialog({ labels, onClose, onReview, googleAccounts = 
                   {googleReviewWords(step.preview.look_alike)}. People who look like someone you
                   have are not added: merge them or mark them as different people first, then switch
                   on their Google row.
-                </p>
-              )}
-              {labelling && (
-                <p className="text-xs text-ink3">
-                  A label on synced people also appears in Google Contacts.
                 </p>
               )}
             </div>
