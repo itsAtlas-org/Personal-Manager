@@ -1618,10 +1618,16 @@ async fn a_google_rename_onto_another_label_is_kept_or_merged() {
     let end = sync_account(&env.store, &script, ACCT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
-    assert_eq!(
-        env.run(|c| super::status::changes(c, None).unwrap().len()),
-        1
-    );
+    let items = env.run(|c| super::status::changes(c, None).unwrap());
+    assert_eq!(items.len(), 1);
+    // "Rocks" is PM's own, with no link on the account: "Merge them" is offered.
+    assert!(matches!(
+        items[0],
+        super::status::ChangeItem::LabelCollides {
+            can_merge: true,
+            ..
+        }
+    ));
     env.tx(|tx| answers::answer_label_collision(tx, ACCT, label, CollisionAnswer::KeepPmName));
     assert_eq!(
         env.run(|c| super::status::changes(c, None).unwrap().len()),

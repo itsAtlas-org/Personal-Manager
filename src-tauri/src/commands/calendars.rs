@@ -464,9 +464,16 @@ pub async fn disconnect_google_calendar_account(
     if plan.revoke {
         forget_write_grants(&conn, &email)?;
     }
+    // The same for contacts: a kept grant carries the permission to change them if sending was ever on.
+    let contacts_write = !plan.revoke
+        && crate::contacts_accounts::write_granted(
+            &conn,
+            &crate::contacts_accounts::key_of(&email),
+        )?;
     Ok(GoogleDisconnect {
         kept_for: plan.kept_for,
         calendar_write,
+        contacts_write,
     })
 }
 

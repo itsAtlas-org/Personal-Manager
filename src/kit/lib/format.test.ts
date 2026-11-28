@@ -5,6 +5,7 @@ import { describe, it, expect } from "vitest";
 import {
   formatBytes,
   formatDate,
+  formatDateFull,
   formatDateOnly,
   formatDateLocal,
   formatDateTime,
@@ -58,6 +59,19 @@ describe("formatDateOnly", () => {
 
   it("falls back for a non-date value", () => {
     expect(formatDateOnly("not a date")).toBe("not a date");
+  });
+});
+
+describe("formatDateFull", () => {
+  it("keeps the year, even inside the current one", () => {
+    const now = new Date();
+    const iso = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12).toISOString();
+    expect(formatDateFull(iso)).toMatch(new RegExp(`^\\d{2}-\\d{2}-${now.getFullYear()}$`));
+    expect(formatDateFull(localIso(2024, 2, 5))).toBe("05-03-2024");
+  });
+
+  it("returns an unparseable value unchanged", () => {
+    expect(formatDateFull("garbage")).toBe("garbage");
   });
 });
 

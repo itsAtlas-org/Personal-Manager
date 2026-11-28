@@ -1054,3 +1054,47 @@ fn a_vcf_added_to_a_name_never_replaces_a_file_that_is_there() {
     );
     assert!(done.files[0].ends_with("people-2.vcf"));
 }
+
+#[test]
+fn only_new_people_with_no_look_alike_may_go_to_google() {
+    let (_dir, conn) = store();
+    // Someone PM already has, by the email the file's second card also carries.
+    create_person(
+        &conn,
+        &PersonDraft {
+            details: vec![detail("email", "ada@example.com")],
+            ..draft("Ada", "Example")
+        },
+    )
+    .unwrap();
+    let vcf = "BEGIN:VCARD\nFN:Grace Sample\nEMAIL:grace@example.com\nEND:VCARD\n\
+               BEGIN:VCARD\nFN:Someone Else\nEMAIL:ada@example.com\nEND:VCARD\n";
+    let result = import_text(&conn, vcf, &plain());
+    assert_eq!(result.created.len(), 2);
+    let (_, paired) = import::paired_split(&dupes::load(&conn).unwrap());
+    let (free, held) = import::google_candidates(Some(&paired), &result.created);
+    assert_eq!(free.len(), 1, "the card with no look-alike is offered");
+    assert_eq!(held, 1, "the one with the same email is left to review");
+    assert!(!paired.contains(&free[0]));
+    // A scan that could not be read offers nobody rather than guess.
+    let (none, all_held) = import::google_candidates(None, &result.created);
+    assert!(none.is_empty());
+    assert_eq!(all_held, 2);
+}
+
+#[test]
+fn a_similar_name_is_reviewed_but_does_not_hold_back_the_google_tick() {
+    let (_dir, conn) = store();
+    create_person(&conn, &draft("Samuel", "Example")).unwrap();
+    let vcf = "BEGIN:VCARD\nFN:Sam Example\nN:Example;Sam;;;\nEND:VCARD\n";
+    let result = import_text(&conn, vcf, &plain());
+    assert_eq!(result.created.len(), 1);
+    let (all, strong) = import::paired_split(&dupes::load(&conn).unwrap());
+    assert!(all.contains(&result.created[0]), "listed for review");
+    assert!(
+        strong.is_empty(),
+        "spec 5.2: a similar name may go to Google"
+    );
+    let (free, held) = import::google_candidates(Some(&strong), &result.created);
+    assert_eq!((free.len(), held), (1, 0));
+}

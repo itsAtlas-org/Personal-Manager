@@ -1179,6 +1179,9 @@ export interface GoogleDisconnect {
   /** The kept access still lets PM change the account's calendar events (editing was granted once
    *  and never revoked). Only a Calendar disconnect sets it. */
   calendar_write: boolean;
+  /** The kept access still lets PM change the account's contacts (sending was turned on once and
+   *  the grant never revoked). Absent when it does not. */
+  contacts_write?: boolean;
 }
 
 // --- Google Contacts accounts (Rust `contacts_accounts`, `commands::contacts_google`) ---
@@ -1280,6 +1283,8 @@ export type ContactChange =
       label_id: number;
       label_name: string;
       google_name: string;
+      /** Whether "Merge them" is offered: the label with that name has no link on the account. */
+      can_merge: boolean;
     };
 
 /** What waits to be sent for an account (`commands::contacts_google::WaitingChanges`): the
@@ -4144,6 +4149,10 @@ export interface PeopleImportResult {
   kept: PeopleImportKept[];
   /** People in this import who now have a possible duplicate. */
   review: number;
+  /** New people with no look-alike: the ones "Also add these people to Google Contacts" adds. */
+  google_ids?: number[];
+  /** New people left out of that because they look like someone PM has. */
+  google_review?: number;
 }
 
 /** Who an export covers (`people::export::ExportScope`). */

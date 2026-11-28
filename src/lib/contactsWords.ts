@@ -1,0 +1,323 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// What the Google Contacts screens say (spec 9.1 and 9.4), as pure functions so the Settings card,
+// the record and the People tab say the same thing in the same words, and so each sentence can be
+// tested without drawing a screen. Nothing here reads a store or the clock: callers pass in what the
+// backend told them.
+//
+// Contact values (a person's name, the two sides of a conflict) pass through as text only. They are
+// never logged and never put in an error: the screens render them as React text.
+
+import { formatClockIso, formatDateFull } from "./format";
+import { formatPartial } from "./partialDate";
+import type {
+  ContactChange,
+  ContactConflict,
+  ContactsAccount,
+  ContactsSending,
+  ContactsSyncStatus,
+  ContactsWaitingChanges,
+  PersonSource,
+} from "./types";
+
+/** "1 change to check" or "3 changes to check". */
+export const changesWords = (n: number) => `${n} ${n === 1 ? "change" : "changes"} to check`;
+
+/** The heading over the list, on the People tab and the record: "Changes to check (2)". */
+export const changesHeading = (n: number) => `Changes to check (${n})`;
+
+// --- Settings > Connectors > Google > Contacts (9.4) ---------------------------------------------
+
+export const MODE_WORDS = {
+  once: {
+    label: "Copy once",
+    detail:
+      "PM copies your Google contacts now and then lets go of the sign-in. Nothing in PM changes Google. Contact photos and a few rare fields stay in Google.",
+  },
+  live: {
+    label: "Keep in sync",
+    detail:
+      "PM checks Google every 15 minutes while it's open, and when you open People or come back to the window.",
+  },
+} as const;
+
+export const CONTACTS_BLURB =
+  "Copy your Google contacts into People once, or keep them in sync. PM keeps its own copy, so you can stop syncing at any time and keep everyone. PM only sends your changes to Google after you turn on “Send my PM changes to Google”.";
+
+/** Beside the sending switch, always showing. */
+export const CONSENT_NOTE =
+  "Google will ask to let PM see, edit, download and permanently delete your contacts. PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies, job titles and schools, birthdays and other dates, relatives, labels, stars, notes and custom fields. Where you met, your timeline, projects, where they are now, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from Google Contacts”, and only deletes a Google label when you delete that label in PM.";
+
+export const STOP_CONFIRM =
+  "PM stops syncing with Google Contacts. Your people stay in PM, linked to their Google contacts in case you sync again, and Google keeps its copy, photos included.";
+
+export const FORGET_CONFIRM =
+  "PM stops syncing this account and forgets which Google contact each person is. If you link it again, every contact comes in as a new person, including people you deleted in PM. A Google delete still waiting is dropped.";
+
+export const RECONNECT_TURNED_SENDING_OFF =
+  "Connecting again gave PM reading only, so sending your changes to Google is off. Turn it on again to send them.";
+
+export const DELETE_TICK = "Also delete them from Google Contacts";
+
+/** What each sending state reads as next to the switch. */
+export const SENDING_WORDS: Record<ContactsSending, string> = {
+  off: "Off",
+  on: "On",
+  paused: "Paused",
+  needs_consent: "Needs Google's permission again",
+};
+
+/** The signed-out sentence, on the account and as the People notice (spec 7.2). */
+export const signedOutWords = (acct: string) =>
+  `Google signed PM out of Contacts for ${acct}. Reconnect to keep syncing. Your people are safe in PM.`;
+
+/** The short form the People tab's notice uses (spec 9.1). */
+export const signedOutNotice = (acct: string) =>
+  `Google signed PM out of Contacts for ${acct}. Reconnect.`;
+
+/** Whether an account needs its sign-in again: Google signed it out, or a restored store brought
+ *  its row without the sign-in. */
+export const needsReconnect = (a: ContactsAccount, s?: ContactsSyncStatus) =>
+  a.needs_reconnect || s?.signed_out === true;
+
+/** Whether PM is sending for the account right now: signed in, Keep in sync, switch on. The one
+ *  question every tick and button that touches Google asks. */
+export const isSending = (a: ContactsAccount, s?: ContactsSyncStatus) =>
+  a.signed_in && a.mode === "live" && a.sending === "on" && !needsReconnect(a, s);
+
+/**
+ * The account's status line, never folded. `null` when there is nothing to say yet (a link with no
+ * sign-in and nothing copied). The clock is `formatClock`'s, so 12-hour or 24-hour follows the
+ * machine, and a date is DD-MM-YYYY.
+ */
+export function statusLine(a: ContactsAccount, s?: ContactsSyncStatus): string | null {
+  if (needsReconnect(a, s)) return signedOutWords(a.email);
+  if (a.mode === null) return null;
+  const at = s?.last_synced_at ?? null;
+  if (a.mode === "once") return at ? `Copied on ${formatDateFull(at)}` : "Not copied yet";
+  if (s?.offline) return at ? `Offline, last synced ${formatClockIso(at)}` : "Offline";
+  if (s?.syncing) return "Syncing…";
+  if (s?.backing_off) return "Google asked PM to slow down. PM tries again soon.";
+  return at ? `Synced ${formatClockIso(at)}` : "Not synced yet";
+}
+
+/** The sentence that says an account "isn't syncing": links kept with no sign-in. */
+export const notSyncingWords = (a: ContactsAccount) =>
+  `${a.links} ${a.links === 1 ? "person stays" : "people stay"} linked to their Google ${
+    a.links === 1 ? "contact" : "contacts"
+  }, and PM isn't syncing them.`;
+
+/**
+ * Turning sending on with changes waiting asks first (E21, I-16): the account and the counts. The
+ * people clause is spec 9.4's; the delete clause shows only when some wait; labels renamed or
+ * deleted in PM are not people or contacts, so they are said apart. `null` when nothing waits.
+ */
+export function waitingWords(acct: string, w: ContactsWaitingChanges): string | null {
+  if (w.changes === 0 && w.deletes === 0 && w.labels_renamed === 0 && w.labels_deleted === 0) {
+    return null;
+  }
+  const labels: string[] = [];
+  if (w.labels_renamed > 0) {
+    labels.push(`${w.labels_renamed} ${w.labels_renamed === 1 ? "label" : "labels"} renamed`);
+  }
+  if (w.labels_deleted > 0) {
+    labels.push(`${w.labels_deleted} ${w.labels_deleted === 1 ? "label" : "labels"} deleted`);
+  }
+  const labelsSaid =
+    labels.length > 0 ? `Labels waiting to change in Google: ${labels.join(" and ")}.` : "";
+  if (w.changes === 0 && w.deletes === 0) {
+    return `${labels.join(" and ")} in PM, not sent to ${acct} yet. Send them now?`;
+  }
+  const people =
+    w.changes === 1
+      ? `1 person has changes PM hasn't sent to ${acct} yet`
+      : `${w.changes} people have changes PM hasn't sent to ${acct} yet`;
+  const deletes =
+    w.deletes > 0
+      ? `, and ${w.deletes} ${w.deletes === 1 ? "contact" : "contacts"} you asked PM to delete from Google`
+      : "";
+  return `${people}${deletes}.${labelsSaid ? ` ${labelsSaid}` : ""} Send them now?`;
+}
+
+// --- The record's Sources rows (7.2, 7.3, 7.5, 9.1) -------------------------------------------------
+
+export type SourceRowKind =
+  | "file"
+  | "synced"
+  | "copied"
+  | "not_syncing"
+  | "unsent"
+  | "checking"
+  | "waiting_delete"
+  | "gone"
+  | "other";
+
+/** What a source row is, from the link's state and its account's: the record draws one row for
+ *  each, with the controls its kind has. */
+export function sourceKind(s: PersonSource, a: ContactsAccount | undefined): SourceRowKind {
+  if (s.provider === "vcard") return "file";
+  if (s.provider !== "google") return "other";
+  switch (s.state) {
+    case "pending_create":
+      // Not sent yet reads "Waiting to send"; sent and not yet seen reads "Checking".
+      return s.dirty ? "unsent" : "checking";
+    case "pending_delete":
+      return "waiting_delete";
+    case "gone":
+      return "gone";
+    case "local_only":
+    case "ignored":
+      return "not_syncing";
+    case "linked":
+      break;
+    default:
+      return "other";
+  }
+  // A kept link on an account with no mode takes no switch. Copy once forgets its sign-in after the
+  // copy (the backend reports it signed out), so "copied" is decided by the mode alone; only a live
+  // account needs the sign-in to count as synced.
+  if (!a || a.mode === null) return "not_syncing";
+  if (a.mode === "once") return "copied";
+  return a.signed_in ? "synced" : "not_syncing";
+}
+
+/** The row's sentence. `time` is formatted by the caller's clock rules via {@link formatClockIso}. */
+export function sourceWords(s: PersonSource, kind: SourceRowKind): string {
+  const acct = s.account;
+  switch (kind) {
+    case "synced":
+      return s.synced_at
+        ? `In Google Contacts (${acct}), synced ${formatClockIso(s.synced_at)}`
+        : `In Google Contacts (${acct})`;
+    case "copied":
+      return `Copied from Google Contacts (${acct}) on ${formatDateFull(s.synced_at ?? s.created_at)}`;
+    case "not_syncing":
+      return `Not syncing (${acct})`;
+    case "unsent":
+      return "Waiting to send to Google.";
+    case "checking":
+      return "Checking whether Google has it.";
+    case "waiting_delete":
+      return "Waiting to delete in Google.";
+    case "gone":
+      return `This contact was deleted in Google Contacts${
+        s.synced_at ? ` on ${formatDateFull(s.synced_at)}` : ""
+      }. PM keeps them until you decide.`;
+    default:
+      return "Linked from another address book";
+  }
+}
+
+/** "Google didn't keep: birthday, notes". Field words only, never values: the backend's own words
+ *  (`given_name`, `former_name`) are turned into plain ones, and a word PM doesn't know reads "field". */
+export const didntKeepWords = (fields: readonly string[]) =>
+  `Google didn't keep: ${fields.map((f) => (FIELD_WORDS[f] ?? "Field").toLowerCase()).join(", ")}`;
+
+// --- Changes to check (7.3, 7.4, 7.5, 9.1) ---------------------------------------------------------
+
+/** How many open questions a list of changes holds: each conflict is one, every other item one. */
+export const changeCount = (items: readonly ContactChange[]) =>
+  items.reduce((n, c) => n + (c.kind === "conflicts" ? c.conflicts.length : 1), 0);
+
+const FIELD_WORDS: Record<string, string> = {
+  given_name: "First name",
+  middle_name: "Middle name",
+  family_name: "Last name",
+  name_prefix: "Name prefix",
+  name_suffix: "Name suffix",
+  birthday: "Birthday",
+  notes: "Notes",
+  starred: "Star",
+  email: "Email",
+  phone: "Phone",
+  address: "Address",
+  web: "Link",
+  work: "Work",
+  school: "School",
+  nickname: "Nickname",
+  former_name: "Former name",
+  date: "Date",
+  relation: "Relation",
+  custom: "Custom field",
+  label: "Label",
+};
+
+/** The field's name for a conflict row: "Birthday", or "Email label" for one attribute of an item. */
+export function fieldWords(c: Pick<ContactConflict, "field" | "attribute">): string {
+  const field = FIELD_WORDS[c.field] ?? "Field";
+  const attr = c.attribute ? ` ${c.attribute.replace(/_/g, " ")}` : "";
+  return `${field}${attr}`;
+}
+
+/** One side of a conflict as text. A single field is its text, an item its value (an address is
+ *  already one line), the star a word, and a side with nothing is said so. */
+export function conflictValue(c: Pick<ContactConflict, "field" | "attribute">, v: unknown): string {
+  if (v === null || v === undefined || v === "")
+    return c.field === "starred" ? "not starred" : "nothing";
+  if (c.field === "starred") return "starred";
+  if (typeof v === "string") {
+    if (c.field === "birthday" || (c.field === "date" && c.attribute === "value")) {
+      return formatPartial(v);
+    }
+    return v;
+  }
+  if (typeof v === "object") {
+    const value = (v as { value?: unknown }).value;
+    if (typeof value === "string" && value !== "") {
+      return c.field === "date" ? formatPartial(value) : value;
+    }
+  }
+  return "something else";
+}
+
+/** "Birthday: in PM 15 April, in Google 16 April". */
+export const conflictLine = (c: ContactConflict) =>
+  `${fieldWords(c)}: in PM ${conflictValue(c, c.pm)}, in Google ${conflictValue(c, c.google)}`;
+
+/** A stable key for a conflict: its own field, item and attribute. */
+export const conflictKey = (c: Pick<ContactConflict, "field" | "item_key" | "attribute">) =>
+  `${c.field}|${c.item_key ?? ""}|${c.attribute ?? ""}`;
+
+/** Keep both is for a whole item both sides changed, never one attribute or a single field. */
+export const offersKeepBoth = (c: Pick<ContactConflict, "item_key" | "attribute">) =>
+  c.item_key !== undefined &&
+  c.item_key !== null &&
+  (c.attribute === undefined || c.attribute === null);
+
+/** "Keep PM's", or "Keep PM's (in PM only)" while the account isn't sending. */
+export const keepPmWords = (sending: boolean) => (sending ? "Keep PM's" : "Keep PM's (in PM only)");
+
+export const labelDeletedWords = (name: string) =>
+  `The label ${name} was deleted in Google Contacts`;
+
+export const labelCollidesWords = (googleName: string) => `${googleName} is already a label in PM`;
+
+/** The label-delete confirm's note for an account that is not sending (spec 7.5, Labels). */
+export const labelStaysWords = (label: string, acct: string) =>
+  `${label} stays in Google Contacts for ${acct}, and will come back as a label on the next sync unless you turn sending on.`;
+
+// --- The import's Google tick (P1, spec 9.2) --------------------------------------------------------
+
+/** The most people in a file the tick would add: new ones with no look-alike in PM. The import also
+ *  holds back pairs inside the file and same-name pairs, so the result's count is the exact one and
+ *  can be lower; the screen says so, and draws no tick when this is 0. */
+export const googleOfferCount = (p: {
+  people: number;
+  already: number;
+  look_alike: number;
+}): number => Math.max(0, p.people - p.already - p.look_alike);
+
+/** "Also add these 12 people to Google Contacts (you@example.com)". */
+export const googleTickWords = (n: number, acct: string) =>
+  `Also add ${n === 1 ? "this 1 person" : `these ${n} people`} to Google Contacts (${acct})`;
+
+/** "Review before adding to Google: 3 people". */
+export const googleReviewWords = (k: number) =>
+  `Review before adding to Google: ${k} ${k === 1 ? "person" : "people"}`;
+
+/** What the result says the tick did. */
+export const googleAddedWords = (n: number, acct: string) =>
+  n === 0
+    ? `Nobody was added to Google Contacts (${acct}).`
+    : `Added ${n} ${n === 1 ? "person" : "people"} to Google Contacts (${acct}). PM sends them at its next send.`;

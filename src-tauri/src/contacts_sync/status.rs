@@ -21,6 +21,7 @@ use serde::Serialize;
 use super::groups::{self, NOTE_COLLIDES};
 use crate::contacts_accounts::{self, AccountsRead, SyncMode, PROVIDER};
 use crate::error::Result;
+use crate::people::fold::fold_key;
 use crate::people::{STATE_GONE, STATE_LINKED};
 use crate::people_google::merge::Conflict;
 
@@ -127,6 +128,9 @@ pub enum ChangeItem {
         label_id: i64,
         label_name: String,
         google_name: String,
+        /// Whether "Merge them" is on offer: the label that already has that name has no link on
+        /// this account (the answer refuses otherwise), so the screen hides the button.
+        can_merge: bool,
     },
 }
 
@@ -225,11 +229,19 @@ pub fn changes(conn: &Connection, only: Option<&str>) -> Result<Vec<ChangeItem>>
                 continue;
             };
             out.push(if note.kind == NOTE_COLLIDES {
+                // The same test `answer_label_collision` makes before it merges.
+                let can_merge = match groups::label_by_key(conn, &fold_key(&note.name))? {
+                    Some(kept) => {
+                        kept != note.label_id && groups::link_row(conn, &acct, kept)?.is_none()
+                    }
+                    None => false,
+                };
                 ChangeItem::LabelCollides {
                     acct: acct.clone(),
                     label_id: note.label_id,
                     label_name,
                     google_name: note.name,
+                    can_merge,
                 }
             } else {
                 ChangeItem::LabelDeleted {

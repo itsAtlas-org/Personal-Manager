@@ -69,6 +69,11 @@ pub struct GoogleDisconnect {
     /// The kept grant still lets PM change the account's calendar events: editing was granted once and
     /// never revoked ([`crate::calendar_editing::write_granted`]). Only a Calendar disconnect sets it.
     pub calendar_write: bool,
+    /// The kept grant still lets PM change the account's contacts: sending was granted once and the
+    /// grant was never revoked ([`crate::contacts_accounts::write_granted`]). Any disconnect may set
+    /// it, since the grant is shared. Left out of the JSON when false.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub contacts_write: bool,
 }
 
 /// Every PM feature currently signed in to `email`'s Google account. Emails match without regard to
@@ -621,11 +626,23 @@ mod tests {
         let json = serde_json::to_string(&GoogleDisconnect {
             kept_for: vec![Calendar, Drive, Backup, Contacts],
             calendar_write: true,
+            contacts_write: false,
         })
         .unwrap();
         assert_eq!(
             json,
             r#"{"kept_for":["calendar","drive","backup","contacts"],"calendar_write":true}"#
+        );
+        // Only when the kept grant can change contacts does the field appear.
+        let json = serde_json::to_string(&GoogleDisconnect {
+            kept_for: vec![Calendar],
+            calendar_write: false,
+            contacts_write: true,
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            r#"{"kept_for":["calendar"],"calendar_write":false,"contacts_write":true}"#
         );
     }
 }

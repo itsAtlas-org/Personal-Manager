@@ -694,9 +694,15 @@ async fn a_google_rename_renames_the_label_unless_it_collides() {
         "the colliding rename is not forced"
     );
     let items = env.store.read(|c| status::changes(c, None).unwrap());
-    assert!(items
-        .iter()
-        .any(|i| matches!(i, status::ChangeItem::LabelCollides { .. })));
+    // The label with the colliding name is itself linked on this account, so "Merge them" is not
+    // offered (the answer would refuse it).
+    assert!(items.iter().any(|i| matches!(
+        i,
+        status::ChangeItem::LabelCollides {
+            can_merge: false,
+            ..
+        }
+    )));
 }
 
 #[tokio::test]

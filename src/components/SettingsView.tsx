@@ -87,6 +87,8 @@ interface Props {
   betterFit?: boolean;
   /** A connected Google account predates the Sheets permission — marks the Connectors tab row. */
   sheetsNudge?: boolean;
+  /** Google signed PM out of Contacts for an account — marks the Connectors tab row too. */
+  contactsNudge?: boolean;
   /** Re-read that suggestion after the Local AI tab acts on or dismisses it, so the dots clear
    *  without waiting for the next navigation. */
   onBetterFitChange?: () => void;
@@ -100,6 +102,7 @@ export function SettingsView({
   onOpenTeach,
   betterFit,
   sheetsNudge,
+  contactsNudge,
   onBetterFitChange,
 }: Props) {
   // The window's own heading, wired to the dialog through `labelledBy` so a screen reader announces
@@ -659,6 +662,8 @@ export function SettingsView({
                               <AttentionDot label="A better-fitting local model is available" />
                             ) : sheetsNudge && t.id === "connectors" ? (
                               <AttentionDot label="A Google account needs reconnecting to index Sheets" />
+                            ) : contactsNudge && t.id === "connectors" ? (
+                              <AttentionDot label="Google signed PM out of Contacts for an account" />
                             ) : undefined
                           }
                         >

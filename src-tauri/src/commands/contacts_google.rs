@@ -362,9 +362,13 @@ pub(crate) async fn release_sign_in(
         secrets::clear_google_client_for_account(&email)?;
     }
     settle_store(&conn, &email, &plan, leave_mode)?;
+    // A grant Google keeps still carries the permission to change contacts if sending was ever on
+    // (it outlives the choice); a revoke ended it, and the note must not claim otherwise.
+    let contacts_write = !plan.revoke && contacts_accounts::write_granted(&conn, &email)?;
     Ok(GoogleDisconnect {
         kept_for: plan.kept_for,
         calendar_write: false,
+        contacts_write,
     })
 }
 
@@ -1454,6 +1458,7 @@ mod tests {
             disconnect: GoogleDisconnect {
                 kept_for: vec![GoogleUse::Calendar, GoogleUse::Contacts],
                 calendar_write: false,
+                contacts_write: false,
             },
             forgotten: ForgottenLinks {
                 people: 4,

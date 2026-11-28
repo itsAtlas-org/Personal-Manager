@@ -540,7 +540,14 @@ pub async fn commit_vcard_import(
         // it must not turn a finished import into an error (or skip telling the views).
         let dupes = people::dupes::load(&conn).ok();
         drop(conn);
-        done.review = dupes.map_or(0, |d| people::import::review_count(&d, &done.touched));
+        let paired = dupes.as_ref().map(people::import::paired_split);
+        done.review = paired
+            .as_ref()
+            .map_or(0, |(all, _)| people::import::review_in(all, &done.touched));
+        (done.google_ids, done.google_review) = people::import::google_candidates(
+            paired.as_ref().map(|(_, strong)| strong),
+            &done.created,
+        );
         Ok(done)
     })
     .await?;

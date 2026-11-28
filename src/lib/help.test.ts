@@ -414,3 +414,43 @@ describe("the sidebar and Documents help", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 });
+
+// Google Contacts (Contacts PR B, spec 10): the three new entries, and the People entries the new
+// ticks and rows made longer. Each fits on the card, and none says it is the whole story.
+describe("the Google Contacts help", () => {
+  const NEW = ["settings-contacts", "settings-contacts-writing", "people-changes"];
+  const TOUCHED = [...NEW, "people-import", "people-trash", "people-editor", "people-record"];
+
+  it("has an entry, with a title, for each new id", () => {
+    for (const id of NEW) {
+      expect(HELP[id], id).toBeDefined();
+      expect(HELP[id].title.trim(), id).not.toBe("");
+    }
+  });
+
+  it("keeps every touched People entry within 1,000 characters and free of direction words", () => {
+    for (const id of TOUCHED) {
+      expect(HELP[id].body.length, id).toBeLessThanOrEqual(1000);
+      expect(HELP[id].body, id).not.toMatch(/\b(above|below)\b/);
+      expect(HELP[id].body, id).not.toMatch(/\bfinal\b|\bcomplete\b/i);
+    }
+  });
+
+  it("says what turning sending on lets PM do, and what never leaves PM", () => {
+    const body = HELP["settings-contacts-writing"].body;
+    expect(body).toMatch(/see, edit, download and permanently delete your contacts/);
+    expect(body).toMatch(/never where you met, your timeline, projects or where they are now/);
+    expect(body).toMatch(/only when you tick the box/);
+  });
+
+  it("says nothing is decided for the user in Changes to check", () => {
+    expect(HELP["people-changes"].body).toMatch(/Nothing is decided for you/);
+    for (const answer of ["Keep PM's", "Use Google's", "Keep both", "Keep in PM only"]) {
+      expect(HELP["people-changes"].body).toContain(answer);
+    }
+  });
+
+  it("says the delete tick starts off, so Google keeps its copy", () => {
+    expect(HELP["people-trash"].body).toMatch(/starts unticked, so Google keeps its copy/);
+  });
+});

@@ -276,7 +276,14 @@ export function CloudDriveConnection({
   const disconnect = (email: string) =>
     runAction("disconnect", async () => {
       const out = await meta.disconnect(email);
-      if (out) onGrantOutcome?.({ service: "drive", email, keptFor: out.kept_for });
+      if (out) {
+        onGrantOutcome?.({
+          service: "drive",
+          email,
+          keptFor: out.kept_for,
+          contactsWrite: out.contacts_write,
+        });
+      }
       await refresh();
     });
 

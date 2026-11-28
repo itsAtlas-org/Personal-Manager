@@ -187,6 +187,7 @@ export function CalendarConnection({
           email,
           keptFor: out.kept_for,
           calendarWrite: out.calendar_write,
+          contactsWrite: out.contacts_write,
         });
       }
       await refresh();

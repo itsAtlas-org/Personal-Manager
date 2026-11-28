@@ -85,4 +85,43 @@ describe("googleGrantNote", () => {
       }),
     ).not.toContain("change its calendar events");
   });
+
+  // The contacts grant outlives the choice (`contacts_write_granted`): whichever service leaves, the
+  // access Google keeps can still change contacts, and the note says so.
+  it("says when the access Google keeps includes changing contacts, whichever service left", () => {
+    for (const service of ["calendar", "drive", "contacts"] as const) {
+      const out = googleGrantNote({
+        service,
+        email: "me@example.com",
+        keptFor: service === "drive" ? ["calendar"] : ["drive"],
+        contactsWrite: true,
+      });
+      expect(out, service).toContain(
+        "so Google keeps PM's access to it, including the permission to change its contacts you gave when you turned on sending. To remove",
+      );
+    }
+    // Nothing is claimed when sending was never granted.
+    expect(
+      googleGrantNote({
+        service: "drive",
+        email: "me@example.com",
+        keptFor: ["calendar"],
+        contactsWrite: false,
+      }),
+    ).not.toContain("change its contacts");
+  });
+
+  it("names both permissions when a Calendar disconnect kept editing and sending", () => {
+    expect(
+      googleGrantNote({
+        service: "calendar",
+        email: "me@example.com",
+        keptFor: ["drive"],
+        calendarWrite: true,
+        contactsWrite: true,
+      }),
+    ).toContain(
+      "including the permission to change its calendar events you gave when you turned on editing and the permission to change its contacts you gave when you turned on sending.",
+    );
+  });
 });
