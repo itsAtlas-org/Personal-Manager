@@ -225,17 +225,50 @@ describe("suggestions", () => {
       // Outlook accounts are kept; then by name.
       { email: "cat@x.org", name: "Cat", count: 1 },
       { email: "dan@work.org", name: "Dan", count: 1 },
+      // The user's own accounts, named by their own entries, which don't count as sightings.
+      { email: "me@work.org", name: "Me", count: 0 },
+      { email: "me@x.org", name: "Me", count: 0 },
     ]);
-    // Never a subscription's people, the user (any calendar's own entry), a room, `me`, or
-    // something that isn't an address.
+    // Never a subscription's people, a room, `me`, or something that isn't an address.
     const emails = all.map((s) => s.email.toLowerCase());
-    for (const never of ["stranger@x.org", "other@x.org", "me@x.org", "me@work.org", "bob@x.org"]) {
+    for (const never of ["stranger@x.org", "other@x.org", "bob@x.org"]) {
       expect(emails).not.toContain(never);
     }
     expect(guestSuggestions(events, calendars, null).map((s) => s.email)).toContain("bob@x.org");
   });
 
-  it("know the user by every account's address, and a shared calendar's owner as a colleague", () => {
+  it("offer the user's other accounts, never the account saving (Bobby, 2026-11-28)", () => {
+    // Saving on the Google account: the work account is offered, the Google one isn't.
+    const fromGoogle = guestSuggestions(events, calendars, "ME@x.org").map((s) => s.email);
+    expect(fromGoogle).toContain("me@work.org");
+    expect(fromGoogle).not.toContain("me@x.org");
+    // And the other way round.
+    const fromWork = guestSuggestions(events, calendars, "me@work.org").map((s) => s.email);
+    expect(fromWork).toContain("me@x.org");
+    expect(fromWork).not.toContain("me@work.org");
+    // Typing the start of the other account's address finds it.
+    const all = guestSuggestions(events, calendars, "me@x.org");
+    expect(matchSuggestions(all, "me@w", []).map((s) => s.email)).toEqual(["me@work.org"]);
+  });
+
+  it("count an account seen as a guest elsewhere, and keep an alias of the user's out", () => {
+    // The work account invited to an event on the Google account's calendar is a real sighting.
+    const invited = [
+      event("gcal:me@x.org:me@x.org", [who("me@x.org", "Me", true), who("Me@Work.org", "Work me")]),
+      // An address Google marks as the user's own that is no account (an alias): left out.
+      event("gcal:me@x.org:me@x.org", [who("me.alias@x.org", "Me", true), who("cat@x.org")]),
+    ];
+    const all = guestSuggestions(invited, calendars, "me@x.org");
+    expect(all.find((s) => s.email.toLowerCase() === "me@work.org")).toEqual({
+      email: "Me@Work.org",
+      name: "Work me",
+      count: 1,
+    });
+    expect(all.map((s) => s.email)).not.toContain("me.alias@x.org");
+    expect(all.map((s) => s.email)).not.toContain("me@x.org");
+  });
+
+  it("know a shared calendar's owner as a colleague, and the user's entry there as the account", () => {
     // A colleague's calendar shared into the Google account: their own entry on it is marked as the
     // calendar's (Google's `self`), and the user's is not.
     const shared = calendar("gcal:me@x.org:boss@x.org", "gcal:me@x.org", "google");
@@ -243,10 +276,11 @@ describe("suggestions", () => {
       event(shared.id, [who("boss@x.org", "Boss", true), who("me@x.org", "Me"), who("eve@x.org")]),
       event("gcal:me@x.org:me@x.org", [who("me@x.org", "Me", true), who("boss@x.org", "Boss")]),
     ];
-    // `me` is another account's here, so only the account addresses keep the user out.
+    // `me` is another account's here: the user's accounts come last, never counted as sightings.
     const all = guestSuggestions(theirs, [...calendars, shared], "other@y.org");
-    expect(all.map((s) => s.email)).toEqual(["boss@x.org", "eve@x.org"]);
+    expect(all.map((s) => s.email)).toEqual(["boss@x.org", "eve@x.org", "me@x.org", "me@work.org"]);
     expect(all[0]).toEqual({ email: "boss@x.org", name: "Boss", count: 2 });
+    expect(all[2]).toEqual({ email: "me@x.org", name: "Me", count: 0 });
   });
 
   it("never offer the user's own other calendars, while a colleague's shared one stays offered", () => {
@@ -267,7 +301,14 @@ describe("suggestions", () => {
       event(shared.id, [who("boss@x.org", "Boss", true), who("eve@x.org", "Eve")]),
     ];
     const all = guestSuggestions(theirs, [...calendars, work, shared], null);
-    expect(all.map((s) => s.email)).toEqual(["eve@x.org", "boss@x.org", "fay@x.org"]);
+    // The "Work" calendar's own address never; the user's accounts after everyone seen.
+    expect(all.map((s) => s.email)).toEqual([
+      "eve@x.org",
+      "boss@x.org",
+      "fay@x.org",
+      "me@work.org",
+      "me@x.org",
+    ]);
   });
 
   it("match by name or address, leaving out who is on the list, up to the limit", () => {
@@ -276,7 +317,10 @@ describe("suggestions", () => {
       "Ann@x.org",
       "dan@work.org",
     ]);
-    expect(matchSuggestions(all, "WORK", []).map((s) => s.email)).toEqual(["dan@work.org"]);
+    expect(matchSuggestions(all, "WORK", []).map((s) => s.email)).toEqual([
+      "dan@work.org",
+      "me@work.org",
+    ]);
     expect(matchSuggestions(all, "an", ["ANN@x.org "]).map((s) => s.email)).toEqual([
       "dan@work.org",
     ]);
