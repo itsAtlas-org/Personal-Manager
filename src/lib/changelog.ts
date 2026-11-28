@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.210.1-alpha",
+    date: "2026-11-28",
+    highlights: [
+      "When you add guests to an event, PM now suggests your other accounts too. Typing the start of your work address on an event in your personal calendar finds it, the way it already found the people you meet with. The account the event is saved in still isn't offered, since that's you.",
+    ],
+  },
+  {
     version: "3.209.1-alpha",
     date: "2026-11-28",
     highlights: [

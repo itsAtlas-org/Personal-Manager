@@ -217,48 +217,79 @@ const accountOf = (c: Calendar) => c.source_id.slice(c.source_id.indexOf(":") + 
 const GROUP_DOMAIN = "@group.calendar.google.com";
 
 /** Every address in PM's mirrored Google and Outlook calendars, once each, its name the most common
- *  non-empty one, most-seen first then by name. Never the user, a room, `me`, or anything that
- *  isn't an address. The user is every account's own address (Outlook never marks one as the
- *  user's), and the entry Google marks as the calendar's own on the user's primary calendar and on
- *  a calendar that isn't a person's: there it's the calendar itself, never a guest to invite. On a
- *  person's calendar shared into the account, it's the colleague whose calendar it is, who stays
- *  suggested. */
+ *  non-empty one, most-seen first then by name, plus every account the user signed in to. Never a
+ *  room, `me`, a calendar the user made, or anything that isn't an address.
+ *
+ *  The user's OTHER accounts are offered (Bobby, 2026-11-28: typing his work address found nothing,
+ *  while a friend's addresses all came up): inviting your own work account to an event on your
+ *  personal calendar is ordinary, and Google offers it too. Only the account saving the event is
+ *  left out, which the field does by `me` (`GuestField`), so one list serves every calendar.
+ *
+ *  An account's own entry on its own calendar (Google's `self` on a primary calendar; Outlook marks
+ *  none, so it's known by the account's address) names the account but isn't a sighting: counted,
+ *  every event there would rank the user's own address first. On a calendar the user made ("Work",
+ *  under a group address) the `self` entry is the calendar itself, never a guest; another address
+ *  marked as the user's own (an alias) stays left out, as before. On a person's calendar shared into
+ *  the account, the `self` entry is the colleague whose calendar it is, who stays suggested. */
 export function guestSuggestions(
   events: readonly CalendarEvent[],
   calendars: readonly Calendar[],
   me: string | null,
 ): GuestSuggestion[] {
   const accounts = calendars.filter(fromAnAccount);
-  const fromAccounts = new Set(accounts.map((c) => c.id));
-  // The calendars whose own entry is the user's, not a colleague's.
+  const accountKeys = new Set(accounts.map((c) => addressKey(accountOf(c))));
+  // Each account calendar's account, to know an account's own entry on its own calendar.
+  const accountOfCalendar = new Map(accounts.map((c) => [c.id, addressKey(accountOf(c))]));
+  // The calendars whose `self` entry is the user (an account's address, or a calendar they made).
   const ownEntryIsMine = new Set(
     accounts
       .filter((c) => c.is_primary || addressKey(c.remote_id ?? "").endsWith(GROUP_DOMAIN))
       .map((c) => c.id),
   );
   const seen = new Map<string, { email: string; names: Map<string, number>; count: number }>();
-  const mine = new Set<string>(me ? [addressKey(me)] : []);
-  for (const c of accounts) mine.add(addressKey(accountOf(c)));
+  const never = new Set<string>(me ? [addressKey(me)] : []);
+  // Names the user's own entries give their accounts.
+  const ownNames = new Map<string, Map<string, number>>();
+  const addName = (names: Map<string, number>, raw: string | null | undefined) => {
+    const name = raw?.trim();
+    if (name) names.set(name, (names.get(name) ?? 0) + 1);
+  };
   for (const event of events) {
-    if (!fromAccounts.has(event.calendar_id)) continue;
+    const account = accountOfCalendar.get(event.calendar_id);
+    if (account === undefined) continue;
     for (const a of event.attendees ?? []) {
       if (!a.email) continue;
       const key = addressKey(a.email);
-      if (a.self && ownEntryIsMine.has(event.calendar_id)) {
-        mine.add(key);
+      const selfHere = a.self && ownEntryIsMine.has(event.calendar_id);
+      if (selfHere || key === account) {
+        if (accountKeys.has(key)) {
+          const names = ownNames.get(key) ?? new Map<string, number>();
+          addName(names, a.name);
+          ownNames.set(key, names);
+        } else {
+          never.add(key);
+        }
         continue;
       }
       if (!isEmail(a.email) || isRoomAddress(a.email)) continue;
       const entry = seen.get(key) ?? { email: trimmed(a.email), names: new Map(), count: 0 };
       entry.count += 1;
-      const name = a.name?.trim();
-      if (name) entry.names.set(name, (entry.names.get(name) ?? 0) + 1);
+      addName(entry.names, a.name);
       seen.set(key, entry);
     }
   }
+  // Every account the user signed in to, seen as a guest elsewhere or not.
+  for (const c of accounts) {
+    const email = trimmed(accountOf(c));
+    const key = addressKey(email);
+    if (!isEmail(email)) continue;
+    const entry = seen.get(key) ?? { email, names: new Map<string, number>(), count: 0 };
+    if (entry.names.size === 0) for (const [n, k] of ownNames.get(key) ?? []) entry.names.set(n, k);
+    seen.set(key, entry);
+  }
   const out: GuestSuggestion[] = [];
   for (const [key, entry] of seen) {
-    if (mine.has(key)) continue;
+    if (never.has(key)) continue;
     let name: string | null = null;
     let most = 0;
     for (const [n, k] of entry.names) {
