@@ -226,13 +226,16 @@ function itemEnd(text, from) {
  *  modules close a file), but a single `#[cfg(test)]` item (a helper fn, a `use`, a `mod x;`) is only blanked, in
  *  place and keeping its newlines, so the real code after it is still read. */
 function shipped(text) {
-  const TAG = "#[cfg(test)]";
+  // Only an attribute that opens its line: a comment or a string that mentions the tag is not one.
+  const TAG = /^[ \t]*#\[cfg\(test\)\]/gm;
   let out = text;
   let from = 0;
   for (;;) {
-    const at = out.indexOf(TAG, from);
-    if (at < 0) return out;
-    const start = at + TAG.length;
+    TAG.lastIndex = from;
+    const found = TAG.exec(out);
+    if (!found) return out;
+    const at = found.index + found[0].indexOf("#");
+    const start = found.index + found[0].length;
     // Skip any further attributes to reach the item itself.
     const head = /^(?:\s*#\[[^\]]*\])*\s*(?:pub(?:\([^)]*\))?\s+)?(mod\s)?/.exec(out.slice(start));
     // An inline `mod x { .. }` closes the file; an out-of-line `mod x;` is one line that can sit

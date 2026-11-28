@@ -209,6 +209,17 @@ describe("contacts write fence", () => {
         "src-tauri/src/new_helper.rs": `#[cfg(test)]\n#[path = "t.rs"]\nmod x_tests;\nfn real() { crate::people::list_people(); }`,
       }),
     ).toMatch(hit);
+    // A comment or a string that mentions the tag hides nothing.
+    expect(
+      problems({
+        "src-tauri/src/new_helper.rs": `// see #[cfg(test)] below\nfn real() { crate::people::list_people(); }`,
+      }),
+    ).toMatch(hit);
+    expect(
+      problems({
+        "src-tauri/src/new_helper.rs": `const T: &str = "#[cfg(test)]";\nfn real() { crate::people::list_people(); }`,
+      }),
+    ).toMatch(hit);
     // What the test-only item itself names is not shipped, and a test module still ends the file.
     expect(
       problems({
