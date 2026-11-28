@@ -91,6 +91,13 @@ pub trait Store: Sync {
     /// Run `f` on the open store with its guard held (synchronously: never across an await), or say
     /// why it can't: no store, or not the store the pass began in.
     fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> std::result::Result<T, Stop>;
+
+    /// The people whose merge Undo strip is showing right now. [`Ctl::held`] is what it said when the
+    /// turn began; a merge made while the pass runs only shows here, so the outbound pass asks again
+    /// before each person's send. Nobody, for a store with no shelf.
+    fn held_people(&self) -> Vec<i64> {
+        Vec::new()
+    }
 }
 
 /// What a pass is asked to do.
@@ -416,9 +423,10 @@ async fn list_people<S: Store, W: PeopleWire>(
         seen_names: HashSet::new(),
     };
     let mut skipped_fetch = false;
-    // The groups are read again at most once per listing, when a contact names a group made after
-    // the first reading.
-    let mut regrouped = false;
+    // The groups are read again when a contact names a group PM has no label for yet (made after the
+    // last reading), and not again for a group already asked about: one Google doesn't show must not
+    // cost a reading on every page.
+    let mut asked_about: HashSet<String> = HashSet::new();
     let mut page_token: Option<String> = None;
     for page_no in 0..MAX_PAGES {
         let request = plan::list_connections(sync_token.as_deref(), page_token.as_deref());
@@ -468,12 +476,14 @@ async fn list_people<S: Store, W: PeopleWire>(
 
         // A contact in a group made after the groups were read has no label to take yet, and its
         // snapshot would be stored without it; reading the groups once more names it.
-        if !regrouped
-            && mapped
-                .iter()
-                .any(|m| m.groups.iter().any(|g| !ctx.labels.names.contains_key(g)))
-        {
-            regrouped = true;
+        let unknown: Vec<String> = mapped
+            .iter()
+            .flat_map(|m| m.groups.iter())
+            .filter(|g| !ctx.labels.names.contains_key(*g) && !asked_about.contains(*g))
+            .cloned()
+            .collect();
+        if !unknown.is_empty() {
+            asked_about.extend(unknown);
             report.changed |= sync_groups(store, wire, acct, cur).await?;
             *labels = store.with(|c| groups::label_map(c, acct))?;
             ctx.labels = labels.clone();

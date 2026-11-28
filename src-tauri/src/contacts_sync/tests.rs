@@ -206,10 +206,46 @@ async fn a_truncated_listing_stores_no_token_and_deletes_nothing() {
     assert_eq!(cur.token.as_deref(), Some("s0"));
 }
 
+/// Make every link read as last written `minutes` ago (`synced_at` is when PM last wrote it or Google
+/// last changed it).
+fn age_links(env: &Env, minutes: i64) {
+    let at = (Utc::now() - Duration::minutes(minutes)).to_rfc3339();
+    env.store.read(|c| {
+        c.execute("UPDATE person_sources SET synced_at = ?1", params![at])
+            .unwrap()
+    });
+}
+
+/// A full listing that lacks Bo, run on links last written `minutes` ago: what becomes of Bo's.
+async fn bo_after_a_full_listing_without_him(minutes: i64) -> String {
+    let env = env();
+    seed(&env, vec![alex(), bo()]).await;
+    age_links(&env, minutes);
+    let script = Script::new(vec![
+        Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
+        Step::full(Answer::Json(page(vec![alex()], None, Some("s5")))),
+    ]);
+    let end = sync_account(&env.store, &script, ACCT, &ctl(true)).await;
+    script.finished();
+    assert!(end.stop.is_none() && end.report.full);
+    env.state_of("people/c2")
+}
+
+/// Google's feed lags a write by minutes (spec 7.5), so a link PM wrote or made within the last half
+/// hour is not read as deleted by a listing that lacks it; one older is.
+#[tokio::test]
+async fn a_full_listing_does_not_mark_a_fresh_link_gone() {
+    assert_eq!(bo_after_a_full_listing_without_him(0).await, "linked");
+    assert_eq!(bo_after_a_full_listing_without_him(29).await, "linked");
+    assert_eq!(bo_after_a_full_listing_without_him(31).await, "gone");
+}
+
 #[tokio::test]
 async fn a_complete_full_listing_marks_an_absent_contact_gone() {
     let env = env();
     seed(&env, vec![alex(), bo()]).await;
+    // Bo was last written an hour ago: well past the lag a listing can have.
+    age_links(&env, 60);
     let script = Script::new(vec![
         Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
         Step::full(Answer::Json(page(vec![alex()], None, Some("s5")))),
@@ -1013,6 +1049,63 @@ async fn a_membership_in_a_group_made_after_the_group_listing_still_becomes_a_la
     assert_eq!(cur.groups_token.as_deref(), Some("gt1"));
 }
 
+/// Two groups made while one long listing was being read, each named first by a contact on a different
+/// page: the second is read for too, not left without its label until the contact next changes.
+#[tokio::test]
+async fn a_second_group_made_during_one_listing_becomes_a_label_too() {
+    let env = env();
+    seed(&env, vec![alex()]).await;
+    let script = Script::new(vec![
+        Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
+        Step::since(
+            "s0",
+            Answer::Json(page(
+                vec![in_groups(
+                    contact(3, "Cy", "Test", "cy@example.com"),
+                    &["g7"],
+                )],
+                Some("p2"),
+                None,
+            )),
+        ),
+        Step::groups_since(
+            "gt0",
+            Answer::Json(groups_page(
+                vec![user_group("g7", "Neighbours")],
+                Some("gt1"),
+            )),
+        ),
+        Step::since(
+            "s0",
+            Answer::Json(page(
+                vec![in_groups(
+                    contact(4, "Di", "Test", "di@example.com"),
+                    &["g8"],
+                )],
+                None,
+                Some("s1"),
+            )),
+        )
+        .then_page("p2"),
+        Step::groups_since(
+            "gt1",
+            Answer::Json(groups_page(
+                vec![user_group("g7", "Neighbours"), user_group("g8", "Cousins")],
+                Some("gt2"),
+            )),
+        ),
+    ]);
+    let end = env.pass(&script).await;
+    script.finished();
+    assert!(end.stop.is_none());
+    assert_eq!(env.n("SELECT COUNT(*) FROM contact_labels"), 2);
+    assert_eq!(
+        env.n("SELECT COUNT(*) FROM person_labels"),
+        2,
+        "each contact has the label of the group it named"
+    );
+}
+
 // --- failures --------------------------------------------------------------------------------------------------------
 
 #[tokio::test]
@@ -1485,6 +1578,50 @@ fn a_copy_is_whole_only_for_copy_once_and_a_finished_full_sync() {
         &end(Some(Stop::Offline), true)
     ));
     assert!(!super::copy_complete(SyncMode::Live, &end(None, true)));
+}
+
+/// A finished Copy once has no Contacts row (it went with the sign-in), but its line still says when
+/// it was copied, and how many contacts the copy could not take instead of reading as whole. A clean
+/// full sync after clears the count; one for an account that was stopped meanwhile records nothing.
+#[test]
+fn a_copied_account_keeps_its_date_and_what_the_copy_left_out() {
+    let (_dir, conn) = linked_store();
+    contacts_accounts::set_sync_mode(&conn, ACCT, Some(SyncMode::Once)).unwrap();
+    let person = people::create_person(
+        &conn,
+        &PersonDraft {
+            given_name: "Sam".into(),
+            family_name: "Example".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO person_sources(person_id, provider, account, external_id) \
+         VALUES (?1, 'google', ?2, 'people/c1')",
+        params![person, ACCT],
+    )
+    .unwrap();
+    super::record_full_sync(&conn, ACCT, 2).unwrap();
+    // The copy is whole: the sign-in goes, and with it the row.
+    contacts_accounts::remove_source(&conn, ACCT).unwrap();
+    let shown = status::account_statuses(&conn, |_| status::Live::default()).unwrap();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].mode, Some(SyncMode::Once));
+    assert_eq!(shown[0].skipped, 2);
+    assert!(shown[0].last_synced_at.is_some(), "Copied on a date");
+
+    // Linked again and copied cleanly: nothing left out any more.
+    contacts_accounts::upsert_source(&conn, ACCT).unwrap();
+    super::record_full_sync(&conn, ACCT, 0).unwrap();
+    let shown = status::account_statuses(&conn, |_| status::Live::default()).unwrap();
+    assert_eq!(shown[0].skipped, 0);
+
+    // Stopped while the pass ran: no row, so nothing is recorded.
+    contacts_accounts::remove_source(&conn, ACCT).unwrap();
+    contacts_accounts::set_full_sync(&conn, ACCT, None).unwrap();
+    super::record_full_sync(&conn, ACCT, 5).unwrap();
+    assert!(contacts_accounts::full_syncs(&conn).unwrap().is_empty());
 }
 
 #[test]

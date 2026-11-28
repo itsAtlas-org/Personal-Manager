@@ -520,6 +520,25 @@ async fn nothing_is_sent_for_a_trashed_person_and_a_restore_resumes_the_write() 
     assert!(!env.dirty("people/c1"));
 }
 
+/// The list the turn began with said nobody was held; the user merged this person while the pass was
+/// already running. Asked again before the send, nothing goes and the mark waits.
+#[tokio::test]
+async fn a_merge_made_while_the_pass_runs_is_held_before_its_send() {
+    let env = env();
+    env.seed(vec![alex()]).await;
+    let id = env.person("people/c1");
+    env.edit(id, new_email);
+    env.store.hold_now(vec![id]);
+    let script = Script::new(tail());
+    let ctl = ctl_at(Utc::now());
+    assert!(ctl.held.is_empty());
+    let end = sync_account(&env.store, &script, ACCT, &ctl).await;
+    assert_eq!(end.stop, None);
+    script.finished();
+    assert_eq!(end.report.sent, 0);
+    assert!(env.dirty("people/c1"));
+}
+
 #[tokio::test]
 async fn nothing_is_sent_while_a_merge_undo_strip_is_showing() {
     let env = env();
@@ -1034,6 +1053,46 @@ async fn a_lost_create_triggers_one_full_listing_after_fifteen_minutes() {
         env.n("SELECT COUNT(*) FROM people"),
         1,
         "linked, not re-imported"
+    );
+}
+
+/// The pass that creates a contact also runs a full listing (another create was lost, so it is due),
+/// and Google's feed doesn't show the new contact yet (writes take minutes to reach it). It must not
+/// be read as deleted: it stays linked, with nothing under "Changes to check", and a later listing
+/// that does show it changes nothing.
+#[tokio::test]
+async fn a_contact_created_in_the_pass_is_not_marked_gone_by_that_passs_full_listing() {
+    let env = env();
+    env.seed(vec![]).await;
+    let lost = new_person(&env, "Nia");
+    waiting_create(&env, lost);
+    let (end, script) = env.pass(vec![Step::create(Answer::Lost)], Utc::now()).await;
+    assert_eq!(end.stop, Some(Stop::Offline));
+    script.finished();
+
+    let bo = new_person(&env, "Bo");
+    waiting_create(&env, bo);
+    let ident = ident_of(&env, bo);
+    // Sixteen minutes on: Bo's create goes out, then the full listing the lost one owes, which lacks him.
+    let at = Utc::now() + Duration::minutes(16);
+    let (end, script) = env
+        .pass(
+            vec![
+                Step::create(Answer::Json(created(8, "Bo", &ident))),
+                Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
+                Step::full(Answer::Json(page(vec![], None, Some("s1")))),
+            ],
+            at,
+        )
+        .await;
+    assert!(end.stop.is_none() && end.report.full);
+    script.finished();
+    assert_eq!(env.state("people/c8"), "linked");
+    assert_eq!(end.report.gone, 0);
+    assert_eq!(
+        env.run(|c| super::status::changes(c, None).unwrap().len()),
+        0,
+        "nothing says Bo was deleted in Google"
     );
 }
 

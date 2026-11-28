@@ -86,6 +86,9 @@ export const needsReconnect = (a: ContactsAccount, s?: ContactsSyncStatus) =>
 export const isSending = (a: ContactsAccount, s?: ContactsSyncStatus) =>
   a.signed_in && a.mode === "live" && a.sending === "on" && !needsReconnect(a, s);
 
+/** The contacts a complete sync could not take, in a sentence of its own. */
+const leftOutWords = (n: number) => `PM couldn't take ${n} ${n === 1 ? "contact" : "contacts"}.`;
+
 /**
  * The account's status line, never folded. `null` when there is nothing to say yet (a link with no
  * sign-in and nothing copied). The clock is `formatClock`'s, so 12-hour or 24-hour follows the
@@ -95,11 +98,14 @@ export function statusLine(a: ContactsAccount, s?: ContactsSyncStatus): string |
   if (needsReconnect(a, s)) return signedOutWords(a.email);
   if (a.mode === null) return null;
   const at = s?.last_synced_at ?? null;
-  if (a.mode === "once") return at ? `Copied on ${formatDateFull(at)}` : "Not copied yet";
+  // What the last complete sync left out is said beside the date: a copy that dropped contacts must
+  // not read as whole, and a Copy once has no sign-in left to try them again with ("Copy again").
+  const left = s && s.skipped > 0 ? `. ${leftOutWords(s.skipped)}` : "";
+  if (a.mode === "once") return at ? `Copied on ${formatDateFull(at)}${left}` : "Not copied yet";
   if (s?.offline) return at ? `Offline, last synced ${formatClockIso(at)}` : "Offline";
   if (s?.syncing) return "Syncing…";
   if (s?.backing_off) return "Google asked PM to slow down. PM tries again soon.";
-  return at ? `Synced ${formatClockIso(at)}` : "Not synced yet";
+  return at ? `Synced ${formatClockIso(at)}${left}` : "Not synced yet";
 }
 
 /** The sentence that says an account "isn't syncing": links kept with no sign-in. */

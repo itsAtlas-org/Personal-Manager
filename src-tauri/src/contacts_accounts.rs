@@ -6,12 +6,14 @@
 //!
 //! Each linked account is a separate service, not a widened Calendar token: a `connector_sources`
 //! row `gcontacts:<email>` (provider `google`, service `contacts`) and a keychain token
-//! `google_oauth_token_contacts::<email>`. Three `settings` keys hold the user's choices, copying
+//! `google_oauth_token_contacts::<email>`. These `settings` keys hold the user's choices, copying
 //! [`crate::calendar_editing`]'s shape (one JSON object per key, lowercased address as the key):
 //! - [`SYNC_KEY`], `{ email: "once" | "live" }`: Copy once, or Keep in sync;
 //! - [`WRITING_KEY`], `{ email: "on" | "paused" }`: whether PM sends the user's changes;
 //! - [`WRITE_GRANTED_KEY`], `[email]`: the accounts that ever granted the write scope, which outlives
-//!   the choice.
+//!   the choice;
+//! - [`COPIED_KEY`], `{ email: { at, skipped } }`: when the last complete full sync finished and how
+//!   many contacts it could not take.
 //!
 //! Sending is **on** only while three things hold, as calendar editing's rule: the user turned it on
 //! (the choice), the account's token carries Google's `contacts` scope, and the user hasn't paused it.
@@ -60,6 +62,20 @@ pub const WRITING_KEY: &str = "contacts_writing";
 /// list. Separate from the choice, because the grant outlives it: Stop syncing, Copy once and a
 /// read-only reconnect leave Google's grant as it was, and only a revoke ends it.
 pub const WRITE_GRANTED_KEY: &str = "contacts_write_granted";
+/// `settings` key: `{ "<lowercased email>": { "at": ISO instant, "skipped": n } }`, when the account's
+/// last complete full sync finished and how many contacts it could not take (no room on the person, a
+/// value PM refuses). A date and a count, never a contact. It is what lets a Copy once account, whose
+/// Contacts row goes with its sign-in at the end of the copy, still say when it was copied and that
+/// the copy left some out.
+pub const COPIED_KEY: &str = "contacts_copied";
+
+/// The last complete full sync of an account, as [`COPIED_KEY`] holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FullSync {
+    pub at: String,
+    #[serde(default)]
+    pub skipped: i64,
+}
 
 /// How an account is used, as stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,9 +197,17 @@ pub fn set_writing_choice(conn: &Connection, email: &str, choice: Option<Choice>
     calendar_editing::write_account_entry(conn, WRITING_KEY, email, choice)
 }
 
+/// Each account's last complete full sync, by lowercased address. A value PM can't read reads as none.
+pub fn full_syncs(conn: &Connection) -> Result<BTreeMap<String, FullSync>> {
+    calendar_editing::read_account_map(conn, COPIED_KEY)
+}
+
+/// Store (or with `None`, clear) one account's last complete full sync.
+pub fn set_full_sync(conn: &Connection, email: &str, last: Option<FullSync>) -> Result<()> {
+    calendar_editing::write_account_entry(conn, COPIED_KEY, email, last)
+}
+
 /// Whether `email`'s account granted PM the Contacts write scope and PM hasn't revoked it since.
-// Read by the account notes in the Connectors page (the UI slice), as Calendar's is by its note.
-#[allow(dead_code)]
 pub fn write_granted(conn: &Connection, email: &str) -> Result<bool> {
     Ok(calendar_editing::read_account_set(conn, WRITE_GRANTED_KEY)?.contains(&key_of(email)))
 }
@@ -220,6 +244,7 @@ pub fn settle_after_sign_out(
 pub fn clear_all(conn: &Connection) -> Result<()> {
     crate::db::delete_setting(conn, SYNC_KEY)?;
     crate::db::delete_setting(conn, WRITING_KEY)?;
+    crate::db::delete_setting(conn, COPIED_KEY)?;
     crate::db::delete_setting(conn, WRITE_GRANTED_KEY)
 }
 
@@ -521,7 +546,7 @@ mod tests {
         assert_eq!(source_id(" Me@Example.com "), "gcontacts:me@example.com");
         assert_eq!(PM_UID_CLIENT_DATA_KEY, "pm.uid");
         assert_eq!((PROVIDER, SERVICE), ("google", "contacts"));
-        for key in [SYNC_KEY, WRITING_KEY, WRITE_GRANTED_KEY] {
+        for key in [SYNC_KEY, WRITING_KEY, WRITE_GRANTED_KEY, COPIED_KEY] {
             assert!(key.starts_with("contacts_"), "{key}");
         }
 
@@ -845,10 +870,51 @@ mod tests {
         // Clear credentials takes every key.
         set_sync_mode(&conn, "a@example.com", Some(SyncMode::Live)).unwrap();
         mark_write_granted(&conn, "a@example.com").unwrap();
+        set_full_sync(
+            &conn,
+            "a@example.com",
+            Some(FullSync {
+                at: "2026-11-28T10:00:00Z".into(),
+                skipped: 2,
+            }),
+        )
+        .unwrap();
         clear_all(&conn).unwrap();
-        for key in [SYNC_KEY, WRITING_KEY, WRITE_GRANTED_KEY] {
+        for key in [SYNC_KEY, WRITING_KEY, WRITE_GRANTED_KEY, COPIED_KEY] {
             assert_eq!(crate::db::get_setting(&conn, key).unwrap(), None, "{key}");
         }
+    }
+
+    /// When the last full sync finished and what it left out is kept per account, so a Copy once
+    /// account (whose row goes with its sign-in) still reads "Copied on", and clearing one leaves the rest.
+    #[test]
+    fn the_last_full_sync_is_kept_per_account() {
+        let (_dir, conn) = store();
+        assert!(full_syncs(&conn).unwrap().is_empty());
+        let at = |s: &str, skipped| FullSync {
+            at: s.into(),
+            skipped,
+        };
+        set_full_sync(
+            &conn,
+            " A@example.com ",
+            Some(at("2026-11-28T10:00:00Z", 3)),
+        )
+        .unwrap();
+        set_full_sync(&conn, "b@example.com", Some(at("2026-11-27T09:00:00Z", 0))).unwrap();
+        let all = full_syncs(&conn).unwrap();
+        assert_eq!(
+            all.get("a@example.com"),
+            Some(&at("2026-11-28T10:00:00Z", 3))
+        );
+        assert_eq!(
+            all.get("b@example.com"),
+            Some(&at("2026-11-27T09:00:00Z", 0))
+        );
+        set_full_sync(&conn, "a@example.com", None).unwrap();
+        let all = full_syncs(&conn).unwrap();
+        assert_eq!(all.len(), 1);
+        assert!(all.contains_key("b@example.com"));
     }
 
     /// Calendar's own choices and Contacts' are different keys: touching one never touches the other.

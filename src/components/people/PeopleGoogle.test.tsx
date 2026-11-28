@@ -626,6 +626,7 @@ describe("Changes to check on the People tab", () => {
         last_synced_at: AT,
         signed_out: true,
         changes_to_check: 0,
+        skipped: 0,
         offline: false,
         backing_off: false,
         syncing: false,

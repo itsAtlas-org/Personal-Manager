@@ -290,6 +290,15 @@ impl Store for AppStore {
         }
         f(&conn).map_err(|_| Stop::Failed(pass::DB_FAILED))
     }
+
+    fn held_people(&self) -> Vec<i64> {
+        let state = self.app.state::<AppState>();
+        state
+            .people_undo
+            .lock()
+            .map(|shelf| shelf.held_people(self.epoch, Instant::now()))
+            .unwrap_or_default()
+    }
 }
 
 // --- which accounts, and one account's turn ------------------------------------------------------------------
@@ -354,6 +363,33 @@ fn copy_complete(mode: SyncMode, end: &End) -> bool {
     mode == SyncMode::Once && end.stop.is_none() && end.report.full
 }
 
+/// Remember that the account's full sync finished, and how many contacts it could not take. Only for
+/// an account that is still linked (Stop syncing or Forget while the pass ran leaves nothing behind).
+fn record_full_sync(conn: &Connection, acct: &str, skipped: usize) -> Result<()> {
+    if !contacts_accounts::is_linked(conn, acct)? {
+        return Ok(());
+    }
+    let at = crate::ingest::iso_now(conn)?;
+    contacts_accounts::set_full_sync(
+        conn,
+        acct,
+        Some(contacts_accounts::FullSync {
+            at,
+            skipped: i64::try_from(skipped).unwrap_or(i64::MAX),
+        }),
+    )
+}
+
+/// Whether the account could have changes to send: Keep in sync with its sending switched on. Asked
+/// before the keychain, which says whether the token still carries the write scope.
+fn may_send(state: &AppState, due: &Due) -> bool {
+    due.mode == SyncMode::Live
+        && state.conn().is_ok_and(|conn| {
+            contacts_accounts::writing_choice(&conn, &due.acct)
+                .is_ok_and(|choice| choice == Some(crate::calendar_editing::Choice::On))
+        })
+}
+
 /// Google no longer honours the account's sign-in: mark it so nothing runs until it is reconnected
 /// (linking again resets it). No person, link or label changes.
 fn pause_account(conn: &Connection, acct: &str) -> Result<()> {
@@ -393,6 +429,21 @@ pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger)
     for due in accounts {
         let now = Utc::now();
         let mut run = runtime.run_of(&due.acct, epoch);
+        // The cheap, in-memory answers first: an account backing off waits (a manual read goes
+        // through), and one that isn't due on its cadence is read only if it has changes to send.
+        // Neither needs the keychain, which a tick would otherwise ask once a minute per account.
+        let ceiling = if trigger == Trigger::Manual {
+            Trigger::Manual
+        } else {
+            Trigger::Poke
+        };
+        if !run.may_run(now, ceiling) {
+            continue;
+        }
+        let on_cadence = run.may_run(now, trigger);
+        if !on_cadence && !(trigger == Trigger::Tick && may_send(&state, &due)) {
+            continue;
+        }
         // What the keychain says the token may do, and who is waiting out a merge's Undo strip: read
         // before the turn, never under the guard (a keychain can wait on an unlock prompt).
         let scope = contacts_accounts::stored_token_scope(&due.acct).flatten();
@@ -403,17 +454,14 @@ pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger)
             .unwrap_or_default();
         // Changes waiting to be sent go out at the next tick, not at the next 15 minutes: PM's
         // edits reach Google within a minute or so. (A stuck item backs the account off its ladder,
-        // which `may_run` honours first.)
-        let owes = state.conn().is_ok_and(|conn| {
-            outbound::has_work(&conn, &due.acct, scope.as_deref(), &held).unwrap_or(false)
-        });
-        let effective = if owes && trigger == Trigger::Tick {
-            Trigger::Poke
-        } else {
-            trigger
-        };
-        if !run.may_run(now, effective) {
-            continue;
+        // which the ceiling above honours first.)
+        if !on_cadence {
+            let owes = state.conn().is_ok_and(|conn| {
+                outbound::has_work(&conn, &due.acct, scope.as_deref(), &held).unwrap_or(false)
+            });
+            if !owes {
+                continue;
+            }
         }
         run.scope = scope;
         run.held = held;
@@ -421,12 +469,20 @@ pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger)
             continue;
         };
         let end = run_turn(&store, &wire, &due, &mut run, now, false).await;
+        // A complete full sync is remembered with what it left out: a Copy once account's row goes
+        // with its sign-in below, and its screen still says when it was copied and how many weren't.
+        if end.stop.is_none() && end.report.full {
+            let _ = store.with(|c| record_full_sync(c, &due.acct, end.report.skipped));
+        }
         // A Copy once account is signed out of Contacts as soon as its copy is whole: the links stay,
-        // the access doesn't.
-        // Only in the store the copy was made in: a vault switched meanwhile has its own account of
-        // that address, which this copy says nothing about.
-        if copy_complete(due.mode, &end) && state.store_epoch() == epoch {
-            let _ = crate::commands::release_sign_in(app, &due.acct, Some(SyncMode::Once)).await;
+        // the access doesn't. One that left contacts out is let go too, and says how many (above): a
+        // contact PM can't take is refused again on every read, so holding the sign-in would only
+        // repeat the full listing at every tick.
+        // Only for the account as it still is, in the store the copy was made in: the user may have
+        // chosen Keep in sync or Stop syncing while it ran, and a vault switched meanwhile has its
+        // own account of that address. `release_finished_copy` checks both under the locks.
+        if copy_complete(due.mode, &end) {
+            let _ = crate::commands::release_finished_copy(app, &due.acct, epoch).await;
         }
         changed |= end.report.changed;
         let store_moved = matches!(end.stop, Some(Stop::StoreChanged));
@@ -445,10 +501,12 @@ pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger)
     Some(read)
 }
 
-/// The first read of a freshly linked account: a full sync, the same pass every later one is, and for
-/// Copy once the sign-in is let go when it finishes. Runs in the background so the link command
-/// returns at once; the People tab refreshes on `people://changed`.
-pub fn start_first_sync(app: &AppHandle, email: &str, _mode: SyncMode) {
+/// The first read of a freshly linked account: a full sync, the same pass every later one is. For
+/// Keep in sync the sign-in stays; for Copy once [`run_accounts`] lets it go when the copy finishes, so
+/// the links stay and the access doesn't. Copy again and switching to Keep in sync are links too, and
+/// match everyone by Google's id with the normal merge, creating nobody twice. Runs in the background
+/// so the link command returns at once; the People tab refreshes on `people://changed`.
+pub fn start_first_sync(app: &AppHandle, email: &str) {
     let app = app.clone();
     let email = contacts_accounts::key_of(email);
     tauri::async_runtime::spawn(async move {

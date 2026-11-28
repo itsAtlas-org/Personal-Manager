@@ -272,6 +272,11 @@ pub async fn run<S: Store, W: PeopleWire>(
         if !store.with(|c| sending_on(c, acct, scope))? {
             return Ok(());
         }
+        // A merge made since the list was read has its Undo strip showing: this one stays marked for
+        // a later pass. Asked before each send, not once per turn.
+        if is_held_now(store, &cand)? {
+            continue;
+        }
         let item = if cand.state == STATE_PENDING_CREATE {
             create_one(store, wire, acct, &cand).await?
         } else {
@@ -280,6 +285,24 @@ pub async fn run<S: Store, W: PeopleWire>(
         tally(report, item);
     }
     Ok(())
+}
+
+/// Whether the person a source belongs to has a merge Undo strip showing right now (spec 7.5).
+fn is_held_now<S: Store>(store: &S, cand: &Cand) -> Res<bool> {
+    let held = store.held_people();
+    if held.is_empty() {
+        return Ok(false);
+    }
+    let person = store.with(|c| {
+        Ok(c.query_row(
+            "SELECT person_id FROM person_sources WHERE id = ?1",
+            params![cand.id],
+            |r| r.get::<_, Option<i64>>(0),
+        )
+        .optional()?
+        .flatten())
+    })?;
+    Ok(person.is_some_and(|p| held.contains(&p)))
 }
 
 /// Send a request. `None`: it was not sent (the sender refused it, or couldn't build it). A request

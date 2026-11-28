@@ -49,6 +49,7 @@ function status(over: Partial<ContactsSyncStatus> = {}): ContactsSyncStatus {
     last_synced_at: AT,
     signed_out: false,
     changes_to_check: 0,
+    skipped: 0,
     offline: false,
     backing_off: false,
     syncing: false,
@@ -79,6 +80,18 @@ describe("status lines", () => {
     );
     // The date always has its year, even inside the current one.
     expect(fullDate(AT)).toMatch(/^\d{2}-\d{2}-\d{4}$/);
+  });
+
+  it("says how many contacts the last complete sync left out, so a copy never reads as whole", () => {
+    expect(statusLine(account({ mode: "once" }), status({ mode: "once", skipped: 3 }))).toBe(
+      `Copied on ${fullDate(AT)}. PM couldn't take 3 contacts.`,
+    );
+    expect(statusLine(account({ mode: "once" }), status({ mode: "once", skipped: 1 }))).toBe(
+      `Copied on ${fullDate(AT)}. PM couldn't take 1 contact.`,
+    );
+    expect(statusLine(account(), status({ skipped: 2 }))).toBe(
+      `Synced ${formatClockIso(AT)}. PM couldn't take 2 contacts.`,
+    );
   });
 
   it("says offline with the last time, and nothing it can't vouch for before a first pass", () => {

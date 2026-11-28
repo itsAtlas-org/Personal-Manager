@@ -796,24 +796,44 @@ fn unstructured_rename(google: &Card, base: Option<&Snap>, pm: &Card) -> Option<
 
 // --- after a complete full listing ---------------------------------------------------------------------
 
+/// How long a link counts as fresh: one made or written (by PM, or from Google's own change) in the
+/// last half hour. Longer than the 15 minutes a lost create waits, because "writes can take several
+/// minutes to appear in sync requests" (spec 7.5): a listing that lacks a contact PM has only just
+/// created, linked or sent a change for says nothing about it yet.
+const FRESH_LINK_MINUTES: i64 = 30;
+
 /// A complete full listing is the only deletion signal after an expired token: every `linked` source
-/// the listing did not reach becomes `gone` (never a deleted person). Returns how many.
+/// the listing did not reach becomes `gone` (never a deleted person), except a fresh one (see
+/// [`FRESH_LINK_MINUTES`]), which waits for the next complete listing. Returns how many.
 pub fn mark_absent_gone(tx: &Connection, ctx: &mut Ctx<'_>) -> Result<usize> {
     let mut stmt = tx.prepare(
-        "SELECT id, external_id FROM person_sources \
+        "SELECT id, external_id, synced_at FROM person_sources \
           WHERE provider = ?1 AND account = ?2 AND state = ?3 AND person_id IS NOT NULL",
     )?;
     let linked = stmt
         .query_map(params![PROVIDER, ctx.acct, STATE_LINKED], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     drop(stmt);
     let mut marked = 0;
-    let absent = linked.into_iter().filter(|(id, name)| {
-        !ctx.seen.contains(id) && !name.as_ref().is_some_and(|n| ctx.seen_names.contains(n))
+    // A time PM can't read is no reason to protect a link: it reads as old.
+    let now = chrono::DateTime::parse_from_rfc3339(&ctx.now).ok();
+    let fresh = |synced: &Option<String>| match (now, synced) {
+        (Some(now), Some(at)) => chrono::DateTime::parse_from_rfc3339(at)
+            .is_ok_and(|at| now - at < chrono::Duration::minutes(FRESH_LINK_MINUTES)),
+        _ => false,
+    };
+    let absent = linked.into_iter().filter(|(id, name, synced)| {
+        !ctx.seen.contains(id)
+            && !name.as_ref().is_some_and(|n| ctx.seen_names.contains(n))
+            && !fresh(synced)
     });
-    let absent: Vec<i64> = absent.map(|(id, _)| id).collect();
+    let absent: Vec<i64> = absent.map(|(id, _, _)| id).collect();
     for id in absent {
         marked += tx.execute(
             "UPDATE person_sources SET state = ?2, dirty_at = NULL, synced_at = ?3 WHERE id = ?1",

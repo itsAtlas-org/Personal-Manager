@@ -67,6 +67,7 @@ const status = (over: Partial<ContactsSyncStatus> = {}): ContactsSyncStatus => (
   last_synced_at: AT,
   signed_out: false,
   changes_to_check: 0,
+  skipped: 0,
   offline: false,
   backing_off: false,
   syncing: false,

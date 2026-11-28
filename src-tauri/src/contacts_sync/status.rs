@@ -50,6 +50,10 @@ pub struct AccountStatus {
     pub signed_out: bool,
     /// Items in "Changes to check" for this account.
     pub changes_to_check: i64,
+    /// Contacts the last complete full sync could not take (no room on the person, a value PM
+    /// refuses): they are in Google and not in PM. A Copy once account keeps this after its sign-in
+    /// goes, so the copy is never reported as whole when it wasn't.
+    pub skipped: i64,
     pub offline: bool,
     pub backing_off: bool,
     pub syncing: bool,
@@ -62,6 +66,7 @@ pub fn account_statuses(
     live: impl Fn(&str) -> Live,
 ) -> Result<Vec<AccountStatus>> {
     let accounts = AccountsRead::read(conn)?.all(|_| None);
+    let full_syncs = contacts_accounts::full_syncs(conn)?;
     let mut out = Vec::with_capacity(accounts.len());
     for a in accounts {
         let (last_synced_at, state): (Option<String>, Option<String>) = conn
@@ -73,7 +78,12 @@ pub fn account_statuses(
             .map(|(at, st): (Option<String>, String)| (at, Some(st)))
             .unwrap_or((None, None));
         let live = live(&a.email);
+        // A finished Copy once has no row any more (it went with the sign-in): its date is the one
+        // the full sync kept.
+        let full = full_syncs.get(&contacts_accounts::key_of(&a.email));
+        let last_synced_at = last_synced_at.or_else(|| full.map(|f| f.at.clone()));
         out.push(AccountStatus {
+            skipped: full.map_or(0, |f| f.skipped),
             changes_to_check: changes(conn, Some(&a.email))?
                 .iter()
                 .map(ChangeItem::weight)

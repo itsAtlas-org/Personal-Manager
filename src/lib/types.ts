@@ -1458,6 +1458,10 @@ export interface ContactsSyncStatus {
   signed_out: boolean;
   /** Items in "Changes to check" for the account. */
   changes_to_check: number;
+  /** Contacts the last complete full sync could not take (no room on the person, a value PM
+   *  refuses). Kept after a Copy once lets go of its sign-in, so a copy that left some out never
+   *  reads as whole. */
+  skipped: number;
   /** The last pass couldn't reach Google ("Offline, last synced 09:14"). */
   offline: boolean;
   /** Waiting out a rate limit or a failure before the next try. */

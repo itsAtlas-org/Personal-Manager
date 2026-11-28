@@ -46,6 +46,8 @@ pub struct TestStore {
     began_in: u64,
     calls: AtomicUsize,
     switch_after: Mutex<Option<usize>>,
+    /// The people whose merge Undo strip is "showing now", whatever the pass's list said at its start.
+    held_now: Mutex<Vec<i64>>,
 }
 
 impl TestStore {
@@ -56,7 +58,14 @@ impl TestStore {
             began_in: 1,
             calls: AtomicUsize::new(0),
             switch_after: Mutex::new(None),
+            held_now: Mutex::new(Vec::new()),
         }
+    }
+
+    /// A merge made while the pass runs: these people's Undo strips show from now on, though the
+    /// pass's own list (taken before it began) doesn't name them.
+    pub fn hold_now(&self, people: Vec<i64>) {
+        *self.held_now.lock().unwrap() = people;
     }
 
     /// After `n` more calls the store "changes": every later call is refused.
@@ -85,6 +94,10 @@ impl Store for TestStore {
             return Err(Stop::StoreChanged);
         }
         f(&self.conn.lock().unwrap()).map_err(|_| Stop::Failed(super::pass::DB_FAILED))
+    }
+
+    fn held_people(&self) -> Vec<i64> {
+        self.held_now.lock().unwrap().clone()
     }
 }
 

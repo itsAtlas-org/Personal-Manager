@@ -194,7 +194,7 @@ pub async fn link_google_contacts(
         (AccountsRead::read(&conn)?, had_sending)
     };
     let account = account_from(&read, &email)?;
-    start_first_sync(&app, &email, mode);
+    contacts_sync::start_first_sync(&app, &email);
     Ok(LinkedContacts {
         account,
         sending_turned_off,
@@ -208,15 +208,6 @@ fn read_unticked() -> Error {
          leave the box ticked: PM needs to see your contacts to copy them into People."
             .into(),
     )
-}
-
-/// A freshly linked account is owed its first sync: for Keep in sync it runs and the sign-in stays;
-/// for Copy once it runs as a full sync and then the sign-in is let go ([`release_sign_in`] with
-/// `Some(SyncMode::Once)`), so the links stay and the access doesn't. Copy again and switching to Keep
-/// in sync are links too, and match everyone by Google's id with the normal merge, creating nobody
-/// twice. It runs in the background so the link returns at once.
-fn start_first_sync(app: &AppHandle, email: &str, mode: SyncMode) {
-    contacts_sync::start_first_sync(app, email, mode);
 }
 
 /// Ask for the sending consent: a second sign-in for `contacts.readonly contacts`, stated in full,
@@ -336,18 +327,69 @@ pub async fn pause_contacts_sending(
 /// nothing else uses it, drop the Contacts row, and settle the settings
 /// ([`contacts_accounts::settle_after_sign_out`]: the mode becomes `leave_mode`, sending reads Off).
 /// The people and their links are never touched. Shared by Stop syncing, switching to Copy once,
-/// Forget links and, in the read path, a Copy once that has finished copying.
+/// Forget links and, in the read path, a Copy once that has finished copying
+/// ([`release_finished_copy`], which only lets go if nothing changed meanwhile).
 pub(crate) async fn release_sign_in(
     app: &AppHandle,
     email: &str,
     leave_mode: Option<SyncMode>,
 ) -> Result<GoogleDisconnect> {
+    release_inner(app, email, leave_mode, None)
+        .await?
+        .ok_or_else(|| Error::Other("PM didn't let go of the sign-in.".into()))
+}
+
+/// Let go of the sign-in of a Copy once account whose copy has just finished, but only if it is still
+/// that account in the store the copy was made in: linked, in Copy once mode, and `epoch` still the
+/// open store's. The pass ran for a while with no lock, so the user may have chosen Keep in sync, or
+/// Stop syncing, or opened another vault meanwhile; then this does nothing (`false`) and the account
+/// is exactly as they left it. Checked under the refresh lock and the DB guard, the same ones every
+/// sign-in change takes.
+pub(crate) async fn release_finished_copy(
+    app: &AppHandle,
+    email: &str,
+    epoch: u64,
+) -> Result<bool> {
+    Ok(release_inner(app, email, Some(SyncMode::Once), Some(epoch))
+        .await?
+        .is_some())
+}
+
+/// Whether a finished copy may let go of the account's sign-in: the account is still linked and still
+/// Copy once. (The store epoch is checked beside it, by [`release_inner`].)
+fn copy_release_applies(conn: &rusqlite::Connection, email: &str) -> Result<bool> {
+    Ok(contacts_accounts::is_linked(conn, email)?
+        && contacts_accounts::sync_mode(conn, email)? == Some(SyncMode::Once))
+}
+
+/// The one release: `copied_in` is `Some(epoch)` for a finished copy (see [`release_finished_copy`]),
+/// which does nothing, and says so with `None`, when the account or the store is no longer what the
+/// copy ran in.
+async fn release_inner(
+    app: &AppHandle,
+    email: &str,
+    leave_mode: Option<SyncMode>,
+    copied_in: Option<u64>,
+) -> Result<Option<GoogleDisconnect>> {
     let state = app.state::<AppState>();
     let email = contacts_accounts::key_of(email);
     let token_key = contacts_accounts::token_key(&email);
+    // The key's refresh lock, taken before the DB guard and held through the delete (and the revoke),
+    // so a refresh already in flight can't save its token back after it, and no link, switch or Stop
+    // syncing can change the account between the check below and the delete.
+    let _refresh = oauth_loopback::refresh_lock(&token_key).await;
+    let still_owed = |conn: &rusqlite::Connection| -> Result<bool> {
+        match copied_in {
+            None => Ok(true),
+            Some(epoch) => Ok(state.store_epoch() == epoch && copy_release_applies(conn, &email)?),
+        }
+    };
     // Read the account's users under a short lock, released before the revoke's await.
     let plan = {
         let conn = state.conn()?;
+        if !still_owed(&conn)? {
+            return Ok(None);
+        }
         release_plan(&google_grant_users(&conn, &email)?, GoogleUse::Contacts)
     };
     // Sever the grant at Google's end BEFORE forgetting the local token (best-effort, like the other
@@ -357,10 +399,12 @@ pub(crate) async fn release_sign_in(
             let _ = google::revoke(blob.expose()).await;
         }
     }
-    // The key's refresh lock, taken before the DB guard and held through the delete, so a refresh
-    // already in flight can't save its token back after it.
-    let _refresh = oauth_loopback::refresh_lock(&token_key).await;
     let conn = state.conn()?;
+    // The revoke awaited: a vault opened meanwhile has its own account of this address, which the
+    // delete below must not reach.
+    if !still_owed(&conn)? {
+        return Ok(None);
+    }
     // The token first, and a real keychain failure stops here with the row still listed: dropping the
     // row over a token that wouldn't clear would orphan a live sign-in with nothing left to clear it.
     secrets::clear_google_token_for(&token_key)?;
@@ -371,11 +415,11 @@ pub(crate) async fn release_sign_in(
     // A grant Google keeps still carries the permission to change contacts if sending was ever on
     // (it outlives the choice); a revoke ended it, and the note must not claim otherwise.
     let contacts_write = !plan.revoke && contacts_accounts::write_granted(&conn, &email)?;
-    Ok(GoogleDisconnect {
+    Ok(Some(GoogleDisconnect {
         kept_for: plan.kept_for,
         calendar_write: false,
         contacts_write,
-    })
+    }))
 }
 
 /// The store half of [`release_sign_in`]: the row goes, the settings settle, and a revoke ends the
@@ -452,6 +496,8 @@ pub async fn forget_contacts_links(
     let forgotten = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
+        // What the last copy left out is about links that are gone now.
+        contacts_accounts::set_full_sync(&conn, &email, None)?;
         people::sources::forget_account_links(&conn, &email)?
     };
     people::announce_changed(&app);
@@ -1413,6 +1459,29 @@ mod tests {
                 1
             );
         }
+    }
+
+    /// A finished copy lets go of the sign-in only while the account is still the Copy once one it
+    /// copied: choosing Keep in sync, Stop syncing or Forget while the pass ran leaves it as it is.
+    #[test]
+    fn a_finished_copy_lets_go_only_of_an_account_still_copy_once() {
+        let (_dir, conn) = super::super::shared::temp_db();
+        let applies = |conn: &rusqlite::Connection| copy_release_applies(conn, "me@example.com");
+        // Not linked at all.
+        assert!(!applies(&conn).unwrap());
+        // Linked, Copy once: the copy it made is let go.
+        contacts_accounts::upsert_source(&conn, "me@example.com").unwrap();
+        contacts_accounts::set_sync_mode(&conn, "me@example.com", Some(SyncMode::Once)).unwrap();
+        assert!(applies(&conn).unwrap());
+        // The user chose Keep in sync while the pass ran.
+        contacts_accounts::set_sync_mode(&conn, "me@example.com", Some(SyncMode::Live)).unwrap();
+        assert!(!applies(&conn).unwrap());
+        // Or Stop syncing: no mode, no row.
+        contacts_accounts::set_sync_mode(&conn, "me@example.com", None).unwrap();
+        assert!(!applies(&conn).unwrap());
+        contacts_accounts::set_sync_mode(&conn, "me@example.com", Some(SyncMode::Once)).unwrap();
+        contacts_accounts::remove_source(&conn, "me@example.com").unwrap();
+        assert!(!applies(&conn).unwrap());
     }
 
     /// Dev builds change only the label `PM_CONTACTS_WRITE_ALLOW` names: contacts read to be in it,
