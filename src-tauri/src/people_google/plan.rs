@@ -29,7 +29,7 @@ use crate::people::NOTES_MAX;
 
 use super::classify::Method;
 use super::map::{
-    self, born_array, finish_name, key_of_item, new_item, notes_array, set_attr, slots,
+    born_array, finish_name, key_of_item, new_item, notes_array, set_attr, slots,
     MY_CONTACTS_GROUP, READ_MASK, SOURCES, STARRED_GROUP,
 };
 use super::merge::{Send, Single};
@@ -316,6 +316,9 @@ pub fn update_contact(input: &UpdateInput<'_>) -> Result<Option<RequestPlan>, Pl
     let mut star: Option<bool> = None;
     let mut label_adds: Vec<&str> = Vec::new();
     let mut label_removes: Vec<&str> = Vec::new();
+    // The items already taken out of `work`, by field and index in `fresh`: a later send still
+    // finds its item by its place in `fresh`, shifted past these.
+    let mut removed: Vec<(&'static str, usize)> = Vec::new();
 
     for (at, s) in input.send.iter().enumerate() {
         match s {
@@ -342,22 +345,30 @@ pub fn update_contact(input: &UpdateInput<'_>) -> Result<Option<RequestPlan>, Pl
             },
             Send::AddLabel(n) => label_adds.push(n),
             Send::RemoveLabel(n) => label_removes.push(n),
-            Send::RemoveItem { kind, google_key } => {
-                let slot = locate(&work, kind, google_key).ok_or(PlanError::ItemMissing { at })?;
-                if let Some(a) = work[slot.field].as_array_mut() {
-                    a.remove(slot.index);
+            Send::RemoveItem {
+                kind,
+                google_key,
+                nth,
+            } => {
+                let found = locate(input.fresh, kind, google_key, *nth, &removed)
+                    .ok_or(PlanError::ItemMissing { at })?;
+                if let Some(a) = work[found.field].as_array_mut() {
+                    a.remove(found.index);
                 }
-                touched.insert(slot.field);
+                removed.push((found.field, found.original));
+                touched.insert(found.field);
             }
             Send::EditItem {
                 kind,
                 google_key,
+                nth,
                 attrs,
                 to,
                 primary,
                 ..
             } => {
-                let slot = locate(&work, kind, google_key).ok_or(PlanError::ItemMissing { at })?;
+                let slot = locate(input.fresh, kind, google_key, *nth, &removed)
+                    .ok_or(PlanError::ItemMissing { at })?;
                 let mut changed = false;
                 for attr in attrs {
                     if attr == "primary" {
@@ -516,11 +527,43 @@ pub fn update_contact(input: &UpdateInput<'_>) -> Result<Option<RequestPlan>, Pl
     )))
 }
 
-/// The slot of the Google item whose matching key is `key`.
-fn locate(person: &Value, kind: &str, key: &str) -> Option<map::Slot> {
-    slots(person, kind)
+/// Where an item is in the array being edited, and where it was in the fresh copy.
+struct Found {
+    field: &'static str,
+    /// Its index in the working array (earlier removals taken out).
+    index: usize,
+    /// Its index in Google's fresh array.
+    original: usize,
+}
+
+/// The Google item that is the `nth` (from 0) with matching key `key` among the fresh copy's items
+/// of `kind`, in the order the merge counted them. Several items can share a key (two stints at
+/// one company, one address under two labels), so the first match is not always the right one.
+/// `removed` are the fresh indices already taken out of the working copy; an item among them is
+/// gone.
+fn locate(
+    fresh: &Value,
+    kind: &str,
+    key: &str,
+    nth: usize,
+    removed: &[(&'static str, usize)],
+) -> Option<Found> {
+    let slot = slots(fresh, kind)
         .into_iter()
-        .find(|s| key_of_item(kind, s.field, &person[s.field][s.index]).as_deref() == Some(key))
+        .filter(|s| key_of_item(kind, s.field, &fresh[s.field][s.index]).as_deref() == Some(key))
+        .nth(nth)?;
+    if removed.contains(&(slot.field, slot.index)) {
+        return None;
+    }
+    let before = removed
+        .iter()
+        .filter(|(f, i)| *f == slot.field && *i < slot.index)
+        .count();
+    Some(Found {
+        field: slot.field,
+        index: slot.index - before,
+        original: slot.index,
+    })
 }
 
 fn push_unique(members: &mut Vec<String>, g: &str) -> bool {

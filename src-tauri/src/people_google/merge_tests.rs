@@ -74,6 +74,197 @@ fn quiet(o: &Outcome, case: &str) {
 
 // --- single values --------------------------------------------------------------------------------------
 
+// --- items that share a key -------------------------------------------------------------------------
+
+#[test]
+fn a_send_names_which_of_several_same_key_items_it_is_about() {
+    let a = job("Acme", "Engineer", "");
+    let b = job("Acme", "Manager", "");
+    let base = card(&[a.clone(), b.clone()]);
+    // PM removed its second stint: Google's second is the one to remove.
+    let o = run(
+        &base,
+        &card(std::slice::from_ref(&a)),
+        &["acme"],
+        &base,
+        &[],
+    );
+    assert!(
+        matches!(o.send.as_slice(), [Send::RemoveItem { google_key, nth: 1, .. }]
+        if google_key == "acme"),
+        "remove the second"
+    );
+    // PM edited its second stint's title: Google's second is the one to edit.
+    let edited = card(&[a.clone(), job("Acme", "Director", "")]);
+    let o = run(&base, &edited, &["acme", "acme"], &base, &[]);
+    assert!(
+        matches!(o.send.as_slice(), [Send::EditItem { google_key, nth: 1, row: 1, .. }]
+        if google_key == "acme"),
+        "edit the second"
+    );
+    // The first stint's edit is place 0.
+    let first = card(&[job("Acme", "Director", ""), b.clone()]);
+    let o = run(&base, &first, &["acme", "acme"], &base, &[]);
+    assert!(
+        matches!(o.send.as_slice(), [Send::EditItem { nth: 0, row: 0, .. }]),
+        "edit the first"
+    );
+    // Same e-mail under two labels, and two custom fields with one value.
+    let work = d("email", "work", "sam@example.com");
+    let home = d("email", "home", "Sam@Example.com");
+    let base = card(&[work.clone(), home.clone()]);
+    let mut other = home.clone();
+    other.label = "other".into();
+    let o = run(
+        &base,
+        &card(&[work.clone(), other]),
+        &["sam@example.com", "sam@example.com"],
+        &base,
+        &[],
+    );
+    assert!(
+        matches!(o.send.as_slice(), [Send::EditItem { nth: 1, attrs, .. }]
+        if attrs.as_slice() == ["label"]),
+        "relabel the second e-mail"
+    );
+    let pet = d("custom", "Pet", "yes");
+    let car = d("custom", "Car", "yes");
+    let base = card(&[pet.clone(), car.clone()]);
+    let o = run(&base, &card(&[pet]), &["yes"], &base, &[]);
+    assert!(matches!(
+        o.send.as_slice(),
+        [Send::RemoveItem { nth: 1, .. }]
+    ));
+}
+
+#[test]
+fn a_birthday_held_as_written_is_google_to_pm_only() {
+    let written = d(
+        "custom",
+        crate::people_google::map::BIRTHDAY_AS_WRITTEN,
+        "May 1st",
+    );
+    let base = card(std::slice::from_ref(&written));
+    // PM deletes it: nothing to send, nothing to ask.
+    quiet(&run(&base, &card(&[]), &[], &base, &[]), "deleted in PM");
+    // PM edits its text: PM keeps its text, nothing to send.
+    let mut edited = written.clone();
+    edited.value = "the first of May".into();
+    let o = run(&base, &card(&[edited.clone()]), &["may 1st"], &base, &[]);
+    assert!(o.send.is_empty() && o.conflicts.is_empty() && o.apply.is_empty());
+    // PM adds one Google doesn't have: it stays PM's.
+    let o = run(
+        &card(&[]),
+        &card(std::slice::from_ref(&written)),
+        &[],
+        &card(&[]),
+        &[],
+    );
+    assert!(o.send.is_empty(), "never added to Google");
+    // Google gains one: PM gets it.
+    let o = run(&card(&[]), &card(&[]), &[], &card(&[written]), &[]);
+    assert!(matches!(o.apply.as_slice(), [Apply::AddItem { .. }]));
+}
+
+#[test]
+fn a_birthday_google_holds_as_written_is_kept_unless_pm_fills_it_in() {
+    let written = d(
+        "custom",
+        crate::people_google::map::BIRTHDAY_AS_WRITTEN,
+        "1990",
+    );
+    let google = card(std::slice::from_ref(&written));
+    let with_born = |born: &str| {
+        let mut c = google.clone();
+        c.born_on = Some(born.to_string());
+        c
+    };
+    for kept in ["1985-05-01", "--05-01"] {
+        quiet(
+            &run(&google, &with_born(kept), &[""], &google, &[]),
+            "PM's birthday stays PM's",
+        );
+    }
+    let o = run(&google, &with_born("1990-05-01"), &[""], &google, &[]);
+    assert!(matches!(
+        o.send.as_slice(),
+        [Send::Set(Single::BornOn, Some(d))] if d == "1990-05-01"
+    ));
+    // Text that isn't a date prefix is never replaced either.
+    let text = card(&[d(
+        "custom",
+        crate::people_google::map::BIRTHDAY_AS_WRITTEN,
+        "May 1st",
+    )]);
+    let mut pm = text.clone();
+    pm.born_on = Some("1990-05-01".into());
+    quiet(&run(&text, &pm, &[""], &text, &[]), "text is kept");
+}
+
+#[test]
+fn a_key_edited_in_google_is_the_same_row_edited_in_pm() {
+    let mut old = d("email", "work", "sam@example.com");
+    old.from_date = Some("2019-01-01".into());
+    let base = card(&[old.clone()]);
+    let new = d("email", "work", "sam.new@example.com");
+    let o = run(&base, &base, &["sam@example.com"], &card(&[new]), &[]);
+    assert!(o.conflicts.is_empty() && o.send.is_empty());
+    match o.apply.as_slice() {
+        [Apply::EditItem {
+            row: 0, to, attrs, ..
+        }] => {
+            assert_eq!(attrs.as_slice(), ["value"]);
+            assert_eq!(to.value, "sam.new@example.com");
+            assert_eq!(
+                to.from_date.as_deref(),
+                Some("2019-01-01"),
+                "PM's own date stays"
+            );
+        }
+        _ => panic!("one edit, not a removal and an addition"),
+    }
+    // An unrelated new item beside a removed one stays a removal and an addition.
+    let other = d("email", "home", "other@example.com");
+    let o = run(&base, &base, &["sam@example.com"], &card(&[other]), &[]);
+    assert!(
+        o.apply.len() == 2
+            && o.apply
+                .iter()
+                .any(|a| matches!(a, Apply::RemoveItem { row: 0 }))
+    );
+    // Labels have no attributes: a renamed label is a removal and an addition.
+    let lbase = Card {
+        labels: vec!["Climbing".into()],
+        ..card(&[])
+    };
+    let lg = Card {
+        labels: vec!["Bouldering".into()],
+        ..card(&[])
+    };
+    let o = run(&lbase, &lbase, &[], &lg, &[]);
+    assert!(o.apply.iter().any(|a| matches!(a, Apply::RemoveLabel(_))));
+    assert!(o.apply.iter().any(|a| matches!(a, Apply::AddLabel(_))));
+}
+
+#[test]
+fn a_label_google_has_no_place_for_is_not_an_edit() {
+    for kind in ["nickname", "former_name"] {
+        let g = d(kind, "", "Sammy");
+        let mut mine = g.clone();
+        mine.label = "pet name".into();
+        let base = card(std::slice::from_ref(&g));
+        // PM's label on a nickname never reads as a change to send...
+        quiet(
+            &run(&base, &card(&[mine.clone()]), &["sammy"], &base, &[]),
+            "label ignored",
+        );
+        // ...so Google removing the nickname is a plain removal, not a question.
+        let o = run(&base, &card(&[mine]), &["sammy"], &card(&[]), &[]);
+        assert!(o.conflicts.is_empty());
+        assert!(matches!(o.apply.as_slice(), [Apply::RemoveItem { row: 0 }]));
+    }
+}
+
 #[test]
 fn a_single_value_follows_whoever_changed_it() {
     let base = card(&[]);
@@ -204,7 +395,7 @@ fn an_item_added_on_one_side_is_added_and_one_removed_is_removed() {
     // PM removed what Google left alone: removed in Google, by the key of Google's item.
     let o = run(&base, &card(&[]), &[], &base, &[]);
     assert!(
-        matches!(o.send.as_slice(), [Send::RemoveItem { kind, google_key }]
+        matches!(o.send.as_slice(), [Send::RemoveItem { kind, google_key, .. }]
         if kind == "email" && google_key == "a@example.com")
     );
     // Both removed it: nothing.

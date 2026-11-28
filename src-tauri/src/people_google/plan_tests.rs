@@ -507,6 +507,7 @@ fn nothing_to_change_plans_nothing() {
             row: 0,
             kind: "email".into(),
             google_key: "sam@example.com".into(),
+            nth: 0,
             attrs: vec!["value".into()],
             to: CardDetail {
                 kind: "email".into(),
@@ -528,6 +529,7 @@ fn nothing_to_change_plans_nothing() {
         send: &[Send::RemoveItem {
             kind: "email".into(),
             google_key: "nobody@example.com".into(),
+            nth: 0,
         }],
         groups: &groups(),
     });
@@ -539,6 +541,7 @@ fn nothing_to_change_plans_nothing() {
             row: 0,
             kind: "email".into(),
             google_key: "nobody@example.com".into(),
+            nth: 0,
             attrs: vec!["value".into()],
             to: CardDetail {
                 kind: "email".into(),
@@ -550,6 +553,228 @@ fn nothing_to_change_plans_nothing() {
         groups: &groups(),
     });
     assert_eq!(lost_edit.err(), Some(PlanError::ItemMissing { at: 0 }));
+}
+
+/// A contact with two items of every kind that can share a matching key: two stints at one
+/// company, two custom fields with the same value, one e-mail under two labels.
+fn twins() -> Value {
+    let mut f = fresh();
+    f["organizations"] = json!([
+        { "name": "Acme", "title": "Engineer", "type": "work", "costCenter": "CC-1",
+          "startDate": { "year": 2018 }, "endDate": { "year": 2020 } },
+        { "name": "Acme", "title": "Manager", "type": "work", "costCenter": "CC-2",
+          "startDate": { "year": 2020 }, "current": true }
+    ]);
+    f["userDefined"] = json!([
+        { "key": "Pet", "value": "yes" },
+        { "key": "Car", "value": "yes" }
+    ]);
+    f["emailAddresses"] = json!([
+        { "value": "sam@example.com", "type": "work", "displayName": "Sam at work" },
+        { "value": "Sam@Example.com", "type": "home", "displayName": "Sam at home" }
+    ]);
+    f
+}
+
+#[test]
+fn removing_the_second_of_two_same_key_items_removes_that_one() {
+    let f = twins();
+    let plan = send_plan(&f, |pm, src| {
+        for kind in ["work", "custom", "email"] {
+            let at = row(pm, kind, 1);
+            pm.details.remove(at);
+            src.remove(at);
+        }
+    })
+    .unwrap();
+    let body = plan.body.as_ref().unwrap();
+    let orgs = body["organizations"].as_array().unwrap();
+    assert_eq!(orgs.len(), 1);
+    assert_eq!(orgs[0]["title"], "Engineer", "the first stint stays, whole");
+    assert_eq!(orgs[0]["costCenter"], "CC-1");
+    let custom = body["userDefined"].as_array().unwrap();
+    assert!(custom.len() == 1 && custom[0]["key"] == "Pet");
+    let emails = body["emailAddresses"].as_array().unwrap();
+    assert!(emails.len() == 1 && emails[0]["type"] == "work");
+    assert_eq!(emails[0]["displayName"], "Sam at work");
+}
+
+#[test]
+fn removing_the_first_of_two_same_key_items_removes_that_one() {
+    let f = twins();
+    let plan = send_plan(&f, |pm, src| {
+        for kind in ["work", "custom", "email"] {
+            let at = row(pm, kind, 0);
+            pm.details.remove(at);
+            src.remove(at);
+        }
+    })
+    .unwrap();
+    let body = plan.body.as_ref().unwrap();
+    // PM kept its second row. It pairs with Google's first (the multiset pairs in order), so what
+    // goes is Google's last: the intent is the same, one of two with that key is gone.
+    assert_eq!(body["organizations"].as_array().unwrap().len(), 1);
+    assert_eq!(body["userDefined"].as_array().unwrap().len(), 1);
+    assert_eq!(body["emailAddresses"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn editing_the_second_of_two_same_key_items_edits_that_one() {
+    let f = twins();
+    let plan = send_plan(&f, |pm, _| {
+        let w = row(pm, "work", 1);
+        pm.details[w].parts = Some(json!({ "title": "Director" }));
+        let c = row(pm, "custom", 1);
+        pm.details[c].label = "Bike".into();
+        let e = row(pm, "email", 1);
+        pm.details[e].label = "other".into();
+    })
+    .unwrap();
+    let body = plan.body.as_ref().unwrap();
+    let orgs = body["organizations"].as_array().unwrap();
+    assert_eq!(orgs.len(), 2);
+    assert_eq!(orgs[0]["title"], "Engineer", "the first stint is untouched");
+    assert_eq!(orgs[1]["title"], "Director");
+    assert_eq!(orgs[1]["costCenter"], "CC-2");
+    let custom = body["userDefined"].as_array().unwrap();
+    assert!(custom[0]["key"] == "Pet" && custom[1]["key"] == "Bike");
+    let emails = body["emailAddresses"].as_array().unwrap();
+    assert!(emails[0]["type"] == "work" && emails[1]["type"] == "other");
+    assert_eq!(emails[1]["displayName"], "Sam at home");
+}
+
+#[test]
+fn a_removal_does_not_move_the_item_a_later_edit_in_the_same_plan_finds() {
+    let f = twins();
+    let work = |title: &str| CardDetail {
+        kind: "work".into(),
+        value: "Acme".into(),
+        parts: Some(json!({ "title": title })),
+        ..Default::default()
+    };
+    let plan = update_contact(&UpdateInput {
+        resource: "people/c1234567890",
+        fresh: &f,
+        send: &[
+            Send::RemoveItem {
+                kind: "work".into(),
+                google_key: "acme".into(),
+                nth: 0,
+            },
+            Send::EditItem {
+                row: 0,
+                kind: "work".into(),
+                google_key: "acme".into(),
+                nth: 1,
+                attrs: vec!["parts.title".into()],
+                to: work("Director"),
+                primary: false,
+            },
+        ],
+        groups: &groups(),
+    })
+    .unwrap()
+    .unwrap();
+    let orgs = plan.body.as_ref().unwrap()["organizations"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(orgs.len(), 1);
+    assert!(orgs[0]["title"] == "Director" && orgs[0]["costCenter"] == "CC-2");
+    // The same item can't be removed twice, and a place past the last one is missing.
+    let twice = update_contact(&UpdateInput {
+        resource: "people/c1234567890",
+        fresh: &f,
+        send: &[
+            Send::RemoveItem {
+                kind: "work".into(),
+                google_key: "acme".into(),
+                nth: 1,
+            },
+            Send::RemoveItem {
+                kind: "work".into(),
+                google_key: "acme".into(),
+                nth: 1,
+            },
+        ],
+        groups: &groups(),
+    });
+    assert_eq!(twice.err(), Some(PlanError::ItemMissing { at: 1 }));
+    let past = update_contact(&UpdateInput {
+        resource: "people/c1234567890",
+        fresh: &f,
+        send: &[Send::RemoveItem {
+            kind: "work".into(),
+            google_key: "acme".into(),
+            nth: 2,
+        }],
+        groups: &groups(),
+    });
+    assert_eq!(past.err(), Some(PlanError::ItemMissing { at: 0 }));
+}
+
+#[test]
+fn a_birthday_held_as_text_is_never_a_removal_or_an_edit() {
+    // Google holds only the text of a birthday. PM shows it as a detail, and the user deletes it,
+    // or edits it, or changes its label: nothing may be sent for it, and nothing may fail.
+    let mut f = fresh();
+    f["birthdays"] = json!([{ "text": "the first of May" }]);
+    assert!(send_plan(&f, |pm, src| {
+        let at = row(pm, "custom", 0);
+        pm.details.remove(at);
+        src.remove(at);
+    })
+    .is_none());
+    assert!(send_plan(&f, |pm, _| {
+        let at = row(pm, "custom", 0);
+        pm.details[at].value = "May the first".into();
+    })
+    .is_none());
+}
+
+#[test]
+fn a_birthday_google_holds_as_a_year_is_not_overwritten_unless_filled_in() {
+    let mut f = fresh();
+    f["birthdays"] = json!([{ "date": { "year": 1990 } }]);
+    let set = |born: &str| {
+        let base = read_person(&f).unwrap().card.unwrap();
+        assert!(base.born_on.is_none());
+        let mut pm = base.clone();
+        pm.born_on = Some(born.to_string());
+        let plain = |c| Side {
+            card: c,
+            starred: false,
+            src_keys: &[],
+        };
+        let src: Vec<String> = base
+            .details
+            .iter()
+            .map(|d| value_key(&d.kind, &d.value, d.parts.as_ref()))
+            .collect();
+        let mine = Side {
+            card: &pm,
+            starred: false,
+            src_keys: &src,
+        };
+        let out = merge(Some(&plain(&base)), &mine, &plain(&base), &[], "now");
+        assert!(out.conflicts.is_empty() && out.apply.is_empty());
+        update_contact(&UpdateInput {
+            resource: "people/c1234567890",
+            fresh: &f,
+            send: &out.send,
+            groups: &groups(),
+        })
+        .unwrap()
+    };
+    // A different year, or a day with no year: Google's stays.
+    assert!(set("1985-05-01").is_none());
+    assert!(set("--05-01").is_none());
+    // The same year with the day filled in: PM's date replaces the year.
+    let plan = set("1990-05-01").unwrap();
+    assert_eq!(
+        plan.body.as_ref().unwrap()["birthdays"],
+        json!([{ "date": { "year": 1990, "month": 5, "day": 1 } }])
+    );
 }
 
 #[test]

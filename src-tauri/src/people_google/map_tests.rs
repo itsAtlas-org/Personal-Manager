@@ -337,11 +337,26 @@ fn a_birthday_held_only_as_text_becomes_a_custom_detail() {
     assert_eq!(custom.len(), 1);
     assert_eq!(custom[0].label, BIRTHDAY_AS_WRITTEN);
     assert_eq!(custom[0].value, "the first of May");
-    // A year-only date can't be a PM birthday and has no text: nothing is invented.
+    // A year-only date can't be a PM birthday: it stays visible as written, so it is never lost
+    // from view (and a later PM birthday never replaces it unseen).
     let year_only = json!({ "resourceName": "people/c1", "names": [{ "givenName": "A" }],
         "birthdays": [{ "date": { "year": 1990 } }] });
     let card2 = card_of(&year_only);
-    assert!(card2.born_on.is_none() && of(&card2, "custom").is_empty());
+    assert!(card2.born_on.is_none());
+    let c2 = of(&card2, "custom");
+    assert!(c2.len() == 1 && c2[0].label == BIRTHDAY_AS_WRITTEN && c2[0].value == "1990");
+    let year_month = json!({ "resourceName": "people/c1", "names": [{ "givenName": "A" }],
+        "birthdays": [{ "date": { "year": 1990, "month": 5 } }] });
+    let c3 = card_of(&year_month);
+    assert_eq!(of(&c3, "custom")[0].value, "1990-05");
+    // Text wins over a partial date when Google has both; a full day is the birthday, no detail.
+    let both = json!({ "resourceName": "people/c1", "names": [{ "givenName": "A" }],
+        "birthdays": [{ "date": { "year": 1990 }, "text": "born in 1990" }] });
+    assert_eq!(of(&card_of(&both), "custom")[0].value, "born in 1990");
+    let full_day = json!({ "resourceName": "people/c1", "names": [{ "givenName": "A" }],
+        "birthdays": [{ "date": { "year": 1990, "month": 5, "day": 1 } }] });
+    let c4 = card_of(&full_day);
+    assert!(c4.born_on.as_deref() == Some("1990-05-01") && of(&c4, "custom").is_empty());
     // That detail can't be written back: Google's text field is deprecated.
     assert!(new_item(custom[0]).is_none());
 }

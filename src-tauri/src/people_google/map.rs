@@ -621,20 +621,23 @@ fn card_of_person(person: &Value, ident: Option<String>) -> Option<Card> {
         .and_then(Value::as_array)
         .and_then(|a| a.first());
     if let Some(born) = born {
-        let from_date = born
-            .get("date")
-            .and_then(date_text)
-            .and_then(|t| partial_date::normalise_born_on(&t));
-        card.born_on = from_date;
+        let date = born.get("date").and_then(date_text);
+        card.born_on = date.as_deref().and_then(partial_date::normalise_born_on);
         if card.born_on.is_none() {
-            // An old contact may hold the birthday only as text (the field is deprecated): kept as a
-            // detail, never dropped, and never written back to Google.
+            // An old contact may hold the birthday only as text (the field is deprecated), or as a
+            // date PM can't keep as a birthday (a year, or a year and month): kept as a detail,
+            // never dropped, and never written back to Google.
             let text = text_of(born, "text");
-            if !text.is_empty() {
+            let written = if text.is_empty() {
+                date.unwrap_or_default()
+            } else {
+                text
+            };
+            if !written.is_empty() {
                 card.details.push(CardDetail {
                     kind: "custom".into(),
                     label: BIRTHDAY_AS_WRITTEN.into(),
-                    value: text,
+                    value: written,
                     ..Default::default()
                 });
             }

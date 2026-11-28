@@ -36,7 +36,7 @@ use serde_json::{json, Value};
 use crate::people::card::{Card, CardDetail};
 use crate::people::fold::{fold_key, value_key};
 
-use super::map::{address_parts, address_with, MAPPED_KINDS};
+use super::map::{address_parts, address_with, BIRTHDAY_AS_WRITTEN, MAPPED_KINDS};
 
 /// The list kind that is the card's labels (by name).
 pub const LABEL_KIND: &str = "label";
@@ -161,19 +161,24 @@ pub enum Send {
         detail: CardDetail,
         primary: bool,
     },
-    /// PM changed `attrs` of a row that pairs with the other side's item `google_key`.
+    /// PM changed `attrs` of a row that pairs with the other side's item `google_key`. `nth` is
+    /// that item's place among the other side's items of the kind with the same key (0 for the
+    /// first): several items can share a key (two stints at one company, one address under two
+    /// labels) and the edit must reach the one the merge paired, not the first.
     EditItem {
         row: usize,
         kind: String,
         google_key: String,
+        nth: usize,
         attrs: Vec<String>,
         to: CardDetail,
         primary: bool,
     },
-    /// PM removed the row the other side's item `google_key` pairs with.
+    /// PM removed the row the other side's item `google_key` (the `nth` with that key) pairs with.
     RemoveItem {
         kind: String,
         google_key: String,
+        nth: usize,
     },
     AddLabel(String),
     RemoveLabel(String),
@@ -242,6 +247,17 @@ struct Item {
     d: CardDetail,
     primary: bool,
     src: String,
+    /// Its place among the same side's items of this kind with the same key, not counting the
+    /// receive-only ones (they have no slot in a Google Person). Google's items are found by it.
+    nth: usize,
+    /// A detail PM shows but Google cannot hold (the birthday kept as written text): it flows to
+    /// PM and is never sent, edited or removed on the other side.
+    receive_only: bool,
+}
+
+/// Whether a detail is the one a birthday PM can't read as a full day becomes.
+fn is_as_written(d: &CardDetail) -> bool {
+    d.kind == "custom" && d.label == BIRTHDAY_AS_WRITTEN
 }
 
 impl Item {
@@ -272,6 +288,8 @@ fn items_of(side: &Side<'_>, kind: &str) -> Vec<Item> {
                 },
                 primary: false,
                 src: String::new(),
+                nth: 0,
+                receive_only: false,
             })
             .collect();
     }
@@ -287,8 +305,16 @@ fn items_of(side: &Side<'_>, kind: &str) -> Vec<Item> {
             d: d.clone(),
             primary: false,
             src: side.src_keys.get(row).cloned().unwrap_or_default(),
+            nth: 0,
+            receive_only: is_as_written(d),
         })
         .collect();
+    for i in 0..out.len() {
+        out[i].nth = out[..i]
+            .iter()
+            .filter(|x| !x.receive_only && x.key == out[i].key)
+            .count();
+    }
     // The first of a kind is the primary one; with one item there is nothing to choose.
     if out.len() >= 2 {
         out[0].primary = true;
@@ -341,8 +367,12 @@ fn attrs_for(kind: &str, d: &CardDetail, primary: bool) -> BTreeMap<String, Stri
             );
         }
     }
-    // Labels are the kind of text people retype in another case; they compare folded.
-    m.insert("label".into(), fold_key(&d.label));
+    // Labels are the kind of text people retype in another case; they compare folded. A nickname,
+    // a former name and a school have no label in Google (`set_attr` has nowhere to write one), so
+    // a label there is PM's alone and never makes the row look edited.
+    if !matches!(kind, "nickname" | "former_name" | "school") {
+        m.insert("label".into(), fold_key(&d.label));
+    }
     m.insert("primary".into(), if primary { "1" } else { "0" }.into());
     m
 }
@@ -437,6 +467,8 @@ struct Ctx<'a> {
     frozen_rows: Vec<usize>,
     /// Whether the kind being merged has two or more items on every side, so "primary" can differ.
     primary_ok: bool,
+    /// The text of Google's birthday as written, when it holds one PM can't read as a day.
+    g_written: Option<String>,
 }
 
 /// Merge `pm` and `google` against `base` (`None`: no base, as if both sides had added everything).
@@ -463,6 +495,12 @@ pub fn merge(
         new: Vec::new(),
         frozen_rows: Vec::new(),
         primary_ok: false,
+        g_written: google
+            .card
+            .details
+            .iter()
+            .find(|d| is_as_written(d))
+            .map(|d| d.value.clone()),
     };
 
     for single in Single::ALL {
@@ -502,6 +540,19 @@ fn text_value(v: &Option<String>) -> Value {
     v.as_ref().map_or(Value::Null, |s| json!(s))
 }
 
+/// Whether PM's birthday `p` may be written over what Google holds as `written` (the birthday
+/// PM can't read as a day, kept as the as-written detail): always when Google holds none, and
+/// otherwise only when `p` is that year, or that year and month, with the rest filled in.
+fn born_may_replace(p: Option<&str>, written: Option<&str>) -> bool {
+    match (p, written) {
+        (Some(p), Some(w)) => {
+            let partial = !w.is_empty() && w.bytes().all(|c| c.is_ascii_digit() || c == b'-');
+            partial && p.len() > w.len() && p.starts_with(w) && p.as_bytes()[w.len()] == b'-'
+        }
+        _ => true,
+    }
+}
+
 fn merge_single(
     ctx: &mut Ctx<'_>,
     f: Single,
@@ -522,6 +573,12 @@ fn merge_single(
         return;
     }
     if g == b {
+        // Google holds a birthday PM can't read as a day (a year, or text). PM's date goes over it
+        // only when it fills that in (1990 -> 1990-05-01); otherwise it would silently replace what
+        // Google has, so it stays PM's and Google's is kept.
+        if f == Single::BornOn && !born_may_replace(p.as_deref(), ctx.g_written.as_deref()) {
+            return;
+        }
         ctx.send.push(Send::Set(f, p));
     } else if p == b {
         ctx.apply.push(Apply::Set(f, g));
@@ -672,15 +729,13 @@ fn merge_kind(ctx: &mut Ctx<'_>, kind: &str, b: &[Item], p: &[Item], g: &[Item])
                         &g[gi],
                         &skip_attr,
                     );
-                } else if !edited(kind, &p[pi], bitem) {
-                    emit_remove_apply(ctx, kind, &p[pi]);
                 } else {
-                    // PM edited what Google removed or replaced: ask. Google's replacement is
-                    // offered only when it is plainly one: it is the only new Google item left
-                    // that PM has no match for, and it is the lost item with its value edited.
-                    // Anything else stays in `g_new` and reaches PM as an ordinary addition, so an
-                    // unrelated new Google item is never held in a conflict (and, after "Keep
-                    // PM's", never read as something PM removed and sent back as a deletion).
+                    // Google's replacement is offered only when it is plainly one: it is the only
+                    // new Google item left that PM has no match for, and it is the lost item with
+                    // its value edited. Anything else stays in `g_new` and reaches PM as an
+                    // ordinary addition, so an unrelated new Google item is never held in a
+                    // conflict (and, after "Keep PM's", never read as something PM removed and
+                    // sent back as a deletion).
                     let unmatched: Vec<usize> = g_new
                         .iter()
                         .copied()
@@ -692,12 +747,37 @@ fn merge_kind(ctx: &mut Ctx<'_>, kind: &str, b: &[Item], p: &[Item], g: &[Item])
                         .filter(|j| *j != bi && g_of_base[*j].is_none() && p_of_base[*j].is_some())
                         .count();
                     let replacement = match unmatched.as_slice() {
-                        [only] if rivals == 0 && value_edit_of(kind, &bitem.d, &g[*only].d) => {
+                        // A label has no attributes to carry over: it is always remove + add.
+                        [only]
+                            if kind != LABEL_KIND
+                                && rivals == 0
+                                && value_edit_of(kind, &bitem.d, &g[*only].d) =>
+                        {
                             g_new.retain(|gi| gi != only);
                             Some(*only)
                         }
                         _ => None,
                     };
+                    if !edited(kind, &p[pi], bitem) {
+                        // PM left it alone. Google edited its key (an address's street, an
+                        // e-mail's text): that is the same row edited, so PM's row (its dates and
+                        // everything Google has no place for) stays and takes Google's changes.
+                        // Anything else is a removal, and a new item an addition.
+                        match replacement {
+                            Some(gi) => merge_attrs(
+                                ctx,
+                                kind,
+                                &bitem.key,
+                                Some(bitem),
+                                &p[pi],
+                                &g[gi],
+                                &skip_attr,
+                            ),
+                            None => emit_remove_apply(ctx, kind, &p[pi]),
+                        }
+                        continue;
+                    }
+                    // PM edited what Google removed or replaced: ask.
                     ctx.frozen_rows.push(p[pi].row);
                     ctx.new.push(Conflict {
                         field: kind.to_string(),
@@ -710,8 +790,10 @@ fn merge_kind(ctx: &mut Ctx<'_>, kind: &str, b: &[Item], p: &[Item], g: &[Item])
                 }
             }
             (None, Some(gi)) => {
-                // PM lost it.
-                if !edited(kind, &g[gi], bitem) {
+                // PM lost it. What Google can't hold (the birthday as written) was never PM's to
+                // remove from Google: PM's deletion stays PM's, with nothing sent or asked.
+                if g[gi].receive_only {
+                } else if !edited(kind, &g[gi], bitem) {
                     emit_remove_send(ctx, kind, &g[gi]);
                 } else {
                     ctx.new.push(Conflict {
@@ -841,11 +923,13 @@ fn merge_attrs(
             primary: g.primary,
         });
     }
-    if !send_attrs.is_empty() {
+    // What Google can't hold is never edited there; PM keeps its own text.
+    if !send_attrs.is_empty() && !g.receive_only {
         ctx.send.push(Send::EditItem {
             row: p.row,
             kind: kind.to_string(),
             google_key: g.key.clone(),
+            nth: g.nth,
             attrs: send_attrs,
             to: p.d.clone(),
             primary: p.primary,
@@ -875,6 +959,8 @@ fn emit_remove_apply(ctx: &mut Ctx<'_>, kind: &str, p: &Item) {
 fn emit_add_send(ctx: &mut Ctx<'_>, kind: &str, p: &Item) {
     if kind == LABEL_KIND {
         ctx.send.push(Send::AddLabel(p.d.value.clone()));
+    } else if p.receive_only {
+        // The birthday as written has no place in Google: it stays PM's.
     } else {
         ctx.send.push(Send::AddItem {
             row: p.row,
@@ -891,6 +977,7 @@ fn emit_remove_send(ctx: &mut Ctx<'_>, kind: &str, g: &Item) {
         ctx.send.push(Send::RemoveItem {
             kind: kind.to_string(),
             google_key: g.key.clone(),
+            nth: g.nth,
         });
     }
 }

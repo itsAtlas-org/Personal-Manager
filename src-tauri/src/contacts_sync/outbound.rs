@@ -704,10 +704,11 @@ fn raise_conflicts(
     };
     let now = iso_now(conn)?;
     let text = |v: &Option<String>| v.as_ref().map_or(Value::Null, |s| json!(s));
-    let item_of = |kind: &str, key: &str| -> Value {
+    let item_of = |kind: &str, key: &str, nth: usize| -> Value {
         card.details
             .iter()
-            .find(|d| d.kind == kind && value_key(&d.kind, &d.value, d.parts.as_ref()) == key)
+            .filter(|d| d.kind == kind && value_key(&d.kind, &d.value, d.parts.as_ref()) == key)
+            .nth(nth)
             .and_then(|d| serde_json::to_value(d).ok())
             .unwrap_or(Value::Null)
     };
@@ -738,19 +739,24 @@ fn raise_conflicts(
             Send::EditItem {
                 kind,
                 google_key,
+                nth,
                 to,
                 ..
             } => (
                 kind.clone(),
                 Some(google_key.clone()),
                 serde_json::to_value(to).unwrap_or(Value::Null),
-                item_of(kind, google_key),
+                item_of(kind, google_key, *nth),
             ),
-            Send::RemoveItem { kind, google_key } => (
+            Send::RemoveItem {
+                kind,
+                google_key,
+                nth,
+            } => (
                 kind.clone(),
                 Some(google_key.clone()),
                 Value::Null,
-                item_of(kind, google_key),
+                item_of(kind, google_key, *nth),
             ),
             Send::AddLabel(name) => (
                 crate::people_google::merge::LABEL_KIND.to_string(),
