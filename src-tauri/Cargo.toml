@@ -135,7 +135,7 @@ unicode-normalization = "0.1.26"
 # into the same reconcile the on-demand "Sync now" uses (walk + mtime→hash).
 file-id = "0.2"
 notify = "8"
-notify-debouncer-full = "0.7"
+notify-debouncer-full = "0.8"
 
 # Hardware scan for the local-AI Workbench (#296): RAM / CPU / disk only. sysinfo had no
 # GPU/VRAM/battery when this was written, so GPU/VRAM is hand-rolled in hardware.rs and AC/battery in
