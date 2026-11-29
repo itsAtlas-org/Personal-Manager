@@ -23,6 +23,7 @@ import { MergeProjectDialog } from "./MergeProjectDialog";
 import { DeleteProjectDialog } from "./DeleteProjectDialog";
 import { FocusUpcoming } from "./FocusUpcoming";
 import { Briefing } from "./Briefing";
+import { ZoneNotice } from "./ZoneNotice";
 import type {
   AgendaEvent,
   Calendar,
@@ -79,6 +80,9 @@ interface Props {
   onOpenProject: (project: string) => void;
   /** Route a question typed in the focus box to a fresh, flag-grounded general chat (board card 9). */
   onAsk: (text: string) => void;
+  /** Open Settings at the time zone, from the notice that this tab's "today" follows another zone
+   *  than the Upcoming grid (#1172). */
+  onOpenTimeZoneSettings?: () => void;
 }
 
 // Switching tabs unmounts this view, so without a cache every return refetches and
@@ -97,7 +101,7 @@ let cachedFocusBox: { text: string; pending: FocusRoute | null; note: string | n
   note: null,
 };
 
-export function FocusView({ onOpenProject, onAsk }: Props) {
+export function FocusView({ onOpenProject, onAsk, onOpenTimeZoneSettings }: Props) {
   const [projects, setProjects] = useState<ProjectOverview[]>(() => cachedProjects ?? []);
   // Skeleton only on the genuine first load of the session; revisits seed from cache.
   const [loading, setLoading] = useState(cachedProjects === null);
@@ -608,6 +612,10 @@ export function FocusView({ onOpenProject, onAsk }: Props) {
           </Popover>
         </div>
       </header>
+
+      {/* This tab's "today" is the stored zone's, the Upcoming grid this computer's: said when they
+          differ, or when PM needs a restart to follow the computer. */}
+      <ZoneNotice onOpenSettings={onOpenTimeZoneSettings} />
 
       <div className="flex-1 overflow-y-auto">
         {/* Split goes full-bleed, like Calendar / Documents / Pinboard. The old max-w-6xl cap left

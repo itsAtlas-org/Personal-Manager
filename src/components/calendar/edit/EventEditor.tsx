@@ -1162,7 +1162,9 @@ export function EventEditor({
   // event's placeholder organiser: Google's list for its kind says what changes (C20).
   const theirs = !special && loaded?.event.organizer_self === false;
   const heldTimed = loaded?.base.time.kind === "timed" ? loaded.base.time : null;
-  const zoneFallback = heldTimed?.start_zone ?? calendar?.time_zone ?? deviceZone;
+  // An all-day event made timed starts in this computer's zone, as a new event does (CalendarView's
+  // seed), then the calendar's: the zone line shows which (#1172 D7). A timed one keeps its own.
+  const zoneFallback = heldTimed?.start_zone ?? deviceZone ?? calendar?.time_zone ?? null;
   const timeEditable = may("time") && !timeOff;
   // Another calendar chosen is a change too (C18d), though not a field.
   const calendarMoved = calendarId !== row.calendar_id;

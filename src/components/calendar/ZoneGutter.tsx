@@ -23,6 +23,9 @@ import { ZoneSearchList } from "./ZoneSearchList";
 
 interface Props {
   zones: string[];
+  /** The whole saved list, which the menu shows and edits, when `zones` (the columns drawn) leaves
+   *  out one that is this computer's own zone (#1172). Defaults to `zones`. */
+  savedZones?: string[];
   onChange: (zones: string[]) => void;
   /** The day the codes are read at: a zone's offset changes with its clocks, so they follow the
    *  week shown (as the hour labels do). */
@@ -36,7 +39,7 @@ interface Props {
 
 /** The corner: "+ New", then the zone row. Width mirrors the body gutter (local + one column per
  *  extra zone). */
-export function ZoneGutter({ zones, onChange, at, allowAdd = true, corner }: Props) {
+export function ZoneGutter({ zones, savedZones, onChange, at, allowAdd = true, corner }: Props) {
   const local = deviceTimeZone();
   // Extra zones left to right, then this computer's: the order of the columns, local nearest the grid.
   const columns = useMemo(
@@ -98,7 +101,14 @@ export function ZoneGutter({ zones, onChange, at, allowAdd = true, corner }: Pro
           )}
         >
           {({ close }) => (
-            <ZoneMenu zones={zones} local={local} at={at} onChange={onChange} close={close} />
+            <ZoneMenu
+              zones={savedZones ?? zones}
+              drawn={zones}
+              local={local}
+              at={at}
+              onChange={onChange}
+              close={close}
+            />
           )}
         </Popover>
       )}
@@ -137,15 +147,19 @@ function Cell({
 }
 
 /** The zone menu: each extra zone with Remove, this computer's zone (not removable), then the search
- *  to add one, or a note at the cap. */
+ *  to add one, or a note at the cap. It lists and edits every saved zone, `drawn` or not: one left
+ *  out of the columns because it is this computer's own zone (after a trip there) says so, and stays
+ *  saved through any other change, so its column comes back on the way home (#1172). */
 function ZoneMenu({
   zones,
+  drawn,
   local,
   at,
   onChange,
   close,
 }: {
   zones: string[];
+  drawn: string[];
   local: string;
   at: Date;
   onChange: (zones: string[]) => void;
@@ -159,6 +173,7 @@ function ZoneMenu({
           <li key={z} className="flex items-center justify-between gap-2 px-2 text-xs text-ink2">
             <span className="min-w-0 truncate" title={z}>
               {zoneOption(z, at).label}
+              {!drawn.includes(z) && " · this computer’s zone"}
             </span>
             <span className="flex shrink-0 items-center gap-2">
               <span className="font-mono text-[0.625rem] text-ink4">{gutterZoneCode(z, at)}</span>

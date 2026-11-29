@@ -41,6 +41,15 @@ pub(crate) const BACKGROUND_AUTO_SWITCH_KEY: &str = "background_auto_switch";
 /// the backend reasons in UTC (see `resolve_zone`).
 pub(crate) const TIME_ZONE_KEY: &str = "time_zone";
 
+/// Whether `time_zone` follows this computer (`"auto"`) or stays the zone the person chose
+/// (`"manual"`). Before 3.214.0 the mode was never stored and Settings guessed it by comparing the
+/// saved zone with the computer's, so after a trip the saved zone went stale and Settings called it
+/// Manual (#1172). Absent means an install from before then, which the main window treats as Auto
+/// and records as such at its first reconcile (decided 2026-11-28). The reconcile decides in the
+/// frontend (`src/lib/timeZoneMode.ts`), because only the webview knows the zone the calendar grid
+/// is drawn in, and writes through [`follow_time_zone`], which never overwrites Manual.
+pub(crate) const TIME_ZONE_MODE_KEY: &str = "time_zone_mode";
+
 /// Whether the optional biometric app-lock is on ("true"/"false", default off). A soft
 /// UI gate only — it never gates the DB key (see `applock`). Lives in `settings`
 /// (security preference → backend), not localStorage.
@@ -467,6 +476,462 @@ pub fn set_time_zone(state: State<'_, AppState>, zone: String) -> Result<()> {
     // again from the new zone's midnight (documented as harmless: the day just restarts).
     crate::daily_limit::forget_all();
     Ok(())
+}
+
+/// The stored time zone and whether it follows the computer, for the main window's reconcile, the
+/// notices and Settings. Its own command rather than a read of [`get_settings`]: the reconcile asks
+/// every minute and on every focus, and `get_settings` can read the keychain for an edited model
+/// list. Two key reads under one short guard.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub struct TimeZoneSetting {
+    /// The stored IANA zone, or "" when none was ever stored (the backend then reasons in UTC).
+    pub zone: String,
+    /// `"auto"` or `"manual"`; `None` when no mode was ever stored (an install from before 3.214.0,
+    /// read as Auto) or the row holds anything else.
+    pub mode: Option<String>,
+}
+
+/// A mode as stored: the two values, and nothing else.
+fn time_zone_mode_of(raw: &str) -> Option<&'static str> {
+    match raw.trim() {
+        "auto" => Some("auto"),
+        "manual" => Some("manual"),
+        _ => None,
+    }
+}
+
+fn read_time_zone_setting(conn: &Connection) -> Result<TimeZoneSetting> {
+    Ok(TimeZoneSetting {
+        zone: db::get_setting(conn, TIME_ZONE_KEY)?
+            .map(|z| z.trim().to_string())
+            .unwrap_or_default(),
+        mode: db::get_setting(conn, TIME_ZONE_MODE_KEY)?
+            .as_deref()
+            .and_then(time_zone_mode_of)
+            .map(str::to_string),
+    })
+}
+
+fn store_time_zone_mode(conn: &Connection, mode: &str) -> Result<()> {
+    let Some(mode) = time_zone_mode_of(mode) else {
+        return Err(Error::Other(format!("unknown time zone mode: {mode}")));
+    };
+    db::set_setting(conn, TIME_ZONE_MODE_KEY, mode)
+}
+
+/// Async, like the two below, so the reads every focus and minute in three windows never wait on the
+/// database lock on Tauri's main thread.
+#[tauri::command]
+pub async fn get_time_zone_setting(state: State<'_, AppState>) -> Result<TimeZoneSetting> {
+    let conn = state.conn()?;
+    read_time_zone_setting(&conn)
+}
+
+/// Store Auto or Manual, from Settings. The zone itself is written by [`set_time_zone`]: Auto's zone
+/// comes from the webview, which never stores a guessed "UTC" (plan rule R6), so this command writes
+/// no zone.
+#[tauri::command]
+pub async fn set_time_zone_mode(state: State<'_, AppState>, mode: String) -> Result<()> {
+    let conn = state.conn()?;
+    store_time_zone_mode(&conn, &mode)
+}
+
+/// What [`follow_time_zone`] did, as the webview reads it: `{"outcome": "followed", "previous":
+/// {...}}`, `{"outcome": "unchanged", "previous": {...}}`, `{"outcome": "manual"}` or `{"outcome":
+/// "refused"}` (`FollowOutcome` in types.ts). A zone it can't use is an outcome, not an error, so the
+/// webview never tells a refusal from a store that isn't open by an error's words; an `Err` is only
+/// ever the second kind, worth asking again.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(tag = "outcome", rename_all = "lowercase")]
+pub enum FollowOutcome {
+    /// `device` is the stored zone now; `previous` is the setting before, so the webview can say once
+    /// which zone an upgrade replaced.
+    Followed { previous: TimeZoneSetting },
+    /// The stored zone already was `device`, so no zone was written (Auto may have been recorded);
+    /// `previous` is the setting before.
+    Unchanged { previous: TimeZoneSetting },
+    /// The mode is Manual: nothing was written.
+    Manual,
+    /// Empty, or a zone chrono-tz doesn't know: nothing was written.
+    Refused,
+}
+
+/// The main window's reconcile on Auto: follow this computer's zone, `device`, as the webview names
+/// it. See [`follow_zone`]. Its name is not `set_*`, so a write made in the background never flashes
+/// Settings' "Saved" (`settingsSaved.isSettingWrite`).
+#[tauri::command]
+pub async fn follow_time_zone(state: State<'_, AppState>, device: String) -> Result<FollowOutcome> {
+    let conn = state.conn()?;
+    follow_zone(&conn, &device)
+}
+
+/// [`follow_time_zone`]'s rule, under the one guard the caller holds, so Manual can never be
+/// overwritten by a reconcile that read the mode before Settings changed it (#1172). On Manual nothing
+/// is written. Otherwise an empty zone, or one chrono-tz doesn't know, is refused before anything is
+/// written: following never stores a guess (plan rule R6). Otherwise `device` is stored when it
+/// differs and Auto is recorded when no mode was (an install from before 3.214.0), together.
+fn follow_zone(conn: &Connection, device: &str) -> Result<FollowOutcome> {
+    use std::str::FromStr;
+    let before = read_time_zone_setting(conn)?;
+    if before.mode.as_deref() == Some("manual") {
+        return Ok(FollowOutcome::Manual);
+    }
+    let device = device.trim();
+    if device.is_empty() || chrono_tz::Tz::from_str(device).is_err() {
+        return Ok(FollowOutcome::Refused);
+    }
+    let moved = before.zone != device;
+    // The mode and the zone land together or not at all.
+    let tx = conn.unchecked_transaction()?;
+    if before.mode.is_none() {
+        db::set_setting(&tx, TIME_ZONE_MODE_KEY, "auto")?;
+    }
+    if moved {
+        db::set_setting(&tx, TIME_ZONE_KEY, device)?;
+    }
+    tx.commit()?;
+    if moved {
+        // As `set_time_zone`: "today" is a different span in the new zone.
+        crate::daily_limit::forget_all();
+        Ok(FollowOutcome::Followed { previous: before })
+    } else {
+        Ok(FollowOutcome::Unchanged { previous: before })
+    }
+}
+
+/// This computer's IANA zone as the operating system reports it, or `None` when it can't be read or
+/// named. The webview's own zone can lag behind a change (an older WebKitGTK keeps the zone it
+/// started with), so the frontend compares the two and, when they keep different clocks, asks for a
+/// restart. Called at launch, then on the minute tick, focus and visibility, about once a minute,
+/// and a read is cheap (a symlink on Linux, one system call elsewhere). Async so it never runs on the
+/// main thread.
+#[tauri::command]
+pub async fn os_time_zone() -> Option<String> {
+    // On Unix the C library and ICU (so the webview too) take `TZ` over the system zone, so a PM
+    // started with `TZ=…` is in that zone, whatever /etc/localtime says.
+    let env = if cfg!(unix) {
+        std::env::var("TZ").ok()
+    } else {
+        None
+    };
+    os_zone_from(
+        env.as_deref(),
+        iana_time_zone::get_timezone().ok().as_deref(),
+    )
+}
+
+/// [`os_time_zone`]'s rule, pure. A non-empty `TZ` wins: an IANA name in it (a leading `:` allowed) is
+/// the zone, and anything else (a POSIX rule, a file path) is a zone PM can't name, so `None` rather
+/// than the system zone the process isn't using. Otherwise the system zone. Either way Linux's
+/// `posix/` or `right/` link prefix is stripped. Only a zone chrono-tz knows is returned.
+pub(crate) fn os_zone_from(tz_env: Option<&str>, system: Option<&str>) -> Option<String> {
+    use std::str::FromStr;
+    let known = |z: &str| {
+        let z = crate::region::normalise(z);
+        chrono_tz::Tz::from_str(&z).is_ok().then_some(z)
+    };
+    if let Some(env) = tz_env.map(str::trim).filter(|e| !e.is_empty()) {
+        return known(env.strip_prefix(':').unwrap_or(env));
+    }
+    known(system?)
+}
+
+#[cfg(test)]
+mod time_zone_tests {
+    use super::*;
+
+    fn temp_db() -> (tempfile::TempDir, Connection) {
+        let dir = tempfile::tempdir().unwrap();
+        let key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let conn = db::open(&dir.path().join("t.sqlite"), key).unwrap();
+        (dir, conn)
+    }
+
+    #[test]
+    fn the_mode_round_trips_and_an_install_that_never_stored_one_reads_none() {
+        let (_dir, conn) = temp_db();
+        // A fresh store, and every store from before 3.214.0: no zone, no mode.
+        assert_eq!(
+            read_time_zone_setting(&conn).unwrap(),
+            TimeZoneSetting {
+                zone: String::new(),
+                mode: None
+            }
+        );
+        db::set_setting(&conn, TIME_ZONE_KEY, "Asia/Shanghai").unwrap();
+        let s = read_time_zone_setting(&conn).unwrap();
+        assert_eq!((s.zone.as_str(), s.mode), ("Asia/Shanghai", None));
+
+        store_time_zone_mode(&conn, "manual").unwrap();
+        assert_eq!(
+            read_time_zone_setting(&conn).unwrap().mode.as_deref(),
+            Some("manual")
+        );
+        store_time_zone_mode(&conn, "auto").unwrap();
+        assert_eq!(
+            read_time_zone_setting(&conn).unwrap().mode.as_deref(),
+            Some("auto")
+        );
+        // Setting the mode never touches the zone.
+        assert_eq!(read_time_zone_setting(&conn).unwrap().zone, "Asia/Shanghai");
+    }
+
+    #[test]
+    fn only_the_two_modes_are_stored_and_anything_else_reads_as_none() {
+        let (_dir, conn) = temp_db();
+        store_time_zone_mode(&conn, "manual").unwrap();
+        assert!(store_time_zone_mode(&conn, "Manual!").is_err());
+        assert!(store_time_zone_mode(&conn, "").is_err());
+        // The refused write left the stored mode alone.
+        assert_eq!(
+            read_time_zone_setting(&conn).unwrap().mode.as_deref(),
+            Some("manual")
+        );
+        // A row some other build wrote reads as no mode, so the frontend treats it as Auto.
+        db::set_setting(&conn, TIME_ZONE_MODE_KEY, "follow").unwrap();
+        assert_eq!(read_time_zone_setting(&conn).unwrap().mode, None);
+    }
+
+    #[test]
+    fn following_never_overwrites_manual() {
+        let (_dir, conn) = temp_db();
+        db::set_setting(&conn, TIME_ZONE_KEY, "Europe/London").unwrap();
+        store_time_zone_mode(&conn, "manual").unwrap();
+        // A reconcile that read Auto before Settings switched to Manual still writes nothing, and a
+        // zone it couldn't use is no different on Manual.
+        assert_eq!(
+            follow_zone(&conn, "Europe/Paris").unwrap(),
+            FollowOutcome::Manual
+        );
+        assert_eq!(
+            follow_zone(&conn, "Mars/Olympus_Mons").unwrap(),
+            FollowOutcome::Manual
+        );
+        assert_eq!(
+            read_time_zone_setting(&conn).unwrap(),
+            TimeZoneSetting {
+                zone: "Europe/London".into(),
+                mode: Some("manual".into())
+            }
+        );
+    }
+
+    #[test]
+    fn following_on_auto_writes_the_zone_and_hands_back_what_it_was() {
+        let (_dir, conn) = temp_db();
+        db::set_setting(&conn, TIME_ZONE_KEY, "Europe/London").unwrap();
+        store_time_zone_mode(&conn, "auto").unwrap();
+        assert_eq!(
+            follow_zone(&conn, " Europe/Paris ").unwrap(),
+            FollowOutcome::Followed {
+                previous: TimeZoneSetting {
+                    zone: "Europe/London".into(),
+                    mode: Some("auto".into())
+                }
+            }
+        );
+        assert_eq!(
+            read_time_zone_setting(&conn).unwrap(),
+            TimeZoneSetting {
+                zone: "Europe/Paris".into(),
+                mode: Some("auto".into())
+            }
+        );
+        // Already there: nothing changes, and the same setting comes back.
+        assert_eq!(
+            follow_zone(&conn, "Europe/Paris").unwrap(),
+            FollowOutcome::Unchanged {
+                previous: TimeZoneSetting {
+                    zone: "Europe/Paris".into(),
+                    mode: Some("auto".into())
+                }
+            }
+        );
+    }
+
+    #[test]
+    fn following_records_auto_on_an_install_that_never_stored_a_mode() {
+        let (_dir, conn) = temp_db();
+        db::set_setting(&conn, TIME_ZONE_KEY, "Asia/Shanghai").unwrap();
+        // The old zone and the missing mode, so the webview can say once what the zone was.
+        assert_eq!(
+            follow_zone(&conn, "Europe/Paris").unwrap(),
+            FollowOutcome::Followed {
+                previous: TimeZoneSetting {
+                    zone: "Asia/Shanghai".into(),
+                    mode: None
+                }
+            }
+        );
+        assert_eq!(
+            read_time_zone_setting(&conn).unwrap(),
+            TimeZoneSetting {
+                zone: "Europe/Paris".into(),
+                mode: Some("auto".into())
+            }
+        );
+        // A fresh store: the zone and Auto, with no zone before it.
+        let (_dir2, fresh) = temp_db();
+        assert_eq!(
+            follow_zone(&fresh, "Europe/Paris").unwrap(),
+            FollowOutcome::Followed {
+                previous: TimeZoneSetting {
+                    zone: String::new(),
+                    mode: None
+                }
+            }
+        );
+        assert_eq!(
+            read_time_zone_setting(&fresh).unwrap().mode.as_deref(),
+            Some("auto")
+        );
+        // An upgrade already in the computer's zone: no zone written, but Auto recorded.
+        let (_dir3, same) = temp_db();
+        db::set_setting(&same, TIME_ZONE_KEY, "Europe/Paris").unwrap();
+        assert_eq!(
+            follow_zone(&same, "Europe/Paris").unwrap(),
+            FollowOutcome::Unchanged {
+                previous: TimeZoneSetting {
+                    zone: "Europe/Paris".into(),
+                    mode: None
+                }
+            }
+        );
+        assert_eq!(
+            read_time_zone_setting(&same).unwrap().mode.as_deref(),
+            Some("auto")
+        );
+    }
+
+    #[test]
+    fn following_refuses_an_unknown_or_empty_zone_and_writes_nothing() {
+        let (_dir, conn) = temp_db();
+        db::set_setting(&conn, TIME_ZONE_KEY, "Europe/London").unwrap();
+        for zone in ["Mars/Olympus_Mons", "", "  "] {
+            // An outcome, not an error: an error means the store couldn't be asked (verify V2).
+            assert_eq!(
+                follow_zone(&conn, zone).unwrap(),
+                FollowOutcome::Refused,
+                "{zone:?}"
+            );
+        }
+        // Not even Auto recorded: the store is as it was.
+        assert_eq!(
+            read_time_zone_setting(&conn).unwrap(),
+            TimeZoneSetting {
+                zone: "Europe/London".into(),
+                mode: None
+            }
+        );
+    }
+
+    #[test]
+    fn the_outcome_goes_to_the_webview_tagged_with_what_happened() {
+        let previous = || TimeZoneSetting {
+            zone: "Asia/Shanghai".into(),
+            mode: None,
+        };
+        let json = |o: FollowOutcome| serde_json::to_value(o).unwrap();
+        assert_eq!(
+            json(FollowOutcome::Followed {
+                previous: previous()
+            }),
+            serde_json::json!({
+                "outcome": "followed",
+                "previous": { "zone": "Asia/Shanghai", "mode": null }
+            })
+        );
+        assert_eq!(
+            json(FollowOutcome::Unchanged {
+                previous: previous()
+            }),
+            serde_json::json!({
+                "outcome": "unchanged",
+                "previous": { "zone": "Asia/Shanghai", "mode": null }
+            })
+        );
+        assert_eq!(
+            json(FollowOutcome::Manual),
+            serde_json::json!({ "outcome": "manual" })
+        );
+        assert_eq!(
+            json(FollowOutcome::Refused),
+            serde_json::json!({ "outcome": "refused" })
+        );
+    }
+
+    #[test]
+    fn the_setting_goes_to_the_webview_as_zone_and_mode() {
+        let v = serde_json::to_value(TimeZoneSetting {
+            zone: "Europe/Paris".into(),
+            mode: None,
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({ "zone": "Europe/Paris", "mode": null })
+        );
+    }
+
+    #[test]
+    fn the_os_zone_is_the_system_zone_with_linux_prefixes_stripped() {
+        assert_eq!(
+            os_zone_from(None, Some("Europe/Paris")).as_deref(),
+            Some("Europe/Paris")
+        );
+        assert_eq!(
+            os_zone_from(None, Some("  posix/Europe/London ")).as_deref(),
+            Some("Europe/London")
+        );
+        assert_eq!(
+            os_zone_from(None, Some("right/Asia/Tokyo")).as_deref(),
+            Some("Asia/Tokyo")
+        );
+        assert_eq!(os_zone_from(None, Some("UTC")).as_deref(), Some("UTC"));
+        // Nothing readable, or nothing chrono-tz can name: no zone, never a guessed UTC.
+        assert_eq!(os_zone_from(None, None), None);
+        assert_eq!(os_zone_from(None, Some("")), None);
+        assert_eq!(os_zone_from(None, Some("Mars/Olympus_Mons")), None);
+    }
+
+    #[test]
+    fn a_tz_variable_wins_and_one_pm_cannot_name_gives_no_zone() {
+        assert_eq!(
+            os_zone_from(Some("America/New_York"), Some("Europe/Paris")).as_deref(),
+            Some("America/New_York")
+        );
+        assert_eq!(
+            os_zone_from(Some(":Asia/Kolkata"), Some("Europe/Paris")).as_deref(),
+            Some("Asia/Kolkata")
+        );
+        // Linux's link prefixes are stripped from TZ as from the system zone.
+        assert_eq!(
+            os_zone_from(Some(":posix/Europe/Paris"), Some("Europe/London")).as_deref(),
+            Some("Europe/Paris")
+        );
+        assert_eq!(
+            os_zone_from(Some("right/Asia/Tokyo"), None).as_deref(),
+            Some("Asia/Tokyo")
+        );
+        // A file path or a rule the process follows that isn't a zone name: PM can't say what the
+        // webview is in, so it says nothing rather than the system zone.
+        assert_eq!(
+            os_zone_from(
+                Some("/usr/share/zoneinfo/Europe/Rome"),
+                Some("Europe/Paris")
+            ),
+            None
+        );
+        assert_eq!(
+            os_zone_from(Some("CET-1CEST,M3.5.0,M10.5.0/3"), Some("Europe/Paris")),
+            None
+        );
+        // An empty TZ is the same as none.
+        assert_eq!(
+            os_zone_from(Some("  "), Some("Europe/Paris")).as_deref(),
+            Some("Europe/Paris")
+        );
+    }
 }
 
 /// The webview-owned UI preference blobs — the ONLY `settings` keys the webview may read or write.

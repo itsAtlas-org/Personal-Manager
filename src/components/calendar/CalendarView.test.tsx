@@ -98,6 +98,8 @@ const env = vi.hoisted(() => ({
   // The Runway's named windows, as the stored prefs cache holds them (read again on the app-wide
   // settings signal, as the other window's change arrives).
   windows: [] as { id: string; label: string; start: string; end: string }[],
+  // This computer's zone as the shared time context reports it (null: not tracked, as before #1172).
+  deviceZone: null as string | null,
 }));
 
 vi.mock("../../lib/ipc", () => ipc);
@@ -109,7 +111,7 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
 
 vi.mock("../../theme/UserTimeContext", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useUserTime: () => ({ timeZone: "Europe/London", coords: null }),
+  useUserTime: () => ({ timeZone: "Europe/London", coords: null, deviceZone: env.deviceZone }),
 }));
 
 vi.mock("../../theme/timezones", async (importOriginal) => ({
@@ -313,6 +315,7 @@ beforeEach(() => {
   env.yearEvents = null;
   env.monthEvents = null;
   env.windows = [];
+  env.deviceZone = null;
   reads = [];
   held = false;
   rows = [standup];
@@ -3380,5 +3383,99 @@ describe("CalendarView: the event's right-click menu", () => {
     fireEvent.keyDown(chip(), { key: "F10", shiftKey: true });
     const first = await screen.findByRole("menuitem", { name: "Open details" });
     expect(document.activeElement).toBe(first);
+  });
+});
+
+// #1172: this computer's zone changing under the open calendar (a trip), and an extra zone that keeps
+// its clocks. The date is fixed (Date only is faked) and the zone set with TZ, so nothing here
+// depends on the machine's zone or the time of day; the shared time context's `deviceZone` is
+// `env.deviceZone`, moved with TZ.
+describe("CalendarView: this computer's time zone", () => {
+  // Thursday 15 January 2026, in the week from Monday the 12th.
+  const thursday = row({
+    id: "thu",
+    start: "2026-01-15T07:00:00",
+    end: "2026-01-15T07:30:00",
+  });
+  const piece = () => document.querySelector<HTMLElement>('[data-piece-of="thu"]');
+  const zoneRow = () =>
+    screen.getByRole("button", { name: /change time zones|Add a time zone|Zone/ });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-01-15T12:00:00Z"));
+    vi.stubEnv("TZ", "Europe/London");
+    env.deviceZone = "Europe/London";
+    localStorage.setItem("pm.calendar.view", "week");
+    rows = [thursday];
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  /** The Calendar tab, once its reads have landed, and a way to draw it again after a move. */
+  async function open() {
+    const { CalendarView } = await import("./CalendarView");
+    const view = render(<CalendarView />);
+    await screen.findByRole("button", { name: /Standup/ });
+    await act(async () => {});
+    return async (zone: string) => {
+      vi.stubEnv("TZ", zone);
+      env.deviceZone = zone;
+      view.rerender(<CalendarView />);
+      await act(async () => {});
+    };
+  }
+
+  it("keeps the same week on screen and draws it again when the computer moves west (D3)", async () => {
+    const moveTo = await open();
+    // Any element of the grid's own that a redraw in place keeps: the gutter's zone row.
+    const before = zoneRow();
+    // Opening wrote no cursor; only a move does.
+    expect(localStorage.getItem("pm.calendar.cursor")).toBeNull();
+    // Monday the 12th's midnight in London is 19:00 on Sunday the 11th in New York, which would
+    // show the week before. The cursor stays on the same date, at New York's midnight.
+    await moveTo("America/New_York");
+    expect(localStorage.getItem("pm.calendar.cursor")).toBe("2026-01-12");
+    // The body was mounted afresh (new elements), so nothing keeps the old zone's layout.
+    expect(before.isConnected).toBe(false);
+    expect(piece()).not.toBeNull();
+  });
+
+  it("draws no column for an extra zone that is now this computer's own (D5)", async () => {
+    localStorage.setItem("pm.calendar.zones", JSON.stringify(["Asia/Shanghai", "Asia/Tokyo"]));
+    const moveTo = await open();
+    // At home in London: both extra zones, then London.
+    expect(zoneRow().textContent).toMatch(/Shanghai.*Tokyo.*London/);
+    await moveTo("Asia/Shanghai");
+    // In Shanghai: Tokyo, then this computer's Shanghai, once.
+    expect(zoneRow().textContent).toMatch(/Tokyo.*Shanghai/);
+    expect(zoneRow().textContent?.match(/Shanghai/g)).toHaveLength(1);
+  });
+
+  it("keeps the column of a neighbour on the same time: only the same place is left out (verify V1)", async () => {
+    localStorage.setItem("pm.calendar.zones", JSON.stringify(["Europe/Berlin"]));
+    const moveTo = await open();
+    // In Paris, Berlin's clock reads the same all year, but its city is why it was added.
+    await moveTo("Europe/Paris");
+    expect(zoneRow().textContent).toMatch(/Berlin.*Paris/);
+  });
+
+  it("keeps the hidden zone saved through another change, so it comes back on the way home (review m1)", async () => {
+    localStorage.setItem("pm.calendar.zones", JSON.stringify(["Asia/Shanghai", "Asia/Tokyo"]));
+    const moveTo = await open();
+    await moveTo("Asia/Shanghai");
+    fireEvent.click(zoneRow());
+    // The menu lists every saved zone, and says why Shanghai has no column.
+    expect(screen.getByText(/· this computer’s zone/).textContent).toContain("Shanghai");
+    fireEvent.click(screen.getByRole("button", { name: "Remove Tokyo" }));
+    await act(async () => {});
+    expect(JSON.parse(localStorage.getItem("pm.calendar.zones") ?? "null")).toEqual([
+      "Asia/Shanghai",
+    ]);
+    // Home again: Shanghai's column is back.
+    await moveTo("Europe/London");
+    expect(zoneRow().textContent).toMatch(/Shanghai.*London/);
   });
 });

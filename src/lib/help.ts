@@ -761,7 +761,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-timezone": {
     title: "Time zone",
-    body: "The zone PM reasons about dates in — which day is 'today', when something is 'due soon', and the times in your calendar agenda and briefing. Auto follows this device; switch to Manual to pin a specific zone (useful when you travel and don't want the boundaries to shift).",
+    body: "The zone PM counts days in: which day is 'today' on Focus, what is 'due soon', task and milestone deadlines, the briefing, chat's answers about your schedule, and when a daily spending limit starts again. The Calendar tab (and Focus's Upcoming grid) always shows times in this computer's zone. Auto follows this computer, including when you travel. Manual keeps one zone wherever you are (useful when you don't want the day's boundaries to move), and the Calendar and Focus tabs say so while its clock differs from this computer's.",
   },
   "settings-usage-cost": {
     title: "Usage & cost",

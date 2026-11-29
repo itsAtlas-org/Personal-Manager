@@ -1,10 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useHelp } from "../../lib/help";
-import { getSettings, setTimeZone } from "../../lib/ipc";
+import { getTimeZoneSetting, setTimeZone, setTimeZoneMode } from "../../lib/ipc";
+import {
+  clearZoneWas,
+  followWaiting,
+  readZoneWas,
+  zoneNoticeText,
+  zoneWasText,
+} from "../../lib/timeZoneMode";
+import type { TimeZoneMode } from "../../lib/types";
 import { focusViewPrefsAreDefault, resetFocusViewPrefs } from "../../lib/focusPrefs";
 import {
   calendarFiltersAreDefault,
@@ -43,10 +51,11 @@ import {
   allTimeZones,
   coordsForTimezone,
   deviceCoords,
-  deviceTimeZone,
   EIGENGRAU,
   formatCoords,
   MONO_ACCENT,
+  useDeviceZone,
+  useOptionalUserTime,
   useTheme,
 } from "../../theme";
 import {
@@ -123,17 +132,54 @@ export function GeneralSettings() {
     });
   }
   const [timeZone, setTimeZoneState] = useState("");
-  const [tzAuto, setTzAuto] = useState(true);
+  // Auto or Manual, as STORED (#1172). It used to be guessed by comparing the saved zone with this
+  // computer's, which after a trip called a stale Auto "Manual". A store that never recorded one is
+  // Auto: the main window records it at its first reconcile.
+  const [tzMode, setTzMode] = useState<TimeZoneMode>("auto");
+  // This computer's zone, kept current: what Auto follows, shown live.
+  const deviceZone = useDeviceZone();
+  // The zone an upgrade to 3.214.0 switched away from, said here once, with a button to keep it.
+  // Forgotten only once the line has been on screen: the time zone sits below Appearance, so opening
+  // General for something else mustn't use it up unseen. A webview with no IntersectionObserver
+  // counts it as seen at once. Hidden as soon as the control changes.
+  const [zoneWas, setZoneWas] = useState(readZoneWas);
+  const zoneWasRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const line = zoneWasRef.current;
+    if (!zoneWas || !line) return;
+    if (typeof IntersectionObserver === "undefined") {
+      clearZoneWas();
+      return;
+    }
+    const seen = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        clearZoneWas();
+        seen.disconnect();
+      },
+      { threshold: 0.5 },
+    );
+    seen.observe(line);
+    return () => seen.disconnect();
+  }, [zoneWas]);
+  // The shared time context (the main window's): the zone PM's "today" follows right now, which its
+  // reconcile can move while Settings is open (so Manual starts from it, not from the read above),
+  // and a zone Auto couldn't follow (one PM's backend doesn't know yet), said here too, where the
+  // readout would otherwise claim PM follows it.
+  const userTime = useOptionalUserTime();
+  const zoneNotice = userTime?.notice;
+  // Auto holds back a webview's UTC (or "Etc/Unknown") until the OS agrees: PM's "today" stays in
+  // the zone in force, so the readout mustn't say it follows the computer's.
+  const waiting = followWaiting(deviceZone, userTime?.timeZone || timeZone);
   const [error, setError] = useState<string | null>(null);
 
-  // The stored time zone (always set by the time you reach this tab; onboarding records it first-run).
   useEffect(() => {
     let cancelled = false;
-    getSettings()
+    getTimeZoneSetting()
       .then((s) => {
-        if (cancelled || !s.time_zone) return;
-        setTimeZoneState(s.time_zone);
-        setTzAuto(s.time_zone === deviceTimeZone());
+        if (cancelled) return;
+        setTimeZoneState(s.zone);
+        setTzMode(s.mode ?? "auto");
       })
       .catch(() => {});
     return () => {
@@ -141,12 +187,20 @@ export function GeneralSettings() {
     };
   }, []);
 
-  // Time zone saves immediately. Auto persists the device zone; Manual persists the selected zone.
-  // The shared time/location context re-reads on the event.
-  function changeTz(auto: boolean, zone: string) {
-    setTzAuto(auto);
-    setTimeZoneState(zone);
-    void setTimeZone(auto ? deviceTimeZone() : zone)
+  // Time zone saves immediately. Manual stores the mode and the selected zone. Auto stores only the
+  // mode: on the event, the main window's reconcile hands this computer's zone to
+  // `follow_time_zone`, the one place that judges it. It never stores a guessed "UTC" (plan rule R6)
+  // and waits for the OS to agree with a webview that says UTC, and a zone the backend can't use is
+  // said in the notice and under the readout, not as an error here.
+  function changeTz(mode: TimeZoneMode, zone: string) {
+    setZoneWas(null);
+    clearZoneWas();
+    setTzMode(mode);
+    if (mode === "manual") setTimeZoneState(zone);
+    void (async () => {
+      await setTimeZoneMode(mode);
+      if (mode === "manual") await setTimeZone(zone);
+    })()
       .then(() => window.dispatchEvent(new Event("pm:settings-changed")))
       .catch((e) => setError(String(e)));
   }
@@ -594,8 +648,15 @@ export function GeneralSettings() {
           {(a11y) => (
             <SegmentedControl
               {...a11y}
-              value={tzAuto ? "auto" : "manual"}
-              onChange={(v) => changeTz(v === "auto", timeZone)}
+              value={tzMode}
+              // Manual starts from the zone in force now, so choosing it changes nothing until a
+              // zone is picked.
+              onChange={(v) =>
+                changeTz(
+                  v === "manual" ? "manual" : "auto",
+                  userTime?.storedZone || timeZone || deviceZone || "",
+                )
+              }
               options={[
                 { value: "auto", label: "Auto" },
                 { value: "manual", label: "Manual" },
@@ -603,13 +664,13 @@ export function GeneralSettings() {
             />
           )}
         </SettingRow>
-        {!tzAuto && (
+        {tzMode === "manual" && (
           <SettingRow label="Zone">
             {(a11y) => (
               <Select
                 {...a11y}
                 value={timeZone}
-                onChange={(e) => changeTz(false, e.target.value)}
+                onChange={(e) => changeTz("manual", e.target.value)}
                 className="max-w-[14rem]"
               >
                 {allTimeZones().map((z) => (
@@ -622,11 +683,46 @@ export function GeneralSettings() {
           </SettingRow>
         )}
         {/* The zone in force is a readout — it stays visible; only what the zone *means* folds away. */}
-        <p className="mt-2 text-xs text-ink4">
-          {tzAuto ? `Following this device: ${deviceTimeZone()}` : `Selected: ${timeZone || "—"}`}
+        <p className="mt-2 text-xs text-ink4" data-testid="tz-readout">
+          {tzMode === "manual"
+            ? `Selected: ${timeZone || "—"}`
+            : deviceZone && !waiting
+              ? `Following this computer: ${deviceZone}`
+              : "Following this computer, once it reports a time zone."}
         </p>
+        {tzMode !== "manual" && zoneNotice?.kind === "refused" && (
+          <Callout tone="warning" live={false} className="mt-2" data-testid="tz-refused">
+            {zoneNoticeText(zoneNotice)}
+          </Callout>
+        )}
+        {zoneWas && (
+          <div ref={zoneWasRef} className="mt-2">
+            <Callout
+              tone="info"
+              live={false}
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
+              data-testid="tz-was"
+            >
+              <span className="min-w-0">{zoneWasText(zoneWas)}</span>
+              <Button
+                variant="tertiary"
+                size="sm"
+                className="shrink-0"
+                onClick={() => changeTz("manual", zoneWas)}
+              >
+                Keep {zoneWas}
+              </Button>
+            </Callout>
+          </div>
+        )}
         <SectionInfo title="What the time zone affects">
-          <p>Sets “today”, “due soon”, and your calendar agenda. Auto follows this device.</p>
+          <p>
+            Sets which day is “today” on Focus, what is “due soon”, task and milestone deadlines,
+            the briefing, chat&rsquo;s answers about your schedule, and when a daily spending limit
+            starts again. The Calendar tab always shows this computer&rsquo;s time. Auto follows
+            this computer, including when you travel; Manual keeps one zone, and the Calendar and
+            Focus tabs say so while its clock differs from this computer&rsquo;s.
+          </p>
         </SectionInfo>
       </div>
 

@@ -61,8 +61,9 @@ export type { Coords } from "./timezones";
 export { ThemeProvider, useTheme } from "./ThemeContext";
 export type { ThemeState, FontScale } from "./ThemeContext";
 
-export { UserTimeProvider, useUserTime } from "./UserTimeContext";
-export type { UserTime } from "./UserTimeContext";
+export { UserTimeProvider, useUserTime, useOptionalUserTime } from "./UserTimeContext";
+export type { UserTime, UserTimeSurface } from "./UserTimeContext";
+export { useDeviceZone, useSameDateAcrossZones } from "./useDeviceZone";
 
 export { useDepth } from "./depth";
 export type { DepthState } from "./depth";

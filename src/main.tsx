@@ -39,7 +39,9 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <PopoverRoot />
     ) : (
       <ThemeProvider>
-        <UserTimeProvider>
+        {/* The main window keeps the stored time zone following this computer (Auto); the pop-out
+            Calendar only reads it and shows the zone notice. */}
+        <UserTimeProvider surface={isCalendarWindow ? "calendar" : "main"}>
           <CapabilityProvider>
             {/* Custom window chrome sits above everything (incl. App's loading/onboarding screens)
                 so the frameless window can always be dragged/closed. */}

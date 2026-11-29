@@ -25,11 +25,21 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "3.215.0-alpha",
-    date: "2026-11-28",
+    date: "2026-11-29",
     highlights: [
       "People now syncs with Google Contacts. Copy your Google contacts in once, or keep them in sync both ways, so a birthday you add in PM shows up on your phone. PM keeps its own copy, so if you ever stop syncing, everyone stays in PM.",
       "PM only changes Google when you say so. Reading is the default; sending your changes is a separate switch for each account, and PM deletes a Google contact only when you tick the box that says so. If you and Google changed the same detail, PM asks which to keep in Changes to check instead of choosing for you.",
       "Add a person to Google Contacts as you create them, or tick one box when you import a vCard file to copy those people over, with look-alikes held back for you to review first.",
+    ],
+  },
+  {
+    version: "3.214.0-alpha",
+    date: "2026-11-28",
+    highlights: [
+      "PM now follows your computer's time zone when you travel. With the time zone on Auto, which day is “today” on Focus, what's due soon, your deadlines, the briefing and chat's answers about your schedule all move with you, instead of staying in the zone PM had when you left. Settings remembers Auto and Manual properly now, and says “Following this computer: Europe/Paris” so you can see which zone that is.",
+      "If PM was still set to an old zone, it switches to your computer's once, and the time zone part of Settings tells you which zone it was set to, with a button to keep that one instead. Choose Manual any time you'd rather keep one fixed zone wherever you are. With Auto, if your computer moves to a zone PM doesn't know yet, the time zone setting and the Calendar and Focus tabs say so, and which zone PM's “today” stays in.",
+      "With Manual set to a zone whose clock reads differently from your computer's, the Calendar and Focus tabs now say so in one line: PM's “today” follows the zone you chose, and the calendar's times follow this computer. In the main window a button there opens the time zone setting, and ✕ puts the line away until either zone changes. The help for the setting now says exactly what it changes.",
+      "When your computer's time zone changes while PM is open, the calendar and Focus's Upcoming catch up as soon as you come back to PM, or within a minute, so events no longer sit an hour away from the line that marks now. If PM can't catch up by itself, it says so within about a minute and asks you to restart it. An extra time zone that's the one your computer is now in no longer shows twice (it comes back when you leave), while a neighbour on the same time, like Berlin when you're in Paris, keeps its column. An all-day event you make timed starts in your computer's zone, like a new event.",
     ],
   },
   {
