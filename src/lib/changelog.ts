@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.217.0-alpha",
+    date: "2026-11-29",
+    highlights: [
+      "When your calendar has a flight and this computer is still on the time zone you left, PM says so on Calendar and Focus, with how far off it is. It waits until two hours after landing and stays quiet between connecting flights.",
+      'Flights count when Gmail added them to your Google calendar, or when you gave a "flight" event different start and end time zones. Gmail train bookings that cross a time zone count too.',
+      '"Show Paris time too" adds the zone you landed in as a column in the Calendar\'s Day and Week views, and takes itself away once your computer is on that time. "Not now" hides the line for 12 hours; "Not on this flight" silences a flight you didn\'t take.',
+      "PM never changes a time zone for you: the line says to change it in your computer's date and time settings.",
+    ],
+  },
+  {
     version: "3.216.0-alpha",
     date: "2026-11-29",
     highlights: [

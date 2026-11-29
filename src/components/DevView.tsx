@@ -34,6 +34,7 @@ import { isDevBuild } from "../lib/capabilities";
 import { Button, Select } from "./ui";
 import { DevPanel } from "./dev/DevPanel";
 import { DevTableGrid } from "./dev/DevTableGrid";
+import { FlightProbePanel } from "./dev/FlightProbePanel";
 import { RetrievalScoreTable } from "./RetrievalScoreTable";
 
 const PAGE = 50;
@@ -423,6 +424,8 @@ export function DevView() {
               </div>
             )}
           </DevPanel>
+
+          <FlightProbePanel />
 
           <DevPanel
             title="Table counts"

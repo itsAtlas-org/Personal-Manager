@@ -30,6 +30,7 @@ import {
   zoneWasText,
   type ZoneNotice,
 } from "./timeZoneMode";
+import type { TravelFinding } from "./travelCheck";
 import { zonesAgree } from "./wallTime";
 
 // A winter instant, so Paris and London are an hour apart and neither is mid-change.
@@ -254,6 +255,86 @@ describe("zoneNotice", () => {
         AT,
       ),
     ).toBeNull();
+  });
+});
+
+describe("the travel line in zoneNotice (travel check §1.6)", () => {
+  // The calendar's flight says Paris; this computer is on London.
+  const paris: TravelFinding = {
+    zone: "Europe/Paris",
+    sources: ["flight"],
+    landed: { at: "2026-01-15T09:20:00Z", day: "today", kind: "gmail" },
+    legId: "gcal:me@x.com:me@x.com:f1",
+  };
+  const auto = {
+    mode: "auto",
+    saved: "Europe/London",
+    device: "Europe/London",
+    os: null,
+    refused: null,
+  } as const;
+
+  it("warns on Auto", () => {
+    expect(zoneNotice({ ...auto, travel: paris }, AT)).toEqual({
+      kind: "travel",
+      finding: paris,
+      device: "Europe/London",
+    });
+  });
+
+  it("warns on Manual too, with the saved zone on the flight's zone or elsewhere", () => {
+    for (const saved of ["Europe/Paris", "Asia/Tokyo"]) {
+      expect(zoneNotice({ ...auto, mode: "manual", saved, travel: paris }, AT)?.kind, saved).toBe(
+        "travel",
+      );
+    }
+  });
+
+  it("replaces Manual's own line, which says the same with less", () => {
+    const manual = { ...auto, mode: "manual", saved: "Asia/Tokyo" } as const;
+    expect(zoneNotice(manual, AT)?.kind).toBe("mismatch");
+    expect(zoneNotice({ ...manual, travel: paris }, AT)?.kind).toBe("travel");
+  });
+
+  it("yields to a restart and to a zone Auto couldn't follow", () => {
+    expect(
+      zoneNotice(
+        {
+          ...auto,
+          os: { now: "Asia/Tokyo", atLaunch: "Europe/London", webview: "Europe/London" },
+          travel: paris,
+        },
+        AT,
+      )?.kind,
+    ).toBe("restart");
+    expect(zoneNotice({ ...auto, refused: "Europe/London", travel: paris }, AT)?.kind).toBe(
+      "refused",
+    );
+  });
+
+  it("says nothing without a zone of this computer's", () => {
+    expect(zoneNotice({ ...auto, device: null, travel: paris }, AT)).toBeNull();
+  });
+
+  it("uses the travel words, and is the same notice only while every part is", () => {
+    const n = zoneNotice({ ...auto, travel: paris }, AT)!;
+    expect(zoneNoticeText(n, AT)).toMatch(/^Your calendar has a flight arriving in Paris/);
+    expect(mismatchKey(n)).toBeNull();
+    expect(sameNotice(n, { ...n, finding: { ...paris } } as ZoneNotice)).toBe(true);
+    const yesterday = { ...paris, landed: { ...paris.landed!, day: "yesterday" as const } };
+    expect(sameNotice(n, { ...n, finding: yesterday } as ZoneNotice)).toBe(false);
+    expect(sameNotice(n, { ...n, finding: { ...paris, legId: "other" } } as ZoneNotice)).toBe(
+      false,
+    );
+    expect(sameNotice(n, { ...n, device: "Europe/Dublin" } as ZoneNotice)).toBe(false);
+    for (const [what, finding] of [
+      ["sources", { ...paris, sources: ["flight", "location"] }],
+      ["landed.at", { ...paris, landed: { ...paris.landed!, at: "2026-01-15T10:00:00Z" } }],
+      ["landed.kind", { ...paris, landed: { ...paris.landed!, kind: "gmail_zones" } }],
+      ["zone", { ...paris, zone: "Europe/Madrid" }],
+    ] as const) {
+      expect(sameNotice(n, { ...n, finding } as ZoneNotice), what).toBe(false);
+    }
   });
 });
 

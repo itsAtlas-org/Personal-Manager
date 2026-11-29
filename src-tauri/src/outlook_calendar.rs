@@ -422,6 +422,11 @@ fn parse_event(mirror_calendar_id: &str, e: &Value) -> Option<CalendarEvent> {
         original_start: None,
         color_id: None,
         event_label_id: None,
+        // Graph answers in UTC (no `Prefer: outlook.timezone` header is sent), and an event's own
+        // `originalStartTimeZone` is often a Windows zone name rather than an IANA one, so an Outlook
+        // row carries no zones: the travel check covers Google's flights only (spec 1.3).
+        start_zone: None,
+        end_zone: None,
     })
 }
 

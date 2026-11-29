@@ -152,6 +152,13 @@ pub struct CalendarEvent {
     /// The event's own colour (Google `colorId`, "1"–"11"), and its label.
     pub color_id: Option<String>,
     pub event_label_id: Option<String>,
+    // --- the event's own zones (v65, Google only; Outlook and ICS rows leave them empty) ---
+    /// The zone the start is written in (Google `start.timeZone`), and the end's (`end.timeZone`):
+    /// an IANA name `chrono_tz` knows, else `None` ([`parse_zone`]). Not the calendar's zone. A flight
+    /// Gmail made departs in one and lands in the other, which is what the travel check reads
+    /// ([`crate::calendar_flights`]).
+    pub start_zone: Option<String>,
+    pub end_zone: Option<String>,
 }
 
 /// The calendar event that made a project "Due soon" — shown on its focus card so
@@ -1277,7 +1284,20 @@ pub(crate) fn parse_event(calendar_id: &str, it: &serde_json::Value) -> Option<C
         original_start: parse_when(it.get("originalStartTime")).map(|(s, _)| s),
         color_id: text("colorId"),
         event_label_id: text("eventLabelId"),
+        start_zone: parse_zone(it.get("start")),
+        end_zone: parse_zone(it.get("end")),
     })
+}
+
+/// The zone a Google start or end node is written in (`timeZone`, an IANA name: the Events
+/// reference calls it "the time zone in which the time is specified", optional on a single event),
+/// kept only when `chrono_tz` knows the name, so everything that reads it can trust it parses.
+/// Anything else, an empty or unknown name included, is `None`: a guessed zone would be worse than
+/// none for the travel check. The name is kept as Google wrote it (an old alias such as
+/// `Asia/Calcutta` stays), since which names keep the same clocks is decided by comparing offsets.
+pub(crate) fn parse_zone(node: Option<&serde_json::Value>) -> Option<String> {
+    let name = node?.get("timeZone")?.as_str()?.trim();
+    name.parse::<chrono_tz::Tz>().ok().map(|_| name.to_string())
 }
 
 /// A Google event start/end node is either `{dateTime}` (timed) or `{date}` (all-day).
@@ -1306,8 +1326,9 @@ fn parse_when(node: Option<&serde_json::Value>) -> Option<(String, bool)> {
         //
         // Normalising at the one place Google times ENTER the mirror makes every string comparison
         // downstream chronological for free — rather than teaching four separate consumers to parse.
-        // Existing rows heal themselves: the normalised value changes the calendar's F-49 event
-        // hash, so the next sync rewrites them once. All-day values stay bare dates (`2026-07-16`),
+        // Existing rows heal themselves: a full sync compares each stored row with the fetched event
+        // field by field ([`replace_band`]), so the normalised value rewrites them once (rows in
+        // history only when their band is fetched again). All-day values stay bare dates (`2026-07-16`),
         // which is deliberate — they have no instant, and they still sort correctly against `…Z`
         // stamps on either side of them.
         Some((to_utc_z(dt), false))
@@ -2199,6 +2220,8 @@ fn upsert_event(
         original_start,
         color_id,
         event_label_id,
+        start_zone,
+        end_zone,
     } = e;
     let aged = calendar_history::aged(start, end.as_deref(), now);
     // Attendees are stored as a JSON array (NULL when none), parsed back on read.
@@ -2211,9 +2234,10 @@ fn upsert_event(
          (id, calendar_id, summary, description, location, start, end, all_day, html_link, uid, \
           show_as, organizer, attendees, conference_url, recurring, recurrence_summary, status, \
           visibility, created, updated, etag, event_type, organizer_self, locked, \
-          guests_can_modify, series_id, original_start, color_id, event_label_id) \
+          guests_can_modify, series_id, original_start, color_id, event_label_id, start_zone, \
+          end_zone) \
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,\
-                 ?21,?22,?23,?24,?25,?26,?27,?28,?29) \
+                 ?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31) \
          ON CONFLICT(id) DO UPDATE SET \
           calendar_id = excluded.calendar_id, summary = excluded.summary, \
           description = excluded.description, location = excluded.location, \
@@ -2227,7 +2251,8 @@ fn upsert_event(
           organizer_self = excluded.organizer_self, locked = excluded.locked, \
           guests_can_modify = excluded.guests_can_modify, series_id = excluded.series_id, \
           original_start = excluded.original_start, color_id = excluded.color_id, \
-          event_label_id = excluded.event_label_id, \
+          event_label_id = excluded.event_label_id, start_zone = excluded.start_zone, \
+          end_zone = excluded.end_zone, \
           synced_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')",
         params![
             id,
@@ -2259,6 +2284,8 @@ fn upsert_event(
             original_start,
             color_id,
             event_label_id,
+            start_zone,
+            end_zone,
         ],
     )?;
     Ok(())
@@ -2693,7 +2720,7 @@ fn agenda_query(
 /// the calendar the row is on (Google's `self`, with an address; with two marked, the calendar's
 /// own address first, else the first, as the editing side picks it), `None` without one. `attendees`
 /// is the row's stored list, `calendar` its calendar's own id (a main calendar's is its address).
-fn own_declined(attendees: Option<&str>, calendar: Option<&str>) -> Option<bool> {
+pub(crate) fn own_declined(attendees: Option<&str>, calendar: Option<&str>) -> Option<bool> {
     fn address(a: &Attendee) -> Option<&str> {
         a.email.as_deref().map(str::trim).filter(|e| !e.is_empty())
     }
@@ -2915,7 +2942,8 @@ fn list_events_where(
         "SELECT id, calendar_id, summary, description, location, start, end, all_day, html_link, uid, \
                 show_as, organizer, attendees, conference_url, recurring, recurrence_summary, status, \
                 visibility, created, updated, etag, event_type, organizer_self, locked, \
-                guests_can_modify, series_id, original_start, color_id, event_label_id \
+                guests_can_modify, series_id, original_start, color_id, event_label_id, \
+                start_zone, end_zone \
          FROM calendar_events {tail}"
     ))?;
     let rows = stmt.query_map(params, |r| {
@@ -2933,6 +2961,8 @@ fn list_events_where(
             original_start: r.get(26)?,
             color_id: r.get(27)?,
             event_label_id: r.get(28)?,
+            start_zone: r.get(29)?,
+            end_zone: r.get(30)?,
             id: r.get(0)?,
             calendar_id: r.get(1)?,
             summary: r.get(2)?,
@@ -4901,9 +4931,110 @@ mod tests {
             "series_id",
             "original_start",
             "color_id",
+            "start_zone",
+            "end_zone",
         ] {
             assert!(json.get(key).is_some(), "{key} missing from {json}");
         }
+    }
+
+    /// A Google event's own zones are kept (v65) only when `chrono_tz` knows the name; an unknown,
+    /// empty or missing one is NULL, never guessed. The name stays as Google wrote it.
+    #[test]
+    fn parse_zone_keeps_only_names_chrono_tz_knows() {
+        let node =
+            |zone: serde_json::Value| serde_json::json!({ "dateTime": "x", "timeZone": zone });
+        assert_eq!(
+            parse_zone(Some(&node("Europe/London".into()))).as_deref(),
+            Some("Europe/London")
+        );
+        assert_eq!(
+            parse_zone(Some(&node(" Europe/Paris ".into()))).as_deref(),
+            Some("Europe/Paris")
+        );
+        assert_eq!(
+            parse_zone(Some(&node("Asia/Calcutta".into()))).as_deref(),
+            Some("Asia/Calcutta"),
+            "an old alias is kept as written"
+        );
+        for bad in [
+            serde_json::json!("Mars/Olympus_Mons"),
+            serde_json::json!(""),
+            serde_json::json!("+02:00"),
+            serde_json::json!(60),
+            serde_json::Value::Null,
+        ] {
+            assert_eq!(parse_zone(Some(&node(bad.clone()))), None, "{bad}");
+        }
+        assert_eq!(
+            parse_zone(Some(&serde_json::json!({ "dateTime": "x" }))),
+            None
+        );
+        assert_eq!(parse_zone(None), None);
+    }
+
+    #[test]
+    fn a_google_event_carries_its_own_start_and_end_zones() {
+        let e = parse_event("cal-1", &google_occurrence()).unwrap();
+        assert_eq!(e.start_zone.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(e.end_zone.as_deref(), Some("Europe/Berlin"));
+        let mut flight = google_occurrence();
+        flight["start"] = serde_json::json!({
+            "dateTime": "2026-11-27T08:00:00Z", "timeZone": "Europe/London"
+        });
+        flight["end"] = serde_json::json!({
+            "dateTime": "2026-11-27T10:20:00+01:00", "timeZone": "Europe/Paris"
+        });
+        let e = parse_event("cal-1", &flight).unwrap();
+        assert_eq!(
+            (e.start_zone.as_deref(), e.end_zone.as_deref()),
+            (Some("Europe/London"), Some("Europe/Paris"))
+        );
+        let mut bare = google_occurrence();
+        bare["start"] = serde_json::json!({ "dateTime": "2026-11-27T08:00:00Z" });
+        bare["end"] = serde_json::json!({ "date": "2026-11-28", "timeZone": "Nowhere/Land" });
+        let e = parse_event("cal-1", &bare).unwrap();
+        assert_eq!((e.start_zone, e.end_zone), (None, None));
+    }
+
+    /// A row mirrored before v65 has no zones. The next full sync compares it with the fetched
+    /// event field by field, sees the zones differ, and rewrites it once: an unchanged Google event
+    /// heals at the first full sync after the update, then is left alone.
+    #[test]
+    fn a_row_stored_without_zones_takes_them_at_the_next_sync() {
+        let (_d, conn) = store_with_calendar(true);
+        let fetched = parse_event("cal-1", &google_occurrence()).unwrap();
+        let before_v65 = CalendarEvent {
+            start_zone: None,
+            end_zone: None,
+            ..fetched.clone()
+        };
+        replace_events(&conn, "cal-1", std::slice::from_ref(&before_v65), true).unwrap();
+        let healed = replace_band(
+            &conn,
+            "cal-1",
+            &everything(),
+            std::slice::from_ref(&fetched),
+            true,
+        )
+        .unwrap();
+        assert_eq!(healed.written, 1, "the zones alone rewrite the row");
+        let back = list_all_events(&conn).unwrap();
+        assert_eq!(back[0].start_zone.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(back[0].end_zone.as_deref(), Some("Europe/Berlin"));
+        let again = replace_band(
+            &conn,
+            "cal-1",
+            &everything(),
+            std::slice::from_ref(&fetched),
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            again,
+            Replaced::default(),
+            "and once healed it is left alone"
+        );
     }
 
     /// Every stored field is compared, the v57 ones included, so a change to any of them rewrites the
@@ -4914,7 +5045,7 @@ mod tests {
         let base = parse_event("cal-1", &google_occurrence()).unwrap();
         replace_events(&conn, "cal-1", std::slice::from_ref(&base), true).unwrap();
         type Mutation = fn(&mut CalendarEvent);
-        let mutations: [(&str, Mutation); 9] = [
+        let mutations: [(&str, Mutation); 11] = [
             ("etag", |e| e.etag = Some("\"9\"".into())),
             ("event_type", |e| e.event_type = Some("focusTime".into())),
             ("organizer_self", |e| e.organizer_self = true),
@@ -4924,6 +5055,10 @@ mod tests {
             ("original_start", |e| e.original_start = None),
             ("color_id", |e| e.color_id = Some("2".into())),
             ("event_label_id", |e| e.event_label_id = None),
+            ("start_zone", |e| {
+                e.start_zone = Some("Europe/London".into())
+            }),
+            ("end_zone", |e| e.end_zone = None),
         ];
         for (field, mutate) in mutations {
             let mut changed = base.clone();
@@ -4991,6 +5126,8 @@ mod tests {
         assert_eq!(got.original_start, e.original_start);
         assert_eq!(got.color_id, e.color_id);
         assert_eq!(got.event_label_id, e.event_label_id);
+        assert_eq!(got.start_zone.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(got.end_zone.as_deref(), Some("Europe/Berlin"));
         // Read back exactly as stored, so a resync of the same set writes nothing.
         assert_eq!(back, vec![stored_form(&e)]);
         let again = replace_band(

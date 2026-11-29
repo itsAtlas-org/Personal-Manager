@@ -14,6 +14,11 @@
 //     zone keeping different clocks from this computer's, a zone Auto couldn't follow (the backend
 //     doesn't know it yet), or a webview that missed a change of the computer's zone and needs a
 //     restart (`lib/timeZoneMode.ts`).
+//   • the travel line — the calendar's flights (`flight_evidence`, read on the minute tick, on focus
+//     and visibility, and when a sync or a save rewrites the mirror) say you should be in a zone whose
+//     clocks differ from this computer's (`lib/travelCheck.ts`: `whereYouShouldBe`, `fuseTravel`). It
+//     joins `notice` as its `travel` kind. Legs answered "Not on this flight" are kept per device and
+//     shared with the other window. The briefing panel takes no part.
 //   • zoneChange — this computer's zone changed since PM last saw it (while PM was open, or between
 //     two visits), so the Calendar can offer to keep the home zone as an extra column
 //     (`lib/travelCheck.ts`). Both windows notice; the change is shared through localStorage, so an
@@ -48,7 +53,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { followTimeZone, getTimeZoneSetting, osTimeZone } from "../lib/ipc";
+import {
+  flightEvidence,
+  followTimeZone,
+  getTimeZoneSetting,
+  onCalendarSynced,
+  onCalendarWriteLanded,
+  osTimeZone,
+} from "../lib/ipc";
 import {
   mayFollow,
   reconcileZone,
@@ -60,7 +72,12 @@ import {
   type ZoneNotice,
 } from "../lib/timeZoneMode";
 import {
+  addNotThere,
+  fuseTravel,
   liveTripHome,
+  readNotThere,
+  TRAVEL_NOT_THERE_KEY,
+  whereYouShouldBe,
   readLastDevice,
   readTripHome,
   readZoneChange,
@@ -72,7 +89,7 @@ import {
   ZONE_CHANGE_KEY,
   type ZoneChange,
 } from "../lib/travelCheck";
-import type { TimeZoneMode, TimeZoneSetting } from "../lib/types";
+import type { FlightEvidence, TimeZoneMode, TimeZoneSetting } from "../lib/types";
 import { useNowTick } from "../lib/useNowTick";
 import { useTheme } from "./ThemeContext";
 import { coordsFor, deviceTimeZone, deviceTimeZoneOrNull, type Coords } from "./timezones";
@@ -92,12 +109,18 @@ export interface UserTime {
   deviceZone: string | null;
   /** What the Calendar and Focus tabs should say about the zones, if anything. */
   notice: ZoneNotice | null;
+  /** What they would say with the travel line left out: the line under it, shown once the travel
+   *  line is put away with "Not now" (Manual's own line, which the travel line replaces only while
+   *  it shows). The same as `notice` when that isn't the travel line. */
+  noticeUnderTravel: ZoneNotice | null;
   /** This computer's zone changed (to other clocks) since PM last saw it, this visit, and nobody
    *  has answered the keep-home offer yet; `null` otherwise, and always in the briefing panel. */
   zoneChange: ZoneChange | null;
   /** The keep-home offer was answered (kept, replaced or "No thanks"): forget the change, in every
    *  window. */
   settleZoneChange: () => void;
+  /** "Not on this flight": silence the leg with this id for good on this computer, in every window. */
+  silenceLeg: (legId: string) => void;
   /** The user's effective coordinates for solar math, or null when unknown. */
   coords: Coords | null;
 }
@@ -319,6 +342,72 @@ export function UserTimeProvider({
     setZoneChange(null);
   }, []);
 
+  // The travel line's flights (travel check §1.3, §1.4). Read where a strip is drawn (the main window
+  // and the pop-out, never the briefing panel): at mount, on each bump above (focus, visibility, a
+  // settings change), on the minute tick, and whenever a sync or a save rewrites the mirror. The same
+  // answer keeps the same object. A failed read keeps the last one: the store may be locked.
+  const [evidence, setEvidence] = useState<FlightEvidence | null>(null);
+  const [mirrorWrites, setMirrorWrites] = useState(0);
+  useEffect(() => {
+    if (!notices) return;
+    let alive = true;
+    const stops: (() => void)[] = [];
+    const bump = () => setMirrorWrites((n) => n + 1);
+    for (const listen of [onCalendarSynced, onCalendarWriteLanded]) {
+      void listen(bump)
+        .then((stop) => {
+          if (alive) stops.push(stop);
+          else stop();
+        })
+        .catch(() => {});
+    }
+    return () => {
+      alive = false;
+      for (const stop of stops) stop();
+    };
+  }, [notices]);
+  useEffect(() => {
+    if (!notices) return;
+    let cancelled = false;
+    flightEvidence()
+      .then((e) => {
+        if (cancelled) return;
+        setEvidence((prev) => (prev && JSON.stringify(prev) === JSON.stringify(e) ? prev : e));
+      })
+      .catch(() => {
+        /* store not open: keep what we had */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [notices, reads, tick, mirrorWrites]);
+  // The legs answered "Not on this flight" on this computer, and in the other window.
+  const [notThere, setNotThere] = useState<string[]>(readNotThere);
+  useEffect(() => {
+    if (!notices) return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === TRAVEL_NOT_THERE_KEY) setNotThere(readNotThere());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [notices]);
+  const silenceLeg = useCallback((legId: string) => setNotThere(addNotThere(legId)), []);
+  // Where the flights say you are, against this computer's zone. Only a zone PM would follow counts
+  // as this computer's (`mayFollow`: never Etc/Unknown, and UTC only once the OS agrees), so a webview
+  // that couldn't tell never reads as "still on UTC". No location yet (it comes with the location
+  // opt-in), so the hint has nothing to carry.
+  const travel = useMemo(() => {
+    if (!notices || !evidence) return null;
+    const device = deviceZone && mayFollow(deviceZone, osRead, tick) ? deviceZone : null;
+    return fuseTravel({
+      device,
+      flight: whereYouShouldBe(evidence.legs, tick, notThere),
+      location: null,
+      hint: evidence.hint,
+      now: tick,
+    });
+  }, [notices, evidence, deviceZone, osRead, notThere, tick]);
+
   // Reactive because `autoLocation` comes from the theme context, and because without an override
   // the coordinates are this computer's zone's: the same pure derivation the theme's auto-mode uses.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- coordsFor reads the zone `deviceZone` tracks
@@ -327,23 +416,24 @@ export function UserTimeProvider({
   // Worked out again each minute (the clocks are compared from now), but the same words keep the
   // same object, so the context doesn't change and nothing reading it (App, every tab) re-renders.
   const lastNotice = useRef<ZoneNotice | null>(null);
-  const notice = useMemo(() => {
-    const next =
+  const lastUnder = useRef<ZoneNotice | null>(null);
+  const [notice, noticeUnderTravel] = useMemo(() => {
+    const state =
       notices && stored
-        ? zoneNotice(
-            {
-              mode: stored.mode,
-              saved: stored.zone,
-              device: deviceZone,
-              os: osZone,
-              refused: follow ? refused : null,
-            },
-            tick,
-          )
+        ? {
+            mode: stored.mode,
+            saved: stored.zone,
+            device: deviceZone,
+            os: osZone,
+            refused: follow ? refused : null,
+          }
         : null;
+    const next = state ? zoneNotice({ ...state, travel }, tick) : null;
+    const under = state && travel ? zoneNotice(state, tick) : next;
     if (!sameNotice(lastNotice.current, next)) lastNotice.current = next;
-    return lastNotice.current;
-  }, [notices, stored, deviceZone, osZone, refused, follow, tick]);
+    if (!sameNotice(lastUnder.current, under)) lastUnder.current = under;
+    return [lastNotice.current, lastUnder.current];
+  }, [notices, stored, deviceZone, osZone, refused, follow, travel, tick]);
 
   const value = useMemo<UserTime>(
     () => ({
@@ -352,11 +442,22 @@ export function UserTimeProvider({
       mode: stored?.mode ?? null,
       deviceZone,
       notice,
+      noticeUnderTravel,
       zoneChange,
       settleZoneChange,
+      silenceLeg,
       coords,
     }),
-    [stored, deviceZone, notice, zoneChange, settleZoneChange, coords],
+    [
+      stored,
+      deviceZone,
+      notice,
+      noticeUnderTravel,
+      zoneChange,
+      settleZoneChange,
+      silenceLeg,
+      coords,
+    ],
   );
   return <UserTimeContext.Provider value={value}>{children}</UserTimeContext.Provider>;
 }

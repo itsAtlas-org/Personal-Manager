@@ -69,6 +69,7 @@ import type {
   CostSummary,
   DailyBriefing,
   DataLocations,
+  DevFlightProbe,
   DevRetrievalExplain,
   DevSystemInfo,
   DevTableCount,
@@ -104,6 +105,7 @@ import type {
   EditingStatus,
   Entity,
   Flag,
+  FlightEvidence,
   FocusRoute,
   ForgotContactsLinks,
   GoogleDisconnect,
@@ -917,6 +919,12 @@ export const devRetrievalExplain = (
   conversationId?: number,
 ) => invoke<DevRetrievalExplain>("dev_retrieval_explain", { query, project, k, conversationId });
 
+/** The travel check's Step 0 probe: over the mirrored Google events of the last and next 365 days,
+ *  how many Gmail made, carry both zones, keep different clocks and say "flight", what each flight
+ *  rule accepts, and the legs from 30 days back to 30 ahead. Counts, zones and times only: no title,
+ *  place, guest or event id. */
+export const devFlightProbe = () => invoke<DevFlightProbe>("dev_flight_probe");
+
 /** The untrusted-file worker's OS-confinement state, for the Dev tab's Sandbox panel (issue #286).
  *  A harmless read; off Windows it reports `unsupported`. */
 export const devSidecarSandboxReport = () => invoke<SandboxReport>("dev_sidecar_sandbox_report");
@@ -1723,6 +1731,13 @@ export const loadCalendarMonths = (from: string, to: string) =>
  *  guests aren't. `hidden` (the Calendar tab's hidden calendars) are left out before the limit. */
 export const searchCalendarEvents = (query: string, hidden: string[] = [], limit?: number) =>
   invoke<CalendarEvent[]>("search_calendar_events", { query, hidden, limit: limit ?? null });
+
+/** The travel check's flight evidence about now: the legs touching `[now - 3 days, now + 2 days)` from
+ *  the user's own main calendars (Gmail's flights, Gmail events whose two zones keep different clocks,
+ *  and hand-typed two-zone "flight" events), and the hint (one of the user's own "flight" events
+ *  started in the last 48 hours). One read of the mirror, nothing written; main window or the pop-out
+ *  Calendar. Which zone the user should be in is decided on the page (`whereYouShouldBe`). */
+export const flightEvidence = () => invoke<FlightEvidence>("flight_evidence");
 
 /** The active PM flags anchored on a calendar event's iCal UID — for the event detail popup. */
 export const eventFlags = (uid: string) => invoke<Flag[]>("event_flags", { uid });

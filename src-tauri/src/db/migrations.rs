@@ -2096,6 +2096,21 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE usage_log ADD COLUMN cost_note          TEXT;     -- why cost_usd is NULL or partial: a fixed slug
     CREATE INDEX idx_usage_log_provider_created ON usage_log(served_provider, created_at);
     "#,
+    // v65: each mirrored event's own start and end time zones (the travel check, flights: docs
+    // travel-check spec 4.1). Google gives an event a zone per end (`start.timeZone`, `end.timeZone`);
+    // the mirror dropped both and kept only the UTC instant, so a flight Gmail made, which departs in
+    // one zone and lands in another, couldn't say where it lands.
+    //
+    // Derived, like the rest of the mirror: Google rows fill them at parse, and only with a name
+    // `chrono_tz` knows (anything else is NULL); Outlook and iCal rows stay NULL. Nullable and
+    // additive: an older row reads NULL until the next full sync rewrites it (the sync compares each
+    // stored row with the fetched event field by field, and NULL against a zone counts as changed).
+    // No UPDATE, so no backfill and no `guard:allow`. No index: the flight read goes through
+    // `idx_calendar_events_start` over a few days of rows.
+    r#"
+    ALTER TABLE calendar_events ADD COLUMN start_zone TEXT;  -- Google's start.timeZone, IANA; NULL = none or not Google
+    ALTER TABLE calendar_events ADD COLUMN end_zone   TEXT;  -- Google's end.timeZone, IANA; NULL = none or not Google
+    "#,
 ];
 
 /// Whether a store at `stored` is one this build can open: at or below the migrations it knows.
@@ -2226,6 +2241,8 @@ mod tests {
              ALTER TABLE calendar_events DROP COLUMN original_start;
              ALTER TABLE calendar_events DROP COLUMN color_id;
              ALTER TABLE calendar_events DROP COLUMN event_label_id;
+             ALTER TABLE calendar_events DROP COLUMN start_zone;
+             ALTER TABLE calendar_events DROP COLUMN end_zone;
              ALTER TABLE calendars DROP COLUMN access_role;
              ALTER TABLE calendars DROP COLUMN time_zone;
              ALTER TABLE calendars DROP COLUMN default_reminders;
@@ -2490,7 +2507,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 64,
+            version, 65,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2526,7 +2543,8 @@ mod tests {
              the Map's doc_layout drop and its auto-install marker are v61; \
              the Pinboard's existing-user markers are v62; \
              the people address book is v63; \
-             the usage detail columns and their index are v64)"
+             the usage detail columns and their index are v64; \
+             each mirrored event's own start and end zones are v65)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -5158,5 +5176,63 @@ mod tests {
         }
         assert_eq!(sql.matches("ADD COLUMN").count(), 6);
         assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+    }
+
+    /// The store a user on 3.215.0 has is at v64: it takes only v65, an event mirrored before it reads
+    /// NULL in both zone columns (the next full sync fills them), every other column of that row is
+    /// untouched, and the file reopens and takes a row with both zones.
+    #[test]
+    fn v65_climbs_a_v64_store_and_old_events_read_no_zone() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        {
+            let conn = crate::db::open_keyed(&path, DB_KEY).unwrap();
+            apply_through(&conn, 64);
+            assert_eq!(user_version(&conn), 64);
+            conn.execute(
+                "INSERT INTO calendar_events(id, calendar_id, summary, start, end, all_day, event_type) \
+                 VALUES ('c:e1', 'c', 'Flight to Paris', '2026-11-20T09:00:00Z', \
+                         '2026-11-20T10:20:00Z', 0, 'fromGmail')",
+                [],
+            )
+            .unwrap();
+            super::run(&conn).unwrap();
+            assert_eq!(user_version(&conn), super::MIGRATIONS.len() as i64);
+            let row: (String, String, Option<String>, Option<String>) = conn
+                .query_row(
+                    "SELECT summary, event_type, start_zone, end_zone FROM calendar_events \
+                     WHERE id = 'c:e1'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                row,
+                ("Flight to Paris".into(), "fromGmail".into(), None, None),
+                "the old row is untouched and has no zones yet"
+            );
+        }
+        let conn = crate::db::open(&path, DB_KEY).unwrap();
+        conn.execute(
+            "INSERT INTO calendar_events(id, calendar_id, summary, start, all_day, start_zone, end_zone) \
+             VALUES ('c:e2', 'c', 'Flight home', '2026-11-27T18:00:00Z', 0, \
+                     'Europe/Paris', 'Europe/London')",
+            [],
+        )
+        .expect("the reopened store takes a row with both zones");
+    }
+
+    /// v65 only ADDs the two zone columns: no UPDATE, DELETE, DROP or RENAME, no index, so no
+    /// `guard:allow` is needed and an old row can only read NULL.
+    #[test]
+    fn v65_is_additive_only() {
+        let sql = super::MIGRATIONS[64].to_uppercase();
+        for forbidden in ["UPDATE ", "DELETE ", "DROP ", "RENAME ", "GUARD:ALLOW"] {
+            assert!(!sql.contains(forbidden), "v65 must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("ADD COLUMN").count(), 2);
+        assert_eq!(sql.matches("ALTER TABLE CALENDAR_EVENTS").count(), 2);
+        assert!(!sql.contains("CREATE "));
     }
 }

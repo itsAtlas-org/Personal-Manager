@@ -12,12 +12,16 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FollowOutcome, TimeZoneSetting } from "../lib/types";
+import type { FlightEvidence, FlightLeg, FollowOutcome, TimeZoneSetting } from "../lib/types";
 
 const backend = vi.hoisted(() => ({
   stored: { zone: "", mode: null } as TimeZoneSetting,
   os: null as string | null,
   refuse: false,
+  // The calendar's flights (`flight_evidence`), and the mirror's events the provider listens to.
+  legs: [] as FlightLeg[],
+  synced: null as null | (() => void),
+  written: null as null | (() => void),
 }));
 const ipc = vi.hoisted(() => ({
   getTimeZoneSetting: vi.fn(async () => ({ ...backend.stored })),
@@ -29,6 +33,15 @@ const ipc = vi.hoisted(() => ({
     return { outcome: previous.zone === device ? "unchanged" : "followed", previous };
   }),
   osTimeZone: vi.fn(async (): Promise<string | null> => backend.os),
+  flightEvidence: vi.fn(async (): Promise<FlightEvidence> => ({ legs: backend.legs, hint: false })),
+  onCalendarSynced: vi.fn(async (handler: () => void) => {
+    backend.synced = handler;
+    return () => {};
+  }),
+  onCalendarWriteLanded: vi.fn(async (handler: () => void) => {
+    backend.written = handler;
+    return () => {};
+  }),
 }));
 vi.mock("../lib/ipc", () => ipc);
 vi.mock("../kit/theme", async (importOriginal) => ({
@@ -39,6 +52,7 @@ vi.mock("../kit/theme", async (importOriginal) => ({
 import { ZoneNotice } from "../components/ZoneNotice";
 import { isSettingWrite } from "../lib/settingsSaved";
 import { readZoneWas } from "../lib/timeZoneMode";
+import { legKey, TRAVEL_NOT_THERE_KEY } from "../lib/travelCheck";
 import { UserTimeProvider, useUserTime, type UserTimeSurface } from "./UserTimeContext";
 
 function Probe() {
@@ -80,6 +94,9 @@ beforeEach(() => {
   backend.stored = { zone: "", mode: null };
   backend.os = null;
   backend.refuse = false;
+  backend.legs = [];
+  backend.synced = null;
+  backend.written = null;
   vi.stubEnv("TZ", "Europe/Paris");
 });
 afterEach(() => {
@@ -743,7 +760,7 @@ describe("the keep-home offer", () => {
     localStorage.setItem(LAST, "Europe/London");
     const { onAdd, onAnswered } = await mountCalendar("main", ["Asia/Tokyo", "Australia/Sydney"]);
     expect(screen.queryByRole("button", { name: "Keep London time" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Replace an extra zone…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replace an extra zone with London…" }));
     expect(screen.getByRole("button", { name: "Replace Tokyo" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Replace Sydney" }));
     await settle(1);
@@ -755,7 +772,7 @@ describe("the keep-home offer", () => {
   it("opening the Replace list from the keyboard puts focus in it; Escape hands it back", async () => {
     localStorage.setItem(LAST, "Europe/London");
     await mountCalendar("main", ["Asia/Tokyo", "Australia/Sydney"]);
-    const trigger = screen.getByRole("button", { name: "Replace an extra zone…" });
+    const trigger = screen.getByRole("button", { name: "Replace an extra zone with London…" });
     trigger.focus();
     // Enter or Space on a focused button is a click.
     fireEvent.click(trigger);
@@ -767,7 +784,7 @@ describe("the keep-home offer", () => {
     // pane or the pop-out can't run it off an edge.
     expect(
       screen
-        .getByRole("group", { name: "Replace an extra zone" })
+        .getByRole("group", { name: "Replace an extra zone with London" })
         .closest('[data-testid="home-zone-offer"]'),
     ).toBeNull();
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
@@ -779,7 +796,7 @@ describe("the keep-home offer", () => {
   it("counts an extra on the computer's own zone as free: a plain Keep, no list", async () => {
     localStorage.setItem(LAST, "Europe/London");
     const { onAdd } = await mountCalendar("main", ["Europe/Paris", "Asia/Tokyo"]);
-    expect(screen.queryByRole("button", { name: "Replace an extra zone…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Replace an extra zone with London…" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Keep London time" }));
     expect(onAdd).toHaveBeenCalledWith("Europe/London", undefined);
   });
@@ -811,5 +828,138 @@ describe("the keep-home offer", () => {
     expect(line).not.toBeNull();
     // The warning first.
     expect(warning.compareDocumentPosition(line!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+// The travel line (travel check §1.6, §2): the calendar's flight says Tokyo, whose clocks never match
+// London's or UTC's, so the real date doesn't matter; the leg landed four hours before now.
+describe("the travel line", () => {
+  const H = 3_600_000;
+  const tokyo = (): FlightLeg => ({
+    id: "gcal:me@x.com:me@x.com:nrt",
+    from_zone: "Europe/London",
+    to_zone: "Asia/Tokyo",
+    depart: new Date(Date.now() - 16 * H).toISOString(),
+    arrive: new Date(Date.now() - 4 * H).toISOString(),
+    kind: "gmail",
+  });
+  const line = () => screen.queryByTestId("zone-notice");
+  beforeEach(() => vi.stubEnv("TZ", "Europe/London"));
+
+  it("warns, announced, when a flight landed in another zone (Auto)", async () => {
+    backend.stored = { zone: "Europe/London", mode: "auto" };
+    backend.legs = [tokyo()];
+    await mount("main");
+    expect(line()?.textContent).toMatch(/^Your calendar has a flight arriving in Tokyo at /);
+    expect(line()?.getAttribute("role")).toBe("status");
+  });
+
+  it("warns on Manual too, in place of Manual's own line", async () => {
+    backend.stored = { zone: "Asia/Shanghai", mode: "manual" };
+    backend.legs = [tokyo()];
+    await mount("main");
+    expect(line()?.textContent).toContain("arriving in Tokyo");
+    expect(line()?.textContent).not.toContain("PM’s “today”");
+  });
+
+  it("reads the flights again when a sync or a save rewrites the mirror", async () => {
+    backend.stored = { zone: "Europe/London", mode: "auto" };
+    await mount("calendar");
+    expect(line()).toBeNull();
+    backend.legs = [tokyo()];
+    await act(async () => backend.synced?.());
+    await settle();
+    expect(line()?.textContent).toContain("arriving in Tokyo");
+    backend.legs = [];
+    await act(async () => backend.written?.());
+    await settle();
+    expect(line()).toBeNull();
+  });
+
+  it("is never read by the briefing panel", async () => {
+    backend.stored = { zone: "Europe/London", mode: "auto" };
+    backend.legs = [tokyo()];
+    await mount(undefined);
+    expect(ipc.flightEvidence).not.toHaveBeenCalled();
+    expect(line()).toBeNull();
+  });
+
+  it("Not on this flight silences the leg here, and in the other window", async () => {
+    backend.stored = { zone: "Europe/London", mode: "auto" };
+    backend.legs = [tokyo()];
+    await mount("main");
+    fireEvent.click(screen.getByRole("button", { name: "Not on this flight" }));
+    await settle();
+    expect(line()).toBeNull();
+    const kept = localStorage.getItem(TRAVEL_NOT_THERE_KEY);
+    expect(kept).toBe(JSON.stringify([legKey(tokyo().id)]));
+
+    // The other window: the leg is silenced there by the `storage` event.
+    cleanup();
+    localStorage.removeItem(TRAVEL_NOT_THERE_KEY);
+    await mount("calendar");
+    expect(line()).not.toBeNull();
+    act(() => {
+      localStorage.setItem(TRAVEL_NOT_THERE_KEY, kept!);
+      window.dispatchEvent(new StorageEvent("storage", { key: TRAVEL_NOT_THERE_KEY }));
+    });
+    expect(line()).toBeNull();
+  });
+
+  it("doesn't take a webview's UTC for this computer's zone until the OS agrees", async () => {
+    vi.stubEnv("TZ", "UTC");
+    backend.os = "Asia/Tokyo";
+    backend.stored = { zone: "UTC", mode: "manual" };
+    backend.legs = [tokyo()];
+    await mount("main");
+    expect(line()).toBeNull();
+  });
+
+  it("takes UTC for this computer's zone once the OS says UTC too", async () => {
+    vi.stubEnv("TZ", "UTC");
+    backend.os = "UTC";
+    backend.stored = { zone: "UTC", mode: "manual" };
+    backend.legs = [tokyo()];
+    await mount("main");
+    expect(line()?.textContent).toContain("This computer is still on UTC time");
+  });
+
+  it("shows Manual's own line once the travel line is put away with Not now", async () => {
+    backend.stored = { zone: "Asia/Shanghai", mode: "manual" };
+    backend.legs = [tokyo()];
+    await mount("main");
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(line()?.textContent).toContain("PM’s “today” and due dates follow Asia/Shanghai");
+  });
+
+  it("reads the flights on the minute tick: a landing's grace ending brings the line, no sync needed", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date("2026-11-28T12:00:00Z"));
+    backend.stored = { zone: "Europe/London", mode: "auto" };
+    // Landed 90 minutes ago: in the air for 30 more minutes (the 2-hour grace).
+    backend.legs = [
+      {
+        ...tokyo(),
+        depart: "2026-11-27T22:30:00Z",
+        arrive: "2026-11-28T10:30:00Z",
+      },
+    ];
+    await mount("main");
+    expect(line()).toBeNull();
+    expect(ipc.flightEvidence).toHaveBeenCalledTimes(1);
+    await minute();
+    expect(ipc.flightEvidence).toHaveBeenCalledTimes(2);
+    fireEvent.focus(window);
+    await settle();
+    expect(ipc.flightEvidence).toHaveBeenCalledTimes(3);
+    expect(line()).toBeNull();
+    for (let i = 0; i < 29; i++) await minute();
+    expect(line()?.textContent).toContain("arriving in Tokyo");
+    expect(backend.synced).not.toBeNull();
+
+    // A read that fails keeps the last answer.
+    ipc.flightEvidence.mockRejectedValueOnce(new Error("locked"));
+    await minute();
+    expect(line()?.textContent).toContain("arriving in Tokyo");
   });
 });

@@ -23,6 +23,7 @@ mod briefing;
 mod calendar;
 mod calendar_ask;
 mod calendar_editing;
+mod calendar_flights;
 mod calendar_fresh;
 mod calendar_history;
 mod calendar_recur;
@@ -2216,6 +2217,7 @@ pub fn run() {
             commands::list_all_calendar_events,
             commands::load_calendar_months,
             commands::search_calendar_events,
+            commands::flight_evidence,
             commands::event_flags,
             commands::connect_drive,
             commands::disconnect_drive,
@@ -2419,6 +2421,7 @@ pub fn run() {
             commands_dev::dev_document_chunks,
             commands_dev::dev_retrieval_explain,
             commands_dev::dev_sidecar_sandbox_report,
+            commands_dev::dev_flight_probe,
             #[cfg(debug_assertions)]
             commands_dev::dev_sidecar_net_selftest,
         ])

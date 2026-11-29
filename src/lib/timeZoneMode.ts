@@ -18,6 +18,9 @@
 // Pure: the zones come in, the plan goes out. `useUserTime` (theme/UserTimeContext.tsx) runs it.
 
 import { parseLocal } from "./calendar-layout";
+// A cycle (travelCheck compares clocks through `clocksDiffer` here), safe because neither module
+// calls the other while it loads.
+import { travelNoticeText, type TravelFinding } from "./travelCheck";
 import type { TimeZoneMode, TimeZoneSetting } from "./types";
 import { sameZone, wallTimeOf, zonesAgree } from "./wallTime";
 
@@ -155,13 +158,16 @@ export function clocksDiffer(a: string, b: string, at: Date): boolean {
 export type ZoneNotice =
   | { kind: "restart"; os: string }
   | { kind: "refused"; zone: string; saved: string }
+  | { kind: "travel"; finding: TravelFinding; device: string }
   | { kind: "mismatch"; saved: string; device: string };
 
 /** The one line the Calendar and Focus tabs show, if any. A restart comes first: until PM restarts,
  *  the webview's zone (and so any comparison with it) is out of date. Then a zone Auto couldn't
- *  follow (`refused`: one the backend's list of time zones doesn't have yet), then a Manual zone. */
+ *  follow (`refused`: one the backend's list of time zones doesn't have yet). Then the travel check's
+ *  line (`travel`, `fuseTravel`'s finding): it warns in Manual as in Auto, and replaces Manual's own
+ *  line, which says the same thing with less. Then a Manual zone. */
 export function zoneNotice(
-  state: ZoneState & { os: OsZone | null; refused: string | null },
+  state: ZoneState & { os: OsZone | null; refused: string | null; travel?: TravelFinding | null },
   at: Date = new Date(),
 ): ZoneNotice | null {
   if (state.os && restartNeeded(state.os, at)) {
@@ -170,6 +176,9 @@ export function zoneNotice(
   if (state.mode !== "manual" && state.refused && state.refused === state.device) {
     return { kind: "refused", zone: state.refused, saved: state.saved };
   }
+  if (state.travel && state.device) {
+    return { kind: "travel", finding: state.travel, device: state.device };
+  }
   const plan = reconcileZone(state, at);
   if (plan.mismatch && state.device) {
     return { kind: "mismatch", saved: state.saved, device: state.device };
@@ -177,8 +186,10 @@ export function zoneNotice(
   return null;
 }
 
-/** The notice's words. Says which zone follows what, since that is what was confusing. */
-export function zoneNoticeText(n: ZoneNotice): string {
+/** The notice's words. Says which zone follows what, since that is what was confusing. `at` is now
+ *  (the travel line's gap and day are worked out from it). */
+export function zoneNoticeText(n: ZoneNotice, at: Date = new Date()): string {
+  if (n.kind === "travel") return travelNoticeText(n.finding, n.device, at);
   if (n.kind === "restart") {
     return `This computer is now on ${n.os}. Restart PM to follow your computer’s new time zone.`;
   }
@@ -193,6 +204,19 @@ export function zoneNoticeText(n: ZoneNotice): string {
 function noticeKey(n: ZoneNotice): string {
   if (n.kind === "restart") return JSON.stringify([n.kind, n.os]);
   if (n.kind === "refused") return JSON.stringify([n.kind, n.zone, n.saved]);
+  if (n.kind === "travel") {
+    const f = n.finding;
+    return JSON.stringify([
+      n.kind,
+      f.zone,
+      n.device,
+      f.sources,
+      f.landed?.at ?? "",
+      f.landed?.day ?? "",
+      f.landed?.kind ?? "",
+      f.legId ?? "",
+    ]);
+  }
   return JSON.stringify([n.kind, n.saved, n.device]);
 }
 

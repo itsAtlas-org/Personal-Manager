@@ -415,6 +415,26 @@ describe("the sidebar and Documents help", () => {
   });
 });
 
+// The travel check's flights: the strip's line and the Developer probe each fit on the card, say
+// which buttons are left out and when, and use no word the calendar's own help doesn't.
+describe("the travel check help", () => {
+  it("keeps each entry short and free of direction words", () => {
+    for (const id of ["zone-travel", "dev-flights"]) {
+      expect(HELP[id], id).toBeDefined();
+      expect(HELP[id].body.length, id).toBeLessThanOrEqual(600);
+      expect(HELP[id].body, id).not.toMatch(/\b(above|below)\b/);
+    }
+  });
+
+  it("says where Show time too is left out, both kinds of leg, and the 12-hour edge", () => {
+    const body = HELP["zone-travel"].body;
+    expect(body).toContain("as a column in Day and Week, unless one already shows its clock");
+    expect(body).toContain("Not on this flight (or trip)");
+    expect(body).toContain("12 hours or less apart");
+    expect(body).not.toMatch(/now-line/);
+  });
+});
+
 // Google Contacts (Contacts PR B, spec 10): the three new entries, and the People entries the new
 // ticks and rows made longer. Each fits on the card, and none says it is the whole story.
 describe("the Google Contacts help", () => {
