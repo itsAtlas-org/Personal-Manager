@@ -217,6 +217,8 @@ interface Props {
   betterFit: boolean;
   /** A connected Google account predates the Sheets permission — same quiet dot, same row. */
   sheetsNudge: boolean;
+  /** Google signed PM out of Contacts for an account: the same quiet dot, same row. */
+  contactsNudge?: boolean;
   /** Active (primary) models, shown in the footer tag; null → using the default. */
   chatModel: string | null;
   backgroundModel: string | null;
@@ -263,6 +265,7 @@ export function Sidebar({
   onOpenPalette,
   betterFit,
   sheetsNudge,
+  contactsNudge = false,
   chatModel,
   backgroundModel,
   chatFallbacks,
@@ -742,6 +745,9 @@ export function Sidebar({
           {betterFit && <AttentionDot label="A better-fitting local model is available" />}
           {!betterFit && sheetsNudge && (
             <AttentionDot label="A Google account needs reconnecting to index Sheets" />
+          )}
+          {!betterFit && !sheetsNudge && contactsNudge && (
+            <AttentionDot label="Google signed PM out of Contacts for an account" />
           )}
         </button>
       </div>

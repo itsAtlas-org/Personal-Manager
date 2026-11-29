@@ -113,9 +113,10 @@ pub fn update_person(
 }
 
 /// Move people to Trash. `google_delete` names the Google sources the user also asked to delete
-/// at Google; it is always empty until the Google PR. Returns how many moved.
+/// at Google (offered only for an account that is sending). Returns how many moved. Async, since
+/// the sending check reads the keychain, which a sync command would do on the main thread.
 #[tauri::command]
-pub fn trash_people(
+pub async fn trash_people(
     window: tauri::Window,
     app: AppHandle,
     state: State<'_, AppState>,
@@ -123,6 +124,11 @@ pub fn trash_people(
     google_delete: Vec<i64>,
 ) -> Result<usize> {
     require_people_main_window(&window)?;
+    // A delete at Google is offered only where PM is sending (the keychain is asked before the
+    // guard is taken).
+    if !google_delete.is_empty() {
+        super::contacts_google::require_sending_for_sources(&state, &google_delete)?;
+    }
     let conn = state.conn()?;
     let moved = people::trash_people(&conn, &ids, &google_delete)?;
     drop(conn);
@@ -314,29 +320,35 @@ pub fn unlink_person_project(
 /// DB guard, which is dropped before anything is compared (a big address book never holds the one
 /// connection while it thinks).
 #[tauri::command]
-pub fn people_duplicates_snapshot(
+pub async fn people_duplicates_snapshot(
     window: tauri::Window,
     state: State<'_, AppState>,
 ) -> Result<DupesReport> {
     require_people_main_window(&window)?;
+    // Which accounts are sending is the keychain's say, asked before the guard is taken: the
+    // "Nothing differs" preview counts the Google contacts a merge of the group would update (I-16).
+    let sending = super::contacts_google::sending_accounts(&state)?;
     let input = {
         let conn = state.conn()?;
-        people::dupes::load(&conn)?
+        people::dupes::load_sending(&conn, &sending)?
     };
     Ok(people::dupes::scan(&input))
 }
 
 /// What merging `from` into `into` would move, and which single-value fields differ.
 #[tauri::command]
-pub fn merge_people_preview(
+pub async fn merge_people_preview(
     window: tauri::Window,
     state: State<'_, AppState>,
     into: i64,
     from: i64,
 ) -> Result<MergePreview> {
     require_people_main_window(&window)?;
+    // The keychain first, the guard after: the dialog says how many Google contacts the merge
+    // would update (I-16).
+    let sending = super::contacts_google::sending_accounts(&state)?;
     let conn = state.conn()?;
-    people::merge::preview(&conn, into, from)
+    people::merge::preview(&conn, into, from, &sending)
 }
 
 /// Merge `from` into `into`. `choices` answers each single-value field that differs; the value not
@@ -520,6 +532,8 @@ pub async fn commit_vcard_import(
     let app2 = app.clone();
     let done = spawn_blocking_result("contacts import", move || {
         let state = app2.state::<AppState>();
+        // The Google Contacts sync leaves the store to the import while it commits.
+        let _importing = state.contacts_sync.importing();
         let conn = state.conn()?;
         let mut done = people::import::commit_held(
             &conn,
@@ -533,7 +547,14 @@ pub async fn commit_vcard_import(
         // it must not turn a finished import into an error (or skip telling the views).
         let dupes = people::dupes::load(&conn).ok();
         drop(conn);
-        done.review = dupes.map_or(0, |d| people::import::review_count(&d, &done.touched));
+        let paired = dupes.as_ref().map(people::import::paired_split);
+        done.review = paired
+            .as_ref()
+            .map_or(0, |(all, _)| people::import::review_in(all, &done.touched));
+        (done.google_ids, done.google_review) = people::import::google_candidates(
+            paired.as_ref().map(|(_, strong)| strong),
+            &done.created,
+        );
         Ok(done)
     })
     .await?;
@@ -865,6 +886,56 @@ mod tests {
                 !name.starts_with("set_"),
                 "{name}: no command starts with `set_`"
             );
+        }
+    }
+
+    /// A Trash that also deletes at Google asks the sending gate before it moves anyone (checked as
+    /// text: the command needs a window and the keychain to run).
+    #[test]
+    fn a_trash_with_google_deletes_asks_the_sending_gate_first() {
+        let found = commands();
+        let (_, body) = found
+            .iter()
+            .find(|(n, _)| n == "trash_people")
+            .expect("trash_people is a command");
+        let gate = body
+            .find("contacts_google::require_sending_for_sources(&state, &google_delete)?")
+            .expect("gated");
+        assert!(gate < body.find("people::trash_people(").unwrap());
+    }
+
+    /// The merge preview and the duplicate snapshot say how many Google contacts a merge would
+    /// update, which needs the keychain: asked before the guard is taken, and on an async command,
+    /// since a sync one runs on the main thread and a keychain waiting on an unlock prompt would
+    /// freeze the app (checked as text). The Trash that also deletes at Google is the same case.
+    #[test]
+    fn the_merge_previews_ask_which_accounts_send_before_taking_the_guard() {
+        let found = commands();
+        let source = include_str!("people.rs");
+        // Trash with a Google delete reads the keychain through the sending check, so it is async
+        // for the same reason.
+        let trash = "trash_people";
+        assert!(
+            source.contains(&format!("pub async fn {trash}(")),
+            "{trash} is async"
+        );
+        for (name, reads) in [
+            ("merge_people_preview", "people::merge::preview("),
+            ("people_duplicates_snapshot", "people::dupes::load_sending("),
+        ] {
+            assert!(
+                source.contains(&format!("pub async fn {name}(")),
+                "{name} is async"
+            );
+            let (_, body) = found
+                .iter()
+                .find(|(n, _)| n == name)
+                .unwrap_or_else(|| panic!("{name} is a command"));
+            let asked = body
+                .find("contacts_google::sending_accounts(&state)?")
+                .unwrap_or_else(|| panic!("{name} asks which accounts send"));
+            assert!(asked < body.find("state.conn()?").unwrap(), "{name}");
+            assert!(body.contains(reads), "{name}");
         }
     }
 

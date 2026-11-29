@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Settings' rail carries the same quiet dot as the sidebar's Settings row when Google signed PM out
+// of Contacts for an account (spec 7.2): on the Connectors entry, never a count, gone when nothing
+// is signed out, and giving way to the Sheets nudge so the entry never carries two.
+
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../lib/ipc", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  modsSafetyStatus: async () => (await import("./mods/modFixtures")).safety(),
+  onModsNotice: () => Promise.resolve(() => {}),
+  onModsChanged: () => Promise.resolve(() => {}),
+  getLocalAiSwitch: () =>
+    Promise.resolve({
+      on: false,
+      chat_needs_model: false,
+      background_needs_model: false,
+      server_saved: false,
+    }),
+  hasOpenRouterKey: () => Promise.resolve(false),
+  getSettings: () =>
+    Promise.resolve({
+      chat_models: [],
+      background_models: [],
+      chat_auto_switch: false,
+      background_auto_switch: false,
+      chat_provider: "openrouter",
+      background_provider: "openrouter",
+      chat_cloud_model: null,
+      background_cloud_model: null,
+      chat_route_terms: null,
+      background_route_terms: null,
+      time_zone: "UTC",
+      indexing_speed: "fast",
+    }),
+  languageOptions: () => Promise.reject(new Error("not in this test")),
+  vaultStatus: () => Promise.resolve({ mode: "device" }),
+}));
+vi.mock("./settings/AiModelsSettings", () => ({ AiModelsSettings: () => <p>AI tab</p> }));
+vi.mock("./settings/GeneralSettings", () => ({ GeneralSettings: () => <p>General tab</p> }));
+vi.mock("./ModelListEditor", () => ({ ModelListEditor: () => null }));
+vi.mock("./SignInStrip", () => ({ SignInStrip: () => null }));
+vi.mock("../kit/theme", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
+}));
+
+import { SettingsView } from "./SettingsView";
+
+beforeEach(() => {
+  if (!("ResizeObserver" in globalThis)) {
+    (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+  }
+  if (!Element.prototype.scrollTo) Element.prototype.scrollTo = () => {};
+});
+afterEach(cleanup);
+
+const dot = () => screen.queryByRole("status", { name: /signed PM out of Contacts/ });
+
+describe("the Connectors entry's dot for Contacts", () => {
+  it("shows when Google signed PM out of Contacts for an account", async () => {
+    render(<SettingsView onClose={() => {}} onboarding={false} contactsNudge />);
+    await screen.findByText("General tab");
+    expect(dot()).toBeTruthy();
+    // It sits on the Connectors entry of the rail.
+    expect(dot()?.closest("button")?.textContent).toContain("Connectors");
+  });
+
+  it("is not there otherwise", async () => {
+    render(<SettingsView onClose={() => {}} onboarding={false} contactsNudge={false} />);
+    await screen.findByText("General tab");
+    expect(dot()).toBeNull();
+  });
+
+  it("gives way to the Sheets nudge, so the entry never carries two", async () => {
+    render(<SettingsView onClose={() => {}} onboarding={false} contactsNudge sheetsNudge />);
+    await screen.findByText("General tab");
+    expect(dot()).toBeNull();
+    expect(screen.getByRole("status", { name: /reconnecting to index Sheets/ })).toBeTruthy();
+  });
+});

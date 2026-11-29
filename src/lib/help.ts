@@ -38,11 +38,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-record": {
     title: "A person's record",
-    body: "Everything PM holds about this person, in sections you can fold: contact details, work and school, dates, where you met, where they are now, relations, custom fields, notes, the projects they are linked to, and where their details came from. A section with nothing in it stays hidden; Add details offers them and opens the editor there. Under their name you see when you last met. Web links open in your browser, and anything that isn't a link, like an Instagram handle or a phone number, has a Copy button. Edit opens the editor. Star and labels change right away.",
+    body: "Everything PM holds about this person, in sections you can fold: contact details, work and school, dates, where you met, where they are now, relations, custom fields, notes, the projects they are linked to, and where their details came from. A section with nothing in it stays hidden; Add details offers them and opens the editor there. Under their name you see when you last met. Web links open in your browser, and anything that isn't a link, like an Instagram handle or a phone number, has a Copy button. Edit opens the editor. Star and labels change right away. Sources shows where their details came from and, for each Google account, an In Google Contacts switch: switching it off stops PM sending and receiving for them, and switching it on needs an account PM is sending for.",
   },
   "people-editor": {
     title: "Adding and editing a person",
-    body: "Fill in what you know: names, emails, phone numbers, addresses, links and socials, work and school, a birthday, where you met, and your own custom fields. Each value has a label, and you can pick one of the suggestions or choose Other label and write your own. Use the arrows to put values in order: the first of each kind is their main one. Dates are three small boxes, day, month and year, and a birthday's year is optional. For a birthday on 29 February PM asks which day to mark it on in other years, 28 February or 1 March, because people born that day differ; until you say, PM uses 28 February. Nothing is saved until you press Save. If this person changed somewhere else while you were editing, PM keeps what you typed, says so, and lets you load their latest details instead.",
+    body: "Fill in what you know: names, emails, phone numbers, addresses, links and socials, work and school, a birthday, where you met, and your own custom fields. Each value has a label, and you can pick one of the suggestions or choose Other label and write your own. Use the arrows to put values in order: the first of each kind is their main one. Dates are three small boxes, day, month and year, and a birthday's year is optional. For a birthday on 29 February PM asks which day to mark it on in other years, 28 February or 1 March, because people born that day differ; until you say, PM uses 28 February. When PM is sending changes to a Google account, a new person can be added to Google Contacts with the In Google Contacts box: ticked the first time, then as you last left it. Nothing is saved until you press Save. If this person changed somewhere else while you were editing, PM keeps what you typed, says so, and lets you load their latest details instead.",
   },
   "people-labels": {
     title: "Labels",
@@ -58,7 +58,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-import": {
     title: "Importing people from a file",
-    body: "Import reads a vCard file (.vcf), the kind your phone, iCloud, Google Contacts and most address books can export. PM opens the file picker, reads the file, and shows what is in it before anything is saved: how many people, how many you already have, how many look like people you have, and anything it skipped, like cards with no name, email or phone, and photos. People you already have keep what PM holds; only what is missing is filled in, and anyone from Trash comes back. You can put one label on everyone imported. After the import, Review possible duplicates opens the merge review. Files over 128 MB are refused, almost always because of photos: export again without them.",
+    body: "Import reads a vCard file (.vcf), the kind your phone, iCloud, Google Contacts and most address books can export. PM opens the file picker, reads the file, and shows what is in it before anything is saved: how many people, how many you already have, how many look like people you have, and anything it skipped, like cards with no name, email or phone, and photos. People you already have keep what PM holds; only what is missing is filled in, and anyone from Trash comes back. You can put one label on everyone imported. After the import, Review possible duplicates opens the merge review. Files over 128 MB are refused, almost always because of photos: export again without them. When PM is sending changes to a Google account, the preview also offers to add the new people to Google Contacts. People who look like someone you already have are left out and listed for review, so Google never gets a second copy.",
   },
   "people-export": {
     title: "Exporting people",
@@ -74,7 +74,19 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-trash": {
     title: "People in Trash",
-    body: "Moving someone to Trash keeps everything about them for 30 days, then PM deletes them for good. Right after you move someone, a note at the bottom of the window has an Undo, and Ctrl+Z (Cmd+Z on a Mac) presses it when you aren't typing in a box. In the Trash filter, Restore brings people back with their labels and details. Delete now removes them for good after asking, and that can't be undone.",
+    body: "Moving someone to Trash keeps everything about them for 30 days, then PM deletes them for good. Right after you move someone, a note at the bottom of the window has an Undo, and Ctrl+Z (Cmd+Z on a Mac) presses it when you aren't typing in a box. In the Trash filter, Restore brings people back with their labels and details. Delete now removes them for good after asking, and that can't be undone. If someone is linked to Google Contacts on an account PM sends changes to, moving them to Trash asks first, with a box to also delete their Google contact. It starts unticked, so Google keeps its copy. Ticked, PM deletes it at its next send, and Undo before then cancels that.",
+  },
+  "people-changes": {
+    title: "Changes to check",
+    body: "Things Google Contacts left for you to decide. When PM and Google changed the same detail differently, you choose Keep PM's, Use Google's or, for a whole item like a phone number, Keep both. When a contact was deleted in Google, the person stays in PM until you choose Keep in PM only, Move to Trash or Add back to Google. A label deleted in Google can be deleted in PM or kept only there, and a Google rename onto another label's name can keep PM's name or merge the two. Nothing is decided for you, however old, and the count beside People includes these. Add back and Keep PM's reach Google only while PM is sending for that account.",
+  },
+  "settings-contacts": {
+    title: "Google Contacts",
+    body: "Link a Google account to bring its contacts into People. Copy once copies them now and lets go of the sign-in; Keep in sync checks Google every 15 minutes while PM is open, and when you open People or return to the window. PM keeps its own copy of everyone, so stopping never removes anyone: Stop syncing keeps each person linked to their Google contact in case you sync again, and Forget this account's links makes the next link bring everyone in as new people. Photos and a few rare fields stay in Google. If Google signs PM out, the account shows Reconnect and your people are safe. Google's People API must be turned on in your Cloud project.",
+  },
+  "settings-contacts-writing": {
+    title: "Send my PM changes to Google",
+    body: "Off until you turn it on, for Keep in sync accounts only. Turning it on asks Google for permission to see, edit, download and permanently delete your contacts, and says which of your waiting changes will go out. PM sends what you change in PM, such as names, phone numbers, emails, birthdays, labels and notes, but never where you met, your timeline, projects or where they are now. It deletes a Google contact only when you tick the box that says so, and a Google label only when you delete that label. Paused stops sending without asking Google again. Needs Google's permission again means Google no longer lets PM change contacts.",
   },
   "nav-documents": {
     title: "Documents",
@@ -785,7 +797,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-connectors": {
     title: "Connectors",
-    body: "Connect external accounts so PM can find and use what's in them, grouped by provider — Google, Microsoft, Apple. A provider's sign-in is set up once at the top of its group and shared across all of that provider's services (Google: Calendar + Drive; Microsoft: OneDrive + Outlook Calendar). Calendar subscriptions (iCal) need no sign-in and sit in their own section. Every connection is independently opt-in and removable, and nothing cascades or auto-enables. Credentials and tokens live only in your keychain.",
+    body: "Connect external accounts so PM can find and use what's in them, grouped by provider — Google, Microsoft, Apple. A provider's sign-in is set up once at the top of its group and shared across all of that provider's services (Google: Calendar, Contacts and Drive; Microsoft: OneDrive + Outlook Calendar). Calendar subscriptions (iCal) need no sign-in and sit in their own section. Every connection is independently opt-in and removable, and nothing cascades or auto-enables. Credentials and tokens live only in your keychain.",
   },
   "connectors-google-multiaccount": {
     title: "More than one Google account",

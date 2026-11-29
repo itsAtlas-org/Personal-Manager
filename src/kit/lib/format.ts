@@ -29,6 +29,14 @@ export function formatDate(iso: string): string {
   return year === new Date().getFullYear() ? `${day}-${month}` : `${day}-${month}-${year}`;
 }
 
+/** {@link formatDate} that always keeps the year ("Copied on 26-11-2026"), for a sentence that is
+ *  read later and must not depend on which year it is now. Leaves an unparseable value as-is. */
+export function formatDateFull(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${pad2(d.getDate())}-${pad2(d.getMonth() + 1)}-${d.getFullYear()}`;
+}
+
 /**
  * Format a DATE-ONLY value (`YYYY-MM-DD`, or an ISO timestamp whose calendar date is what matters) as
  * DD-MM(-YYYY), built from the y/m/d fields directly. {@link formatDate} runs the string through

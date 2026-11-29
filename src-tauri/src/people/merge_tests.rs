@@ -61,11 +61,15 @@ fn pairs_on_disk(conn: &Connection) -> Vec<String> {
     rows.map(|r| r.unwrap()).collect()
 }
 
+/// The links as they are on disk: whose, and the copy each holds. Not `dirty_at`: a merge and its Undo
+/// mark a linked Google source for sending (spec 7.5; the mark is safe to keep, since a send is
+/// diffed against a fresh read and sends nothing for a contact that already agrees), which
+/// `a_merge_keeps_every_source_link` pins on its own.
 fn sources_on_disk(conn: &Connection) -> Vec<String> {
     let mut stmt = conn
         .prepare(
             "SELECT id || '|' || IFNULL(person_id, '-') || '|' || IFNULL(etag, '-') || '|' || \
-                    IFNULL(snapshot, '-') || '|' || IFNULL(dirty_at, '-') \
+                    IFNULL(snapshot, '-') \
                FROM person_sources ORDER BY id",
         )
         .unwrap();
@@ -422,7 +426,19 @@ fn a_merge_keeps_every_source_link() {
     let mut ids: Vec<i64> = kept.sources.iter().map(|s| s.id).collect();
     ids.sort_unstable();
     assert_eq!(ids, [one, two], "the survivor keeps every provider link");
-    // Nothing about the link changed but whose it is: etag, snapshot and dirty_at are as they were.
+    // Nothing about the link changed but whose it is: etag and snapshot are as they were, and the
+    // Google link (only) is now marked for sending the merged record.
+    let marked = |id: i64| -> String {
+        conn.query_row(
+            "SELECT dirty_at FROM person_sources WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    // (The helper marks every link as of 1 November; the merge moves only the Google one on.)
+    assert_eq!(marked(one), "2026-11-01T00:00:00.000Z");
+    assert!(marked(two).as_str() > "2026-11-01T00:00:00.000Z");
     let after = sources_on_disk(&conn);
     assert_eq!(after.len(), before.len());
     assert!(after[1].starts_with(&format!("{two}|{a}|")));
@@ -598,7 +614,7 @@ fn a_merge_asks_only_where_a_field_differs_and_the_other_is_dropped() {
     };
     let a = create_person(&conn, &mk("1990-01-01", "first", "the fair")).unwrap();
     let b = create_person(&conn, &mk("1991-02-02", "second", "the pub")).unwrap();
-    let p = merge::preview(&conn, a, b).unwrap();
+    let p = merge::preview(&conn, a, b, &[]).unwrap();
     assert!(p.differs.born_on && p.differs.notes && p.differs.met && !p.differs.name);
     // No answer: nothing is dropped unasked, and nothing is written.
     assert!(merge::merge_people(&conn, a, b, &MergeChoices::default()).is_err());
@@ -632,7 +648,7 @@ fn a_merge_keeps_the_leap_day_of_the_kept_birthday() {
     let (_d, conn) = store();
     let a = leapling(&conn, "--02-29", Some(LeapDay::Feb28));
     let b = leapling(&conn, "--02-29", Some(LeapDay::Mar1));
-    assert!(merge::preview(&conn, a, b).unwrap().differs.born_on);
+    assert!(merge::preview(&conn, a, b, &[]).unwrap().differs.born_on);
     assert!(merge::merge_people(&conn, a, b, &MergeChoices::default()).is_err());
     assert!(get_person(&conn, b).is_ok(), "nothing is dropped unasked");
     merge::merge_people(&conn, a, b, &pick(Side::Folded)).unwrap();
@@ -654,7 +670,7 @@ fn a_merge_keeps_the_leap_day_of_the_kept_birthday() {
         let (_d, conn) = store();
         let a = leapling(&conn, "--02-29", a_answer);
         let b = leapling(&conn, "--02-29", b_answer);
-        assert!(!merge::preview(&conn, a, b).unwrap().differs.born_on);
+        assert!(!merge::preview(&conn, a, b, &[]).unwrap().differs.born_on);
         merge_ab(&conn, a, b);
         assert_eq!(kept(&conn, a).1, Some(LeapDay::Mar1));
     }
@@ -724,7 +740,7 @@ fn a_merge_refuses_someone_in_trash_or_the_same_person_twice() {
     let b = person(&conn, "Sam", "Reed");
     assert!(merge::merge_people(&conn, a, a, &MergeChoices::default()).is_err());
     trash_people(&conn, &[b], &[]).unwrap();
-    assert!(merge::preview(&conn, a, b).is_err());
+    assert!(merge::preview(&conn, a, b, &[]).is_err());
     assert!(merge::merge_people(&conn, a, b, &MergeChoices::default()).is_err());
     assert!(merge::merge_people(&conn, a, 9_999, &MergeChoices::default()).is_err());
 }
@@ -769,7 +785,7 @@ fn merge_preview_counts_what_will_move() {
     add_source(&conn, a, "vcard", Some("c1"), "linked", None);
     add_source(&conn, b, "vcard", Some("c2"), "linked", None);
 
-    let p = merge::preview(&conn, a, b).unwrap();
+    let p = merge::preview(&conn, a, b, &[]).unwrap();
     assert_eq!(p.details, 3, "the email both have is counted once");
     assert_eq!(p.details_dropped, 1);
     assert_eq!(p.labels, 2);
@@ -1111,4 +1127,283 @@ fn a_merge_in_a_store_never_names_a_value_in_its_errors() {
     for shown in [format!("{done:?}"), format!("{step:?}")] {
         assert!(!shown.contains("Sentinelson") && !shown.contains("sentinel-note"));
     }
+}
+
+// --- Google contacts a merge would update (I-16) ----------------------------------------------------
+
+/// A Google link on `acct`, in `state`, for `person_id` (`None`: a tombstone, whose person is gone).
+fn google_link(
+    conn: &Connection,
+    person_id: Option<i64>,
+    acct: &str,
+    external: Option<&str>,
+    state: &str,
+) {
+    conn.execute(
+        "INSERT INTO person_sources(person_id, provider, account, external_id, state) \
+         VALUES (?1, 'google', ?2, ?3, ?4)",
+        params![person_id, acct, external, state],
+    )
+    .unwrap();
+}
+
+fn sending(accts: &[&str]) -> Vec<String> {
+    accts.iter().map(|a| a.to_string()).collect()
+}
+
+#[test]
+fn a_merge_preview_counts_the_google_links_it_would_update() {
+    let (_d, conn) = store();
+    let a = person(&conn, "Sam", "Reed");
+    let b = person(&conn, "Sam", "Reed");
+    // Two links on one account, one on another, one that is only PM's, one waiting to be created,
+    // one that went (a tombstone with no person), and a file's card.
+    google_link(
+        &conn,
+        Some(a),
+        "me@example.com",
+        Some("people/c1"),
+        "linked",
+    );
+    google_link(
+        &conn,
+        Some(b),
+        "me@example.com",
+        Some("people/c2"),
+        "linked",
+    );
+    google_link(
+        &conn,
+        Some(b),
+        "other@example.com",
+        Some("people/c3"),
+        "linked",
+    );
+    google_link(
+        &conn,
+        Some(b),
+        "me@example.com",
+        Some("people/c4"),
+        "local_only",
+    );
+    google_link(&conn, Some(b), "me@example.com", None, "pending_create");
+    google_link(&conn, None, "me@example.com", Some("people/c5"), "gone");
+    add_source(&conn, b, "vcard", Some("card-1"), "linked", None);
+
+    let count_with =
+        |sending: &[String]| merge::preview(&conn, a, b, sending).unwrap().google_links;
+    assert_eq!(
+        count_with(&sending(&["me@example.com", "other@example.com"])),
+        3
+    );
+    // Links, not people: the same two people, one account sending.
+    assert_eq!(count_with(&sending(&["me@example.com"])), 2);
+    assert_eq!(count_with(&sending(&["other@example.com"])), 1);
+    // Sending off everywhere: nothing is said.
+    assert_eq!(count_with(&[]), 0);
+    // Every link still moves (the tombstone has no person), whatever is counted as an update.
+    assert_eq!(merge::preview(&conn, a, b, &[]).unwrap().sources, 6);
+}
+
+#[test]
+fn a_merge_preview_counts_a_person_with_one_link_and_a_person_with_none() {
+    let (_d, conn) = store();
+    let a = person(&conn, "Sam", "Reed");
+    let b = person(&conn, "Sam", "Reed");
+    google_link(
+        &conn,
+        Some(a),
+        "me@example.com",
+        Some("people/c1"),
+        "linked",
+    );
+    let on = sending(&["me@example.com"]);
+    assert_eq!(merge::preview(&conn, a, b, &on).unwrap().google_links, 1);
+    assert_eq!(merge::preview(&conn, b, a, &on).unwrap().google_links, 1);
+}
+
+/// A create on `acct` for `person_id`: waiting to be sent (`dirty_at` set) or already sent.
+fn create_on(conn: &Connection, person_id: i64, acct: &str, sent: bool) -> i64 {
+    google_link(conn, Some(person_id), acct, None, "pending_create");
+    let id = conn.last_insert_rowid();
+    if !sent {
+        conn.execute(
+            "UPDATE person_sources SET dirty_at = '2026-11-27T10:00:00.000Z' WHERE id = ?1",
+            params![id],
+        )
+        .unwrap();
+    }
+    id
+}
+
+fn creates_of(conn: &Connection, person_id: i64, acct: &str) -> Vec<i64> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id FROM person_sources WHERE person_id = ?1 AND account = ?2 \
+                AND state = 'pending_create' ORDER BY id",
+        )
+        .unwrap();
+    let rows = stmt
+        .query_map(params![person_id, acct], |r| r.get(0))
+        .unwrap();
+    rows.map(|r| r.unwrap()).collect()
+}
+
+#[test]
+fn a_merge_drops_a_waiting_create_beside_a_contact_the_survivor_has_and_undo_puts_it_back() {
+    let (_d, conn) = store();
+    let a = person(&conn, "Sam", "Reed");
+    let b = person(&conn, "Sam", "Reed");
+    google_link(
+        &conn,
+        Some(a),
+        "me@example.com",
+        Some("people/c1"),
+        "linked",
+    );
+    let waiting = create_on(&conn, b, "me@example.com", false);
+    let elsewhere = create_on(&conn, b, "other@example.com", false);
+    let before = sources_on_disk(&conn);
+
+    let step = merge_ab(&conn, a, b);
+    assert!(
+        creates_of(&conn, a, "me@example.com").is_empty(),
+        "no second create beside the linked contact"
+    );
+    assert_eq!(
+        creates_of(&conn, a, "other@example.com"),
+        vec![elsewhere],
+        "an account the survivor has no contact on still gets its create"
+    );
+
+    assert_eq!(merge::undo_steps(&conn, &[step]).unwrap(), 1);
+    assert_eq!(creates_of(&conn, b, "me@example.com"), vec![waiting]);
+    assert_eq!(sources_on_disk(&conn), before);
+}
+
+#[test]
+fn a_merge_leaves_one_waiting_create_when_both_people_had_one() {
+    let (_d, conn) = store();
+    let a = person(&conn, "Sam", "Reed");
+    let b = person(&conn, "Sam", "Reed");
+    let first = create_on(&conn, a, "me@example.com", false);
+    create_on(&conn, b, "me@example.com", false);
+    let before = sources_on_disk(&conn);
+
+    let step = merge_ab(&conn, a, b);
+    assert_eq!(creates_of(&conn, a, "me@example.com"), vec![first]);
+    merge::undo_steps(&conn, &[step]).unwrap();
+    assert_eq!(sources_on_disk(&conn), before);
+}
+
+#[test]
+fn a_merge_keeps_a_create_already_sent_and_drops_the_waiting_one_beside_it() {
+    let (_d, conn) = store();
+    let a = person(&conn, "Sam", "Reed");
+    let b = person(&conn, "Sam", "Reed");
+    // The survivor's create went out and its answer was lost; the folded person's was not sent.
+    let sent = create_on(&conn, b, "me@example.com", true);
+    create_on(&conn, a, "me@example.com", false);
+    merge_ab(&conn, a, b);
+    assert_eq!(creates_of(&conn, a, "me@example.com"), vec![sent]);
+
+    // A sent create beside a linked contact is kept: its answer may still turn up.
+    let (_d2, conn) = store();
+    let a = person(&conn, "Sam", "Reed");
+    let b = person(&conn, "Sam", "Reed");
+    google_link(
+        &conn,
+        Some(a),
+        "me@example.com",
+        Some("people/c1"),
+        "linked",
+    );
+    let sent = create_on(&conn, b, "me@example.com", true);
+    merge_ab(&conn, a, b);
+    assert_eq!(creates_of(&conn, a, "me@example.com"), vec![sent]);
+}
+
+#[test]
+fn the_nothing_differs_report_counts_each_persons_links_once() {
+    let (_d, conn) = store();
+    let a = person(&conn, "Sam", "Reed");
+    let b = person(&conn, "Sam", "Reed");
+    let c = person(&conn, "Sam", "Reed");
+    // Three copies of one person make three pairs; each copy is counted once.
+    google_link(
+        &conn,
+        Some(a),
+        "me@example.com",
+        Some("people/c1"),
+        "linked",
+    );
+    google_link(
+        &conn,
+        Some(b),
+        "me@example.com",
+        Some("people/c2"),
+        "linked",
+    );
+    google_link(
+        &conn,
+        Some(b),
+        "other@example.com",
+        Some("people/c3"),
+        "linked",
+    );
+    google_link(
+        &conn,
+        Some(c),
+        "me@example.com",
+        Some("people/c4"),
+        "local_only",
+    );
+    let report_with =
+        |accts: &[&str]| dupes::scan(&dupes::load_sending(&conn, &sending(accts)).unwrap());
+    let r = report_with(&["me@example.com", "other@example.com"]);
+    assert_eq!(r.pairs.len(), 3);
+    assert!(r.pairs.iter().all(|p| p.nothing_differs));
+    assert_eq!(r.google_links, 3);
+    assert_eq!(report_with(&["me@example.com"]).google_links, 2);
+    assert_eq!(report_with(&[]).google_links, 0);
+    assert_eq!(
+        report(&conn).google_links,
+        0,
+        "the plain load names no account"
+    );
+}
+
+#[test]
+fn a_pair_that_differs_adds_no_google_links_to_the_nothing_differs_count() {
+    let (_d, conn) = store();
+    let mk = |born: &str| PersonDraft {
+        born_on: Some(born.into()),
+        ..draft("Sam", "Reed")
+    };
+    let a = create_person(&conn, &mk("1990-01-01")).unwrap();
+    let b = create_person(&conn, &mk("1991-02-02")).unwrap();
+    google_link(
+        &conn,
+        Some(a),
+        "me@example.com",
+        Some("people/c1"),
+        "linked",
+    );
+    google_link(
+        &conn,
+        Some(b),
+        "me@example.com",
+        Some("people/c2"),
+        "linked",
+    );
+    let r = dupes::scan(&dupes::load_sending(&conn, &sending(&["me@example.com"])).unwrap());
+    assert_eq!(r.pairs.len(), 1);
+    assert!(
+        !r.pairs[0].nothing_differs,
+        "a differing birthday is reviewed one by one"
+    );
+    assert_eq!(
+        r.google_links, 0,
+        "those two are not merged by the group's button"
+    );
 }

@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use super::card::flat_parts;
 use super::card::{Card, CardDetail};
-use super::dupes::{phone_group, phones_match, DupeInput};
+use super::dupes::{phone_group, phones_match, DupeInput, Reason};
 use super::fold::{digits_key, email_key, value_key};
 use super::merge::{plan_details, DetailFacts, Fate};
 use super::partial_date;
@@ -483,6 +483,15 @@ pub struct ImportResult {
     /// Everyone created or matched, for the review count. Never sent.
     #[serde(skip)]
     pub touched: Vec<i64>,
+    /// Everyone this import created, to work out who may go to Google. Never sent.
+    #[serde(skip)]
+    pub created: Vec<i64>,
+    /// New people with no look-alike in PM: the ones "Also add these people to Google Contacts" may
+    /// add (P1). Filled in after the commit, once the duplicate scan has run.
+    pub google_ids: Vec<i64>,
+    /// New people left out of that because they look like someone PM has ("Review before adding to
+    /// Google"): they get a Google row only after the user merges or separates them.
+    pub google_review: usize,
 }
 
 impl std::fmt::Debug for ImportResult {
@@ -495,19 +504,38 @@ impl std::fmt::Debug for ImportResult {
     }
 }
 
-/// How many of the people in `touched` appear in a pair of the duplicate scan of `input`.
-pub fn review_count(input: &DupeInput, touched: &[i64]) -> usize {
+/// The duplicate scan of `input` read twice: everyone in any pair (what "Review possible duplicates" counts), and
+/// everyone in a pair for a reason other than "Similar name" ("Sam" / "Samuel"), which is who the
+/// Google tick holds back: spec 5.2 lets a similar name go to Google and holds back the same email,
+/// phone or name.
+pub fn paired_split(input: &DupeInput) -> (HashSet<i64>, HashSet<i64>) {
     let report = super::dupes::scan(input);
+    let all = report.pairs.iter().flat_map(|p| [p.a, p.b]).collect();
+    let strong = report
+        .pairs
+        .iter()
+        .filter(|p| p.reasons.iter().any(|r| *r != Reason::Similar))
+        .flat_map(|p| [p.a, p.b])
+        .collect();
+    (all, strong)
+}
+
+/// How many of the people in `touched` are among `paired` (the people in a pair of the duplicate
+/// scan): the import's "Review possible duplicates" count.
+pub fn review_in(paired: &HashSet<i64>, touched: &[i64]) -> usize {
     let wanted: HashSet<i64> = touched.iter().copied().collect();
-    let mut hit: HashSet<i64> = HashSet::new();
-    for pair in &report.pairs {
-        for id in [pair.a, pair.b] {
-            if wanted.contains(&id) {
-                hit.insert(id);
-            }
-        }
-    }
-    hit.len()
+    wanted.intersection(paired).count()
+}
+
+/// Split the people an import created into those with no possible duplicate (the ones P1's tick may
+/// add to Google) and how many do have one. `None` for the pairs, which could not be read, offers
+/// nobody: Google never gets a second copy of someone PM may already have.
+pub fn google_candidates(paired: Option<&HashSet<i64>>, created: &[i64]) -> (Vec<i64>, usize) {
+    let Some(paired) = paired else {
+        return (Vec::new(), created.len());
+    };
+    let (held, free): (Vec<i64>, Vec<i64>) = created.iter().partition(|id| paired.contains(id));
+    (free, held.len())
 }
 
 // --- the additive update of someone already in PM --------------------------------------------------------------
@@ -842,6 +870,7 @@ pub fn commit_in(
                     ],
                 )?;
                 result.added += 1;
+                result.created.push(id);
                 id
             }
         };

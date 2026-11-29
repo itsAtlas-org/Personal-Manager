@@ -235,7 +235,10 @@ tables of v63 are owned in `people/mod.rs`, one const per vocabulary: `DETAIL_KI
 (`meet_prompt_answers.answer`) and `LEAP_DAYS` (`people.leap_day`, the day a 29 February birthday is
 marked in years without one). A writer takes its value from the const (or an enum that maps onto it,
 like `LeapDay`) or checks the value against the const before SQL, so a bad one is a clear refusal,
-not a stored row nothing reads.
+not a stored row nothing reads. Google Contacts (PR B) adds no column vocabulary, but the words it
+keeps in settings and notes each have one owner too: an account's mode (`SyncMode`, "once" or
+"live") and its settings keys in `contacts_accounts.rs`, the label notes ("deleted", "collides")
+in `contacts_sync/groups.rs`, and the label outbox's two operations in `people/outbox.rs`.
 
 ### I-13 · Models with no zero-data-retention endpoint are uncallable ON OPENROUTER, and the carve-outs are visible — **Held**
 
@@ -330,9 +333,22 @@ People (v63) applies it to the actions that destroy a person's record: "Delete n
 timeline entry are irreversible, so they always ask and say it cannot be undone. Deleting a label
 and merging every identical pair at once ask too, even though Undo exists. A single merge shows its
 preview with a Merge button but needs no typed confirmation, and moving someone to Trash and
-applying a label do not ask: they are reversible (the 30-day Trash, the Undo strip). A merge or a delete
-that would reach a Google contact says so, with the account and the count, in the confirmation
-(PR B); PR A has no Google link to confirm.
+applying a label do not ask: they are reversible (the 30-day Trash, the Undo strip).
+
+Google Contacts (PR B) adds the confirmations for what reaches a real address book, each naming
+the account. Moving a person to Trash asks only when they have a linked Google contact on an
+account PM is sending for, with an "Also delete them from Google Contacts" tick that starts off;
+ticked, the delete goes at the next send and Undo or Restore before then cancels it. Otherwise
+Trash stays unasked, with the Undo strip. Turning "Send my PM changes to Google"
+on while changes wait asks first, with the account and the counts of people and of deletes. The
+import's "Also add these people to Google Contacts" tick is the bulk add, and leaves out look-alikes.
+A merge says which Google contacts it will update, with the count taken in Rust over the links on
+accounts whose sending is On right now: the merge dialog ("Both Google contacts will be updated to
+match.", "Its Google contact…" for one, the number for more) and the "Nothing differs" preview
+("{g} Google contacts will be updated to match."). Both stay silent when sending is off, and what a
+merge marks is sent only after its Undo strip has gone. Forget this account's links and Stop
+syncing each say what happens to the links. Nothing is sent without the account's sending being
+On, so none of these is skipped by a default.
 
 ### I-17 · Ingested and inbound content is data, never instructions — **Held**
 
@@ -348,7 +364,11 @@ A contact is the plainest case. A person's names, notes and a vCard file's text 
 words, so they are rendered as text (never as Markdown or HTML), and nothing on a model path, in a
 mod or behind the MCP server names `people::` or `commands::people`: the assistant does not see people
 in v1. When a later feature lets it, it gets names, last met and birthdays through a permission
-designed then, never phones, emails or addresses by default.
+designed then, never phones, emails or addresses by default. The same goes for what comes back from
+Google Contacts: a contact's fields are stored and shown as text, a Google reply's body never reaches
+an error, a log or a model, and `scripts/check-contacts-write-fence.mjs` (I-40) is the gate that
+fails the build when a model path, a mod or the MCP server names `people::`, `commands::people`, the
+People API or the sync.
 
 ### I-19 · `safeUrl` gets the last word on a rendered URL — **Enforced**
 
@@ -1094,6 +1114,50 @@ Another table that holds anything a client may read is added to the strip and th
 (I-32). A shipped scope id or tool name is never renamed (they are frozen by API 1.0). A
 build offers the section only on an operating system whose live test passed
 (`mcp::commands::OFFERED_OSES`; a debug build always offers it).
+
+### I-40 · Contact writes to Google have one path, and nothing on a model path reaches it — **Enforced**
+
+PM changes the user's real Google Contacts (Contacts PR B: updates, creates, deletes and label
+changes under their own sign-in) through one path. `contacts_io::Sender`, private to
+`commands/contacts_google.rs` and sending through its `PeopleWire::send`, is the only code that sends
+a change to Google Contacts (the one other request is the read-only GET of `people/me` at consent
+time, before a token is saved), and hands back a status and a reason from a fixed table. A reply's
+body leaves `send` in two cases only: a success (the contact data PM asked to read or wrote) and the
+API-disabled 403, whose body only `contacts_accounts::api_disabled_error` reads, taking nothing but a
+Google console link from it (a Google console host, URL characters only). Every other failure's body
+is emptied there, so no body reaches an error string or a log. A dev build refuses
+every change unless `PM_CONTACTS_WRITE_ALLOW` names one Google label, and then only contacts in it
+(and groups it names) may change; that check is at the sender, so no caller can skip it. What is
+sent is built by the pure `people_google::plan` from a fresh read of the contact (R1), a change
+Google made meanwhile is a conflict and never overwritten (R2), and PM's copy of Google's contact is
+written only from Google's reply (R3). The webview's wrappers (answers, the switch, what waits) only
+queue work in the store, are imported only by `useContactsWrites.ts`, and nothing is sent until the
+outbound pass finds the account's sending On. No module that calls a model, no mod's Rust and not
+the MCP server names any of it, sends an authorised Google request, holds the People API URL, or
+names the address book (`people::`, `commands::people`: E13); and no other module holds that URL
+beside anything that could send more than a read. `scripts/check-contacts-write-fence.mjs`
+(`just contacts-write-fence`) and an `eslint.config.js` import rule fail the build when any of that
+slips, and the fence checks its own lists of commands and wrappers against contacts_google.rs,
+ipc.ts and the ESLint rule. It also denies by default: only the modules on its
+`MAY_NAME_ADDRESS_BOOK` list, each with a one-line reason, may name the address book at all, so a
+module that builds a model's context without calling a gateway can't slip past the model-path rule.
+(The one thing a model-path module may take from `people::` is
+`touch_people`, which the project rename uses to move the people linked to it: a timestamp, no
+contact value.)
+
+**Why.** Contacts are third parties' personal data. Each step that would let model output edit or
+read someone's address book is small and plausible on its own: a chat helper that imports a wrapper
+"to add a number", a briefing that calls a People command, a model path that builds a People URL and
+sends it with the stored token. None would fail a test, and a sync bug that edits, duplicates or
+deletes real Google contacts is not something a user can take back.
+
+**Co-signers.** A new write is a command in `contacts_google.rs` with a wrapper in `ipc.ts`, added to
+the fence's `WRITE_COMMANDS` and the ESLint rule (the fence fails until it is), and a new kind of
+request goes through `contacts_io` and a plan in `people_google::plan`. A PM write to a field Google
+holds marks the person's Google link for sending (`people::outbox`), and the sync's own apply path
+never does. Anything on a model path, in a mod or on the MCP server that wants contacts is a
+deliberate design of its own that changes this entry and the fence on purpose rather than routing
+around them.
 
 ### I-41 · A request bills at most one attempt, and a reply goes only to a model in the person's list or one they click — **Held**
 

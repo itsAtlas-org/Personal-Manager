@@ -128,8 +128,9 @@ describe("hydration", () => {
 
   it("shares one in-flight attempt between concurrent callers", async () => {
     await Promise.all([hydrateStoredPrefs(), hydrateStoredPrefs(), hydrateStoredPrefs()]);
-    // One read per key, not three: two roots and a StrictMode remount must not triple the boot cost.
-    expect(get.mock.calls.length).toBe(3);
+    // One read per key (four of them), not one per caller: two roots and a StrictMode remount must
+    // not triple the boot cost.
+    expect(get.mock.calls.length).toBe(4);
   });
 
   it("stays un-hydrated when the store is not open, so a later call retries", async () => {
@@ -221,6 +222,31 @@ describe("the backup dismissal prefix scan", () => {
       localStorage.getItem("pm.backup.reconcileDismissed.proton.other@example.com"),
     ).toBeNull();
     expect(localStorage.getItem("pm.backup.lastRun")).toBe("2026-07-31");
+  });
+});
+
+describe("the Contacts account choice", () => {
+  it("moves a plaintext copy of the last Google account into the store, and removes it", async () => {
+    localStorage.setItem("pm.contacts.lastAccount", "me@example.com");
+    // The tick holds no address and stays where it is.
+    localStorage.setItem("pm.contacts.addToGoogle", "no");
+
+    await hydrateStoredPrefs();
+
+    expect(readStored("contacts_ui")).toEqual({ lastAccount: "me@example.com" });
+    expect(set).toHaveBeenCalledWith(
+      "contacts_ui",
+      JSON.stringify({ lastAccount: "me@example.com" }),
+    );
+    expect(localStorage.getItem("pm.contacts.lastAccount")).toBeNull();
+    expect(localStorage.getItem("pm.contacts.addToGoogle")).toBe("no");
+  });
+
+  it("keeps the plaintext copy when the store refuses it, so the next boot retries", async () => {
+    localStorage.setItem("pm.contacts.lastAccount", "me@example.com");
+    set.mockRejectedValue(new Error("disk full"));
+    await hydrateStoredPrefs();
+    expect(localStorage.getItem("pm.contacts.lastAccount")).toBe("me@example.com");
   });
 });
 

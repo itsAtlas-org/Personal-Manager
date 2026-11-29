@@ -1392,15 +1392,154 @@ export type ProjectProposalEvent =
 // --- Google grants shared across features ---
 
 /** A PM feature that signs in to a Google account (Rust `commands::shared::GoogleUse`). */
-export type GoogleUse = "calendar" | "drive" | "backup";
+export type GoogleUse = "calendar" | "drive" | "backup" | "contacts";
 
-/** What a Google Calendar or Drive disconnect returns: the features still using the account, which
- *  kept PM's access at Google alive. Empty when the disconnect was the last and access was revoked. */
+/** What a Google Calendar, Drive or Contacts disconnect returns: the features still using the
+ *  account, which kept PM's access at Google alive. Empty when the disconnect was the last and access
+ *  was revoked. */
 export interface GoogleDisconnect {
   kept_for: GoogleUse[];
   /** The kept access still lets PM change the account's calendar events (editing was granted once
    *  and never revoked). Only a Calendar disconnect sets it. */
   calendar_write: boolean;
+  /** The kept access still lets PM change the account's contacts (sending was turned on once and
+   *  the grant never revoked). Absent when it does not. */
+  contacts_write?: boolean;
+}
+
+// --- Google Contacts accounts (Rust `contacts_accounts`, `commands::contacts_google`) ---
+
+/** How a linked account is used: Copy once, or Keep in sync. */
+export type ContactsMode = "once" | "live";
+
+/** Whether PM may send changes to an account's Google Contacts, the same four answers as calendar
+ *  editing's: `needs_consent` means sending was turned on but the sign-in no longer carries Google's
+ *  permission to change contacts. Sending belongs to Keep in sync: any other mode reads `off`. */
+export type ContactsSending = "off" | "on" | "paused" | "needs_consent";
+
+/** One account Contacts knows (`contacts_accounts::ContactsAccount`). */
+export interface ContactsAccount {
+  /** Lowercased. */
+  email: string;
+  /** `null` for an account that is only a set of kept links ("Not syncing"). */
+  mode: ContactsMode | null;
+  /** There is a Contacts sign-in on this computer. */
+  signed_in: boolean;
+  /** A restored store has the account's row but not its sign-in: "Reconnect". */
+  needs_reconnect: boolean;
+  sending: ContactsSending;
+  /** Links to Google contacts the account keeps, tombstones and copies included. */
+  links: number;
+  /** Links to Google labels. */
+  label_links: number;
+}
+
+/** What linking an account did. */
+export interface LinkedContacts {
+  account: ContactsAccount;
+  /** The account had sending on or paused, and this read-only link turned it off: say so
+   *  ("Connecting again gave PM reading only, so sending your changes to Google is off."). */
+  sending_turned_off: boolean;
+}
+
+/** What "Forget this account's links" did: the sign-in it let go of and the links it deleted. */
+export interface ForgotContactsLinks {
+  disconnect: GoogleDisconnect;
+  forgotten: { people: number; labels: number };
+}
+
+/** One account's sync state (`contacts_sync::status::AccountStatus`): what the status line reads. */
+export interface ContactsSyncStatus {
+  /** Lowercased. */
+  account: string;
+  mode: ContactsMode | null;
+  /** When the last pass finished (an ISO instant). */
+  last_synced_at: string | null;
+  /** Google signed PM out: nothing syncs until the account is reconnected. */
+  signed_out: boolean;
+  /** Items in "Changes to check" for the account. */
+  changes_to_check: number;
+  /** Contacts the last complete full sync could not take (no room on the person, a value PM
+   *  refuses). Kept after a Copy once lets go of its sign-in, so a copy that left some out never
+   *  reads as whole. */
+  skipped: number;
+  /** The last pass couldn't reach Google ("Offline, last synced 09:14"). */
+  offline: boolean;
+  /** Waiting out a rate limit or a failure before the next try. */
+  backing_off: boolean;
+  /** A pass is running now. */
+  syncing: boolean;
+  /** The People API isn't turned on: the sentence that says where to turn it on. */
+  error: string | null;
+}
+
+/** One question both sides answered differently (`people_google::merge::Conflict`). `field` is a
+ *  name part, `"birthday"`, `"notes"`, `"starred"`, a detail kind or `"label"`. */
+export interface ContactConflict {
+  field: string;
+  item_key?: string;
+  attribute?: string;
+  pm: unknown;
+  google: unknown;
+  seen_at: string;
+}
+
+/** One thing waiting for the user (`contacts_sync::status::ChangeItem`). */
+export type ContactChange =
+  | {
+      kind: "conflicts";
+      account: string;
+      source_id: number;
+      person_id: number;
+      person_name: string;
+      conflicts: ContactConflict[];
+    }
+  | {
+      kind: "deleted";
+      account: string;
+      source_id: number;
+      person_id: number;
+      person_name: string;
+      /** When PM learned of it (an ISO instant). */
+      deleted_at: string | null;
+    }
+  | { kind: "label_deleted"; account: string; label_id: number; label_name: string }
+  | {
+      kind: "label_collides";
+      account: string;
+      label_id: number;
+      label_name: string;
+      google_name: string;
+      /** Whether "Merge them" is offered: the label with that name has no link on the account. */
+      can_merge: boolean;
+    };
+
+/** What waits to be sent for an account (`commands::contacts_google::WaitingChanges`): the
+ *  people with changes PM owes it, and the contacts waiting to be deleted (not people with
+ *  changes). Labels renamed or deleted in PM are counted apart: they are not people or contacts. */
+export interface ContactsWaitingChanges {
+  changes: number;
+  deletes: number;
+  labels_renamed: number;
+  labels_deleted: number;
+}
+
+/** Which question an answer is for: the entry's own `field`, `item_key` and `attribute`. */
+export interface ContactConflictRef {
+  field: string;
+  item_key?: string;
+  attribute?: string;
+}
+
+export type ContactConflictAnswer = "keep_pm" | "use_google" | "keep_both";
+export type ContactDeletedAnswer = "keep_in_pm_only" | "move_to_trash" | "add_back";
+export type ContactLabelDeletedAnswer = "delete_in_pm" | "keep_in_pm_only";
+export type ContactLabelCollisionAnswer = "keep_pm_name" | "merge_them";
+
+/** An account a label is a group in, and whether PM is sending for it now. */
+export interface LabelGoogleAccount {
+  account: string;
+  sending: boolean;
 }
 
 // --- Personal Assistant: Calendar connectors (multi-provider, read-only — cards 6A/6B) ---
@@ -3890,6 +4029,10 @@ export interface PersonSource {
   dirty: boolean;
   /** How many "same field changed" questions are open. */
   open_conflicts: number;
+  /** A create PM sent was never found in a complete listing since: the record offers Retry. */
+  retry?: boolean;
+  /** Fields Google would not keep ("Google didn't keep: ..."): field words, never values. */
+  didnt_keep?: string[];
 }
 
 /** One person, everything (`people::Person`). */
@@ -4169,6 +4312,9 @@ export interface DupesReport {
   /** The scan stopped at its pair limit: there may be more. */
   cut_short: boolean;
   scanned: number;
+  /** The Google contacts a merge of the whole "Nothing differs" group would update: their links on an
+   *  account whose sending is on right now, each person once. Counted in Rust. */
+  google_links: number;
 }
 
 /** What a merge would do, counted from the rows (`people::merge::PeopleMergePreview`). Counts are of the
@@ -4180,6 +4326,9 @@ export interface PeopleMergePreview {
   timeline: number;
   projects: number;
   sources: number;
+  /** The Google contacts the merge would update: links of either person on an account whose sending
+   *  is on right now. Counted in Rust. */
+  google_links: number;
   differs: MergeDiffers;
   lossless: boolean;
 }
@@ -4266,6 +4415,10 @@ export interface PeopleImportResult {
   kept: PeopleImportKept[];
   /** People in this import who now have a possible duplicate. */
   review: number;
+  /** New people with no look-alike: the ones "Also add these people to Google Contacts" adds. */
+  google_ids?: number[];
+  /** New people left out of that because they look like someone PM has. */
+  google_review?: number;
 }
 
 /** Who an export covers (`people::export::ExportScope`). */

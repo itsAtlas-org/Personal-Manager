@@ -21,8 +21,8 @@ use crate::{
 use super::archivist::refuse_if_rebuilding;
 use super::shared::own_client;
 use super::shared::{
-    google_grant_token_keys, google_grant_users, pin_existing_grants, release_plan,
-    saved_project_account, wrong_account, GoogleDisconnect, GoogleUse, GrantRelease,
+    forget_write_grants, google_grant_token_keys, google_grant_users, pin_existing_grants,
+    release_plan, saved_project_account, wrong_account, GoogleDisconnect, GoogleUse, GrantRelease,
 };
 use super::vaults::require_vault_owner;
 
@@ -134,21 +134,28 @@ pub async fn disconnect_drive(
             let _ = google::revoke(blob.expose()).await;
         }
     }
-    {
+    let contacts_write = {
         // Under the key's refresh lock (taken before the DB guard, never held across an await with
         // it), so a refresh already in flight can't save its token back after the delete.
         let _refresh = crate::oauth_loopback::refresh_lock(&drive::account_token_key(&email)).await;
         let conn = state.conn()?;
         drive::forget_account(&conn, &email, drive_credentials(&plan))?;
         if plan.revoke {
-            // The revoke ended the whole grant, a calendar write scope included.
-            crate::calendar_editing::forget_write_grant(&conn, &email)?;
+            // The revoke ended the whole grant, a calendar or contacts write scope included.
+            forget_write_grants(&conn, &email)?;
         }
-    }
+        // A kept grant still carries the permission to change contacts if sending was ever on.
+        !plan.revoke
+            && crate::contacts_accounts::write_granted(
+                &conn,
+                &crate::contacts_accounts::key_of(&email),
+            )?
+    };
     state.sync_index_only();
     Ok(GoogleDisconnect {
         kept_for: plan.kept_for,
         calendar_write: false,
+        contacts_write,
     })
 }
 

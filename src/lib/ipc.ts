@@ -90,11 +90,24 @@ import type {
   DuplicateReport,
   DriveStatus,
   DriveSyncState,
+  ContactChange,
+  ContactConflictAnswer,
+  ContactConflictRef,
+  ContactDeletedAnswer,
+  ContactLabelCollisionAnswer,
+  ContactLabelDeletedAnswer,
+  ContactsAccount,
+  ContactsMode,
+  ContactsSyncStatus,
+  ContactsWaitingChanges,
+  LabelGoogleAccount,
   EditingStatus,
   Entity,
   Flag,
   FocusRoute,
+  ForgotContactsLinks,
   GoogleDisconnect,
+  LinkedContacts,
   IcsFeedInfo,
   ImageData,
   Importance,
@@ -480,7 +493,7 @@ export const getPref = (key: string) => invoke<string | null>("get_pref", { key 
 
 /** Persist a UI preference blob. The backend only accepts a fixed allowlist of keys
  *  (`WEBVIEW_PREFS` in settings.rs: `appearance`, `project_ui`, `milestone_ui`, `calendar_ui`,
- *  `backup_ui`), so this can't touch schema-critical settings. Developer mode is not one of them:
+ *  `backup_ui`, `contacts_ui`), so this can't touch schema-critical settings. Developer mode is not one of them:
  *  it is Rust's alone, per device (`devModeState` / `devModeSwitch`). Neither is `pinboard`: the
  *  Pinboard is a mod now and its old board row is a frozen snapshot only Rust reads. */
 export const setPref = (key: string, value: string) => invoke<void>("set_pref", { key, value });
@@ -1317,8 +1330,8 @@ export const createPerson = (draft: PersonDraft) => invoke<number>("create_perso
 export const updatePerson = (id: number, draft: PersonDraft, baseUpdatedAt: string) =>
   invoke<PersonSaved>("update_person", { id, draft, baseUpdatedAt });
 
-/** Move people to Trash. `googleDelete` names Google sources to also delete at Google; empty until
- *  the Google PR. Resolves to how many moved. */
+/** Move people to Trash. `googleDelete` names the Google sources ticked under "Also delete them from
+ *  Google Contacts"; empty when nothing is ticked. Resolves to how many moved. */
 export const trashPeople = (ids: number[], googleDelete: number[] = []) =>
   invoke<number>("trash_people", { ids, googleDelete });
 
@@ -1521,6 +1534,124 @@ export const enableCalendarEditing = (email: string) =>
  *  Google. Main window only. */
 export const setCalendarEditingPaused = (email: string, paused: boolean) =>
   invoke<EditingStatus>("set_calendar_editing_paused", { email, paused });
+
+// Google Contacts accounts. Every command is the main window's, and the ones that sign in or out are
+// the vault owner's. The sync itself runs in Rust; the user's answers and the counts of changes
+// waiting come through the wrappers further down.
+
+/** The accounts Contacts knows: signed in, restored without a sign-in ("Reconnect"), or only kept
+ *  links ("Not syncing"), each with its mode and whether PM may send for it. No network. */
+export const contactsGoogleStatus = () => invoke<ContactsAccount[]>("contacts_google_status");
+
+/** Link a Google account for Contacts, in the chosen mode — opens the browser for Google's consent
+ *  (reading only). `email` is the account being reconnected, so signing in as another is refused;
+ *  leave it off for a first link. `clientId` and `clientSecret` sign in through the account's own
+ *  Cloud project (Advanced Protection). A read-only link turns sending off. */
+export const linkGoogleContacts = (
+  mode: ContactsMode,
+  email?: string,
+  clientId?: string,
+  clientSecret?: string,
+) => invoke<LinkedContacts>("link_google_contacts", { email, mode, clientId, clientSecret });
+
+/** Ask for the sending consent: Google's "see, edit, download and permanently delete your contacts"
+ *  screen, for a Keep in sync account. Resolves to the account; `sending` stays `"off"` when the
+ *  "edit" box was left unticked. */
+export const askContactsSendingConsent = (email: string) =>
+  invoke<ContactsAccount>("ask_contacts_sending_consent", { email });
+
+/** Switch sending off (`paused`) or back on for an account that has it turned on, without asking
+ *  Google. */
+export const pauseContactsSending = (email: string, paused: boolean) =>
+  invoke<ContactsAccount>("pause_contacts_sending", { email, paused });
+
+/** Switch a Keep in sync account to Copy once: the sign-in is let go, every link stays. */
+export const switchContactsToCopyOnce = (email: string) =>
+  invoke<GoogleDisconnect>("switch_contacts_to_copy_once", { email });
+
+/** Stop syncing an account: the sign-in is let go and every link stays ("Not syncing"). */
+export const stopContactsSyncing = (email: string) =>
+  invoke<GoogleDisconnect>("stop_contacts_syncing", { email });
+
+/** Forget this account's links: stops syncing, then deletes which Google contact each person is.
+ *  No person is touched. */
+export const forgetContactsLinks = (email: string) =>
+  invoke<ForgotContactsLinks>("forget_contacts_links", { email });
+
+/** Every account's sync state: mode, last synced, signed out, changes to check, offline or backing
+ *  off. Reads the store and what the sync remembers; no network. Main window only. */
+export const contactsSyncStatus = () => invoke<ContactsSyncStatus[]>("contacts_sync_status");
+
+/** Read from Google now (one account, or every one), and answer with the state it left. A pass
+ *  already running isn't started twice. Main window only. */
+export const syncContactsNow = (email?: string) =>
+  invoke<ContactsSyncStatus[]>("sync_contacts_now", { email });
+
+/** The People tab opened or the window gained focus: read what is due, in the background, at most
+ *  once a minute. Answers at once. Main window only. */
+export const syncContactsIfDue = () => invoke<void>("sync_contacts_if_due");
+
+/** What waits for the user: fields both sides changed, people deleted in Google Contacts, and
+ *  labels deleted or renamed onto another label's name in Google. Main window only. */
+export const listContactsChangesToCheck = () =>
+  invoke<ContactChange[]>("list_contacts_changes_to_check");
+
+// What PM sends to Google Contacts, and the user's answers about it (I-40). Each only queues work in
+// the store: the outbound pass sends it when the account is sending. These wrappers are importable
+// from one hook only (`useContactsWrites.ts`; ESLint's CONTACTS_WRITES and the contacts write
+// fence). Main window only.
+
+/** How many changes (and deletes among them) wait to be sent for an account: turning sending on
+ *  with any waiting asks first, and the confirm counts the deletes. */
+export const contactsWaitingChanges = (email: string) =>
+  invoke<ContactsWaitingChanges>("contacts_waiting_changes", { email });
+
+/** Answer a "same field changed" question: Keep PM's, Use Google's, or Keep both. */
+export const answerContactsConflict = (
+  sourceId: number,
+  which: ContactConflictRef,
+  answer: ContactConflictAnswer,
+) => invoke<void>("answer_contacts_conflict", { sourceId, which, answer });
+
+/** Answer "this contact was deleted in Google Contacts": Keep in PM only, Move to Trash, or Add
+ *  back to Google (an account that is sending). */
+export const answerContactsDeleted = (sourceId: number, answer: ContactDeletedAnswer) =>
+  invoke<void>("answer_contacts_deleted", { sourceId, answer });
+
+/** Answer "the label X was deleted in Google Contacts". */
+export const answerContactsLabelDeleted = (
+  email: string,
+  labelId: number,
+  answer: ContactLabelDeletedAnswer,
+) => invoke<void>("answer_contacts_label_deleted", { email, labelId, answer });
+
+/** Answer "{google name} is already a label in PM": keep PM's name, or merge them. */
+export const answerContactsLabelCollision = (
+  email: string,
+  labelId: number,
+  answer: ContactLabelCollisionAnswer,
+) => invoke<void>("answer_contacts_label_collision", { email, labelId, answer });
+
+/** Switch "In Google Contacts" for one person on one account; off may also delete the contact at
+ *  Google (the tick). Switching on is for an account that is sending. */
+export const switchPersonInGoogle = (
+  personId: number,
+  email: string,
+  on: boolean,
+  deleteInGoogle: boolean,
+) => invoke<void>("switch_person_in_google", { personId, email, on, deleteInGoogle });
+
+/** Add people to Google Contacts ("Also add to Google"): a waiting create each. Returns how many. */
+export const addPeopleToGoogle = (ids: number[], email: string) =>
+  invoke<number>("add_people_to_google", { ids, email });
+
+/** Send a create again, once, after Google never showed it (Retry). */
+export const retryGoogleCreate = (sourceId: number) =>
+  invoke<void>("retry_google_create", { sourceId });
+
+/** The accounts a label is a group in, and whether each is sending (the label-delete confirm). */
+export const googleAccountsOfLabel = (labelId: number) =>
+  invoke<LabelGoogleAccount[]>("google_accounts_of_label", { labelId });
 
 /** Connect an Outlook / Microsoft 365 calendar account (Graph OAuth) — opens the browser. */
 export const connectOutlookCalendar = () => invoke<CalendarAccount>("connect_outlook_calendar");

@@ -1,0 +1,266 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What the screens read about the sync (spec 7.2 status lines, 7.4 and 7.3 "Changes to check"):
+//! per account, its mode, when it last synced, whether Google signed it out, how many changes wait
+//! for the user, and whether it is offline or backing off; and the list of those changes.
+//!
+//! "Changes to check" is derived, never stored as a list of its own: the open conflicts on a link,
+//! a link whose contact was deleted in Google (`gone`), and the label notes of [`super::groups`].
+//! Nothing resolves silently, however old, and a person in Trash raises none (they are out of
+//! sight until restored). The answers to these are the write slice's.
+//!
+//! The items hold contact values (a conflict's two values, a person's name), so none of these types
+//! derives `Debug`.
+
+use std::collections::BTreeSet;
+
+use rusqlite::{params, Connection};
+use serde::Serialize;
+
+use super::groups::{self, NOTE_COLLIDES};
+use crate::contacts_accounts::{self, AccountsRead, SyncMode, PROVIDER};
+use crate::error::Result;
+use crate::people::fold::fold_key;
+use crate::people::{STATE_GONE, STATE_LINKED};
+use crate::people_google::merge::Conflict;
+
+/// What the runtime knows that the store doesn't (in memory, per account).
+#[derive(Clone, Default)]
+pub struct Live {
+    /// The last pass couldn't reach Google: "Offline, last synced 09:14".
+    pub offline: bool,
+    /// Waiting out a rate limit or a failure before the next try.
+    pub backing_off: bool,
+    /// A pass for this account is running now.
+    pub syncing: bool,
+    /// The People API isn't turned on: the sentence that says where to turn it on.
+    pub error: Option<String>,
+}
+
+/// One account as the sync status line shows it.
+#[derive(Serialize)]
+pub struct AccountStatus {
+    #[serde(rename = "account")]
+    pub acct: String,
+    pub mode: Option<SyncMode>,
+    /// When the last pass finished, an ISO instant.
+    pub last_synced_at: Option<String>,
+    /// Google signed PM out (or the sign-in is gone): nothing syncs until the account is reconnected.
+    pub signed_out: bool,
+    /// Items in "Changes to check" for this account.
+    pub changes_to_check: i64,
+    /// Contacts the last complete full sync could not take (no room on the person, a value PM
+    /// refuses): they are in Google and not in PM. A Copy once account keeps this after its sign-in
+    /// goes, so the copy is never reported as whole when it wasn't.
+    pub skipped: i64,
+    pub offline: bool,
+    pub backing_off: bool,
+    pub syncing: bool,
+    pub error: Option<String>,
+}
+
+/// Every account Contacts knows, with its sync state. `live` says what the runtime knows of one.
+pub fn account_statuses(
+    conn: &Connection,
+    live: impl Fn(&str) -> Live,
+) -> Result<Vec<AccountStatus>> {
+    let accounts = AccountsRead::read(conn)?.all(|_| None);
+    let full_syncs = contacts_accounts::full_syncs(conn)?;
+    let mut out = Vec::with_capacity(accounts.len());
+    for a in accounts {
+        let (last_synced_at, state): (Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT last_synced_at, state FROM connector_sources WHERE id = ?1",
+                params![contacts_accounts::source_id(&a.email)],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map(|(at, st): (Option<String>, String)| (at, Some(st)))
+            .unwrap_or((None, None));
+        let live = live(&a.email);
+        // A finished Copy once has no row any more (it went with the sign-in): its date is the one
+        // the full sync kept.
+        let full = full_syncs.get(&contacts_accounts::key_of(&a.email));
+        let last_synced_at = last_synced_at.or_else(|| full.map(|f| f.at.clone()));
+        out.push(AccountStatus {
+            skipped: full.map_or(0, |f| f.skipped),
+            changes_to_check: changes(conn, Some(&a.email))?
+                .iter()
+                .map(ChangeItem::weight)
+                .sum(),
+            mode: a.mode,
+            last_synced_at,
+            signed_out: state.as_deref() == Some("unreachable"),
+            offline: live.offline,
+            backing_off: live.backing_off,
+            syncing: live.syncing,
+            error: live.error,
+            acct: a.email,
+        });
+    }
+    Ok(out)
+}
+
+/// One thing to look at.
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ChangeItem {
+    /// Both sides changed a field (or an item's attribute) differently.
+    Conflicts {
+        #[serde(rename = "account")]
+        acct: String,
+        source_id: i64,
+        person_id: i64,
+        person_name: String,
+        conflicts: Vec<Conflict>,
+    },
+    /// The contact was deleted in Google Contacts. PM keeps the person until the user decides.
+    Deleted {
+        #[serde(rename = "account")]
+        acct: String,
+        source_id: i64,
+        person_id: i64,
+        person_name: String,
+        /// When PM learned of it, an ISO instant.
+        deleted_at: Option<String>,
+    },
+    /// A group PM had linked to a label was deleted in Google.
+    LabelDeleted {
+        #[serde(rename = "account")]
+        acct: String,
+        label_id: i64,
+        label_name: String,
+    },
+    /// Google renamed a group to a name another PM label already has.
+    LabelCollides {
+        #[serde(rename = "account")]
+        acct: String,
+        label_id: i64,
+        label_name: String,
+        google_name: String,
+        /// Whether "Merge them" is on offer: the label that already has that name has no link on
+        /// this account (the answer refuses otherwise), so the screen hides the button.
+        can_merge: bool,
+    },
+}
+
+impl ChangeItem {
+    /// How many changes this item counts as: each open question is one.
+    fn weight(&self) -> i64 {
+        match self {
+            ChangeItem::Conflicts { conflicts, .. } => conflicts.len() as i64,
+            _ => 1,
+        }
+    }
+}
+
+/// The items waiting for the user, for one account or all of them: conflicts and deleted contacts by
+/// person name, then label notes. People in Trash are left out.
+pub fn changes(conn: &Connection, only: Option<&str>) -> Result<Vec<ChangeItem>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.id, s.person_id, p.display_name, s.account, s.state, s.synced_at, s.conflicts \
+           FROM person_sources s JOIN people p ON p.id = s.person_id \
+          WHERE s.provider = ?1 AND p.trashed_at IS NULL \
+            AND (s.state = ?2 OR (s.conflicts IS NOT NULL AND s.state = ?3)) \
+          ORDER BY p.sort_key, s.id",
+    )?;
+    type Row = (
+        i64,
+        i64,
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+    );
+    let rows = stmt
+        .query_map(params![PROVIDER, STATE_GONE, STATE_LINKED], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+            ))
+        })?
+        .collect::<std::result::Result<Vec<Row>, _>>()?;
+    drop(stmt);
+    let mut out = Vec::new();
+    for (source_id, person_id, person_name, acct, state, synced_at, conflicts) in rows {
+        if only.is_some_and(|o| o != acct) {
+            continue;
+        }
+        if state == STATE_GONE {
+            out.push(ChangeItem::Deleted {
+                acct,
+                source_id,
+                person_id,
+                person_name,
+                deleted_at: synced_at,
+            });
+            continue;
+        }
+        let open: Vec<Conflict> = conflicts
+            .as_deref()
+            .and_then(|t| serde_json::from_str(t).ok())
+            .unwrap_or_default();
+        if !open.is_empty() {
+            out.push(ChangeItem::Conflicts {
+                acct,
+                source_id,
+                person_id,
+                person_name,
+                conflicts: open,
+            });
+        }
+    }
+    let accounts: BTreeSet<String> = match only {
+        Some(a) => BTreeSet::from([a.to_string()]),
+        None => {
+            let mut stmt = conn.prepare(
+                "SELECT DISTINCT account FROM label_sources WHERE provider = ?1 \
+                    AND external_id IS NOT NULL",
+            )?;
+            let found = stmt
+                .query_map(params![PROVIDER], |r| r.get::<_, String>(0))?
+                .collect::<std::result::Result<_, _>>()?;
+            found
+        }
+    };
+    for acct in accounts {
+        for note in groups::notes_of(conn, &acct)? {
+            let Ok(label_name) = conn.query_row(
+                "SELECT name FROM contact_labels WHERE id = ?1",
+                params![note.label_id],
+                |r| r.get::<_, String>(0),
+            ) else {
+                continue;
+            };
+            out.push(if note.kind == NOTE_COLLIDES {
+                // The same test `answer_label_collision` makes before it merges.
+                let can_merge = match groups::label_by_key(conn, &fold_key(&note.name))? {
+                    Some(kept) => {
+                        kept != note.label_id && groups::link_row(conn, &acct, kept)?.is_none()
+                    }
+                    None => false,
+                };
+                ChangeItem::LabelCollides {
+                    acct: acct.clone(),
+                    label_id: note.label_id,
+                    label_name,
+                    google_name: note.name,
+                    can_merge,
+                }
+            } else {
+                ChangeItem::LabelDeleted {
+                    acct: acct.clone(),
+                    label_id: note.label_id,
+                    label_name,
+                }
+            });
+        }
+    }
+    Ok(out)
+}

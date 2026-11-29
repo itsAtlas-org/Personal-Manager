@@ -39,6 +39,8 @@ use super::sources::parse_ident_list;
 use super::{
     empty_to_none, in_tx, new_ident, no_such_person, now, refuse, rekey_person,
     require_transaction, touch_people, LeapDay, DETAILS_MAX, LABELS_PER_PERSON_MAX, NOTES_MAX,
+    PROVIDER_GOOGLE, STATE_GONE, STATE_LINKED, STATE_LOCAL_ONLY, STATE_PENDING_CREATE,
+    STATE_PENDING_DELETE,
 };
 use crate::error::{Error, Result};
 
@@ -478,6 +480,9 @@ pub struct MergePreview {
     pub projects: usize,
     /// Source links (a vCard file, a Google contact): every one moves, so none is lost.
     pub sources: usize,
+    /// How many of those Google contacts the merge would have updated: links on an account whose
+    /// sending is On right now (I-16: the dialog says so before a send is queued).
+    pub google_links: usize,
     pub differs: Differs,
     /// A merge loses nothing at all (the "Nothing differs" test).
     pub lossless: bool,
@@ -501,8 +506,15 @@ fn load_live_pair(conn: &Connection, into: i64, from: i64) -> Result<(Facts, Fac
 }
 
 /// What merging `from` into `into` would do. Read-only, and refuses what the merge would (the same
-/// person twice, someone in Trash, someone gone).
-pub fn preview(conn: &Connection, into: i64, from: i64) -> Result<MergePreview> {
+/// person twice, someone in Trash, someone gone). `sending` is the lowercase address of every Google
+/// Contacts account PM is sending for now: the keychain's say, read by the command before it took the
+/// guard.
+pub fn preview(
+    conn: &Connection,
+    into: i64,
+    from: i64,
+    sending: &[String],
+) -> Result<MergePreview> {
     let (a, b) = load_live_pair(conn, into, from)?;
     let plan = plan_details(&a.details, &b.details);
     Ok(MergePreview {
@@ -533,6 +545,7 @@ pub fn preview(conn: &Connection, into: i64, from: i64) -> Result<MergePreview> 
             into,
             from,
         )?,
+        google_links: super::outbox::links_to_update(conn, &[into, from], sending)?,
         differs: differences(&a, &b),
         lossless: nothing_differs(&a, &b),
     })
@@ -632,6 +645,9 @@ pub struct UndoStep {
     folded_projects: Vec<(String, String)>,
     added_projects: Vec<String>,
     moved_sources: Vec<i64>,
+    /// Waiting creates the merge dropped because the survivor already has a contact (or another
+    /// create) on that account, as they stood after the move; Undo puts them back first.
+    dropped_creates: Vec<RowImage>,
     pairs_before: Vec<RowImage>,
     /// The pair rows the merge wrote, `(low, high)`.
     pairs_created: Vec<(String, String)>,
@@ -979,6 +995,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         "UPDATE person_sources SET person_id = ?1 WHERE person_id = ?2",
         params![into, from],
     )?;
+    let dropped_creates = drop_redundant_creates(tx, into)?;
 
     // "Not the same person" pairs naming the folded uid move to the survivor's, ordered low to
     // high, and a pair that would name the survivor twice (the two were marked distinct) is
@@ -1056,6 +1073,9 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
     tx.execute("DELETE FROM people WHERE id = ?1", params![from])?;
     rekey_person(tx, into)?;
     touch_people(tx, &[into])?;
+    // The survivor now holds what the folded person had, and every Google link moved to them: each
+    // linked contact is owed the merged record (sent after the merge's Undo strip has gone).
+    super::outbox::mark_dirty(tx, &[into])?;
     let written_at: String = tx.query_row(
         "SELECT updated_at FROM people WHERE id = ?1",
         params![into],
@@ -1078,9 +1098,69 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         folded_projects,
         added_projects,
         moved_sources,
+        dropped_creates,
         pairs_before,
         pairs_created,
     })
+}
+
+/// After the sources moved: one person must never send two creates for one Google account, nor a
+/// create beside a contact they already have there (that would make a second real contact). A
+/// create not yet sent (`dirty_at` set) is dropped when the person has a linked, local-only, gone
+/// or waiting-to-delete source on the account, or a create already sent there; of several unsent
+/// creates the lowest id stays. A create already sent is never dropped, so a lost answer can still
+/// be found by its `pm.uid`. Returns the dropped rows so Undo can put them back.
+fn drop_redundant_creates(tx: &Connection, person: i64) -> Result<Vec<RowImage>> {
+    let accounts: Vec<String> = {
+        let mut stmt = tx.prepare(
+            "SELECT DISTINCT account FROM person_sources \
+              WHERE person_id = ?1 AND provider = ?2 AND state = ?3 AND dirty_at IS NOT NULL",
+        )?;
+        let rows = stmt
+            .query_map(
+                params![person, PROVIDER_GOOGLE, STATE_PENDING_CREATE],
+                |r| r.get(0),
+            )?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        rows
+    };
+    let mut dropped = Vec::new();
+    for acct in accounts {
+        let covered: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM person_sources WHERE person_id = ?1 AND provider = ?2 \
+                AND account = ?3 AND (state IN (?4, ?5, ?6, ?7) \
+                     OR (state = ?8 AND dirty_at IS NULL)))",
+            params![
+                person,
+                PROVIDER_GOOGLE,
+                acct,
+                STATE_LINKED,
+                STATE_LOCAL_ONLY,
+                STATE_GONE,
+                STATE_PENDING_DELETE,
+                STATE_PENDING_CREATE
+            ],
+            |r| r.get(0),
+        )?;
+        let waiting = ids_of(
+            tx,
+            "SELECT id FROM person_sources WHERE person_id = ?1 AND provider = ?2 \
+                AND account = ?3 AND state = ?4 AND dirty_at IS NOT NULL ORDER BY id",
+            &[
+                int(person),
+                text(PROVIDER_GOOGLE),
+                text(&acct),
+                text(STATE_PENDING_CREATE),
+            ],
+        )?;
+        // Nothing else covers the account: the oldest waiting create is the one that stays.
+        let kept = usize::from(!covered);
+        for id in waiting.into_iter().skip(kept) {
+            dropped.extend(images(tx, "person_sources", "id = ?1", &[int(id)])?);
+            tx.execute("DELETE FROM person_sources WHERE id = ?1", params![id])?;
+        }
+    }
+    Ok(dropped)
 }
 
 /// What a merge answers: who stays, by what name, and how many merges it was.
@@ -1292,6 +1372,11 @@ fn undo_step(tx: &Connection, s: &UndoStep) -> Result<()> {
             params![s.folded, project, created_at],
         )?;
     }
+    // The dropped creates come back with their own ids on the survivor, then the loop below moves
+    // the folded person's own back with the rest.
+    for create in &s.dropped_creates {
+        create.insert(tx, "person_sources", false)?;
+    }
     for source in &s.moved_sources {
         tx.execute(
             "UPDATE person_sources SET person_id = ?1 WHERE id = ?2 AND person_id = ?3",
@@ -1307,6 +1392,9 @@ fn undo_step(tx: &Connection, s: &UndoStep) -> Result<()> {
     for pair in &s.pairs_before {
         pair.insert(tx, "person_distinct_pairs", true)?;
     }
+    // Both people read as they did before the merge; a Google contact the merge had updated needs
+    // putting back (the merge's own mark may already have been sent).
+    super::outbox::mark_dirty(tx, &[s.survivor, s.folded])?;
     Ok(())
 }
 
@@ -1378,6 +1466,17 @@ impl UndoShelf {
         while self.entries.len() > UNDO_SHELF_MAX {
             self.entries.remove(0);
         }
+    }
+
+    /// The people whose merge can still be taken back, for the store open now: nothing is sent to
+    /// Google for them while the Undo strip is showing (spec 7.5). Ends with the strip: an entry
+    /// whose hold is up no longer counts, so the next pass sends.
+    pub fn held_people(&self, epoch: u64, at: Instant) -> Vec<i64> {
+        self.entries
+            .iter()
+            .filter(|e| e.epoch == epoch && e.expires > at)
+            .flat_map(|e| e.steps.iter().flat_map(|s| [s.survivor, s.folded]))
+            .collect()
     }
 
     /// Drop everything held: the store changed, so no before-image is of any use.

@@ -60,16 +60,29 @@ pub struct DupeInput {
     people: Vec<Facts>,
     /// `(low, high)` uids.
     distinct: HashSet<(String, String)>,
+    /// Per person, the Google links on an account whose sending is On (empty when none is).
+    google_links: HashMap<i64, usize>,
 }
 
-/// Read what the scan needs. Hold the DB guard for this only.
+/// Read what the scan needs, with no Google account sending. Hold the DB guard for this only.
 pub fn load(conn: &Connection) -> Result<DupeInput> {
+    load_sending(conn, &[])
+}
+
+/// [`load`], also counting each person's Google links on the accounts in `sending` (the lowercase
+/// addresses of the accounts PM is sending for now, read from the keychain before the guard).
+pub fn load_sending(conn: &Connection, sending: &[String]) -> Result<DupeInput> {
     let people = load_live(conn)?;
     let mut stmt = conn.prepare("SELECT low_uid, high_uid FROM person_distinct_pairs")?;
     let distinct = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<std::result::Result<HashSet<(String, String)>, _>>()?;
-    Ok(DupeInput { people, distinct })
+    let google_links = super::outbox::sendable_links_by_person(conn, sending)?;
+    Ok(DupeInput {
+        people,
+        distinct,
+        google_links,
+    })
 }
 
 /// One detail on a card.
@@ -134,6 +147,10 @@ pub struct DupesReport {
     pub cut_short: bool,
     /// How many people it looked at.
     pub scanned: usize,
+    /// The Google contacts that merging every "Nothing differs" pair would update: the links of the
+    /// people in those pairs (each person once, even in two pairs) on an account whose sending is On
+    /// now. Zero when none is sending (I-16).
+    pub google_links: usize,
 }
 
 impl std::fmt::Debug for DupesReport {
@@ -395,6 +412,20 @@ pub fn scan(input: &DupeInput) -> DupesReport {
         .collect();
     skipped.sort_by_key(|s| (s.reason, std::cmp::Reverse(s.people)));
 
+    // The "Nothing differs" group's links: each person once, so a person in two pairs (three copies
+    // of one) is not counted twice.
+    let mut group: Vec<i64> = pairs
+        .iter()
+        .filter(|p| p.nothing_differs)
+        .flat_map(|p| [p.a, p.b])
+        .collect();
+    group.sort_unstable();
+    group.dedup();
+    let google_links = group
+        .iter()
+        .filter_map(|id| input.google_links.get(id))
+        .sum();
+
     DupesReport {
         pairs,
         cards,
@@ -402,6 +433,7 @@ pub fn scan(input: &DupeInput) -> DupesReport {
         skipped,
         cut_short,
         scanned: people.len(),
+        google_links,
     }
 }
 

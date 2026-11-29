@@ -10,6 +10,7 @@ import { clearJustJoinedVault, justJoinedVault } from "../lib/joinedVault";
 import { useRememberedFold } from "../lib/foldPrefs";
 import { CalendarConnection } from "./CalendarConnection";
 import { CloudDriveConnection } from "./CloudDriveConnection";
+import { ContactsConnection } from "./ContactsConnection";
 import { LocalFolderConnection } from "./LocalFolderConnection";
 import { GoogleCredentialBlock } from "./GoogleCredentialBlock";
 import { MicrosoftCredentialBlock } from "./MicrosoftCredentialBlock";
@@ -150,13 +151,20 @@ function GoogleProvider() {
   return (
     <ConnectorGroup
       title="Google"
-      blurb="One sign-in powers Calendar and Drive (Gmail later). Set it up once below; each calendar and account stays independently opt-in."
+      blurb="One sign-in powers Calendar, Contacts and Drive (Gmail later). Set it up once below; each calendar and account stays independently opt-in."
     >
       <GoogleCredentialBlock configured={configured} onChange={onClientChange} />
       {configured && <GoogleMultiAccountHelp />}
       <Divider />
       <CalendarConnection
         provider="google"
+        refreshSignal={signal}
+        grantOutcome={grantOutcome}
+        onGrantOutcome={setGrantOutcome}
+      />
+      <Divider />
+      <ContactsConnection
+        configured={configured}
         refreshSignal={signal}
         grantOutcome={grantOutcome}
         onGrantOutcome={setGrantOutcome}

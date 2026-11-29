@@ -1,0 +1,495 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Settings > Connectors > Google > Contacts (spec 7.2, 9.4): how each linked account is used, the
+// sending switch and the question before it turns on, the status lines that are never folded, and
+// the account menu with its two confirms. Every Google call is a stub: no real account, no network.
+// Times and dates are built from the instant given, so each test passes at any hour and zone.
+
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ContactsAccount, ContactsSyncStatus, ContactsWaitingChanges } from "../lib/types";
+
+const ipc = vi.hoisted(() => ({
+  contactsGoogleStatus: vi.fn(),
+  contactsSyncStatus: vi.fn(),
+  listContactsChangesToCheck: vi.fn(),
+  contactsWaitingChanges: vi.fn(),
+  linkGoogleContacts: vi.fn(),
+  askContactsSendingConsent: vi.fn(),
+  pauseContactsSending: vi.fn(),
+  switchContactsToCopyOnce: vi.fn(),
+  stopContactsSyncing: vi.fn(),
+  forgetContactsLinks: vi.fn(),
+  syncContactsNow: vi.fn(),
+}));
+vi.mock("../lib/ipc", () => {
+  const known: Record<string, unknown> = {
+    ...ipc,
+    onPeopleChanged: vi.fn(async () => () => {}),
+    getPref: vi.fn(async () => null),
+    setPref: vi.fn(async () => {}),
+  };
+  return new Proxy(known, {
+    has: () => true,
+    get(target, prop: string) {
+      if (prop === "then") return undefined;
+      if (!(prop in target)) {
+        target[prop] = /^on[A-Z]/.test(prop) ? vi.fn(async () => () => {}) : vi.fn(async () => []);
+      }
+      return target[prop];
+    },
+  });
+});
+
+import { ThemeProvider } from "../theme";
+import { ContactsConnection } from "./ContactsConnection";
+import { formatClockIso, formatDateFull as fullDate } from "../lib/format";
+
+const ME = "me@example.com";
+const AT = "2026-11-26T09:14:00Z";
+
+const account = (over: Partial<ContactsAccount> = {}): ContactsAccount => ({
+  email: ME,
+  mode: "live",
+  signed_in: true,
+  needs_reconnect: false,
+  sending: "off",
+  links: 3,
+  label_links: 0,
+  ...over,
+});
+
+const status = (over: Partial<ContactsSyncStatus> = {}): ContactsSyncStatus => ({
+  account: ME,
+  mode: "live",
+  last_synced_at: AT,
+  signed_out: false,
+  changes_to_check: 0,
+  skipped: 0,
+  offline: false,
+  backing_off: false,
+  syncing: false,
+  error: null,
+  ...over,
+});
+
+const waiting = (over: Partial<ContactsWaitingChanges> = {}): ContactsWaitingChanges => ({
+  changes: 0,
+  deletes: 0,
+  labels_renamed: 0,
+  labels_deleted: 0,
+  ...over,
+});
+
+async function show(
+  accounts: ContactsAccount[],
+  statuses: ContactsSyncStatus[] = accounts.map((a) => status({ account: a.email, mode: a.mode })),
+  props: Partial<React.ComponentProps<typeof ContactsConnection>> = {},
+) {
+  ipc.contactsGoogleStatus.mockResolvedValue(accounts);
+  ipc.contactsSyncStatus.mockResolvedValue(statuses);
+  render(
+    <ThemeProvider>
+      <ContactsConnection configured {...props} />
+    </ThemeProvider>,
+  );
+  await act(async () => {});
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  ipc.listContactsChangesToCheck.mockResolvedValue([]);
+  ipc.contactsWaitingChanges.mockResolvedValue(waiting());
+  ipc.linkGoogleContacts.mockResolvedValue({ account: account(), sending_turned_off: false });
+  ipc.askContactsSendingConsent.mockResolvedValue(account({ sending: "on" }));
+  ipc.pauseContactsSending.mockResolvedValue(account({ sending: "paused" }));
+  ipc.switchContactsToCopyOnce.mockResolvedValue({ kept_for: [], calendar_write: false });
+  ipc.stopContactsSyncing.mockResolvedValue({ kept_for: [], calendar_write: false });
+  ipc.forgetContactsLinks.mockResolvedValue({
+    disconnect: { kept_for: [], calendar_write: false },
+    forgotten: { people: 3, labels: 0 },
+  });
+  ipc.syncContactsNow.mockResolvedValue([]);
+});
+afterEach(cleanup);
+
+/** The first account's block: the "link the next account" choice has radios of the same names. */
+const inAccount = () => within(screen.getAllByRole("listitem")[0]);
+
+const menu = async (email = ME) => {
+  fireEvent.click(screen.getByRole("button", { name: `Actions for ${email}` }));
+  await act(async () => {});
+};
+
+describe("an account that keeps in sync", () => {
+  it("shows its status line, both modes and the sending switch with its consent note", async () => {
+    await show([account()]);
+    expect(screen.getByText(`Synced ${formatClockIso(AT)}`)).toBeTruthy();
+    const keep = inAccount().getByRole("radio", { name: /Keep in sync/ }) as HTMLInputElement;
+    expect(keep.checked).toBe(true);
+    expect(
+      (inAccount().getByRole("radio", { name: /Copy once/ }) as HTMLInputElement).checked,
+    ).toBe(false);
+    const sw = screen.getByRole("switch", { name: "Send my PM changes to Google" });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText("Off")).toBeTruthy();
+    // The consent note is not folded away: it is on the page without opening anything.
+    expect(
+      screen.getByText(/see, edit, download and permanently delete your contacts/),
+    ).toBeTruthy();
+  });
+
+  it("says offline with the last time, and how many changes wait", async () => {
+    await show([account()], [status({ offline: true, changes_to_check: 3 })]);
+    expect(screen.getByText(`Offline, last synced ${formatClockIso(AT)}`)).toBeTruthy();
+    expect(screen.getByText("3 changes to check")).toBeTruthy();
+  });
+
+  it("asks Google for the extra permission when sending is turned on with nothing waiting", async () => {
+    await show([account()]);
+    fireEvent.click(screen.getByRole("switch", { name: "Send my PM changes to Google" }));
+    await act(async () => {});
+    expect(ipc.contactsWaitingChanges).toHaveBeenCalledWith(ME);
+    expect(ipc.askContactsSendingConsent).toHaveBeenCalledWith(ME);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("asks first when changes wait, naming the account and counting the deletes", async () => {
+    ipc.contactsWaitingChanges.mockResolvedValue(waiting({ changes: 12, deletes: 2 }));
+    await show([account()]);
+    fireEvent.click(screen.getByRole("switch", { name: "Send my PM changes to Google" }));
+    await act(async () => {});
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText(
+        `12 people have changes PM hasn't sent to ${ME} yet, and 2 contacts you asked PM to delete from Google. Send them now?`,
+      ),
+    ).toBeTruthy();
+    // Nothing went to Google, and nothing is asked of Google, until the answer is yes.
+    expect(ipc.askContactsSendingConsent).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await act(async () => {});
+    expect(ipc.askContactsSendingConsent).not.toHaveBeenCalled();
+    expect(ipc.pauseContactsSending).not.toHaveBeenCalled();
+  });
+
+  it("turns it on after the question is answered yes", async () => {
+    ipc.contactsWaitingChanges.mockResolvedValue(waiting({ changes: 1 }));
+    await show([account()]);
+    fireEvent.click(screen.getByRole("switch", { name: "Send my PM changes to Google" }));
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Send them now" }));
+    await act(async () => {});
+    expect(ipc.askContactsSendingConsent).toHaveBeenCalledWith(ME);
+  });
+
+  it("says it stays read-only when the edit box was left unticked", async () => {
+    ipc.askContactsSendingConsent.mockResolvedValue(account({ sending: "off" }));
+    await show([account()]);
+    fireEvent.click(screen.getByRole("switch", { name: "Send my PM changes to Google" }));
+    await act(async () => {});
+    expect(screen.getByText(/that box was left unticked/)).toBeTruthy();
+  });
+
+  it("pauses and resumes without asking Google again", async () => {
+    await show([account({ sending: "on" })]);
+    expect(screen.getByText("On")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Send my PM changes to Google" }));
+    await act(async () => {});
+    expect(ipc.pauseContactsSending).toHaveBeenCalledWith(ME, true);
+    cleanup();
+    vi.clearAllMocks();
+    ipc.contactsWaitingChanges.mockResolvedValue(waiting());
+    ipc.pauseContactsSending.mockResolvedValue(account({ sending: "on" }));
+    ipc.listContactsChangesToCheck.mockResolvedValue([]);
+    await show([account({ sending: "paused" })]);
+    expect(screen.getByText("Paused")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Send my PM changes to Google" }));
+    await act(async () => {});
+    expect(ipc.pauseContactsSending).toHaveBeenCalledWith(ME, false);
+    expect(ipc.askContactsSendingConsent).not.toHaveBeenCalled();
+  });
+
+  it("offers to ask Google again when its permission is gone", async () => {
+    await show([account({ sending: "needs_consent" })]);
+    expect(screen.getByText("Needs Google's permission again")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Ask Google again/ }));
+    await act(async () => {});
+    expect(ipc.askContactsSendingConsent).toHaveBeenCalledWith(ME);
+  });
+
+  it("switches to Copy once without signing in, and back by linking again", async () => {
+    await show([account()]);
+    fireEvent.click(inAccount().getByRole("radio", { name: /Copy once/ }));
+    await act(async () => {});
+    expect(ipc.switchContactsToCopyOnce).toHaveBeenCalledWith(ME);
+    cleanup();
+    await show([account({ mode: "once" })]);
+    fireEvent.click(inAccount().getByRole("radio", { name: /Keep in sync/ }));
+    await act(async () => {});
+    expect(ipc.linkGoogleContacts).toHaveBeenCalledWith("live", ME);
+  });
+});
+
+describe("an account copied once", () => {
+  it("shows the copy date, offers no sending switch, and Copy again signs in once more", async () => {
+    await show([account({ mode: "once" })]);
+    expect(screen.getByText(`Copied on ${fullDate(AT)}`)).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: "Send my PM changes to Google" })).toBeNull();
+    await menu();
+    fireEvent.click(screen.getByRole("button", { name: "Copy again" }));
+    await act(async () => {});
+    expect(ipc.linkGoogleContacts).toHaveBeenCalledWith("once", ME);
+  });
+});
+
+describe("an account Google signed out", () => {
+  it("says so in full, never folded, and Reconnect links the same account in its mode", async () => {
+    await show([account()], [status({ signed_out: true })]);
+    expect(
+      screen.getByText(
+        `Google signed PM out of Contacts for ${ME}. Reconnect to keep syncing. Your people are safe in PM.`,
+      ),
+    ).toBeTruthy();
+    // Nothing is sent while it is signed out.
+    expect(
+      (screen.getByRole("switch", { name: "Send my PM changes to Google" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+    await act(async () => {});
+    expect(ipc.linkGoogleContacts).toHaveBeenCalledWith("live", ME);
+  });
+
+  it("says when connecting again gave reading only, which turned sending off", async () => {
+    ipc.linkGoogleContacts.mockResolvedValue({
+      account: account(),
+      sending_turned_off: true,
+    });
+    await show([account({ needs_reconnect: true, signed_in: false })]);
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+    await act(async () => {});
+    expect(
+      screen.getByText(
+        "Connecting again gave PM reading only, so sending your changes to Google is off. Turn it on again to send them.",
+      ),
+    ).toBeTruthy();
+  });
+});
+
+describe("the account menu", () => {
+  it("asks before stopping, in the spec's words, and keeps people out of it", async () => {
+    await show([account()]);
+    await menu();
+    fireEvent.click(screen.getByRole("button", { name: "Stop syncing" }));
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText(
+        "PM stops syncing with Google Contacts. Your people stay in PM, linked to their Google contacts in case you sync again, and Google keeps its copy, photos included.",
+      ),
+    ).toBeTruthy();
+    expect(ipc.stopContactsSyncing).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stop syncing" }));
+    await act(async () => {});
+    expect(ipc.stopContactsSyncing).toHaveBeenCalledWith(ME);
+  });
+
+  it("asks before forgetting links with its exact sentence", async () => {
+    await show([account()]);
+    await menu();
+    fireEvent.click(screen.getByRole("button", { name: /Forget this account.s links/ }));
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText(
+        "PM stops syncing this account and forgets which Google contact each person is. If you link it again, every contact comes in as a new person, including people you deleted in PM. A Google delete still waiting is dropped.",
+      ),
+    ).toBeTruthy();
+    // Cancel leaves everything alone.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await act(async () => {});
+    expect(ipc.forgetContactsLinks).not.toHaveBeenCalled();
+    await menu();
+    fireEvent.click(screen.getByRole("button", { name: /Forget this account.s links/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Forget links" }));
+    await act(async () => {});
+    expect(ipc.forgetContactsLinks).toHaveBeenCalledWith(ME);
+  });
+
+  it("offers an account with only kept links a way to link again", async () => {
+    await show(
+      [account({ mode: null, signed_in: false, sending: "off" })],
+      [status({ mode: null, last_synced_at: null })],
+    );
+    expect(screen.getByText(/3 people stay linked to their Google contacts/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Link again" }));
+    await act(async () => {});
+    expect(ipc.linkGoogleContacts).toHaveBeenCalledWith("once", ME);
+  });
+});
+
+describe("linking a new account", () => {
+  it("links in the mode chosen beside the button, Copy once to begin with", async () => {
+    await show([]);
+    expect(screen.getByRole("button", { name: "Link a Google account" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Link a Google account" }));
+    await act(async () => {});
+    expect(ipc.linkGoogleContacts).toHaveBeenLastCalledWith("once", undefined);
+    fireEvent.click(screen.getByRole("radio", { name: /Keep in sync/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Link a Google account" }));
+    await act(async () => {});
+    expect(ipc.linkGoogleContacts).toHaveBeenLastCalledWith("live", undefined);
+  });
+
+  it("points at the sign-in set-up when there is no Google client yet", async () => {
+    await show([], [], { configured: false });
+    expect(screen.getByText(/to link your contacts/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Link a Google account" })).toBeNull();
+  });
+});
+
+describe("when Google's People API is off", () => {
+  it("links to the page that turns it on, from an account's last pass", async () => {
+    await show(
+      [account()],
+      [
+        status({
+          error:
+            "Google's People API isn't turned on for your project. Turn it on at https://console.cloud.google.com/apis/library/people.googleapis.com?project=demo",
+        }),
+      ],
+    );
+    const link = screen.getByRole("link", { name: "Turn on the Google People API" });
+    expect(link.getAttribute("href")).toMatch(/^https:\/\/console\.cloud\.google\.com\//);
+    // The account is linked and Sync now exists, so that is what the note points at.
+    expect(screen.getByText(/Your Google account is linked, but the/)).toBeTruthy();
+    expect(screen.getByText(/then\s+Sync now\./)).toBeTruthy();
+  });
+
+  it("does not say an account is linked when the link itself was refused", async () => {
+    ipc.linkGoogleContacts.mockRejectedValue(
+      "Google's People API isn't turned on for your Google Cloud project, so Contacts can't reach Google yet. Turn it on at https://console.cloud.google.com/apis/library/people.googleapis.com, wait a minute, then try again.",
+    );
+    await show([]);
+    fireEvent.click(screen.getByRole("button", { name: "Link a Google account" }));
+    await act(async () => {});
+    expect(screen.getByRole("link", { name: "Turn on the Google People API" })).toBeTruthy();
+    expect(screen.queryByText(/is linked, but/)).toBeNull();
+    expect(screen.getByText(/couldn't link your Google account yet/)).toBeTruthy();
+    expect(screen.getByText(/then\s+link again\./)).toBeTruthy();
+    expect(screen.queryByText(/Sync now/)).toBeNull();
+  });
+});
+
+describe("a pass that changes nothing", () => {
+  it("reads the status again while an account is syncing, so Syncing… does not stick", async () => {
+    vi.useFakeTimers();
+    try {
+      // The read right after a link catches the first pass mid-run, and the pass ends with no change,
+      // so the backend announces nothing: the next read is the only way the line learns of it.
+      ipc.contactsGoogleStatus.mockResolvedValue([account()]);
+      ipc.contactsSyncStatus
+        .mockResolvedValueOnce([status({ syncing: true, last_synced_at: null })])
+        .mockResolvedValue([status()]);
+      render(
+        <ThemeProvider>
+          <ContactsConnection configured />
+        </ThemeProvider>,
+      );
+      await act(async () => {});
+      expect(screen.getByText("Syncing…", { selector: "p" })).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2500);
+      });
+      expect(screen.getByText(`Synced ${formatClockIso(AT)}`)).toBeTruthy();
+      // Nothing is syncing now, so nothing reads again.
+      const reads = ipc.contactsSyncStatus.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(ipc.contactsSyncStatus.mock.calls.length).toBe(reads);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads twice more after a link, so a pass the first read missed still shows, and then stops", async () => {
+    vi.useFakeTimers();
+    try {
+      // The read right after the link lands before the pass has started (not syncing, nothing
+      // synced), the pass then ends with no change and announces nothing.
+      ipc.contactsGoogleStatus.mockResolvedValueOnce([]).mockResolvedValue([account()]);
+      ipc.contactsSyncStatus
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([status({ last_synced_at: null })])
+        .mockResolvedValue([status()]);
+      render(
+        <ThemeProvider>
+          <ContactsConnection configured />
+        </ThemeProvider>,
+      );
+      await act(async () => {});
+      fireEvent.click(screen.getByRole("button", { name: "Link a Google account" }));
+      await act(async () => {});
+      expect(screen.queryByText(`Synced ${formatClockIso(AT)}`)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3500);
+      });
+      expect(screen.getByText(`Synced ${formatClockIso(AT)}`)).toBeTruthy();
+      // The second extra read, and nothing after it.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(7000);
+      });
+      const reads = ipc.contactsSyncStatus.mock.calls.length;
+      expect(reads).toBe(4); // mount, the link's own, +3 s, +10 s
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120_000);
+      });
+      expect(ipc.contactsSyncStatus.mock.calls.length).toBe(reads);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not read after the screen is gone", async () => {
+    vi.useFakeTimers();
+    try {
+      ipc.contactsGoogleStatus.mockResolvedValue([]);
+      ipc.contactsSyncStatus.mockResolvedValue([]);
+      render(
+        <ThemeProvider>
+          <ContactsConnection configured />
+        </ThemeProvider>,
+      );
+      await act(async () => {});
+      fireEvent.click(screen.getByRole("button", { name: "Link a Google account" }));
+      await act(async () => {});
+      const reads = ipc.contactsSyncStatus.mock.calls.length;
+      cleanup();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(ipc.contactsSyncStatus.mock.calls.length).toBe(reads);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("forgetting an account's links", () => {
+  it("counts links, not people", async () => {
+    ipc.forgetContactsLinks.mockResolvedValue({
+      disconnect: { kept_for: [], calendar_write: false },
+      forgotten: { people: 5, labels: 1 },
+    });
+    await show([account()]);
+    await menu();
+    fireEvent.click(screen.getByRole("button", { name: /Forget this account.s links/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Forget links" }));
+    await act(async () => {});
+    expect(
+      screen.getByText(`PM forgot 5 links to Google contacts for ${ME}. Nobody was deleted.`),
+    ).toBeTruthy();
+  });
+});

@@ -30,8 +30,7 @@
 //!   holding ids (spec 2.2).
 //!
 //! Not model-path code: nothing here may be named from `chat`, `briefing`, `mods` or the MCP tools
-//! (E13; the fence that fails the build on it, `scripts/check-contacts-write-fence.mjs`, arrives
-//! with PR B).
+//! (E13; the fence that fails the build on it is `scripts/check-contacts-write-fence.mjs`, I-40).
 
 pub mod card;
 pub mod dupes;
@@ -40,6 +39,7 @@ pub mod fold;
 pub mod import;
 pub mod meet;
 pub mod merge;
+pub mod outbox;
 pub mod partial_date;
 pub mod sources;
 pub mod timeline;
@@ -88,10 +88,10 @@ pub const DETAIL_KINDS: [&str; 12] = [
     "location",
 ];
 /// `person_sources.provider` (and `label_sources.provider`). `icloud` comes later.
-#[allow(dead_code)] // PR B (Google sync) reads the list; a test pins its width until then
+#[allow(dead_code)] // the sync names the members; a test pins the list's width (I-12)
 pub const PROVIDERS: [&str; 2] = [PROVIDER_VCARD, PROVIDER_GOOGLE];
 /// `person_sources.state`.
-#[allow(dead_code)] // PR B (Google sync) reads the list; a test pins its width until then
+#[allow(dead_code)] // the sync names the members; a test pins the list's width (I-12)
 pub const SOURCE_STATES: [&str; 6] = [
     STATE_LINKED,
     STATE_PENDING_CREATE,
@@ -136,18 +136,15 @@ impl LeapDay {
 
 /// A card imported from a vCard file.
 pub const PROVIDER_VCARD: &str = "vcard";
-/// A Google contact (the Google PR).
+/// A Google contact.
 pub const PROVIDER_GOOGLE: &str = "google";
 pub const STATE_LINKED: &str = "linked";
-#[allow(dead_code)] // PR B (Google sync) sets these states
 pub const STATE_PENDING_CREATE: &str = "pending_create";
 /// The user ticked "Also delete them from Google" and Google's delete is not confirmed yet.
 pub const STATE_PENDING_DELETE: &str = "pending_delete";
-#[allow(dead_code)] // PR B (Google sync) sets these states
 pub const STATE_GONE: &str = "gone";
 /// A tombstone holding ids only.
 pub const STATE_IGNORED: &str = "ignored";
-#[allow(dead_code)] // PR B (Google sync) sets these states
 pub const STATE_LOCAL_ONLY: &str = "local_only";
 
 const KIND_EMAIL: &str = "email";
@@ -869,6 +866,85 @@ pub(crate) fn rekey_person(tx: &Connection, person_id: i64) -> Result<()> {
     Ok(())
 }
 
+/// What a display name is composed from: the stored display name, the name parts, and the
+/// `(kind, value)` details in display order.
+type NameAndDetails = (String, NameParts, Vec<(String, String)>);
+
+/// A person's stored name parts and `(kind, value)` details in display order, for composing the name
+/// they would be called by. `None` for an unknown id.
+fn stored_name_and_details(conn: &Connection, person_id: i64) -> Result<Option<NameAndDetails>> {
+    type Row = (
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+    let row: Option<Row> = conn
+        .query_row(
+            "SELECT display_name, given_name, middle_name, family_name, name_prefix, name_suffix \
+               FROM people WHERE id = ?1",
+            params![person_id],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((display, given, middle, family, prefix, suffix)) = row else {
+        return Ok(None);
+    };
+    let mut stmt = conn.prepare(
+        "SELECT kind, value FROM person_details WHERE person_id = ?1 ORDER BY kind, position, id",
+    )?;
+    let pairs = stmt
+        .query_map(params![person_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<std::result::Result<Vec<(String, String)>, _>>()?;
+    Ok(Some((
+        display,
+        NameParts {
+            prefix: prefix.unwrap_or_default(),
+            given: given.unwrap_or_default(),
+            middle: middle.unwrap_or_default(),
+            family: family.unwrap_or_default(),
+            suffix: suffix.unwrap_or_default(),
+        },
+        pairs,
+    )))
+}
+
+/// Whether a person's display name is still the one their parts compose (it was never typed, spec
+/// 2.2). The sync asks before it changes a person's parts, so a name the user typed is left alone
+/// and one that follows the parts keeps following them.
+pub(crate) fn display_follows_parts(conn: &Connection, person_id: i64) -> Result<bool> {
+    Ok(stored_name_and_details(conn, person_id)?
+        .is_some_and(|(display, name, pairs)| display == compose_display_name(&name, &pairs)))
+}
+
+/// Set a person's display name to the one their parts now compose, when that is not blank. The
+/// caller decided it should follow the parts ([`display_follows_parts`], asked before the change).
+pub(crate) fn recompose_display_name(tx: &Connection, person_id: i64) -> Result<()> {
+    require_transaction(tx)?;
+    let Some((_, name, pairs)) = stored_name_and_details(tx, person_id)? else {
+        return Ok(());
+    };
+    let (composed, _) = card::truncate_chars(&compose_display_name(&name, &pairs), VALUE_MAX);
+    if !composed.is_empty() {
+        tx.execute(
+            "UPDATE people SET display_name = ?2 WHERE id = ?1",
+            params![person_id, composed],
+        )?;
+    }
+    Ok(())
+}
+
 // --- create and update ----------------------------------------------------------------------------------
 
 fn insert_detail(
@@ -1031,6 +1107,9 @@ pub fn update_person_in(
         return Err(refuse("That person is in Trash. Restore them to edit."));
     }
     let clean = clean_draft(draft)?;
+    // A save that changes a field Google holds marks the person's Google link for sending; one that
+    // changes only PM's own fields (where you met) does not.
+    let watch = outbox::Watch::begin(tx, &[id])?;
 
     // The old details, in display order, to learn whether the old name was ever typed.
     let old_details: Vec<(i64, String, String)> = {
@@ -1135,6 +1214,7 @@ pub fn update_person_in(
     }
     rekey_person(tx, id)?;
     touch_people(tx, &[id])?;
+    watch.finish(tx)?;
     let updated_at: String = tx.query_row(
         "SELECT updated_at FROM people WHERE id = ?1",
         params![id],
@@ -1558,6 +1638,7 @@ pub fn star_people_in(tx: &Connection, ids: &[i64], starred: bool) -> Result<usi
         }
     }
     touch_people(tx, &changed)?;
+    outbox::mark_dirty(tx, &changed)?;
     Ok(changed.len())
 }
 
@@ -1664,14 +1745,24 @@ pub fn rename_label_in(tx: &Connection, label_id: i64, name: &str) -> Result<()>
     if clash {
         return Err(refuse("A label with that name already exists."));
     }
-    let n = tx.execute(
+    let was: Option<String> = tx
+        .query_row(
+            "SELECT name FROM contact_labels WHERE id = ?1",
+            params![label_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(was) = was else {
+        return Err(refuse("That label isn't in PM any more."));
+    };
+    tx.execute(
         "UPDATE contact_labels SET name = ?2, name_key = ?3 WHERE id = ?1",
         params![label_id, name, key],
     )?;
-    if n == 0 {
-        return Err(refuse("That label isn't in PM any more."));
-    }
     touch_people(tx, &carriers_of(tx, label_id)?)?;
+    // Google's group is owed the new name (sent when the account is sending); the name it has now
+    // is remembered, so a listing that only moved the group's etag can't undo the rename.
+    outbox::queue_label_rename(tx, label_id, &was)?;
     Ok(())
 }
 
@@ -1694,6 +1785,8 @@ pub fn delete_label(conn: &Connection, label_id: i64) -> Result<usize> {
 pub fn delete_label_in(tx: &Connection, label_id: i64) -> Result<usize> {
     require_transaction(tx)?;
     let carriers = carriers_of(tx, label_id)?;
+    // Before the row goes: its links to Google's groups go with it, and the group is owed a delete.
+    outbox::queue_label_delete(tx, label_id)?;
     tx.execute(
         "DELETE FROM contact_labels WHERE id = ?1",
         params![label_id],
@@ -1750,6 +1843,7 @@ pub fn label_people_in(tx: &Connection, ids: &[i64], label_id: i64) -> Result<us
         added.push(id);
     }
     touch_people(tx, &added)?;
+    outbox::mark_dirty(tx, &added)?;
     Ok(added.len())
 }
 
@@ -1772,6 +1866,7 @@ pub fn unlabel_people_in(tx: &Connection, ids: &[i64], label_id: i64) -> Result<
         }
     }
     touch_people(tx, &removed)?;
+    outbox::mark_dirty(tx, &removed)?;
     Ok(removed.len())
 }
 
@@ -1835,9 +1930,10 @@ pub fn unlink_person_project_in(tx: &Connection, id: i64, project: &str) -> Resu
 
 /// Move people to Trash. `google_delete` names Google sources (by `person_sources.id`) whose
 /// contact the user also asked to delete at Google (P2's tick): each linked source with a Google
-/// id becomes `pending_delete`. It is always empty in PR A. A source that doesn't belong to one of
-/// these people is refused (nothing is written). A person already in Trash keeps the date they went
-/// in, so trashing twice never extends the 30 days. Returns how many people moved.
+/// id becomes `pending_delete`. It is empty unless the user ticked it for an account PM is sending
+/// for; the command checks the sending state before this is called. A source that doesn't belong to
+/// one of these people is refused (nothing is written). A person already in Trash keeps the date
+/// they went in, so trashing twice never extends the 30 days. Returns how many people moved.
 pub fn trash_people(conn: &Connection, ids: &[i64], google_delete: &[i64]) -> Result<usize> {
     in_tx(conn, |tx| trash_people_in(tx, ids, google_delete))
 }

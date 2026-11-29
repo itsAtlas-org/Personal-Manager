@@ -29,17 +29,29 @@ import {
   previewLines,
   restoredLine,
 } from "../../lib/peopleTransfer";
+import { chooseAccount, readLastAccount, writeLastAccount } from "../../lib/contactsPrefs";
+import {
+  googleAddedWords,
+  googleOfferCount,
+  googleReviewWords,
+  googleTickWords,
+} from "../../lib/contactsWords";
 import type { PeopleImportPreview, PeopleImportResult, PersonLabel } from "../../lib/types";
 import { Button, Callout, Dialog, Input, Select } from "../ui";
+import { useContactsWrites } from "./useContactsWrites";
 
 /** The "A new label…" choice in the label picker. */
 const NEW_LABEL = "new";
+
+/** What the Google tick did after the import: the account and how many were added, or that it
+ *  couldn't be done (the import itself stands). */
+type GoogleOutcome = { account: string; added: number } | { account: string; failed: true };
 
 type Step =
   | { kind: "picking" }
   | { kind: "failed"; words: string }
   | { kind: "preview"; preview: PeopleImportPreview }
-  | { kind: "done"; result: PeopleImportResult };
+  | { kind: "done"; result: PeopleImportResult; google: GoogleOutcome | null };
 
 interface Props {
   /** Every label there is, for the "Label everyone imported" choice. */
@@ -48,10 +60,19 @@ interface Props {
   onClose: () => void;
   /** "Review possible duplicates" was pressed after an import: the tab opens its panel. */
   onReview: () => void;
+  /** The Google accounts PM is sending for. With none, the "Also add to Google" tick isn't drawn and
+   *  an import only fills PM (P1). */
+  googleAccounts?: readonly string[];
 }
 
-export function ImportVcardDialog({ labels, onClose, onReview }: Props) {
+export function ImportVcardDialog({ labels, onClose, onReview, googleAccounts = [] }: Props) {
+  const writes = useContactsWrites();
   const [step, setStep] = useState<Step>({ kind: "picking" });
+  // P1: off until the user ticks it (an import's people start with no Google row); the account
+  // defaults to the last one used.
+  const [toGoogle, setToGoogle] = useState(false);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const account = chosen ?? chooseAccount(googleAccounts, readLastAccount());
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [labelling, setLabelling] = useState(false);
@@ -134,7 +155,19 @@ export function ImportVcardDialog({ labels, onClose, onReview }: Props) {
       const result = await commitVcardImport(preview.preview_id, { label: labelName() });
       // Imported: the backend let the parse go itself.
       held.current = null;
-      setStep({ kind: "done", result });
+      // Only people the import created with no look-alike go to Google; the rest are listed for
+      // review. A failure here never undoes the import: it is said beside the result.
+      let google: GoogleOutcome | null = null;
+      if (toGoogle && account !== null) {
+        writeLastAccount(account);
+        try {
+          const added = await writes.addPeople(result.google_ids ?? [], account);
+          google = { account, added };
+        } catch {
+          google = { account, failed: true };
+        }
+      }
+      setStep({ kind: "done", result, google });
     } catch (err) {
       if (isStalePreview(err)) {
         // The backend no longer holds it.
@@ -293,10 +326,63 @@ export function ImportVcardDialog({ labels, onClose, onReview }: Props) {
                 : "PM makes this label."}
             </p>
           )}
+          {/* Said with the label option itself, not the Google tick: a label also reaches people who
+              are already synced, whether or not anyone in this file is offered to Google. */}
+          {labelling && googleAccounts.length > 0 && (
+            <p className="mt-1 text-xs text-ink3">
+              A label on synced people also appears in Google Contacts.
+            </p>
+          )}
+          {googleAccounts.length > 0 && account !== null && googleOfferCount(step.preview) > 0 && (
+            <div className="mt-3 flex flex-col gap-1" data-help="people-import">
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  className="flex items-center gap-2 text-sm text-ink2"
+                  htmlFor={`${base}-google`}
+                >
+                  <input
+                    id={`${base}-google`}
+                    type="checkbox"
+                    className="accent-[var(--accent)]"
+                    checked={toGoogle}
+                    disabled={busy}
+                    onChange={(e) => setToGoogle(e.target.checked)}
+                  />
+                  {googleTickWords(googleOfferCount(step.preview), account)}
+                </label>
+                {googleAccounts.length > 1 && (
+                  <Select
+                    compact
+                    aria-label="Google account for these people"
+                    value={account}
+                    disabled={busy || !toGoogle}
+                    onChange={(e) => setChosen(e.target.value)}
+                  >
+                    {googleAccounts.map((a) => (
+                      <option key={a} value={a}>
+                        {a}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </div>
+              <p className="text-xs text-ink3">
+                That is the most PM adds. Anyone who turns out to match someone you have, by email,
+                phone or name, is held back, and the result says how many.
+              </p>
+              {step.preview.look_alike > 0 && (
+                <p className="text-xs text-ink3">
+                  {googleReviewWords(step.preview.look_alike)}. People who look like someone you
+                  have are not added: merge them or mark them as different people first, then switch
+                  on their Google row.
+                </p>
+              )}
+            </div>
+          )}
         </>
       )}
 
-      {step.kind === "done" && <ImportResultView result={step.result} />}
+      {step.kind === "done" && <ImportResultView result={step.result} google={step.google} />}
 
       {problem && (
         <Callout tone="danger" size="sm" className="mt-3">
@@ -307,7 +393,13 @@ export function ImportVcardDialog({ labels, onClose, onReview }: Props) {
   );
 }
 
-function ImportResultView({ result }: { result: PeopleImportResult }) {
+function ImportResultView({
+  result,
+  google,
+}: {
+  result: PeopleImportResult;
+  google: GoogleOutcome | null;
+}) {
   const back = restoredLine(result.restored);
   const kept = result.kept;
   return (
@@ -316,6 +408,16 @@ function ImportResultView({ result }: { result: PeopleImportResult }) {
         {importedLine(result)}
       </p>
       {back && <p>{back}</p>}
+      {google && (
+        <p>
+          {"failed" in google
+            ? `PM couldn't add them to Google Contacts (${google.account}). Nothing was changed there: switch it on from each person's record.`
+            : googleAddedWords(google.added, google.account)}
+        </p>
+      )}
+      {google && (result.google_review ?? 0) > 0 && (
+        <p>{googleReviewWords(result.google_review ?? 0)}</p>
+      )}
       {kept.length > 0 && (
         <div>
           <p>Kept PM's details where they differed:</p>

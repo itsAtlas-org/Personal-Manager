@@ -9,18 +9,22 @@ export const GOOGLE_PERMISSIONS_URL = "https://myaccount.google.com/permissions"
 
 /** One Google disconnect's outcome: which service left which account, and what kept PM's access. */
 export interface GoogleGrantOutcome {
-  service: "calendar" | "drive";
+  service: "calendar" | "drive" | "contacts";
   email: string;
   keptFor: GoogleUse[];
   /** A Calendar disconnect of an account whose editing was granted: the access Google keeps includes
    *  permission to change its events, which the note must say. */
   calendarWrite?: boolean;
+  /** The kept access includes permission to change the account's contacts, given when sending
+   *  changes to Google was turned on (the grant outlives that choice, whichever service left). */
+  contactsWrite?: boolean;
 }
 
 const USE_NAME: Record<GoogleUse, string> = {
   calendar: "Google Calendar",
   drive: "Google Drive",
   backup: "backups",
+  contacts: "Google Contacts",
 };
 
 /** "a", "a and b", "a, b and c". */
@@ -40,13 +44,18 @@ function joinNames(names: string[]): string {
  * couldn't manage the backups the old grant made, #600), so "disconnect that too" would be untrue.
  */
 export function googleGrantNote(outcome: GoogleGrantOutcome): string | null {
-  const { service, email, keptFor, calendarWrite } = outcome;
+  const { service, email, keptFor, calendarWrite, contactsWrite } = outcome;
   if (keptFor.length === 0) return null;
-  // Google keeps the whole grant, so the calendar write permission outlives the Calendar disconnect.
-  const including =
-    service === "calendar" && calendarWrite
-      ? ", including the permission to change its calendar events you gave when you turned on editing"
-      : "";
+  // Google keeps the whole grant, so a write permission outlives the disconnect of the service that
+  // asked for it: calendar events (Calendar's disconnect says so) and contacts (any disconnect).
+  const kept: string[] = [];
+  if (service === "calendar" && calendarWrite) {
+    kept.push("the permission to change its calendar events you gave when you turned on editing");
+  }
+  if (contactsWrite) {
+    kept.push("the permission to change its contacts you gave when you turned on sending");
+  }
+  const including = kept.length > 0 ? `, including ${kept.join(" and ")}` : "";
   const lead = `Disconnected ${email} from ${USE_NAME[service]}. PM still uses this account for ${joinNames(keptFor.map((u) => USE_NAME[u]))}, so Google keeps PM's access to it${including}.`;
   const others = keptFor.filter((u) => u !== "backup").map((u) => USE_NAME[u]);
   if (!keptFor.includes("backup")) {

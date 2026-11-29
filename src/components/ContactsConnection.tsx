@@ -1,0 +1,573 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Settings > Connectors > Google > Contacts (Contacts PR B, spec 7.2 and 9.4), between Calendar and
+// Drive. Per linked account: how it is used (Copy once, or Keep in sync), whether PM may send its
+// changes to Google, a status line that is never folded, and an account menu (Copy again, Stop
+// syncing, Forget this account's links). A new account is linked in the mode chosen beside the
+// button.
+//
+// Two rules shape it. Sending is the user's own choice and says what it does: the consent note sits
+// unfolded beside the switch, and turning it on while changes wait asks first with the account and the
+// counts (E21, I-16). And nothing here touches a person: every action changes how PM talks to Google
+// or what PM remembers of the links, never a person's details. The sign-in and its tokens live in the
+// backend; this component sees the account's address, its mode and what the sync last did.
+
+import { useState } from "react";
+import {
+  askContactsSendingConsent,
+  forgetContactsLinks,
+  linkGoogleContacts,
+  pauseContactsSending,
+  stopContactsSyncing,
+  switchContactsToCopyOnce,
+  syncContactsNow,
+} from "../lib/ipc";
+import {
+  changesWords,
+  CONSENT_NOTE,
+  CONTACTS_BLURB,
+  FORGET_CONFIRM,
+  MODE_WORDS,
+  needsReconnect,
+  notSyncingWords,
+  RECONNECT_TURNED_SENDING_OFF,
+  SENDING_WORDS,
+  statusLine,
+  STOP_CONFIRM,
+  waitingWords,
+} from "../lib/contactsWords";
+import { contactsApiDisabled } from "../lib/contactsApiDisabled";
+import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
+import type { ContactsAccount, ContactsMode, ContactsSyncStatus } from "../lib/types";
+import { useBusyRun } from "../lib/useBusyRun";
+import {
+  Button,
+  Callout,
+  ConfirmDialog,
+  Popover,
+  RadioChoice,
+  SectionInfo,
+  Skeleton,
+  Toggle,
+} from "./ui";
+import { GoogleGrantNote } from "./GoogleGrantNote";
+import { useContactsState } from "./people/useContactsState";
+import { useContactsWrites } from "./people/useContactsWrites";
+
+/** What the "send them now?" question holds while it is open. */
+interface WaitingAsk {
+  email: string;
+  words: string;
+  /** Turning it back on after a pause needs no sign-in; the first time asks Google. */
+  paused: boolean;
+}
+
+export function ContactsConnection({
+  configured,
+  refreshSignal = 0,
+  grantOutcome = null,
+  onGrantOutcome,
+}: {
+  /** The Google sign-in (the shared client) is set up. Without it nothing can be linked. */
+  configured: boolean;
+  refreshSignal?: number;
+  grantOutcome?: GoogleGrantOutcome | null;
+  onGrantOutcome?: (outcome: GoogleGrantOutcome | null) => void;
+}) {
+  const contacts = useContactsState(refreshSignal);
+  const writes = useContactsWrites();
+  const { busy, error, setError, run: runBusy } = useBusyRun();
+  const [note, setNote] = useState<string | null>(null);
+  // The mode a NEW link is made in. Copy once first: it leaves no standing access.
+  const [newMode, setNewMode] = useState<ContactsMode>("once");
+  const [stopping, setStopping] = useState<string | null>(null);
+  const [forgetting, setForgetting] = useState<string | null>(null);
+  const [asking, setAsking] = useState<WaitingAsk | null>(null);
+  // Which action the shown error came from: a link that failed linked nothing, an error from any
+  // other action or from an account's last pass belongs to an account that is linked.
+  const [errorFrom, setErrorFrom] = useState<string | null>(null);
+
+  const { accounts, statuses, loaded } = contacts;
+  const statusOf = (email: string) => statuses.find((s) => s.account === email);
+
+  // Each action starts with a clean note line (the shared latch already clears the error).
+  function run(label: string, fn: () => Promise<void>) {
+    setNote(null);
+    setErrorFrom(label);
+    onGrantOutcome?.(null);
+    return runBusy(label, fn);
+  }
+
+  // Link (or reconnect, copy again, switch to Keep in sync): Google's consent opens in the browser.
+  // The first read runs in the background; the status line fills in as it lands.
+  const link = (mode: ContactsMode, email?: string) =>
+    run(`link:${email ?? "new"}`, async () => {
+      const out = await linkGoogleContacts(mode, email);
+      setNote(
+        out.sending_turned_off
+          ? RECONNECT_TURNED_SENDING_OFF
+          : `Linked ${out.account.email}. PM is reading its contacts now.`,
+      );
+      contacts.reloadSettling();
+    });
+
+  const switchToCopyOnce = (email: string) =>
+    run(`mode:${email}`, async () => {
+      const out = await switchContactsToCopyOnce(email);
+      onGrantOutcome?.({
+        service: "contacts",
+        email,
+        keptFor: out.kept_for,
+        contactsWrite: out.contacts_write,
+      });
+      contacts.reload();
+    });
+
+  const stop = (email: string) =>
+    run(`stop:${email}`, async () => {
+      const out = await stopContactsSyncing(email);
+      onGrantOutcome?.({
+        service: "contacts",
+        email,
+        keptFor: out.kept_for,
+        contactsWrite: out.contacts_write,
+      });
+      contacts.reload();
+    });
+
+  const forget = (email: string) =>
+    run(`forget:${email}`, async () => {
+      const out = await forgetContactsLinks(email);
+      onGrantOutcome?.({
+        service: "contacts",
+        email,
+        keptFor: out.disconnect.kept_for,
+        contactsWrite: out.disconnect.contacts_write,
+      });
+      // `forgotten.people` counts link rows (a person can hold several, and a deleted contact's
+      // tombstone is one too), so it is said as links, never as a number of people.
+      setNote(
+        `PM forgot ${out.forgotten.people} ${
+          out.forgotten.people === 1 ? "link" : "links"
+        } to Google contacts for ${email}. Nobody was deleted.`,
+      );
+      contacts.reload();
+    });
+
+  const syncNow = (email: string) =>
+    run(`sync:${email}`, async () => {
+      await syncContactsNow(email);
+      contacts.reloadSettling();
+    });
+
+  // Turning sending on: Google's consent the first time (or when it must be asked again), PM's alone
+  // after a pause. Leaving the "edit" box unticked keeps the account read-only, and that is said.
+  const sendOn = (email: string, paused: boolean) =>
+    run(`sending:${email}`, async () => {
+      if (paused) {
+        await pauseContactsSending(email, false);
+      } else {
+        const out = await askContactsSendingConsent(email);
+        setNote(
+          out.sending === "on"
+            ? `PM sends your changes to ${email} now.`
+            : `Google didn't give PM permission to change contacts (that box was left unticked), so ${email} stays read-only.`,
+        );
+      }
+      contacts.reload();
+    });
+
+  const sendOff = (email: string) =>
+    run(`sending:${email}`, async () => {
+      await pauseContactsSending(email, true);
+      contacts.reload();
+    });
+
+  /** The switch was turned on: with changes waiting it asks first, naming the account and counts. */
+  async function turnOn(email: string, paused: boolean) {
+    setNote(null);
+    let words: string | null;
+    try {
+      words = waitingWords(email, await writes.waiting(email));
+    } catch (e) {
+      setError(String(e));
+      return;
+    }
+    if (words === null) {
+      void sendOn(email, paused);
+      return;
+    }
+    setAsking({ email, words, paused });
+  }
+
+  // The People API switched off in the user's Cloud project shows up in an action's error or in an
+  // account's last pass; either way the answer is the same enable link.
+  const fromAction = contactsApiDisabled(error);
+  const apiDisabled =
+    fromAction ?? statuses.map((s) => contactsApiDisabled(s.error)).find((d) => d !== null) ?? null;
+  // Google answers the sign-in's first question ("which account is this?") before anything is saved,
+  // so a link that met the closed API linked nothing: the words must not say it did.
+  const linkFailed = fromAction !== null && errorFrom?.startsWith("link:") === true;
+  const anyBusy = busy != null;
+
+  return (
+    <div data-help="settings-contacts">
+      <span className="text-sm font-medium text-ink">Contacts</span>
+      <SectionInfo title="What does Contacts do?">
+        <p>{CONTACTS_BLURB}</p>
+      </SectionInfo>
+
+      {!configured && (
+        <p className="mt-2 text-xs text-ink4">
+          Set up <span className="text-ink2">Google sign-in</span> above to link your contacts.
+        </p>
+      )}
+
+      {configured && !loaded && (
+        <div className="mt-3 flex flex-col gap-1.5">
+          <Skeleton className="h-7 w-full" />
+        </div>
+      )}
+
+      {accounts.length > 0 && (
+        <ul className="mt-3 divide-y divide-rule rounded-[var(--radius)] border border-border">
+          {accounts.map((a) => (
+            <li key={a.email} className="px-3 py-2">
+              <AccountBlock
+                account={a}
+                status={statusOf(a.email)}
+                busy={busy}
+                configured={configured}
+                onSwitchMode={(mode) =>
+                  mode === "once" ? switchToCopyOnce(a.email) : link(mode, a.email)
+                }
+                onLink={(mode) => link(mode, a.email)}
+                onSendOn={() => void turnOn(a.email, a.sending === "paused")}
+                onAskAgain={() => void turnOn(a.email, false)}
+                onSendOff={() => sendOff(a.email)}
+                onSync={() => syncNow(a.email)}
+                onStop={() => setStopping(a.email)}
+                onForget={() => setForgetting(a.email)}
+                newMode={newMode}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {configured && (
+        <div className="mt-3 flex flex-col gap-1">
+          <p className="px-2 text-xs text-ink4">How should PM link the next account?</p>
+          <RadioChoice
+            name="contacts-new-mode"
+            value="once"
+            current={newMode}
+            onSelect={setNewMode}
+            label={MODE_WORDS.once.label}
+            detail={MODE_WORDS.once.detail}
+            disabled={anyBusy}
+          />
+          <RadioChoice
+            name="contacts-new-mode"
+            value="live"
+            current={newMode}
+            onSelect={setNewMode}
+            label={MODE_WORDS.live.label}
+            detail={MODE_WORDS.live.detail}
+            disabled={anyBusy}
+          />
+          <div className="mt-1">
+            <Button
+              variant={accounts.length === 0 ? "primary" : "secondary"}
+              onClick={() => void link(newMode)}
+              disabled={anyBusy}
+            >
+              {busy === "link:new"
+                ? "Waiting for Google…"
+                : accounts.length === 0
+                  ? "Link a Google account"
+                  : "Link another account"}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {note && <p className="mt-2 text-xs text-st-quick">{note}</p>}
+      <GoogleGrantNote outcome={grantOutcome?.service === "contacts" ? grantOutcome : null} />
+      {apiDisabled ? (
+        <Callout className="mt-2">
+          <p>
+            {linkFailed
+              ? "PM couldn't link your Google account yet: the"
+              : "Your Google account is linked, but the"}{" "}
+            <span className="font-medium">Google People API</span> isn&apos;t turned on in your
+            Google Cloud project yet.
+          </p>
+          <p className="mt-1">
+            <a
+              href={apiDisabled.enableUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="text-accent-text underline hover:brightness-110"
+            >
+              Turn on the Google People API
+            </a>{" "}
+            (with your project selected), give it a minute, then{" "}
+            {linkFailed ? "link again." : "Sync now."}
+          </p>
+        </Callout>
+      ) : (
+        error && (
+          <Callout as="p" className="mt-2">
+            {error}
+          </Callout>
+        )
+      )}
+
+      <ConfirmDialog
+        open={stopping !== null}
+        title="Stop syncing with Google Contacts?"
+        confirmLabel="Stop syncing"
+        initialFocus="cancel"
+        helpId="settings-contacts"
+        onConfirm={() => {
+          const email = stopping;
+          setStopping(null);
+          if (email) void stop(email);
+        }}
+        onClose={() => setStopping(null)}
+      >
+        {STOP_CONFIRM}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={forgetting !== null}
+        title="Forget this account's links?"
+        confirmLabel="Forget links"
+        danger
+        initialFocus="cancel"
+        helpId="settings-contacts"
+        onConfirm={() => {
+          const email = forgetting;
+          setForgetting(null);
+          if (email) void forget(email);
+        }}
+        onClose={() => setForgetting(null)}
+      >
+        {FORGET_CONFIRM}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={asking !== null}
+        title="Send your waiting changes?"
+        confirmLabel="Send them now"
+        initialFocus="cancel"
+        helpId="settings-contacts-writing"
+        onConfirm={() => {
+          const ask = asking;
+          setAsking(null);
+          if (ask) void sendOn(ask.email, ask.paused);
+        }}
+        onClose={() => setAsking(null)}
+      >
+        {asking?.words}
+      </ConfirmDialog>
+    </div>
+  );
+}
+
+/** One linked account: its address, how it is used, whether PM sends for it, its status and menu. */
+function AccountBlock({
+  account: a,
+  status,
+  busy,
+  configured,
+  newMode,
+  onSwitchMode,
+  onLink,
+  onSendOn,
+  onAskAgain,
+  onSendOff,
+  onSync,
+  onStop,
+  onForget,
+}: {
+  account: ContactsAccount;
+  status: ContactsSyncStatus | undefined;
+  busy: string | null;
+  configured: boolean;
+  newMode: ContactsMode;
+  onSwitchMode: (mode: ContactsMode) => void;
+  onLink: (mode: ContactsMode) => void;
+  onSendOn: () => void;
+  onAskAgain: () => void;
+  onSendOff: () => void;
+  onSync: () => void;
+  onStop: () => void;
+  onForget: () => void;
+}) {
+  const anyBusy = busy != null;
+  const reconnect = needsReconnect(a, status);
+  const line = statusLine(a, status);
+  const changes = status?.changes_to_check ?? 0;
+  const live = a.mode === "live";
+  const labelId = `contacts-send-${a.email}`;
+  const sending = a.sending;
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate text-sm text-ink">{a.email}</span>
+        <div className="flex shrink-0 items-center gap-1">
+          {reconnect && (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={anyBusy || !configured}
+              onClick={() => onLink(a.mode ?? newMode)}
+            >
+              {busy === `link:${a.email}` ? "Waiting for Google…" : "Reconnect"}
+            </Button>
+          )}
+          {live && !reconnect && (
+            <Button size="sm" variant="secondary" disabled={anyBusy} onClick={onSync}>
+              {busy === `sync:${a.email}` || status?.syncing ? "Syncing…" : "Sync now"}
+            </Button>
+          )}
+          <Popover
+            ariaLabel={`Actions for ${a.email}`}
+            trigger={({ open, toggle }) => (
+              <Button
+                variant="tertiary"
+                size="sm"
+                aria-haspopup="true"
+                aria-expanded={open}
+                aria-label={`Actions for ${a.email}`}
+                disabled={anyBusy}
+                onClick={toggle}
+              >
+                …
+              </Button>
+            )}
+            panelClassName="min-w-[14rem] p-2"
+          >
+            {({ close }) => (
+              <div className="flex flex-col gap-1">
+                {a.mode === "once" && (
+                  <Button
+                    variant="tertiary"
+                    size="xs"
+                    className="justify-start"
+                    onClick={() => {
+                      close();
+                      onLink("once");
+                    }}
+                  >
+                    Copy again
+                  </Button>
+                )}
+                {a.mode !== null && (
+                  <Button
+                    variant="tertiary"
+                    size="xs"
+                    className="justify-start"
+                    onClick={() => {
+                      close();
+                      onStop();
+                    }}
+                  >
+                    Stop syncing
+                  </Button>
+                )}
+                <Button
+                  variant="tertiary"
+                  size="xs"
+                  className="justify-start hover:text-st-due"
+                  onClick={() => {
+                    close();
+                    onForget();
+                  }}
+                >
+                  Forget this account&rsquo;s links
+                </Button>
+              </div>
+            )}
+          </Popover>
+        </div>
+      </div>
+
+      {/* Status lines are never folded: a sign-out or an offline account must be seen. */}
+      {line && (
+        <p
+          data-help={reconnect ? "connectors-google-multiaccount" : undefined}
+          className={`mt-1 text-xs ${reconnect ? "text-st-due" : "text-ink3"}`}
+        >
+          {line}
+        </p>
+      )}
+      {changes > 0 && <p className="mt-0.5 text-xs text-ink3">{changesWords(changes)}</p>}
+      {a.mode === null && (
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+          <p className="min-w-0 text-xs text-ink3">{notSyncingWords(a)}</p>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={anyBusy || !configured}
+            onClick={() => onLink(newMode)}
+          >
+            Link again
+          </Button>
+        </div>
+      )}
+
+      {a.mode !== null && (
+        <div className="mt-1.5 flex flex-col">
+          <RadioChoice
+            name={`contacts-mode-${a.email}`}
+            value="once"
+            current={a.mode}
+            onSelect={onSwitchMode}
+            label={MODE_WORDS.once.label}
+            detail={MODE_WORDS.once.detail}
+            disabled={anyBusy || (reconnect && a.mode === "live")}
+          />
+          <RadioChoice
+            name={`contacts-mode-${a.email}`}
+            value="live"
+            current={a.mode}
+            onSelect={onSwitchMode}
+            label={MODE_WORDS.live.label}
+            detail={MODE_WORDS.live.detail}
+            disabled={anyBusy || !configured}
+          />
+        </div>
+      )}
+
+      {live && a.signed_in && (
+        <div className="mt-2 flex flex-col gap-1.5" data-help="settings-contacts-writing">
+          <div className="flex items-center justify-between gap-3">
+            <span id={labelId} className="text-sm text-ink2">
+              Send my PM changes to Google
+            </span>
+            <span className="flex shrink-0 items-center gap-2">
+              <span className="text-xs text-ink3">{SENDING_WORDS[sending]}</span>
+              <Toggle
+                checked={sending === "on" || sending === "needs_consent"}
+                aria-labelledby={labelId}
+                disabled={anyBusy || reconnect}
+                onChange={(next) => (next ? onSendOn() : onSendOff())}
+              />
+            </span>
+          </div>
+          {sending === "needs_consent" && (
+            <div>
+              <Button size="sm" variant="secondary" disabled={anyBusy} onClick={onAskAgain}>
+                {busy === `sending:${a.email}` ? "Waiting for Google…" : "Ask Google again…"}
+              </Button>
+            </div>
+          )}
+          {/* Beside the switch, never folded: it is what turning it on lets PM do. */}
+          <p className="text-xs text-ink4">{CONSENT_NOTE}</p>
+        </div>
+      )}
+    </div>
+  );
+}

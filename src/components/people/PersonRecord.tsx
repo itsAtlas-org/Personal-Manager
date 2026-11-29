@@ -40,13 +40,15 @@ import {
   sectionHasContent,
   SECTION_KINDS,
   SECTION_TITLES,
-  sourceLine,
   type SectionId,
 } from "../../lib/personRecord";
 import type { LeapDay, Person, PersonDetail, PersonLabel, PersonRow } from "../../lib/types";
 import { Button, Callout, Collapsible, Popover, Skeleton } from "../ui";
+import { ChangesToCheck } from "./ChangesToCheck";
 import { LabelPicker } from "./LabelPicker";
 import { PersonProjects } from "./PersonProjects";
+import { SourcesSection } from "./SourcesSection";
+import { NO_CONTACTS, sourcesWorthShowing, type ContactsState } from "./useContactsState";
 
 interface Props {
   /** The list's row for them: the header until their full record arrives. */
@@ -67,6 +69,9 @@ interface Props {
   timeline?: (person: Person, today: Date) => ReactNode;
   /** "Log a meeting": open the entry dialog for this person. Without it the button is not drawn. */
   onLogMeeting?: () => void;
+  /** What the tab knows about Google Contacts: the accounts, which are sending, and what waits.
+   *  Without it the record draws no Google controls. */
+  contacts?: ContactsState;
 }
 
 /** A person from `getPerson`, or null when what came back isn't one. */
@@ -101,6 +106,7 @@ export function PersonRecord({
   onOpenProject,
   timeline,
   onLogMeeting,
+  contacts = NO_CONTACTS,
 }: Props) {
   const [person, setPerson] = useState<Person | null>(null);
   const [failed, setFailed] = useState(false);
@@ -242,6 +248,19 @@ export function PersonRecord({
 
       {person ? (
         <>
+          {/* Fields both sides changed: the answers sit here, on the person. A contact deleted in
+              Google is answered on its Sources row, so it isn't asked twice on one screen. */}
+          <ChangesToCheck
+            changes={contacts.changes.filter(
+              (c) => c.kind === "conflicts" && c.person_id === person.id,
+            )}
+            isSendingFor={contacts.isSendingFor}
+            showPerson={false}
+            onAnswered={() => {
+              contacts.reload();
+            }}
+            className="rounded-[var(--radius)] border border-border p-3"
+          />
           <Sections
             person={person}
             today={today}
@@ -251,7 +270,11 @@ export function PersonRecord({
             onOpenProject={onOpenProject}
           />
           {timeline?.(person, today)}
-          <SourcesSection person={person} />
+          {sourcesWorthShowing(person, contacts, trashed) && (
+            <RecordSection id="sources">
+              <SourcesSection person={person} contacts={contacts} trashed={trashed} run={run} />
+            </RecordSection>
+          )}
         </>
       ) : failed ? (
         <Callout tone="danger" size="sm">
@@ -529,19 +552,6 @@ function Sections({
         </div>
       )}
     </>
-  );
-}
-
-function SourcesSection({ person }: { person: Person }) {
-  if (person.sources.length === 0) return null;
-  return (
-    <RecordSection id="sources">
-      <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-ink3">
-        {person.sources.map((s) => (
-          <li key={s.id}>{sourceLine(s)}</li>
-        ))}
-      </ul>
-    </RecordSection>
   );
 }
 

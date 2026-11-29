@@ -106,6 +106,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: contacts-write-fence
+        name: contacts writes to Google stay fenced off from every model path
+        entry: just contacts-write-fence
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: tasks-emit
         name: the task list's change event has one emit
         entry: just tasks-emit

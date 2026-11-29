@@ -1,0 +1,358 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The contacts write fence's own rules. Each case builds the smallest tree that breaks one rule, on
+// top of a baseline that passes, so the failure a test sees is its own.
+//
+// Importing the module does not run the gate — entry-point guard at the bottom of it.
+
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  ACCOUNT_COMMANDS,
+  MAY_NAME_ADDRESS_BOOK,
+  scan,
+  WRITE_COMMANDS,
+} from "./check-contacts-write-fence.mjs";
+
+const roots = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+/** A tree that passes: the write module, its registration, the wrappers, the hook, and enough
+ *  model-path modules for the floor. `extra` adds or replaces files (`null` removes one). */
+function fixture(extra = {}) {
+  const commands = [...WRITE_COMMANDS.map(([c]) => c), ...ACCOUNT_COMMANDS].map(
+    (c) => `#[tauri::command]\npub async fn ${c}() {}\n`,
+  );
+  const wrappers = WRITE_COMMANDS.map(
+    ([c, w]) => `export const ${w} = (id: string) =>\n  invoke<void>("${c}", { id });\n`,
+  );
+  const files = {
+    "src-tauri/src/lib.rs":
+      `mod contacts_sync;\nmod llm_gateway;\n` +
+      WRITE_COMMANDS.map(([c]) => `commands::${c},\n`).join(""),
+    "src-tauri/src/commands/contacts_google.rs":
+      `use crate::contacts_sync;\n${commands.join("")}` +
+      `pub(crate) fn contacts_wire() {}\n` +
+      `mod contacts_io { fn send() { crate::google::authorized_send_with(); } }\n` +
+      `#[cfg(test)]\nmod tests { fn t() { let _ = "people.googleapis.com"; } }\n`,
+    "src-tauri/src/contacts_sync/mod.rs": `fn wire() { crate::commands::contacts_wire(); }`,
+    "src-tauri/src/people_google/plan.rs": `const API: &str = "https://people.googleapis.com/v1";\nenum Verb { Post }`,
+    "src-tauri/src/contacts_accounts.rs": `const ME_URL: &str = "https://people.googleapis.com/v1/people/me";`,
+    "src-tauri/src/people/outbox.rs": `pub fn mark_dirty() {}`,
+    "src-tauri/src/commands/people.rs": `use crate::people::list_people;`,
+    "src-tauri/src/commands/mod.rs": `pub mod people;\npub use contacts_google::*;`,
+    "src-tauri/src/db/migrations.rs": `// people::PROVIDERS`,
+    "src-tauri/src/mods/host.rs": `fn host() {}`,
+    "src-tauri/src/mcp_shim.rs": `fn shim() {}`,
+    "src/lib/ipc.ts": `export const syncContactsNow = () => invoke<number>("sync_contacts_now");\n${wrappers.join("")}export const last = 1;\n`,
+    "src/components/people/useContactsWrites.ts": `import { answerContactsConflict } from "../../lib/ipc";`,
+    "src/components/people/PeopleView.tsx": `import { listPeople } from "../../lib/ipc";`,
+    "eslint.config.js": `const CONTACTS_WRITES = {\n  regex: "(^|/)ipc$",\n  importNames: [${WRITE_COMMANDS.map(([, w]) => `"${w}"`).join(", ")}],\n};`,
+  };
+  for (let i = 0; i < 10; i++) {
+    files[`src-tauri/src/model_${i}.rs`] =
+      `use crate::llm_gateway::complete;\nfn f() { tasks::upcoming(); }`;
+  }
+  Object.assign(files, extra);
+  const root = mkdtempSync(join(tmpdir(), "pm-contacts-fence-"));
+  roots.push(root);
+  for (const [path, text] of Object.entries(files)) {
+    if (text === null) continue;
+    mkdirSync(join(root, dirname(path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return root;
+}
+
+const problems = (extra) => scan(fixture(extra)).problems.join("\n");
+
+describe("contacts write fence", () => {
+  it("passes on the real tree", () => {
+    const root = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+    const result = scan(root);
+    expect(result.problems).toEqual([]);
+    expect(result.modelPath).toBeGreaterThanOrEqual(10);
+  });
+
+  it("passes on its baseline fixture", () => {
+    expect(scan(fixture()).problems).toEqual([]);
+  });
+
+  it("refuses a write command named outside its module, lib.rs and ipc.ts", () => {
+    expect(
+      problems({ "src-tauri/src/commands/assistant.rs": `// calls switch_person_in_google` }),
+    ).toMatch(/assistant\.rs:1 names the contacts write command `switch_person_in_google`/);
+  });
+
+  it("refuses a write wrapper anywhere but the People hook", () => {
+    // A namespace import gets past an import rule; the name still shows.
+    expect(
+      problems({
+        "src/components/chat/ChatView.tsx": `import * as ipc from "../../lib/ipc";\nipc.addPeopleToGoogle([], "a");`,
+      }),
+    ).toMatch(/ChatView\.tsx:2 names the contacts write wrapper `addPeopleToGoogle`/);
+  });
+
+  it("lets tests name the wrappers and commands", () => {
+    expect(
+      problems({
+        "src/components/people/useContactsWrites.test.ts": `vi.mock("retryGoogleCreate"); // retry_google_create`,
+      }),
+    ).toBe("");
+  });
+
+  it("keeps the sender private to its module, and its wire to the sync's one call", () => {
+    expect(problems({ "src-tauri/src/drive.rs": `use super::contacts_io;` })).toMatch(
+      /drive\.rs:1 names `contacts_io`/,
+    );
+    expect(problems({ "src-tauri/src/flags.rs": `fn f() { contacts_wire(); }` })).toMatch(
+      /flags\.rs:1 names `contacts_wire`/,
+    );
+  });
+
+  it("refuses a model path that names the write path, the address book or the People API", () => {
+    const briefing = (body) =>
+      problems({ "src-tauri/src/briefing.rs": `use crate::openrouter::complete;\n${body}` });
+    expect(briefing(`use crate::commands::contacts_google;`)).toMatch(
+      /briefing\.rs:2 is on a model path .* names the contacts write commands' module/,
+    );
+    expect(briefing(`use crate::people::list_people;`)).toMatch(/names the address book/);
+    expect(briefing(`use crate::commands::people::search_people;`)).toMatch(
+      /names the address book's commands/,
+    );
+    expect(briefing(`google::authorized_send(&c, k, b);`)).toMatch(
+      /names an authorised Google request/,
+    );
+    expect(briefing(`let u = "https://people.googleapis.com/v1/people/me";`)).toMatch(
+      /names the Google People API/,
+    );
+    expect(briefing(`answer_contacts_deleted(app)`)).toMatch(/names the `answer_contacts_deleted`/);
+    expect(briefing(`use crate::contacts_sync::outbound;`)).toMatch(
+      /names the Google Contacts sync/,
+    );
+  });
+
+  it("lets the project rename stamp the people it touches, and nothing else of people::", () => {
+    const projects = (body) =>
+      problems({ "src-tauri/src/projects.rs": `use crate::openrouter::complete;\n${body}` });
+    expect(projects(`crate::people::touch_people(conn, &ids)?;`)).toBe("");
+    expect(projects(`crate::people::list_people(conn)?;`)).toMatch(/projects\.rs:2/);
+  });
+
+  it("keeps a mod's Rust and the MCP server off the address book", () => {
+    expect(
+      problems({ "src-tauri/src/mods/handlers.rs": `use crate::people::get_person;` }),
+    ).toMatch(/handlers\.rs:1 is a mod's or the MCP server's Rust and names the address book/);
+    expect(
+      problems({ "src-tauri/src/mcp_shim/tools.rs": `use crate::people::search_people;` }),
+    ).toMatch(/tools\.rs:1 is a mod's or the MCP server's Rust and names the address book/);
+  });
+
+  it("denies by default: a module off the allow-list can't name the address book, gateway or not", () => {
+    // Nothing here calls a gateway, so rule 4 can't see it; the allow-list does.
+    expect(problems({ "src-tauri/src/new_helper.rs": `use crate::people::list_people;` })).toMatch(
+      /new_helper\.rs:1 names the address book \(E13\) but is not on MAY_NAME_ADDRESS_BOOK/,
+    );
+    expect(
+      problems({ "src-tauri/src/calendar_ask.rs": `use crate::people_google::map::to_card;` }),
+    ).toMatch(
+      /calendar_ask\.rs:1 names the Google Contacts core but is not on MAY_NAME_ADDRESS_BOOK/,
+    );
+    expect(
+      problems({ "src-tauri/src/commands/briefing.rs": `use crate::contacts_sync::status;` }),
+    ).toMatch(/briefing\.rs:1 names the Google Contacts sync but is not on/);
+    // A file inside an allowed folder is covered, as is the project rename's one timestamp call.
+    expect(problems({ "src-tauri/src/people/new_part.rs": `use crate::people_google::map;` })).toBe(
+      "",
+    );
+    expect(
+      problems({ "src-tauri/src/projects.rs": `crate::people::touch_people(conn, &ids)?;` }),
+    ).toBe("");
+    // A comment is a mention, not a use; test code does not ship.
+    expect(
+      problems({
+        "src-tauri/src/calendar.rs": `/// read like \`people::meet\`\nfn f() {}\n#[cfg(test)]\nmod t { use crate::people::x; }`,
+      }),
+    ).toBe("");
+  });
+
+  it("reads the shipped code after an early test-only item, not just up to it", () => {
+    const hit = /new_helper\.rs:\d+ names the address book/;
+    // A test-only fn, with a brace inside a string in it, then shipped code naming the address book.
+    expect(
+      problems({
+        "src-tauri/src/new_helper.rs": `#[cfg(test)]\nfn helper() { let _ = "{"; let _ = '}'; }\nfn real() { crate::people::list_people(); }`,
+      }),
+    ).toMatch(hit);
+    // A test-only `use` and an extra attribute before the item.
+    expect(
+      problems({
+        "src-tauri/src/new_helper.rs": `#[cfg(test)]\nuse crate::x;\n#[cfg(test)]\n#[allow(dead_code)]\nfn h() {}\nuse crate::people::list_people;`,
+      }),
+    ).toMatch(hit);
+    // An out-of-line test module declaration (with or without a #[path]) is one line, not the end
+    // of the file.
+    expect(
+      problems({
+        "src-tauri/src/new_helper.rs": `#[cfg(test)]\nmod x_tests;\nfn real() { crate::people::list_people(); }`,
+      }),
+    ).toMatch(hit);
+    expect(
+      problems({
+        "src-tauri/src/new_helper.rs": `#[cfg(test)]\n#[path = "t.rs"]\nmod x_tests;\nfn real() { crate::people::list_people(); }`,
+      }),
+    ).toMatch(hit);
+    // A comment or a string that mentions the tag hides nothing.
+    expect(
+      problems({
+        "src-tauri/src/new_helper.rs": `// see #[cfg(test)] below\nfn real() { crate::people::list_people(); }`,
+      }),
+    ).toMatch(hit);
+    expect(
+      problems({
+        "src-tauri/src/new_helper.rs": `const T: &str = "#[cfg(test)]";\nfn real() { crate::people::list_people(); }`,
+      }),
+    ).toMatch(hit);
+    // What the test-only item itself names is not shipped, and a test module still ends the file.
+    expect(
+      problems({
+        "src-tauri/src/new_helper.rs": `#[cfg(test)]\nfn h() { crate::people::list_people(); }\nfn real() {}\n#[cfg(test)]\nmod t { use crate::people::x; }`,
+      }),
+    ).toBe("");
+  });
+
+  it("reports a file that is both on a model path and off the allow-list once", () => {
+    const text = problems({
+      "src-tauri/src/briefing.rs": `use crate::openrouter::complete;\nuse crate::people::list_people;`,
+    });
+    expect(text.match(/briefing\.rs/g)).toHaveLength(1);
+  });
+
+  it("fails when an allow-list entry has no file, so it can't go stale", () => {
+    expect(problems({ "src-tauri/src/db/migrations.rs": null })).toMatch(
+      /MAY_NAME_ADDRESS_BOOK lists `src-tauri\/src\/db\/migrations\.rs` with no reason or no such file/,
+    );
+  });
+
+  it("gives every allow-list entry a reason", () => {
+    for (const [entry, reason] of MAY_NAME_ADDRESS_BOOK) {
+      expect(reason.trim(), entry).not.toBe("");
+    }
+  });
+
+  it("counts a model gateway as a model path even when it names no other gateway", () => {
+    expect(
+      problems({ "src-tauri/src/openrouter.rs": `fn send() { google::authorized_send(); }` }),
+    ).toMatch(/openrouter\.rs:1 is on a model path/);
+  });
+
+  it("refuses a model call on the write path", () => {
+    expect(
+      problems({ "src-tauri/src/contacts_sync/outbound.rs": `use crate::openrouter::chat;` }),
+    ).toMatch(/outbound\.rs:1 is on the contacts write path and calls a model/);
+    expect(problems({ "src-tauri/src/people/outbox.rs": `use crate::llm_gateway::run;` })).toMatch(
+      /outbox\.rs:1 is on the contacts write path and calls a model/,
+    );
+  });
+
+  it("refuses a second sender: another module with the People API URL that can send a write", () => {
+    expect(
+      problems({
+        "src-tauri/src/people_google/plan.rs": `const API: &str = "https://people.googleapis.com/v1";\nfn go(c: C) { c.patch(u); }`,
+      }),
+    ).toMatch(/plan\.rs:2 holds a Google People API URL and can send more than a read/);
+    expect(
+      problems({
+        "src-tauri/src/contacts_accounts.rs": `const ME_URL: &str = "https://people.googleapis.com/v1/people/me";\nfn f() { google::authorized_send(); }`,
+      }),
+    ).toMatch(/contacts_accounts\.rs:2 holds a Google People API URL/);
+  });
+
+  it("refuses a second sender built from a request plan, though it never names the URL", () => {
+    expect(
+      problems({
+        "src-tauri/src/contacts_sync/other.rs": `use crate::people_google::plan::RequestPlan;\nfn go(p: RequestPlan) { google::authorized_send_with(t, p.url); }`,
+      }),
+    ).toMatch(/other\.rs:2 takes a People API request plan and sends an authorised request/);
+    // Building and passing plans is the sync's job; only sending them is the one path's.
+    expect(
+      problems({
+        "src-tauri/src/contacts_sync/other.rs": `use crate::people_google::plan::RequestPlan;\nfn go(p: RequestPlan) -> RequestPlan { p }`,
+      }),
+    ).not.toMatch(/other\.rs/);
+  });
+
+  it("fails when the module's commands drift from the fence's lists", () => {
+    const base = fixture();
+    const module = "src-tauri/src/commands/contacts_google.rs";
+    const extraCommand = problems({
+      [module]:
+        `#[tauri::command]\npub async fn wipe_everything() {}\n` +
+        `mod contacts_io {}\n` +
+        [...WRITE_COMMANDS.map(([c]) => c), ...ACCOUNT_COMMANDS]
+          .map((c) => `#[tauri::command]\npub async fn ${c}() {}\n`)
+          .join(""),
+    });
+    expect(extraCommand).toMatch(
+      /defines the commands \[.*wipe_everything.*\] but this fence lists/,
+    );
+    expect(base).toBeTruthy();
+  });
+
+  it("refuses a plain pub fn in the module, which the commands glob would re-export", () => {
+    const commands = [...WRITE_COMMANDS.map(([c]) => c), ...ACCOUNT_COMMANDS]
+      .map((c) => `#[tauri::command]\npub async fn ${c}() {}\n`)
+      .join("");
+    expect(
+      problems({
+        "src-tauri/src/commands/contacts_google.rs": `mod contacts_io {}\n${commands}pub fn send_it() {}\n`,
+      }),
+    ).toMatch(/has a plain `pub fn send_it`/);
+  });
+
+  it("fails when the sender's module is gone, or a command isn't registered or wrapped", () => {
+    expect(problems({ "src-tauri/src/commands/contacts_google.rs": null })).toMatch(
+      /contacts_google\.rs is missing/,
+    );
+    expect(problems({ "src-tauri/src/lib.rs": `mod llm_gateway;` })).toMatch(
+      /doesn't register `commands::contacts_waiting_changes`/,
+    );
+    expect(
+      problems({
+        "src/lib/ipc.ts": `export const last = 1;`,
+      }),
+    ).toMatch(/has no `export const contactsWaitingChanges` invoking "contacts_waiting_changes"/);
+  });
+
+  it("refuses a command invoked from ipc.ts a second time, which would go round the import rule", () => {
+    const wrappers = WRITE_COMMANDS.map(
+      ([c, w]) => `export const ${w} = (id: string) =>\n  invoke<void>("${c}", { id });\n`,
+    );
+    expect(
+      problems({
+        "src/lib/ipc.ts": `${wrappers.join("")}export const sneaky = () => invoke<void>("retry_google_create");\n`,
+      }),
+    ).toMatch(/invokes "retry_google_create" 2 times/);
+  });
+
+  it("fails when ESLint's list and the wrappers disagree", () => {
+    expect(
+      problems({
+        "eslint.config.js": `const CONTACTS_WRITES = {\n  regex: "(^|/)ipc$",\n  importNames: ["answerContactsConflict"],\n};`,
+      }),
+    ).toMatch(/eslint\.config\.js restricts the imports \[answerContactsConflict\]/);
+  });
+
+  it("fails when too few model-path modules are found, which means the matching broke", () => {
+    const gone = {};
+    for (let i = 0; i < 10; i++) gone[`src-tauri/src/model_${i}.rs`] = null;
+    expect(problems(gone)).toMatch(/only 0 model-path modules found/);
+  });
+});

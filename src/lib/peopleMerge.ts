@@ -65,11 +65,29 @@ export function groupPairs(report: DupesReport): { identical: DupePair[]; rest: 
   return { identical, rest };
 }
 
-/** The "Nothing differs" preview line: "12 pairs merge with nothing lost. 4 are left for you." */
-export function nothingDiffersLine(identical: number, rest: number): string {
+/** The "Nothing differs" preview line: "12 pairs merge with nothing lost. 4 are left for you." When
+ *  Google contacts would be updated by it (`googleLinks`, counted in Rust for the accounts that are
+ *  sending), it says so too (I-16: a send to Google is confirmed). */
+export function nothingDiffersLine(identical: number, rest: number, googleLinks = 0): string {
   const lost = `${identical === 1 ? "1 pair merges" : `${identical} pairs merge`} with nothing lost.`;
   const left = rest === 1 ? "1 is left for you." : `${rest} are left for you.`;
-  return `${lost} ${left}`;
+  return googleLinks > 0 ? `${lost} ${left} ${updatedWords(googleLinks)}` : `${lost} ${left}`;
+}
+
+/** "1 Google contact will be updated to match." / "3 Google contacts will be updated to match." */
+function updatedWords(n: number): string {
+  return `${n === 1 ? "1 Google contact" : `${n} Google contacts`} will be updated to match.`;
+}
+
+/** What the merge dialog says about Google, or null when sending is off or neither person is linked:
+ *  the spec's "Both Google contacts will be updated to match." for two, the count for more, and
+ *  "Its Google contact…" for one (a send is confirmed whatever its size). The changes themselves go
+ *  only after the Undo strip has gone. */
+export function mergeGoogleLine(p: PeopleMergePreview): string | null {
+  if (p.google_links <= 0) return null;
+  if (p.google_links === 1) return "Its Google contact will be updated to match.";
+  if (p.google_links === 2) return "Both Google contacts will be updated to match.";
+  return updatedWords(p.google_links);
 }
 
 /** The hidden-pairs line: "2 pairs you said aren't the same person are hidden." */

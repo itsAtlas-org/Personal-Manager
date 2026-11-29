@@ -25,6 +25,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { PeopleView } from "./components/people/PeopleView";
 import { MeetingDialog } from "./components/people/MeetingDialog";
 import { MeetStrip } from "./components/people/MeetStrip";
+import { peopleBadgeCount, useContactsAttention } from "./components/people/useContactsAttention";
 import { useOwedMeetings } from "./components/people/useOwedMeetings";
 import { forgetAllDrafts } from "./lib/meetingDrafts";
 import { forgetAllMergeOffers } from "./lib/mergeOffers";
@@ -251,6 +252,9 @@ export default function App() {
   // the open tab changes (PM works it out when it looks), on a calendar sync and on a people change.
   const storeOpen = !loading && !vaultNeedsUnlock && !vault?.fault && vaultLock?.active !== false;
   const owedMeetings = useOwedMeetings(storeOpen, view);
+  // Google Contacts: the "Changes to check" count joins the People badge, an account Google signed
+  // out lights Settings' dot, and opening People (or coming back to the window) nudges the sync.
+  const contactsAttention = useContactsAttention(storeOpen, view);
   // What a "who did you meet?" card was given and not yet saved holds people's names and a note: it
   // goes when the store closes behind a lock, as the rest of the people data does.
   // The dialog's own list of guests goes with them, so it never comes back over a store that has
@@ -1287,9 +1291,13 @@ export default function App() {
                   conversations={inProject ? projectChat.conversations : conversations}
                   activeId={inProject ? projectChat.convId : activeId}
                   reviewCount={reviewCount}
-                  peopleCount={owedMeetings.meetings.length}
+                  peopleCount={peopleBadgeCount(
+                    owedMeetings.meetings.length,
+                    contactsAttention.changes,
+                  )}
                   betterFit={betterFit}
                   sheetsNudge={sheetsNudge}
+                  contactsNudge={contactsAttention.signedOut.length > 0}
                   onSelect={
                     inProject
                       ? projectChat.openConversation
@@ -1394,6 +1402,7 @@ export default function App() {
                       onOpenProject={openProject}
                       owed={owedMeetings.meetings}
                       onReviewMeetings={setMeetingDialog}
+                      onOpenContactsSettings={() => openSettings("connectors")}
                       zone={userZone}
                     />
                   </main>
@@ -1567,6 +1576,7 @@ export default function App() {
                     }}
                     betterFit={betterFit}
                     sheetsNudge={sheetsNudge}
+                    contactsNudge={contactsAttention.signedOut.length > 0}
                     onBetterFitChange={() => void refreshBetterFit()}
                   />
                 </SettingsPendingProvider>

@@ -13,7 +13,12 @@
 import { useEffect, useId, useState } from "react";
 import { getPerson, mergePeople, mergePeoplePreview } from "../../lib/ipc";
 import { errorWords } from "../../lib/people";
-import { differingFields, mergeBody, mergeExtrasLine } from "../../lib/peopleMerge";
+import {
+  differingFields,
+  mergeBody,
+  mergeExtrasLine,
+  mergeGoogleLine,
+} from "../../lib/peopleMerge";
 import { describeBirthdayChoice, formatPartial } from "../../lib/partialDate";
 import type {
   MergeChoices,
@@ -149,6 +154,9 @@ export function MergePeopleDialog({ a, b, onClose, onMerged }: Props) {
           <p className="mt-2 text-sm leading-relaxed text-ink2">{mergeBody(preview)}</p>
           {mergeExtrasLine(preview) && (
             <p className="mt-1 text-sm leading-relaxed text-ink2">{mergeExtrasLine(preview)}</p>
+          )}
+          {mergeGoogleLine(preview) && (
+            <p className="mt-1 text-sm leading-relaxed text-ink2">{mergeGoogleLine(preview)}</p>
           )}
           {fields.map((f) => {
             const first = valueOf(f, people[0], today);

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A person's links to the places their record came from (`person_sources`): a vCard file, and in
-//! the Google PR a Google contact. This module owns the one rule that keeps those links from
+//! A person's links to the places their record came from (`person_sources`): a vCard file, or a
+//! Google contact. This module owns the one rule that keeps those links from
 //! outliving the person's data: [`retire`] and the tombstone it leaves (spec 2.2).
 //!
 //! A purge deletes the person, but a Google link must not simply vanish: the next sync would list
@@ -34,6 +34,12 @@ pub struct SourceInfo {
     pub dirty: bool,
     /// How many "same field changed" questions are open.
     pub open_conflicts: usize,
+    /// A create PM sent was never found in a complete listing since: the record offers Retry
+    /// (spec 7.5, Create).
+    pub retry: bool,
+    /// Fields Google would not keep for this link ("Google didn't keep: ..."): PM keeps its value
+    /// and never sends them again. Field words, never values.
+    pub didnt_keep: Vec<String>,
 }
 
 impl std::fmt::Debug for SourceInfo {
@@ -196,13 +202,61 @@ pub fn retire(tx: &Connection, person_ids: &[i64]) -> Result<()> {
     Ok(())
 }
 
+/// How many links "Forget this account's links" removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ForgottenLinks {
+    /// Rows of `person_sources`: linked, copied, waiting and tombstoned alike.
+    pub people: usize,
+    /// Rows of `label_sources`.
+    pub labels: usize,
+}
+
+/// Delete every Google link of one account: its `person_sources` (tombstones and waiting Google
+/// deletes too) and its `label_sources`. `acct` is the lowercased address the rows are stored under.
+///
+/// Only the links go. No person, label, detail or timeline row is touched, and nothing is sent to
+/// Google, so a waiting delete is dropped rather than carried out. The caller stops the account's
+/// sync first, or the next pass would list every contact again and bring each one back as a new
+/// person. Must run in the caller's transaction.
+pub fn forget_account_links_in(tx: &Connection, acct: &str) -> Result<ForgottenLinks> {
+    require_transaction(tx)?;
+    // What the links owed or noted goes with them: a rename for a group PM no longer knows, and the
+    // fields Google would not keep for sources that are about to go.
+    let source_ids: Vec<i64> = {
+        let mut stmt =
+            tx.prepare("SELECT id FROM person_sources WHERE provider = ?1 AND account = ?2")?;
+        let rows = stmt
+            .query_map(params![PROVIDER_GOOGLE, acct], |r| r.get(0))?
+            .collect::<std::result::Result<Vec<i64>, _>>()?;
+        rows
+    };
+    for id in source_ids {
+        super::outbox::clear_pm_only(tx, id)?;
+    }
+    super::outbox::drop_account_ops(tx, acct)?;
+    let people = tx.execute(
+        "DELETE FROM person_sources WHERE provider = ?1 AND account = ?2",
+        params![PROVIDER_GOOGLE, acct],
+    )?;
+    let labels = tx.execute(
+        "DELETE FROM label_sources WHERE provider = ?1 AND account = ?2",
+        params![PROVIDER_GOOGLE, acct],
+    )?;
+    Ok(ForgottenLinks { people, labels })
+}
+
+/// [`forget_account_links_in`] in a transaction of its own.
+pub fn forget_account_links(conn: &Connection, acct: &str) -> Result<ForgottenLinks> {
+    super::in_tx(conn, |tx| forget_account_links_in(tx, acct))
+}
+
 /// A person's links, oldest first.
 pub fn sources_of(conn: &Connection, person_id: i64) -> Result<Vec<SourceInfo>> {
     let mut stmt = conn.prepare(
         "SELECT id, provider, account, state, synced_at, created_at, dirty_at IS NOT NULL, conflicts \
            FROM person_sources WHERE person_id = ?1 ORDER BY id",
     )?;
-    let rows = stmt
+    let mut rows = stmt
         .query_map(params![person_id], |r| {
             let conflicts: Option<String> = r.get(7)?;
             Ok(SourceInfo {
@@ -214,10 +268,119 @@ pub fn sources_of(conn: &Connection, person_id: i64) -> Result<Vec<SourceInfo>> 
                 created_at: r.get(5)?,
                 dirty: r.get(6)?,
                 open_conflicts: parse_ident_list_len(conflicts.as_deref()),
+                retry: false,
+                didnt_keep: Vec::new(),
             })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
+    drop(stmt);
+    for row in &mut rows {
+        if row.provider != PROVIDER_GOOGLE {
+            continue;
+        }
+        row.didnt_keep = super::outbox::pm_only_fields(conn, row.id)?;
+        row.retry = retry_offered(conn, row)?;
+    }
     Ok(rows)
+}
+
+/// Whether a create PM sent is still unanswered after a complete listing that began after it was
+/// sent: nothing in Google carries its `pm.uid`, so the record offers Retry.
+fn retry_offered(conn: &Connection, row: &SourceInfo) -> Result<bool> {
+    retry_offered_for(
+        conn,
+        &row.acct,
+        &row.state,
+        row.dirty,
+        row.synced_at.as_deref(),
+    )
+}
+
+/// Whether Retry is offered for the source with `source_id` (the command checks before it acts).
+pub fn retry_ready(conn: &Connection, source_id: i64) -> Result<bool> {
+    let row: Option<(String, String, bool, Option<String>)> = conn
+        .query_row(
+            "SELECT account, state, dirty_at IS NOT NULL, synced_at FROM person_sources \
+              WHERE id = ?1 AND provider = ?2",
+            params![source_id, PROVIDER_GOOGLE],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    match row {
+        Some((acct, state, dirty, synced)) => {
+            retry_offered_for(conn, &acct, &state, dirty, synced.as_deref())
+        }
+        None => Ok(false),
+    }
+}
+
+fn retry_offered_for(
+    conn: &Connection,
+    acct: &str,
+    state: &str,
+    dirty: bool,
+    synced_at: Option<&str>,
+) -> Result<bool> {
+    if state != super::STATE_PENDING_CREATE || dirty {
+        return Ok(false);
+    }
+    let Some(sent) = synced_at else {
+        return Ok(false);
+    };
+    let cursor: Option<Option<String>> = conn
+        .query_row(
+            "SELECT cursor FROM connector_sources WHERE id = ?1",
+            params![crate::contacts_accounts::source_id(acct)],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let full_at = cursor
+        .flatten()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.get("full_at").and_then(Value::as_str).map(str::to_string));
+    let at = |t: &str| chrono::DateTime::parse_from_rfc3339(t).ok();
+    Ok(match (full_at.as_deref().and_then(at), at(sent)) {
+        // A listing that finished after the send, and a quarter of an hour after it.
+        (Some(listed), Some(sent)) => {
+            listed > sent && listed - sent >= chrono::Duration::minutes(15)
+        }
+        _ => false,
+    })
+}
+
+/// A source whose delete Google confirmed (or that Google no longer has): it becomes a stripped
+/// `ignored` tombstone (ids only, spec 2.2), kept with its person until the purge, so a late echo of
+/// the contact never re-links or resurrects anyone. Idempotent. Must run in the caller's
+/// transaction.
+pub fn confirm_delete(tx: &Connection, source_id: i64, stamp: &str) -> Result<()> {
+    require_transaction(tx)?;
+    let row: Option<(Option<i64>, Option<String>)> = tx
+        .query_row(
+            "SELECT person_id, snapshot FROM person_sources WHERE id = ?1",
+            params![source_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((person, snapshot)) = row else {
+        return Ok(());
+    };
+    let idents = match person {
+        Some(p) => idents_of(tx, p)?.unwrap_or_default(),
+        None => Vec::new(),
+    };
+    tx.execute(
+        "UPDATE person_sources \
+            SET state = ?2, etag = NULL, conflicts = NULL, dirty_at = NULL, snapshot = ?3, synced_at = ?4 \
+          WHERE id = ?1",
+        params![
+            source_id,
+            STATE_IGNORED,
+            tombstone_snapshot(snapshot.as_deref(), &idents),
+            stamp
+        ],
+    )?;
+    super::outbox::clear_pm_only(tx, source_id)?;
+    Ok(())
 }
 
 /// The length of a JSON array column, 0 for NULL or damage.
@@ -231,8 +394,9 @@ fn parse_ident_list_len(json_text: Option<&str>) -> usize {
 /// The person a provider's item is linked to: `(provider, account, external id)` is unique among
 /// links that have an id. A purged tombstone (no person) answers `None`; a `state = 'ignored'`
 /// tombstone of a delete Google confirmed keeps its `person_id` until the purge, so it still
-/// answers `Some`. The sync (PR B) must read `state` before it re-links a contact through this,
-/// and [`sources_of`] and the list's `google_state` likewise report such a row as the person's link.
+/// answers `Some`. The Google sync finds its people through its own query, which carries `state`
+/// (`contacts_sync::matching`), so it never re-links a tombstone through this; [`sources_of`] and
+/// the list's `google_state` likewise report such a row as the person's link.
 pub fn person_for_source(
     conn: &Connection,
     provider: &str,

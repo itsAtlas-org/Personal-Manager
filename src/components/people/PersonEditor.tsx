@@ -19,6 +19,13 @@ import { PartialDateFields } from "./PartialDateFields";
 import { DetailRow } from "./DetailRow";
 import { errorWords } from "../../lib/people";
 import {
+  chooseAccount,
+  readAddToGoogle,
+  readLastAccount,
+  writeAddToGoogle,
+  writeLastAccount,
+} from "../../lib/contactsPrefs";
+import {
   blankRow,
   isChangedElsewhere,
   modelFromPerson,
@@ -33,7 +40,8 @@ import {
 } from "../../lib/personDraft";
 import { SECTION_TITLES, type SectionId } from "../../lib/personRecord";
 import type { Person, PersonDetailKind } from "../../lib/types";
-import { Button, Callout, ConfirmDialog, Dialog, Field, Input, Textarea } from "../ui";
+import { Button, Callout, ConfirmDialog, Dialog, Field, Input, Select, Textarea } from "../ui";
+import { useContactsWrites } from "./useContactsWrites";
 
 /** What each kind is called, for the row names a screen reader hears ("Email 2"). */
 const KIND_NAMES: Record<PersonDetailKind, string> = {
@@ -92,11 +100,22 @@ interface Props {
   /** The section to open at (from "Add details"). */
   section?: SectionId;
   onClose: () => void;
-  /** Saved: their id, and whether they are new. The dialog is closed by the owner. */
-  onSaved: (id: number, created: boolean) => void;
+  /** Saved: their id, whether they are new, and a notice when something beside the save needs
+   *  saying. The dialog is closed by the owner. */
+  onSaved: (id: number, created: boolean, notice?: string) => void;
+  /** The Google accounts PM is sending for. A new person can be added to one (P1): with none, the
+   *  tick isn't drawn and the person is a standalone PM person. */
+  googleAccounts?: readonly string[];
 }
 
-export function PersonEditor({ person, section, onClose, onSaved }: Props) {
+export function PersonEditor({ person, section, onClose, onSaved, googleAccounts = [] }: Props) {
+  const writes = useContactsWrites();
+  // P1: the Add dialog starts with "In Google Contacts" ticked the first time, then follows the last
+  // choice on this device; with more than one account the select defaults to the last one used.
+  const [toGoogle, setToGoogle] = useState(readAddToGoogle);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const account = chosen ?? chooseAccount(googleAccounts, readLastAccount());
+  const offerGoogle = person === null && googleAccounts.length > 0 && account !== null;
   const [model, setModel] = useState<EditorModel>(() => modelFromPerson(person));
   const [initial, setInitial] = useState<EditorModel>(model);
   // The `updated_at` this edit is based on; replaced when the person loads the latest.
@@ -171,7 +190,24 @@ export function PersonEditor({ person, section, onClose, onSaved }: Props) {
         onSaved(person.id, false);
       } else {
         const id = await createPerson(draft);
-        onSaved(id, true);
+        let notice: string | undefined;
+        if (offerGoogle) {
+          // The tick is remembered whether or not it was used this time, and so is the account.
+          writeAddToGoogle(toGoogle);
+          if (toGoogle) {
+            writeLastAccount(account);
+            try {
+              await writes.addPeople([id], account);
+            } catch {
+              // The person is saved either way: say what didn't happen, in place of an error that
+              // would make the save look as though it failed.
+              notice =
+                "The person was added, but PM couldn't add them to Google Contacts. Switch it on from their record.";
+            }
+          }
+        }
+        if (notice) onSaved(id, true, notice);
+        else onSaved(id, true);
       }
     } catch (err) {
       if (isChangedElsewhere(err)) setMoved(true);
@@ -419,6 +455,41 @@ export function PersonEditor({ person, section, onClose, onSaved }: Props) {
               {sections[id]}
             </section>
           ))}
+          {offerGoogle && (
+            <section aria-label="Google Contacts" className="flex flex-col gap-2">
+              {heading("name", "Google Contacts")}
+              <label className="flex items-center gap-2 text-sm text-ink2">
+                <input
+                  type="checkbox"
+                  className="accent-[var(--accent)]"
+                  checked={toGoogle}
+                  disabled={busy}
+                  onChange={(e) => setToGoogle(e.target.checked)}
+                />
+                In Google Contacts
+              </label>
+              {googleAccounts.length > 1 && (
+                <Select
+                  compact
+                  aria-label="Google account for this person"
+                  value={account}
+                  disabled={busy || !toGoogle}
+                  onChange={(e) => setChosen(e.target.value)}
+                >
+                  {googleAccounts.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </Select>
+              )}
+              <p className="text-xs text-ink3">
+                {toGoogle
+                  ? `PM adds them to ${account} at its next send. You can switch it off on their record.`
+                  : "They stay in PM only: nothing about them is sent to Google."}
+              </p>
+            </section>
+          )}
         </div>
       </Dialog>
       <ConfirmDialog

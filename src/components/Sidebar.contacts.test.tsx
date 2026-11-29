@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// A Google account that signed PM out of Contacts lights the same quiet dot on the Settings row as a
+// better-fitting model or a Sheets reconnect (spec 7.2): a dot, never a count, and gone when no
+// account is signed out. The People row shows the count it is handed; the sum of owed meetings and
+// Changes to check is `peopleBadgeCount`'s, tested with the hook.
+
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock(
+  "../lib/ipc",
+  () =>
+    new Proxy({} as Record<string, unknown>, {
+      has: () => true,
+      get(target, prop: string) {
+        if (prop === "then") return undefined;
+        if (!(prop in target)) {
+          target[prop] = /^on[A-Z]/.test(prop)
+            ? vi.fn(async () => () => {})
+            : vi.fn(async () => []);
+        }
+        return target[prop];
+      },
+    }),
+);
+vi.mock("../lib/briefing", () => ({
+  useBriefing: () => ({ briefing: null, busy: false, refresh: vi.fn() }),
+}));
+vi.mock("./Briefing", () => ({ Briefing: () => null }));
+vi.mock("../lib/capabilities", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useDevMode: () => ({ devMode: false, setDevMode: () => {} }),
+}));
+
+import { Sidebar } from "./Sidebar";
+import { ThemeProvider } from "../theme";
+
+function mount(extra: Partial<React.ComponentProps<typeof Sidebar>> = {}) {
+  return render(
+    <ThemeProvider>
+      <Sidebar
+        onNavigate={vi.fn()}
+        onSelect={vi.fn()}
+        onDelete={vi.fn()}
+        onMove={vi.fn()}
+        onRename={vi.fn()}
+        onNew={vi.fn()}
+        onNewProjectChat={vi.fn()}
+        onOpenProject={vi.fn()}
+        onOpenSettings={vi.fn()}
+        onOpenWhatsNew={vi.fn()}
+        onOpenPalette={vi.fn()}
+        onStartResize={vi.fn()}
+        view="focus"
+        conversations={[]}
+        activeId={null}
+        reviewCount={0}
+        betterFit={false}
+        sheetsNudge={false}
+        chatModel={null}
+        backgroundModel={null}
+        chatFallbacks={0}
+        backgroundFallbacks={0}
+        localAi={null}
+        width={240}
+        resizing={false}
+        {...extra}
+      />
+    </ThemeProvider>,
+  );
+}
+
+afterEach(cleanup);
+
+describe("the Settings row's dot for Contacts", () => {
+  it("shows when Google signed PM out of Contacts for an account", () => {
+    mount({ contactsNudge: true });
+    expect(
+      screen.getByRole("status", { name: "Google signed PM out of Contacts for an account" }),
+    ).toBeTruthy();
+  });
+
+  it("is not there otherwise", () => {
+    mount({ contactsNudge: false });
+    expect(screen.queryByRole("status", { name: /signed PM out of Contacts/ })).toBeNull();
+  });
+
+  it("gives way to the better-fitting model's dot, so the row never carries two", () => {
+    mount({ contactsNudge: true, betterFit: true });
+    expect(screen.queryByRole("status", { name: /signed PM out of Contacts/ })).toBeNull();
+    expect(screen.getByRole("status", { name: /better-fitting local model/ })).toBeTruthy();
+  });
+
+  it("shows the count it is given beside People", () => {
+    mount({ peopleCount: 5 });
+    expect(screen.getByText("5")).toBeTruthy();
+  });
+});

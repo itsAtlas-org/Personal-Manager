@@ -42,6 +42,10 @@ mod commands;
 mod commands_dev;
 mod components;
 mod connector_sync;
+mod contacts_accounts;
+// Syncing with Google Contacts (PR B): the scheduler, one pass per account (send, then read),
+// matching and applying.
+mod contacts_sync;
 mod context_budget;
 mod cost;
 // The daily spend limit a person sets per provider, and the one check both cloud dispatch functions
@@ -128,6 +132,7 @@ mod outlook_calendar;
 mod pathguard;
 mod paths;
 mod people;
+mod people_google;
 mod photos;
 mod pinboard_legacy;
 /// The Calendar in a window of its own (#1039).
@@ -600,6 +605,9 @@ pub struct AppState {
     /// ten minutes, bound to the store epoch it was read under. Locked while holding (or after) the
     /// DB guard, never the other way round.
     pub people_import: Mutex<people::import::ImportHold>,
+    /// What the Google Contacts sync remembers between passes (backoff, which pass is running, a
+    /// vCard import committing). In memory only, bound to the store epoch it was learned in.
+    pub contacts_sync: contacts_sync::Runtime,
     /// Snapshot of the currently-running index rebuild, so the Documents tab (and the Settings
     /// rebuild modal) can resume showing progress after the user navigates away and back — the
     /// ingest sibling of `drive_sync`.
@@ -769,6 +777,7 @@ impl AppState {
             duplicate_watch: Mutex::new(duplicates::DuplicateWatch::default()),
             people_undo: Mutex::new(people::merge::UndoShelf::default()),
             people_import: Mutex::new(people::import::ImportHold::default()),
+            contacts_sync: contacts_sync::Runtime::default(),
             ingest_job: Mutex::new(IngestJobState::default()),
             retag_job: Mutex::new(RetagJobState::default()),
             retag_busy: AtomicBool::new(false),
@@ -1863,6 +1872,12 @@ pub fn run() {
             // it fires after unlock, when the store is actually open.
             briefing::spawn_briefing_scheduler(handle.clone());
 
+            // Keep Google Contacts accounts that are kept in sync current: a 60-second tick that
+            // reads each account that is due (every 15 minutes while PM is open). Skipped while no
+            // store is open or a vCard import is committing; never holds the DB guard across an
+            // await and writes nothing after a vault switch.
+            contacts_sync::spawn_scheduler(handle.clone());
+
             // Give each conversation a real 5-7 word title (board card 7E) once it has a few turns: a launch
             // pass titles any session that crossed the threshold while the app was closed (the eager
             // per-conversation nudge fires from `send_message`). Background, best-effort, single model call.
@@ -2134,6 +2149,26 @@ pub fn run() {
             commands::owed_meetings,
             commands::event_guests,
             commands::answer_meeting,
+            commands::contacts_google_status,
+            commands::link_google_contacts,
+            commands::ask_contacts_sending_consent,
+            commands::pause_contacts_sending,
+            commands::switch_contacts_to_copy_once,
+            commands::stop_contacts_syncing,
+            commands::forget_contacts_links,
+            commands::contacts_sync_status,
+            commands::sync_contacts_now,
+            commands::sync_contacts_if_due,
+            commands::list_contacts_changes_to_check,
+            commands::contacts_waiting_changes,
+            commands::answer_contacts_conflict,
+            commands::answer_contacts_deleted,
+            commands::answer_contacts_label_deleted,
+            commands::answer_contacts_label_collision,
+            commands::switch_person_in_google,
+            commands::add_people_to_google,
+            commands::retry_google_create,
+            commands::google_accounts_of_label,
             commands::calendar_overview,
             commands::request_calendar_access,
             commands::set_calendar_selected,
