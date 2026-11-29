@@ -33,7 +33,7 @@ import { resolveRangeBounds } from "../lib/calendarGeom";
 import { readHidden, swipeDays, type CalendarRange, type RangeBounds } from "../lib/calendarPrefs";
 import { addDays, dayKey, occurrenceKey, startOfDay } from "../lib/calendar-layout";
 import { markDeclined } from "../lib/calendarEdit/rsvp";
-import { sourceColors, useTheme, useUserTime } from "../theme";
+import { sourceColors, useSameDateAcrossZones, useTheme, useUserTime } from "../theme";
 import { formatEventWhen } from "../lib/format";
 import { Card, SegmentedControl } from "./ui";
 import { TimeGridView } from "./calendar/views/TimeGridView";
@@ -82,7 +82,8 @@ interface Props {
 
 export function FocusUpcoming({ listEvents, calendars, onOpenProject }: Props) {
   const { system, accent, colorblind } = useTheme();
-  const { coords } = useUserTime();
+  // `deviceZone`: the zone the grid is drawn in, re-read each minute and on focus (#1172).
+  const { coords, deviceZone } = useUserTime();
   const [mode, setMode] = useState<FocusUpcomingMode>(readFocusUpcomingMode);
   const [range, setRange] = useState<CalendarRange>(readFocusUpcomingRange);
   // This pane's own Work/Day hour windows (empty ⇒ the computed defaults). Edited from the ▾ on the
@@ -95,6 +96,9 @@ export function FocusUpcoming({ listEvents, calendars, onOpenProject }: Props) {
   // component state (not persisted) so the window never jumps under you mid-session, and "Upcoming"
   // always opens on today.
   const [anchor, setAnchor] = useState<Date>(() => startOfDay(new Date()));
+  // This computer's zone changed: the same first date, at midnight in the new zone, which also lays
+  // the grid's columns out again.
+  useSameDateAcrossZones(deviceZone, setAnchor);
   const [allEvents, setAllEvents] = useState<CalendarEvent[]>(() => cachedAllEvents);
   // The open detail popup, anchored at the clicked row/card (null = closed). Same component and same
   // behaviour as the Calendar tab — but with none of its overlay routing, because this card injects

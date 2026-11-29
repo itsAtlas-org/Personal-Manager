@@ -108,6 +108,7 @@ import {
 } from "../../lib/calendarEdit/quickTask";
 import {
   clampDayCount,
+  gutterZones,
   readAgendaHideDone,
   readAgendaMode,
   readCursorDay,
@@ -179,12 +180,14 @@ import {
   sourceColors,
   sourceShapeIndex,
   taskColor,
+  useSameDateAcrossZones,
   useTheme,
   useUserTime,
 } from "../../theme";
 import { TaskEditor } from "../tasks/TaskEditor";
 import { Callout, Skeleton, VisuallyHidden } from "../ui";
 import { useNowTick } from "../../lib/useNowTick";
+import { ZoneNotice } from "../ZoneNotice";
 import { EventMeetingDialog } from "../people/EventMeetingDialog";
 import {
   CalendarEventPopover,
@@ -349,6 +352,9 @@ interface CalendarViewProps {
    *  opens it itself, the pop-out asks the main window to (`showInMainWindow`). Without it the names
    *  are plain text. */
   onOpenPerson?: (uid: string) => void;
+  /** Open Settings at the time zone, from the notice that PM's "today" follows another zone. The
+   *  pop-out has no Settings, so it gets the notice without the button. */
+  onOpenTimeZoneSettings?: () => void;
 }
 
 /** How long a revealed event may take to be drawn before its details open over the grid instead
@@ -368,9 +374,11 @@ export function CalendarView({
   reveal,
   onRevealTaken,
   onOpenPerson,
+  onOpenTimeZoneSettings,
 }: CalendarViewProps) {
   const { system, accent, colorblind } = useTheme();
-  const { coords } = useUserTime();
+  // `deviceZone` is the zone every view here is drawn in, re-read each minute and on focus (#1172).
+  const { coords, deviceZone } = useUserTime();
   const [overview, setOverview] = useState<CalendarOverview | null>(() => cachedOverview);
   const [events, setEvents] = useState<CalendarEvent[]>(() => cachedEvents);
   const [milestones, setMilestones] = useState<Milestone[]>(() => cachedMilestones);
@@ -414,6 +422,10 @@ export function CalendarView({
   const [range, setRange] = useState<CalendarRange>(() => readRange());
   // Extra gutter timezones + any custom Work/Day hour windows (both per-device view prefs).
   const [zones, setZones] = useState<string[]>(() => readZones());
+  // The gutter's extra columns, less one that is now this computer's own zone (after a trip there),
+  // which the local column already shows. Only the drawing drops it: the zone menu edits the whole
+  // saved list (`savedZones` below), so the zone comes back on the way home.
+  const shownZones = useMemo(() => gutterZones(zones, deviceZone), [zones, deviceZone]);
   const [customBounds, setCustomBounds] = useState<Partial<Record<CalendarRange, RangeBounds>>>(
     () => readRangeBounds(),
   );
@@ -437,6 +449,11 @@ export function CalendarView({
   // The cursor once it has stopped moving (the first move of a burst at once): what loads, and what
   // the range hint says, are keyed on this. The header's label and the grids keep the live cursor.
   const settledCursor = useSettledDate(cursor, CURSOR_SETTLE_MS);
+  // This computer's zone changed under the open calendar (a trip, or the clock set by hand, #1172):
+  // the day on screen stays the same DATE, now midnight in the new zone, where the old instant could
+  // read as the day before. The new cursor also recomputes everything drawn from it (the grid's days,
+  // the header's label, the events loaded); the body's key below redraws the rest.
+  useSameDateAcrossZones(deviceZone, setCursor);
   // Persist the cursor on every MOVE, whatever the openOn setting says — so turning "where I left
   // off" on works from that moment rather than only after the next navigation.
   //
@@ -2025,7 +2042,8 @@ export function CalendarView({
             range={range}
             bounds={activeBounds}
             customBounds={customBounds[range]}
-            zones={zones}
+            zones={shownZones}
+            savedZones={zones}
             onZonesChange={onZonesChange}
             now={now}
             onEventClick={onEventClick}
@@ -2119,6 +2137,9 @@ export function CalendarView({
         </Callout>
       )}
 
+      {/* PM's "today" follows another zone than these times, or PM needs a restart to catch up. */}
+      <ZoneNotice onOpenSettings={onOpenTimeZoneSettings} />
+
       {eventsFailed && !error && (
         <div className="border-b border-rule bg-panel px-4 py-1.5 text-center font-mono text-xs text-ink4">
           Couldn't load events — try Refresh.
@@ -2164,9 +2185,10 @@ export function CalendarView({
               keyframe name doesn't resolve, so this is a no-op (the motion lives in index.css, not
               JS). The day component of the key (from the minute tick) remounts the body when the
               date rolls over at midnight, so every view's "today" highlight advances without an
-              interaction. */}
+              interaction. The zone component does the same when this computer's zone changes, so
+              no card sits an hour off the now-line until the next reload (#1172). */}
           <div
-            key={`${view}:${view === "agenda" ? agendaMode : ""}:${dayKey(startOfDay(now))}`}
+            key={`${view}:${view === "agenda" ? agendaMode : ""}:${dayKey(startOfDay(now))}:${deviceZone ?? ""}`}
             className="flex min-h-0 flex-1 flex-col"
             style={{ animation: "pm-fade-up 0.25s ease-out" }}
           >

@@ -23,6 +23,7 @@ import {
   readSwipeDays,
   resetCalendarFilters,
   gutterWidth,
+  gutterZones,
   localColWidth,
   readZones,
   rosterCount,
@@ -326,5 +327,30 @@ describe("the extra timezones", () => {
     expect(readZones()).toEqual(["Asia/Kolkata", "America/New_York"]);
     localStorage.setItem(ZONES_KEY, JSON.stringify(["Nope/Zone", "Asia/Kolkata", "Asia/Kolkata"]));
     expect(readZones()).toEqual(["Asia/Kolkata"]);
+  });
+
+  it("the gutter drops an extra zone that is now this computer's own (#1172 D5)", () => {
+    // In Paris with Paris as an extra zone: the local column already shows it, so no twin.
+    expect(gutterZones(["Europe/Paris", "Asia/Tokyo"], "Europe/Paris")).toEqual(["Asia/Tokyo"]);
+    expect(gutterZones(["Europe/Paris"], "Europe/Paris")).toEqual([]);
+    // Nothing to drop: the same list back, so the grid's memo doesn't redraw.
+    const zones = ["Europe/Paris", "Asia/Tokyo"];
+    expect(gutterZones(zones, "Europe/London")).toBe(zones);
+    expect(gutterZones(zones, null)).toBe(zones);
+  });
+
+  it("the gutter drops another name for this computer's zone (review n5)", () => {
+    // Linux and the webview can name one place differently: still a twin of the local column.
+    expect(gutterZones(["Asia/Calcutta", "Asia/Tokyo"], "Asia/Kolkata")).toEqual(["Asia/Tokyo"]);
+    expect(gutterZones(["Europe/Kiev"], "Europe/Kyiv")).toEqual([]);
+    expect(gutterZones(["Etc/UTC"], "UTC")).toEqual([]);
+  });
+
+  it("the gutter keeps a neighbour on the same time: only the same place is dropped (verify V1)", () => {
+    // Berlin keeps Paris's clocks all year, but its city is often why it was added.
+    const neighbour = ["Europe/Berlin"];
+    expect(gutterZones(neighbour, "Europe/Paris")).toBe(neighbour);
+    const zones = ["Europe/Berlin", "Europe/Rome", "Europe/London"];
+    expect(gutterZones(zones, "Europe/Paris")).toBe(zones);
   });
 });

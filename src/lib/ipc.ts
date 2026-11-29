@@ -5,7 +5,13 @@ import { invoke as tauriInvoke, Channel } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
 import { pushLanding } from "./documentFeed";
-import type { RepairOutcome, VaultFault } from "./types";
+import type {
+  FollowOutcome,
+  RepairOutcome,
+  TimeZoneMode,
+  TimeZoneSetting,
+  VaultFault,
+} from "./types";
 import type {
   Catalogue,
   ConsentScreen,
@@ -449,6 +455,24 @@ export const setVaultEmbedder = (embedderId: string) =>
 /** Persist the user's IANA time zone (e.g. "Europe/London"). An empty string clears
  *  it (the backend then reasons in UTC). Validated against the tz database in Rust. */
 export const setTimeZone = (zone: string) => invoke<void>("set_time_zone", { zone });
+
+/** The stored time zone and whether it follows this computer (`mode` null: never stored, read as
+ *  Auto). Two key reads, cheap enough for the main window's reconcile on every focus and minute. */
+export const getTimeZoneSetting = () => invoke<TimeZoneSetting>("get_time_zone_setting");
+
+/** Store Auto or Manual. Writes no zone: Auto's comes from the webview through `setTimeZone`. */
+export const setTimeZoneMode = (mode: TimeZoneMode) => invoke<void>("set_time_zone_mode", { mode });
+
+/** The main window's reconcile: follow this computer's zone unless the mode is Manual, recording Auto
+ *  on a store that never had a mode, all under one lock. Says what it did, with the setting as it
+ *  was before when it got that far; a zone the backend doesn't know is `refused`, writing nothing. A
+ *  rejection is never about the zone (a store that isn't open), so it is worth asking again. */
+export const followTimeZone = (device: string) =>
+  invoke<FollowOutcome>("follow_time_zone", { device });
+
+/** The computer's zone as the operating system reports it, or null when it can't be named. Compared
+ *  with the webview's own to tell when only a restart will catch PM up with a change. */
+export const osTimeZone = () => invoke<string | null>("os_time_zone");
 
 /** Read a UI preference blob (theme axes, sidebar and calendar layout) from the encrypted store
  *  so it travels with the data folder. `null` when nothing is stored yet. */

@@ -947,6 +947,46 @@ describe("EventEditor", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Title").disabled).toBe(false);
   });
 
+  it("starts an all-day event made timed in this computer's zone, as a new event (#1172 D7)", async () => {
+    // A calendar kept in New York's time, opened on a computer in London.
+    const newYork: Calendar = {
+      id: row.calendar_id,
+      source_id: "gcal:me@x.com",
+      provider: "google",
+      remote_id: "me@x.com",
+      name: "Work",
+      color: null,
+      selected: true,
+      is_primary: true,
+      quiet: false,
+      kind: null,
+      access_role: "owner",
+      time_zone: "America/New_York",
+      default_reminders: [],
+      conference_types: [],
+      data_owner: null,
+    };
+    openForEdit.mockResolvedValue(
+      ready(
+        event({
+          time: { kind: "all_day", first_day: "2026-10-15", last_day: "2026-10-16" },
+          start_at: null,
+          end_at: null,
+        }),
+      ),
+    );
+    saveEdit.mockResolvedValue({ outcome: "saved", warnings: [] });
+    const onClose = await open(vi.fn(), undefined, row, newYork);
+    fireEvent.click(screen.getByRole("switch", { name: "All day" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(saveEdit.mock.calls[0][1].time).toMatchObject({
+      kind: "timed",
+      start_zone: "Europe/London",
+      end_zone: "Europe/London",
+    });
+  });
+
   it("offers only ends after the start, each with the event's length", async () => {
     openForEdit.mockResolvedValue(ready(event()));
     await open();

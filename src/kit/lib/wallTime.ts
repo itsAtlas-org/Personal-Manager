@@ -126,3 +126,52 @@ export function wallInstant(date: string, time: string, zone: string): Date | nu
   const r = resolveWallTime(date, time, zone);
   return r.kind === "ok" || r.kind === "ambiguous" ? r.instant : null;
 }
+
+/** Whether `a` and `b` name the same place: the same name, or two names `Intl` reads as one, since
+ *  ICU hands back one canonical name for each place (Asia/Calcutta and Asia/Kolkata, Europe/Kiev and
+ *  Europe/Kyiv, Etc/UTC and UTC). Neighbours on the same time (Paris and Berlin) are two places here,
+ *  where `zonesAgree` finds the same clocks. By name alone when `Intl` can't read either, or on an
+ *  engine that hands back the name it was given: then two names for one place count as two. */
+export function sameZone(a: string, b: string): boolean {
+  if (a === b) return true;
+  try {
+    return formatter(a).resolvedOptions().timeZone === formatter(b).resolvedOptions().timeZone;
+  } catch {
+    return false;
+  }
+}
+
+/** `zonesAgree`'s answers by pair and UTC day: one answer holds for the whole day, and the windows ask
+ *  every minute (each answer is up to ~1,500 reads of the zone rules). Small, so it starts again when
+ *  full. */
+const agreeCache = new Map<string, boolean | null>();
+const AGREE_CACHE_MAX = 64;
+
+/** Whether zones `a` and `b` keep the same clocks: the same UTC offset at 00:00 and 12:00 UTC on
+ *  `from`'s UTC day and every day of the year after it. Fixed instants, not `from`'s time of day, so
+ *  two zones whose clocks change a few hours apart on the same day get the same answer whatever the
+ *  hour it is asked. Two names for one place (Asia/Calcutta and Asia/Kolkata, Europe/Kiev and
+ *  Europe/Kyiv) agree, and so do neighbours on the same time (Paris and Berlin), since nothing a
+ *  clock shows tells them apart. `null` when either is a zone this webview doesn't know. */
+export function zonesAgree(a: string, b: string, from: Date): boolean | null {
+  if (a === b) return true;
+  const day = Math.floor(from.getTime() / DAY_MS);
+  const key = `${a < b ? `${a}\n${b}` : `${b}\n${a}`}\n${day}`;
+  const known = agreeCache.get(key);
+  if (known !== undefined) return known;
+  const answer = sameClocks(a, b, day * DAY_MS);
+  if (agreeCache.size >= AGREE_CACHE_MAX) agreeCache.clear();
+  agreeCache.set(key, answer);
+  return answer;
+}
+
+function sameClocks(a: string, b: string, start: number): boolean | null {
+  if (!zoneKnown(a) || !zoneKnown(b)) return null;
+  for (let day = 0; day <= 366; day++) {
+    for (const hour of [0, 12]) {
+      const ms = start + day * DAY_MS + hour * 3600 * 1000;
+      if (offsetMs(ms, a) !== offsetMs(ms, b)) return false;
+    }
+  }
+  return true;
+}

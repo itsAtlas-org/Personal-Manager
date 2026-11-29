@@ -167,7 +167,7 @@ pub(crate) fn region_of_on(zone: Option<&str>, windows: bool) -> Region {
 /// `posix/Europe/London` is a possible id). The id comes off the OS (a link target), so it is cut with
 /// `get`: a multi-byte character straddling the prefix length must read as "no prefix" and fall
 /// through to Unplaceable, never panic inside a settings read that every user makes.
-fn normalise(zone: &str) -> String {
+pub(crate) fn normalise(zone: &str) -> String {
     let z = zone.trim();
     for prefix in ["posix/", "right/"] {
         let has = z

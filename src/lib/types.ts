@@ -1456,6 +1456,26 @@ export interface Reminder {
 /** How an event reads: work or personal (v45). Declared per calendar, inherited by its events. */
 export type EventKind = "work" | "personal";
 
+/** Whether PM's time zone follows this computer or stays the one chosen (settings.rs
+ *  `TIME_ZONE_MODE_KEY`). */
+export type TimeZoneMode = "auto" | "manual";
+
+/** The stored time zone and its mode (settings.rs `TimeZoneSetting`). */
+export interface TimeZoneSetting {
+  /** The stored IANA zone, or "" when none was ever stored (the backend then reasons in UTC). */
+  zone: string;
+  /** `null` when no mode was ever stored: an install from before 3.214.0, read as Auto. */
+  mode: TimeZoneMode | null;
+}
+
+/** What `follow_time_zone` did (settings.rs `FollowOutcome`): wrote the zone, found it already
+ *  there (Auto may have been recorded), wrote nothing on Manual, or refused a zone it can't use.
+ *  `previous` is the setting before. */
+export type FollowOutcome =
+  | { outcome: "followed" | "unchanged"; previous: TimeZoneSetting }
+  | { outcome: "manual" }
+  | { outcome: "refused" };
+
 /** The whole calendar surface in one read (every provider). */
 export interface CalendarOverview {
   google_client_configured: boolean;

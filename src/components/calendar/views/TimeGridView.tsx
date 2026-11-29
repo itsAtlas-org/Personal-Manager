@@ -68,6 +68,9 @@ interface Props {
   customBounds?: RangeBounds;
   /** Up to 2 extra IANA zones to show as gutter columns beside the local time. */
   zones: string[];
+  /** The whole saved list the zone menu edits, when `zones` leaves one out (this computer's own
+   *  zone, #1172). Defaults to `zones`. */
+  savedZones?: string[];
   /** Add/remove an extra gutter zone — the corner control lives in the header row's gutter cell. */
   onZonesChange: (zones: string[]) => void;
   /** When false, hides the add-zone control — for a compact embed (the Focus Upcoming grid) that runs
@@ -156,6 +159,7 @@ export function TimeGridView({
   bounds,
   customBounds,
   zones,
+  savedZones,
   onZonesChange,
   allowZones = true,
   minRowHeight = MIN_ROW_H,
@@ -365,6 +369,7 @@ export function TimeGridView({
       <div className="flex border-b border-rule" style={{ paddingRight: scrollbarW }}>
         <ZoneGutter
           zones={zones}
+          savedZones={savedZones}
           onChange={onZonesChange}
           at={refDay ?? nowDate}
           allowAdd={allowZones}

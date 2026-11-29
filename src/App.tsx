@@ -152,6 +152,7 @@ import { subscribeUntilCleanup } from "./lib/subscribe";
 import { onTeardown } from "./lib/teardown";
 import { VaultJoin } from "./components/VaultJoin";
 import { markJustJoinedVault } from "./lib/joinedVault";
+import { useUserTime } from "./theme";
 
 /**
  * Read the user-content UI prefs — per-project milestone sorts, hidden calendars, dismissed backup
@@ -338,6 +339,9 @@ export default function App() {
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [helpMode, setHelpModeState] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
+  // The zone the backend counts days in, kept current (UserTimeContext re-reads it after each write
+  // and on focus), where `settings` is read only at mount and when Settings closes (#1172).
+  const { timeZone: userZone } = useUserTime();
 
   // Load settings (help-mode preference + the active models for the sidebar tag).
   // Toggling help mode writes through immediately; `refreshSettings` re-reads after
@@ -1246,7 +1250,7 @@ export default function App() {
             {!showSettings && (
               <MeetStrip
                 owed={owedMeetings.meetings}
-                zone={settings?.time_zone}
+                zone={userZone}
                 onReview={() => setMeetingDialog(owedMeetings.meetings)}
               />
             )}
@@ -1351,7 +1355,11 @@ export default function App() {
               <ErrorBoundary key={`${view}:${selectedProject ?? ""}`} what="This view">
                 {view === "focus" ? (
                   <main className="flex h-full flex-1 flex-col">
-                    <FocusView onOpenProject={openProject} onAsk={askInChat} />
+                    <FocusView
+                      onOpenProject={openProject}
+                      onAsk={askInChat}
+                      onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
+                    />
                   </main>
                 ) : view === "project" && selectedProject ? (
                   <main className="flex h-full flex-1 flex-col">
@@ -1374,6 +1382,7 @@ export default function App() {
                       reveal={calendarReveal}
                       onRevealTaken={() => setCalendarReveal(null)}
                       onOpenPerson={openPerson}
+                      onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
                     />
                   </main>
                 ) : view === "people" ? (
@@ -1385,7 +1394,7 @@ export default function App() {
                       onOpenProject={openProject}
                       owed={owedMeetings.meetings}
                       onReviewMeetings={setMeetingDialog}
-                      zone={settings?.time_zone}
+                      zone={userZone}
                     />
                   </main>
                 ) : view === "documents" ? (
