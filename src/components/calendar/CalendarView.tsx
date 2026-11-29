@@ -187,7 +187,15 @@ import {
 import { TaskEditor } from "../tasks/TaskEditor";
 import { Callout, Skeleton, VisuallyHidden } from "../ui";
 import { useNowTick } from "../../lib/useNowTick";
-import { ZoneNotice } from "../ZoneNotice";
+import { ZoneNotice, type ExtraZoneControls } from "../ZoneNotice";
+import {
+  accountHomeZone,
+  applyZoneAdd,
+  expireTripExtras,
+  readTripExtras,
+  tripExtrasAfter,
+  writeTripExtras,
+} from "../../lib/travelCheck";
 import { EventMeetingDialog } from "../people/EventMeetingDialog";
 import {
   CalendarEventPopover,
@@ -828,6 +836,35 @@ export function CalendarView({
     writeZones(next);
   }, []);
 
+  // Trip extras take themselves away once this computer keeps their clocks (you switched it to
+  // Paris): a hidden extra would hold a slot and come back as a surprise column on the way home. Run
+  // wherever the zones are drawn (this tab and the pop-out), on each new zone list and each move of
+  // the computer's zone. The person's own zones are never touched (travel check §2.2). A trip zone
+  // no longer saved (the zone menu removed it) is forgotten here too, so adding it again by hand
+  // makes it the person's own. The zones are written before the trip list, here and on an add, so
+  // the other window never reads a trip zone that isn't saved.
+  useEffect(() => {
+    const expired = expireTripExtras(zones, readTripExtras(), deviceZone);
+    if (!expired) return;
+    writeZones(expired.extras);
+    writeTripExtras(expired.trip);
+    setZones(expired.extras);
+  }, [zones, deviceZone]);
+
+  // Add a zone PM offers (keep home, §3) as an extra column, recorded as a trip extra so it takes
+  // itself away when the computer is back on its clocks. `replace` is the visible extra the person
+  // picked; with none, a free slot or a saved extra nobody can see (`applyZoneAdd`).
+  const onAddTripZone = useCallback(
+    (zone: string, replace?: string) => {
+      const next = applyZoneAdd(zone, zones, deviceZone, replace);
+      if (!next.includes(zone)) return;
+      setZones(next);
+      writeZones(next);
+      writeTripExtras(tripExtrasAfter(readTripExtras(), next, zone));
+    },
+    [zones, deviceZone],
+  );
+
   // The pop-out and the main window share this storage but each keeps its own copy, so a zone added
   // in one would be overwritten by the other's next change. Follow `storage` events and re-read;
   // a webview that doesn't deliver them between windows is covered by re-reading when this window
@@ -975,6 +1012,29 @@ export function CalendarView({
   // calendar to take an event, the button says why.
   const targets = useMemo(() => (overview ? createTargets(overview) : null), [overview]);
   const hasGoogle = overview?.accounts.some((a) => a.provider === "google") ?? false;
+  // What the zone strip needs to offer a column (keep home): the saved zones, this computer's, and
+  // "home" from the first Google account's primary calendar. The tab draws only a skeleton until
+  // the first read of the calendar list lands, so the offer never names the zone left and then the
+  // Google one; with no list after that (the read failed), it falls back to the trip's home. Once
+  // answered, focus goes to the zone row over the hours, where the answer shows (the offer shows
+  // only where it is drawn), or, should it be missing, to the header's first control.
+  const accountHome = overview ? accountHomeZone(overview.accounts, overview.calendars) : null;
+  const extraZones = useMemo<ExtraZoneControls>(
+    () => ({
+      saved: zones,
+      local: deviceZone,
+      accountHome,
+      onAdd: onAddTripZone,
+      onAnswered: () => {
+        const root = calendarRootRef.current;
+        (
+          root?.querySelector<HTMLElement>("[data-zone-row]") ??
+          root?.querySelector<HTMLElement>("header button")
+        )?.focus();
+      },
+    }),
+    [zones, deviceZone, accountHome, onAddTripZone],
+  );
   const createReason = overview && targets ? createReasonFor(overview, targets) : null;
   // "+ New event" and `c` open the full editor; Shift+C quick create under the button (as Google's
   // keys do; without the button on screen, the full editor). Either starts on the calendar last
@@ -1916,6 +1976,11 @@ export function CalendarView({
   // body for an onboarding message. The empty state is then honest — it means nothing to draw at all.
   const hasOverlay =
     milestoneEvents.length > 0 || pinboardEvents.length > 0 || taskEvents.length > 0;
+  // Where the extra time-zone columns are on screen: Day and Week's pixel grid (Terminal's tables
+  // draw none), while the grid is drawn at all ("No calendars connected yet." stands in its place
+  // when there is nothing to draw, also after a failed first read of the calendar list).
+  const zoneColumnsDrawn =
+    !isTerminal && (view === "day" || view === "week") && (hasCalendars || hasOverlay);
 
   // Both Runways get the same props; `announce` is the tab's live region.
   const runwayProps = {
@@ -2137,8 +2202,15 @@ export function CalendarView({
         </Callout>
       )}
 
-      {/* PM's "today" follows another zone than these times, or PM needs a restart to catch up. */}
-      <ZoneNotice onOpenSettings={onOpenTimeZoneSettings} />
+      {/* PM's "today" follows another zone than these times, or PM needs a restart to catch up;
+          and, when this computer moved, the offer to keep the home zone as a column: only where
+          zone columns are drawn (Day and Week's grid, not Terminal's tables or the empty state),
+          so Keep visibly does something. The offer stays pending meanwhile and shows once they
+          are. */}
+      <ZoneNotice
+        onOpenSettings={onOpenTimeZoneSettings}
+        extraZones={zoneColumnsDrawn ? extraZones : undefined}
+      />
 
       {eventsFailed && !error && (
         <div className="border-b border-rule bg-panel px-4 py-1.5 text-center font-mono text-xs text-ink4">

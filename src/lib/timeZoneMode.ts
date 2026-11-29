@@ -44,7 +44,7 @@ const NOTHING: ZonePlan = { follow: null, mismatch: false };
  *  when the two zones' clocks are compared from (now, outside tests). */
 export function reconcileZone({ mode, saved, device }: ZoneState, at: Date = new Date()): ZonePlan {
   if (mode === "manual") {
-    return { ...NOTHING, mismatch: !!saved && !!device && differ(saved, device, at) };
+    return { ...NOTHING, mismatch: !!saved && !!device && clocksDiffer(saved, device, at) };
   }
   if (!device) return NOTHING;
   // No mode stored (an install from before 3.214.0, or a fresh one): follow even in the same zone,
@@ -145,8 +145,9 @@ export function sameDateHere(day: Date, was: string): Date {
   }
 }
 
-/** Two zones that keep different clocks. One this webview can't read differs only by name. */
-function differ(a: string, b: string, at: Date): boolean {
+/** Two zones that keep different clocks. One this webview can't read differs only by name. The
+ *  travel check (`lib/travelCheck.ts`) compares its zones through this too, so there is one rule. */
+export function clocksDiffer(a: string, b: string, at: Date): boolean {
   const agree = zonesAgree(a, b, at);
   return agree === null ? a !== b : !agree;
 }

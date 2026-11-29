@@ -100,6 +100,13 @@ const env = vi.hoisted(() => ({
   windows: [] as { id: string; label: string; start: string; end: string }[],
   // This computer's zone as the shared time context reports it (null: not tracked, as before #1172).
   deviceZone: null as string | null,
+  // What the zone strip reads from the shared context (null: no provider, as on its own): set for
+  // the keep-home offer's tests.
+  userTime: null as {
+    notice: null;
+    zoneChange: { prev: string; next: string; home: string } | null;
+    settleZoneChange: () => void;
+  } | null,
 }));
 
 vi.mock("../../lib/ipc", () => ipc);
@@ -112,6 +119,7 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
 vi.mock("../../theme/UserTimeContext", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useUserTime: () => ({ timeZone: "Europe/London", coords: null, deviceZone: env.deviceZone }),
+  useOptionalUserTime: () => env.userTime,
 }));
 
 vi.mock("../../theme/timezones", async (importOriginal) => ({
@@ -316,6 +324,7 @@ beforeEach(() => {
   env.monthEvents = null;
   env.windows = [];
   env.deviceZone = null;
+  env.userTime = null;
   reads = [];
   held = false;
   rows = [standup];
@@ -3477,5 +3486,214 @@ describe("CalendarView: this computer's time zone", () => {
     // Home again: Shanghai's column is back.
     await moveTo("Europe/London");
     expect(zoneRow().textContent).toMatch(/Shanghai.*London/);
+  });
+
+  // Travel check §2.2 and §3: zones PM added itself (`pm.timeZone.tripExtras`) take themselves away
+  // once the computer keeps their clocks; the person's own never do.
+  const saved = () => JSON.parse(localStorage.getItem("pm.calendar.zones") ?? "null");
+  const trip = () => JSON.parse(localStorage.getItem("pm.timeZone.tripExtras") ?? "null");
+
+  it("takes a zone PM added away once the computer is on its clocks, and keeps the person's own", async () => {
+    localStorage.setItem("pm.calendar.zones", JSON.stringify(["Europe/Paris", "Asia/Tokyo"]));
+    localStorage.setItem("pm.timeZone.tripExtras", JSON.stringify(["Europe/Paris"]));
+    const moveTo = await open();
+    expect(zoneRow().textContent).toMatch(/Paris.*Tokyo.*London/);
+    // In Tokyo nothing goes: Tokyo is the person's own, and the Paris trip isn't over.
+    await moveTo("Asia/Tokyo");
+    expect(saved()).toEqual(["Europe/Paris", "Asia/Tokyo"]);
+    // The computer set to Paris: PM's Paris goes, the person's Tokyo stays.
+    await moveTo("Europe/Paris");
+    expect(saved()).toEqual(["Asia/Tokyo"]);
+    expect(trip()).toEqual([]);
+    // So it doesn't come back as a surprise column on the way home.
+    await moveTo("Europe/London");
+    expect(zoneRow().textContent).not.toMatch(/Paris/);
+  });
+
+  it("forgets a zone PM added when the zone menu removes it", async () => {
+    localStorage.setItem("pm.calendar.zones", JSON.stringify(["Europe/Paris", "Asia/Tokyo"]));
+    localStorage.setItem("pm.timeZone.tripExtras", JSON.stringify(["Europe/Paris"]));
+    await open();
+    fireEvent.click(zoneRow());
+    fireEvent.click(screen.getByRole("button", { name: "Remove Paris" }));
+    await act(async () => {});
+    expect(saved()).toEqual(["Asia/Tokyo"]);
+    expect(trip()).toEqual([]);
+  });
+
+  describe("the keep-home offer", () => {
+    // The computer moved from London to Paris; the Google account's primary calendar is London's
+    // (the file's overview).
+    const settle = vi.fn();
+    const moved = (prev: string) => {
+      env.userTime = {
+        notice: null,
+        zoneChange: { prev, next: "Europe/Paris", home: prev },
+        settleZoneChange: settle,
+      };
+    };
+    beforeEach(() => {
+      vi.stubEnv("TZ", "Europe/Paris");
+      env.deviceZone = "Europe/Paris";
+      settle.mockReset();
+      moved("Europe/London");
+    });
+    const offer = () => screen.queryByTestId("home-zone-offer");
+
+    it("Keep adds London as a column PM added, which goes once the computer is back", async () => {
+      localStorage.setItem("pm.calendar.zones", JSON.stringify(["Asia/Tokyo"]));
+      const moveTo = await open();
+      expect(offer()?.textContent).toContain(
+        "This computer moved to Paris time. Keep London time as an extra column?",
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Keep London time" }));
+      await act(async () => {});
+      expect(saved()).toEqual(["Asia/Tokyo", "Europe/London"]);
+      expect(trip()).toEqual(["Europe/London"]);
+      expect(settle).toHaveBeenCalledTimes(1);
+      expect(zoneRow().textContent).toMatch(/Tokyo.*London.*Paris/);
+      expect(offer()).toBeNull();
+      // Focus went to the zone row, where the answer shows, not to the page.
+      expect(document.activeElement).toBe(zoneRow());
+
+      env.userTime = null;
+      await moveTo("Europe/London");
+      expect(saved()).toEqual(["Asia/Tokyo"]);
+      expect(trip()).toEqual([]);
+    });
+
+    it("with both columns in use, replaces only the one picked from the visible two", async () => {
+      localStorage.setItem("pm.calendar.zones", JSON.stringify(["Asia/Tokyo", "Australia/Sydney"]));
+      await open();
+      expect(screen.queryByRole("button", { name: "Keep London time" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Replace an extra zone…" }));
+      fireEvent.click(screen.getByRole("button", { name: "Replace Sydney" }));
+      await act(async () => {});
+      expect(saved()).toEqual(["Asia/Tokyo", "Europe/London"]);
+      expect(trip()).toEqual(["Europe/London"]);
+    });
+
+    it("silently takes the slot of a saved zone that has no column (the computer's own)", async () => {
+      localStorage.setItem("pm.calendar.zones", JSON.stringify(["Europe/Paris", "Asia/Tokyo"]));
+      await open();
+      fireEvent.click(screen.getByRole("button", { name: "Keep London time" }));
+      await act(async () => {});
+      expect(saved()).toEqual(["Europe/London", "Asia/Tokyo"]);
+    });
+
+    it("No thanks keeps the zones and hands focus to the zone row", async () => {
+      localStorage.setItem("pm.calendar.zones", JSON.stringify(["Asia/Tokyo"]));
+      await open();
+      fireEvent.click(screen.getByRole("button", { name: "No thanks" }));
+      await act(async () => {});
+      expect(saved()).toEqual(["Asia/Tokyo"]);
+      expect(settle).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(zoneRow());
+    });
+
+    it("names the Google account's zone, not the zone left (New York to Paris, home London)", async () => {
+      moved("America/New_York");
+      await open();
+      expect(offer()?.textContent).toContain(
+        "This computer moved to Paris time. Keep London time as an extra column?",
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Keep London time" }));
+      await act(async () => {});
+      expect(saved()).toEqual(["Europe/London"]);
+      expect(trip()).toEqual(["Europe/London"]);
+    });
+
+    it("falls back to the trip's home when the primary calendar has no zone", async () => {
+      moved("America/New_York");
+      ipc.calendarOverview.mockResolvedValue({
+        ...overview,
+        calendars: overview.calendars.map((c) => (c.is_primary ? { ...c, time_zone: null } : c)),
+      });
+      await open();
+      expect(offer()?.textContent).toContain("Keep New York time");
+    });
+
+    it("waits for the calendar list, so it never names the zone left before Google's", async () => {
+      moved("America/New_York");
+      let land: (o: CalendarOverview) => void = () => {};
+      ipc.calendarOverview.mockReturnValue(
+        new Promise<CalendarOverview>((resolve) => {
+          land = resolve;
+        }),
+      );
+      const { CalendarView } = await import("./CalendarView");
+      render(<CalendarView />);
+      for (let i = 0; i < 4; i++) await act(async () => {});
+      expect(offer()).toBeNull();
+      await act(async () => land(overview));
+      expect((await screen.findByTestId("home-zone-offer")).textContent).toContain(
+        "Keep London time",
+      );
+    });
+
+    it("shows only in Day and Week, where the zone columns are; it waits in the other views", async () => {
+      localStorage.setItem("pm.calendar.view", "month");
+      const { CalendarView } = await import("./CalendarView");
+      render(<CalendarView />);
+      await screen.findByRole("group", { name: "Calendar view" });
+      for (let i = 0; i < 4; i++) await act(async () => {});
+      expect(screen.getByRole("button", { name: "Month", pressed: true })).toBeTruthy();
+      expect(offer()).toBeNull();
+      fireEvent.click(
+        within(screen.getByRole("group", { name: "Calendar view" })).getByRole("button", {
+          name: "Week",
+        }),
+      );
+      await act(async () => {});
+      expect(offer()?.textContent).toContain("Keep London time");
+      fireEvent.click(
+        within(screen.getByRole("group", { name: "Calendar view" })).getByRole("button", {
+          name: "Agenda",
+        }),
+      );
+      await act(async () => {});
+      expect(offer()).toBeNull();
+      expect(settle).not.toHaveBeenCalled();
+    });
+
+    it("isn't shown in Week while there is no grid (no calendars, nothing else to draw)", async () => {
+      ipc.calendarOverview.mockResolvedValue({ ...overview, accounts: [], calendars: [] });
+      ipc.listAllMilestones.mockResolvedValue([]);
+      rows = [];
+      const { CalendarView } = await import("./CalendarView");
+      render(<CalendarView />);
+      await screen.findByText("No calendars connected yet.");
+      for (let i = 0; i < 4; i++) await act(async () => {});
+      expect(offer()).toBeNull();
+      expect(settle).not.toHaveBeenCalled();
+    });
+
+    it("is shown in Week with no calendars when the grid draws milestones", async () => {
+      // The fixture's milestone is an overlay: the grid is drawn, zone row and all.
+      ipc.calendarOverview.mockResolvedValue({ ...overview, accounts: [], calendars: [] });
+      rows = [];
+      const { CalendarView } = await import("./CalendarView");
+      render(<CalendarView />);
+      expect((await screen.findByTestId("home-zone-offer")).textContent).toContain(
+        "Keep London time",
+      );
+      expect(zoneRow()).toBeTruthy();
+    });
+
+    it("hands focus to the header's first control should the zone row be missing", async () => {
+      await open();
+      zoneRow().removeAttribute("data-zone-row");
+      fireEvent.click(screen.getByRole("button", { name: "No thanks" }));
+      await act(async () => {});
+      const header = document.querySelector("header");
+      expect(document.activeElement).toBe(header?.querySelector("button"));
+      expect(document.activeElement).not.toBe(document.body);
+    });
+
+    it("isn't shown in Terminal's Week, which draws no zone columns", async () => {
+      env.system = "terminal";
+      await open();
+      expect(offer()).toBeNull();
+    });
   });
 });
