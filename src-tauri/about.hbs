@@ -3,12 +3,24 @@
 {{!-- Triple braces: this is a text file, so a licence's name and text go in verbatim rather than
      HTML-escaped. The text field is `text`; an unknown field renders as nothing, and the NOTICE
      shipped with no licence texts at all while this asked for `license_text`. --}}
+{{!-- The data credits are fixed text: each names data a crate below embeds, and goes when that
+     crate does. Time zone boundaries: tzf-dist (via tzf-rs), the travel check's lookup; its ODbL
+     text renders under tzf-dist below (about.toml's clarify). --}}
 PM — third-party licence notices
 ================================
 
 PM bundles, or is built with, the Rust crates listed below. Each is reproduced
 under its own licence; PM itself is licensed under AGPL-3.0-or-later (see
 LICENCE.txt).
+
+PM also bundles this data, under its own licence:
+
+Time zone boundaries: timezone-boundary-builder, (c) OpenStreetMap contributors, ODbL 1.0
+  https://github.com/evansiroky/timezone-boundary-builder
+  https://www.openstreetmap.org/copyright
+  A simplified build by the tzf-dist crate, embedded as tzf-dist publishes it.
+  The Open Data Commons Open Database License 1.0 text is reproduced below,
+  under tzf-dist.
 
 {{#each licenses}}
 --------------------------------------------------------------------------------

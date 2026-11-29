@@ -2,6 +2,12 @@
 # Rust dependencies at release (`cargo about generate about.hbs`). The accepted
 # set mirrors deny.toml (the PR gate already proves the tree only uses these), so
 # NOTICE generation can't hit an unexpected licence at release time.
+#
+# The licences deny.toml allows for ONE crate (its [[licenses.exceptions]]: LGPL-2.1-or-later for
+# r-efi, blessing and WTFPL for sqlcipher-src, BSD-2-Clause for zstd-sys, ODbL-1.0 for tzf-dist) are
+# in this one list too. That widens nothing: deny.toml is the gate and keeps each to its crate, and
+# this list only lets cargo-about render their texts. scripts/check-license-subset.mjs reads this
+# list (not a per-crate one) to prove every licence deny.toml allows can be attributed.
 accepted = [
   "AGPL-3.0-or-later",
   "Apache-2.0",
@@ -22,6 +28,7 @@ accepted = [
   "Zlib",
   "blessing",
   "WTFPL",
+  "ODbL-1.0",
 ]
 
 # Build dependencies stay IN. Two of them are C sources compiled into the binary: sqlcipher-src
@@ -53,3 +60,22 @@ checksum = "2a2826f6acf46fa650730cf42cbb22a642be33a7ef119c9c4f4bf6daf3bef48e"
 path = "sqlcipher/LICENSE-libtomcrypt"
 license = "WTFPL"
 checksum = "8f196cb13afd271f5e267fd29543fc454596382ad580e7592709492843996ac8"
+
+# tzf-dist (the time zone boundary data the travel check embeds) keeps the ODbL-1.0 text for its
+# data in LICENSE_DATA, a name cargo-about doesn't read by itself: without this it renders the
+# generic ODbL text instead of the file the crate ships. LICENSE is its MIT text for the code. As
+# with sqlcipher-src above, a checksum that stops matching (a new tzf-dist changed either file)
+# drops the clarification with only a warning, which `just notice-rust` fails on: read the new
+# files, then take the new checksums (sha256sum, or `cargo about clarify LICENSE_DATA path <dir>`).
+[tzf-dist.clarify]
+license = "MIT AND ODbL-1.0"
+
+[[tzf-dist.clarify.files]]
+path = "LICENSE"
+license = "MIT"
+checksum = "f2a1c0cf73cb5b08d74c03d9a3bb6509db203e68e569e39982cf1a79b4f71852"
+
+[[tzf-dist.clarify.files]]
+path = "LICENSE_DATA"
+license = "ODbL-1.0"
+checksum = "1d553feead201a7619788171b43cca12675e82d70b197aa45795986bb8603e72"

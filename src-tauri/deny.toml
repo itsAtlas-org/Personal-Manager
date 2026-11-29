@@ -74,6 +74,18 @@ allow = ["blessing", "WTFPL"]
 name = "zstd-sys"
 allow = ["BSD-2-Clause"]
 
+# tzf-dist is the time zone boundary data tzf-rs embeds for the travel check (src/location/zone.rs).
+# Its expression is `MIT AND ODbL-1.0`: MIT for its few lines of code, ODbL-1.0 for the data (a
+# simplified timezone-boundary-builder, built from OpenStreetMap). ODbL is a database licence, not a
+# code one: shipping the data unchanged inside the binary asks for attribution and keeps the data
+# itself under ODbL, which the credit line in about.hbs and the licence text in the NOTICE
+# (about.toml's clarify) give. Bobby agreed to ship it on 29-11-2026 (travel-check spec, question 2).
+# Scoped to this crate like the ones above, so any other ODbL dependency still trips here and gets
+# its own decision.
+[[licenses.exceptions]]
+name = "tzf-dist"
+allow = ["ODbL-1.0"]
+
 [bans]
 # A Tauri tree legitimately carries many duplicate versions; warn (don't fail).
 multiple-versions = "warn"

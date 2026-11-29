@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.215.1-alpha",
+    date: "2026-11-29",
+    highlights: [
+      "Under-the-hood groundwork for the travel check: PM can now tell which time zone a place on the map is in, entirely on your computer, without asking any online service. It doesn't look at where you are yet. The map data comes from OpenStreetMap's contributors, and the licence notices now credit them.",
+    ],
+  },
+  {
     version: "3.215.0-alpha",
     date: "2026-11-29",
     highlights: [
