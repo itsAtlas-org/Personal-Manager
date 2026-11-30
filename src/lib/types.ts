@@ -2278,6 +2278,10 @@ export interface CalendarEvent {
   /** Google's own colour for the event ("1"–"11"), and its label. */
   color_id?: string | null;
   event_label_id?: string | null;
+  /** The zone the start is written in (Google `start.timeZone`) and the end's (v65, Google only): an
+   *  IANA name the backend could parse, else null. Not the calendar's zone. */
+  start_zone?: string | null;
+  end_zone?: string | null;
   /** From the unified-view list only: why nothing about the event may change, or null when something
    *  can — assuming editing is on for its account (merge `CalendarOverview.editing` for that). The
    *  editor asks Google again when it opens. */
@@ -2967,6 +2971,35 @@ export interface AgendaEvent extends CalendarEvent {
   declined: boolean;
 }
 
+/** Which rule made a flight leg (`calendar_flights.rs`): `gmail`, an event Gmail made whose title
+ *  has the English word "flight"; `gmail_zones`, an event Gmail made whose two zones keep different
+ *  clocks, whatever its title says (other languages, trains); `keyword`, an event the user typed
+ *  with the word and two clock-different zones. */
+export type FlightLegKind = "gmail" | "gmail_zones" | "keyword";
+
+/** One flight (or train) the calendar says the user takes, from `from_zone` at `depart` to `to_zone`
+ *  at `arrive` (UTC, `YYYY-MM-DDTHH:MM:SSZ`). Both zones are IANA names the backend parsed; they may be
+ *  the same for a `gmail` leg. `id` is the mirror row's id, stable across syncs (the key "Not on this
+ *  flight" keeps). Always on the user's own main calendar, timed, 20 minutes to 24 hours, not
+ *  cancelled, not declined. */
+export interface FlightLeg {
+  id: string;
+  from_zone: string;
+  to_zone: string;
+  depart: string;
+  arrive: string;
+  kind: FlightLegKind;
+}
+
+/** The travel check's flight evidence about now (`flight_evidence`): the legs touching
+ *  `[now - 3 days, now + 2 days)`, soonest first (the same flight on two calendars comes once), and
+ *  whether one of the user's own events titled "flight" started in the last 48 hours (the hint,
+ *  which names no zone). */
+export interface FlightEvidence {
+  legs: FlightLeg[];
+  hint: boolean;
+}
+
 /** The upcoming event that named a project (shown on its focus card). */
 export interface CalendarMatch {
   summary: string;
@@ -3190,6 +3223,56 @@ export interface DevSystemInfo {
   vector_dim: number;
   reranking_enabled: boolean;
   retrieval_stamp: RetrievalStamp | null;
+}
+
+/** Counts over one stretch of mirrored Google events, for the travel check's Step 0 probe. */
+export interface DevFlightProbeCounts {
+  google_rows: number;
+  /** Rows with at least one zone. None at all usually means no full sync has run since PM began
+   *  keeping zones, not that Google sends none. */
+  google_with_a_zone: number;
+  /** Rows Gmail made, and of those: with both zones; with two zones keeping different clocks; whose
+   *  title says "flight"; with both the word and two zones. */
+  gmail: number;
+  gmail_both_zones: number;
+  gmail_zones_differ: number;
+  gmail_flight_word: number;
+  gmail_flight_word_both_zones: number;
+  /** Other Google rows whose title says "flight", and of those with two clock-different zones. */
+  other_flight_word: number;
+  other_flight_word_zones_differ: number;
+  /** How many rows each rule accepts, counted on its own (one row can meet two). */
+  rule_gmail: number;
+  rule_gmail_zones: number;
+  rule_keyword: number;
+}
+
+/** One leg as the probe shows it: no id and no title. */
+export interface DevFlightProbeLeg {
+  kind: FlightLegKind;
+  from_zone: string;
+  to_zone: string;
+  depart: string;
+  arrive: string;
+}
+
+/** The travel check's Step 0 probe (`dev_flight_probe`): counts only. */
+export interface DevFlightProbe {
+  /** `past` counts `[from, now)`, `upcoming` counts `[now, to)` (365 days each way). */
+  from: string;
+  now: string;
+  to: string;
+  /** Where the live band starts: rows from here on are re-read at every full sync, so their zones
+   *  are current. Older rows keep none until Google changes them, so `past` can undercount and
+   *  `past_live` (the part of `past` from `live_from` on) is the one to trust. */
+  live_from: string;
+  /** When PM last finished a full sync, or null if never. */
+  last_sync: string | null;
+  past: DevFlightProbeCounts;
+  past_live: DevFlightProbeCounts;
+  upcoming: DevFlightProbeCounts;
+  /** The legs from 30 days back to 30 days ahead, soonest first. */
+  legs: DevFlightProbeLeg[];
 }
 
 /** One row of the counts dashboard. */

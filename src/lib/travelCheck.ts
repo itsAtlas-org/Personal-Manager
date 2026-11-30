@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The travel check's pure parts (docs: travel-check spec, 28-11-2026). This first slice is "keep
-// home as an extra zone": when this computer's zone changes, the Calendar offers to keep your home
-// zone as an extra column. It also holds the helpers the flight warning reuses: whether and how a
-// zone can be added as a column within the 3-column limit (`addZonePlan`, `applyZoneAdd`), and the
-// zones PM added itself (`pm.timeZone.tripExtras`), which take themselves away again once this
-// computer is on their clocks.
+// The travel check's pure parts (docs: travel-check spec, 28-11-2026). "Keep home as an extra zone":
+// when this computer's zone changes, the Calendar offers to keep your home zone as an extra column.
+// The helpers both lines use: whether and how a zone can be added as a column within the 3-column
+// limit (`addZonePlan`, `applyZoneAdd`), and the zones PM added itself (`pm.timeZone.tripExtras`),
+// which take themselves away again once this computer is on their clocks. And the flight warning:
+// where the calendar's flights say you should be (`whereYouShouldBe`), whether that disagrees with
+// this computer (`fuseTravel`), the line's words, and putting it away.
 //
 // Every clock comparison goes through `clocksDiffer` (timeZoneMode.ts, over `zonesAgree`), so this
 // file adds no second rule for "the same time". The columns drawn come from `gutterZones`.
@@ -19,11 +20,15 @@
 //                                     60 days have passed.
 //   • pm.timeZone.homeOfferDismissed  the (home, new zone) pairs answered "No thanks".
 //   • pm.timeZone.tripExtras          the extra zones PM added, never the person's own.
+//   • pm.timeZone.travelDismissed     the travel line put away ("Not now"), and until when.
+//   • pm.timeZone.travelNotThere      the legs answered "Not on this flight", as hashes.
 
 import { isValidTimeZone } from "../theme/timezones";
 import { MAX_EXTRA_ZONES, gutterZones } from "./calendarPrefs";
+import { formatClock, formatDateFull } from "./format";
 import { clocksDiffer } from "./timeZoneMode";
-import type { Calendar, CalendarAccount } from "./types";
+import type { Calendar, CalendarAccount, FlightLeg, FlightLegKind } from "./types";
+import { sameZone, wallTimeOf } from "./wallTime";
 import { cityOf } from "./zoneLabel";
 
 // --- the columns, and adding one within the limit -------------------------------------------------
@@ -380,4 +385,403 @@ export function homeOffer({
 /** The offer's words. */
 export function homeOfferText(next: string, home: string): string {
   return `This computer moved to ${cityOf(next)} time. Keep ${cityOf(home)} time as an extra column?`;
+}
+
+// --- flights: where the calendar says you should be (spec 1.4) -------------------------------------
+
+/** How long after a scheduled landing the flight still counts as under way: a scheduled time isn't
+ *  an actual one, and a line about the new zone while you queue at passport control is noise. */
+export const LANDING_GRACE_HOURS = 2;
+/** A next leg leaving this soon after a landing makes the stop a layover, not a stay: London to
+ *  Frankfurt to Paris is judged on Paris, never Frankfurt. */
+export const CONNECTION_HOURS = 12;
+/** How long after a landing the flight is still evidence of where you are. Longer would warn about
+ *  Paris for days after a same-day train on to London; location covers the long tail. */
+export const FLIGHT_EVIDENCE_HOURS = 48;
+const HOUR_MS = 3_600_000;
+
+/** When a landing was, in the arrival zone, seen from now there. */
+export type ArrivalDay = "today" | "yesterday" | "older";
+
+/** Where the calendar's flights say you are at an instant. `landed.zone` is the last leg's arrival
+ *  zone; `at` its scheduled arrival (UTC), `legId` its id, `kind` the rule that made it. */
+export type FlightState =
+  | { state: "none" }
+  | { state: "in_air"; leg: FlightLeg }
+  | { state: "connecting" }
+  | {
+      state: "landed";
+      zone: string;
+      at: string;
+      legId: string;
+      kind: FlightLegKind;
+      day: ArrivalDay;
+    };
+
+const NO_FLIGHT: FlightState = { state: "none" };
+
+/** A `YYYY-MM-DD` date as a day count, for "yesterday". */
+function dayNumber(date: string): number {
+  const [y, m, d] = date.split("-").map(Number);
+  return Math.floor(Date.UTC(y, m - 1, d) / 86_400_000);
+}
+
+/** The wall date of `at` in `zone`, or in UTC when this webview doesn't know the zone. */
+function wallDate(at: Date, zone: string): string {
+  try {
+    return wallTimeOf(at, zone).date;
+  } catch {
+    return at.toISOString().slice(0, 10);
+  }
+}
+
+/** Whether a landing at `arrive` was today, yesterday or before, in the arrival zone at `now`. */
+export function arrivalDay(arrive: Date, zone: string, now: Date): ArrivalDay {
+  const days = dayNumber(wallDate(now, zone)) - dayNumber(wallDate(arrive, zone));
+  return days <= 0 ? "today" : days === 1 ? "yesterday" : "older";
+}
+
+/**
+ * Where the calendar's flights say you should be at `now` (spec 1.4), from the legs the backend
+ * listed (`flight_evidence`) minus the ones silenced on this computer ("Not on this flight": the
+ * keys `readNotThere` holds), which are ignored entirely, so a silenced leg can't end a layover
+ * either.
+ *
+ * - **In the air** from a leg's departure until `LANDING_GRACE_HOURS` after its scheduled landing.
+ * - **Connecting** once the latest landed leg is past its grace and the next leg leaves within
+ *   `CONNECTION_HOURS` of that landing: the judgement waits for the end of the itinerary.
+ * - **Landed** after the grace, until the next leg leaves or `FLIGHT_EVIDENCE_HOURS` have passed. A
+ *   later leg that has landed supersedes an earlier one.
+ * - Otherwise **none**.
+ */
+export function whereYouShouldBe(
+  legs: readonly FlightLeg[],
+  now: Date,
+  silenced: readonly string[] = [],
+): FlightState {
+  const t = now.getTime();
+  const live = legs
+    .filter((leg) => !silenced.includes(legKey(leg.id)))
+    .map((leg) => ({ leg, depart: Date.parse(leg.depart), arrive: Date.parse(leg.arrive) }))
+    .filter((l) => Number.isFinite(l.depart) && Number.isFinite(l.arrive) && l.arrive > l.depart)
+    .sort((a, b) => a.depart - b.depart || a.arrive - b.arrive);
+  const grace = LANDING_GRACE_HOURS * HOUR_MS;
+  const flying = live.filter((l) => l.depart <= t && t < l.arrive + grace);
+  if (flying.length > 0) return { state: "in_air", leg: flying[flying.length - 1].leg };
+  let last: (typeof live)[number] | null = null;
+  for (const l of live) if (l.arrive <= t && (!last || l.arrive >= last.arrive)) last = l;
+  if (!last) return NO_FLIGHT;
+  const landed = last;
+  const next = live.find((l) => l !== landed && l.depart >= landed.arrive);
+  if (next && next.depart - landed.arrive <= CONNECTION_HOURS * HOUR_MS) {
+    return { state: "connecting" };
+  }
+  const until = Math.min(next?.depart ?? Infinity, landed.arrive + FLIGHT_EVIDENCE_HOURS * HOUR_MS);
+  if (t >= until) return NO_FLIGHT;
+  const { leg } = landed;
+  return {
+    state: "landed",
+    zone: leg.to_zone,
+    at: leg.arrive,
+    legId: leg.id,
+    kind: leg.kind,
+    day: arrivalDay(new Date(landed.arrive), leg.to_zone, now),
+  };
+}
+
+// --- fusing the evidence (spec 1.6) ----------------------------------------------------------------
+
+/** What told PM where you seem to be. */
+export type TravelSource = "flight" | "location";
+
+/** The zone you seem to be in, and what says so. `landed` and `legId` come with a flight. */
+export interface TravelFinding {
+  zone: string;
+  sources: TravelSource[];
+  landed?: { at: string; day: ArrivalDay; kind: FlightLegKind };
+  legId?: string;
+}
+
+/** The computer's location as zones (the location PR fills it; `null` until then): `confirmed` when
+ *  the two newest usable reads, 10 minutes apart, agree; `supporting` for a lone usable read. */
+export interface LocationEvidence {
+  confirmed?: string;
+  supporting?: string;
+}
+
+export interface TravelInput {
+  /** This computer's zone, or `null` when the webview can't name one PM can trust. */
+  device: string | null;
+  /** `whereYouShouldBe`'s answer. */
+  flight: FlightState;
+  location: LocationEvidence | null;
+  /** One of your own "flight" events started in the last 48 hours (the backend's hint): lets a lone
+   *  location read start a warning. */
+  hint: boolean;
+  now: Date;
+}
+
+/**
+ * Where you seem to be, when it isn't where this computer's clock is (spec 1.6), or `null`.
+ *
+ * No zone to compare (`device` null), or a flight under way or between legs: nothing. Then the
+ * believed zone: a confirmed location (a measurement of now beats a plan), naming the flight too when
+ * it landed in the same place; else the landed flight, with a lone location read in the same place as
+ * a second source; else a lone read, only with the hint. Nothing when that zone keeps this computer's
+ * clocks (Dublin for London is no warning). PM's mode doesn't enter: the grid is drawn in this
+ * computer's zone in Manual as in Auto, so Manual warns the same (the line replaces Manual's own, in
+ * `zoneNotice`). "The same place" is `sameZone` (Madrid isn't Paris, though they keep the same
+ * clocks), so the sources say what agreed.
+ */
+export function fuseTravel({
+  device,
+  flight,
+  location,
+  hint,
+  now,
+}: TravelInput): TravelFinding | null {
+  if (!device) return null;
+  if (flight.state === "in_air" || flight.state === "connecting") return null;
+  const landed = flight.state === "landed" ? flight : null;
+  const fromFlight = (zone: string, sources: TravelSource[]): TravelFinding => ({
+    zone,
+    sources,
+    ...(landed
+      ? { landed: { at: landed.at, day: landed.day, kind: landed.kind }, legId: landed.legId }
+      : {}),
+  });
+  const confirmed = location?.confirmed;
+  const supporting = location?.supporting;
+  let finding: TravelFinding | null = null;
+  if (confirmed) {
+    finding =
+      landed && sameZone(landed.zone, confirmed)
+        ? fromFlight(confirmed, ["location", "flight"])
+        : { zone: confirmed, sources: ["location"] };
+  } else if (landed && supporting && sameZone(supporting, landed.zone)) {
+    finding = fromFlight(landed.zone, ["flight", "location"]);
+  } else if (landed) {
+    finding = fromFlight(landed.zone, ["flight"]);
+  } else if (supporting && hint) {
+    finding = { zone: supporting, sources: ["location"] };
+  }
+  if (!finding || !clocksDiffer(finding.zone, device, now)) return null;
+  return finding;
+}
+
+// --- the line's words (spec 2.1) -------------------------------------------------------------------
+
+/** How far `zone` is ahead of UTC at `at`, in minutes, or `null` when this webview doesn't know it. */
+function offsetMinutes(zone: string, at: Date): number | null {
+  try {
+    const { date, time } = wallTimeOf(at, zone);
+    const [y, m, d] = date.split("-").map(Number);
+    const [hh, mm] = time.split(":").map(Number);
+    const minute = Math.floor(at.getTime() / 60_000) * 60_000;
+    return Math.round((Date.UTC(y, m - 1, d, hh, mm) - minute) / 60_000);
+  } catch {
+    return null;
+  }
+}
+
+/** How many minutes `a` is ahead of `b` at `at` (negative when behind), or `null` when this webview
+ *  doesn't know one of them. */
+export function offsetDifference(a: string, b: string, at: Date): number | null {
+  const x = offsetMinutes(a, at);
+  const y = offsetMinutes(b, at);
+  return x === null || y === null ? null : x - y;
+}
+
+/** A gap between two clocks in words: "1 hour", "5 hours 30 minutes", "1 day 2 hours". */
+export function gapText(minutes: number): string {
+  const total = Math.abs(Math.round(minutes));
+  const days = Math.floor(total / 1440);
+  const hours = Math.floor((total % 1440) / 60);
+  const mins = total % 60;
+  const part = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+  const parts = [
+    days ? part(days, "day") : "",
+    hours ? part(hours, "hour") : "",
+    mins ? part(mins, "minute") : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" ") : "0 minutes";
+}
+
+/** An instant as the date (DD-MM-YYYY) and clock time (the locale's, through `formatClock`) it reads
+ *  in `zone`, or `null` when this webview doesn't know the zone. */
+export function wallClockText(iso: string, zone: string): { date: string; time: string } | null {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  try {
+    const { date, time } = wallTimeOf(at, zone);
+    const [y, m, d] = date.split("-").map(Number);
+    const [hh, mm] = time.split(":").map(Number);
+    // Local Dates carrying that wall date and time, so `format.ts` writes them as it writes any date
+    // and clock time (12- or 24-hour by locale). The date at noon and the time on a mid-January day,
+    // so neither can fall in a gap where this computer's own clocks jump.
+    return {
+      date: formatDateFull(new Date(y, m - 1, d, 12).toISOString()),
+      time: formatClock(new Date(2000, 0, 15, hh, mm)),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** What a leg is called: "trip" for one Gmail made that only its two zones made a leg (a train, or a
+ *  flight titled in another language: PM can't tell which), else "flight". */
+export function legNoun(kind: FlightLegKind): "flight" | "trip" {
+  return kind === "gmail_zones" ? "trip" : "flight";
+}
+
+const FIX = "Change it in your computer’s date and time settings.";
+
+/** "Your calendar has a flight arriving in Paris at 09:20 Paris time, today." */
+function arrivalSentence(zone: string, landed: NonNullable<TravelFinding["landed"]>): string {
+  const city = cityOf(zone);
+  const lead = `Your calendar has a ${legNoun(landed.kind)} arriving in ${city}`;
+  const when = wallClockText(landed.at, zone);
+  if (!when) return `${lead}.`;
+  const day =
+    landed.day === "today" ? "today" : landed.day === "yesterday" ? "yesterday" : when.date;
+  return `${lead} at ${when.time} ${city} time, ${day}.`;
+}
+
+/**
+ * The travel line's words (spec 2.1), for `finding` with this computer on `device`, at `now`. A
+ * location among the sources says "You seem to be in…"; a flight alone says what the calendar has,
+ * never "you landed". Two zones with the same offset now but different clock changes (Reykjavik and
+ * London in winter) say so instead of a gap of nothing. Every line ends with what to do: the fix is
+ * the computer's own setting, not PM's.
+ */
+export function travelNoticeText(finding: TravelFinding, device: string, now: Date): string {
+  const city = cityOf(finding.zone);
+  const here = cityOf(device);
+  const diff = offsetDifference(finding.zone, device, now);
+  const located = finding.sources.includes("location") || !finding.landed;
+  if (diff === 0) {
+    const same = `has the same time as this computer’s ${here} right now, but its clocks change on different dates.`;
+    if (located || !finding.landed) return `You seem to be in ${city}. It ${same} ${FIX}`;
+    return `${arrivalSentence(finding.zone, finding.landed)} ${city} ${same} ${FIX}`;
+  }
+  if (located || !finding.landed) {
+    const gap =
+      diff === null
+        ? ""
+        : `, ${gapText(diff)} ${diff > 0 ? "ahead of" : "behind"} this computer’s ${here} time`;
+    return `You seem to be in ${city}${gap}. ${FIX}`;
+  }
+  const still =
+    diff === null
+      ? `This computer is still on ${here} time.`
+      : `This computer is still on ${here} time, ${gapText(diff)} ${diff > 0 ? "behind" : "ahead of"} ${city}.`;
+  return `${arrivalSentence(finding.zone, finding.landed)} ${still} ${FIX}`;
+}
+
+/** The line's tooltip: what told PM, since the sentence stays short. */
+export function travelSourcesText(finding: TravelFinding): string {
+  const noun = finding.landed ? legNoun(finding.landed.kind) : "flight";
+  const flight = `a ${noun} in your calendar`;
+  if (finding.sources.includes("location")) {
+    return finding.sources.includes("flight")
+      ? `Seen from: this computer’s location, and ${flight}`
+      : "Seen from: this computer’s location";
+  }
+  return `Seen from: ${flight}`;
+}
+
+// --- putting the travel line away (spec 2.4) -------------------------------------------------------
+
+/** A leg's id as this computer keeps it: a short hash, since the id itself (the mirror row's) carries
+ *  the calendar's id and the account's address, which localStorage never holds (SYNC-SET.md). */
+export function legKey(id: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x9747b28c;
+  for (let i = 0; i < id.length; i++) {
+    const c = id.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x5bd1e995);
+  }
+  return (a >>> 0).toString(16).padStart(8, "0") + (b >>> 0).toString(16).padStart(8, "0");
+}
+
+/** Per device (localStorage): "Not now", as the line's key and when it may show again, JSON
+ *  `{"key","until"}` (`until` in ms since the epoch). One at a time: a newer one replaces it. */
+export const TRAVEL_DISMISSED_KEY = "pm.timeZone.travelDismissed";
+/** How long "Not now" lasts. Then the line comes back if it is still true: not missing anything was
+ *  the point. */
+export const NOT_NOW_HOURS = 12;
+
+/** The key a travel line is put away under: the zone you seem to be in, this computer's, and the
+ *  leg (hashed), so it comes back sooner when any of them changes. */
+export function travelDismissKey(finding: TravelFinding, device: string): string {
+  return JSON.stringify([finding.zone, device, finding.legId ? legKey(finding.legId) : ""]);
+}
+
+export interface TravelDismissal {
+  key: string;
+  until: number;
+}
+
+export function readTravelDismissed(): TravelDismissal | null {
+  try {
+    const raw = localStorage.getItem(TRAVEL_DISMISSED_KEY);
+    if (!raw) return null;
+    const v: unknown = JSON.parse(raw);
+    if (!v || typeof v !== "object") return null;
+    const { key, until } = v as Record<string, unknown>;
+    if (typeof key !== "string" || typeof until !== "number" || !Number.isFinite(until)) {
+      return null;
+    }
+    return { key, until };
+  } catch {
+    return null;
+  }
+}
+
+/** "Not now": put the line with `key` away for `NOT_NOW_HOURS` from `now`. */
+export function writeTravelDismissed(key: string, now: number): TravelDismissal {
+  const d = { key, until: now + NOT_NOW_HOURS * HOUR_MS };
+  try {
+    localStorage.setItem(TRAVEL_DISMISSED_KEY, JSON.stringify(d));
+  } catch {
+    /* storage unavailable: put away for this visit only */
+  }
+  return d;
+}
+
+/** Whether the line with `key` is put away at `now`. */
+export function travelDismissed(d: TravelDismissal | null, key: string, now: number): boolean {
+  return !!d && d.key === key && now < d.until;
+}
+
+/** Per device (localStorage): the legs answered "Not on this flight", as `legKey`s, newest last. */
+export const TRAVEL_NOT_THERE_KEY = "pm.timeZone.travelNotThere";
+/** How many are remembered: the newest. A leg is at most a few days old when it matters. */
+export const NOT_THERE_MAX = 50;
+
+export function readNotThere(): string[] {
+  try {
+    const raw = localStorage.getItem(TRAVEL_NOT_THERE_KEY);
+    if (!raw) return [];
+    const arr: unknown = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((x): x is string => typeof x === "string" && /^[0-9a-f]{16}$/.test(x))
+      .slice(-NOT_THERE_MAX);
+  } catch {
+    return [];
+  }
+}
+
+/** "Not on this flight": silence leg `legId` for good on this computer. Returns the new list. */
+export function addNotThere(legId: string): string[] {
+  const k = legKey(legId);
+  const next = [...readNotThere().filter((x) => x !== k), k].slice(-NOT_THERE_MAX);
+  try {
+    localStorage.setItem(TRAVEL_NOT_THERE_KEY, JSON.stringify(next));
+  } catch {
+    /* storage unavailable: silenced for this visit only */
+  }
+  return next;
 }

@@ -584,7 +584,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "calendar-zones": {
     title: "Time zones",
-    body: "The codes over the hours are your time zones: this computer's, nearest the grid, and up to two more. Click them to add or remove one. When this computer's time zone changes, Day and Week offer to keep your home time zone (your Google calendar's time zone, or the zone this computer was on when you left) as a column; with both extra columns in use, you choose which one to replace. A zone added this way takes itself away once the computer is back on that zone's time. Zones you add yourself stay until you remove them.",
+    body: "The codes over the hours are your time zones: this computer's, nearest the grid, and up to two more. Click them to add or remove one. When this computer's time zone changes, Day and Week offer to keep your home time zone (your Google calendar's time zone, or the zone this computer was on when you left) as a column; with both extra columns in use, you choose which one to replace. The travel line's Show time too adds the zone your calendar's flight landed in the same way. A zone added either way takes itself away once the computer is on that zone's time. Zones you add yourself stay until you remove them.",
+  },
+  "zone-travel": {
+    title: "Travel check",
+    body: "This line says a flight in your calendar landed in a time zone whose clock differs from this computer's, so its times are off. It counts flights and zone-crossing trains Gmail added to your own Google calendar, and \"flight\" events you gave different start and end time zones. It waits two hours after landing, stays quiet between legs 12 hours or less apart, and stops after 48 hours. Fix it in your computer's time settings. Show time too adds it as a column in Day and Week, unless one already shows its clock. Not now hides the line for 12 hours; Not on this flight (or trip), for good.",
   },
   "calendar-popout": {
     title: "Pop out the calendar",
@@ -963,6 +967,10 @@ export const HELP: Record<string, HelpEntry> = {
   "dev-tables": {
     title: "Raw table browser",
     body: "Browse the store's tables, newest rows first. Only an allow-listed set of columns is shown; personal or large fields (chat bodies, document text) are truncated or shown as a length, and the settings grab-bag hides all but a few operational values — so the browser stays a safe, read-only window.",
+  },
+  "dev-flights": {
+    title: "Travel check: flights in your calendar",
+    body: 'Counts of what your mirrored Google events say about flights, for the last and next 365 days: how many Gmail added, how many carry start and end time zones, how many say "flight", and how many each flight rule accepts, with the flights found from 30 days ago to 30 days ahead (rule, cities and times). No titles, places or guests are read out. Recent counts are the ones to trust: older events get their time zones only when Google changes them.',
   },
   "dev-corrections": {
     title: "Corrections log",

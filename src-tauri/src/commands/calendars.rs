@@ -1979,6 +1979,23 @@ pub fn list_calendar_events(state: State<'_, AppState>) -> Result<Vec<calendar::
     calendar::focus_agenda(&conn, calendar::AGENDA_DAYS, zone)
 }
 
+/// The travel check's flight evidence about now (docs: travel-check spec 1.3, PR 2): the legs
+/// around now (three days back, two ahead) and whether one of the user's own "flight" events started
+/// in the last two days (the hint). One read of the mirror under one lock, nothing awaited, nothing
+/// written. Main window or the pop-out Calendar: both draw the line.
+#[tauri::command]
+pub fn flight_evidence(
+    state: State<'_, AppState>,
+) -> Result<crate::calendar_flights::FlightEvidence> {
+    let now = chrono::Utc::now();
+    let (from, to) = crate::calendar_flights::evidence_window(now);
+    let rows = {
+        let conn = state.conn()?;
+        crate::calendar_flights::rows_starting_between(&conn, from, to)?
+    };
+    Ok(crate::calendar_flights::evidence(&rows, now))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -201,6 +201,10 @@ const TABLES: &[Table] = &[
             // Personal free text — length only.
             len("description"),
             len("location"),
+            // Gmail's flights carry these (v65): which kind of event, and its own two zones.
+            plain("event_type"),
+            plain("start_zone"),
+            plain("end_zone"),
             plain("synced_at"),
         ],
     },
@@ -614,6 +618,28 @@ pub fn dev_table_rows(
 pub fn dev_document_chunks(state: State<'_, AppState>, document_id: i64) -> Result<DevTablePage> {
     let conn = state.conn()?;
     document_chunks(&conn, document_id)
+}
+
+/// Step 0 of the travel check (docs: travel-check spec, section 5): what this vault's mirrored
+/// Google events say about flights, as counts. Over the last 365 days and the next 365: how many
+/// Gmail made, how many carry both zones, how many keep different clocks, how many say "flight", and
+/// what each flight rule accepts; and the legs from 30 days back to 30 ahead (rule, zones, times).
+/// No title, place, guest or row id leaves the backend. Always registered (a harmless read, and the
+/// probe has to run on the installed PM, where the real calendar is); only the Dev UI calls it.
+#[tauri::command]
+pub fn dev_flight_probe(
+    state: State<'_, AppState>,
+) -> Result<crate::calendar_flights::FlightProbe> {
+    use crate::calendar_flights::{self as flights, PROBE_DAYS};
+    let now = chrono::Utc::now();
+    let span = chrono::TimeDelta::days(PROBE_DAYS);
+    let (rows, live_from, last_sync) = {
+        let conn = state.conn()?;
+        let rows = flights::rows_starting_between(&conn, now - span, now + span)?;
+        let live_from = crate::calendar::live_band(&conn)?.from.unwrap_or(now);
+        (rows, live_from, crate::calendar::last_sync(&conn)?)
+    };
+    Ok(flights::probe(&rows, now, live_from, last_sync))
 }
 
 /// The untrusted-file worker's OS-confinement state for the Dev tab's Sandbox panel (issue #286). A

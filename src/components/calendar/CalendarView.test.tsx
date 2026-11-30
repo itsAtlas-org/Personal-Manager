@@ -103,9 +103,10 @@ const env = vi.hoisted(() => ({
   // What the zone strip reads from the shared context (null: no provider, as on its own): set for
   // the keep-home offer's tests.
   userTime: null as {
-    notice: null;
+    notice: unknown;
     zoneChange: { prev: string; next: string; home: string } | null;
     settleZoneChange: () => void;
+    silenceLeg?: (legId: string) => void;
   } | null,
 }));
 
@@ -3566,7 +3567,7 @@ describe("CalendarView: this computer's time zone", () => {
       localStorage.setItem("pm.calendar.zones", JSON.stringify(["Asia/Tokyo", "Australia/Sydney"]));
       await open();
       expect(screen.queryByRole("button", { name: "Keep London time" })).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Replace an extra zone…" }));
+      fireEvent.click(screen.getByRole("button", { name: "Replace an extra zone with London…" }));
       fireEvent.click(screen.getByRole("button", { name: "Replace Sydney" }));
       await act(async () => {});
       expect(saved()).toEqual(["Asia/Tokyo", "Europe/London"]);
@@ -3694,6 +3695,52 @@ describe("CalendarView: this computer's time zone", () => {
       env.system = "terminal";
       await open();
       expect(offer()).toBeNull();
+    });
+  });
+
+  // Travel check §2.2: the travel line's "Show Paris time too" adds Paris as a column PM added, so
+  // it takes itself away once the computer is on Paris time; the line stays, the button goes.
+  describe("the travel line's Show time too", () => {
+    beforeEach(() => {
+      env.userTime = {
+        notice: {
+          kind: "travel",
+          device: "Europe/London",
+          finding: {
+            zone: "Europe/Paris",
+            sources: ["flight"],
+            landed: { at: "2026-01-15T09:20:00Z", day: "today", kind: "gmail" },
+            legId: "gcal:me@x.com:me@x.com:f1",
+          },
+        },
+        zoneChange: null,
+        settleZoneChange: vi.fn(),
+        silenceLeg: vi.fn(),
+      };
+    });
+    const show = () => screen.queryByRole("button", { name: "Show Paris time too" });
+
+    it("adds Paris as a trip extra; the line stays and the button goes", async () => {
+      localStorage.setItem("pm.calendar.zones", JSON.stringify(["Asia/Tokyo"]));
+      await open();
+      fireEvent.click(show()!);
+      await act(async () => {});
+      expect(saved()).toEqual(["Asia/Tokyo", "Europe/Paris"]);
+      expect(trip()).toEqual(["Europe/Paris"]);
+      expect(zoneRow().textContent).toMatch(/Tokyo.*Paris.*London/);
+      expect(screen.getByTestId("zone-notice").textContent).toContain("arriving in Paris");
+      expect(show()).toBeNull();
+      expect(document.activeElement).toBe(zoneRow());
+    });
+
+    it("shows the line but no button in Month, which draws no zone columns", async () => {
+      localStorage.setItem("pm.calendar.view", "month");
+      const { CalendarView } = await import("./CalendarView");
+      render(<CalendarView />);
+      await act(async () => {});
+      await act(async () => {});
+      expect(screen.getByTestId("zone-notice").textContent).toContain("arriving in Paris");
+      expect(show()).toBeNull();
     });
   });
 });
