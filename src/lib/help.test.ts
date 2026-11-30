@@ -419,7 +419,7 @@ describe("the sidebar and Documents help", () => {
 // which buttons are left out and when, and use no word the calendar's own help doesn't.
 describe("the travel check help", () => {
   it("keeps each entry short and free of direction words", () => {
-    for (const id of ["zone-travel", "dev-flights"]) {
+    for (const id of ["zone-travel", "dev-flights", "settings-timezone"]) {
       expect(HELP[id], id).toBeDefined();
       expect(HELP[id].body.length, id).toBeLessThanOrEqual(600);
       expect(HELP[id].body, id).not.toMatch(/\b(above|below)\b/);
@@ -428,10 +428,21 @@ describe("the travel check help", () => {
 
   it("says where Show time too is left out, both kinds of leg, and the 12-hour edge", () => {
     const body = HELP["zone-travel"].body;
-    expect(body).toContain("as a column in Day and Week, unless one already shows its clock");
+    expect(body).toContain("adds a column in Day and Week, unless one shows that clock");
     expect(body).toContain("Not on this flight (or trip)");
     expect(body).toContain("12 hours or less apart");
     expect(body).not.toMatch(/now-line/);
+  });
+
+  it("says a location read can start the line too, only with the switch on", () => {
+    expect(HELP["zone-travel"].body).toContain(
+      "a flight in your calendar landed there, or, with the location switch on, this computer's location says so",
+    );
+    // And what the mismatch does.
+    expect(HELP["zone-travel"].body).toContain("so its times are off");
+    expect(HELP["settings-timezone"].body).toContain(
+      "The location switch, off until you turn it on",
+    );
   });
 });
 

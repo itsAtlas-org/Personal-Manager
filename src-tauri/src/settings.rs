@@ -1311,6 +1311,10 @@ mod tests {
             "backup_gdrive_account",
             "dev_mode",
             "mods_dev_devices",
+            // The travel check's location opt-in: the backend refuses to read the location unless
+            // this device's credential is listed, so a page that could write the row could switch
+            // reads on for itself, and the row's credentials are Rust's alone (spec 4.2).
+            "travel_location",
             // A direct provider's opt-in carries the not-zero-data-retention warning, and a role's
             // provider and its battery consent route data: a page that could write one could skip
             // the warning or the question. Rust's commands alone write them.
@@ -1343,6 +1347,11 @@ mod tests {
                 "{sensitive} must never be readable/writable from the webview"
             );
         }
+        // The key the location opt-in really uses, not only the name listed above.
+        assert!(
+            !WEBVIEW_PREFS.contains(&crate::location::opt_in::SETTING),
+            "the location opt-in is Rust's alone"
+        );
         // The keys the limit really uses, not only the names listed above.
         for p in [
             CloudProvider::OpenRouter,

@@ -10,10 +10,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { formatDateTime } from "../../lib/format";
-import { devFlightProbe } from "../../lib/ipc";
+import { devFlightProbe, locationZone } from "../../lib/ipc";
 import { cityOf } from "../../lib/zoneLabel";
-import { wallClockText } from "../../lib/travelCheck";
+import { locationStatusText, wallClockText } from "../../lib/travelCheck";
 import type {
+  LocationState,
   DevFlightProbe,
   DevFlightProbeCounts,
   DevFlightProbeLeg,
@@ -56,12 +57,17 @@ function when(iso: string, zone: string): string {
 
 export function FlightProbePanel() {
   const [probe, setProbe] = useState<DevFlightProbe | null>(null);
+  // What Rust remembers of the location (a `peek`: never a read), as zone names and a status.
+  const [location, setLocation] = useState<LocationState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const read = useCallback(() => {
     setBusy(true);
     setError(null);
+    locationZone("peek")
+      .then(setLocation)
+      .catch(() => setLocation(null));
     devFlightProbe()
       .then(setProbe)
       .catch((e) => {
@@ -86,6 +92,12 @@ export function FlightProbePanel() {
       {error && <p className="text-xs text-[var(--st-due)]">{error}</p>}
       {!probe && !error && <p className="text-xs text-ink4">Reading…</p>}
       {probe && <ProbeBody probe={probe} />}
+      <p className="mt-3 text-xs text-ink3" data-testid="probe-location">
+        Location:{" "}
+        {location && location.status !== "not_opted_in"
+          ? (locationStatusText(true, location, new Date()) ?? "off")
+          : "off"}
+      </p>
     </DevPanel>
   );
 }

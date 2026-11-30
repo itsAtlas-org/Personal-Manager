@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.218.0-alpha",
+    date: "2026-11-30",
+    highlights: [
+      "On Linux you can now let PM check where this computer is, to notice when its time zone is wrong for where you are. Turn it on in Settings, General, Time zone. It's off until you do, and it's per computer.",
+      "PM asks your computer's location service only at a few moments while it's open: soon after it starts, when you come back to it, and when the computer's time zone changes. Never while a flight is in the air, and never on a timer. The position becomes a time zone name on this computer and is never saved or sent anywhere by PM.",
+      "With no flight in your calendar, one reading never starts the warning: PM waits for a second one about ten minutes later that agrees. Settings shows when it last checked and where, or what stopped it.",
+      'On Mac and Windows the switch says "Not available on this system yet" for now.',
+    ],
+  },
+  {
     version: "3.217.0-alpha",
     date: "2026-11-29",
     highlights: [

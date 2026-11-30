@@ -7,6 +7,8 @@ import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
 import { pushLanding } from "./documentFeed";
 import type {
   FollowOutcome,
+  LocationReason,
+  LocationState,
   RepairOutcome,
   TimeZoneMode,
   TimeZoneSetting,
@@ -488,6 +490,20 @@ export const followTimeZone = (device: string) =>
 /** The computer's zone as the operating system reports it, or null when it can't be named. Compared
  *  with the webview's own to tell when only a restart will catch PM up with a change. */
 export const osTimeZone = () => invoke<string | null>("os_time_zone");
+
+/** Whether this computer has opted in to the travel check's location read, in this vault (a
+ *  per-device record only Rust reads; the toggle is never the authority). */
+export const getTravelLocation = () => invoke<boolean>("get_travel_location");
+
+/** Opt this computer in or out (main window only; any other window is refused). Answers what it is
+ *  now, read back. Either way Rust forgets every remembered reading, so drop any copy you hold. */
+export const setTravelLocation = (on: boolean) => invoke<boolean>("set_travel_location", { on });
+
+/** Where this computer is, as zone names (never a position): what Rust remembers, after a read when
+ *  one is due for `reason` and the caller is the main window. Not opted in: `not_opted_in` and
+ *  nothing else. A rejection means the store isn't open (the opt-in can't be read). */
+export const locationZone = (reason: LocationReason) =>
+  invoke<LocationState>("location_zone", { reason });
 
 /** Read a UI preference blob (theme axes, sidebar and calendar layout) from the encrypted store
  *  so it travels with the data folder. `null` when nothing is stored yet. */

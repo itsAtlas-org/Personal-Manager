@@ -42,6 +42,10 @@ const ipc = vi.hoisted(() => ({
     backend.written = handler;
     return () => {};
   }),
+  // The location opt-in (UserTimeContext.location.test.tsx covers it): off here.
+  getTravelLocation: vi.fn(async () => false),
+  setTravelLocation: vi.fn(async (on: boolean) => on),
+  locationZone: vi.fn(async () => ({ reads: [], status: "not_opted_in", checked_at: null })),
 }));
 vi.mock("../lib/ipc", () => ipc);
 vi.mock("../kit/theme", async (importOriginal) => ({

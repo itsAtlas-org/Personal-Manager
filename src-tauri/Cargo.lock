@@ -3080,9 +3080,10 @@ dependencies = [
 
 [[package]]
 name = "pm"
-version = "3.217.0-alpha"
+version = "3.218.0-alpha"
 dependencies = [
  "argon2",
+ "async-io",
  "base64 0.23.1",
  "blake2",
  "blake3",
@@ -3134,6 +3135,7 @@ dependencies = [
  "windows-core 0.62.2",
  "windows-future 0.2.1",
  "windows-sys 0.60.2",
+ "zbus",
  "zeroize",
  "zip",
  "zstd",

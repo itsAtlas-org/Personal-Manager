@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.217.0-alpha"
+version = "3.218.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -262,6 +262,18 @@ libc = "0.2"
 # prefetch settings, through `with_webview` (src/mods/engine.rs). Already in Cargo.lock through tauri and
 # wry, which enable the same `v2_40` API level (MIT, already allow-listed), so no new package.
 webkit2gtk = { version = "2", features = ["v2_40"] }
+# The travel check's opt-in location read (src/location/os_location.rs): GeoClue2 over the system
+# D-Bus, through zbus's async API driven by `async_io::block_on` on a blocking thread (each call with
+# its own deadline, see async-io below). Already in Cargo.lock through
+# tauri-plugin-single-instance on Linux, which asks for the same "5.9" with default features, so no
+# package or licence is added (MIT, already allow-listed).
+zbus = "5.9"
+# The same read's per-call time limits: zbus's own reactor (async-io, which zbus's default features
+# already build) gives each D-Bus call its own deadline through `Timer`, because zbus has one method
+# timeout per connection and GeoClue only answers the connection that owns the client. Already in
+# Cargo.lock through zbus at 2.6.0, no features (MIT OR Apache-2.0, already allow-listed), so no
+# package is added.
+async-io = "2"
 
 [dev-dependencies]
 # Mods (spec §1.2): the verifier's tests sign packages in minisign's format with a key made for each

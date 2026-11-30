@@ -11,7 +11,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatClock, formatDateTime } from "../../lib/format";
 import type { DevFlightProbe, DevFlightProbeCounts } from "../../lib/types";
 
-const ipc = vi.hoisted(() => ({ devFlightProbe: vi.fn() }));
+const ipc = vi.hoisted(() => ({
+  devFlightProbe: vi.fn(),
+  locationZone: vi.fn(async () => ({ reads: [], status: "not_opted_in", checked_at: null })),
+}));
 vi.mock("../../lib/ipc", () => ipc);
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -163,5 +166,24 @@ describe("FlightProbePanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Read again" }));
     expect(await screen.findByText("store locked")).toBeTruthy();
     expect(ipc.devFlightProbe).toHaveBeenCalledTimes(2);
+  });
+
+  it("adds one line on the location, from a peek: off, or the state line", async () => {
+    ipc.devFlightProbe.mockResolvedValue(probe);
+    render(<FlightProbePanel />);
+    expect((await screen.findByTestId("probe-location")).textContent).toBe("Location: off");
+    expect(ipc.locationZone).toHaveBeenCalledWith("peek");
+    cleanup();
+    ipc.locationZone.mockResolvedValueOnce({
+      reads: [],
+      status: "unavailable",
+      checked_at: "2026-11-29T11:45:00Z",
+    } as never);
+    render(<FlightProbePanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("probe-location").textContent).toBe(
+        "Location: Not available on this system yet",
+      ),
+    );
   });
 });

@@ -11,9 +11,11 @@
 //! whose owner didn't: [`devmode::all_devices_off`] empties the per-device record, forgets the
 //! vault in this device's own record and turns the old row off, and the load that follows the store's open pauses the unsigned mods, INVARIANTS.md
 //! I-34), the connected apps (`mcp_clients`: their tokens belong to the device that issued them),
-//! and the MCP switch. A fourth is not believed at all: the mods' typed keys (`mod_secrets`; a
-//! backup is written without them, so any row in a restored store was planted, and the restore
-//! deletes it). The cached safety list is the fifth thing a
+//! and the MCP switch. The travel check's location opt-in is reset with them
+//! (`location::opt_in::all_off`): a restored vault reads location off on every computer, this one
+//! included, until someone turns it on here. A fourth is not believed at all: the mods' typed keys
+//! (`mod_secrets`; a backup is written without them, so any row in a restored store was planted,
+//! and the restore deletes it). The cached safety list is the fifth thing a
 //! restore must meet before a mod runs, and it needs no step here: the restore hands the backup's
 //! copy to the acceptance rules (`mods::refresh::take_restored`), and the writer's open applies the
 //! cached list before it loads a row (`ledger::after_writer_open`), which is before any frame can
@@ -76,6 +78,10 @@ pub fn reset_for_adopt(conn: &Connection, data_dir: &Path, vault_id: &str) -> Re
     // transaction, is what brings that board back into the mod (`autoinstall::rearm_pinboard` says
     // when it fires and what it writes). Only a restore does this; a join writes nothing.
     autoinstall::rearm_pinboard(&tx)?;
+    // The travel check's location opt-in, off for every device: an empty record. This computer's
+    // id survives a restore onto it, so a restored record listing its credential would otherwise
+    // switch location reads back on without anyone choosing it here (`location::opt_in`).
+    crate::location::opt_in::all_off(&tx)?;
     // The MCP switch, this device's file, after every store step above: a reset that fails there
     // changes nothing in the file, and one that fails below leaves the server OFF, the safe side.
     switch_mcp_off(data_dir, vault_id)?;
@@ -466,6 +472,32 @@ mod tests {
         )
         .unwrap();
         assert!(!devmode::is_on(&conn, &me).unwrap());
+    }
+
+    /// A restore onto the same computer: this device's id file survives it, and the restored
+    /// record still lists this device's credential (and another computer's). The reset empties the
+    /// record, so the location check reads off for both until someone turns it on again here.
+    #[test]
+    fn a_restore_onto_the_same_computer_turns_the_location_check_off() {
+        use crate::location::opt_in;
+        let (_d, conn) = store_conn();
+        let data_dir = dir_of(&_d, A);
+        let me = crate::mods::tab::device::device_id(&data_dir).unwrap();
+        assert!(opt_in::switch(&conn, &me, true).unwrap());
+        assert!(opt_in::switch(&conn, B, true).unwrap());
+        reset_for_adopt(&conn, &data_dir, VAULT).unwrap();
+        // The same id, read again from the surviving file: off.
+        assert_eq!(crate::mods::tab::device::device_id(&data_dir).unwrap(), me);
+        assert!(!opt_in::is_on(&conn, &me).unwrap());
+        assert!(!opt_in::is_on(&conn, B).unwrap());
+        assert_eq!(
+            crate::db::get_setting(&conn, opt_in::SETTING)
+                .unwrap()
+                .as_deref(),
+            Some(r#"{"v":1,"devices":[]}"#)
+        );
+        // Turning it on again afterwards is this computer's own choice, and works.
+        assert!(opt_in::switch(&conn, &me, true).unwrap());
     }
 
     /// The MCP switch and the pairings are in this device's own file. A restore keeps the vault id, so
@@ -1031,6 +1063,8 @@ mod tests {
             "mcp_clients",
             "mod_secrets",
             "purge_all",
+            "travel_location",
+            "opt_in::all_off",
         ]
         .into_iter()
         .filter(|name| join.contains(name))
@@ -1290,6 +1324,8 @@ mod tests {
             "store::SETTING_DEV_DEVICES",
             "reset_for_adopt(&conn, &dir_of(&_d, A), VAULT)",
             "conn.execute(\"DELETE FROM mcp_clients\", [])",
+            "crate::location::opt_in::all_off(&conn)",
+            "db::set_setting(&conn, \"travel_location\", \"\")",
         ] {
             assert!(!join_touches(body).is_empty(), "{body}");
         }

@@ -13,6 +13,8 @@ import {
   zoneWasText,
 } from "../../lib/timeZoneMode";
 import type { TimeZoneMode } from "../../lib/types";
+import { locationStatusText } from "../../lib/travelCheck";
+import { useNowTick } from "../../lib/useNowTick";
 import { focusViewPrefsAreDefault, resetFocusViewPrefs } from "../../lib/focusPrefs";
 import {
   calendarFiltersAreDefault,
@@ -172,6 +174,18 @@ export function GeneralSettings() {
   // the zone in force, so the readout mustn't say it follows the computer's.
   const waiting = followWaiting(deviceZone, userTime?.timeZone || timeZone);
   const [error, setError] = useState<string | null>(null);
+  // The travel check's location switch (spec 4.3): the context holds the opt-in and the latest
+  // answer, and its switch drops the readings and, on opting in, asks for a read at once (the
+  // system's prompt then appears while the person is here). The state line under it is status, so
+  // it stays visible; what the switch does folds into the section's info.
+  const travelLocation = userTime?.travelLocation;
+  const setTravelLocationOn = userTime?.setTravelLocationOn;
+  const [locationBusy, setLocationBusy] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const minute = useNowTick();
+  const locationLine = travelLocation
+    ? locationStatusText(travelLocation.optedIn === true, travelLocation.state, minute)
+    : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -714,6 +728,51 @@ export function GeneralSettings() {
               </Button>
             </Callout>
           </div>
+        )}
+        {setTravelLocationOn && (
+          <SettingRow
+            label="Notice when this computer’s time zone is wrong for where I am"
+            description={
+              locationLine ? (
+                <span data-testid="tz-location-status">{locationLine}</span>
+              ) : undefined
+            }
+          >
+            {(a11y) => (
+              <Toggle
+                {...a11y}
+                checked={travelLocation?.optedIn === true}
+                // Unknown until the store answers (a vault that is still locked): no guess either way.
+                disabled={locationBusy || travelLocation?.optedIn == null}
+                onChange={(on) => {
+                  setLocationBusy(true);
+                  setLocationError(null);
+                  setTravelLocationOn(on)
+                    .catch(() =>
+                      setLocationError("PM couldn’t change this just now. Try again in a moment."),
+                    )
+                    .finally(() => setLocationBusy(false));
+                }}
+              />
+            )}
+          </SettingRow>
+        )}
+        {locationError && (
+          <Callout className="mt-2" data-testid="tz-location-error">
+            {locationError}
+          </Callout>
+        )}
+        {setTravelLocationOn && (
+          <SectionInfo title="What the location check does">
+            <p>
+              With the switch on, PM asks your system&rsquo;s location service where this computer
+              is, now and then while PM is open, and turns the answer into a time zone name on this
+              computer. The position is never saved or sent anywhere by PM. Your system&rsquo;s
+              location service may ask an online service about nearby Wi-Fi networks; that is your
+              system&rsquo;s setting. Flights in your calendar count without it: those Gmail added,
+              and &ldquo;flight&rdquo; events with different start and end time zones.
+            </p>
+          </SectionInfo>
         )}
         <SectionInfo title="What the time zone affects">
           <p>

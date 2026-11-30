@@ -3363,26 +3363,31 @@ describe("CalendarView: the event's right-click menu", () => {
     ).toContain(true);
   });
 
-  it("leaves the ghost of a new event alone", async () => {
-    await mount();
-    quickCreate("Dentist");
-    const g = ghost();
-    // The ghost must be there, or the empty menu below proves nothing.
-    expect(g).toBeTruthy();
-    fireEvent.contextMenu(g!);
-    expect(currentContextMenu()).toBeNull();
-  });
+  // Quick create opens on London's day, so these two need a clock mid-day both here and there.
+  describe("with quick create open", () => {
+    clockMidTodayHereAndInLondon();
 
-  it("with quick create open, the menu offers only the way back to the box", async () => {
-    await mount();
-    quickCreate("Dentist");
-    fireEvent.contextMenu(chip());
-    expect(labels()).toEqual(["Open details"]);
-    fireEvent.contextMenu(await screen.findByRole("button", { name: /Plant bulbs/ }));
-    expect(labels()).toEqual(["Open details"]);
-    choose("Open details");
-    expect(document.activeElement).toBe(title());
-    expect(screen.getAllByRole("dialog")).toEqual([quick()]);
+    it("leaves the ghost of a new event alone", async () => {
+      await mount();
+      quickCreate("Dentist");
+      const g = ghost();
+      // The ghost must be there, or the empty menu below proves nothing.
+      expect(g).toBeTruthy();
+      fireEvent.contextMenu(g!);
+      expect(currentContextMenu()).toBeNull();
+    });
+
+    it("the menu offers only the way back to the box", async () => {
+      await mount();
+      quickCreate("Dentist");
+      fireEvent.contextMenu(chip());
+      expect(labels()).toEqual(["Open details"]);
+      fireEvent.contextMenu(await screen.findByRole("button", { name: /Plant bulbs/ }));
+      expect(labels()).toEqual(["Open details"]);
+      choose("Open details");
+      expect(document.activeElement).toBe(title());
+      expect(screen.getAllByRole("dialog")).toEqual([quick()]);
+    });
   });
 
   it("opens from the keyboard on the focused event, first item focused", async () => {
