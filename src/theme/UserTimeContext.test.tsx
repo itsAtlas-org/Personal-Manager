@@ -9,8 +9,9 @@
 // store would hand it over. `TZ` (`vi.stubEnv`) stands in for the computer's zone. The minute tick
 // is a faked `setInterval` where a test needs one, never the time of day.
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FollowOutcome, TimeZoneSetting } from "../lib/types";
 
 const backend = vi.hoisted(() => ({
@@ -444,5 +445,371 @@ describe("the zone notice", () => {
     expect(screen.getByTestId("zone-notice").textContent).toContain(
       "follow Europe/Paris, chosen in Settings; the calendar’s times follow this computer, on Asia/Tokyo.",
     );
+  });
+});
+
+// Travel check §3: when this computer's zone changes, the Calendar (and the pop-out) offer to keep
+// the home zone as an extra column. Noticed while PM is open and at launch (the last zone seen,
+// `pm.timeZone.lastDevice`, against this one), shared between the windows, lasting one visit.
+describe("the keep-home offer", () => {
+  const LAST = "pm.timeZone.lastDevice";
+  const MOVED = "pm.timeZone.moved";
+  const ANSWERED = "pm.timeZone.homeOfferDismissed";
+  const TRIP_HOME = "pm.timeZone.tripHome";
+  const DAY = 86_400_000;
+  /** The stored trip home's zone. */
+  const tripHome = (): string | null =>
+    (JSON.parse(localStorage.getItem(TRIP_HOME) ?? "null") as { zone?: string } | null)?.zone ??
+    null;
+  /** A trip home stored as started `daysAgo` days ago. */
+  const startedTrip = (zone: string, daysAgo: number) =>
+    localStorage.setItem(TRIP_HOME, JSON.stringify({ zone, since: Date.now() - daysAgo * DAY }));
+
+  /** The strip as the Calendar draws it: the zones it owns, and this computer's zone from the
+   *  shared context, as CalendarView passes them (`onAdd` records what is added, `onAnswered` that
+   *  focus was handed on). */
+  function CalendarStrip(props: {
+    saved: string[];
+    accountHome: string | null;
+    onAdd: (zone: string, replace?: string) => void;
+    onAnswered: () => void;
+  }) {
+    const local = useUserTime().deviceZone;
+    return <ZoneNotice extraZones={{ ...props, local }} />;
+  }
+  async function mountCalendar(
+    surface: UserTimeSurface | undefined,
+    saved: string[] = [],
+    accountHome: string | null = null,
+    strict = false,
+  ) {
+    const onAdd = vi.fn();
+    const onAnswered = vi.fn();
+    const tree = (
+      <UserTimeProvider surface={surface}>
+        <CalendarStrip
+          saved={saved}
+          accountHome={accountHome}
+          onAdd={onAdd}
+          onAnswered={onAnswered}
+        />
+      </UserTimeProvider>
+    );
+    render(strict ? <StrictMode>{tree}</StrictMode> : tree);
+    await settle();
+    return { onAdd, onAnswered };
+  }
+  const offer = () => screen.queryByTestId("home-zone-offer");
+  const storage = async (key: string) => {
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+    });
+  };
+
+  // jsdom ships no ResizeObserver; the Replace list's popover builds one.
+  beforeAll(() => {
+    if (!("ResizeObserver" in globalThis)) {
+      (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+    }
+  });
+  beforeEach(() => {
+    backend.stored = { zone: "Europe/Paris", mode: "auto" };
+  });
+
+  it("offers it at launch when the computer moved while PM was closed, and announces it", async () => {
+    localStorage.setItem(LAST, "Europe/London");
+    await mountCalendar("main");
+    expect(offer()?.textContent).toContain(
+      "This computer moved to Paris time. Keep London time as an extra column?",
+    );
+    expect(offer()?.getAttribute("role")).toBe("status");
+    expect(screen.getByRole("button", { name: "Keep London time" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "No thanks" })).toBeTruthy();
+    expect(localStorage.getItem(LAST)).toBe("Europe/Paris");
+  });
+
+  it("names the Google account's home rather than the zone left", async () => {
+    // A second hop: Paris to New York, with London as the Google account's zone.
+    vi.stubEnv("TZ", "America/New_York");
+    backend.stored = { zone: "America/New_York", mode: "auto" };
+    localStorage.setItem(LAST, "Europe/Paris");
+    await mountCalendar("main", [], "Europe/London");
+    expect(offer()?.textContent).toContain(
+      "This computer moved to New York time. Keep London time as an extra column?",
+    );
+  });
+
+  it("still offers it under StrictMode, whose effects run twice", async () => {
+    // The second run reads the zone the first just stored: it must not take that for a launch with
+    // no change and clear the offer.
+    localStorage.setItem(LAST, "Europe/London");
+    await mountCalendar("main", [], null, true);
+    expect(offer()?.textContent).toContain("Keep London time");
+    expect(localStorage.getItem(MOVED)).not.toBeNull();
+  });
+
+  it("isn't shown again after a restart with no new change", async () => {
+    // An offer left unanswered by the last visit, and the computer still in Paris.
+    localStorage.setItem(LAST, "Europe/Paris");
+    localStorage.setItem(MOVED, JSON.stringify({ prev: "Europe/London", next: "Europe/Paris" }));
+    await mountCalendar("main");
+    expect(localStorage.getItem(MOVED)).toBeNull();
+    // The pop-out, opened after that launch, has nothing to offer either.
+    await mountCalendar("calendar");
+    expect(screen.queryAllByTestId("home-zone-offer")).toHaveLength(0);
+  });
+
+  it("stores the zone left as this trip's home on the first move", async () => {
+    localStorage.setItem(LAST, "Europe/London");
+    await mountCalendar("main");
+    expect(tripHome()).toBe("Europe/London");
+  });
+
+  it("on a second hop with no Google zone, offers the trip's home, not the stop before", async () => {
+    vi.stubEnv("TZ", "America/New_York");
+    backend.stored = { zone: "America/New_York", mode: "auto" };
+    localStorage.setItem(LAST, "Europe/Paris");
+    localStorage.setItem(TRIP_HOME, "Europe/London");
+    await mountCalendar("main");
+    expect(offer()?.textContent).toContain(
+      "This computer moved to New York time. Keep London time as an extra column?",
+    );
+    expect(tripHome()).toBe("Europe/London");
+  });
+
+  it("a trip home 60 days old has lapsed: the zone just left is offered, and a new trip starts", async () => {
+    vi.stubEnv("TZ", "America/New_York");
+    backend.stored = { zone: "America/New_York", mode: "auto" };
+    localStorage.setItem(LAST, "Europe/Paris");
+    startedTrip("Europe/London", 60);
+    await mountCalendar("main");
+    expect(offer()?.textContent).toContain("Keep Paris time");
+    expect(tripHome()).toBe("Europe/Paris");
+  });
+
+  it("a trip home 59 days old is still the trip's home", async () => {
+    vi.stubEnv("TZ", "America/New_York");
+    backend.stored = { zone: "America/New_York", mode: "auto" };
+    localStorage.setItem(LAST, "Europe/Paris");
+    startedTrip("Europe/London", 59);
+    await mountCalendar("main");
+    expect(offer()?.textContent).toContain("Keep London time");
+  });
+
+  it("clears a lapsed trip home with no move at all", async () => {
+    localStorage.setItem(LAST, "Europe/Paris");
+    startedTrip("Europe/London", 61);
+    await mountCalendar("main");
+    expect(localStorage.getItem(TRIP_HOME)).toBeNull();
+  });
+
+  it("takes a trip home stored without a start as started now, and records it so", async () => {
+    localStorage.setItem(LAST, "Europe/Paris");
+    localStorage.setItem(TRIP_HOME, "Europe/London");
+    const before = Date.now();
+    await mountCalendar("main");
+    const stored = JSON.parse(localStorage.getItem(TRIP_HOME) ?? "null") as {
+      zone: string;
+      since: number;
+    };
+    expect(stored.zone).toBe("Europe/London");
+    expect(stored.since).toBeGreaterThanOrEqual(before);
+  });
+
+  it("offers nothing on the way home, and forgets the trip's home", async () => {
+    vi.stubEnv("TZ", "Europe/London");
+    backend.stored = { zone: "Europe/London", mode: "auto" };
+    localStorage.setItem(LAST, "America/New_York");
+    localStorage.setItem(TRIP_HOME, "Europe/London");
+    await mountCalendar("main");
+    expect(offer()).toBeNull();
+    expect(localStorage.getItem(TRIP_HOME)).toBeNull();
+  });
+
+  it("offers nothing on the way home to the Google zone", async () => {
+    vi.stubEnv("TZ", "Europe/London");
+    backend.stored = { zone: "Europe/London", mode: "auto" };
+    localStorage.setItem(LAST, "Europe/Paris");
+    await mountCalendar("main", [], "Europe/London");
+    expect(offer()).toBeNull();
+  });
+
+  it("offers it when the computer moves while PM is open", async () => {
+    vi.stubEnv("TZ", "Europe/London");
+    backend.stored = { zone: "Europe/London", mode: "auto" };
+    await mountCalendar("main");
+    expect(offer()).toBeNull();
+    expect(localStorage.getItem(LAST)).toBe("Europe/London");
+
+    vi.stubEnv("TZ", "Europe/Paris");
+    fireEvent.focus(window);
+    await settle();
+    expect(offer()?.textContent).toContain("Keep London time");
+  });
+
+  it("offers nothing for a move to the same clocks", async () => {
+    localStorage.setItem(LAST, "Europe/Berlin");
+    await mountCalendar("main");
+    expect(offer()).toBeNull();
+  });
+
+  it("doesn't take a webview's UTC for a trip until the OS agrees", async () => {
+    // The computer is in Tokyo, whose clocks never match UTC's (so the date doesn't matter), and the
+    // webview couldn't tell and says UTC.
+    localStorage.setItem(LAST, "Asia/Tokyo");
+    vi.stubEnv("TZ", "UTC");
+    backend.os = "Asia/Tokyo";
+    await mountCalendar("main");
+    // No offer, and Tokyo is still the last zone seen.
+    expect(offer()).toBeNull();
+    expect(localStorage.getItem(LAST)).toBe("Asia/Tokyo");
+  });
+
+  it("the briefing panel neither notices nor keeps the zone", async () => {
+    localStorage.setItem(LAST, "Europe/London");
+    await mountCalendar(undefined);
+    expect(offer()).toBeNull();
+    expect(localStorage.getItem(LAST)).toBe("Europe/London");
+  });
+
+  it("the pop-out shows the offer the main window noticed, without clearing it", async () => {
+    localStorage.setItem(LAST, "Europe/Paris");
+    localStorage.setItem(MOVED, JSON.stringify({ prev: "Europe/London", next: "Europe/Paris" }));
+    await mountCalendar("calendar");
+    expect(offer()?.textContent).toContain("Keep London time");
+    expect(localStorage.getItem(MOVED)).not.toBeNull();
+  });
+
+  it("goes when it is answered in the other window", async () => {
+    localStorage.setItem(LAST, "Europe/Paris");
+    const moved = JSON.stringify({ prev: "Europe/London", next: "Europe/Paris" });
+    localStorage.setItem(MOVED, moved);
+    await mountCalendar("calendar");
+    expect(offer()).not.toBeNull();
+
+    // Kept (or replaced) there: the change is settled.
+    localStorage.removeItem(MOVED);
+    await storage(MOVED);
+    expect(offer()).toBeNull();
+
+    // A new offer there reaches this window too; then No thanks there.
+    localStorage.setItem(MOVED, moved);
+    await storage(MOVED);
+    expect(offer()).not.toBeNull();
+    localStorage.setItem(
+      ANSWERED,
+      JSON.stringify([JSON.stringify(["Europe/London", "Europe/Paris"])]),
+    );
+    await storage(ANSWERED);
+    expect(offer()).toBeNull();
+  });
+
+  it("Keep adds home as a column and settles the change in every window", async () => {
+    localStorage.setItem(LAST, "Europe/London");
+    const { onAdd, onAnswered } = await mountCalendar("main", ["Asia/Tokyo"]);
+    fireEvent.click(screen.getByRole("button", { name: "Keep London time" }));
+    await settle(1);
+    expect(onAdd).toHaveBeenCalledWith("Europe/London", undefined);
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+    expect(offer()).toBeNull();
+    expect(localStorage.getItem(MOVED)).toBeNull();
+  });
+
+  it("No thanks is remembered for this pair, and the offer isn't shown again", async () => {
+    localStorage.setItem(LAST, "Europe/London");
+    const { onAdd, onAnswered } = await mountCalendar("main");
+    fireEvent.click(screen.getByRole("button", { name: "No thanks" }));
+    await settle(1);
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+    expect(offer()).toBeNull();
+    // The trip's home stays: No thanks is about this pair of zones only.
+    expect(tripHome()).toBe("Europe/London");
+    expect(JSON.parse(localStorage.getItem(ANSWERED) ?? "[]")).toEqual([
+      JSON.stringify(["Europe/London", "Europe/Paris"]),
+    ]);
+    // The same move again later: still answered.
+    cleanup();
+    localStorage.setItem(LAST, "Europe/London");
+    await mountCalendar("main");
+    expect(offer()).toBeNull();
+  });
+
+  it("with both extra columns in use, offers only the visible ones to replace", async () => {
+    localStorage.setItem(LAST, "Europe/London");
+    const { onAdd, onAnswered } = await mountCalendar("main", ["Asia/Tokyo", "Australia/Sydney"]);
+    expect(screen.queryByRole("button", { name: "Keep London time" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Replace an extra zone…" }));
+    expect(screen.getByRole("button", { name: "Replace Tokyo" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Replace Sydney" }));
+    await settle(1);
+    expect(onAdd).toHaveBeenCalledWith("Europe/London", "Australia/Sydney");
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+    expect(offer()).toBeNull();
+  });
+
+  it("opening the Replace list from the keyboard puts focus in it; Escape hands it back", async () => {
+    localStorage.setItem(LAST, "Europe/London");
+    await mountCalendar("main", ["Asia/Tokyo", "Australia/Sydney"]);
+    const trigger = screen.getByRole("button", { name: "Replace an extra zone…" });
+    trigger.focus();
+    // Enter or Space on a focused button is a click.
+    fireEvent.click(trigger);
+    // On the next frame, once the panel is placed and visible.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Replace Tokyo" })),
+    );
+    // The list is placed against the window (and clamped to it), not inside the strip, so a narrow
+    // pane or the pop-out can't run it off an edge.
+    expect(
+      screen
+        .getByRole("group", { name: "Replace an extra zone" })
+        .closest('[data-testid="home-zone-offer"]'),
+    ).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await settle(1);
+    expect(screen.queryByRole("button", { name: "Replace Tokyo" })).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("counts an extra on the computer's own zone as free: a plain Keep, no list", async () => {
+    localStorage.setItem(LAST, "Europe/London");
+    const { onAdd } = await mountCalendar("main", ["Europe/Paris", "Asia/Tokyo"]);
+    expect(screen.queryByRole("button", { name: "Replace an extra zone…" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Keep London time" }));
+    expect(onAdd).toHaveBeenCalledWith("Europe/London", undefined);
+  });
+
+  it("isn't offered when a column already shows home's clocks", async () => {
+    localStorage.setItem(LAST, "Europe/London");
+    await mountCalendar("main", ["Europe/Lisbon"]);
+    expect(offer()).toBeNull();
+  });
+
+  it("isn't offered where no extra columns are drawn (Focus)", async () => {
+    localStorage.setItem(LAST, "Europe/London");
+    render(
+      <UserTimeProvider surface="main">
+        <ZoneNotice />
+      </UserTimeProvider>,
+    );
+    await settle();
+    expect(offer()).toBeNull();
+  });
+
+  it("never hides a warning: the Manual line shows, and the offer under it", async () => {
+    backend.stored = { zone: "Europe/London", mode: "manual" };
+    localStorage.setItem(LAST, "Europe/London");
+    await mountCalendar("main");
+    const warning = screen.getByTestId("zone-notice");
+    const line = offer();
+    expect(warning.textContent).toContain("follow Europe/London, chosen in Settings");
+    expect(line).not.toBeNull();
+    // The warning first.
+    expect(warning.compareDocumentPosition(line!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

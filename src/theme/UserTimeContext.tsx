@@ -14,6 +14,11 @@
 //     zone keeping different clocks from this computer's, a zone Auto couldn't follow (the backend
 //     doesn't know it yet), or a webview that missed a change of the computer's zone and needs a
 //     restart (`lib/timeZoneMode.ts`).
+//   • zoneChange — this computer's zone changed since PM last saw it (while PM was open, or between
+//     two visits), so the Calendar can offer to keep the home zone as an extra column
+//     (`lib/travelCheck.ts`). Both windows notice; the change is shared through localStorage, so an
+//     answer in one clears it in the other, and the main window clears it at launch, so it lasts
+//     one visit.
 //   • coords     — the lat/long the solar features need (the theme's auto light/dark and the calendar's
 //     sunrise/sunset "Day" range), via the shared `coordsFor`: a user override from the theme's
 //     `autoLocation`, else the device zone's representative point.
@@ -35,6 +40,7 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -53,6 +59,19 @@ import {
   type OsZone,
   type ZoneNotice,
 } from "../lib/timeZoneMode";
+import {
+  liveTripHome,
+  readLastDevice,
+  readTripHome,
+  readZoneChange,
+  tripHomeAfter,
+  writeLastDevice,
+  writeTripHome,
+  writeZoneChange,
+  zoneChangeStep,
+  ZONE_CHANGE_KEY,
+  type ZoneChange,
+} from "../lib/travelCheck";
 import type { TimeZoneMode, TimeZoneSetting } from "../lib/types";
 import { useNowTick } from "../lib/useNowTick";
 import { useTheme } from "./ThemeContext";
@@ -73,6 +92,12 @@ export interface UserTime {
   deviceZone: string | null;
   /** What the Calendar and Focus tabs should say about the zones, if anything. */
   notice: ZoneNotice | null;
+  /** This computer's zone changed (to other clocks) since PM last saw it, this visit, and nobody
+   *  has answered the keep-home offer yet; `null` otherwise, and always in the briefing panel. */
+  zoneChange: ZoneChange | null;
+  /** The keep-home offer was answered (kept, replaced or "No thanks"): forget the change, in every
+   *  window. */
+  settleZoneChange: () => void;
   /** The user's effective coordinates for solar math, or null when unknown. */
   coords: Coords | null;
 }
@@ -243,6 +268,57 @@ export function UserTimeProvider({
       });
   }, [follow, stored, deviceZone, refused, osRead, tick]);
 
+  // The keep-home offer's change (travel check §3.1). Each trusted reading of this computer's zone
+  // is compared with the last one seen, by either window and in any visit (`pm.timeZone.lastDevice`):
+  // a change to other clocks becomes the offer, shared through localStorage so the other window
+  // shows the same line. The change carries this trip's home (`pm.timeZone.tripHome`, else the zone
+  // left), and the trip home is kept for the next hop, or cleared once the computer is back on it or
+  // the trip has lasted 60 days (a move).
+  // The main window's first reading is the launch: with no change it clears an offer left from an
+  // earlier visit (an offer lasts one visit). A zone `mayFollow` won't trust yet
+  // (UTC before the OS agrees, Etc/Unknown) is neither compared nor kept: a webview that briefly
+  // couldn't tell would otherwise look like a trip from UTC. The briefing panel takes no part.
+  // The pop-out starts from what is stored; the main window from its launch reading, so a stale offer
+  // never flashes before it is cleared.
+  const [zoneChange, setZoneChange] = useState<ZoneChange | null>(() =>
+    notices && !follow ? readZoneChange() : null,
+  );
+  // Kept across StrictMode's second run of the effect, so the launch is taken once.
+  const launched = useRef(false);
+  useEffect(() => {
+    if (!notices || !deviceZone) return;
+    const now = new Date();
+    if (!mayFollow(deviceZone, osRead, now)) return;
+    const launch = follow && !launched.current;
+    launched.current = true;
+    // The trip home while it lasts (a lapsed one is cleared below, move or no move).
+    const trip = liveTripHome(readTripHome(now.getTime()), now.getTime());
+    const step = zoneChangeStep(readLastDevice(), deviceZone, launch, trip?.zone ?? null, now);
+    if (step === "clear") {
+      writeZoneChange(null);
+      setZoneChange(null);
+    } else if (step) {
+      writeZoneChange(step);
+      setZoneChange(step);
+    }
+    writeTripHome(step && step !== "clear" ? tripHomeAfter(step, trip, now) : trip);
+    writeLastDevice(deviceZone);
+  }, [notices, follow, deviceZone, osRead]);
+  // An offer made or answered in the other window (the `storage` event fires in the OTHER windows of
+  // this origin).
+  useEffect(() => {
+    if (!notices) return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === ZONE_CHANGE_KEY) setZoneChange(readZoneChange());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [notices]);
+  const settleZoneChange = useCallback(() => {
+    writeZoneChange(null);
+    setZoneChange(null);
+  }, []);
+
   // Reactive because `autoLocation` comes from the theme context, and because without an override
   // the coordinates are this computer's zone's: the same pure derivation the theme's auto-mode uses.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- coordsFor reads the zone `deviceZone` tracks
@@ -276,9 +352,11 @@ export function UserTimeProvider({
       mode: stored?.mode ?? null,
       deviceZone,
       notice,
+      zoneChange,
+      settleZoneChange,
       coords,
     }),
-    [stored, deviceZone, notice, coords],
+    [stored, deviceZone, notice, zoneChange, settleZoneChange, coords],
   );
   return <UserTimeContext.Provider value={value}>{children}</UserTimeContext.Provider>;
 }

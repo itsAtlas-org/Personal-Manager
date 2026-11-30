@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.216.0-alpha",
+    date: "2026-11-29",
+    highlights: [
+      "When your computer moves to another time zone, the Calendar's Day and Week views offer to keep your home time as an extra column, so you can still see what time it is back home.",
+      "Home is your Google calendar's time zone, or the zone your computer was on when you set off. Nothing is offered when you come home, and after 60 days away the place you're in counts as home.",
+      "If both extra columns are already in use, you choose which one to replace. Nothing you can see changes without a click.",
+      "A column PM added for a trip goes away by itself once your computer is back on that time. Zones you added yourself stay.",
+    ],
+  },
+  {
     version: "3.215.1-alpha",
     date: "2026-11-29",
     highlights: [
