@@ -140,7 +140,9 @@ PM pins, so they cannot drift from what is actually linked.
 
 PM's own third-party dependencies and their licences are listed in `THIRD-PARTY-NOTICES.txt`,
 attached to each release: the Rust crates it is built from, and the npm packages compiled
-into its interface — including the typefaces it self-hosts.
+into its interface — including the typefaces it self-hosts. It also credits the map data PM
+embeds: the time zone boundaries that turn a location into a time zone (timezone-boundary-builder,
+© OpenStreetMap contributors, under the Open Database License 1.0).
 
 The document features also install a small set of **Python packages from PyPI** the first time you
 use them — onto your machine, not inside the installer, which is why they are not in that file.

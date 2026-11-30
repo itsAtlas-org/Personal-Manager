@@ -103,6 +103,12 @@ mod local_slot;
 // from the filesystem. This first PR reconciles a tracked folder on demand (a filtered walk +
 // mtime→hash diff); the live `notify` watcher is the next card.
 mod localfolder;
+// Where this computer is, for the travel check: a fix from the system's location service, whether
+// it is usable, and the time zone names around it (the boundary lookup). A position never leaves
+// this module. Nothing calls it yet: PR 3b adds the per-OS reader and the command that use it, and
+// should drop this allow, which covers this module only.
+#[cfg_attr(not(test), allow(dead_code))]
+mod location;
 // Every PLACE a document's file lives (#710): one file reachable through two accounts is one
 // document with two locations, each reconciled by its own connector, and the document survives
 // while any of them does.
