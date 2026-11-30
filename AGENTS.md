@@ -171,8 +171,9 @@ release remain the open post-v1 work.
     backup and the export: a snapshot stripped of mod secrets, connected apps and rebuildable mod
     data, then vacuumed, made in `data_dir/copies-in-progress/`; INVARIANTS.md I-32) and
     `adopt_mods.rs` what a restore's commit resets (developer mode off for every device, the
-    connected apps cleared; a developer's test folder never leaves, I-35), plus the mod list a
-    restore shows. Joining a shared vault resets and writes nothing: developer mode
+    connected apps cleared, the travel check's location opt-in emptied
+    (`location::opt_in::all_off`); a developer's test folder never leaves, I-35), plus the mod list
+    a restore shows. Joining a shared vault resets and writes nothing: developer mode
     (`mods/devmode.rs`) and the connected apps are per device, and developer mode is on only where
     the per-device record lists that device (the old `dev_mode` row is never read; the restore's
     reset only writes it off).

@@ -57,9 +57,12 @@ import {
   flightEvidence,
   followTimeZone,
   getTimeZoneSetting,
+  getTravelLocation,
+  locationZone,
   onCalendarSynced,
   onCalendarWriteLanded,
   osTimeZone,
+  setTravelLocation,
 } from "../lib/ipc";
 import {
   mayFollow,
@@ -75,6 +78,9 @@ import {
   addNotThere,
   fuseTravel,
   liveTripHome,
+  locationEvidence,
+  needsConfirm,
+  NO_FLIGHT,
   readNotThere,
   TRAVEL_NOT_THERE_KEY,
   whereYouShouldBe,
@@ -89,7 +95,13 @@ import {
   ZONE_CHANGE_KEY,
   type ZoneChange,
 } from "../lib/travelCheck";
-import type { FlightEvidence, TimeZoneMode, TimeZoneSetting } from "../lib/types";
+import type {
+  FlightEvidence,
+  LocationReason,
+  LocationState,
+  TimeZoneMode,
+  TimeZoneSetting,
+} from "../lib/types";
 import { useNowTick } from "../lib/useNowTick";
 import { useTheme } from "./ThemeContext";
 import { coordsFor, deviceTimeZone, deviceTimeZoneOrNull, type Coords } from "./timezones";
@@ -121,6 +133,14 @@ export interface UserTime {
   settleZoneChange: () => void;
   /** "Not on this flight": silence the leg with this id for good on this computer, in every window. */
   silenceLeg: (legId: string) => void;
+  /** The travel check's location (spec 1.5, 4.3): whether this computer is opted in (`null` until
+   *  read) and what Rust last said about where it is (zone names, never a position; `null` until
+   *  asked, after a switch, or when the store can't be read). */
+  travelLocation: { optedIn: boolean | null; state: LocationState | null };
+  /** Opt this computer in or out (the main window only; elsewhere it does nothing). Drops the
+   *  readings at once; on opting in, asks for a read straight away, so the system's own prompt
+   *  appears while the person is still in Settings. Resolves to the opt-in as stored. */
+  setTravelLocationOn: (on: boolean) => Promise<boolean>;
   /** The user's effective coordinates for solar math, or null when unknown. */
   coords: Coords | null;
 }
@@ -128,6 +148,16 @@ export interface UserTime {
 /** Which window this is: the main window reconciles and notices, the pop-out Calendar only notices,
  *  and the briefing panel (no surface) only reads. */
 export type UserTimeSurface = "main" | "calendar";
+
+/** The first location read waits this long after the main window opens (spec 4.3), so a launch
+ *  isn't greeted by the system's location indicator. */
+export const LOCATION_LAUNCH_MS = 30_000;
+/** The confirming read comes this long after a read that would change the line (spec 1.5); a few
+ *  seconds over the 10 minutes, so the reading it confirms is surely old enough for Rust. */
+export const LOCATION_CONFIRM_MS = 10 * 60_000 + 5_000;
+/** ...and at least this long after the newest fix's own time: the confirming fix may be up to 5
+ *  minutes old (Rust's MAX_FIX_AGE) and must still be 10 minutes newer than the first. */
+export const LOCATION_CONFIRM_FIX_MS = 15 * 60_000 + 5_000;
 
 /** After launch, the OS zone is asked for about once a minute (on the minute tick, focus and
  *  visibility). A read is skipped only inside the last OS_READ_MS minus OS_READ_SLACK_MS, so a tick
@@ -392,21 +422,239 @@ export function UserTimeProvider({
     return () => window.removeEventListener("storage", onStorage);
   }, [notices]);
   const silenceLeg = useCallback((legId: string) => setNotThere(addNotThere(legId)), []);
-  // Where the flights say you are, against this computer's zone. Only a zone PM would follow counts
-  // as this computer's (`mayFollow`: never Etc/Unknown, and UTC only once the OS agrees), so a webview
-  // that couldn't tell never reads as "still on UTC". No location yet (it comes with the location
-  // opt-in), so the hint has nothing to carry.
+  // Where the flights say you are now, and this computer's zone as PM trusts it (`mayFollow`: never
+  // Etc/Unknown, and UTC only once the OS agrees, so a webview that couldn't tell never reads as
+  // "still on UTC").
+  const flight = useMemo(
+    () => (evidence ? whereYouShouldBe(evidence.legs, tick, notThere) : NO_FLIGHT),
+    [evidence, notThere, tick],
+  );
+  const trustedDevice = deviceZone && mayFollow(deviceZone, osRead, tick) ? deviceZone : null;
+
+  // The travel check's location (spec 1.5, 4.3). Rust decides whether a read is due and remembers the
+  // answers; this side says why it asks, and when:
+  //   • only while this computer is opted in. The opt-in is read at mount, on each bump above
+  //     (focus, visibility, a settings change: App sends one once a locked vault opens, and when this
+  //     instance becomes the writer), and on the minute tick while it is still unknown, so a vault
+  //     that booted locked picks it up once it opens;
+  //   • the main window only: `launch` 30 s after it opens, and nothing else before that; then
+  //     `focus` on focus or visibility, `zone_change` when this computer's zone changes, and one
+  //     `confirm` after a first read that would change the line (`needsConfirm`), timed so the
+  //     confirming fix can be 10 minutes newer than the first even if the system hands back one up to
+  //     5 minutes old;
+  //   • never while a flight is in the air or between legs (Rust doesn't know flight times);
+  //   • `peek` (only what Rust remembers, never a read) once the opt-in is known and on the minute
+  //     tick, in both windows, so each picks up what the other's reads found.
+  // A read can take over a minute: nothing waits on one. An answer that arrives after the switch
+  // moved (`locGen`) is dropped, and the same answer keeps the same object.
+  const [locOptIn, setLocOptIn] = useState<boolean | null>(null);
+  const [locState, setLocState] = useState<LocationState | null>(null);
+  const locGen = useRef(0);
+  const optInRef = useRef<boolean | null>(null);
+  optInRef.current = locOptIn;
+  // Kept here as well as in state: a switch turning it off holds every ask back at once.
+  const switching = useRef(false);
+  const flyingRef = useRef(false);
+  flyingRef.current = flight.state === "in_air" || flight.state === "connecting";
+  const launchAsked = useRef(false);
+  const mountedAt = useRef(Date.now());
+  // The newest fix a confirm's answer carried: that read never gets a confirm of its own, so at most
+  // one automatic confirm follows each first read. Keyed on the fix's own time, so readings dropped
+  // for a while (a failed ask) and brought back by a peek are still known as answered. Reset by the
+  // switch, and lost when the window reloads: Rust's memory outlives the page, so a reload within 3
+  // hours of a confirm that disagreed may allow one more (Rust's own cadence still bounds it).
+  const [confirmedAt, setConfirmedAt] = useState<string | null>(null);
+  const askLocation = useCallback(
+    (reason: LocationReason) => {
+      if (!notices || optInRef.current !== true || switching.current) return;
+      const why: LocationReason = follow ? reason : "peek";
+      if (why !== "peek" && flyingRef.current) return;
+      // Nothing reads before the launch read: a focus or a zone change in the first 30 seconds
+      // waits, so a launch isn't greeted by the system's location indicator.
+      if (why !== "peek" && why !== "launch" && !launchAsked.current) return;
+      const gen = locGen.current;
+      locationZone(why)
+        .then((s) => {
+          if (gen !== locGen.current) return;
+          if (s.status === "not_opted_in") {
+            setLocOptIn(false);
+            setLocState(null);
+            return;
+          }
+          if (why === "confirm" && s.reads[0]) setConfirmedAt(s.reads[0].at);
+          setLocState((prev) => (prev && JSON.stringify(prev) === JSON.stringify(s) ? prev : s));
+        })
+        .catch(() => {
+          // The store isn't open: no location.
+          if (gen === locGen.current) setLocState(null);
+        });
+    },
+    [notices, follow],
+  );
+  // The opt-in (see above): on each bump, and each minute while unknown.
+  const optInTick = locOptIn === null ? tick.getTime() : 0;
+  useEffect(() => {
+    if (!notices) return;
+    let cancelled = false;
+    const gen = locGen.current;
+    getTravelLocation()
+      .then((on) => {
+        if (cancelled || gen !== locGen.current) return;
+        setLocOptIn(on);
+        if (!on) setLocState(null);
+      })
+      .catch(() => {
+        /* store not open (locked): unknown still, so the next minute asks again */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [notices, reads, optInTick]);
+  // What Rust already remembers, once the opt-in is known, and then each minute.
+  useEffect(() => {
+    if (locOptIn) askLocation("peek");
+  }, [locOptIn, askLocation, tick]);
+  // `launch`, 30 s after the main window opened (counted from mount, whenever the opt-in lands).
+  useEffect(() => {
+    if (!follow || !locOptIn || launchAsked.current) return;
+    const wait = Math.max(0, mountedAt.current + LOCATION_LAUNCH_MS - Date.now());
+    const timer = setTimeout(() => {
+      launchAsked.current = true;
+      askLocation("launch");
+    }, wait);
+    return () => clearTimeout(timer);
+  }, [follow, locOptIn, askLocation]);
+  // `focus` on focus or becoming visible (the pop-out peeks then).
+  useEffect(() => {
+    if (!notices) return;
+    const onFocus = () => askLocation("focus");
+    const onVisible = () => {
+      if (document.visibilityState === "visible") askLocation("focus");
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [notices, askLocation]);
+  // `zone_change` when this computer's zone changes while PM is open (not at mount).
+  const lastZone = useRef(deviceZone);
+  useEffect(() => {
+    if (lastZone.current === deviceZone) return;
+    lastZone.current = deviceZone;
+    askLocation("zone_change");
+  }, [deviceZone, askLocation]);
+  // `confirm`: one timer, armed when a confirming read is wanted (worked out from everything the
+  // line rests on: this computer's zone, the flights, the hint, the legs silenced, the reads) and
+  // the newest read didn't come from a confirm itself, so at most one automatic confirm follows each
+  // first read. It restarts only when that turns true or a new newest read lands, not on every tick,
+  // and is cleared when no longer wanted, on opting out and on unmount.
+  const hint = evidence?.hint ?? false;
+  const wantsConfirm = useMemo(
+    () =>
+      follow &&
+      locOptIn === true &&
+      needsConfirm({
+        device: trustedDevice,
+        flight,
+        hint,
+        now: new Date(Math.max(Date.now(), tick.getTime())),
+        state: locState,
+      }),
+    [follow, locOptIn, trustedDevice, flight, hint, locState, tick],
+  );
+  const newestAt = locState?.reads[0]?.at ?? null;
+  const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearConfirm = useCallback(() => {
+    if (confirmTimer.current) clearTimeout(confirmTimer.current);
+    confirmTimer.current = null;
+  }, []);
+  const wantsRef = useRef(false);
+  wantsRef.current = wantsConfirm;
+  useEffect(() => {
+    clearConfirm();
+    if (!wantsConfirm || !newestAt || newestAt === confirmedAt) return;
+    // At least 10 min 5 s from now, and 15 min 5 s from the newest fix's own time: the confirming
+    // fix may be up to 5 minutes old (Rust's MAX_FIX_AGE) and must still be 10 minutes newer.
+    const wait = Math.max(
+      LOCATION_CONFIRM_MS,
+      Date.parse(newestAt) + LOCATION_CONFIRM_FIX_MS - Date.now(),
+    );
+    confirmTimer.current = setTimeout(() => {
+      confirmTimer.current = null;
+      if (wantsRef.current) askLocation("confirm");
+    }, wait);
+  }, [wantsConfirm, newestAt, confirmedAt, askLocation, clearConfirm]);
+  useEffect(() => clearConfirm, [clearConfirm]);
+  // The switch (Settings, the main window): drop the readings at once (turning off also holds every
+  // ask back while the write is pending), write, then ask for a read when it is on. A write that
+  // fails reads the opt-in and what Rust remembers again, so the switch and its line come back as
+  // they were, and hands the failure to Settings.
+  const setTravelLocationOn = useCallback(
+    async (on: boolean) => {
+      if (!follow) return optInRef.current === true;
+      locGen.current += 1;
+      setLocState(null);
+      clearConfirm();
+      if (!on) switching.current = true;
+      let now: boolean;
+      try {
+        now = await setTravelLocation(on);
+      } catch (e) {
+        switching.current = false;
+        locGen.current += 1;
+        const gen = locGen.current;
+        void getTravelLocation()
+          .then((stored) => {
+            if (gen !== locGen.current) return;
+            setLocOptIn(stored);
+            optInRef.current = stored;
+            if (stored) askLocation("peek");
+          })
+          .catch(() => {
+            /* still not open: the opt-in stays as it was */
+          });
+        if (optInRef.current) askLocation("peek");
+        throw e;
+      }
+      switching.current = false;
+      locGen.current += 1;
+      setLocState(null);
+      setLocOptIn(now);
+      optInRef.current = now;
+      setConfirmedAt(null);
+      if (now) {
+        // This is the launch read: the 30-second one isn't asked again.
+        launchAsked.current = true;
+        askLocation("launch");
+      }
+      return now;
+    },
+    [follow, askLocation, clearConfirm],
+  );
+  // Judged against the clock now, not the last minute tick: a read that has just landed is newer
+  // than the tick, and would otherwise look stamped in the future (stale) for up to a minute.
+  const location = useMemo(
+    () =>
+      notices && locOptIn
+        ? locationEvidence(locState, new Date(Math.max(Date.now(), tick.getTime())))
+        : null,
+    [notices, locOptIn, locState, tick],
+  );
+
+  // Where you seem to be, against this computer's zone: the flights and the location fused (spec
+  // 1.6). A confirmed location warns on its own, so the line doesn't wait on the flights' read.
   const travel = useMemo(() => {
-    if (!notices || !evidence) return null;
-    const device = deviceZone && mayFollow(deviceZone, osRead, tick) ? deviceZone : null;
+    if (!notices || (!evidence && !location)) return null;
     return fuseTravel({
-      device,
-      flight: whereYouShouldBe(evidence.legs, tick, notThere),
-      location: null,
-      hint: evidence.hint,
+      device: trustedDevice,
+      flight,
+      location,
+      hint,
       now: tick,
     });
-  }, [notices, evidence, deviceZone, osRead, notThere, tick]);
+  }, [notices, evidence, location, trustedDevice, flight, hint, tick]);
 
   // Reactive because `autoLocation` comes from the theme context, and because without an override
   // the coordinates are this computer's zone's: the same pure derivation the theme's auto-mode uses.
@@ -435,6 +683,10 @@ export function UserTimeProvider({
     return [lastNotice.current, lastUnder.current];
   }, [notices, stored, deviceZone, osZone, refused, follow, travel, tick]);
 
+  const travelLocation = useMemo(
+    () => ({ optedIn: locOptIn, state: locState }),
+    [locOptIn, locState],
+  );
   const value = useMemo<UserTime>(
     () => ({
       timeZone: stored?.zone || deviceTimeZone(),
@@ -446,6 +698,8 @@ export function UserTimeProvider({
       zoneChange,
       settleZoneChange,
       silenceLeg,
+      travelLocation,
+      setTravelLocationOn,
       coords,
     }),
     [
@@ -456,6 +710,8 @@ export function UserTimeProvider({
       zoneChange,
       settleZoneChange,
       silenceLeg,
+      travelLocation,
+      setTravelLocationOn,
       coords,
     ],
   );

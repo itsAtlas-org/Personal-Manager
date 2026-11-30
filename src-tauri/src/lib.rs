@@ -104,11 +104,9 @@ mod local_slot;
 // from the filesystem. This first PR reconciles a tracked folder on demand (a filtered walk +
 // mtime→hash diff); the live `notify` watcher is the next card.
 mod localfolder;
-// Where this computer is, for the travel check: a fix from the system's location service, whether
-// it is usable, and the time zone names around it (the boundary lookup). A position never leaves
-// this module. Nothing calls it yet: PR 3b adds the per-OS reader and the command that use it, and
-// should drop this allow, which covers this module only.
-#[cfg_attr(not(test), allow(dead_code))]
+// Where this computer is, for the travel check: the opt-in, a one-shot read from the system's
+// location service (GeoClue on Linux), whether it is usable, and the time zone names around it (the
+// boundary lookup). A position never leaves this module.
 mod location;
 // Every PLACE a document's file lives (#710): one file reachable through two accounts is one
 // document with two locations, each reconciled by its own connector, and the document survives
@@ -715,6 +713,11 @@ pub struct AppState {
     /// mustn't undo, and the single-flight lock calendar syncs take. In memory; see
     /// `commands::calendar_edit`.
     pub calendar_edit: commands::CalendarEditState,
+    /// The travel check's location reads (spec 4.3): the two newest readings (zone names, never a
+    /// position), the last status, and the single-flight lock that lets one read run at a time
+    /// across windows. In memory only, never stored; forgotten when location is turned off. See
+    /// `location::cadence`.
+    pub travel_location: location::cadence::Runtime,
 }
 
 /// The sentence a command gets when it needs the store but the session is closed. Pure
@@ -804,6 +807,7 @@ impl AppState {
             briefing_dirty: AtomicBool::new(false),
             local_ai: local_slot::LocalRuntime::default(),
             calendar_edit: commands::CalendarEditState::default(),
+            travel_location: location::cadence::Runtime::default(),
         }
     }
 
@@ -2006,6 +2010,10 @@ pub fn run() {
             settings::set_time_zone_mode,
             settings::follow_time_zone,
             settings::os_time_zone,
+            // The travel check's opt-in location (#1180, PR 3b): main window reads only.
+            location::commands::get_travel_location,
+            location::commands::set_travel_location,
+            location::commands::location_zone,
             settings::get_pref,
             settings::set_pref,
             settings::app_lock_status,

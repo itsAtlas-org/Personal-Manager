@@ -11,7 +11,8 @@
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ZoneNotice } from "../../lib/timeZoneMode";
-import type { TimeZoneSetting } from "../../lib/types";
+import type { LocationFault, LocationState, TimeZoneSetting } from "../../lib/types";
+import { formatClock } from "../../lib/format";
 
 const h = vi.hoisted(() => ({
   stored: { zone: "", mode: null } as TimeZoneSetting,
@@ -25,7 +26,10 @@ const h = vi.hoisted(() => ({
   storedZone: "" as string,
   // A zone the backend refuses, as `set_time_zone` does one chrono-tz doesn't know.
   refuses: null as string | null,
+  // The travel check's location, as the context holds it (null: an older context without it).
+  travel: null as null | { optedIn: boolean | null; state: LocationState | null },
 }));
+const setTravelLocationOn = vi.fn(async (on: boolean) => on);
 const getTimeZoneSetting = vi.fn(async () => ({ ...h.stored }));
 const setTimeZone = vi.fn(async (zone: string) => {
   if (zone === h.refuses) throw new Error(`unrecognised time zone: ${zone}`);
@@ -54,9 +58,17 @@ vi.mock("../../theme", async (importOriginal) => ({
   deviceTimeZoneOrNull: () => h.device,
   useDeviceZone: () => h.device,
   useOptionalUserTime: () =>
-    h.notice || h.userZone
-      ? { notice: h.notice, timeZone: h.userZone ?? "", storedZone: h.storedZone }
-      : null,
+    h.travel
+      ? {
+          notice: h.notice,
+          timeZone: h.userZone ?? "",
+          storedZone: h.storedZone,
+          travelLocation: h.travel,
+          setTravelLocationOn: (on: boolean) => setTravelLocationOn(on),
+        }
+      : h.notice || h.userZone
+        ? { notice: h.notice, timeZone: h.userZone ?? "", storedZone: h.storedZone }
+        : null,
 }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -107,6 +119,7 @@ beforeEach(() => {
   h.userZone = null;
   h.storedZone = "";
   h.refuses = null;
+  h.travel = null;
 });
 afterEach(() => {
   cleanup();
@@ -339,5 +352,122 @@ describe("the one-time line after the upgrade switched the zone", () => {
     h.stored = { zone: "Europe/Paris", mode: "auto" };
     const s = await general();
     expect(s.queryByTestId("tz-was")).toBeNull();
+  });
+});
+
+// The travel check's location switch (spec 4.3): one switch, its state line kept in view (status is
+// never folded), what it does in the section's folded info. "Today" is the machine's own day, so the
+// clock is faked at a local noon.
+describe("the location switch", () => {
+  const LABEL = "Notice when this computer’s time zone is wrong for where I am";
+  const noon = new Date(2026, 10, 30, 12, 0);
+  const at = (d: Date, zones = ["Europe/Paris"], status: LocationState["status"] = "ok") => ({
+    optedIn: true,
+    state: { reads: [{ zones, at: d.toISOString() }], status, checked_at: d.toISOString() },
+  });
+  const line = (s: ReturnType<typeof within>) => s.queryByTestId("tz-location-status");
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(noon);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("is off with no state line, and turning it on goes to the context's switch", async () => {
+    h.travel = { optedIn: false, state: null };
+    const s = await general();
+    const toggle = s.getByRole("switch", { name: LABEL });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(line(s)).toBeNull();
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+    expect(setTravelLocationOn).toHaveBeenCalledWith(true);
+  });
+
+  it("says nothing when off, even with a reading left over", async () => {
+    h.travel = { ...at(noon), optedIn: false };
+    const s = await general();
+    expect(line(s)).toBeNull();
+  });
+
+  it("says not checked yet before the first answer", async () => {
+    h.travel = { optedIn: true, state: { reads: [], status: "ok", checked_at: null } };
+    const s = await general();
+    expect(s.getByRole("switch", { name: LABEL }).getAttribute("aria-checked")).toBe("true");
+    expect(line(s)?.textContent).toBe("Not checked yet");
+  });
+
+  it("names the city and the time, with the date when it wasn't today", async () => {
+    const earlier = new Date(2026, 10, 30, 11, 5);
+    h.travel = at(earlier);
+    let s = await general();
+    expect(line(s)?.textContent).toBe(`Last checked ${formatClock(earlier)}: Paris`);
+    cleanup();
+    const yesterday = new Date(2026, 10, 29, 18, 40);
+    h.travel = at(yesterday);
+    s = await general();
+    expect(line(s)?.textContent).toBe(`Last checked 29-11-2026 ${formatClock(yesterday)}: Paris`);
+  });
+
+  it("says near a time zone border for a read with two clocks", async () => {
+    const earlier = new Date(2026, 10, 30, 11, 5);
+    h.travel = at(earlier, ["Europe/Paris", "Europe/London"]);
+    const s = await general();
+    expect(line(s)?.textContent).toBe(
+      `Last checked ${formatClock(earlier)}: near a time zone border`,
+    );
+  });
+
+  it("says each fault in plain words", async () => {
+    const faults: [LocationFault, string][] = [
+      ["off", "Location is off for PM in your system"],
+      ["denied", "Your system has no location service PM may use"],
+      ["unavailable", "Not available on this system yet"],
+      ["not_installed", "Location needs the installed PM, not the AppImage or a development build"],
+      ["timeout", "Your system’s location service couldn’t be reached or gave no answer"],
+    ];
+    for (const [fault, words] of faults) {
+      h.travel = at(noon, ["Europe/Paris"], fault);
+      const s = await general();
+      expect(line(s)?.textContent, fault).toBe(words);
+      cleanup();
+    }
+  });
+
+  it("puts what it does in its own folded info under the switch, not in the state line", async () => {
+    h.travel = at(new Date(2026, 10, 30, 11, 5));
+    const s = await general();
+    const prose = s.getByText(/The position is never saved or sent anywhere by PM\./);
+    // Folded: the collapsed body is `inert`, under its own plainly named fold.
+    expect(prose.closest("[inert]")).not.toBeNull();
+    expect(s.getByRole("button", { name: /What the location check does/ })).toBeTruthy();
+    expect(line(s)?.textContent).not.toContain("position");
+  });
+
+  it("is shown but can't be used while the opt-in is unknown (a vault still locked)", async () => {
+    h.travel = { optedIn: null, state: null };
+    const s = await general();
+    const toggle = s.getByRole("switch", { name: LABEL });
+    expect(toggle.hasAttribute("disabled")).toBe(true);
+    expect(line(s)).toBeNull();
+  });
+
+  it("says so, briefly, when the switch couldn't be changed", async () => {
+    h.travel = { optedIn: false, state: null };
+    setTravelLocationOn.mockRejectedValueOnce(new Error("store not open"));
+    const s = await general();
+    await act(async () => {
+      fireEvent.click(s.getByRole("switch", { name: LABEL }));
+    });
+    expect(s.getByTestId("tz-location-error").textContent).toBe(
+      "PM couldn’t change this just now. Try again in a moment.",
+    );
+  });
+
+  it("says at sea for a fix with only a nautical zone", async () => {
+    const earlier = new Date(2026, 10, 30, 11, 5);
+    h.travel = at(earlier, ["Etc/GMT+3"]);
+    const s = await general();
+    expect(line(s)?.textContent).toBe(`Last checked ${formatClock(earlier)}: at sea`);
   });
 });

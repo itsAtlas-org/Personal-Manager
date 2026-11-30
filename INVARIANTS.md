@@ -781,7 +781,11 @@ value left in the file is found where grepping the encrypted bytes could not. A 
 (`switch_to_vault`) runs `backup::adopt_mods::reset_for_adopt`: developer mode off for EVERY device
 (`devmode::all_devices_off`: an empty per-device record, and the old row written `"false"` for an
 older PM sharing the vault; this PM never reads it), `mcp_clients` cleared, the Pinboard's re-arm
-(`autoinstall::rearm_pinboard`, I-36), and the MCP server off (`adopt_mods::switch_mcp_off`: the vault
+(`autoinstall::rearm_pinboard`, I-36), the travel check's location opt-in emptied for every device
+(`location::opt_in::all_off`: this computer's device id survives a restore onto it, so the restored
+list would otherwise switch location reads back on here; a restored vault reads location off on
+every computer until someone turns it on there), and the MCP server off
+(`adopt_mods::switch_mcp_off`: the vault
 forgotten in this device's own `mods-mcp.json`, which holds the switch and the pairings, written after
 every store step so a reset that fails earlier changes nothing there, and one that fails later leaves
 the server off; I-39). The store steps run in one transaction (the MCP file write is not part of

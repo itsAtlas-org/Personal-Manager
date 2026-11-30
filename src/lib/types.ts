@@ -1615,6 +1615,41 @@ export type FollowOutcome =
   | { outcome: "manual" }
   | { outcome: "refused" };
 
+/** Why the computer's location couldn't be read (location/os_location.rs `LocationFault`). Each has
+ *  its own plain sentence in Settings (spec 4.3): `off` "Location is off for PM in your system",
+ *  `denied` "Your system has no location service PM may use", `unavailable` "Not available on this
+ *  system yet", `not_installed` "Location needs the installed PM, not the AppImage or a development
+ *  build", `timeout` "Your system's location service couldn't be reached or gave no answer". */
+export type LocationFault = "off" | "denied" | "unavailable" | "not_installed" | "timeout";
+
+/** One location read with the position gone (location/zone.rs `LocationReading`): the distinct zone
+ *  names at the fix and at the edges of its accuracy circle (the fix's own zone first), and when the
+ *  system measured it. More than one name may still keep one clock (`zonesAgree` decides). */
+export interface LocationReading {
+  zones: string[];
+  /** The fix's own time, RFC 3339 UTC. */
+  at: string;
+}
+
+/** Why the webview asks for the location (location/cadence.rs `Reason`). Rust decides whether a
+ *  read is due: `launch` only when nothing is remembered, `focus` when the newest reading is over 2
+ *  hours old, `zone_change` always, `confirm` when the newest is 10 minutes to 3 hours old, `peek`
+ *  never; none within an hour of a failed read or 2 minutes of the last attempt, and only the main
+ *  window ever causes a read. */
+export type LocationReason = "launch" | "focus" | "zone_change" | "confirm" | "peek";
+
+/** What `location_zone` answers (location/cadence.rs `LocationState`). Never a position. */
+export interface LocationState {
+  /** The two newest usable readings, newest first. Kept across a failed attempt: freshness (2 h,
+   *  3 h for the older of two) is the webview's call. */
+  reads: LocationReading[];
+  /** `ok` (the last attempt worked, or none yet: `checked_at` is null), `not_opted_in` (this
+   *  computer hasn't opted in; `reads` is then empty), or the last attempt's fault. */
+  status: "ok" | "not_opted_in" | LocationFault;
+  /** When the last attempt finished, RFC 3339 UTC; null before the first. */
+  checked_at: string | null;
+}
+
 /** The whole calendar surface in one read (every provider). */
 export interface CalendarOverview {
   google_client_configured: boolean;

@@ -27,7 +27,15 @@ import { isValidTimeZone } from "../theme/timezones";
 import { MAX_EXTRA_ZONES, gutterZones } from "./calendarPrefs";
 import { formatClock, formatDateFull } from "./format";
 import { clocksDiffer } from "./timeZoneMode";
-import type { Calendar, CalendarAccount, FlightLeg, FlightLegKind } from "./types";
+import type {
+  Calendar,
+  CalendarAccount,
+  FlightLeg,
+  FlightLegKind,
+  LocationFault,
+  LocationReading,
+  LocationState,
+} from "./types";
 import { sameZone, wallTimeOf } from "./wallTime";
 import { cityOf } from "./zoneLabel";
 
@@ -418,7 +426,8 @@ export type FlightState =
       day: ArrivalDay;
     };
 
-const NO_FLIGHT: FlightState = { state: "none" };
+/** No flight to go on: the answer with no legs, or before the flights' read has landed. */
+export const NO_FLIGHT: FlightState = { state: "none" };
 
 /** A `YYYY-MM-DD` date as a day count, for "yesterday". */
 function dayNumber(date: string): number {
@@ -502,8 +511,8 @@ export interface TravelFinding {
   legId?: string;
 }
 
-/** The computer's location as zones (the location PR fills it; `null` until then): `confirmed` when
- *  the two newest usable reads, 10 minutes apart, agree; `supporting` for a lone usable read. */
+/** The computer's location as zones (`locationEvidence`): `confirmed` when the two newest usable
+ *  reads, 10 minutes apart, agree; `supporting` for a lone usable read. */
 export interface LocationEvidence {
   confirmed?: string;
   supporting?: string;
@@ -568,6 +577,136 @@ export function fuseTravel({
   if (!finding || !clocksDiffer(finding.zone, device, now)) return null;
   return finding;
 }
+
+// --- the computer's location (spec 1.5) ------------------------------------------------------------
+
+/** A location read counts for this long after the system measured it. */
+export const LOCATION_FRESH_HOURS = 2;
+/** The older of two confirming reads may be this old. */
+export const LOCATION_OLDER_HOURS = 3;
+/** Two reads confirm each other only this far apart: a moved access point or a tether's address is
+ *  wrong the same way twice in a row, but rarely ten minutes apart. */
+export const CONFIRM_GAP_MINUTES = 10;
+const MINUTE_MS = 60_000;
+
+/** How old a read is at `now`, in ms, or `null` when it is unreadable or stamped in the future (the
+ *  clock was set back since): a future read is stale, never fresh, as in Rust. */
+export function readAge(read: LocationReading, now: Date): number | null {
+  const at = Date.parse(read.at);
+  if (!Number.isFinite(at)) return null;
+  const age = now.getTime() - at;
+  return age >= 0 ? age : null;
+}
+
+/** Whether a read's own fix is at sea: its first zone is a nautical `Etc/` one (open water has no
+ *  named zone; PR 3a already drops sea names at the edges of a circle whose centre is on land). */
+export function readAtSea(read: LocationReading): boolean {
+  return read.zones[0]?.startsWith("Etc/") ?? false;
+}
+
+/** Whether a read says one clock: every zone it found keeps the same clocks as every other, at the
+ *  read's own instant. A read near a border (Calais and Dover in one circle) names two clocks, so it
+ *  says nothing and counts as missing; so does a read at sea, whose "GMT+3" would be no place to say
+ *  you seem to be in. */
+export function usableRead(read: LocationReading): boolean {
+  if (read.zones.length === 0 || readAtSea(read)) return false;
+  const at = new Date(read.at);
+  if (Number.isNaN(at.getTime())) return false;
+  return read.zones.every((a, i) => read.zones.slice(i + 1).every((b) => !clocksDiffer(a, b, at)));
+}
+
+/**
+ * What the remembered reads (`location_zone`'s answer) say about where this computer is at `now`
+ * (spec 1.5), or `null` when nothing usable and fresh. Unusable reads (a border, the sea) count as
+ * missing, so the two newest usable reads are what count. **Confirmed**: those two are at least
+ * `CONFIRM_GAP_MINUTES` apart, keep the same clocks, and are at most `LOCATION_FRESH_HOURS` (the
+ * newer) and `LOCATION_OLDER_HOURS` (the older) old. Else **supporting**: the newest usable read
+ * alone, when fresh. The zone is the read's first, the fix's own.
+ */
+export function locationEvidence(state: LocationState | null, now: Date): LocationEvidence | null {
+  const [newest, older] = (state?.reads ?? []).filter(usableRead);
+  if (!newest) return null;
+  const newestAge = readAge(newest, now);
+  if (newestAge === null || newestAge > LOCATION_FRESH_HOURS * HOUR_MS) return null;
+  const zone = newest.zones[0];
+  if (older) {
+    const olderAge = readAge(older, now);
+    const gap = Date.parse(newest.at) - Date.parse(older.at);
+    if (
+      olderAge !== null &&
+      olderAge <= LOCATION_OLDER_HOURS * HOUR_MS &&
+      gap >= CONFIRM_GAP_MINUTES * MINUTE_MS &&
+      !clocksDiffer(zone, older.zones[0], new Date(newest.at))
+    ) {
+      return { confirmed: zone };
+    }
+  }
+  return { supporting: zone };
+}
+
+/** Two findings that say the same thing: the same zone, told by the same sources (in any order: a
+ *  read that supports the flight and one that confirms it say the same). */
+function sameFinding(a: TravelFinding | null, b: TravelFinding | null): boolean {
+  if (!a || !b) return a === b;
+  const told = (f: TravelFinding) => [...f.sources].sort().join();
+  return a.zone === b.zone && told(a) === told(b);
+}
+
+/** Whether the newest read deserves a confirming read: it isn't confirmed, and either confirming it
+ *  would change what the line says (the zone, or what told PM), or the line already rests on it
+ *  alone (the hint let one read warn: spec 1.6, "a confirming read is scheduled (with hint H:
+ *  warn)", so a wrong first fix, a tether's address, is checked once more). A read that agrees with
+ *  the flight, or that leaves no line as it is, isn't worth the system's location indicator a second
+ *  time. Never while a flight is in the air or between legs (`fuseTravel` says nothing then). */
+export function needsConfirm(
+  input: Omit<TravelInput, "location"> & { state: LocationState | null },
+): boolean {
+  const { state, ...rest } = input;
+  const evidence = locationEvidence(state, rest.now);
+  if (!evidence?.supporting) return false;
+  const asIs = fuseTravel({ ...rest, location: evidence });
+  if (asIs && asIs.sources.length === 1 && asIs.sources[0] === "location") return true;
+  const confirmed = fuseTravel({ ...rest, location: { confirmed: evidence.supporting } });
+  return !sameFinding(asIs, confirmed);
+}
+
+/** What Settings says under the switch about the latest read, at `now`. Nothing when the switch is
+ *  off or this computer isn't opted in. A time not today gets its date (DD-MM-YYYY). */
+export function locationStatusText(
+  optedIn: boolean,
+  state: LocationState | null,
+  now: Date,
+): string | null {
+  if (!optedIn || state?.status === "not_opted_in") return null;
+  if (!state || (state.status === "ok" && (!state.checked_at || state.reads.length === 0))) {
+    return "Not checked yet";
+  }
+  if (state.status !== "ok") return LOCATION_FAULT_TEXT[state.status];
+  const checked = new Date(state.checked_at ?? state.reads[0].at);
+  const today =
+    checked.getFullYear() === now.getFullYear() &&
+    checked.getMonth() === now.getMonth() &&
+    checked.getDate() === now.getDate();
+  const when = today
+    ? formatClock(checked)
+    : `${formatDateFull(checked.toISOString())} ${formatClock(checked)}`;
+  const read = state.reads[0];
+  const where = readAtSea(read)
+    ? "at sea"
+    : usableRead(read)
+      ? cityOf(read.zones[0])
+      : "near a time zone border";
+  return `Last checked ${when}: ${where}`;
+}
+
+/** Each fault in plain words (spec 4.3). */
+export const LOCATION_FAULT_TEXT: Record<LocationFault, string> = {
+  off: "Location is off for PM in your system",
+  denied: "Your system has no location service PM may use",
+  unavailable: "Not available on this system yet",
+  not_installed: "Location needs the installed PM, not the AppImage or a development build",
+  timeout: "Your system’s location service couldn’t be reached or gave no answer",
+};
 
 // --- the line's words (spec 2.1) -------------------------------------------------------------------
 

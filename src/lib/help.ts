@@ -588,7 +588,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "zone-travel": {
     title: "Travel check",
-    body: "This line says a flight in your calendar landed in a time zone whose clock differs from this computer's, so its times are off. It counts flights and zone-crossing trains Gmail added to your own Google calendar, and \"flight\" events you gave different start and end time zones. It waits two hours after landing, stays quiet between legs 12 hours or less apart, and stops after 48 hours. Fix it in your computer's time settings. Show time too adds it as a column in Day and Week, unless one already shows its clock. Not now hides the line for 12 hours; Not on this flight (or trip), for good.",
+    body: "This line says you seem to be where this computer's clock is wrong, so its times are off: a flight in your calendar landed there, or, with the location switch on, this computer's location says so. Flights count if Gmail added them (zone-crossing trains too) or a \"flight\" event has different start and end zones. It waits two hours after landing, is quiet between legs 12 hours or less apart, and stops after 48 hours. Fix it in your computer's settings. Show time too adds a column in Day and Week, unless one shows that clock. Not now hides it for 12 hours; Not on this flight (or trip), for good.",
   },
   "calendar-popout": {
     title: "Pop out the calendar",
@@ -769,7 +769,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-timezone": {
     title: "Time zone",
-    body: "The zone PM counts days in: which day is 'today' on Focus, what is 'due soon', task and milestone deadlines, the briefing, chat's answers about your schedule, and when a daily spending limit starts again. The Calendar tab (and Focus's Upcoming grid) always shows times in this computer's zone. Auto follows this computer, including when you travel. Manual keeps one zone wherever you are (useful when you don't want the day's boundaries to move), and the Calendar and Focus tabs say so while its clock differs from this computer's. When this computer's time zone changes, the Calendar offers to keep your home time zone (your Google calendar's time zone, or the zone this computer was on when you left) as an extra column, and takes it away again once the computer is back on home time.",
+    body: "The zone PM counts days in: 'today' on Focus, 'due soon', deadlines, the briefing, chat's answers about your schedule, and when a daily spending limit starts again. The Calendar always shows this computer's time. Auto follows this computer, also when you travel; Manual keeps one zone, and the Calendar and Focus tabs say so while its clock differs. When the computer's zone changes, the Calendar offers to keep your home zone as a column. The location switch, off until you turn it on, lets PM check now and then where this computer is, to notice when its time zone is wrong.",
   },
   "settings-usage-cost": {
     title: "Usage & cost",
