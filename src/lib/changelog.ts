@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.218.1-alpha",
+    date: "2026-12-05",
+    highlights: [
+      "Connected apps now says plainly what ticking Calendar events shares: events you marked private are included, and an event's location can hold a meeting link. Who is invited is still never shared.",
+      "A fresh install of PM now refuses any list of mods older than the one published on 4 December, so it can't be handed an out-of-date list.",
+      "Under the hood: two tools used only to build PM were updated to clear security notices. Nothing inside PM itself changed.",
+    ],
+  },
+  {
     version: "3.218.0-alpha",
     date: "2026-11-30",
     highlights: [

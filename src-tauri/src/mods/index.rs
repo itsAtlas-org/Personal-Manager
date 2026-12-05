@@ -85,11 +85,14 @@ pub const INDEX_FORMAT: u32 = 1;
 /// The trusted comment's tag.
 pub const COMMENT_TAG: &str = "pmindex";
 
-/// The lowest seq this PM accepts, built into each release. **1 until the first real index
-/// exists**: the sign job's first index is seq 1, and 0 stays "nothing seen", so the two can never
-/// be confused. The release that ships the mods raises it to the live index's seq, never above it
-/// (plan decision 12): a fresh install then can't be fed an older authentic index.
-pub const MIN_INDEX_SEQ: u64 = 1;
+/// The lowest seq this PM accepts, built into each release: a fresh install then can't be fed an
+/// older authentic index. It was 1 until the first release that ships the mods (the sign job's
+/// first index is seq 1, and 0 stays "nothing seen", so the two can never be confused). Each
+/// release raises it to the live index's seq at the time, **never above it** (plan decision 12;
+/// RELEASING.md, "Publishing a mod"): 4 is the index signed on 2026-12-04. Only a fetched or
+/// restored index is held to it; one this machine already holds stays in force
+/// (`index_state::check_cache`).
+pub const MIN_INDEX_SEQ: u64 = 4;
 /// The highest seq: the largest integer every JSON reader holds exactly.
 pub const MAX_SEQ: u64 = (1 << 53) - 1;
 
