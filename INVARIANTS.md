@@ -740,8 +740,7 @@ restricts but never resumes, installs or updates. The backup manifest carries th
 *pair* (`mods_index`), never a bare seq, so what a restore feeds the acceptance rules is
 authenticated. A dev build's test key and index URL come only
 from `keys::dev_setting`, which needs `PM_DATA_DIR`, so a test index never reaches the real data
-folder. The release that ships the mods raises `MIN_INDEX_SEQ` to the live index's seq, never above
-it. A later index format goes out as a new asset beside `index.json`, so an older PM keeps its
+folder. Each release raises `MIN_INDEX_SEQ` to the live index's seq at the time, never above it. A later index format goes out as a new asset beside `index.json`, so an older PM keeps its
 blacklist.
 
 ### I-32 · A copy of the store leaves the computer only through the strip, and a restored store is reset before it serves — **Held** (one gate: `backup::strip`'s site scan)

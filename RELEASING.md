@@ -59,9 +59,11 @@ Stages — don't conflate them.
 - **Every PR moves the number.** Feature PRs bump the **minor**
   (`v2.3 → v2.4`); fixes and chores bump the **patch** (`v2.4.0 → v2.4.1`). This is
   CI-enforced (see [`CONTRIBUTING.md`](CONTRIBUTING.md) and the version gate).
-- **A ship is a major bump.** Each major (`vX.0.0`, with minor/patch reset to 0) marks
-  a Stage shipping to users. Between ships, feature PRs walk the minor up again, and
-  the **release PR performs the major bump**.
+- **A Stage ship is a major bump.** Each major (`vX.0.0`, with minor/patch reset to 0) marks
+  a Stage shipping to users, and that release PR performs the major bump.
+- **A release inside a Stage keeps the walking number.** Its release PR bumps like any other
+  PR: a patch (as `v3.169.1-alpha` did), or a minor when the maintainer wants the release to
+  stand out. The maintainer picks the number.
 - **The project is alpha**, so a pre-release suffix (`-alpha`) stays on every tag for
   now. A pre-release sorts *below* the matching stable version, which is what we want.
 
@@ -200,6 +202,12 @@ in-repo via `GITHUB_TOKEN`.
 > manual release collides with what CI does. The preparer's role here is to watch the
 > workflow and report success or failure.
 
+> **There is no draft step.** The workflow publishes the release as soon as every job is
+> green (about an hour after the tag), and installed copies are offered it at their next
+> launch. The only review window is before the tag. The Windows installer is built for the
+> first time in that run: the dry-run workflows cover Linux and macOS only, so read the
+> Windows job's log before calling the release done.
+
 ### 6. Verify end-to-end — the test that actually matters
 
 Two checks:
@@ -231,9 +239,9 @@ reinstalling the next release's package), `SHA256SUMS`, and `THIRD-PARTY-NOTICES
 
 > **Linux lane dry-run:** `.github/workflows/linux-bundle-dryrun.yml` builds the real
 > AppImage + rpm + deb and smoke-tests the bundled interpreter **without a tag and without
-> secrets** (it signs with a throwaway key). It runs automatically on PRs touching the
-> Linux packaging surface and via manual dispatch — use it before a release whenever
-> the Linux lane changed, and to answer version-format questions. rpm rejects the `-` in
+> secrets** (it signs with a throwaway key). It runs automatically on every PR except one
+> that only touches a mod, and via manual dispatch — read its run on the release PR, and
+> use it to answer version-format questions. rpm rejects the `-` in
 > `-alpha`, so `scripts/bundle-rpm.mjs` builds the rpm in its own pass labelled `+alpha`
 > (`rpm -q pm` shows `pm-3.155.1+alpha-1`) under the usual `PM-<version>-1.x86_64.rpm`
 > file name; the dry-run reads that label back out of the package.
@@ -254,8 +262,8 @@ broken release; the Windows path must apply in-place.
 
 ## Publishing a mod *(maintainer's hands — a published version is burned)*
 
-A first-party mod (`mods/atlas.*/`, today the Document Map, `atlas.map`) never ships in the
-installer. PM downloads it from the signed catalogue in the separate `itsAtlas-org/PM-Mods` repo,
+A first-party mod (`mods/atlas.*/`, today the Document Map, `atlas.map`, and the Pinboard,
+`atlas.pinboard`) never ships in the installer. PM downloads it from the signed catalogue in the separate `itsAtlas-org/PM-Mods` repo,
 and PM's own release job never touches the mod signing key. So a PM release that depends on a mod
 version (for example, one that moves a feature out of core and into a mod) needs that version
 **published first**, and the app tag comes after. Nothing here is automatic and no agent runs it.
@@ -275,9 +283,24 @@ version (for example, one that moves a feature out of core and into a mod) needs
 5. **Check the result.** The `index` release lists the new version and a PM build pointed at it
    installs it. A published version is burned: a bad `1.1.0` is fixed by `1.1.1`, never re-tagged.
 
-Then, before the PM tag (step 4 of the release): confirm the version in each shipped mod's
-`mods/<id>/manifest.json` is listed in the PM-Mods index. That is a checklist line, not a network
-gate in the release job.
+Then, before the PM tag (step 4 of the release), two checklist lines. Neither is a network gate in
+the release job, so nothing stops a tag that skips them:
+
+- The version in each shipped mod's `mods/<id>/manifest.json` is listed in the PM-Mods index.
+- **The catalogue floor.** `MIN_INDEX_SEQ` in `src-tauri/src/mods/index.rs` equals the live
+  index's `seq`, and is **never above it**. The live seq is on the `trusted comment` line (the
+  third line) of `index.json.minisig` in the PM-Mods `index` release, as `seq:<n>` between tabs:
+  `gh release download index -R itsAtlas-org/PM-Mods -p index.json.minisig -O - | grep '^trusted comment'`.
+  A floor above the live seq makes a fresh install refuse the real catalogue; a floor below it
+  lets a fresh install be fed an older authentic one. Raise it in the release PR, or in a PR
+  before it.
+
+The signed index also **expires**. The sign job gives it 60 days, and a scheduled `Publish` run in
+PM-Mods re-signs it about once a month (next `seq`, new `expires`); that run waits for the
+`mod-signing` approval like any other. An expired index no longer counts as a good fetch, and
+after 30 days without one the Mods tab says the safety list has not been checked. So before a
+release, also check that no `Publish` run is waiting for approval and that the index has weeks
+left, not days.
 
 ---
 
@@ -344,8 +367,10 @@ git push origin v2.0.4-alpha                 # CI ships it (maintainer's go-ahea
   if you're unsure, read the file, don't guess.
 - **A new dependency licence must be allow-listed in two places.** Add it to **both**
   `src-tauri/deny.toml` (the PR gate) **and** `src-tauri/about.toml` (the release
-  NOTICE), or a green PR will still fail at release time when `cargo about generate`
-  runs. Regenerate the NOTICE with `just notice`.
+  NOTICE). Both halves of the NOTICE are generated on every PR (the Rust half by
+  `just notice-rust`, the npm half by `scripts/generate-npm-notice.mjs`), so a missing
+  licence fails the PR, not the release. Regenerate the whole NOTICE with `just notice` (it
+  needs `cargo-about` and an `npm ci` first).
 - **Cross-platform commands.** PM builds on Windows and also runs/builds on macOS. Keep
   any release scripting shell-agnostic — don't leak PowerShell-only syntax into
   something that also runs on macOS CI, and vice versa. (The git commands above are
@@ -361,6 +386,8 @@ git push origin v2.0.4-alpha                 # CI ships it (maintainer's go-ahea
 - [ ] All lockstep files read the release version, and they agree.
 - [ ] The version in `mods/atlas.map/manifest.json` (and any other `mods/atlas.*` folder) is listed
       in the PM-Mods signed index (see "Publishing a mod").
+- [ ] `MIN_INDEX_SEQ` equals the live PM-Mods index's `seq` (never above it), and the index is
+      not about to expire (see "Publishing a mod").
 - [ ] Release PR merged to `main`; post-merge CI green.
 - [ ] Annotated tag pushed, sitting on the bump commit; tag string == version.
 - [ ] CI workflow completed: installers built, **signed**, manifest generated, GitHub

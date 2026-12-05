@@ -36,7 +36,11 @@ export const SCOPE_CHOICES: readonly {
   {
     id: "calendar.read",
     label: "Calendar events (no attendees)",
-    detail: "Event titles, times and locations. Never who is invited.",
+    // Says the two things a person wouldn't guess: an event marked private goes out like any other
+    // (PM's own views show it too), and the location is whatever the organiser typed there, which
+    // can be a meeting link. The join link itself is never sent (`calendar_calls::event_dto`).
+    detail:
+      "Event titles, times and locations, including events marked private. A location can hold a meeting link. Never who is invited.",
     on: true,
   },
   {
