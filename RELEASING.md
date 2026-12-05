@@ -203,7 +203,7 @@ in-repo via `GITHUB_TOKEN`.
 > workflow and report success or failure.
 
 > **There is no draft step.** The workflow publishes the release as soon as every job is
-> green (about 70 minutes after the tag), and installed copies are offered it at their next
+> green (about an hour after the tag), and installed copies are offered it at their next
 > launch. The only review window is before the tag. The Windows installer is built for the
 > first time in that run: the dry-run workflows cover Linux and macOS only, so read the
 > Windows job's log before calling the release done.
@@ -288,11 +288,12 @@ the release job, so nothing stops a tag that skips them:
 
 - The version in each shipped mod's `mods/<id>/manifest.json` is listed in the PM-Mods index.
 - **The catalogue floor.** `MIN_INDEX_SEQ` in `src-tauri/src/mods/index.rs` equals the live
-  index's `seq`, and is **never above it**. The live seq is on the second line of
-  `index.json.minisig` in the PM-Mods `index` release (`trusted comment: pmindex:1 seq:<n> ...`):
-  `gh release download index -R itsAtlas-org/PM-Mods -p index.json.minisig -O -`. A floor above
-  the live seq makes a fresh install refuse the real catalogue; a floor below it lets a fresh
-  install be fed an older authentic one. Raise it in the release PR, or in a PR before it.
+  index's `seq`, and is **never above it**. The live seq is on the `trusted comment` line (the
+  third line) of `index.json.minisig` in the PM-Mods `index` release, as `seq:<n>` between tabs:
+  `gh release download index -R itsAtlas-org/PM-Mods -p index.json.minisig -O - | grep '^trusted comment'`.
+  A floor above the live seq makes a fresh install refuse the real catalogue; a floor below it
+  lets a fresh install be fed an older authentic one. Raise it in the release PR, or in a PR
+  before it.
 
 The signed index also **expires**. The sign job gives it 60 days, and a scheduled `Publish` run in
 PM-Mods re-signs it about once a month (next `seq`, new `expires`); that run waits for the
@@ -366,9 +367,10 @@ git push origin v2.0.4-alpha                 # CI ships it (maintainer's go-ahea
   if you're unsure, read the file, don't guess.
 - **A new dependency licence must be allow-listed in two places.** Add it to **both**
   `src-tauri/deny.toml` (the PR gate) **and** `src-tauri/about.toml` (the release
-  NOTICE). The Rust half of the NOTICE is generated on every PR (`just notice-rust`), so a
-  missing licence fails there; the npm half runs only at release time. Regenerate the whole
-  NOTICE with `just notice` (it needs `cargo-about` and an `npm ci` first).
+  NOTICE). Both halves of the NOTICE are generated on every PR (the Rust half by
+  `just notice-rust`, the npm half by `scripts/generate-npm-notice.mjs`), so a missing
+  licence fails the PR, not the release. Regenerate the whole NOTICE with `just notice` (it
+  needs `cargo-about` and an `npm ci` first).
 - **Cross-platform commands.** PM builds on Windows and also runs/builds on macOS. Keep
   any release scripting shell-agnostic — don't leak PowerShell-only syntax into
   something that also runs on macOS CI, and vice versa. (The git commands above are

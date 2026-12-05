@@ -637,7 +637,13 @@ mod tests {
         );
         assert_eq!(next.last_good_fetch, Some(now));
         assert_eq!(next.cached.as_ref().unwrap().index, v.bytes);
-        assert_eq!(next.floor(), 3);
+        // The floor is the seen seq, and never below the release's minimum.
+        assert_eq!(next.floor(), MIN_INDEX_SEQ.max(3));
+        let past = IndexState {
+            seq: MIN_INDEX_SEQ + 3,
+            ..next.clone()
+        };
+        assert_eq!(past.floor(), MIN_INDEX_SEQ + 3);
 
         // The same index again: only the fetch time moves.
         let later = now + chrono::Duration::hours(6);
