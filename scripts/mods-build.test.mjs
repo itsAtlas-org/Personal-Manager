@@ -597,3 +597,53 @@ describe("packageModulePath", () => {
     expect(packageModulePath(id)).toBe(expected);
   });
 });
+
+// PM's own page is built by the root vite.config.ts, not the mods' config, and its content security
+// policy (tauri.conf.json) lets an image be a `data:` URI but not a font. Vite's default inlines any
+// asset under 4 KB, which is how twelve small font subsets came to be refused at every launch of a
+// built PM. This runs a real build with the app's own rule, because the rule is a callback and only
+// Vite can say what it does with the answer.
+describe("PM's own page (the root vite.config.ts)", () => {
+  it("never inlines a font, and still inlines a small image", async () => {
+    const app = (await import("../vite.config.ts")).default;
+    const config = await app({ command: "build", mode: "production" });
+    const dir = mkdtempSync(join(tmpdir(), "app-build-test-"));
+    scratch.push(dir);
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>';
+    for (const [name, text] of Object.entries({
+      "index.html":
+        '<!doctype html><html><body><script type="module" src="./main.js"></script></body></html>',
+      "main.js": 'import "./style.css";',
+      "style.css":
+        '@font-face{font-family:T;src:url(./tiny.woff2) format("woff2"),url(./tiny.woff) format("woff")}' +
+        "body{font-family:T;background:url(./dot.svg)}",
+      // Far under the 4 KB limit, like the real subsets. Vite does not read a font's contents.
+      "tiny.woff2": "not a real font, only small",
+      "tiny.woff": "not a real font either",
+      "dot.svg": svg,
+    })) {
+      writeFileSync(join(dir, name), text);
+    }
+    await build({
+      root: dir,
+      configFile: false,
+      logLevel: "silent",
+      build: { outDir: join(dir, "dist"), assetsInlineLimit: config.build.assetsInlineLimit },
+    });
+    const assets = readdirSync(join(dir, "dist", "assets"));
+    const css = readFileSync(
+      join(
+        dir,
+        "dist",
+        "assets",
+        assets.find((f) => f.endsWith(".css")),
+      ),
+      "utf8",
+    );
+    expect(css).not.toMatch(/data:font|data:application\/(x-)?font|data:[^,;]*woff/);
+    expect(assets.some((f) => /^tiny-.*\.woff2$/.test(f))).toBe(true);
+    expect(assets.some((f) => /^tiny-.*\.woff$/.test(f))).toBe(true);
+    // The other half: the rule is about fonts only, so the default still holds for an image.
+    expect(css).toContain("data:image/svg+xml");
+  });
+});

@@ -19,6 +19,16 @@ export default defineConfig(async () => ({
   // The calendar pop-out and the briefing window are query strings on this one page.
   optimizeDeps: { entries: ["index.html"] },
 
+  // A font is never inlined. Vite turns any asset under 4 KB into a `data:` URI, which caught the
+  // twelve smallest font subsets (Cyrillic Extended and Vietnamese). PM's content security policy
+  // (tauri.conf.json) has no `font-src data:`, and should not grow one, so a built PM refused all
+  // twelve at every launch and those letters fell back to a system font. `tauri dev` never showed
+  // it: the dev server does not inline. Everything else keeps Vite's default (a small image may be
+  // inlined: `img-src` allows `data:`). A mod's build inlines nothing at all (mods/vite.config.ts).
+  build: {
+    assetsInlineLimit: (file: string) => (/\.woff2?$/i.test(file) ? false : undefined),
+  },
+
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors

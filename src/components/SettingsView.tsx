@@ -20,6 +20,7 @@ import {
 } from "../lib/localAiSwitch";
 import { directReady } from "../lib/directProviders";
 import { placeThisComputer } from "../lib/routeSteps";
+import { PLATFORM } from "../lib/setupGuide";
 import { useDirectProviders } from "../lib/useDirectProviders";
 import { useMcpOffered } from "../lib/mcpOffered";
 import { BackupSettings } from "./BackupSettings";
@@ -462,7 +463,8 @@ export function SettingsView({
               <ul className="ml-4 mt-1 list-disc space-y-1 text-xs text-ink4">
                 <li>
                   Your own <strong>AI key</strong> (above): OpenRouter, or your own. AI features
-                  wake up once it's saved. Keys never travel between Windows accounts.
+                  wake up once it's saved. Keys never travel between{" "}
+                  {PLATFORM === "windows" ? "Windows accounts" : "accounts"}.
                 </li>
                 <li>
                   Your own <strong>sign-ins</strong> — reconnect Drive, OneDrive, and calendars
@@ -477,11 +479,15 @@ export function SettingsView({
                 Your documents and notes live in one encrypted store on this device — the key stays
                 in this device's keychain, so there's nothing to remember.
               </p>
-              <p className="mt-2 text-xs text-ink4">
-                Want to open the same vault from another Windows account on this PC? Set that up
-                anytime after setup under Settings → Data &amp; Security → Share with other
-                accounts.
-              </p>
+              {/* Windows only: the guided share flow it points at is offered nowhere else (VaultCard),
+                  so on a Mac or Linux the line named a button that isn't there. */}
+              {PLATFORM === "windows" && (
+                <p className="mt-2 text-xs text-ink4">
+                  Want to open the same vault from another Windows account on this PC? Set that up
+                  anytime after setup under Settings → Data &amp; Security → Share with other
+                  accounts.
+                </p>
+              )}
             </div>
           )}
 

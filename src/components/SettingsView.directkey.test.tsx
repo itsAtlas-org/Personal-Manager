@@ -29,6 +29,8 @@ const { calls, world, rec } = vi.hoisted(() => {
     calls,
     world: {
       state: null as unknown,
+      // "passphrase" is a shared vault this account joined: the first run then shows its own lines.
+      vaultMode: "device" as "device" | "passphrase",
       onSave: null as null | (() => unknown),
       // The two lists, as the backend keeps them: the wizard edits these through the list commands.
       lists: { chat: [], background: [] } as Record<"chat" | "background", unknown[]>,
@@ -73,7 +75,7 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
       indexing_speed: "fast",
     }),
   languageOptions: () => Promise.reject(new Error("not in this test")),
-  vaultStatus: () => Promise.resolve({ mode: "device" }),
+  vaultStatus: () => Promise.resolve({ mode: world.vaultMode }),
   directProvidersState: () => Promise.resolve(world.state),
   setDirectOptIn: (...a: unknown[]) => {
     calls.push(`setDirectOptIn(${a.map((x) => JSON.stringify(x)).join(",")})`);
@@ -141,6 +143,14 @@ vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
 }));
+// The desktop the screen thinks it is on (a constant read from the browser at load, so a getter).
+const desktop = vi.hoisted(() => ({ is: "windows" as "windows" | "mac" | "linux" }));
+vi.mock("../lib/setupGuide", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  get PLATFORM() {
+    return desktop.is;
+  },
+}));
 
 import { SettingsView } from "./SettingsView";
 
@@ -157,6 +167,8 @@ beforeEach(() => {
   world.onSave = null;
   world.lists.chat = [orRow("anthropic/claude-sonnet-4.6")];
   world.lists.background = [orRow("google/gemini-2.5-flash")];
+  desktop.is = "windows";
+  world.vaultMode = "device";
 });
 afterEach(cleanup);
 
@@ -199,6 +211,46 @@ describe("the cloud pane's words", () => {
     );
     expect(screen.queryByLabelText("OpenAI API key")).toBeNull();
     expect(screen.queryByText("This isn't zero data retention.")).toBeNull();
+  });
+});
+
+describe("the line about sharing a vault with another account", () => {
+  const closed = () =>
+    directState({ view: openaiView({ opted_in: false, key: "absent", key_check: null }) });
+  const line = /another Windows account on this PC/;
+
+  it("shows on Windows, where Share with other accounts is offered", async () => {
+    await mount(closed());
+    expect(screen.getByText(line)).toBeTruthy();
+  });
+
+  it.each(["linux", "mac"] as const)(
+    "is left out on %s, where that button isn't offered, and the vault's own line stays",
+    async (os) => {
+      desktop.is = os;
+      await mount(closed());
+      expect(screen.queryByText(line)).toBeNull();
+      expect(screen.getByText(/one encrypted store on this device/)).toBeTruthy();
+    },
+  );
+});
+
+describe("the first run on a shared vault this account joined", () => {
+  const closed = () =>
+    directState({ view: openaiView({ opted_in: false, key: "absent", key_check: null }) });
+
+  it.each([
+    ["windows", "Keys never travel between Windows accounts."],
+    ["linux", "Keys never travel between accounts."],
+    ["mac", "Keys never travel between accounts."],
+  ] as const)("on %s says: %s", async (os, sentence) => {
+    desktop.is = os;
+    world.vaultMode = "passphrase";
+    await mount(closed());
+    const item = (await screen.findByText("AI key")).closest("li") as HTMLElement;
+    expect(item.textContent?.replace(/\s+/g, " ")).toContain(sentence);
+    // The line about setting sharing up belongs to a vault of your own, not a joined one.
+    expect(screen.queryByText(/another Windows account on this PC/)).toBeNull();
   });
 });
 

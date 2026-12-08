@@ -39,6 +39,21 @@ fn data_dir_override() -> Option<std::ffi::OsString> {
     non_empty_override(dev_override(DATA_DIR_VAR))
 }
 
+/// The override as absolute text, for a config that starts ANOTHER PM process on the same folder (the
+/// `--mcp` shim an AI app starts, which reads the same variable): `None` in a release build, with no
+/// override, and for a path that isn't text. Absolute, because that process starts in a folder of
+/// the app's choosing, where a relative path would name somewhere else.
+pub(crate) fn data_dir_override_text() -> Option<String> {
+    override_text(data_dir_override())
+}
+
+/// [`data_dir_override_text`]'s rule, pure.
+fn override_text(value: Option<std::ffi::OsString>) -> Option<String> {
+    let dir = PathBuf::from(value?);
+    let dir = std::path::absolute(&dir).unwrap_or(dir);
+    dir.to_str().map(str::to_owned)
+}
+
 /// The exit code of a refused dev run (non-zero, and not 1 so a script can tell it from a crash).
 const REFUSAL_EXIT_CODE: i32 = 2;
 
@@ -513,6 +528,25 @@ mod real_data_guard_tests {
         assert!(!REAL_DATA_REFUSAL.contains('\n'));
         assert!(REAL_DATA_REFUSAL.contains("PM_DATA_DIR"));
         assert!(REAL_DATA_REFUSAL.contains("PM_DEV_REAL_DATA=1"));
+    }
+
+    #[test]
+    fn the_override_as_text_is_absolute_wherever_the_other_process_starts() {
+        // No override (always the case in a release build): nothing to pass on.
+        assert_eq!(override_text(None), None);
+        // An absolute folder goes through as it is.
+        let copy = std::env::temp_dir().join("pm-test-copy");
+        assert_eq!(
+            override_text(Some(copy.clone().into_os_string())).as_deref(),
+            copy.to_str()
+        );
+        // A relative one is resolved against where PM runs, because the `--mcp` shim that reads it
+        // is started by another app, somewhere else.
+        let text = override_text(Some("copies/pm".into())).unwrap();
+        let path = Path::new(&text);
+        assert!(path.is_absolute(), "{text}");
+        assert!(path.ends_with(Path::new("copies").join("pm")), "{text}");
+        assert!(path.starts_with(std::env::current_dir().unwrap()), "{text}");
     }
 
     #[test]

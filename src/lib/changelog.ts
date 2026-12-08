@@ -25,11 +25,14 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "3.218.1-alpha",
-    date: "2026-12-05",
+    date: "2026-12-08",
     highlights: [
       "Connected apps now says plainly what ticking Calendar events shares: events you marked private are included, and an event's location can hold a meeting link. Who is invited is still never shared.",
       "A fresh install of PM now refuses any list of mods older than the one published on 4 December, so it can't be handed an out-of-date list.",
-      "Under the hood: two tools used only to build PM were updated to clear security notices. Nothing inside PM itself changed.",
+      "Add a model says again when a model isn't in your key's own list, and when it is due to retire. You can still pick it.",
+      "On Linux and Mac, the first screen no longer points you at Share with other accounts, which only Windows has.",
+      "In the installed app, a few less common letters (Vietnamese, and older Cyrillic ones) fell back to a system font. They now show in PM's own fonts.",
+      "Under the hood: two tools used only to build PM were updated to clear security notices, and a test build of PM now gives a connected app the right data folder.",
     ],
   },
   {
