@@ -160,13 +160,14 @@
       }
     },
     "filelock": {
-      "versions": ["4.2.4"],
+      "versions": ["4.3.3"],
       "licence": "MIT",
-      "stamp": "daf7175405150de37013c36162ce6602",
+      "stamp": "a5aa984dc8a08b840a115e128255d206",
+      "note": "Read 2026-12-08 in the 4.3.3 wheel (py3-none-any, hash checked against the lock): its LICENSE is the MIT text and its metadata says `License-Expression: MIT`, the same as 4.2.4. Pure Python, nothing bundled. What moved the stamp is that 4.3.3 carries no licence classifier where 4.2.4 had one; the expression says the same thing.",
       "evidence": {
         "expression": "MIT",
         "license": null,
-        "classifiers": ["License :: OSI Approved :: MIT License"]
+        "classifiers": []
       }
     },
     "flatbuffers": {
