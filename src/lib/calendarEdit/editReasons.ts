@@ -685,10 +685,7 @@ export function outcomeText(outcome: WriteOutcome): { tone: Tone; text: string }
     case "failed":
       return { tone: "error", text: placedForThisWindow(outcome.message) };
     case "not_moved":
-      return {
-        tone: "warn",
-        text: notMovedText(placedForThisWindow(outcome.message), null, outcome.warnings),
-      };
+      return { tone: "warn", text: notMovedText(outcome.message, null, outcome.warnings) };
     case "moved_earlier":
       return { tone: "warn", text: movedEarlierText(null, outcome.warnings) };
     default:
@@ -717,7 +714,9 @@ export function calendarRowText(account: string, otherAccounts: boolean): string
 }
 
 /** A save whose other changes landed and whose calendar change didn't (C18d), `calendar` being the
- *  name of the one it's still on, when known. The message is the backend's, a sentence. What those
+ *  name of the one it's still on, when known. The message is the backend's, a sentence, and is
+ *  worded for this window here, once, for every caller (the editor's Save builds its banner from
+ *  this directly): the calendar's name is the person's own text and is never reworded. What those
  *  changes had to say beside "saved" (`warnings`: a call Google didn't make, say) follows it, in a
  *  save's words. */
 export function notMovedText(
@@ -727,7 +726,7 @@ export function notMovedText(
 ): string {
   const still = calendar ? `it's still on ${calendar}` : "its calendar didn't change";
   const said = warningWords(warnings).words;
-  return [`Your other changes are saved, but ${still}.`, message, ...said]
+  return [`Your other changes are saved, but ${still}.`, placedForThisWindow(message), ...said]
     .filter((sentence) => sentence !== "")
     .join(" ");
 }
