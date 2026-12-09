@@ -728,10 +728,10 @@ pub(crate) fn session_unavailable_message(fault: Option<&error::VaultFault>) -> 
     match fault {
         None => "the vault is locked".to_string(),
         Some(f) if f.code == error::VaultFaultCode::Denied => format!(
-            "PM lost access to the vault folder — {} — use Repair access in Settings → Vault",
+            "PM lost access to the vault folder — {} — use Repair access in Settings → Data & Security",
             f.message
         ),
-        Some(f) => format!("{} — check Settings → Vault", f.message),
+        Some(f) => format!("{} — check Settings → Data & Security", f.message),
     }
 }
 
@@ -1654,7 +1654,7 @@ pub fn run() {
                     } else {
                         match fault.code {
                             error::VaultFaultCode::Denied => format!(
-                                "Windows is refusing this account access to your vault at \
+                                "This computer is refusing this account access to your vault at \
                                  {root} — your documents are still there, nothing has been \
                                  deleted. Repair access below, or the vault's owner may need \
                                  to re-add this account"

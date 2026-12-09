@@ -46,7 +46,7 @@ export function VaultUnlock({
       if (fault?.code === "denied") {
         setDeniedPath(fault.path ?? status?.location ?? null);
         setError(
-          "It's not the passphrase — Windows is refusing this account access to the vault folder.",
+          "It's not the passphrase — this computer is refusing this account access to the vault folder.",
         );
       } else if (fault?.code === "wrong-passphrase") {
         setError(

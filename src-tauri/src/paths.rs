@@ -534,12 +534,15 @@ mod real_data_guard_tests {
     fn the_override_as_text_is_absolute_wherever_the_other_process_starts() {
         // No override (always the case in a release build): nothing to pass on.
         assert_eq!(override_text(None), None);
-        // An absolute folder goes through as it is.
+        // An absolute folder goes through as it is (compared after the same tidying, so a temp
+        // folder spelled with a doubled separator can't fail this by its spelling alone).
         let copy = std::env::temp_dir().join("pm-test-copy");
+        let tidy = std::path::absolute(&copy).unwrap();
         assert_eq!(
             override_text(Some(copy.clone().into_os_string())).as_deref(),
-            copy.to_str()
+            tidy.to_str()
         );
+        assert!(tidy.ends_with("pm-test-copy"), "{}", tidy.display());
         // A relative one is resolved against where PM runs, because the `--mcp` shim that reads it
         // is started by another app, somewhere else.
         let text = override_text(Some("copies/pm".into())).unwrap();

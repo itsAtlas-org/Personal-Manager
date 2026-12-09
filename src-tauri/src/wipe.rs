@@ -1455,8 +1455,8 @@ fn is_genuine_brick(boot_error: &str) -> bool {
 fn reset_refusal(fault: &crate::error::VaultFault) -> Option<&'static str> {
     if fault.code == crate::error::VaultFaultCode::Denied {
         return Some(
-            "Windows is refusing access to the vault — the vault itself isn't broken, and \
-             nothing needs deleting. Use Repair access (Settings → Vault) instead.",
+            "This computer is refusing access to the vault — the vault itself isn't broken, \
+             and nothing needs deleting. Use Repair access (Settings → Data & Security) instead.",
         );
     }
     if fault.code == crate::error::VaultFaultCode::StoreMissing {

@@ -18,13 +18,23 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DeletedVaultNotice } from "./VaultRecovery";
+import { DeletedVaultNotice, RepairAccessButton } from "./VaultRecovery";
 
 const acknowledgeDeletedSharedVault = vi.fn();
+const repairVaultAccess = vi.fn();
 
 vi.mock("../lib/ipc", () => ({
   acknowledgeDeletedSharedVault: () => acknowledgeDeletedSharedVault(),
-  repairVaultAccess: vi.fn(),
+  repairVaultAccess: () => repairVaultAccess(),
+}));
+
+// The desktop the screen thinks it is on (a constant read from the browser at load, so a getter).
+const desktop = vi.hoisted(() => ({ is: "windows" as "windows" | "mac" | "linux" }));
+vi.mock("../lib/setupGuide", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  get PLATFORM() {
+    return desktop.is;
+  },
 }));
 
 // `<Button>` reaches for `useTheme`, and the real provider pulls in IPC. Same stub the other
@@ -53,6 +63,7 @@ const NOTICE = { folder: "D:\\Shared\\PM", deleted_at: "2025-01-02T12:00:00Z" };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  desktop.is = "windows";
 });
 
 afterEach(cleanup);
@@ -102,4 +113,45 @@ describe("DeletedVaultNotice — the switch-back failure announces", () => {
     await waitFor(() => expect(onAcknowledged).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("alert")).toBeNull();
   });
+});
+
+// When Repair access itself fails, the block under the button is the only way forward the screen
+// offers. Its recipe is PowerShell and its "re-add you" path is a button only Windows has, so both
+// are Windows-only; a Mac or Linux gets the same advice in words, and no commands that can't run.
+describe("RepairAccessButton — what it says when the repair fails", () => {
+  async function failTheRepair() {
+    repairVaultAccess.mockRejectedValue(new Error("the folder said no"));
+    render(<RepairAccessButton path="/srv/shared/pm" onRepaired={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Repair access" }));
+    await screen.findByText(/the folder said no/);
+  }
+
+  it("gives Windows the administrator recipe and the page Manage sharing is on", async () => {
+    await failTheRepair();
+
+    expect(screen.getByText(/open PowerShell as Administrator/)).toBeTruthy();
+    expect(screen.getByText(/^icacls /)).toBeTruthy();
+    expect(screen.getByText(/^takeown /)).toBeTruthy();
+    // The page the vault card is on today. "Settings → Vault" named a page that no longer exists.
+    expect(screen.getByText(/Settings → Data & Security → Manage sharing\./)).toBeTruthy();
+    expect(screen.queryByText(/Settings → Vault/)).toBeNull();
+  });
+
+  it.each(["linux", "mac"] as const)(
+    "gives %s the same advice with no Windows commands",
+    async (os) => {
+      desktop.is = os;
+      await failTheRepair();
+
+      expect(
+        screen.getByText(/give this account read and write access to the vault's folder again/),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(/ask them to give your account access to the folder again/),
+      ).toBeTruthy();
+      expect(screen.queryByText(/PowerShell/)).toBeNull();
+      expect(screen.queryByText(/icacls|takeown/)).toBeNull();
+      expect(screen.queryByText(/Manage sharing/)).toBeNull();
+    },
+  );
 });

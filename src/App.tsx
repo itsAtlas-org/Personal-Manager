@@ -210,7 +210,7 @@ export default function App() {
   // PM lost access to the shared vault folder MID-SESSION (`vault://fault` — the store
   // closed, or the writer-lock heartbeat started failing while open handles still work).
   // A dismissible banner naming the real problem, so it never masquerades as "locked"
-  // until the next relaunch surprises the user (issue #343). Fixed from Settings → Vault.
+  // until the next relaunch surprises the user (issue #343). Fixed from Settings → Data & Security.
   const [vaultFaultNotice, setVaultFaultNotice] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   // The Settings page the next open lands on. Every way in names one (`openSettings`), so a deep link
@@ -1237,7 +1237,9 @@ export default function App() {
             )}
             {vaultFaultNotice && (
               <Callout variant="strip" size="md" className="flex items-start justify-between gap-3">
-                <span>{vaultFaultNotice} You can fix this from Settings → Vault.</span>
+                <span>
+                  {vaultFaultNotice} You can fix this from Settings → Data &amp; Security.
+                </span>
                 <button
                   className="shrink-0 font-medium underline underline-offset-2"
                   onClick={() => setVaultFaultNotice(null)}

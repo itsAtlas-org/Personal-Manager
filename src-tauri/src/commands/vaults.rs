@@ -896,9 +896,10 @@ pub fn adopt_shared_vault(
             let fault = VaultFault::from_error("join the shared vault", &e);
             let message = if fault.code == VaultFaultCode::Denied {
                 format!(
-                    "PM can't open that folder from this Windows account ({}). If someone \
-                     shared it with you, they need to add this account first (their PM: \
-                     Settings → Vault → Manage sharing). If it's yours, use Repair access.",
+                    "PM can't open that folder from this account ({}). If someone shared \
+                     it with you, they need to give this account access first (on Windows, \
+                     in their PM: Settings → Data & Security → Manage sharing). If it's \
+                     yours, use Repair access.",
                     fault.message
                 )
             } else {
