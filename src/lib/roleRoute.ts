@@ -490,14 +490,25 @@ export function priceLine(inPerM: number, outPerM: number): string {
   return `$${f(inPerM)} in, $${f(outPerM)} out per million tokens`;
 }
 
-export const LOCAL_LINK_TEXT = "Where this computer sits in each list is set in AI & Models";
+/** The Local AI tab's link to the lists. `elsewhere`: Local AI is a server on another machine, which
+ *  no line may call "this computer" (the lists call that row "Your Local AI server"). */
+export function localLinkText(elsewhere: boolean): string {
+  const who = elsewhere ? "your Local AI server" : "this computer";
+  return `Where ${who} sits in each list is set in AI & Models`;
+}
 
-/** The Local AI tab's one line for a role: where this computer sits in that role's list. */
-export function localPlaceLine(role: RoleName, route: RouteView | null): string | null {
+/** The Local AI tab's one line for a role: where this computer (or, with `elsewhere`, your Local AI
+ *  server) sits in that role's list. It names the row the way the list itself does. */
+export function localPlaceLine(
+  role: RoleName,
+  route: RouteView | null,
+  elsewhere = false,
+): string | null {
   if (!route) return null;
   const i = route.entries.findIndex((e) => e.kind === "local");
   const who = roleName(role);
-  if (i < 0) return `This computer is not in ${who}'s list.`;
-  if (route.entries.length === 1) return `This computer is ${who}'s only row.`;
-  return `This computer is number ${i + 1} of ${route.entries.length} in ${who}'s list.`;
+  const name = elsewhere ? LOCAL_ELSEWHERE_NAME : "This computer";
+  if (i < 0) return `${name} is not in ${who}'s list.`;
+  if (route.entries.length === 1) return `${name} is ${who}'s only row.`;
+  return `${name} is number ${i + 1} of ${route.entries.length} in ${who}'s list.`;
 }

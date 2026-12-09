@@ -11,6 +11,7 @@ import type { Calendar, CalendarAccount, CalendarOverview, EditingStatus } from 
 import { DEFAULT_LENGTH_MS, type GuestDraft, WRITABLE_ROLES } from "./eventDraft";
 import type { CreatedWhere } from "./editReasons";
 import { changeNotice, sameAddress } from "./guests";
+import { settingsPlace } from "./settingsPlace";
 
 /** A calendar a new event may go to, with its account. */
 export interface CreateTarget {
@@ -69,7 +70,7 @@ export function createReasonFor(overview: CalendarOverview, t: CreateTargets): s
   );
   return editingOn
     ? "None of your calendars can take new events."
-    : "Turn on editing for a Google account in Settings › Connectors to create events.";
+    : `Turn on editing for a Google account in ${settingsPlace("Connectors")} to create events.`;
 }
 
 /** Where a new event starts: the calendar last created in (`lastId`), while it can still take one;

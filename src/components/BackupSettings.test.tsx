@@ -32,6 +32,7 @@ const protonDisconnect = vi.fn();
 const protonStatus = vi.fn();
 const scorePassphrase = vi.fn();
 const setBackupSchedule = vi.fn();
+const setBackupDestinations = vi.fn();
 
 vi.mock("../lib/ipc", () => ({
   backupArchivePrefix: () => backupArchivePrefix(),
@@ -61,7 +62,7 @@ vi.mock("../lib/ipc", () => ({
   restoreFromProton: vi.fn(),
   restoreLocalBackup: vi.fn(),
   scorePassphrase: (...a: unknown[]) => scorePassphrase(...a),
-  setBackupDestinations: vi.fn(),
+  setBackupDestinations: (...a: unknown[]) => setBackupDestinations(...a),
   setBackupPassphrase: vi.fn(),
   setBackupSchedule: (...a: unknown[]) => setBackupSchedule(...a),
   setProtonCliPath: vi.fn(),
@@ -376,6 +377,30 @@ describe("the automatic schedule saves as it changes", () => {
     fireEvent.blur(keep);
     await waitFor(() => expect(setBackupSchedule).toHaveBeenCalledWith("weekly", 15));
     expect(setBackupSchedule).toHaveBeenCalledTimes(1);
+  });
+
+  // A restored or copied vault brings "Back up to Google Drive" ticked without the access. The box
+  // was greyed out whenever access was missing, so the tick could not be cleared, and the backend
+  // refuses every destination change (Proton's too) while a ticked Drive has no grant.
+  it("lets a ticked Google Drive box be cleared when this computer has no access to it", async () => {
+    backupGdriveStatus.mockResolvedValue(gdriveStatus({ has_write_scope: false }));
+    setBackupDestinations.mockResolvedValue(undefined);
+    await mountPanel();
+    const box = screen.getByRole<HTMLInputElement>("checkbox", { name: /Back up to Google Drive/ });
+    expect(screen.getByText("(grant access above to use)")).toBeTruthy();
+    expect(box.checked).toBe(true);
+    expect(box.disabled).toBe(false);
+    fireEvent.click(box);
+    await waitFor(() => expect(setBackupDestinations).toHaveBeenCalledWith(true, false));
+  });
+
+  it("still won't let Google Drive be ticked without access", async () => {
+    getBackupSchedule.mockResolvedValue(schedule({ gdrive_enabled: false }));
+    backupGdriveStatus.mockResolvedValue(gdriveStatus({ has_write_scope: false }));
+    await mountPanel();
+    const box = screen.getByRole<HTMLInputElement>("checkbox", { name: /Back up to Google Drive/ });
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(true);
   });
 
   it("offers only Off until a passphrase is remembered, and says why", async () => {

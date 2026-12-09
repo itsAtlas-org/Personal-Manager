@@ -28,6 +28,7 @@ import {
   CONSENT_NOTE,
   CONTACTS_BLURB,
   FORGET_CONFIRM,
+  LIVE_SIGNS_IN_AGAIN,
   MODE_WORDS,
   needsReconnect,
   notSyncingWords,
@@ -536,6 +537,13 @@ function AccountBlock({
             onSelect={onSwitchMode}
             label={MODE_WORDS.live.label}
             detail={MODE_WORDS.live.detail}
+            note={
+              a.mode === "once"
+                ? busy === `link:${a.email}`
+                  ? "Waiting for Google…"
+                  : LIVE_SIGNS_IN_AGAIN
+                : undefined
+            }
             disabled={anyBusy || !configured}
           />
         </div>

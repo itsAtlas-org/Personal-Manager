@@ -3,7 +3,7 @@
 
 import { setLocalLlmRoleModel } from "../../lib/ipc";
 import type { LocalRole } from "../../lib/localModelState";
-import { LOCAL_LINK_TEXT, localPlaceLine } from "../../lib/roleRoute";
+import { localLinkText, localPlaceLine } from "../../lib/roleRoute";
 import { useRoutes } from "../../lib/useRoutes";
 import type {
   EffectiveRoute,
@@ -16,7 +16,7 @@ import type {
 import { formatGib } from "../../lib/format";
 import { powerOf } from "../../lib/powerRoute";
 import { TUNING_TITLE } from "./locate";
-import { COMFORTABLE_WINDOW, whereOf } from "./readiness";
+import { COMFORTABLE_WINDOW, isLoopback, whereOf } from "./readiness";
 import { SectionLink } from "./SectionLink";
 import { sectionHelp, sectionLabel } from "./sections";
 import type { RoleTest, RoleTests } from "./useRoleTests";
@@ -71,6 +71,9 @@ export function LocalAiRoles({
   const routes = useRoutes();
   // "on this computer" only for a loopback address: a LAN or remote server receives what PM sends.
   const where = whereOf(config?.base_url);
+  // The same rule for the line that says where the row sits: a server on another machine is "Your
+  // Local AI server" there, as it is in the lists themselves.
+  const elsewhere = !isLoopback(config?.base_url);
   /** A role's bound model, when its routing reaches the server and the listing has answered that
    *  the server isn't serving it — the trap where a job is set up and silently can't run. */
   const notServed = (model: string, routing: string) =>
@@ -111,7 +114,8 @@ export function LocalAiRoles({
             notServed={notServed(config?.chat_model ?? "", config?.chat_routing ?? "cloud")}
             served={served}
             onModel={(m) => changeRoleModel("chat", m)}
-            placeLine={localPlaceLine("chat", routes.chat)}
+            placeLine={localPlaceLine("chat", routes.chat, elsewhere)}
+            linkText={localLinkText(elsewhere)}
             onOpenAiModels={onOpenAiModels}
             onTest={() => void runTest("chat")}
             testing={testing === "chat"}
@@ -133,7 +137,8 @@ export function LocalAiRoles({
             )}
             served={served}
             onModel={(m) => changeRoleModel("background", m)}
-            placeLine={localPlaceLine("background", routes.background)}
+            placeLine={localPlaceLine("background", routes.background, elsewhere)}
+            linkText={localLinkText(elsewhere)}
             onOpenAiModels={onOpenAiModels}
             onTest={() => void runTest("background")}
             testing={testing === "background"}
@@ -343,6 +348,7 @@ function RoleRow({
   served,
   onModel,
   placeLine,
+  linkText,
   onOpenAiModels,
   onTest,
   testing,
@@ -366,6 +372,8 @@ function RoleRow({
   /** Where this computer sits in this role's list ("number 2 of 3 in Chat's list"), or null before
    *  the list has been read. The list itself is edited in AI & Models. */
   placeLine: string | null;
+  /** The link under it to AI & Models, worded for this computer or for a server elsewhere. */
+  linkText: string;
   onOpenAiModels?: () => void;
   onTest: () => void;
   /** This row's test is the one running. */
@@ -446,7 +454,7 @@ function RoleRow({
               onClick={onOpenAiModels}
               className="text-accent-text hover:brightness-110"
             >
-              {LOCAL_LINK_TEXT} <span aria-hidden="true">→</span>
+              {linkText} <span aria-hidden="true">→</span>
             </button>
           )}
         </p>

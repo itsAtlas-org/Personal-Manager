@@ -222,6 +222,8 @@ describe("an account that keeps in sync", () => {
 
   it("switches to Copy once without signing in, and back by linking again", async () => {
     await show([account()]);
+    // A syncing account holds its sign-in, so neither radio opens Google.
+    expect(inAccount().queryByText("Opens Google to sign in again.")).toBeNull();
     fireEvent.click(inAccount().getByRole("radio", { name: /Copy once/ }));
     await act(async () => {});
     expect(ipc.switchContactsToCopyOnce).toHaveBeenCalledWith(ME);
@@ -230,6 +232,21 @@ describe("an account that keeps in sync", () => {
     fireEvent.click(inAccount().getByRole("radio", { name: /Keep in sync/ }));
     await act(async () => {});
     expect(ipc.linkGoogleContacts).toHaveBeenCalledWith("live", ME);
+  });
+
+  // The radio opens Google's sign-in in the browser by itself: it says so before the click, and
+  // says it is waiting while the browser is open.
+  it("says Keep in sync opens Google on a copied-once account, and waits visibly", async () => {
+    await show([account({ mode: "once" })]);
+    const keep = inAccount().getByRole("radio", { name: /Keep in sync/ });
+    expect(inAccount().getByText("Opens Google to sign in again.")).toBeTruthy();
+    let finish: (v: unknown) => void = () => {};
+    ipc.linkGoogleContacts.mockReturnValueOnce(new Promise((r) => (finish = r)));
+    fireEvent.click(keep);
+    await act(async () => {});
+    expect(inAccount().getByText("Waiting for Google…")).toBeTruthy();
+    expect(inAccount().queryByText("Opens Google to sign in again.")).toBeNull();
+    await act(async () => finish({ account: account(), sending_turned_off: false }));
   });
 });
 

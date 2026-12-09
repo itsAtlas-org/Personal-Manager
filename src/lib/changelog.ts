@@ -24,6 +24,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.218.2-alpha",
+    date: "2026-12-09",
+    highlights: [
+      "A middle-click on a link in a chat answer, a document or the briefing now opens it in your browser. Before, it did nothing; only links in a calendar event did this.",
+      "When a reply stops at your daily limit, Raise your limit now takes you to the key that limit belongs to, instead of the top of AI & Models. A limit under one cent now shows its real figures there, not $0.00 of $0.00.",
+      "After restoring a backup or copying a vault to another computer, Back up to Google Drive could arrive ticked and greyed out, and then neither destination could be changed. You can now untick it.",
+      "In the pop-out Calendar, the lines that send you to Settings › Connectors now say it is in PM's main window, since the pop-out has no Settings of its own.",
+      "Under Google Contacts, Keep in sync on an account you copied once now says it opens Google to sign in again, and that it is waiting while your browser is open.",
+      "With Local AI on another machine, the Local AI tab no longer calls it this computer when it says where it sits in each list. It says Your Local AI server, as the lists do.",
+    ],
+  },
+  {
     version: "3.218.1-alpha",
     date: "2026-12-08",
     highlights: [

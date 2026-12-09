@@ -69,11 +69,14 @@ export function AutomaticBackupsSection({
               {!protonConnected && <span className="text-ink4">(connect above to use)</span>}
             </label>
             <label className="flex items-center gap-2 text-xs text-ink3">
+              {/* Without the grant the box can't be ticked, but one that arrives ticked can be
+                  cleared: a restored or copied vault brings the tick and not the access, and the
+                  backend refuses every destination change while a ticked Drive has no grant. */}
               <input
                 type="checkbox"
                 checked={schedule.gdrive_enabled}
                 onChange={(e) => void doToggleDestination("gdrive", e.currentTarget.checked)}
-                disabled={savingSchedule || busy || !gdriveGranted}
+                disabled={savingSchedule || busy || (!gdriveGranted && !schedule.gdrive_enabled)}
               />
               <span>Back up to Google Drive</span>
               {!gdriveGranted && <span className="text-ink4">(grant access above to use)</span>}

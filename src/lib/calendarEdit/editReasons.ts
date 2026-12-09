@@ -26,6 +26,7 @@ import type {
 } from "../types";
 import type { DraftProblem, EditorField } from "./eventDraft";
 import { rsvpLabel } from "./rsvp";
+import { placedForThisWindow, settingsPlace } from "./settingsPlace";
 
 function unreachable(value: never): never {
   throw new Error(`unhandled calendar edit value: ${JSON.stringify(value)}`);
@@ -59,7 +60,11 @@ export function reasonText(reason: ReadOnlyReason): string {
     case "not_google":
       return "This event comes from a calendar PM can only read: a subscription, or an Outlook calendar.";
     case "editing_off":
-      return "Editing isn't on for this Google account. Turn it on in Settings › Connectors › Google Calendar.";
+      // The backend says this sentence too, and a Rust test looks for it here as one literal.
+      return placedForThisWindow(
+        "Editing isn't on for this Google account. Turn it on in Settings › Connectors › Google Calendar.",
+        "Connectors › Google Calendar",
+      );
     case "calendar_read_only":
       return "This calendar is shared with you to view only, so its events can't be changed here.";
     case "private_event":
@@ -446,8 +451,9 @@ export const CALLOUT_TONE: Record<Tone, CalloutTone> = {
 /** Whether words are for a change or a delete. */
 export type ChoiceKind = "save" | "delete";
 
-const REAUTH =
-  "Google needs you to sign in again. Reconnect the account in Settings › Connectors, then try again.";
+/** A function, not a constant: the place it names depends on which window is asking. */
+const reauth = (): string =>
+  `Google needs you to sign in again. Reconnect the account in ${settingsPlace("Connectors")}, then try again.`;
 // A 404 doesn't say which: the event was deleted, or the calendar stopped being visible to the account.
 const GONE =
   "This event is no longer in Google: it was deleted there, or this account can't see it any more.";
@@ -665,7 +671,7 @@ export function outcomeText(outcome: WriteOutcome): { tone: Tone; text: string }
         text: "Google is busy right now. Try again in a moment; your changes are still here.",
       };
     case "reauth":
-      return { tone: "error", text: REAUTH };
+      return { tone: "error", text: reauth() };
     case "unconfirmed":
       return {
         tone: "warn",
@@ -881,7 +887,7 @@ export function deleteText(
     case "busy":
       return notDeleted("Google is busy right now; try again in a moment.", "warn");
     case "reauth":
-      return notDeleted(REAUTH);
+      return notDeleted(reauth());
     case "unconfirmed":
       return {
         tone: "warn",
@@ -941,7 +947,7 @@ export function replyText(
     case "busy":
       return { tone: "warn", text: "Google is busy right now. Reply again in a moment." };
     case "reauth":
-      return { tone: "error", text: REAUTH };
+      return { tone: "error", text: reauth() };
     case "unconfirmed":
       return {
         tone: "warn",
@@ -1207,7 +1213,7 @@ export function saveBackText(outcome: WriteOutcome, title: string): { tone: Tone
     case "read_only":
       return notBack(reasonText(outcome.reason));
     case "reauth":
-      return notBack(REAUTH);
+      return notBack(reauth());
     case "unconfirmed":
     case "ambiguous":
       return {
@@ -1342,7 +1348,7 @@ export function moveText(
     case "read_only":
       return notMoved(reasonText(outcome.reason));
     case "reauth":
-      return notMoved(REAUTH);
+      return notMoved(reauth());
     case "unconfirmed":
     case "ambiguous":
       return lost;
@@ -1396,7 +1402,7 @@ export function moveBackText(outcome: WriteOutcome, title: string): { tone: Tone
     case "read_only":
       return notBack(reasonText(outcome.reason));
     case "reauth":
-      return notBack(REAUTH);
+      return notBack(reauth());
     case "unconfirmed":
     case "ambiguous":
       return {
@@ -1577,9 +1583,9 @@ export function createText(
       return held
         ? {
             tone: "warn",
-            text: `${t}: Google needs you to sign in again. Reconnect the account in Settings › Connectors, then check again.`,
+            text: `${t}: Google needs you to sign in again. Reconnect the account in ${settingsPlace("Connectors")}, then check again.`,
           }
-        : notMade(REAUTH);
+        : notMade(reauth());
     case "busy":
       return held
         ? { tone: "warn", text: `${t}: Google is busy right now. Check again in a moment.` }
@@ -1688,7 +1694,7 @@ export function loadText(load: Exclude<EditLoad, { outcome: "ready" }>): string 
     case "gone":
       return GONE;
     case "reauth":
-      return REAUTH;
+      return reauth();
     case "failed":
       return load.message;
     default:

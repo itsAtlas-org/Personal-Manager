@@ -10,7 +10,8 @@
 // explicitly marked `target="_blank"`, and only when the RAW href starts `http://`/`https://`. Each
 // of those is the kind of condition a refactor "simplifies" away, and dropping the target test in
 // particular would newly hijack in-app anchors across the whole window. The one exception is a RAW
-// `mailto:` href, which goes to the mail app whatever its target.
+// `mailto:` href, which goes to the mail app whatever its target. The middle button (an `auxclick`)
+// opens a web link under the same conditions and nothing else.
 
 import { act, cleanup, fireEvent, render, renderHook, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -155,7 +156,62 @@ describe("useExternalLinks", () => {
     const { hook, anchor } = mountWithAnchor({ href: "https://example.com", target: "_blank" });
     hook.unmount();
     fireEvent.click(anchor);
+    anchor.dispatchEvent(
+      new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
+    );
     expect(opened).not.toHaveBeenCalled();
+  });
+
+  // The engine sends the middle button as `auxclick`, never `click`: with only a click handler a
+  // middle-click on a link in chat, the reader or the briefing did nothing at all.
+  it("opens a web link in the browser on a middle-click, once", () => {
+    const { anchor } = mountWithAnchor({ href: "https://example.com/x", target: "_blank" });
+    const ev = new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 });
+    anchor.dispatchEvent(ev);
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(opened).toHaveBeenCalledWith("https://example.com/x");
+    expect(ev.defaultPrevented).toBe(true);
+  });
+
+  it("keeps the same guard on the middle button: web links only, and only unclaimed ones", () => {
+    const middle = () => new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 });
+    // A mail link, an in-app link, a link without the new-window mark, and a scheme PM never opens.
+    const inert: Record<string, string>[] = [
+      { href: "mailto:a@b.co" },
+      { href: "mailto:a@b.co", target: "_blank" },
+      { href: "/foo" },
+      { href: "https://example.com" },
+      { href: "file:///etc/passwd", target: "_blank" },
+      { href: "//evil.example/x", target: "_blank" },
+    ];
+    for (const attrs of inert) {
+      const { anchor } = mountWithAnchor(attrs);
+      const ev = middle();
+      anchor.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(false);
+      cleanup();
+    }
+    // Any other extra button (back, forward), and a click a nearer handler already took.
+    const { anchor } = mountWithAnchor({ href: "https://example.com", target: "_blank" });
+    anchor.dispatchEvent(
+      new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 3 }),
+    );
+    const handled = middle();
+    handled.preventDefault();
+    anchor.dispatchEvent(handled);
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("says when a middle-clicked link didn't open", async () => {
+    opened.mockImplementationOnce(() => Promise.reject("Couldn't open the link (NotFound)."));
+    const notice = renderHook(() => useLinkFailure());
+    const { anchor } = mountWithAnchor({ href: "https://example.com", target: "_blank" });
+    await act(async () => {
+      anchor.dispatchEvent(
+        new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
+      );
+    });
+    expect(notice.result.current).toBe("Couldn't open the link (NotFound).");
   });
 
   // Review round 2: on a machine with no mail app (common on Linux) the click used to do nothing.

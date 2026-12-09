@@ -12,6 +12,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { CalendarAccount, EditingStatus } from "../../../lib/types";
 import { targetById, type CreateTargets } from "../../../lib/calendarEdit/createTargets";
+import { settingsPlace } from "../../../lib/calendarEdit/settingsPlace";
 import { useDepth } from "../../../theme";
 import { Button, Callout, Popover, cn } from "../../ui";
 import { SourceDot } from "../parts/SourceDot";
@@ -37,13 +38,14 @@ interface Props {
 /** Why an account's calendars aren't on offer, as one line. */
 function offText(account: CalendarAccount, status: EditingStatus): string {
   const who = account.email || account.label;
+  const place = settingsPlace("Connectors");
   switch (status) {
     case "paused":
-      return `Editing is paused for ${who}. Turn it back on in Settings › Connectors.`;
+      return `Editing is paused for ${who}. Turn it back on in ${place}.`;
     case "needs_consent":
-      return `Editing for ${who} needs Google's permission again. Ask for it in Settings › Connectors.`;
+      return `Editing for ${who} needs Google's permission again. Ask for it in ${place}.`;
     default:
-      return `Editing is off for ${who}. Turn it on in Settings › Connectors.`;
+      return `Editing is off for ${who}. Turn it on in ${place}.`;
   }
 }
 
