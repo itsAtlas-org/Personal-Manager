@@ -491,7 +491,8 @@ export function priceLine(inPerM: number, outPerM: number): string {
 }
 
 /** The Local AI tab's link to the lists. `elsewhere`: Local AI is a server on another machine, which
- *  no line may call "this computer" (the lists call that row "Your Local AI server"). */
+ *  this link and the place line must not call "this computer" (the lists call that row "Your Local
+ *  AI server"). The tab's folds, its Power section and its disconnect question still do (#1202). */
 export function localLinkText(elsewhere: boolean): string {
   const who = elsewhere ? "your Local AI server" : "this computer";
   return `Where ${who} sits in each list is set in AI & Models`;

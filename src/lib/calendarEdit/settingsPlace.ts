@@ -24,10 +24,17 @@ export function settingsPlace(path: string, sep: "›" | "→" = "›"): string 
   return inCalendarPopOut() ? `PM's main window (${place})` : place;
 }
 
-/** A whole sentence that names `Settings › ${path}`, with that place worded for this window. In the
- *  main window it is the sentence untouched. That matters for a sentence the backend says too
- *  (`read_only_message` in calendar_edit.rs, which a Rust test compares with the literal here word
- *  for word): the literal stays whole in the source, and only the pop-out rewords it. */
-export function placedForThisWindow(sentence: string, path: string): string {
-  return sentence.replace(`Settings › ${path}`, settingsPlace(path));
+/** Every place in Settings a calendar sentence names, the longer path first so it stays whole. */
+const SETTINGS_PLACES = /Settings › Connectors(?: › Google Calendar)?/g;
+
+/** A whole sentence, with any place in Settings it names worded for this window. In the main
+ *  window it is the sentence untouched. Two kinds of sentence come through here. One the backend
+ *  says too (`read_only_message` in calendar_edit.rs, which a Rust test compares with the literal
+ *  in editReasons word for word): the literal stays whole in the source, and only the pop-out
+ *  rewords it. And one only the backend says (a refused save's `message`, a held change's `note`),
+ *  which cannot know which window will show it. Call it where the words are shown, never on a
+ *  stored outcome: `endsRetry` compares a message with the backend's own, letter for letter. */
+export function placedForThisWindow(sentence: string): string {
+  if (!inCalendarPopOut()) return sentence;
+  return sentence.replace(SETTINGS_PLACES, (place) => `PM's main window (${place})`);
 }

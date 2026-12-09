@@ -7,7 +7,8 @@
 // whose Settings they mean. The main window's wording is unchanged.
 
 import { afterEach, describe, expect, it } from "vitest";
-import { reasonText } from "./editReasons";
+import type { WriteOutcome } from "../types";
+import { loadText, outcomeText, reasonText } from "./editReasons";
 import { inCalendarPopOut, placedForThisWindow, settingsPlace } from "./settingsPlace";
 
 /** Make this webview the pop-out Calendar, the way popout.rs opens it. */
@@ -41,14 +42,29 @@ describe("where a calendar sentence sends you", () => {
 
   it("rewords a whole sentence only in the pop-out, and leaves one that names no such place alone", () => {
     const said = "Turn it on in Settings › Connectors › Google Calendar.";
-    expect(placedForThisWindow(said, "Connectors › Google Calendar")).toBe(said);
+    expect(placedForThisWindow(said)).toBe(said);
     asPopOut();
-    expect(placedForThisWindow(said, "Connectors › Google Calendar")).toBe(
+    expect(placedForThisWindow(said)).toBe(
       "Turn it on in PM's main window (Settings › Connectors › Google Calendar).",
     );
-    expect(placedForThisWindow("Nothing to change here.", "Connectors")).toBe(
-      "Nothing to change here.",
-    );
+    expect(placedForThisWindow("Nothing to change here.")).toBe("Nothing to change here.");
+  });
+
+  // The backend's own sentences (NOT_SYNCED, CREATE_NOT_SYNCED and TRANSFER_NOT_SYNCED in
+  // calendar_edit.rs) cannot know which window will show them, so the pop-out words them as shown.
+  it("rewords what only the backend says, where the pop-out shows it", () => {
+    const notSynced =
+      "PM doesn't sync this calendar, so it won't create events in it. Choose it in Settings › Connectors first.";
+    const failed: WriteOutcome = { outcome: "failed", message: notSynced };
+    expect(outcomeText(failed).text).toBe(notSynced);
+    expect(loadText({ outcome: "failed", message: notSynced })).toBe(notSynced);
+    asPopOut();
+    const there =
+      "PM doesn't sync this calendar, so it won't create events in it. Choose it in PM's main window (Settings › Connectors) first.";
+    expect(outcomeText(failed).text).toBe(there);
+    expect(loadText({ outcome: "failed", message: notSynced })).toBe(there);
+    // The outcome PM holds is not reworded: a retry compares its message with the backend's own.
+    expect(failed.message).toBe(notSynced);
   });
 
   it("carries through to the reason an event can't be changed", () => {

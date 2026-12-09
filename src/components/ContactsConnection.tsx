@@ -88,6 +88,9 @@ export function ContactsConnection({
   // Which action the shown error came from: a link that failed linked nothing, an error from any
   // other action or from an account's last pass belongs to an account that is linked.
   const [errorFrom, setErrorFrom] = useState<string | null>(null);
+  // The mode the sign-in now open was asked for. Copy again and Reconnect wait on the same sign-in
+  // as a switch to Keep in sync, and only the switch may say so under that choice.
+  const [linkingMode, setLinkingMode] = useState<ContactsMode | null>(null);
 
   const { accounts, statuses, loaded } = contacts;
   const statusOf = (email: string) => statuses.find((s) => s.account === email);
@@ -102,8 +105,9 @@ export function ContactsConnection({
 
   // Link (or reconnect, copy again, switch to Keep in sync): Google's consent opens in the browser.
   // The first read runs in the background; the status line fills in as it lands.
-  const link = (mode: ContactsMode, email?: string) =>
-    run(`link:${email ?? "new"}`, async () => {
+  const link = (mode: ContactsMode, email?: string) => {
+    setLinkingMode(mode);
+    return run(`link:${email ?? "new"}`, async () => {
       const out = await linkGoogleContacts(mode, email);
       setNote(
         out.sending_turned_off
@@ -112,6 +116,7 @@ export function ContactsConnection({
       );
       contacts.reloadSettling();
     });
+  };
 
   const switchToCopyOnce = (email: string) =>
     run(`mode:${email}`, async () => {
@@ -240,6 +245,7 @@ export function ContactsConnection({
                 status={statusOf(a.email)}
                 busy={busy}
                 configured={configured}
+                switchingToLive={busy === `link:${a.email}` && linkingMode === "live"}
                 onSwitchMode={(mode) =>
                   mode === "once" ? switchToCopyOnce(a.email) : link(mode, a.email)
                 }
@@ -382,6 +388,7 @@ function AccountBlock({
   status,
   busy,
   configured,
+  switchingToLive,
   newMode,
   onSwitchMode,
   onLink,
@@ -396,6 +403,8 @@ function AccountBlock({
   status: ContactsSyncStatus | undefined;
   busy: string | null;
   configured: boolean;
+  /** Google's sign-in is open because Keep in sync was chosen for this account. */
+  switchingToLive: boolean;
   newMode: ContactsMode;
   onSwitchMode: (mode: ContactsMode) => void;
   onLink: (mode: ContactsMode) => void;
@@ -537,9 +546,10 @@ function AccountBlock({
             onSelect={onSwitchMode}
             label={MODE_WORDS.live.label}
             detail={MODE_WORDS.live.detail}
+            // Only where the choice can be made: without Google sign-in set up it is disabled.
             note={
-              a.mode === "once"
-                ? busy === `link:${a.email}`
+              a.mode === "once" && configured
+                ? switchingToLive
                   ? "Waiting for Google…"
                   : LIVE_SIGNS_IN_AGAIN
                 : undefined

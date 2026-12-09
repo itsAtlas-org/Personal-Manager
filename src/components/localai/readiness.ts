@@ -84,7 +84,11 @@ export function isLoopback(url: string | null | undefined): boolean {
   try {
     const host = new URL(url).hostname.toLowerCase();
     // An address, not a name that happens to start "127." — `127.example.com` is somewhere else.
-    // The URL parser has already normalised shorthand like `127.1` to four parts.
+    // The URL parser has already normalised shorthand like `127.1` to four parts. The backend's
+    // own test (`host_is_loopback_literal`, openai_compat.rs) reads the text as typed and is
+    // stricter: for `127.1`, a bare number or a long-form `::1` it answers "elsewhere" where this
+    // answers "this computer". The backend's answer is the one that decides anything about what
+    // is sent where; this one only words the tab, and the address really is this computer.
     return host === "localhost" || /^127\.\d+\.\d+\.\d+$/.test(host) || host === "[::1]";
   } catch {
     return false;

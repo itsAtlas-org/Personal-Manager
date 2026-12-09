@@ -63,7 +63,6 @@ export function reasonText(reason: ReadOnlyReason): string {
       // The backend says this sentence too, and a Rust test looks for it here as one literal.
       return placedForThisWindow(
         "Editing isn't on for this Google account. Turn it on in Settings › Connectors › Google Calendar.",
-        "Connectors › Google Calendar",
       );
     case "calendar_read_only":
       return "This calendar is shared with you to view only, so its events can't be changed here.";
@@ -684,9 +683,12 @@ export function outcomeText(outcome: WriteOutcome): { tone: Tone; text: string }
         text: "PM lost touch with Google while creating this event, so it may already be in your calendar. Check again: PM looks for it first and sends it again only if Google still doesn't show it.",
       };
     case "failed":
-      return { tone: "error", text: outcome.message };
+      return { tone: "error", text: placedForThisWindow(outcome.message) };
     case "not_moved":
-      return { tone: "warn", text: notMovedText(outcome.message, null, outcome.warnings) };
+      return {
+        tone: "warn",
+        text: notMovedText(placedForThisWindow(outcome.message), null, outcome.warnings),
+      };
     case "moved_earlier":
       return { tone: "warn", text: movedEarlierText(null, outcome.warnings) };
     default:
@@ -900,10 +902,10 @@ export function deleteText(
         text: `PM lost touch with Google, so it can't tell whether ${t} was ${done}. Refresh the calendar to see.`,
       };
     case "failed":
-      return notDeleted(outcome.message);
+      return notDeleted(placedForThisWindow(outcome.message));
     // Only an editor's save answers these; a delete never does, so it says what it carries.
     case "not_moved":
-      return notDeleted(outcome.message);
+      return notDeleted(placedForThisWindow(outcome.message));
     case "moved_earlier":
       return notDeleted(movedEarlierHeldText(null, outcome.warnings));
     default:
@@ -954,7 +956,7 @@ export function replyText(
         text: "PM lost touch with Google before it could confirm your reply. Refresh the calendar to see whether it went through.",
       };
     case "failed":
-      return { tone: "error", text: outcome.message };
+      return { tone: "error", text: placedForThisWindow(outcome.message) };
     // Never a reply's answer; the switch stays exhaustive.
     case "partial_split":
     case "split_removed":
@@ -1058,7 +1060,7 @@ export function settleText(result: WriteOutcome, title: string): { tone: Tone; t
         tone: "warn",
         text: `${t}: ${
           result.note
-            ? withSettleEmails(result.note, result.offers, result.emails)
+            ? withSettleEmails(placedForThisWindow(result.note), result.offers, result.emails)
             : partialText(result.offers, result.from, result.emails)
         }`,
       };
@@ -1230,7 +1232,7 @@ export function saveBackText(outcome: WriteOutcome, title: string): { tone: Tone
     case "moved_earlier":
       return notBack("Edit it again instead.", "warn");
     case "failed":
-      return notBack(outcome.message);
+      return notBack(placedForThisWindow(outcome.message));
     default:
       return unreachable(outcome);
   }
@@ -1359,10 +1361,10 @@ export function moveText(
     case "split_removed":
       return notMoved("PM removed the new part of an earlier change instead.", "warn");
     case "failed":
-      return notMoved(outcome.message);
+      return notMoved(placedForThisWindow(outcome.message));
     // Only an editor's save answers these; a drag never does, so it says what it carries.
     case "not_moved":
-      return notMoved(outcome.message);
+      return notMoved(placedForThisWindow(outcome.message));
     case "moved_earlier":
       return notMoved(movedEarlierHeldText(null, outcome.warnings));
     default:
@@ -1419,7 +1421,7 @@ export function moveBackText(outcome: WriteOutcome, title: string): { tone: Tone
     case "moved_earlier":
       return notBack("Drag it back, or change it in Edit.", "warn");
     case "failed":
-      return notBack(outcome.message);
+      return notBack(placedForThisWindow(outcome.message));
     default:
       return unreachable(outcome);
   }
@@ -1569,7 +1571,7 @@ export function createText(
           text: `${t} wasn't sent again: it differs from the event PM was creating when it lost touch with Google. Look for it in Google Calendar before creating it again, so it isn't made twice.`,
         };
       }
-      return notMade(outcome.message);
+      return notMade(placedForThisWindow(outcome.message));
     // Held, the draft is locked to what was sent, so there's no other calendar to choose: the
     // change's own words say why, and that the first send may have landed.
     case "read_only":
@@ -1696,7 +1698,7 @@ export function loadText(load: Exclude<EditLoad, { outcome: "ready" }>): string 
     case "reauth":
       return reauth();
     case "failed":
-      return load.message;
+      return placedForThisWindow(load.message);
     default:
       return unreachable(load);
   }

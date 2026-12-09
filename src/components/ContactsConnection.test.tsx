@@ -248,6 +248,31 @@ describe("an account that keeps in sync", () => {
     expect(inAccount().queryByText("Opens Google to sign in again.")).toBeNull();
     await act(async () => finish({ account: account(), sending_turned_off: false }));
   });
+
+  // Copy again waits on the same sign-in, and it is not a switch to Keep in sync.
+  it("does not say it is waiting under Keep in sync when Copy again opened Google", async () => {
+    await show([account({ mode: "once" })]);
+    let finish: (v: unknown) => void = () => {};
+    ipc.linkGoogleContacts.mockReturnValueOnce(new Promise((r) => (finish = r)));
+    await menu();
+    fireEvent.click(screen.getByRole("button", { name: "Copy again" }));
+    await act(async () => {});
+    expect(ipc.linkGoogleContacts).toHaveBeenCalledWith("once", ME);
+    expect(inAccount().queryByText("Waiting for Google…")).toBeNull();
+    expect(inAccount().getByText("Opens Google to sign in again.")).toBeTruthy();
+    await act(async () =>
+      finish({ account: account({ mode: "once" }), sending_turned_off: false }),
+    );
+  });
+
+  it("promises no sign-in under a choice that cannot be made yet", async () => {
+    await show([account({ mode: "once" })], undefined, { configured: false });
+    expect(inAccount().getByRole("radio", { name: /Keep in sync/ })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(inAccount().queryByText("Opens Google to sign in again.")).toBeNull();
+  });
 });
 
 describe("an account copied once", () => {

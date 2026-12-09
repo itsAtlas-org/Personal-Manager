@@ -35,6 +35,7 @@ import {
   type Tone,
 } from "../../../lib/calendarEdit/editReasons";
 import { notifyOf } from "../../../lib/calendarEdit/guests";
+import { placedForThisWindow } from "../../../lib/calendarEdit/settingsPlace";
 import type { Notify, SeriesScope, SplitAction } from "../../../lib/types";
 import { Button, Callout, Dialog, RadioChoice, Skeleton } from "../../ui";
 import { NotifyChoice } from "./NotifyChoice";
@@ -124,7 +125,7 @@ export function SaveChoicesDialog({
   // user hears it, since a disabled radio is skipped (C9b-1 critique 2 M7).
   const thisRefused =
     choices && defaultScope(choices) === null && choices.this.row === "refused"
-      ? choices.this.message
+      ? placedForThisWindow(choices.this.message)
       : null;
 
   function send() {
