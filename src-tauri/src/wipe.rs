@@ -2002,7 +2002,10 @@ mod tests {
             crate::error::VaultFaultCode::Denied,
             crate::db::WRONG_KEY_OR_CORRUPT_MSG,
         );
-        assert!(reset_refusal(&denied).unwrap().contains("Repair access"));
+        let said = reset_refusal(&denied).unwrap();
+        assert!(said.contains("Repair access (Settings → Data & Security)"));
+        // True on every OS: a Mac or Linux can refuse a shared folder too.
+        assert!(!said.contains("Windows"));
         // A transient hiccup keeps its "Try again" refusal…
         let transient = fault_with(
             crate::error::VaultFaultCode::Other,

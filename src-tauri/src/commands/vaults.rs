@@ -1163,7 +1163,8 @@ pub struct RepairOutcome {
 /// accounts), and reopen the session. Works even against a hostile DACL because the
 /// folder's OS owner retains implicit READ_CONTROL + WRITE_DAC on objects it created —
 /// exactly the account that shared the vault. Never elevates: when even this fails, the
-/// UI shows a copyable admin recipe instead. A joiner running it gets an honest denial
+/// UI shows a copyable admin recipe instead (on Windows; a Mac or Linux gets the same advice
+/// in words). A joiner running it gets an honest denial
 /// (they don't own the folder) plus guidance to ask the owner.
 #[tauri::command]
 pub fn repair_vault_access(app: AppHandle, state: State<'_, AppState>) -> Result<RepairOutcome> {

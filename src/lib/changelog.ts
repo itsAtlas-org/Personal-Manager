@@ -32,7 +32,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Add a model says again when a model isn't in your key's own list, and when it is due to retire. You can still pick it.",
       "On Linux and Mac, the first screen no longer points you at Share with other accounts, which only Windows has. When a shared vault's folder won't open, PM no longer blames Windows or hands out Windows commands there, and every message that sent you to Settings → Vault now names the page it is on, Data & Security.",
       "In the installed app, some rarer Cyrillic letters fell back to a system font. They now show in PM's own fonts.",
-      "This week's security fixes are in too: in the library PM reads and writes JSON with, in a helper inside the document engine, and in two tools used only to build PM. After this update PM sets its document engine up again once, by itself.",
+      "Security updates: the library PM reads and writes JSON with, a helper inside the document engine, and two tools used only to build PM. The next time PM needs its document engine it sets it up again, once; that takes a moment and needs the internet. Documents offers Set it up now if you'd rather do it first.",
       "Under the hood: a test build of PM now gives a connected app the right data folder.",
     ],
   },

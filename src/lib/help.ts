@@ -912,7 +912,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-vault-join": {
     title: "Open an existing shared vault",
-    body: "Point PM at a shared vault folder on this PC (or a vault copied from another machine) and open it with its passphrase. PM switches to that vault; whatever you were using stays on disk, set aside, and you can go back to it any time. If PM can't reach the folder, the vault's owner needs to add your account first under Manage sharing.",
+    body: "Point PM at a shared vault folder on this PC (or a vault copied from another machine) and open it with its passphrase. PM switches to that vault; whatever you were using stays on disk, set aside, and you can go back to it any time. If PM can't reach the folder, the vault's owner needs to give your account access to it first (on Windows, under Manage sharing).",
   },
   "settings-backup": {
     title: "Encrypted backup",
