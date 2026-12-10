@@ -27,6 +27,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "3.218.4-alpha",
     date: "2026-12-10",
     highlights: [
+      "A mod that came with a restored backup, or with a vault you opened on another computer, now waits until you have read the Mods notice on that computer. Its tab shows the notice first, and I understand opens the mod. Before, the mod ran there straight away.",
       "Under the hood: on Windows, PM now gives its main thread the same amount of stack as it has on Linux and Mac. It is a safeguard against the kind of crash fixed in 3.218.3.",
       "Under the hood: routine updates to libraries PM is built with. One of them makes PM stricter about a mod file whose zip headers repeat themselves; nothing else changes in how PM looks or works.",
     ],
