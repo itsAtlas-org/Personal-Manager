@@ -2538,18 +2538,28 @@ async fn upsert_local_path(
         let conn = state.conn()?;
         known_item(&conn, &source_id)?
     };
-    // A rename or move moves the pointer (and maybe the title, #1205) without touching the content, so
-    // its outcome reads `NoChange`; the row did change, though, and the `local://changed` this feeds is
-    // what an open Documents list re-reads on. The walk never comes through here, so a sync still
-    // raises no event per file.
-    let moved = plan_file(known.as_ref(), &file.abs_path.to_string_lossy(), None)
-        .renamed_to
-        .is_some();
+    // A rename or move moves the pointer (and maybe the title, #1205), and a file put back where it was
+    // (restored from the Trash, an undo in the file manager) turns a missing item reachable again, both
+    // without touching the content, so the outcome reads `NoChange`; the row did change, though, and
+    // the `local://changed` this feeds is what an open Documents list re-reads on. The walk never comes
+    // through here, so a sync still raises no event per file.
+    let changed = plan_changes_the_list(&plan_file(
+        known.as_ref(),
+        &file.abs_path.to_string_lossy(),
+        None,
+    ));
     // A single watcher event: flush its manifest change immediately (no O(n²) loop to batch here).
     let mut manifest_flush = connector_sync::ManifestFlusher::new(app);
     let outcome = reconcile_present_file(app, &file, known.as_ref(), &mut manifest_flush).await?;
     manifest_flush.flush()?;
-    Ok(moved || matches!(outcome, PresentOutcome::Indexed | PresentOutcome::Updated))
+    Ok(changed || matches!(outcome, PresentOutcome::Indexed | PresentOutcome::Updated))
+}
+
+/// Whether a present file's plan changes what a Documents list shows whatever its content outcome
+/// turns out to be: the pointer moved (a rename or a move), or the item was missing or unreachable and
+/// is back. Neither reads the modified time, so the answer is the same with or without one.
+fn plan_changes_the_list(plan: &FilePlan) -> bool {
+    plan.came_back || plan.renamed_to.is_some()
 }
 
 /// Reconcile a removed path → soft-delete the item that pointed at it (by stored external ref, since a
@@ -3079,6 +3089,38 @@ mod tests {
         assert!(plan.came_back);
         assert_eq!(plan.renamed_to.as_deref(), Some("new/name.md"));
         assert!(plan.content_maybe_changed);
+    }
+
+    #[test]
+    fn a_file_put_back_or_moved_changes_the_list_and_an_untouched_one_does_not() {
+        let item = |external_ref: &str, source_state: &str| KnownItem {
+            external_ref: Some(external_ref.into()),
+            modified_at: Some("2026-01-01T00:00:00.000Z".into()),
+            content_hash: Some("deadbeef".into()),
+            source_state: source_state.into(),
+            summary_indexed: false,
+        };
+        // The watcher's single-file route plans without a modified time, as here.
+        let changes = |known: &KnownItem, path: &str| {
+            plan_changes_the_list(&plan_file(Some(known), path, None))
+        };
+        // Deleted, then restored to the same path: no rename, but the missing item is back.
+        assert!(changes(
+            &item("a/quote.txt", ingest::SOURCE_STATE_MISSING),
+            "a/quote.txt"
+        ));
+        // Renamed or moved: the pointer changes.
+        assert!(changes(
+            &item("a/quote.txt", ingest::SOURCE_STATE_OK),
+            "a/renamed.txt"
+        ));
+        // Reachable and where it was: only its content outcome can change the list.
+        assert!(!changes(
+            &item("a/quote.txt", ingest::SOURCE_STATE_OK),
+            "a/quote.txt"
+        ));
+        // A file never seen before is the content route's to report (`Indexed`).
+        assert!(!plan_changes_the_list(&plan_file(None, "a/new.txt", None)));
     }
 
     #[test]
