@@ -191,26 +191,34 @@ pub const DOCUMENT_LANDED: &str = "documents://landed";
 /// across the phase boundary.
 #[derive(Clone)]
 pub struct ProgressSink {
-    app: AppHandle,
+    /// `None` only for a test's sink, which hears nothing: no unit test has an app handle.
+    app: Option<AppHandle>,
 }
 
 impl ProgressSink {
     pub fn new(app: AppHandle) -> Self {
-        Self { app }
+        Self { app: Some(app) }
+    }
+
+    /// A sink that drops every event, for a test that drives a Rebuild's phases.
+    #[cfg(test)]
+    pub(crate) fn silent() -> Self {
+        Self { app: None }
     }
 
     /// Send one event. Best-effort by design: a failed emit must never abort the run — the whole
     /// point is that the work outlives its audience.
     pub fn send(&self, ev: IngestEvent) {
-        self.mirror(&ev);
-        let _ = self.app.emit(REBUILD_EVENT, ev);
+        let Some(app) = &self.app else { return };
+        self.mirror(app, &ev);
+        let _ = app.emit(REBUILD_EVENT, ev);
     }
 
     /// Fold an event into the shared snapshot. Best-effort: a poisoned lock is skipped rather than
     /// failing the run. Binding the guard to a named local first sidesteps the `if let`
     /// temporary-lifetime pitfall (as `cloud_sync::with_cloud_snap` does).
-    fn mirror(&self, ev: &IngestEvent) {
-        let state = self.app.state::<AppState>();
+    fn mirror(&self, app: &AppHandle, ev: &IngestEvent) {
+        let state = app.state::<AppState>();
         let guard = state.ingest_job.lock();
         let Ok(mut snap) = guard else { return };
         apply_event(&mut snap, ev);
@@ -1032,8 +1040,6 @@ pub fn promote_spreadsheet(
     gateway: &ModelGateway<'_>,
     vault: &Path,
     cipher: &MarkdownCipher,
-    vault_root: &Path,
-    manifest_cipher: &crate::index_only::ManifestCipher,
     doc_id: i64,
     path: &Path,
     ext: Option<&str>,
@@ -1244,10 +1250,12 @@ pub fn promote_spreadsheet(
 
     // 7. Strip the promoted source from the encrypted manifest so it can't be resurrected as an
     //    index-only ghost. AFTER the commit — the DB mirror already excludes it, so even a racing sync's
-    //    `write_synced` can only re-add it from the file, which this then removes.
-    crate::index_only::forget_source(vault_root, manifest_cipher, &source_id)?;
-
+    //    `write_synced` can only re-add it from the file, which this then removes. Under the DB guard,
+    //    so no flush or re-key carry (#1211) lands between this read and write and is undone, and the
+    //    vault's file is read under it, so a vault switch cannot pair it with another store.
     let conn = state.conn()?;
+    let (vault_root, manifest_cipher) = state.manifest_io()?;
+    crate::index_only::forget_source(&vault_root, &manifest_cipher, &source_id)?;
     load_document(&conn, doc_id)
 }
 
@@ -1376,8 +1384,6 @@ pub fn ingest_note_document(
     gateway: &ModelGateway<'_>,
     vault: &Path,
     cipher: &MarkdownCipher,
-    vault_root: &Path,
-    manifest_cipher: &crate::index_only::ManifestCipher,
     namespace: &crate::notes::Namespace,
     arrival: crate::notes::Arrival,
     key: &str,
@@ -1651,7 +1657,10 @@ pub fn ingest_note_document(
     // A promoted legacy note must be stripped from the encrypted manifest so the DB-∪-file union can't
     // resurrect it as an index-only ghost. AFTER the commit (mirror already excludes it). Idempotent.
     if matches!(&existing, Some(e) if e.source_type == SOURCE_TYPE_INDEX_ONLY) {
-        crate::index_only::forget_source(vault_root, manifest_cipher, &source_id)?;
+        // Under the DB guard, like every manifest write (#1211), with the vault's file read under it.
+        let _guard = state.conn()?;
+        let (vault_root, manifest_cipher) = state.manifest_io()?;
+        crate::index_only::forget_source(&vault_root, &manifest_cipher, &source_id)?;
     }
     // Remove a stale prior vault file if the on-disk name changed (a vault re-key) — never a synthetic
     // index-only path (`idx://…`), which isn't a file.

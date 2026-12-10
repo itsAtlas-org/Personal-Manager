@@ -19,7 +19,8 @@
 //!
 //! `documents.source_id` stays — `vault_path` (`idx://<source_id>`) and `content_hash` are both
 //! NOT NULL UNIQUE and derived from it, and rule #3 forbids dropping a column. It is now a
-//! permanent identity **anchor**: assigned once, never rewritten.
+//! permanent identity **anchor**: assigned once, never rewritten, save for the four re-keys listed
+//! at [`rekey`].
 //!
 //! That immutability is what dissolves the promotion problem. Nothing reads the anchor to decide
 //! whether a body is reachable any more — [`rollup`] does — so an anchor whose location has died
@@ -323,6 +324,11 @@ pub fn move_all(conn: &Connection, from: i64, to: i64) -> Result<usize> {
 /// indexed under the wrong namespace is moved into the right one in place, precisely so the user's
 /// filing and its vectors survive ([`crate::drive::adopt_legacy_swm_row`],
 /// [`crate::drive::resolve_owned_swm_duplicate`], [`crate::drive::resolve_shared_drive_twins`]).
+/// The fourth is local: a file saved by replacing it has a new OS id, and its document moves onto
+/// it ([`crate::localfolder::adopt_file_id`], #1211). All four go through
+/// [`crate::index_only::rekey_document`], which also moves `vault_path` and clears the change pointer;
+/// the id-salted `content_hash` is re-derived later, by the re-embed that pointer causes, or for an
+/// unchanged local file by `localfolder::resalt`.
 ///
 /// **Why they now need this.** Before v54 those re-keys moved the whole reconcile key with them,
 /// because the key WAS `documents.source_id`. Since #710/#717/#718 every connector's known set
@@ -333,8 +339,9 @@ pub fn move_all(conn: &Connection, from: i64, to: i64) -> Result<usize> {
 /// and [`set_state`] resolves that through [`document_of`], which finds no location and writes
 /// nothing — so every later pass repeats the same no-op, and the row never recovers.
 ///
-/// Callers run this in the same transaction as the `documents` update, and only when that update
-/// actually happened (all three use `UPDATE OR IGNORE`, which no-ops on a collision).
+/// [`crate::index_only::rekey_document`] runs this in the same transaction as the `documents`
+/// update, and only when that update actually happened (`UPDATE OR IGNORE`, which no-ops on a
+/// collision; local path continuity also checks first that the new id is free).
 ///
 /// Returns whether a location was found for `old`.
 pub fn rekey(conn: &Connection, old: &str, new: &str) -> Result<bool> {

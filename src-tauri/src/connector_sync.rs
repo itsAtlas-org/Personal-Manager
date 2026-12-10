@@ -530,8 +530,10 @@ pub fn apply_connector_actions(
 /// re-running it is harmless; that's what lets [`ManifestFlusher`] flush on a bound and again at the end.
 fn flush_manifest(app: &AppHandle) -> Result<()> {
     let state = app.state::<AppState>();
-    let (vault_root, cipher) = state.manifest_io()?;
+    // The guard first, then the vault's file under it, as `open_session` takes them: the other way
+    // round a vault switch in between writes one vault's mirror into another's manifest.
     let conn = state.conn()?;
+    let (vault_root, cipher) = state.manifest_io()?;
     // The rows this flush covers are already committed, so a failure here leaves the file BEHIND the
     // mirror. Record that before propagating: the `Drop` safety net can only log the error, and
     // without the flag the next boot would apply the older file over the newer rows.

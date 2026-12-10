@@ -103,19 +103,8 @@ pub fn save_as(
         state.gateway_for_write(&conn)?
     };
     let (vault, cipher) = state.markdown_io()?;
-    let (vault_root, manifest_cipher) = state.manifest_io()?;
     ingest::ingest_note_document(
-        state,
-        &gateway,
-        &vault,
-        &cipher,
-        &vault_root,
-        &manifest_cipher,
-        namespace,
-        arrival,
-        key,
-        title,
-        body,
+        state, &gateway, &vault, &cipher, namespace, arrival, key, title, body,
     )
 }
 

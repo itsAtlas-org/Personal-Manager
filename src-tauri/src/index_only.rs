@@ -339,11 +339,15 @@ fn merged_manifest(
     conn: &Connection,
     vault_root: &Path,
     cipher: &ManifestCipher,
+    rekeyed: &[(String, String)],
 ) -> Result<Manifest> {
     let mut items = mirror_items(conn)?;
     let present: std::collections::HashSet<String> =
         items.iter().map(|i| i.source_id.clone()).collect();
-    if let Ok(Some(existing)) = read_manifest(vault_root, cipher) {
+    if let Ok(Some(mut existing)) = read_manifest(vault_root, cipher) {
+        // A file item still under an id the DB has since moved is the moved document: renamed here,
+        // where the mirror's row wins for it, rather than kept beside it as a second item.
+        rekey_items(&mut existing.items, rekeyed);
         for it in existing.items {
             if !present.contains(&it.source_id) {
                 items.push(it);
@@ -391,16 +395,248 @@ fn manifest_is_stale(conn: &Connection) -> bool {
 ///
 /// Clears [`MANIFEST_STALE_KEY`] on success — the file now matches the mirror, whatever was lost
 /// before. Inside the truth-writer's transaction that clear rolls back with the rest, which is the
-/// behaviour we want: an abandoned batch leaves the flag exactly as it found it.
+/// behaviour we want: an abandoned batch leaves the flag exactly as it found it. It also carries,
+/// and then clears, every re-key [`rekey_document`] noted ([`PENDING_REKEY_PREFIX`]); a rolled-back
+/// truth-writer keeps those notes the same way.
 pub fn write_synced(
     conn: &Connection,
     vault_root: &Path,
     cipher: &ManifestCipher,
 ) -> Result<Vec<u8>> {
-    let manifest = merged_manifest(conn, vault_root, cipher)?;
+    let pending = pending_rekeys(conn)?;
+    let manifest = merged_manifest(conn, vault_root, cipher, &pending.pairs)?;
     let prior = write_manifest(vault_root, cipher, &manifest)?;
     crate::db::set_setting(conn, MANIFEST_STALE_KEY, "0")?;
+    clear_notes(conn, &pending.keys)?;
     Ok(prior)
+}
+
+/// Settings keys holding the source-id re-keys the DB has made that the encrypted manifest may not
+/// carry yet: one row per re-key, `<prefix><20-digit sequence>` (oldest first), valued `["old","new"]`.
+///
+/// A re-key changes `documents.source_id`, and [`merged_manifest`] keeps every file item whose id the
+/// mirror lacks, so the old id stays in the manifest until something renames it there; a Rebuild then
+/// restores it as a second document carrying the first one's filing. Carrying the rename after the
+/// commit, as a separate step, loses it to a crash, a locked vault or a failed write in between, and
+/// a read-modify-write of the file outside the DB guard races every flush. So the re-key notes the
+/// pair in its own transaction, and every [`write_synced`] (taken under the guard) applies the noted
+/// pairs and clears them: the next flush, [`carry_rekeys`], the open ([`reconcile_on_open`]) and a
+/// Rebuild's snapshot ([`rebuild_from_manifest`]) each apply whatever is still owed (#1211).
+///
+/// A row per pair, not one list: a volume back under a new device number re-ids every file at once,
+/// and a list re-read and rewritten per re-key made that quadratic under the DB lock.
+const PENDING_REKEY_PREFIX: &str = "index_only_rekey:";
+/// Just past every key under [`PENDING_REKEY_PREFIX`] (`;` follows `:`), so the notes are one range
+/// of the settings key index.
+const PENDING_REKEY_END: &str = "index_only_rekey;";
+
+/// The re-keys noted and not yet carried, oldest first, with the settings keys that hold them.
+#[derive(Default)]
+struct Pending {
+    keys: Vec<String>,
+    pairs: Vec<(String, String)>,
+}
+
+/// Every note this build can read. One it cannot (a newer build's) is logged and left as it is: not
+/// applied, and not cleared by the write that carries the rest.
+fn pending_rekeys(conn: &Connection) -> Result<Pending> {
+    let mut stmt =
+        conn.prepare("SELECT key, value FROM settings WHERE key > ?1 AND key < ?2 ORDER BY key")?;
+    let rows = stmt.query_map(params![PENDING_REKEY_PREFIX, PENDING_REKEY_END], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
+    let mut pending = Pending::default();
+    for row in rows {
+        let (key, value) = row?;
+        match serde_json::from_str::<(String, String)>(&value) {
+            Ok(pair) => {
+                pending.keys.push(key);
+                pending.pairs.push(pair);
+            }
+            Err(e) => {
+                // Once a run: every manifest write reads the notes, and the note stays.
+                if !UNREADABLE_NOTE_LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    eprintln!(
+                        "index_only: left a re-key note this build cannot read ({key}: {e}); \
+                         said once a run"
+                    )
+                }
+            }
+        }
+    }
+    Ok(pending)
+}
+
+/// Whether [`pending_rekeys`] has logged a note it cannot read this run.
+static UNREADABLE_NOTE_LOGGED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// The re-keys noted and not carried yet that this build can read, oldest first.
+pub(crate) fn noted_rekeys(conn: &Connection) -> Result<Vec<(String, String)>> {
+    Ok(pending_rekeys(conn)?.pairs)
+}
+
+/// Note re-keys for the manifest, in the caller's transaction (see [`PENDING_REKEY_PREFIX`]).
+pub(crate) fn note_rekeys(conn: &Connection, pairs: &[(String, String)]) -> Result<()> {
+    if pairs.is_empty() {
+        return Ok(());
+    }
+    // After the newest note this build can number; under the caller's DB guard, so no other writer
+    // takes the same one.
+    let mut seq = {
+        let mut stmt = conn.prepare(
+            "SELECT substr(key, ?3) FROM settings WHERE key > ?1 AND key < ?2 ORDER BY key DESC",
+        )?;
+        let mut rows = stmt.query(params![
+            PENDING_REKEY_PREFIX,
+            PENDING_REKEY_END,
+            PENDING_REKEY_PREFIX.len() as i64 + 1
+        ])?;
+        let mut next = 0u64;
+        while let Some(row) = rows.next()? {
+            if let Ok(n) = row.get::<_, String>(0)?.parse::<u64>() {
+                next = n + 1;
+                break;
+            }
+        }
+        next
+    };
+    let mut insert = conn.prepare("INSERT INTO settings(key, value) VALUES (?1, ?2)")?;
+    for pair in pairs {
+        let json = serde_json::to_string(pair).map_err(|e| Error::Other(e.to_string()))?;
+        insert.execute(params![format!("{PENDING_REKEY_PREFIX}{seq:020}"), json])?;
+        seq += 1;
+    }
+    Ok(())
+}
+
+/// The noted re-keys' chains, read once (#1211): for each id a chain of notes ends at, the ids the
+/// notes move onto it (`a→b`, `b→c`: `c` from both `b` and `a`), newest note first. What a manifest not
+/// yet carried may still call the document that now holds that id. Read once per transaction by a
+/// caller that asks for many ids (a bulk delete), not once per id.
+#[derive(Debug, Default)]
+pub(crate) struct RekeyChains(std::collections::HashMap<String, Vec<String>>);
+
+impl RekeyChains {
+    /// One pass over the notes, newest first, tracking where each id ends up.
+    pub(crate) fn read(conn: &Connection) -> Result<Self> {
+        let pending = pending_rekeys(conn)?;
+        let mut ends: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+        let mut into: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        for (old, new) in pending.pairs.iter().rev() {
+            let end = ends.get(new.as_str()).copied().unwrap_or(new.as_str());
+            ends.insert(old.as_str(), end);
+            into.entry(end.to_string()).or_default().push(old.clone());
+        }
+        Ok(Self(into))
+    }
+
+    /// The ids the notes move onto `id`, split into those no row holds now and those a live document
+    /// or location holds (a file's OS id reused while a note was pending): `(free, held)`. Which file
+    /// item a held id names depends on the carry: while the note moving a document off it is pending,
+    /// the file's item under it is still that document's, since every write that adds a live row's
+    /// item carries every note; once a write has carried it, the item is the live row's.
+    pub(crate) fn olds_of(
+        &self,
+        conn: &Connection,
+        id: &str,
+    ) -> Result<(Vec<String>, Vec<String>)> {
+        let (mut free, mut held) = (Vec::new(), Vec::new());
+        for old in self.0.get(id).into_iter().flatten() {
+            let holds: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM documents WHERE source_id = ?1) \
+                     OR EXISTS(SELECT 1 FROM document_locations WHERE source_id = ?1)",
+                params![old],
+                |r| r.get(0),
+            )?;
+            if holds { &mut held } else { &mut free }.push(old.clone());
+        }
+        Ok((free, held))
+    }
+}
+
+/// `ids`, each followed by every id the noted re-keys move onto it, held by a live row now or not
+/// ([`RekeyChains`]): what the open strips from the manifest for the documents its sweeps retired,
+/// before its carry ([`reconcile_on_open`]). A retired id may be the end of a note the file has not
+/// carried, so the file may still name that document by an old id, and the carry would rename it onto
+/// the retired id: a file-only entry a Rebuild restores. No carry has run yet at that point, so the
+/// file's item under an old id is the moved document's, even when a live row holds that id now (the
+/// OS reused it): it goes too. Were a write's carry ever on file with its notes left behind (a
+/// truth-writer rolled back after its write), a live row's item could go with it; the open's DB-wins
+/// write puts back every item of a live row the file lacks.
+pub(crate) fn with_noted_olds(conn: &Connection, ids: &[String]) -> Result<Vec<String>> {
+    let chains = RekeyChains::read(conn)?;
+    let mut all = Vec::with_capacity(ids.len());
+    for id in ids {
+        all.push(id.clone());
+        all.extend(chains.0.get(id).into_iter().flatten().cloned());
+    }
+    Ok(all)
+}
+
+/// Clear the notes a write carried, in the caller's transaction.
+fn clear_notes(conn: &Connection, keys: &[String]) -> Result<()> {
+    let mut delete = conn.prepare("DELETE FROM settings WHERE key = ?1")?;
+    for key in keys {
+        delete.execute(params![key])?;
+    }
+    Ok(())
+}
+
+/// Carry every noted re-key into the manifest now: one [`write_synced`], under the DB guard `conn`
+/// is, or nothing at all when none is owed. Returns whether it wrote.
+pub fn carry_rekeys(conn: &Connection, vault_root: &Path, cipher: &ManifestCipher) -> Result<bool> {
+    if pending_rekeys(conn)?.pairs.is_empty() {
+        return Ok(false);
+    }
+    write_synced(conn, vault_root, cipher)?;
+    Ok(true)
+}
+
+/// Move an index-only document from `old` to `new` everywhere PM stores its id, in the caller's
+/// transaction: the row's `source_id` and its `idx://` path, its location ([`crate::locations::rekey`]),
+/// a flag that names it as its artifact, and the manifest (noted, see [`PENDING_REKEY_PREFIX`]). The
+/// content hash of the change pointer is cleared on the location and on the row's mirror of it
+/// ([`crate::locations::sync_document`] only COALESCEs, so it can never clear it), so the next pass
+/// that reads the source re-embeds it, and the re-embed re-derives the `content_hash` the old id
+/// salted. The modified time stays: it is what the Documents list shows as the file's last change,
+/// and Drive's change gate is the hash. A local adoption clears it too ([`crate::localfolder::adopt_file_id`]):
+/// the walk's gate is the modified time. The row, and so its filing, chunks and citations, stays.
+/// Shared by Drive's namespace moves and local path continuity.
+///
+/// `UPDATE OR IGNORE`: when another row already holds `new` (or its `idx://` path), nothing moves and
+/// this returns `false`; the caller's next pass settles the pair as it settles any duplicate.
+pub fn rekey_document(conn: &Connection, old: &str, new: &str) -> Result<bool> {
+    if old == new {
+        return Ok(false);
+    }
+    let moved = conn.execute(
+        "UPDATE OR IGNORE documents SET source_id = ?2, vault_path = 'idx://' || ?2 \
+         WHERE source_type = 'index_only' AND source_id = ?1",
+        params![old, new],
+    )?;
+    if moved == 0 {
+        return Ok(false);
+    }
+    // After the location's re-key, which re-derives the mirror from it, or the mirror keeps the old
+    // values through `sync_document`'s COALESCE.
+    crate::locations::rekey(conn, old, new)?;
+    conn.execute(
+        "UPDATE document_locations SET source_content_hash = NULL WHERE source_id = ?1",
+        params![new],
+    )?;
+    conn.execute(
+        "UPDATE documents SET source_content_hash = NULL \
+         WHERE source_type = 'index_only' AND source_id = ?1",
+        params![new],
+    )?;
+    conn.execute(
+        "UPDATE flags SET artifact_ptr = ?2 WHERE artifact_ptr = ?1",
+        params![old, new],
+    )?;
+    note_rekeys(conn, &[(old.to_string(), new.to_string())])?;
+    Ok(true)
 }
 
 /// Drop one source from the encrypted manifest — the "promote to full import" strip. Once a document
@@ -452,52 +688,56 @@ pub fn forget_all(vault_root: &Path, cipher: &ManifestCipher) -> Result<()> {
     Ok(())
 }
 
-/// Re-key sources in the encrypted manifest, in one read-modify-write, so a `source_id` change made
-/// in the DB travels to the portable truth with its classification intact.
+/// Re-key manifest items, so a `source_id` change made in the DB travels to the portable truth with
+/// its classification intact: what [`write_synced`] applies for every noted re-key
+/// ([`PENDING_REKEY_PREFIX`]), and a Rebuild to its snapshot.
 ///
 /// The counterpart to a bare `UPDATE documents SET source_id`. [`merged_manifest`] unions the DB
 /// mirror with every FILE item whose id is absent from the mirror, so an id re-keyed only in the DB
 /// survives in the manifest forever as a ghost — and a Rebuild, which restores from the manifest,
 /// then resurrects it as a SECOND document alongside the re-keyed one. Dropping the old id instead
-/// ([`forget_source`]) would fix the duplicate but throw away the user's filing; renaming in place
-/// keeps it.
+/// ([`forget_source`]) would fix the duplicate but throw away the user's filing where the mirror has
+/// no row for it (a store cleared for a Rebuild); renaming in place keeps it.
 ///
-/// Skips any pair whose new id is already in the file (nothing to carry over, and a rename would
-/// duplicate it) by dropping the stale old entry. Idempotent: a missing manifest, or a pair already
-/// applied, is a clean no-op that writes nothing. Returns how many items were re-keyed. Call AFTER
-/// the DB update commits, so the mirror already reports the new id.
-pub fn rekey_sources(
-    vault_root: &Path,
-    cipher: &ManifestCipher,
-    pairs: &[(String, String)],
-) -> Result<usize> {
+/// Pairs apply in order (so `a→b` then `b→c` ends at `c`): rename each `old` to `new`, or drop it
+/// where `new` is already there (a rename would duplicate it). A renamed item loses its content
+/// pointer, as its row did ([`rekey_document`]): it described the file the old id named. Returns how
+/// many pairs changed something; a pair already applied changes nothing. Linear in items and pairs,
+/// through a map of where each id is.
+fn rekey_items(items: &mut Vec<ManifestItem>, pairs: &[(String, String)]) -> usize {
     if pairs.is_empty() {
-        return Ok(0);
+        return 0;
     }
-    let Some(mut manifest) = read_manifest(vault_root, cipher)? else {
-        return Ok(0);
-    };
+    let mut at: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+    for (i, it) in items.iter().enumerate() {
+        at.entry(it.source_id.clone()).or_default().push(i);
+    }
+    let mut dropped = vec![false; items.len()];
     let mut changed = 0usize;
     for (old, new) in pairs {
-        if old == new || !manifest.items.iter().any(|it| &it.source_id == old) {
+        if old == new {
             continue;
         }
-        if manifest.items.iter().any(|it| &it.source_id == new) {
-            manifest.items.retain(|it| &it.source_id != old);
+        let Some(moving) = at.remove(old) else {
+            continue;
+        };
+        if at.contains_key(new) {
+            moving.iter().for_each(|&i| dropped[i] = true);
         } else {
-            for it in &mut manifest.items {
-                if &it.source_id == old {
-                    it.source_id = new.clone();
-                }
+            for &i in &moving {
+                items[i].source_id = new.clone();
+                items[i].source_content_hash = None;
             }
+            at.insert(new.clone(), moving);
         }
         changed += 1;
     }
-    if changed > 0 {
-        manifest.items.sort_by(|a, b| a.source_id.cmp(&b.source_id));
-        write_manifest(vault_root, cipher, &manifest)?;
-    }
-    Ok(changed)
+    let mut i = 0;
+    items.retain(|_| {
+        i += 1;
+        !dropped[i - 1]
+    });
+    changed
 }
 
 /// Apply the portable classification in `manifest` onto the matching index-only rows (the file is the
@@ -640,6 +880,30 @@ fn apply_classification(conn: &Connection, manifest: &Manifest) -> Result<bool> 
     Ok(minted)
 }
 
+/// The open's carrying write (#1211): the re-keys the DB noted and no write has carried yet (the
+/// process died, or the vault locked, first), renamed in the file itself, before the open reads it
+/// as truth. Only the renames: the file's filing of each moved document stays the file's, so a newer
+/// one (made on another computer) lands on the document under its new id, rather than on nothing
+/// and then under the DB's older one. A full DB-wins write here would override every such filing.
+/// Writes only when a rename changed the file; clears the notes either way.
+fn carry_noted_into_file(
+    conn: &Connection,
+    vault_root: &Path,
+    cipher: &ManifestCipher,
+    mut manifest: Manifest,
+) -> Result<Manifest> {
+    let pending = pending_rekeys(conn)?;
+    if pending.pairs.is_empty() {
+        return Ok(manifest);
+    }
+    if rekey_items(&mut manifest.items, &pending.pairs) > 0 {
+        manifest.items.sort_by(|a, b| a.source_id.cmp(&b.source_id));
+        write_manifest(vault_root, cipher, &manifest)?;
+    }
+    clear_notes(conn, &pending.keys)?;
+    Ok(manifest)
+}
+
 /// Reconcile the encrypted manifest with the DB mirror at session open. The file is the portable
 /// truth for index-only CLASSIFICATION (project/tags/state/pointer/summary) — but NOT the embeddings,
 /// which live only in the DB and come back only via a Rebuild. So: when the file is present, apply
@@ -672,6 +936,7 @@ pub fn reconcile_on_open(
             } else {
                 manifest
             };
+            let manifest = carry_noted_into_file(conn, vault_root, cipher, manifest)?;
             let tx = conn.unchecked_transaction()?;
             let minted = apply_classification(&tx, &manifest)?;
             tx.commit()?;
@@ -1145,9 +1410,8 @@ pub fn rebuild_from_manifest(
     cipher: &ManifestCipher,
     on_event: &crate::ingest::ProgressSink,
 ) -> Result<(usize, usize)> {
-    let manifest = match read_manifest(vault_root, cipher)? {
-        Some(m) => m,
-        None => return Ok((0, 0)),
+    let Some(manifest) = rebuild_snapshot(state, vault_root, cipher)? else {
+        return Ok((0, 0));
     };
     let (mut restored, mut failed) = (0usize, 0usize);
     for item in &manifest.items {
@@ -1201,6 +1465,26 @@ pub fn rebuild_from_manifest(
         state.sync_entity_rules();
     }
     Ok((restored, failed))
+}
+
+/// What a Rebuild restores from: the manifest as the file holds it, with the re-keys the DB noted
+/// and no write has carried yet applied (#1211), so an id moved before the Rebuild started is not
+/// restored beside its document. Re-keys wait while a Rebuild runs, so the snapshot stays true for
+/// the rest of it. Read under the guard, and only read: a carrying write here, inside a store the
+/// wipe arm has emptied, would turn a failed read of the file into an empty file and every
+/// connector filing gone, where a failed read must fail the Rebuild and leave the file alone. The
+/// Rebuild's closing [`AppState::sync_index_only`] carries the notes, with the restored mirror.
+fn rebuild_snapshot(
+    state: &AppState,
+    vault_root: &Path,
+    cipher: &ManifestCipher,
+) -> Result<Option<Manifest>> {
+    let conn = state.conn()?;
+    let pending = pending_rekeys(&conn)?;
+    Ok(read_manifest(vault_root, cipher)?.map(|mut m| {
+        rekey_items(&mut m.items, &pending.pairs);
+        m
+    }))
 }
 
 /// Self-heal a stale manifest entry left by a promote (F-21). When a source is promoted to a full
@@ -1867,8 +2151,71 @@ fn reembed_item(
     let summary = summarize(body);
 
     let mut conn = state.conn()?;
+    commit_reembed(
+        &mut conn,
+        ReEmbedded {
+            doc_id,
+            anchor_id: &anchor_id,
+            source_id,
+            new_content_hash,
+            content_hash: &content_hash,
+            summary: &summary,
+            chunks: &chunks,
+            embeddings: &embeddings,
+        },
+        input,
+    )?;
+    Ok(())
+}
+
+/// What [`reembed_item`] read and built off the lock, for [`commit_reembed`] to write.
+struct ReEmbedded<'a> {
+    doc_id: i64,
+    anchor_id: &'a str,
+    source_id: &'a str,
+    new_content_hash: &'a str,
+    content_hash: &'a str,
+    summary: &'a str,
+    chunks: &'a [crate::splitter::Chunk],
+    embeddings: &'a [Vec<f32>],
+}
+
+/// The write half of [`reembed_item`], one transaction. Returns whether it wrote.
+///
+/// The re-embed read the item's document and anchor id before seconds of embedding, and the id can
+/// move meanwhile (local path continuity, #1211, or a Drive namespace move: [`rekey_document`]). So
+/// they are read again here, and when `source_id` no longer resolves to the same document and anchor
+/// nothing is written: the chunk swap would land on the document, but the hash salted with the old
+/// anchor would stop matching, and [`crate::locations::record`] would INSERT a location under the old
+/// id, a second holder of the document's path that a reused inode later claims. Whoever moved the id
+/// cleared its change pointer, so the pass that reads the file under the new id re-embeds it.
+fn commit_reembed(conn: &mut Connection, r: ReEmbedded<'_>, input: &PointerInput) -> Result<bool> {
+    let ReEmbedded {
+        doc_id,
+        anchor_id,
+        source_id,
+        new_content_hash,
+        content_hash,
+        summary,
+        chunks,
+        embeddings,
+    } = r;
     let tx = conn.transaction()?;
-    ingest::replace_chunks(&tx, doc_id, &chunks, &embeddings, true, Some(&summary))?;
+    let still: Option<(i64, Option<String>)> = tx
+        .query_row(
+            "SELECT d.id, d.source_id FROM document_locations l \
+             JOIN documents d ON d.id = l.document_id \
+             WHERE l.source_id = ?1 AND d.source_type = 'index_only'",
+            params![source_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    if still.map(|(id, anchor)| (id, anchor.unwrap_or_else(|| source_id.to_string())))
+        != Some((doc_id, anchor_id.to_string()))
+    {
+        return Ok(false);
+    }
+    ingest::replace_chunks(&tx, doc_id, chunks, embeddings, true, Some(summary))?;
     let now = ingest::iso_now(&tx)?;
     // The source facts ride along. This statement used to update the hash, summary and title and
     // silently drop the author, last editor, created date, size and parent folder it had just been
@@ -1928,7 +2275,7 @@ fn reembed_item(
         },
     )?;
     tx.commit()?;
-    Ok(())
+    Ok(true)
 }
 
 /// Force a fresh full-body re-embed of one index-only item — the reader's on-demand "Re-index".
@@ -2611,13 +2958,14 @@ mod tests {
         )
         .unwrap();
 
-        let n = rekey_sources(
-            dir.path(),
-            &cipher,
+        // Noted in the re-key's own transaction, carried by the next manifest write.
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        note_rekeys(
+            &conn,
             &[("gdrive:a@b.com:F1".into(), "gdrive:swm:R1:F1".into())],
         )
         .unwrap();
-        assert_eq!(n, 1);
+        assert!(carry_rekeys(&conn, dir.path(), &cipher).unwrap());
 
         let m = read_manifest(dir.path(), &cipher).unwrap().unwrap();
         let ids: Vec<&str> = m.items.iter().map(|i| i.source_id.as_str()).collect();
@@ -2636,14 +2984,15 @@ mod tests {
         // Untouched neighbours stay untouched.
         assert!(ids.contains(&"other"));
 
-        // Idempotent: re-running writes nothing, so a retried sync can't corrupt the file.
+        // Carried once: the note is cleared, so a later carry writes nothing.
+        assert!(!carry_rekeys(&conn, dir.path(), &cipher).unwrap());
+        // And applied again, a pair already applied changes nothing.
+        let mut items = m.items.clone();
         assert_eq!(
-            rekey_sources(
-                dir.path(),
-                &cipher,
+            rekey_items(
+                &mut items,
                 &[("gdrive:a@b.com:F1".into(), "gdrive:swm:R1:F1".into())]
-            )
-            .unwrap(),
+            ),
             0
         );
     }
@@ -2664,14 +3013,224 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(
-            rekey_sources(dir.path(), &cipher, &[("old".into(), "new".into())]).unwrap(),
-            1
-        );
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        note_rekeys(&conn, &[("old".into(), "new".into())]).unwrap();
+        assert!(carry_rekeys(&conn, dir.path(), &cipher).unwrap());
         let m = read_manifest(dir.path(), &cipher).unwrap().unwrap();
         let ids: Vec<&str> = m.items.iter().map(|i| i.source_id.as_str()).collect();
         assert_eq!(ids, vec!["new"]);
         assert_eq!(m.items[0].project, "Archive");
+    }
+
+    #[test]
+    fn the_open_renames_a_noted_re_key_in_the_file_before_reading_it_as_truth() {
+        // A re-key the DB noted and no write carried (the process died first), while the file filed
+        // the document under its old id more recently than the DB (another computer filed it). The
+        // open renames it in the file before applying it, so that filing lands on the document under
+        // its new id, instead of on nothing and then under the DB's older filing.
+        let dir = tempfile::tempdir().unwrap();
+        let cipher = ManifestCipher::from_master(VAULT_ID, &MASTER);
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        insert_index_only(&conn, "old", "Unsorted");
+        let mut filed = item("old", "Taxes");
+        filed.source_content_hash = Some("bytes-of-the-old-file".into());
+        write_manifest(
+            dir.path(),
+            &cipher,
+            &Manifest {
+                schema: MANIFEST_SCHEMA,
+                items: vec![filed, item("other", "Archive")],
+            },
+        )
+        .unwrap();
+        assert!(rekey_document(&conn, "old", "new").unwrap());
+
+        reconcile_on_open(&conn, dir.path(), &cipher).unwrap();
+        let (project, hash): (String, Option<String>) = conn
+            .query_row(
+                "SELECT project, source_content_hash FROM documents WHERE source_id = 'new'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((project.as_str(), hash), ("Taxes", None));
+        let m = read_manifest(dir.path(), &cipher).unwrap().unwrap();
+        let ids: Vec<&str> = m.items.iter().map(|i| i.source_id.as_str()).collect();
+        assert_eq!(ids, vec!["new", "other"]);
+        assert!(note_keys(&conn).is_empty(), "carried");
+    }
+
+    #[test]
+    fn a_rebuild_restores_a_noted_re_key_under_its_new_id() {
+        // A re-key no write has carried yet: the file still names the moved document by its old id.
+        // The Rebuild's snapshot renames it, so the restore finds the document already there instead
+        // of making a second one, under the old id, with its filing.
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), DB_KEY);
+        let (root, cipher) = state.manifest_io().unwrap();
+        write_manifest(
+            &root,
+            &cipher,
+            &Manifest {
+                schema: MANIFEST_SCHEMA,
+                items: vec![item("old", "Taxes")],
+            },
+        )
+        .unwrap();
+        {
+            let conn = state.conn().unwrap();
+            insert_index_only(&conn, "old", "Taxes");
+            assert!(rekey_document(&conn, "old", "new").unwrap());
+        }
+        let snapshot = rebuild_snapshot(&state, &root, &cipher).unwrap().unwrap();
+        let filed: Vec<(&str, &str)> = snapshot
+            .items
+            .iter()
+            .map(|i| (i.source_id.as_str(), i.project.as_str()))
+            .collect();
+        assert_eq!(filed, vec![("new", "Taxes")]);
+    }
+
+    #[test]
+    fn a_rebuild_that_cannot_read_the_manifest_fails_and_leaves_it_alone() {
+        // The wipe arm has emptied the store and a re-key is still noted when the file cannot be read
+        // (a transient fault; here, a file under another key). The snapshot must not write: a carry
+        // would read the file, fail, swallow it, and write the empty mirror over every connector
+        // filing while the Rebuild reported success. It fails the Rebuild and the file stays.
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), DB_KEY);
+        let (root, cipher) = state.manifest_io().unwrap();
+        let elsewhere = ManifestCipher::from_master(VAULT_ID, &[9u8; 32]);
+        write_manifest(
+            &root,
+            &elsewhere,
+            &Manifest {
+                schema: MANIFEST_SCHEMA,
+                items: vec![item("new", "Taxes")],
+            },
+        )
+        .unwrap();
+        let before = std::fs::read(manifest_path(&root)).unwrap();
+        {
+            let conn = state.conn().unwrap();
+            note_rekeys(&conn, &[("old".into(), "new".into())]).unwrap();
+        }
+        assert!(rebuild_snapshot(&state, &root, &cipher).is_err());
+        assert_eq!(std::fs::read(manifest_path(&root)).unwrap(), before);
+        // And through the Rebuild's own entry, as its manifest phase calls it.
+        let gateway = {
+            let conn = state.conn().unwrap();
+            state.gateway(&conn).unwrap()
+        };
+        let sink = crate::ingest::ProgressSink::silent();
+        assert!(rebuild_from_manifest(&state, &gateway, &root, &cipher, &sink).is_err());
+        assert_eq!(std::fs::read(manifest_path(&root)).unwrap(), before);
+    }
+
+    /// The keys of every re-key note in the store, readable or not.
+    fn note_keys(conn: &Connection) -> Vec<String> {
+        let mut stmt = conn
+            .prepare("SELECT key FROM settings WHERE key > ?1 AND key < ?2 ORDER BY key")
+            .unwrap();
+        stmt.query_map(params![PENDING_REKEY_PREFIX, PENDING_REKEY_END], |r| {
+            r.get(0)
+        })
+        .unwrap()
+        .collect::<std::result::Result<_, _>>()
+        .unwrap()
+    }
+
+    #[test]
+    fn re_keys_noted_one_by_one_carry_in_order_and_an_unreadable_note_is_left_alone() {
+        // A volume back under a new device number re-ids every file, one note each: each is a row of
+        // its own, so noting one never reads or rewrites the others, and they apply in the order they
+        // were made (`a→b`, then `b→c`, ends at `c`). A note this build cannot read (a newer build's)
+        // is neither applied nor cleared, and the numbering carries on past it.
+        let dir = tempfile::tempdir().unwrap();
+        let cipher = ManifestCipher::from_master(VAULT_ID, &MASTER);
+        write_manifest(
+            dir.path(),
+            &cipher,
+            &Manifest {
+                schema: MANIFEST_SCHEMA,
+                items: vec![item("a", "Taxes"), item("x", "Archive")],
+            },
+        )
+        .unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        note_rekeys(&conn, &[("a".into(), "b".into())]).unwrap();
+        let newer = format!("{PENDING_REKEY_PREFIX}{}x", "9".repeat(20));
+        crate::db::set_setting(&conn, &newer, r#"{"from":"x","to":"y","why":"later"}"#).unwrap();
+        note_rekeys(&conn, &[("b".into(), "c".into())]).unwrap();
+        assert_eq!(note_keys(&conn).len(), 3);
+
+        assert!(carry_rekeys(&conn, dir.path(), &cipher).unwrap());
+        let m = read_manifest(dir.path(), &cipher).unwrap().unwrap();
+        let filed: Vec<(&str, &str)> = m
+            .items
+            .iter()
+            .map(|i| (i.source_id.as_str(), i.project.as_str()))
+            .collect();
+        assert_eq!(filed, vec![("c", "Taxes"), ("x", "Archive")]);
+        assert_eq!(note_keys(&conn), vec![newer]);
+        assert!(
+            !carry_rekeys(&conn, dir.path(), &cipher).unwrap(),
+            "nothing this build can read is owed"
+        );
+    }
+
+    #[test]
+    fn the_ids_a_chain_of_notes_moves_onto_an_id_are_every_link_still_heading_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        for pair in [("a", "b"), ("x", "y"), ("b", "c"), ("y", "a")] {
+            note_rekeys(&conn, &[(pair.0.into(), pair.1.into())]).unwrap();
+        }
+        let chains = RekeyChains::read(&conn).unwrap();
+        let none = Vec::<String>::new();
+        assert_eq!(
+            chains.olds_of(&conn, "c").unwrap(),
+            (vec!["b".to_string(), "a".to_string()], none.clone())
+        );
+        // `y→a` came after `a` had moved on, so `x` and `y` end at `a`, and `a` itself does not.
+        assert_eq!(chains.olds_of(&conn, "a").unwrap().0, vec!["y", "x"]);
+        assert_eq!(chains.olds_of(&conn, "b").unwrap(), (none.clone(), none));
+        // An old id a live row holds now (the OS handed a new file the id while the note was
+        // pending): held, which a delete strips only when its carry fails (D6, D-A).
+        conn.execute(
+            "INSERT INTO documents(source_type, source_id, title, project, tags, reviewed, \
+                 vault_path, content_hash) \
+             VALUES ('index_only', 'a', 'Reused', 'Taxes', '[]', 1, 'idx://a', 'h-a')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            chains.olds_of(&conn, "c").unwrap(),
+            (vec!["b".to_string()], vec!["a".to_string()])
+        );
+        // The open strips every one: no carry has run yet, so the file's `a` is still the moved
+        // document's (D-A).
+        assert_eq!(
+            with_noted_olds(&conn, &["c".to_string(), "q".to_string()]).unwrap(),
+            vec!["c", "b", "a", "q"]
+        );
+    }
+
+    #[test]
+    fn a_rolled_back_write_keeps_the_notes_it_carried() {
+        // The truth-writer writes the manifest inside its own transaction. When that rolls back, the
+        // notes the write cleared come back with it, and the next write carries them again.
+        let dir = tempfile::tempdir().unwrap();
+        let cipher = ManifestCipher::from_master(VAULT_ID, &MASTER);
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        note_rekeys(&conn, &[("old".into(), "new".into())]).unwrap();
+        {
+            let tx = conn.unchecked_transaction().unwrap();
+            write_synced(&tx, dir.path(), &cipher).unwrap();
+            assert!(note_keys(&tx).is_empty());
+        }
+        assert_eq!(note_keys(&conn).len(), 1);
+        assert!(carry_rekeys(&conn, dir.path(), &cipher).unwrap());
     }
 
     #[test]
@@ -3515,5 +4074,88 @@ mod tests {
         };
         assert!(refresh_source_facts(&conn, "s1", &facts, "t").unwrap());
         assert_eq!(stored(&conn).1, Some(huge));
+    }
+
+    #[test]
+    fn a_re_embed_whose_id_moved_while_it_embedded_writes_nothing() {
+        // `reembed_item` reads the document and its anchor, embeds for seconds, then writes. A save by
+        // replace adopted in between (#1211) moved the id: writing then would salt the hash with the
+        // old id and INSERT a location under it, a second holder of the path. It writes nothing; the
+        // pass that reads the file under the new id re-embeds it.
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        conn.execute(
+            "INSERT INTO documents(source_type, source_id, title, project, tags, vault_path, \
+                 content_hash, source_state) \
+             VALUES ('index_only', 'local:k:a', 'notes.txt', 'Birchfield', '[]', \
+                 'idx://local:k:a', 'hash-under-a', 'ok')",
+            [],
+        )
+        .unwrap();
+        let doc = conn.last_insert_rowid();
+        let place = |id: &str| crate::locations::Location {
+            source_id: id.to_string(),
+            state: SourceState::Ok,
+            external_ref: Some("w/notes.txt".into()),
+            source_modified_at: None,
+            source_content_hash: None,
+            source_parent_folder_id: None,
+            source_parent_folder_name: None,
+            source_folder_path: None,
+            anchor: true,
+        };
+        crate::locations::record(&conn, doc, &place("local:k:a")).unwrap();
+        let input = |id: &str| PointerInput {
+            source_id: id.to_string(),
+            title: "notes.txt".into(),
+            external_ref: Some("w/notes.txt".into()),
+            source_modified_at: Some("2026-12-10T05:00:00.000Z".into()),
+            source_content_hash: None,
+            body: "Revised. Invented.".into(),
+            source_parent_folder_id: None,
+            source_parent_folder_name: None,
+            source_folder_path: None,
+            source_author: None,
+            source_last_modified_by: None,
+            source_created_at: None,
+            source_size_bytes: None,
+        };
+        let embedded = |id: &'static str| ReEmbedded {
+            doc_id: doc,
+            anchor_id: id,
+            source_id: id,
+            new_content_hash: "bytes-after",
+            content_hash: "hash-salted",
+            summary: "Revised.",
+            chunks: &[],
+            embeddings: &[],
+        };
+        assert!(rekey_document(&conn, "local:k:a", "local:k:b").unwrap());
+        assert!(!commit_reembed(&mut conn, embedded("local:k:a"), &input("local:k:a")).unwrap());
+        let at_a: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM document_locations WHERE source_id = 'local:k:a'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let hash: String = conn
+            .query_row(
+                "SELECT content_hash FROM documents WHERE id = ?1",
+                [doc],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!((at_a, hash.as_str()), (0, "hash-under-a"));
+        // Under the id the document holds now, the same write goes through.
+        assert!(commit_reembed(&mut conn, embedded("local:k:b"), &input("local:k:b")).unwrap());
+        let hash: String = conn
+            .query_row(
+                "SELECT content_hash FROM documents WHERE id = ?1",
+                [doc],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(hash, "hash-salted");
     }
 }

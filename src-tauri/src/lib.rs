@@ -815,6 +815,25 @@ impl AppState {
         }
     }
 
+    /// A state over a fresh store in `dir` (keyed by `db_key`) with its vault runtime, as an open
+    /// leaves it: the real lock, manifest and Rebuild flag. No sidecar is installed, so a conversion
+    /// or an embedding fails, as it may in the field.
+    #[cfg(test)]
+    pub(crate) fn for_tests(dir: &std::path::Path, db_key: &str) -> Self {
+        let conn = db::open(&dir.join("pm.sqlite"), db_key).unwrap();
+        let sidecar = SidecarManager::new(sidecar::SidecarPaths {
+            source_dir: dir.join("sidecar"),
+            venv_dir: dir.join("venv"),
+        });
+        let vault_root = dir.join("vault-root");
+        std::fs::create_dir_all(&vault_root).unwrap();
+        let meta = vault::ensure_device_meta(&vault_root).unwrap();
+        let resolved = vault::resolve_layout(&vault_root, None);
+        let master = vault::master_from_db_key_hex(db_key).unwrap();
+        let runtime = VaultRuntime::build(&resolved, &meta, &master);
+        Self::new(Some(conn), Some(runtime), sidecar, None, None)
+    }
+
     /// Mark the user as active right now. Bumped on a chat send, on ingest, and — via the
     /// `mark_activity` command (F-08) — on any real webview interaction (reading, scrolling,
     /// triaging, editing), so every idle-gated background job backs off during active use, not only
@@ -1208,12 +1227,13 @@ impl AppState {
     /// no-op when the vault is locked. Best-effort — the DB mirror is the live truth, so a failure
     /// is logged, never propagated to block opening the vault.
     pub fn reconcile_entity_rules(&self) {
-        let (vault_root, rules_cipher) = match self.rules_io() {
-            Ok(v) => v,
-            Err(_) => return,
-        };
+        // DB guard first, then the vault's file under it (see `reconcile_index_only`).
         let conn = match self.conn() {
             Ok(c) => c,
+            Err(_) => return,
+        };
+        let (vault_root, rules_cipher) = match self.rules_io() {
+            Ok(v) => v,
             Err(_) => return,
         };
         if let Err(e) = entities::reconcile_on_open(&conn, &vault_root, &rules_cipher) {
@@ -1277,12 +1297,13 @@ impl AppState {
     /// create one for a never-seen project — keeping the portable source of truth current. A no-op
     /// when locked; best-effort (the mirror remains the live truth if the file write hiccups).
     pub fn sync_entity_rules(&self) {
-        let (vault_root, rules_cipher) = match self.rules_io() {
-            Ok(v) => v,
-            Err(_) => return,
-        };
+        // DB guard first, then the vault's file under it (see `reconcile_index_only`).
         let conn = match self.conn() {
             Ok(c) => c,
+            Err(_) => return,
+        };
+        let (vault_root, rules_cipher) = match self.rules_io() {
+            Ok(v) => v,
             Err(_) => return,
         };
         let synced = entities::rules_from_mirror(&conn)
@@ -1293,30 +1314,51 @@ impl AppState {
         }
     }
 
-    /// Carry a set of source-id changes made in the DB into the portable manifest, so they survive a
-    /// Rebuild (#711).
+    /// Strip the ids a sweep at the open retired from the portable manifest, so they are not restored
+    /// by a Rebuild (#711): a **retired** id is a document that no longer exists. A **re-keyed** one is
+    /// the same document under a new id, renamed rather than stripped (stripping would throw away the
+    /// user's filing): each re-key is noted in its own transaction ([`index_only::rekey_document`]),
+    /// and the manifest reconcile below carries the notes, renamed in the file before it is read
+    /// (#1211), so nothing here writes the file DB-first over a filing that is newer in the file.
     ///
-    /// The two halves are not interchangeable. A **retired** id is a document that no longer exists,
-    /// so it is stripped ([`index_only::forget_source`]); a **re-keyed** one is the same document
-    /// under a new id, so it is renamed in place ([`index_only::rekey_sources`]) — stripping it would
-    /// throw away the user's filing.
+    /// A retired id may still be the end of a re-key noted and not carried yet, and the file may name
+    /// the document by its old id: the carry below would rename that onto the retired id, a file-only
+    /// entry a Rebuild restores. So each retired id goes with every old id its notes move onto it
+    /// ([`index_only::with_noted_olds`]), one a live row holds now included: before the carry below,
+    /// the file's item under it is still the moved document's.
     ///
     /// Best-effort and logged, like every other step of the open: a manifest write that fails must
-    /// not block the vault opening, and the DB is the live truth either way. What it costs is that
-    /// the sweep runs again next open, which is exactly what it did before this existed.
-    fn carry_to_manifest(
+    /// not block the vault opening, and the DB is the live truth either way. A retired id that was not
+    /// stripped costs a sweep that runs again next open.
+    fn strip_from_manifest(
+        conn: &rusqlite::Connection,
         vault_root: &std::path::Path,
         cipher: &index_only::ManifestCipher,
         retired: &[String],
-        rekeyed: &[(String, String)],
     ) {
-        for source_id in retired {
+        let retired = index_only::with_noted_olds(conn, retired).unwrap_or_else(|e| {
+            eprintln!("index_only: the retired ids' noted moves were not read ({e})");
+            retired.to_vec()
+        });
+        for source_id in &retired {
             if let Err(e) = index_only::forget_source(vault_root, cipher, source_id) {
                 eprintln!("index_only: could not strip {source_id} from the manifest ({e})");
             }
         }
-        if let Err(e) = index_only::rekey_sources(vault_root, cipher, rekeyed) {
-            eprintln!("index_only: could not re-key the manifest ({e})");
+    }
+
+    /// [`crate::drive::heal_rekeyed_vault_paths`], logged: best-effort, like every step of the open.
+    fn heal_vault_paths(
+        conn: &rusqlite::Connection,
+        vault_root: &std::path::Path,
+        cipher: &index_only::ManifestCipher,
+    ) {
+        match crate::drive::heal_rekeyed_vault_paths(conn, vault_root, cipher) {
+            Ok(n) if n > 0 => {
+                eprintln!("drive: moved the vault path of {n} re-keyed rows to the id they hold")
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("drive: re-keyed vault path heal skipped ({e})"),
         }
     }
 
@@ -1325,31 +1367,43 @@ impl AppState {
     /// rebuilt aliases). A no-op when the vault is locked; best-effort, like the rules reconcile —
     /// the DB mirror is the live truth, so a hiccup never blocks the open.
     pub fn reconcile_index_only(&self) {
-        let (vault_root, cipher) = match self.manifest_io() {
-            Ok(v) => v,
-            Err(_) => return,
-        };
+        // The DB guard first, then the vault's file under it, the order `open_session` takes them in:
+        // the other way round a vault switch in between pairs one vault's file with another's store.
         let conn = match self.conn() {
             Ok(c) => c,
             Err(_) => return,
         };
-        // v19 follow-up: retire identical shared-drive twins (harmless duplicates); a divergent twin is
-        // left in place for a user-facing merge (deferred). Best-effort, cheap after the first pass.
-        match crate::drive::resolve_shared_drive_twins(&conn) {
-            Ok(s) => {
-                if s.retired + s.divergent + s.adopted > 0 {
-                    eprintln!(
-                        "drive: shared-drive twins — retired {}, {} divergent left for review, adopted {}",
-                        s.retired, s.divergent, s.adopted
-                    );
+        let (vault_root, cipher) = match self.manifest_io() {
+            Ok(v) => v,
+            Err(_) => return,
+        };
+        // The Drive re-keys and the heal wait while a Rebuild runs (#1211): it restores from a snapshot
+        // of the manifest, and a move made after it would let the old id be restored beside the row.
+        // The next open makes them.
+        if !self.rebuild_running() {
+            // v19 follow-up: retire identical shared-drive twins (harmless duplicates); a divergent twin is
+            // left in place for a user-facing merge (deferred). Best-effort, cheap after the first pass.
+            match crate::drive::resolve_shared_drive_twins(&conn) {
+                Ok(s) => {
+                    if s.retired + s.divergent + s.adopted > 0 {
+                        eprintln!(
+                            "drive: shared-drive twins — retired {}, {} divergent left for review, adopted {}",
+                            s.retired, s.divergent, s.adopted
+                        );
+                    }
+                    // #711: carry the sweep into the portable manifest. Without this the whole sweep was
+                    // a ghost — the DB changed, the file did not, and `reconcile_on_open`'s mirror-∪-file
+                    // union below restored what had just been retired. It went unnoticed because the
+                    // sweep is idempotent: it simply did the same work again on every open, forever. Its
+                    // re-keys were noted, and `reconcile_on_open` carries them (#1211).
+                    Self::strip_from_manifest(&conn, &vault_root, &cipher, &s.retired_ids);
                 }
-                // #711: carry the sweep into the portable manifest. Without this the whole sweep was
-                // a ghost — the DB changed, the file did not, and `reconcile_on_open`'s mirror-∪-file
-                // union below restored what had just been retired. It went unnoticed because the
-                // sweep is idempotent: it simply did the same work again on every open, forever.
-                Self::carry_to_manifest(&vault_root, &cipher, &s.retired_ids, &s.rekeyed);
+                Err(e) => eprintln!("drive: shared-drive twin sweep skipped ({e})"),
             }
-            Err(e) => eprintln!("drive: shared-drive twin sweep skipped ({e})"),
+            // #1211: rows an older build re-keyed without moving their `idx://` path. A row whose old
+            // id the file still names keeps its path until the reconcile below has carried the move;
+            // the heal after it moves the rest.
+            Self::heal_vault_paths(&conn, &vault_root, &cipher);
         }
         // #711: fill `provenance_key` on locations written before v55, then fold every set of rows
         // that are provably the same file into one document with many locations. Ordered — the fold
@@ -1368,7 +1422,7 @@ impl AppState {
                     "duplicates: folded {} rows into files PM already had",
                     f.folded
                 );
-                Self::carry_to_manifest(&vault_root, &cipher, &f.retired, &[]);
+                Self::strip_from_manifest(&conn, &vault_root, &cipher, &f.retired);
             }
             Ok(_) => {}
             Err(e) => eprintln!("duplicates: identity fold skipped ({e})"),
@@ -1380,6 +1434,11 @@ impl AppState {
             // and round it goes forever. Dropping the connection first: `sync_entity_rules` takes
             // its own, and re-entering `conn()` under the guard self-deadlocks the whole app.
             Ok(minted) => {
+                // The file no longer names the old ids the heal above left in place: their paths move
+                // now. Not after a failed write, which leaves them named.
+                if !self.rebuild_running() {
+                    Self::heal_vault_paths(&conn, &vault_root, &cipher);
+                }
                 drop(conn);
                 if minted {
                     self.sync_entity_rules();
@@ -1393,12 +1452,14 @@ impl AppState {
     /// pointer is registered / re-embedded so the portable classification stays current. A no-op
     /// when locked; best-effort.
     pub fn sync_index_only(&self) {
-        let (vault_root, cipher) = match self.manifest_io() {
-            Ok(v) => v,
-            Err(_) => return,
-        };
+        // The DB guard first, then the vault's file under it, the order `open_session` takes them in:
+        // the other way round a vault switch in between pairs one vault's file with another's store.
         let conn = match self.conn() {
             Ok(c) => c,
+            Err(_) => return,
+        };
+        let (vault_root, cipher) = match self.manifest_io() {
+            Ok(v) => v,
             Err(_) => return,
         };
         if let Err(e) = index_only::write_synced(&conn, &vault_root, &cipher).map(|_| ()) {
@@ -1406,6 +1467,26 @@ impl AppState {
             // boot would read the stale file as portable truth and quietly revert the change.
             eprintln!("index_only: manifest sync skipped ({e})");
             index_only::mark_manifest_stale(&conn);
+        }
+    }
+
+    /// Carry the source-id re-keys the DB has noted into the encrypted manifest now, under the DB
+    /// guard ([`index_only::carry_rekeys`], #1211): a no-op when none is owed. Best-effort and logged,
+    /// like [`Self::sync_index_only`]: what is not carried stays noted; the next manifest write and the
+    /// next open carry it, and a Rebuild applies it to its snapshot.
+    pub fn carry_rekeys(&self) {
+        // The DB guard first, then the vault's file under it, the order `open_session` takes them in:
+        // the other way round a vault switch in between pairs one vault's file with another's store.
+        let conn = match self.conn() {
+            Ok(c) => c,
+            Err(_) => return,
+        };
+        let (vault_root, cipher) = match self.manifest_io() {
+            Ok(v) => v,
+            Err(_) => return,
+        };
+        if let Err(e) = index_only::carry_rekeys(&conn, &vault_root, &cipher) {
+            eprintln!("index_only: the manifest re-key was skipped ({e}); it stays owed");
         }
     }
 
@@ -2639,5 +2720,53 @@ mod tests {
             BusyGuard::acquire(&flag).is_some(),
             "and the subsystem must be usable again without an app restart"
         );
+    }
+
+    #[test]
+    fn the_opens_strip_takes_a_retired_ids_old_id_even_when_a_live_row_holds_it_now() {
+        // Two notes no write has carried (the process died first): O→R, then Y→O as the OS handed
+        // the freed id O to a file another document continued onto. The open's sweep retires R. The
+        // file's O is R's document's, not the live row's (that one is Y in the file): kept, the carry
+        // renamed it onto R, a file-only item a Rebuild restored (D-A).
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(
+            dir.path(),
+            "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+        );
+        let (root, cipher) = state.manifest_io().unwrap();
+        let conn = state.conn().unwrap();
+        let add = |sid: &str, project: &str| -> i64 {
+            conn.execute(
+                "INSERT INTO documents(source_type, source_id, title, project, tags, vault_path, \
+                     content_hash, stored_summary) \
+                 VALUES ('index_only', ?1, 'T', ?2, '[]', 'idx://' || ?1, 'h-' || ?2, 's')",
+                rusqlite::params![sid, project],
+            )
+            .unwrap();
+            let id = conn.last_insert_rowid();
+            conn.execute(
+                "INSERT INTO document_locations(document_id, source_id, source_state) \
+                 VALUES (?1, ?2, 'ok')",
+                rusqlite::params![id, sid],
+            )
+            .unwrap();
+            id
+        };
+        let retired = add("local:k:O", "Taxes");
+        add("local:k:Y", "Garden");
+        index_only::write_synced(&conn, &root, &cipher).unwrap();
+        assert!(index_only::rekey_document(&conn, "local:k:O", "local:k:R").unwrap());
+        assert!(index_only::rekey_document(&conn, "local:k:Y", "local:k:O").unwrap());
+        ingest::delete_document(&conn, retired).unwrap();
+        AppState::strip_from_manifest(&conn, &root, &cipher, &["local:k:R".to_string()]);
+        index_only::reconcile_on_open(&conn, &root, &cipher).unwrap();
+        let filed: Vec<(String, String)> = index_only::read_manifest(&root, &cipher)
+            .unwrap()
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|i| (i.source_id, i.project))
+            .collect();
+        assert_eq!(filed, vec![("local:k:O".to_string(), "Garden".to_string())]);
     }
 }

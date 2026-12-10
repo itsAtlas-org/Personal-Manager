@@ -202,15 +202,13 @@ pub struct TwinSweep {
     pub adopted: usize,
     /// The retired twins' source ids, for the caller to strip from the portable manifest (#711).
     ///
-    /// Both this and [`Self::rekeyed`] were missing, and the omission made the whole sweep a ghost:
-    /// it changed the DB and left the manifest saying what it always had, so
-    /// [`crate::index_only::reconcile_on_open`]'s mirror-∪-file union kept the old entry and the next
-    /// Rebuild restored the twin it had just retired. The sweep is idempotent, so this went unnoticed
-    /// — it simply did the same work again, forever.
+    /// This was missing, and the omission made the whole sweep a ghost: it changed the DB and left
+    /// the manifest saying what it always had, so [`crate::index_only::reconcile_on_open`]'s
+    /// mirror-∪-file union kept the old entry and the next Rebuild restored the twin it had just
+    /// retired. The sweep is idempotent, so this went unnoticed — it simply did the same work again,
+    /// forever. An adopted twin is not stripped: its move is noted by the re-key itself
+    /// ([`crate::index_only::rekey_document`]) and the open's manifest reconcile renames it (#1211).
     pub retired_ids: Vec<String>,
-    /// Adopted twins as `(old_id, new_id)`, for the caller to RENAME in the manifest rather than
-    /// strip: the row moved namespace and kept its filing, so `forget_source` would throw that away.
-    pub rekeyed: Vec<(String, String)>,
 }
 
 /// Resolve the v19 shared-drive "twins" left stranded when two connected accounts had indexed the same
@@ -274,20 +272,16 @@ pub fn resolve_shared_drive_twins(conn: &Connection) -> Result<TwinSweep> {
             None => {
                 // No survivor: the twin is the only copy — adopt it into the new namespace (its filing
                 // rides along). OR IGNORE guards a late collision; if it collides it is a genuine
-                // duplicate the identical/divergent logic settles on the next pass. The location that
-                // holds the old id moves with the anchor, in one transaction, or the shared-drive
-                // corpus reaps a live file it can no longer match — see [`crate::locations::rekey`].
+                // duplicate the identical/divergent logic settles on the next pass. The id moves
+                // everywhere it is stored, in one transaction (its `idx://` path and its location with
+                // it, or the shared-drive corpus reaps a live file it can no longer match), and is
+                // noted for the manifest: [`crate::index_only::rekey_document`].
                 let tx = conn.unchecked_transaction()?;
-                let updated = tx.execute(
-                    "UPDATE OR IGNORE documents SET source_id = ?1 WHERE id = ?2",
-                    params![survivor_id, id],
-                )?;
-                if updated > 0 {
-                    crate::locations::rekey(&tx, &source_id, &survivor_id)?;
-                }
+                let moved = crate::index_only::rekey_document(&tx, &source_id, &survivor_id)?;
                 tx.commit()?;
-                sweep.rekeyed.push((source_id.clone(), survivor_id));
-                sweep.adopted += 1;
+                if moved {
+                    sweep.adopted += 1;
+                }
             }
             Some((s_project, s_tags, s_importance, s_reviewed, s_entity)) => {
                 let identical = project == s_project
@@ -603,6 +597,7 @@ pub fn forget_account(conn: &Connection, email: &str, creds: Credentials) -> Res
         "DELETE FROM connector_sources WHERE id = ?1",
         params![account],
     )?;
+    forget_moved_refetch(conn, &source_id_for(email, ""))?;
     for drive_id in drives {
         soft_flag_orphaned_shared_drive(conn, &drive_id)?;
     }
@@ -1103,17 +1098,20 @@ pub fn narrow_swm_known(
 /// namespace (`gdrive:<email>:<fileId>`, back when the whole-drive baseline still returned
 /// shared-with-me items) is re-keyed IN PLACE to its shared-with-me id `gdrive:swm:<rootId>:<fileId>`.
 /// Because chunks + embeddings key on the document ROW id (not `source_id`), the re-key preserves the
-/// file's classification (project/tags/importance/reviewed/entity_id) AND its vectors — no re-embed.
-/// `UPDATE OR IGNORE` no-ops when there is no legacy row, or when the swm row already exists (a rare
-/// leftover My-Drive duplicate then lingers until a folder-scoped reconcile clears it — never a false
-/// delete). Runtime reconcile only, never a migration (rule #3); mirrors the v19 twin re-key.
-/// Called for each enumerated file BEFORE the root's reconcile reads its known set, so an adopted row
-/// is already in that set and matches as an `Update`/no-op rather than being re-ingested.
-/// Returns the `(old, new)` pair when a row was ACTUALLY re-keyed, so the caller can carry the same
-/// rename into the encrypted manifest ([`crate::index_only::rekey_sources`]). The DB update alone
-/// leaves the old id in the file, where the mirror-∪-file union keeps it forever and a Rebuild
-/// restores it as a duplicate document. `None` when there was nothing to adopt or the `OR IGNORE`
-/// no-opped.
+/// file's classification (project/tags/importance/reviewed/entity_id) AND its vectors. Its content
+/// hash is cleared, so this root's reconcile re-embeds it once, in place, re-salting its
+/// `content_hash` with the new id. `UPDATE OR IGNORE` no-ops when there is no legacy row, or when the
+/// swm row already exists (a rare leftover My-Drive duplicate then lingers until a folder-scoped
+/// reconcile clears it — never a false delete). Runtime reconcile only, never a migration (rule #3);
+/// mirrors the v19 twin re-key. Called for each enumerated file BEFORE the root's reconcile reads its
+/// known set, so an adopted row is already in that set and matches as an `Update` (that re-embed)
+/// rather than being re-ingested as a second document.
+/// Returns the `(old, new)` pair when a row was ACTUALLY re-keyed. The re-key is noted for the
+/// encrypted manifest in its own transaction ([`crate::index_only::rekey_document`]), and
+/// [`settle_swm_root`] carries it: the DB update alone leaves the old id in the file,
+/// where the mirror-∪-file union keeps it forever and a Rebuild restores it as a duplicate document.
+/// `None` when there was nothing to adopt or the `OR IGNORE` no-opped (another row holds the new id
+/// or its `idx://` path; the duplicate passes settle that pair).
 pub fn adopt_legacy_swm_row(
     conn: &Connection,
     email: &str,
@@ -1129,16 +1127,9 @@ pub fn adopt_legacy_swm_row(
     // A re-key that reaches `documents` alone strands the location on an id no corpus enumerates,
     // and the next complete pass reaps a live file — see [`crate::locations::rekey`].
     let tx = conn.unchecked_transaction()?;
-    let updated = tx.execute(
-        "UPDATE OR IGNORE documents SET source_id = ?2 \
-         WHERE source_type = 'index_only' AND source_id = ?1",
-        params![old, new],
-    )?;
-    if updated > 0 {
-        crate::locations::rekey(&tx, &old, &new)?;
-    }
+    let updated = crate::index_only::rekey_document(&tx, &old, &new)?;
     tx.commit()?;
-    Ok((updated > 0).then_some((old, new)))
+    Ok(updated.then_some((old, new)))
 }
 
 /// Split a shared-with-me **descent** into the files this corpus owns and the files it must not claim.
@@ -1165,14 +1156,318 @@ pub fn split_swm_descent(files: Vec<DriveFile>) -> (Vec<DriveFile>, Vec<DriveFil
     files.into_iter().partition(|f| !f.owned_by_me)
 }
 
+/// Heal the Drive rows an older build re-keyed without moving their `vault_path` (#1211 review). The
+/// three namespace moves above changed `source_id` and the location and left `idx://<old id>`, so the
+/// row's `content_hash`, salted with the old id, stopped matching: the reader's overlay called the
+/// index out of date and offered Re-index until the file changed, and a row restored from its summary
+/// and re-keyed stopped reading as summary-indexed. This moves the path to the id the row holds and
+/// clears the content hash of its change pointer (the modified time stays), so the next pass that
+/// reads the file re-embeds it and salts the hash with the right id: a corpus re-enumerated every pass
+/// (shared with me, a folder-scoped drive) at its next pass, one fed by the changes feed through the
+/// bounded re-fetch of moved rows (`cloud_sync::refetch_moved`, a few dozen a pass).
+///
+/// The older build never carried those moves into the manifest either, so the file may still hold
+/// the old id beside the new one: a ghost that a Rebuild, once the path is free, would restore as a
+/// second document with its old filing. So a row whose old id the file still names keeps its path
+/// for now: its move (`old id → id`) is noted for the manifest ([`crate::index_only::rekey_document`]'s
+/// note, once), and the open's carrying write renames the ghost onto the row; the heal the open runs
+/// after that write moves the path. While the path stays, a Rebuild cannot restore the ghost beside
+/// the row: the path is held. A failed write leaves the note owed and the path where it was. Not when
+/// another row holds the old id now: the file's item under it is that row's, and the path moves.
+///
+/// Only paths of Drive's own shape (`idx://gdrive:…`) are touched, so an unknown shape is never
+/// rewritten. A row whose target path another row holds waits for that row to move first (only another
+/// re-keyed row can hold an `idx://` path that is not its own id), so it runs until a pass moves
+/// nothing; two rows holding each other's path are left as they are. The file is read only when a row
+/// is found, so a healed store costs one query. Returns how many paths it moved; once healed none
+/// match, so later opens find nothing to do.
+pub fn heal_rekeyed_vault_paths(
+    conn: &Connection,
+    vault_root: &std::path::Path,
+    cipher: &crate::index_only::ManifestCipher,
+) -> Result<usize> {
+    let tx = conn.unchecked_transaction()?;
+    let mut healed = 0;
+    let mut named: Option<std::collections::HashSet<String>> = None;
+    let mut waiting: std::collections::HashSet<String> = std::collections::HashSet::new();
+    loop {
+        let rows: Vec<(String, String)> = {
+            let mut stmt = tx.prepare(
+                "SELECT d.source_id, substr(d.vault_path, 7) FROM documents d \
+                 WHERE d.source_type = 'index_only' AND d.source_id LIKE 'gdrive:%' \
+                   AND d.vault_path LIKE 'idx://gdrive:%' \
+                   AND d.vault_path IS NOT 'idx://' || d.source_id \
+                   AND NOT EXISTS (SELECT 1 FROM documents o WHERE o.vault_path = 'idx://' || d.source_id)",
+            )?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<std::result::Result<Vec<(String, String)>, _>>()?
+                .into_iter()
+                .filter(|(id, _)| !waiting.contains(id))
+                .collect()
+        };
+        if rows.is_empty() {
+            break;
+        }
+        if named.is_none() {
+            named = Some(
+                crate::index_only::read_manifest(vault_root, cipher)?
+                    .map(|m| m.items.into_iter().map(|i| i.source_id).collect())
+                    .unwrap_or_default(),
+            );
+        }
+        let in_file = named.as_ref().expect("read above");
+        // A set: one look-up per waiting row, not a scan of every note.
+        let noted: std::collections::HashSet<(String, String)> =
+            crate::index_only::noted_rekeys(&tx)?.into_iter().collect();
+        let mut moves = Vec::new();
+        for (id, old) in &rows {
+            let held: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM documents WHERE source_id = ?1)",
+                params![old],
+                |r| r.get(0),
+            )?;
+            if in_file.contains(old) && !held {
+                let pair = (old.clone(), id.clone());
+                if !noted.contains(&pair) {
+                    moves.push(pair);
+                }
+                waiting.insert(id.clone());
+                continue;
+            }
+            tx.execute(
+                "UPDATE documents SET vault_path = 'idx://' || source_id, source_content_hash = NULL \
+                 WHERE source_type = 'index_only' AND source_id = ?1",
+                params![id],
+            )?;
+            tx.execute(
+                "UPDATE document_locations SET source_content_hash = NULL WHERE source_id = ?1",
+                params![id],
+            )?;
+            healed += 1;
+        }
+        crate::index_only::note_rekeys(&tx, &moves)?;
+    }
+    tx.commit()?;
+    Ok(healed)
+}
+
+/// Settle one shared-with-me root before its reconcile, in one hold of the DB guard: adopt the legacy
+/// My-Drive rows of its `files` ([`adopt_legacy_swm_row`]), resolve the `owned` files both corpora
+/// claimed ([`resolve_owned_swm_duplicate`]), carry the re-keys into the manifest and strip the merged
+/// rows from it, and return the root's known set narrowed to what this enumeration can speak for
+/// ([`narrow_swm_known`]). The manifest writes run under the guard, so no flush or carry slips between
+/// their read and their write, and both matter: an id moved or deleted only in the DB is kept by the
+/// mirror-∪-file union, and a Rebuild restores it as a second document. Best-effort (an adoption that
+/// committed must not fail the sync): a carry that fails stays noted for the next manifest write.
+///
+/// `None`, changing nothing, while a Rebuild runs (#1211): it restores from a snapshot of the
+/// manifest, and a move made after that would let the restore of the old id succeed, a second
+/// document. The root waits for the next pass; reconciling its files without the adoption would
+/// ingest each beside the row it continues.
+pub fn settle_swm_root(
+    state: &crate::AppState,
+    email: &str,
+    root_id: &str,
+    files: &[DriveFile],
+    owned: &[DriveFile],
+) -> Result<Option<std::collections::HashSet<String>>> {
+    let conn = state.conn()?;
+    if state.rebuild_running() {
+        return Ok(None);
+    }
+    let mut moved = false;
+    for f in files {
+        moved |= adopt_legacy_swm_row(&conn, email, root_id, &f.id)?.is_some();
+    }
+    let mut purged = Vec::new();
+    for f in owned {
+        match resolve_owned_swm_duplicate(&conn, email, root_id, &f.id)? {
+            SwmDuplicate::Absent => {}
+            SwmDuplicate::Rekeyed(..) => moved = true,
+            SwmDuplicate::Merged(removed) => purged.push(removed),
+        }
+    }
+    if moved || !purged.is_empty() {
+        let written = state.manifest_io().and_then(|(root, cipher)| {
+            crate::index_only::carry_rekeys(&conn, &root, &cipher)?;
+            match purged.is_empty() {
+                true => Ok(()),
+                false => crate::index_only::forget_sources(&root, &cipher, &purged),
+            }
+        });
+        if let Err(e) = written {
+            eprintln!("drive: shared-with-me manifest update skipped ({e}); re-keys stay noted");
+        }
+    }
+    Ok(Some(narrow_swm_known(
+        known_swm_source_ids(&conn, root_id)?.into_iter().collect(),
+        root_id,
+        owned.iter().map(|f| f.id.clone()),
+    )))
+}
+
+/// Every reachable row under `prefix` (a namespace the changes feed serves: one account's My Drive,
+/// one whole shared drive) whose change pointer has no content hash: rows a namespace move re-keyed
+/// ([`crate::index_only::rekey_document`], [`heal_rekeyed_vault_paths`]), which wait for a read to be
+/// re-embedded under the id they hold. In id order. The ids are a range of the location's UNIQUE
+/// `source_id` index.
+pub fn moved_rows(conn: &Connection, prefix: &str) -> Result<Vec<String>> {
+    let end = format!("{};", prefix.trim_end_matches(':'));
+    let mut stmt = conn.prepare(
+        "SELECT l.source_id FROM document_locations l CROSS JOIN documents d ON d.id = l.document_id \
+         WHERE l.source_id > ?1 AND l.source_id < ?2 AND l.source_content_hash IS NULL \
+           AND l.source_state = 'ok' AND d.source_type = 'index_only' \
+         ORDER BY l.source_id",
+    )?;
+    let rows = stmt.query_map(params![prefix, end], |r| r.get(0))?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+/// The settings key, per namespace prefix, of [`MovedRefetch`]: a settings row, so no schema change.
+const MOVED_REFETCH_KEY: &str = "drive_moved_refetch:";
+
+/// How many times a moved row's own read may fail before it is left to its next change (#1211)
+/// ([`moved_row_failed`]): the read of its file failing (a 404 or the trash removes it instead), or,
+/// in phase 2, the fetch of its body failing or finding no text PM can index. A pass that never
+/// reaches the row (stopped, an account that cannot sign in, an error before it) counts nothing, and
+/// neither does an apply that fails: that is far more often the embedder or the store down for every
+/// row than a fault of this one, and such a row is simply read again when its turn comes round. A
+/// read that keeps failing would otherwise be downloaded, and could flag the account, on every pass.
+pub const MOVED_REFETCH_TRIES: u32 = 5;
+
+/// Where [`take_moved_rows`] stands in one namespace: the last row it handed out, so the next pass
+/// starts after it, and how many times each row still moved has failed to be read
+/// ([`moved_row_failed`]).
+#[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+struct MovedRefetch {
+    after: Option<String>,
+    tries: std::collections::BTreeMap<String, u32>,
+}
+
+/// The [`MovedRefetch`] of the namespace `prefix`, under its settings key.
+fn moved_refetch(conn: &Connection, prefix: &str) -> Result<(String, MovedRefetch)> {
+    let key = format!("{MOVED_REFETCH_KEY}{prefix}");
+    let record = crate::db::get_setting(conn, &key)?
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    Ok((key, record))
+}
+
+/// Drop the [`MovedRefetch`] record of every namespace under `prefix`: a disconnected account's own
+/// (`gdrive:<email>:`), or every one (`""`) at a connector reset.
+pub fn forget_moved_refetch(conn: &Connection, prefix: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM settings WHERE substr(key, 1, length(?1)) = ?1",
+        params![format!("{MOVED_REFETCH_KEY}{prefix}")],
+    )?;
+    Ok(())
+}
+
+/// Count one failed read of the moved row `source_id` (#1211, [`MOVED_REFETCH_TRIES`]). Under the
+/// caller's DB guard: one read and one write of a settings row.
+pub fn moved_row_failed(conn: &Connection, source_id: &str) -> Result<()> {
+    // Its namespace: everything up to its file id, as `cloud_sync::refetch_moved` splits it.
+    let Some((namespace, _)) = source_id.rsplit_once(':') else {
+        return Ok(());
+    };
+    let (key, mut record) = moved_refetch(conn, &format!("{namespace}:"))?;
+    *record.tries.entry(source_id.to_string()).or_default() += 1;
+    let raw = serde_json::to_string(&record).map_err(|e| Error::Other(e.to_string()))?;
+    crate::db::set_setting(conn, &key, &raw)
+}
+
+/// Up to `limit` of the [`moved_rows`] under `prefix` to read again this pass (#1211). They continue
+/// after the last row the previous pass took and wrap round, so rows that fail every pass cannot hold
+/// the same places and starve the rest. A row whose read has failed [`MOVED_REFETCH_TRIES`] times and
+/// is still moved is left alone: its document keeps its index, which the reader marks out of date
+/// (Re-index), until its file changes in Drive and the changes feed names it, as before #1211. A row
+/// read successfully has its hash back and leaves the record with the next call. Ids in `skip` (the
+/// pass's own feed names them) are not taken. Under the caller's DB guard: one read and one write of a
+/// settings row.
+pub fn take_moved_rows(
+    conn: &Connection,
+    prefix: &str,
+    limit: usize,
+    skip: &std::collections::HashSet<String>,
+) -> Result<Vec<String>> {
+    let moved = moved_rows(conn, prefix)?;
+    let (key, mut record) = moved_refetch(conn, prefix)?;
+    let still: std::collections::HashSet<&str> = moved.iter().map(String::as_str).collect();
+    record.tries.retain(|id, _| still.contains(id.as_str()));
+    let open: Vec<&String> = moved
+        .iter()
+        .filter(|id| !skip.contains(*id))
+        .filter(|id| record.tries.get(*id).copied().unwrap_or(0) < MOVED_REFETCH_TRIES)
+        .collect();
+    let start = record
+        .after
+        .as_deref()
+        .map_or(0, |after| open.partition_point(|id| id.as_str() <= after));
+    let taken: Vec<String> = open
+        .iter()
+        .cycle()
+        .skip(start)
+        .take(limit.min(open.len()))
+        .map(|id| (*id).clone())
+        .collect();
+    if let Some(last) = taken.last() {
+        record.after = Some(last.clone());
+    }
+    if record.tries.is_empty() && taken.is_empty() {
+        crate::db::delete_setting(conn, &key)?;
+    } else {
+        let raw = serde_json::to_string(&record).map_err(|e| Error::Other(e.to_string()))?;
+        crate::db::set_setting(conn, &key, &raw)?;
+    }
+    Ok(taken)
+}
+
+/// What reading a moved row's file again comes to (#1211): an `Update` with the file, or a `Delete`
+/// when Drive no longer has it (404) or has it in the trash (as the changes feed reads a trashed file,
+/// [`parse_changes`]). `None` on any other failure, logged: the caller counts it against the row
+/// ([`moved_row_failed`]), which is tried again next pass, up to [`MOVED_REFETCH_TRIES`] failures.
+pub fn moved_row_event(
+    source_id: &str,
+    fetched: Result<DriveFile>,
+) -> Option<(crate::index_only::ChangeEvent, Option<DriveFile>)> {
+    match fetched {
+        Ok(file) if file.trashed => Some((
+            crate::index_only::ChangeEvent::Delete {
+                source_id: source_id.to_string(),
+            },
+            None,
+        )),
+        Ok(file) => Some((
+            crate::index_only::ChangeEvent::Update {
+                source_id: source_id.to_string(),
+                modified_at: file.modified_time.clone(),
+                new_content_hash: file.content_hash(),
+            },
+            Some(file),
+        )),
+        Err(e) if is_item_missing(&e) => Some((
+            crate::index_only::ChangeEvent::Delete {
+                source_id: source_id.to_string(),
+            },
+            None,
+        )),
+        Err(e) => {
+            eprintln!("drive: a moved file was not read again ({e}); next pass");
+            None
+        }
+    }
+}
+
 /// What [`resolve_owned_swm_duplicate`] did about one file that both corpora had claimed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SwmDuplicate {
     /// Nothing was indexed under the shared-with-me id — the steady state once a sync has run.
     Absent,
     /// Only the shared-with-me row existed, so it was re-keyed onto the My-Drive id **in place**.
-    /// Chunks, embeddings and the whole classification ride the document ROW id, so nothing is lost
-    /// and nothing is re-embedded. Carries `(old, new)` for the manifest re-key.
+    /// Chunks, embeddings and the whole classification ride the document ROW id, so nothing is lost;
+    /// the move clears the content hash, so the next read of the file re-embeds it under the id it
+    /// holds, and notes the move for the manifest ([`crate::index_only::rekey_document`]). Carries
+    /// `(old, new)`.
     Rekeyed(String, String),
     /// Both rows existed — the ordinary case, since the My-Drive baseline had been indexing the file
     /// all along. The My-Drive row survives (carrying anything the doomed row had that it lacked) and
@@ -1333,16 +1628,12 @@ pub fn resolve_owned_swm_duplicate(
         // id is about to leave this corpus's enumeration for good ([`split_swm_descent`]), so a
         // location left behind on it is reaped as missing on the very next pass.
         let tx = conn.unchecked_transaction()?;
-        let updated = tx.execute(
-            "UPDATE OR IGNORE documents SET source_id = ?2 \
-             WHERE source_type = 'index_only' AND source_id = ?1",
-            params![swm_id, my_id],
-        )?;
-        if updated > 0 {
-            crate::locations::rekey(&tx, &swm_id, &my_id)?;
-        }
+        let moved = crate::index_only::rekey_document(&tx, &swm_id, &my_id)?;
         tx.commit()?;
-        return Ok(SwmDuplicate::Rekeyed(swm_id, my_id));
+        return Ok(match moved {
+            true => SwmDuplicate::Rekeyed(swm_id, my_id),
+            false => SwmDuplicate::Absent,
+        });
     };
 
     let merged = merge_classification(my_class, &swm_class);
@@ -2669,7 +2960,7 @@ pub fn is_item_forbidden_or_missing(err: &Error) -> bool {
 /// True if a Drive error is a 404 — the item is gone (or was never visible to this account). Never
 /// account-wide: a revoked or downgraded grant answers 401/403, so a walk may always skip a 404 subtree
 /// without doubting the grant itself. Splits the two halves of [`is_item_forbidden_or_missing`].
-fn is_item_missing(err: &Error) -> bool {
+pub(crate) fn is_item_missing(err: &Error) -> bool {
     err.to_string().contains("(404")
 }
 
@@ -3280,7 +3571,7 @@ mod tests {
             sweep.retired_ids,
             vec!["gdrive:a@b.com:sd:D1:F1".to_string()]
         );
-        assert!(sweep.rekeyed.is_empty(), "nothing moved namespace here");
+        assert_eq!(sweep.adopted, 0, "nothing moved namespace here");
 
         let count = |sid: &str| -> i64 {
             conn.query_row(
@@ -3526,6 +3817,556 @@ mod tests {
         assert_eq!(project, "Taxes", "its filing rode along untouched");
     }
 
+    /// After a namespace move (#1211 review): the row's `idx://` path names the new id, the change
+    /// pointer is cleared on the location and the row so the next pass re-fetches and re-salts, and
+    /// the move is noted for the manifest (a carry writes).
+    fn assert_moved_everywhere(conn: &Connection, dir: &std::path::Path, new: &str) {
+        let (vault_path, modified, hash): (String, Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT vault_path, source_modified_at, source_content_hash FROM documents \
+                 WHERE source_id = ?1",
+                params![new],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(vault_path, format!("idx://{new}"));
+        // The content hash goes, so the next read re-embeds and re-salts; the modified time stays,
+        // the file's last change as the Documents list shows it.
+        assert_eq!((modified.as_deref(), hash), (Some("m"), None));
+        let pointer: (Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT source_modified_at, source_content_hash FROM document_locations \
+                 WHERE source_id = ?1",
+                params![new],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(pointer, (Some("m".into()), None));
+        let cipher = crate::index_only::ManifestCipher::from_master("vault-d", &[3u8; 32]);
+        assert!(
+            crate::index_only::carry_rekeys(conn, dir, &cipher).unwrap(),
+            "noted for the manifest"
+        );
+    }
+
+    #[test]
+    fn a_row_an_older_build_re_keyed_gets_its_vault_path_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let stale = |sid: &str, path: &str| {
+            let id = row_with_location(&conn, sid);
+            with_pointer(&conn, id);
+            conn.execute(
+                "UPDATE documents SET vault_path = ?2 WHERE id = ?1",
+                params![id, path],
+            )
+            .unwrap();
+            id
+        };
+        // Re-keyed by a build before #1211: the path still names the old id.
+        let moved = stale(
+            &swm_source_id("ROOT", "F1"),
+            &format!("idx://{}", source_id_for(EMAIL, "F1")),
+        );
+        // A chain: this row's path is held by another stale row, which moves first.
+        let waits = stale(&swm_source_id("ROOT", "F2"), "idx://gdrive:x:gone");
+        let first = stale(
+            "gdrive:x:after",
+            &format!("idx://{}", swm_source_id("ROOT", "F2")),
+        );
+        // Two rows holding each other's path: neither can move, both are left.
+        let a = stale("gdrive:x:a", "idx://gdrive:x:b");
+        let b = stale("gdrive:x:b", "idx://gdrive:x:a");
+        // A path of a shape this build does not know is never rewritten.
+        let odd = row_with_location(&conn, "gdrive:x:odd");
+        // Already right: untouched.
+        let fine = row_with_location(&conn, "gdrive:sd:D1:F9");
+        conn.execute(
+            "UPDATE documents SET vault_path = 'idx://gdrive:sd:D1:F9' WHERE id = ?1",
+            params![fine],
+        )
+        .unwrap();
+
+        let cipher = crate::index_only::ManifestCipher::from_master("vault-d", &[3u8; 32]);
+        let heal = || heal_rekeyed_vault_paths(&conn, dir.path(), &cipher).unwrap();
+        assert_eq!(heal(), 3);
+        let path = |id: i64| -> String {
+            conn.query_row(
+                "SELECT vault_path FROM documents WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            path(moved),
+            format!("idx://{}", swm_source_id("ROOT", "F1"))
+        );
+        assert_eq!(
+            path(waits),
+            format!("idx://{}", swm_source_id("ROOT", "F2"))
+        );
+        assert_eq!(path(first), "idx://gdrive:x:after");
+        assert_eq!(
+            (path(a), path(b)),
+            ("idx://gdrive:x:b".into(), "idx://gdrive:x:a".into())
+        );
+        assert_eq!(path(fine), "idx://gdrive:sd:D1:F9");
+        assert_eq!(path(odd), "v/gdrive:x:odd");
+        let pointer: (Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT source_modified_at, source_content_hash FROM document_locations \
+                 WHERE document_id = ?1",
+                params![moved],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            pointer,
+            (Some("m".into()), None),
+            "re-fetched at the next read"
+        );
+        assert_eq!(heal(), 0, "once");
+    }
+
+    #[test]
+    fn the_open_heals_a_moved_row_and_drops_its_old_id_from_the_manifest() {
+        // An older build moved R from G to N and never carried it: the manifest holds G (its old
+        // filing) beside N, and R's path still names G, which is all that kept a Rebuild from
+        // restoring G. The open's heal frees that path, so it must drop G from the file too, or the
+        // next Rebuild restores it as a second document with the old filing, and the fold after that
+        // may hand R the old one.
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::AppState::for_tests(dir.path(), DB_KEY);
+        let (root, cipher) = state.manifest_io().unwrap();
+        let (ghost, live) = (source_id_for(EMAIL, "F1"), swm_source_id("ROOT", "F1"));
+        let r = {
+            let conn = state.conn().unwrap();
+            // The file as the older build left it: G written while it was R's id, then R moved.
+            let before = row_with_location(&conn, &ghost);
+            conn.execute(
+                "UPDATE documents SET project = 'July' WHERE id = ?1",
+                params![before],
+            )
+            .unwrap();
+            crate::index_only::write_synced(&conn, &root, &cipher).unwrap();
+            conn.execute("DELETE FROM documents WHERE id = ?1", params![before])
+                .unwrap();
+            let r = row_with_location(&conn, &live);
+            conn.execute(
+                "UPDATE documents SET vault_path = ?2 WHERE id = ?1",
+                params![r, format!("idx://{ghost}")],
+            )
+            .unwrap();
+            crate::index_only::write_synced(&conn, &root, &cipher).unwrap();
+            r
+        };
+        let filed = || -> Vec<(String, String)> {
+            crate::index_only::read_manifest(&root, &cipher)
+                .unwrap()
+                .unwrap()
+                .items
+                .into_iter()
+                .map(|i| (i.source_id, i.project))
+                .collect()
+        };
+        assert_eq!(filed().len(), 2, "precondition: the ghost is in the file");
+
+        state.reconcile_index_only();
+        assert_eq!(filed(), vec![(live.clone(), "Taxes".to_string())]);
+        let conn = state.conn().unwrap();
+        let (count, path, project): (i64, String, String) = conn
+            .query_row(
+                "SELECT (SELECT count(*) FROM documents), vault_path, project FROM documents \
+                 WHERE id = ?1",
+                params![r],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            (count, path.as_str(), project.as_str()),
+            (1, format!("idx://{live}").as_str(), "Taxes")
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_healed_rows_path_stays_while_the_file_still_names_its_old_id() {
+        // The open's write that carries the heal's move can fail (here the vault folder refuses
+        // writes). Had the heal freed the path first, the ghost would still be in the file with
+        // nothing holding `idx://G`, and an older build's Rebuild would restore it as a second
+        // document (D4). The path moves only once the file no longer names G.
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::AppState::for_tests(dir.path(), DB_KEY);
+        let (root, cipher) = state.manifest_io().unwrap();
+        let (ghost, live) = (source_id_for(EMAIL, "F1"), swm_source_id("ROOT", "F1"));
+        let r = {
+            let conn = state.conn().unwrap();
+            let before = row_with_location(&conn, &ghost);
+            crate::index_only::write_synced(&conn, &root, &cipher).unwrap();
+            conn.execute("DELETE FROM documents WHERE id = ?1", params![before])
+                .unwrap();
+            let r = row_with_location(&conn, &live);
+            conn.execute(
+                "UPDATE documents SET vault_path = ?2 WHERE id = ?1",
+                params![r, format!("idx://{ghost}")],
+            )
+            .unwrap();
+            crate::index_only::write_synced(&conn, &root, &cipher).unwrap();
+            r
+        };
+        let path = || -> String {
+            let conn = state.conn().unwrap();
+            conn.query_row(
+                "SELECT vault_path FROM documents WHERE id = ?1",
+                params![r],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        let mut ids = manifest_ids(&state);
+        ids.sort();
+        assert_eq!(ids, vec![ghost.clone(), live.clone()]);
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o555)).unwrap();
+        state.reconcile_index_only();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            path(),
+            format!("idx://{ghost}"),
+            "held while the file names it"
+        );
+        let mut still = manifest_ids(&state);
+        still.sort();
+        assert_eq!(still, ids);
+        // The next open carries the move and then moves the path.
+        state.reconcile_index_only();
+        assert_eq!(path(), format!("idx://{live}"));
+        assert_eq!(manifest_ids(&state), vec![live]);
+    }
+
+    #[test]
+    fn a_twin_the_open_retires_takes_the_old_id_a_noted_move_gave_it_out_of_the_manifest() {
+        // A row moved from `A` onto the twin's id, the carry still owed, when the open's sweep retires
+        // that twin as a duplicate of its survivor. Stripping the twin's id alone left `A` in the file,
+        // and the carry after it renamed `A` onto the retired id: a file-only entry a Rebuild
+        // restores (D3). The strip takes the noted old ids with it.
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::AppState::for_tests(dir.path(), DB_KEY);
+        let twin = format!("gdrive:{EMAIL}:sd:D1:F1");
+        let survivor = "gdrive:sd:D1:F1".to_string();
+        {
+            let conn = state.conn().unwrap();
+            row_with_location(&conn, &survivor);
+            row_with_location(&conn, "gdrive:x:A");
+        }
+        manifest_now(&state);
+        {
+            let conn = state.conn().unwrap();
+            let tx = conn.unchecked_transaction().unwrap();
+            assert!(crate::index_only::rekey_document(&tx, "gdrive:x:A", &twin).unwrap());
+            tx.commit().unwrap();
+        }
+        state.reconcile_index_only();
+        let conn = state.conn().unwrap();
+        let rows: i64 = conn
+            .query_row("SELECT count(*) FROM documents", [], |r| r.get(0))
+            .unwrap();
+        drop(conn);
+        assert_eq!(rows, 1, "the twin retired");
+        assert_eq!(manifest_ids(&state), vec![survivor]);
+    }
+
+    /// The source ids the manifest holds, in order.
+    fn manifest_ids(state: &crate::AppState) -> Vec<String> {
+        let (root, cipher) = state.manifest_io().unwrap();
+        crate::index_only::read_manifest(&root, &cipher)
+            .unwrap()
+            .map(|m| m.items.into_iter().map(|i| i.source_id).collect())
+            .unwrap_or_default()
+    }
+
+    fn manifest_now(state: &crate::AppState) {
+        let (root, cipher) = state.manifest_io().unwrap();
+        let conn = state.conn().unwrap();
+        crate::index_only::write_synced(&conn, &root, &cipher).unwrap();
+    }
+
+    fn source_of(state: &crate::AppState, id: i64) -> String {
+        let conn = state.conn().unwrap();
+        conn.query_row(
+            "SELECT source_id FROM documents WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_shared_with_me_root_waits_while_a_rebuild_runs_and_then_carries_its_adoption() {
+        // A Rebuild restores from a snapshot of the manifest; a namespace move made after it was taken
+        // lets the restore of the old id succeed, a second document. So nothing moves while one runs
+        // and the root waits for the next pass; then the adoption is made and reaches the manifest.
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::AppState::for_tests(dir.path(), DB_KEY);
+        let legacy = source_id_for(EMAIL, "F1");
+        let id = {
+            let conn = state.conn().unwrap();
+            row_with_location(&conn, &legacy)
+        };
+        manifest_now(&state);
+        let shared = [file(
+            "F1",
+            "application/pdf",
+            Some("m1"),
+            "2026-12-01T00:00:00Z",
+        )];
+
+        state
+            .ingest_busy
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            settle_swm_root(&state, EMAIL, "ROOT", &shared, &[]).unwrap(),
+            None
+        );
+        assert_eq!(source_of(&state, id), legacy);
+        state
+            .ingest_busy
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+
+        let known = settle_swm_root(&state, EMAIL, "ROOT", &shared, &[])
+            .unwrap()
+            .expect("settled");
+        let swm = swm_source_id("ROOT", "F1");
+        assert_eq!(source_of(&state, id), swm);
+        assert!(known.contains(&swm));
+        assert_eq!(manifest_ids(&state), vec![swm], "carried at once");
+    }
+
+    #[test]
+    fn the_twin_sweep_at_the_open_waits_for_a_rebuild_and_its_move_reaches_the_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::AppState::for_tests(dir.path(), DB_KEY);
+        let twin = format!("gdrive:{EMAIL}:sd:D1:F1");
+        let id = {
+            let conn = state.conn().unwrap();
+            row_with_location(&conn, &twin)
+        };
+        manifest_now(&state);
+        state
+            .ingest_busy
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        state.reconcile_index_only();
+        assert_eq!(source_of(&state, id), twin);
+        state
+            .ingest_busy
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        state.reconcile_index_only();
+        assert_eq!(source_of(&state, id), "gdrive:sd:D1:F1");
+        assert_eq!(manifest_ids(&state), vec!["gdrive:sd:D1:F1".to_string()]);
+    }
+
+    #[test]
+    fn a_twin_adopted_at_the_open_keeps_the_newer_filing_its_old_id_has_in_the_file() {
+        // The file is the truth for a filing at the open: it may hold one made on another device
+        // since the store last wrote. The twin sweep moves the row's id, and the file still names it
+        // by the old one; stripped there, that filing was lost to the store's older one. The open
+        // renames it instead, then reads it (F9).
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::AppState::for_tests(dir.path(), DB_KEY);
+        let twin = format!("gdrive:{EMAIL}:sd:D1:F1");
+        let id = {
+            let conn = state.conn().unwrap();
+            let id = row_with_location(&conn, &twin);
+            conn.execute(
+                "UPDATE documents SET project = 'Garden' WHERE id = ?1",
+                params![id],
+            )
+            .unwrap();
+            id
+        };
+        manifest_now(&state);
+        {
+            let conn = state.conn().unwrap();
+            conn.execute(
+                "UPDATE documents SET project = 'Taxes' WHERE id = ?1",
+                params![id],
+            )
+            .unwrap();
+        }
+        state.reconcile_index_only();
+        assert_eq!(source_of(&state, id), "gdrive:sd:D1:F1");
+        let conn = state.conn().unwrap();
+        let project: String = conn
+            .query_row(
+                "SELECT project FROM documents WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        drop(conn);
+        assert_eq!(project, "Garden");
+        assert_eq!(manifest_ids(&state), vec!["gdrive:sd:D1:F1".to_string()]);
+    }
+
+    #[test]
+    fn moved_rows_are_the_reachable_ones_without_a_content_hash_in_one_namespace() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let hashed = |sid: &str, hash: Option<&str>, state: &str| {
+            let id = row_with_location(&conn, sid);
+            conn.execute(
+                "UPDATE document_locations SET source_content_hash = ?2, source_state = ?3 \
+                 WHERE document_id = ?1",
+                params![id, hash, state],
+            )
+            .unwrap();
+        };
+        hashed(&source_id_for(EMAIL, "B"), None, "ok");
+        hashed(&source_id_for(EMAIL, "A"), None, "ok");
+        hashed(&source_id_for(EMAIL, "C"), Some("h"), "ok");
+        hashed(&source_id_for(EMAIL, "D"), None, "source_missing");
+        hashed(&source_id_for("a@b.co", "E"), None, "ok");
+        hashed(&shared_source_id("D1", "F"), None, "ok");
+        let my_drive = source_id_for(EMAIL, "");
+        assert_eq!(
+            moved_rows(&conn, &my_drive).unwrap(),
+            vec![source_id_for(EMAIL, "A"), source_id_for(EMAIL, "B")]
+        );
+        assert_eq!(
+            moved_rows(&conn, &shared_source_id("D1", "")).unwrap(),
+            vec![shared_source_id("D1", "F")]
+        );
+    }
+
+    #[test]
+    fn moved_rows_are_taken_in_turn_and_one_that_never_reads_is_left_after_a_few_passes() {
+        // The bounded re-read used to take the first rows by id every pass: rows that failed every
+        // pass held those places, were downloaded again each time and starved the rest (D2). Each
+        // pass now continues after the last row the previous one took, wrapping round, a row read
+        // successfully leaves the record, and one whose own read failed MOVED_REFETCH_TRIES times is
+        // left alone. Being handed out is not a failure: a pass stopped, or an account that could not
+        // sign in, before the row is reached counts nothing (D-B).
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let moved = |file: &str| {
+            let sid = source_id_for(EMAIL, file);
+            let id = row_with_location(&conn, &sid);
+            conn.execute(
+                "UPDATE document_locations SET source_content_hash = NULL WHERE document_id = ?1",
+                params![id],
+            )
+            .unwrap();
+            sid
+        };
+        let (a, b, c) = (moved("A"), moved("B"), moved("C"));
+        let prefix = source_id_for(EMAIL, "");
+        let none = std::collections::HashSet::new();
+        let take = |skip: &std::collections::HashSet<String>| {
+            take_moved_rows(&conn, &prefix, 2, skip).unwrap()
+        };
+        assert_eq!(take(&none), vec![a.clone(), b.clone()]);
+        assert_eq!(
+            take(&none),
+            vec![c.clone(), a.clone()],
+            "after B, wrapping round"
+        );
+        // B is read: its hash is back, so it leaves the queue and the record.
+        conn.execute(
+            "UPDATE document_locations SET source_content_hash = 'h' WHERE source_id = ?1",
+            params![b],
+        )
+        .unwrap();
+        assert_eq!(take(&none), vec![c.clone(), a.clone()]);
+        // The pass's own feed names C: not taken again beside its feed item.
+        let named: std::collections::HashSet<String> = [c.clone()].into();
+        assert_eq!(take(&named), vec![a.clone()]);
+        // Five more passes that hand both out and never reach them: no count, both still taken.
+        for _ in 0..5 {
+            assert_eq!(take(&none).len(), 2);
+        }
+        let record = || moved_refetch(&conn, &prefix).unwrap().1;
+        assert!(record().tries.is_empty(), "{:?}", record());
+        // Real failures of each one's own read: A's fifth gives it up now, C's in one more.
+        for _ in 0..MOVED_REFETCH_TRIES {
+            moved_row_failed(&conn, &a).unwrap();
+        }
+        for _ in 1..MOVED_REFETCH_TRIES {
+            moved_row_failed(&conn, &c).unwrap();
+        }
+        assert_eq!(take(&none), vec![c.clone()]);
+        moved_row_failed(&conn, &c).unwrap();
+        assert_eq!(
+            take(&none),
+            Vec::<String>::new(),
+            "both left to their next change"
+        );
+        assert_eq!(moved_rows(&conn, &prefix).unwrap(), vec![a.clone(), c]);
+        // A disconnect drops the account's record and leaves a shared drive's.
+        let shared = shared_source_id("D1", "");
+        moved_row_failed(&conn, &shared_source_id("D1", "F")).unwrap();
+        forget_account(&conn, EMAIL, Credentials::Keep).unwrap();
+        assert_eq!(record(), MovedRefetch::default());
+        assert_eq!(moved_refetch(&conn, &shared).unwrap().1.tries.len(), 1);
+        moved_row_failed(&conn, &a).unwrap();
+        // Once nothing is moved, the record goes.
+        conn.execute(
+            "UPDATE document_locations SET source_content_hash = 'h'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(take(&none), Vec::<String>::new());
+        assert_eq!(
+            crate::db::get_setting(&conn, &format!("{MOVED_REFETCH_KEY}{prefix}")).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn a_moved_row_whose_file_is_in_the_trash_is_removed_not_brought_back() {
+        // The changes feed reads a trashed file as removed; the re-read of a moved row read it as
+        // present, so the pass applied the feed's Delete and then an Update that set it back (D1).
+        let sid = source_id_for(EMAIL, "F1");
+        let mut trashed = file("F1", "application/pdf", Some("m1"), "2026-12-01T00:00:00Z");
+        trashed.trashed = true;
+        assert!(matches!(
+            moved_row_event(&sid, Ok(trashed)),
+            Some((ChangeEvent::Delete { .. }, None))
+        ));
+        let present = file("F1", "application/pdf", Some("m1"), "2026-12-01T00:00:00Z");
+        assert!(matches!(
+            moved_row_event(&sid, Ok(present)),
+            Some((ChangeEvent::Update { .. }, Some(_)))
+        ));
+        assert!(matches!(
+            moved_row_event(
+                &sid,
+                Err(Error::Other("Drive said no (404 Not Found)".into()))
+            ),
+            Some((ChangeEvent::Delete { .. }, None))
+        ));
+        assert!(moved_row_event(&sid, Err(Error::Other("timed out".into()))).is_none());
+    }
+
+    /// A change pointer on the row and its location, as a synced file has one.
+    fn with_pointer(conn: &Connection, id: i64) {
+        for table in ["documents", "document_locations"] {
+            let column = if table == "documents" {
+                "id"
+            } else {
+                "document_id"
+            };
+            conn.execute(
+                &format!(
+                    "UPDATE {table} SET source_modified_at = 'm', source_content_hash = 'h' \
+                     WHERE {column} = ?1"
+                ),
+                params![id],
+            )
+            .unwrap();
+        }
+    }
+
     /// An index-only row plus the anchor location the v54 backfill gives it — the shape every real
     /// store is in, and the one the re-key tests above were silently missing.
     fn row_with_location(conn: &Connection, source_id: &str) -> i64 {
@@ -3560,6 +4401,7 @@ mod tests {
         let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
         let swm = swm_source_id("ROOT", "F1");
         let id = row_with_location(&conn, &swm);
+        with_pointer(&conn, id);
 
         assert_eq!(
             resolve_owned_swm_duplicate(&conn, EMAIL, "ROOT", "F1").unwrap(),
@@ -3575,6 +4417,7 @@ mod tests {
             known_swm_source_ids(&conn, "ROOT").unwrap().is_empty(),
             "and it has left the known set of the corpus that can no longer see it"
         );
+        assert_moved_everywhere(&conn, dir.path(), &source_id_for(EMAIL, "F1"));
     }
 
     #[test]
@@ -3586,6 +4429,7 @@ mod tests {
         let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
         let legacy = source_id_for(EMAIL, "F1");
         let id = row_with_location(&conn, &legacy);
+        with_pointer(&conn, id);
 
         let pair = adopt_legacy_swm_row(&conn, EMAIL, "ROOT", "F1")
             .unwrap()
@@ -3602,6 +4446,7 @@ mod tests {
                 .is_empty(),
             "the My-Drive baseline no longer knows an id it can never enumerate"
         );
+        assert_moved_everywhere(&conn, dir.path(), &swm_source_id("ROOT", "F1"));
     }
 
     #[test]
@@ -3612,6 +4457,7 @@ mod tests {
         let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
         let twin = format!("gdrive:{EMAIL}:sd:D1:F1");
         let id = row_with_location(&conn, &twin);
+        with_pointer(&conn, id);
 
         let sweep = resolve_shared_drive_twins(&conn).unwrap();
         assert_eq!(sweep.adopted, 1, "no survivor, so the twin is adopted");
@@ -3625,6 +4471,7 @@ mod tests {
             None,
             "and nothing is left at the id its corpus stopped enumerating at v19"
         );
+        assert_moved_everywhere(&conn, dir.path(), "gdrive:sd:D1:F1");
     }
 
     #[test]

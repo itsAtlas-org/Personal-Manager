@@ -829,10 +829,10 @@ pub fn discard_tag_proposals(state: State<'_, AppState>) -> Result<()> {
 pub async fn commit_retag(app: AppHandle, document_ids: Vec<i64>) -> Result<usize> {
     spawn_blocking_result("re-tag commit", move || -> Result<usize> {
         let state = app.state::<AppState>();
+        // The guard first, then the vault's files under it, as `open_session` takes them.
+        let mut conn = state.conn()?;
         let (vault, cipher) = state.markdown_io()?;
         let (vault_root, manifest_cipher) = state.manifest_io()?;
-
-        let mut conn = state.conn()?;
         let tx = conn.transaction()?;
         let mut written: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
 
@@ -952,9 +952,10 @@ fn rewrite_document_tags(
 pub async fn delete_tag(app: AppHandle, name: String) -> Result<usize> {
     spawn_blocking_result("tag delete", move || -> Result<usize> {
         let state = app.state::<AppState>();
+        // The guard first, then the vault's files under it, as `open_session` takes them.
+        let mut conn = state.conn()?;
         let (vault, cipher) = state.markdown_io()?;
         let (vault_root, manifest_cipher) = state.manifest_io()?;
-        let mut conn = state.conn()?;
         let tx = conn.transaction()?;
         let mut written: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
 
@@ -1005,9 +1006,10 @@ pub async fn delete_tag(app: AppHandle, name: String) -> Result<usize> {
 pub async fn rename_tag(app: AppHandle, old: String, new: String) -> Result<usize> {
     spawn_blocking_result("tag rename", move || -> Result<usize> {
         let state = app.state::<AppState>();
+        // The guard first, then the vault's files under it, as `open_session` takes them.
+        let mut conn = state.conn()?;
         let (vault, cipher) = state.markdown_io()?;
         let (vault_root, manifest_cipher) = state.manifest_io()?;
-        let mut conn = state.conn()?;
         let tx = conn.transaction()?;
         let mut written: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
 
@@ -1105,6 +1107,8 @@ pub async fn commit_review(app: AppHandle, decisions: Vec<ReviewDecision>) -> Re
     let blocking_app = app.clone();
     spawn_blocking_result("commit", move || -> Result<usize> {
         let state = blocking_app.state::<AppState>();
+        // The guard first, then the vault's files under it, as `open_session` takes them.
+        let mut conn = state.conn()?;
         let (vault, cipher) = state.markdown_io()?;
         let (vault_root, rules_cipher) = state.rules_io()?;
         let (_, manifest_cipher) = state.manifest_io()?;
@@ -1114,7 +1118,6 @@ pub async fn commit_review(app: AppHandle, decisions: Vec<ReviewDecision>) -> Re
         // (plus the rules file) we touched is restored. Otherwise a failure partway through would
         // leave earlier docs marked reviewed (dropped from the queue on retry, their corrections
         // never re-logged) and mid-batch vault/DB drift.
-        let mut conn = state.conn()?;
         let now = ingest::iso_now(&conn)?;
         let tx = conn.transaction()?;
         let mut written: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
@@ -1228,6 +1231,8 @@ pub async fn set_document_metadata(
     let importance = review::normalize_importance(importance);
     spawn_blocking_result("update", move || -> Result<Document> {
         let state = app.state::<AppState>();
+        // The guard first, then the vault's files under it, as `open_session` takes them.
+        let mut conn = state.conn()?;
         let (vault, cipher) = state.markdown_io()?;
         let (vault_root, rules_cipher) = state.rules_io()?;
         let (_, manifest_cipher) = state.manifest_io()?;
@@ -1236,7 +1241,6 @@ pub async fn set_document_metadata(
         // vault file (and rules file) if the DB side fails (the file writes land first). This is a
         // *reassignment* (one document moves), not a merge: no alias rule is captured — the prior
         // value is the document's own canonical, not a model-proposed variant.
-        let mut conn = state.conn()?;
         let now = ingest::iso_now(&conn)?;
         let tx = conn.transaction()?;
         let mut written: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();

@@ -374,8 +374,11 @@ fn reset_connector_rows(tx: &rusqlite::Connection) -> Result<Vec<i64>> {
         rows
     };
     let mut deleted = Vec::with_capacity(ids.len());
+    // No noted re-key chains: the reset strips every manifest entry (`forget_all`), old ids included,
+    // so reading them per document would be work for nothing.
+    let chains = index_only::RekeyChains::default();
     for id in ids {
-        if let Some(left) = super::archivist::delete_rows(tx, id)? {
+        if let Some(left) = super::archivist::delete_rows(tx, id, &chains)? {
             deleted.push(left.document_id);
         }
     }
@@ -383,6 +386,8 @@ fn reset_connector_rows(tx: &rusqlite::Connection) -> Result<Vec<i64>> {
         "UPDATE connector_sources SET cursor = NULL WHERE service IN (?1, ?2)",
         params![drive::SERVICE, onedrive::SERVICE],
     )?;
+    // Where the re-read of moved Drive rows stood (#1211): those rows are gone.
+    drive::forget_moved_refetch(tx, "")?;
     Ok(deleted)
 }
 
@@ -420,19 +425,20 @@ pub async fn reset_connector_documents(app: AppHandle) -> Result<usize> {
                     .into(),
             ));
         }
-        let (vault_root, manifest_cipher) = state.manifest_io()?;
         let conn = state.conn()?;
+        let (vault_root, manifest_cipher) = state.manifest_io()?;
         let tx = conn.unchecked_transaction()?;
         let deleted = reset_connector_rows(&tx)?;
         tx.commit()?;
+        // After the commit, like every manifest side effect: an entry outliving its row heals itself,
+        // a row outliving its entry does not. Under the guard, so no flush lands between this read and
+        // write (#1211).
+        index_only::forget_all(&vault_root, &manifest_cipher)?;
         // Released before the duplicate watch is touched, for the lock order `delete_document` names.
         drop(conn);
         for id in &deleted {
             crate::duplicates::forget_document(&app, *id);
         }
-        // After the commit, like every manifest side effect: an entry outliving its row heals itself,
-        // a row outliving its entry does not.
-        index_only::forget_all(&vault_root, &manifest_cipher)?;
         Ok(deleted.len())
     })
     .await?;
@@ -793,8 +799,9 @@ pub(super) async fn reindex_index_only_core(app: &AppHandle, doc_id: i64) -> Res
         // The re-embed rewrote the DB row (chunk map + source_state='ok' + summary); push those to the
         // encrypted manifest (the source of truth) so a reconcile-on-open can't revert them — every
         // other index-only write path syncs the manifest, and this must too.
-        let (vault_root, manifest_cipher) = state.manifest_io()?;
+        // The guard first, then the vault's file under it, as `open_session` takes them.
         let conn = state.conn()?;
+        let (vault_root, manifest_cipher) = state.manifest_io()?;
         // The re-embed already committed, so a failed push leaves the file behind the mirror — record
         // it, or the next boot applies the older file back over what we just wrote.
         if let Err(e) = index_only::write_synced(&conn, &vault_root, &manifest_cipher) {
@@ -901,7 +908,6 @@ pub async fn promote_index_only(app: AppHandle, doc_id: i64) -> Result<Document>
         let state = app2.state::<AppState>();
         let build = || -> Result<Document> {
             let (vault, cipher) = state.markdown_io()?;
-            let (vault_root, manifest_cipher) = state.manifest_io()?;
             let gateway = {
                 let conn = state.conn()?;
                 state.gateway_for_write(&conn)?
@@ -911,8 +917,6 @@ pub async fn promote_index_only(app: AppHandle, doc_id: i64) -> Result<Document>
                 &gateway,
                 &vault,
                 &cipher,
-                &vault_root,
-                &manifest_cipher,
                 doc_id,
                 &path,
                 Some("xlsx"),
@@ -1112,7 +1116,11 @@ mod tests {
              INSERT INTO connector_sources(id, provider, service, label, cursor) \
              VALUES ('gdrive:a@x.com', 'google', 'drive', 'a', '{\"my\":\"t1\"}'), \
                     ('onedrive:b@x.com', 'microsoft', 'onedrive', 'b', 'delta'), \
-                    ('gcal:a@x.com', 'google', 'calendar', 'a', 'sync-token');",
+                    ('gcal:a@x.com', 'google', 'calendar', 'a', 'sync-token'); \
+             INSERT INTO settings(key, value) \
+             VALUES ('drive_moved_refetch:gdrive:a@x.com:', '{\"after\":\"gdrive:a@x.com:f1\"}'), \
+                    ('drive_moved_refetch:gdrive:sd:D1:', '{\"after\":null}'), \
+                    ('drive_moved_refetchless', 'kept');",
         )
         .unwrap();
 
@@ -1140,6 +1148,15 @@ mod tests {
         assert_eq!(cursor("gdrive:a@x.com"), None);
         assert_eq!(cursor("onedrive:b@x.com"), None);
         assert_eq!(cursor("gcal:a@x.com").as_deref(), Some("sync-token"));
+        // Where the re-read of moved Drive rows stood goes too (#1211); other settings stay.
+        let settings: Vec<String> = conn
+            .prepare("SELECT key FROM settings WHERE key LIKE 'drive_moved%' ORDER BY key")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert_eq!(settings, vec!["drive_moved_refetchless".to_string()]);
     }
 
     fn creds_for(users: &[GoogleUse]) -> drive::Credentials {
