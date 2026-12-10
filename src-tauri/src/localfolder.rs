@@ -2419,11 +2419,17 @@ async fn handle_fs_change(app: &AppHandle, change: FsChange, roots: &[LocalRoot]
 /// the item stored at it, or every item beneath it for a folder. Only a path that is NOT FOUND counts as
 /// gone: one that will not stat for another reason keeps its item, as before.
 ///
-/// An unpaired rename INSIDE the folder on macOS then arrives as two changes, old path and new. Old
-/// first: its item goes `source_missing`, then the new path's arrival finds the same OS file id, so the
-/// same row comes back (`came_back`) and is repointed. New first: the row is repointed, and the old
-/// path then matches no stored ref (and no directory of them), so nothing is touched. Either way one
-/// row, no orphan.
+/// An unpaired rename of a FILE inside the folder on macOS then arrives as two changes, old path and
+/// new. Old first: its item goes `source_missing`, then the new path's arrival finds the same OS file
+/// id, so the same row comes back (`came_back`) and is repointed. New first: the row is repointed, and
+/// the old path then matches no stored ref, so nothing is touched. Either way one row, no orphan.
+///
+/// An unpaired rename of a DIRECTORY is different, in either order: the new path's arrival repoints
+/// nothing (a directory only makes its folder owe a walk, see [`dir_arrival`]), so the old path's
+/// removal finds every item still stored beneath it and marks each `source_missing`. The arrival walk
+/// then brings the same rows back by OS file id, within the minute [`arrival_walks_due`] allows, and
+/// the open Documents page re-reads when that run ends. Rare: the debouncer pairs most in-folder
+/// renames by file id, and those take the [`rename_local_dir`] route.
 fn gone_arrival_is_a_removal(change: FsChange) -> FsChange {
     match change {
         FsChange::Arrived(path)

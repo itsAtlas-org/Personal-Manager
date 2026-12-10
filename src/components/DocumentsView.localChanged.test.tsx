@@ -4,13 +4,18 @@
 
 // An open Documents list follows the local-folder watcher: a file renamed, deleted or moved out of a
 // watched folder sends `local://changed`, and the list re-reads itself, once per burst (#1205),
-// without the vault reap a full refresh runs.
+// without the vault reap a full refresh runs. The end of a local-folder run re-reads the same way: a
+// run can bring back a row the watcher had just marked missing, and nothing else says so.
 
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Document } from "../lib/types";
+import type { Document, SyncEvent } from "../lib/types";
 
-const data = vi.hoisted(() => ({ docs: [] as unknown[], localChanged: [] as Array<() => void> }));
+const data = vi.hoisted(() => ({
+  docs: [] as unknown[],
+  localChanged: [] as Array<() => void>,
+  localSync: [] as Array<(event: SyncEvent) => void>,
+}));
 const ipc = vi.hoisted(() => ({
   listDocuments: vi.fn(async () => data.docs),
   reapDeletedVaultDocuments: vi.fn(async () => 0),
@@ -18,6 +23,12 @@ const ipc = vi.hoisted(() => ({
     data.localChanged.push(handler);
     return () => {
       data.localChanged = data.localChanged.filter((h) => h !== handler);
+    };
+  }),
+  onLocalSync: vi.fn(async (handler: (event: SyncEvent) => void) => {
+    data.localSync.push(handler);
+    return () => {
+      data.localSync = data.localSync.filter((h) => h !== handler);
     };
   }),
 }));
@@ -103,6 +114,7 @@ beforeEach(() => {
   localStorage.clear();
   data.docs = [doc()];
   data.localChanged = [];
+  data.localSync = [];
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -149,11 +161,49 @@ describe("an open Documents list and the local-folder watcher", () => {
     expect(screen.queryByText("new-quote.txt")).toBeNull();
   });
 
+  it("re-reads when a local-folder run ends, so a row the run brought back stops saying missing", async () => {
+    data.docs = [doc({ source_state: "source_missing" })];
+    await view();
+    expect(data.localSync).toHaveLength(1);
+    const reads = ipc.listDocuments.mock.calls.length;
+    const reaps = ipc.reapDeletedVaultDocuments.mock.calls.length;
+
+    vi.useFakeTimers();
+    data.docs = [doc({ title: "back-again.txt" })];
+    // A pass starting and a file going through are not the end of a run: nothing is re-read for them.
+    act(() => {
+      for (const sync of data.localSync) {
+        sync({ type: "counted", total: 1, target: null });
+        sync({ type: "item", processed: 1, total: 1, name: "back-again.txt" });
+      }
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(ipc.listDocuments.mock.calls.length).toBe(reads);
+
+    act(() => {
+      for (const sync of data.localSync) {
+        sync({ type: "finished", report: {} } as unknown as SyncEvent);
+      }
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(ipc.listDocuments.mock.calls.length).toBe(reads + 1);
+    expect(ipc.reapDeletedVaultDocuments.mock.calls.length).toBe(reaps);
+
+    vi.useRealTimers();
+    expect(await screen.findByText("back-again.txt")).toBeTruthy();
+  });
+
   it("stops listening when the view goes away", async () => {
     await view();
     expect(data.localChanged).toHaveLength(1);
+    expect(data.localSync).toHaveLength(1);
     cleanup();
     await act(async () => {});
     expect(data.localChanged).toHaveLength(0);
+    expect(data.localSync).toHaveLength(0);
   });
 });

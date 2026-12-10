@@ -26,6 +26,7 @@ import {
   promoteIndexOnly,
   onIngestProgress,
   onLocalChanged,
+  onLocalSync,
   rebuildIndex,
   ackRebuildReport,
   clearRebuildActivity,
@@ -595,17 +596,27 @@ export function DocumentsView({ onReviewClick }: Props) {
   // A watched local folder changed under an open list: a rename (its new name), a delete or a move
   // out. Arrivals already come through the landings above; this re-reads the list for the rest, once
   // per burst of watcher batches rather than once per batch.
+  //
+  // The end of a local-folder run re-reads too. A run can bring BACK a row the watcher marked missing
+  // moments earlier (on macOS a folder renamed in place can first be seen as gone, and the walk that
+  // follows finds the same files again), and a row coming back is neither a landing nor a
+  // `local://changed`, so without this the open list would keep saying "Source missing".
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const stop = subscribeUntilCleanup(() =>
-      onLocalChanged(() => {
-        clearTimeout(timer);
-        timer = setTimeout(() => void refresh({ reap: false }), LOCAL_CHANGE_SETTLE_MS);
+    const reread = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void refresh({ reap: false }), LOCAL_CHANGE_SETTLE_MS);
+    };
+    const stop = subscribeUntilCleanup(() => onLocalChanged(reread));
+    const stopRuns = subscribeUntilCleanup(() =>
+      onLocalSync((event) => {
+        if (event.type === "finished") reread();
       }),
     );
     return () => {
       clearTimeout(timer);
       stop();
+      stopRuns();
     };
     // refresh is stable for this component's lifetime, as in the rebuild subscription above.
   }, []);
