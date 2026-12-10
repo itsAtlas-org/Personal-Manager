@@ -473,17 +473,19 @@ pub fn plan_adoptions(
 ) -> Vec<(String, String)> {
     let present: std::collections::HashSet<&str> =
         files.iter().map(|f| f.source_id.as_str()).collect();
+    // By path, so a volume that re-ids every file at once (a new device number) stays linear.
+    let mut at: HashMap<&str, Vec<PathHolder>> = HashMap::new();
+    for h in holders {
+        at.entry(h.external_ref.as_str())
+            .or_default()
+            .push(h.clone());
+    }
     files
         .iter()
         .filter(|f| !known.contains_key(&f.source_id))
         .filter_map(|f| {
-            let path = f.abs_path.to_string_lossy();
-            let here: Vec<PathHolder> = holders
-                .iter()
-                .filter(|h| h.external_ref == path)
-                .cloned()
-                .collect();
-            successor(&here, |id| present.contains(id))
+            let here = at.get(f.abs_path.to_string_lossy().as_ref())?;
+            successor(here, |id| present.contains(id))
                 .map(|h| (h.source_id.clone(), f.source_id.clone()))
         })
         .collect()
