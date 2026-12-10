@@ -281,11 +281,25 @@ describe("ModelPicker when the catalogue cannot be fetched", () => {
     // Closing and opening the menu is the way to try again, and a try that works fills the list.
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByPlaceholderText("Search models…")).toBeNull());
-    listModels.mockResolvedValue([]);
+    listModels.mockResolvedValue([
+      {
+        id: "vendor/back-again",
+        name: "Back Again",
+        description: "",
+        context_length: 1000,
+        prompt_price: 1,
+        completion_price: 1,
+        input_modalities: ["text"],
+      },
+    ]);
     fireEvent.click(trigger);
-    await screen.findByPlaceholderText("Search models…");
-    await waitFor(() => expect(listModels).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.queryByText(/Couldn't load models/)).toBeNull());
+    // The search text may outlive the menu; clear it so the list is not filtered.
+    fireEvent.change(await screen.findByPlaceholderText("Search models…"), {
+      target: { value: "" },
+    });
+    expect(await screen.findByText("Back Again")).toBeTruthy();
+    expect(listModels).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Couldn't load models/)).toBeNull();
   });
 });
 

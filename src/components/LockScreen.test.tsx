@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The launch lock prompts by itself ONCE, when it appears. The app behind it re-renders while it is up
+// (status polls, the updater, the mod list) and passes a new `onUnlocked` function each time; that
+// must not bring the OS prompt back after the person dismissed it.
+
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const unlockApp = vi.hoisted(() => vi.fn());
+vi.mock("../lib/ipc", () => ({ unlockApp: () => unlockApp() }));
+vi.mock("../kit/theme", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useTheme: () => ({
+    system: "slate",
+    mode: "dark",
+    modePref: "system",
+    modeSource: "system",
+    accent: "mono",
+    depth: "standard",
+    autoLocation: "",
+    teachVisible: true,
+    setSystem: () => {},
+    setModePref: () => {},
+    setAccent: () => {},
+    setDepth: () => {},
+    setAutoLocation: () => {},
+    setTeachVisible: () => {},
+  }),
+}));
+
+import { LockScreen } from "./LockScreen";
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("the launch lock screen", () => {
+  it("prompts once by itself, however often the app behind it re-renders", async () => {
+    unlockApp.mockResolvedValue(false); // the person dismissed the OS prompt
+    const first = vi.fn();
+    const view = render(<LockScreen onUnlocked={first} />);
+    expect(await screen.findByText("Verification was cancelled. Try again to continue.")).toBeTruthy();
+    expect(unlockApp).toHaveBeenCalledTimes(1);
+
+    // The app re-renders behind the lock, each time with a new function, as an inline arrow is.
+    for (let i = 0; i < 5; i++) {
+      view.rerender(<LockScreen onUnlocked={() => {}} />);
+      await act(async () => {});
+    }
+    expect(unlockApp).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Verification was cancelled. Try again to continue.")).toBeTruthy();
+
+    // Unlock is the way to try again, and a success calls the function the app passed LAST.
+    const latest = vi.fn();
+    view.rerender(<LockScreen onUnlocked={latest} />);
+    unlockApp.mockResolvedValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
+    await act(async () => {});
+    expect(unlockApp).toHaveBeenCalledTimes(2);
+    expect(latest).toHaveBeenCalledTimes(1);
+    expect(first).not.toHaveBeenCalled();
+  });
+
+  it("offers the way in only when the device cannot verify at all", async () => {
+    unlockApp.mockRejectedValue(new Error("no verifier on this device"));
+    const onUnlocked = vi.fn();
+    const view = render(<LockScreen onUnlocked={onUnlocked} />);
+    expect(await screen.findByText("Couldn't verify on this device.")).toBeTruthy();
+    view.rerender(<LockScreen onUnlocked={onUnlocked} />);
+    await act(async () => {});
+    expect(unlockApp).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Open without verifying" }));
+    expect(onUnlocked).toHaveBeenCalledTimes(1);
+  });
+});

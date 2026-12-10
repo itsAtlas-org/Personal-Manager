@@ -33,6 +33,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Move a folder into one PM keeps up with and its files now show in Documents within seconds, or within a minute when other folders PM keeps up with are busy or you move in several one after another. Before, they could take up to 15 minutes, or until you pressed Sync now.",
       "A new PM whose first documents came from a folder or a cloud account no longer asks you to rebuild the search index. Nothing needed rebuilding.",
       "When OpenRouter's model list cannot be fetched (no connection, for one), an open model menu in Settings › AI & Models no longer asks for it over and over. It asks once each time you open the menu.",
+      "With the app lock on, the unlock prompt comes up once when PM opens. Before, it could come back by itself after you dismissed it.",
     ],
   },
   {

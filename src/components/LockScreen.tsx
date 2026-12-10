@@ -19,6 +19,14 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
   const [detail, setDetail] = useState<string | null>(null);
   // Stop overlapping prompts from a double-click or StrictMode's double-mounted effect.
   const inFlight = useRef(false);
+  // The app passes a new `onUnlocked` function on every render. Read through a ref, it stays out of
+  // `attempt`'s dependencies, so the automatic prompt below really runs once. With it in them, every
+  // re-render of the app behind this screen (a status poll is enough) prompted again, also after the
+  // person had dismissed the prompt.
+  const onUnlockedRef = useRef(onUnlocked);
+  useEffect(() => {
+    onUnlockedRef.current = onUnlocked;
+  });
 
   const attempt = useCallback(async () => {
     if (inFlight.current) return;
@@ -28,7 +36,7 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
     try {
       const ok = await unlockApp();
       if (ok) {
-        onUnlocked();
+        onUnlockedRef.current();
         return;
       }
       setPhase("canceled");
@@ -38,7 +46,7 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
     } finally {
       inFlight.current = false;
     }
-  }, [onUnlocked]);
+  }, []);
 
   // Prompt automatically the first time the lock screen appears.
   useEffect(() => {
