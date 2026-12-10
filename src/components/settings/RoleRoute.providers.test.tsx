@@ -229,6 +229,52 @@ describe("the picker's direct rows", () => {
     expect(within(screen.getByRole("dialog")).queryByText(/Mythos/)).toBeNull();
   });
 
+  it("says which models the key's own list leaves out, and keeps them selectable", () => {
+    const view = anthropicView({
+      key_check: {
+        at: "2026-11-26T10:00:00Z",
+        outcome: "ok",
+        listed: [SONNET.id, HAIKU.id],
+        listed_total: 2,
+      },
+    });
+    show([orRow("a/one")], directState({ view }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a model to Chat" }));
+    const dialog = within(screen.getByRole("dialog"));
+    const opus = dialog.getByRole("button", { name: new RegExp(OPUS.name) }) as HTMLButtonElement;
+    expect(opus.textContent).toContain("Not in your key's list");
+    expect(opus.disabled).toBe(false);
+    expect(opus.getAttribute("aria-disabled")).toBeNull();
+    const sonnet = dialog.getByRole("button", { name: new RegExp(SONNET.name) });
+    expect(sonnet.textContent).not.toContain("Not in your key's list");
+  });
+
+  it("says nothing about the key's list when the last check couldn't read one", () => {
+    // A restricted key is saved and usable, but PM has no list of what it can see.
+    const view = anthropicView({
+      key_check: { at: "2026-11-26T10:00:00Z", outcome: "restricted", listed: [], listed_total: 0 },
+    });
+    show([orRow("a/one")], directState({ view }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a model to Chat" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("button", { name: new RegExp(OPUS.name) })).toBeTruthy();
+    expect(dialog.queryByText("Not in your key's list")).toBeNull();
+  });
+
+  it("gives a model's retirement date in its row, day first", () => {
+    const view = anthropicView({
+      models: [FABLE, OPUS, { ...SONNET, retires_on: "2027-03-01" }, HAIKU],
+    });
+    show([orRow("a/one")], directState({ view }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a model to Chat" }));
+    const dialog = within(screen.getByRole("dialog"));
+    const sonnet = dialog.getByRole("button", { name: new RegExp(SONNET.name) });
+    expect(sonnet.textContent).toContain("Retires 01-03-2027");
+    expect(dialog.getByRole("button", { name: new RegExp(OPUS.name) }).textContent).not.toContain(
+      "Retires",
+    );
+  });
+
   it("shows Fable's warning in its picker row", () => {
     show([orRow("a/one")], directState({ view: anthropicView() }));
     fireEvent.click(screen.getByRole("button", { name: "Add a model to Chat" }));

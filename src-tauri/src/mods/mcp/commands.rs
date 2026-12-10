@@ -199,13 +199,14 @@ pub(super) fn switch_checked<H: Host>(host: &H, on: bool, offered: bool) -> Resu
 pub(super) fn connect<H: Host>(
     host: &H,
     command: &str,
+    data_dir: Option<&str>,
     name: &str,
     scopes: &[String],
 ) -> Result<Connected> {
     let (client_id, token) = with_here(host, |conn, here| {
         clients::mint(conn, here, name, scopes).map_err(fault)
     })?;
-    let snippet = snippet(command, &token);
+    let snippet = snippet(command, &token, data_dir);
     Ok(Connected {
         client_id,
         token,
@@ -220,6 +221,7 @@ pub(super) fn connect_checked<H: Host>(
     name: &str,
     scopes: &[String],
     offered: bool,
+    data_dir: Option<&str>,
     command: impl FnOnce() -> Option<String>,
 ) -> Result<Connected> {
     if !offered {
@@ -227,7 +229,7 @@ pub(super) fn connect_checked<H: Host>(
     }
     // Worked out BEFORE anything is made: a refusal leaves no app that nothing can start.
     let command = command().ok_or_else(no_launcher)?;
-    connect(host, &command, name, scopes)
+    connect(host, &command, data_dir, name, scopes)
 }
 
 /// Take an app away: its row, this device's pairing.
@@ -241,13 +243,24 @@ pub(super) fn revoke<H: Host>(host: &H, id: i64) -> Result<()> {
 
 /// The config text for an app's MCP client: PM's own binary with `--mcp`, the token in the
 /// environment the client gives the shim (never in its arguments, which any program can list).
-fn snippet(command: &str, token: &str) -> String {
+///
+/// `data_dir` is a dev build's own data folder ([`crate::paths::data_dir_override_text`]; always
+/// `None` in a release build). The shim finds PM's socket through the same `PM_DATA_DIR` variable
+/// (`mcp_shim::data_dir`), and the app starts it with only the environment written here, so without
+/// the line a dev build's shim looked for the socket in the REAL data folder and found the installed
+/// PM, or nothing.
+fn snippet(command: &str, token: &str, data_dir: Option<&str>) -> String {
+    let mut env = serde_json::Map::new();
+    env.insert("PM_MCP_TOKEN".to_owned(), json!(token));
+    if let Some(dir) = data_dir {
+        env.insert("PM_DATA_DIR".to_owned(), json!(dir));
+    }
     let config = json!({
         "mcpServers": {
             "personal-manager": {
                 "command": command,
                 "args": ["--mcp"],
-                "env": { "PM_MCP_TOKEN": token },
+                "env": env,
             }
         }
     });
@@ -314,7 +327,16 @@ pub async fn mcp_connect_app(
     scopes: Vec<String>,
 ) -> Result<Connected> {
     blocking(&webview, move |app| {
-        connect_checked(app, &name, &scopes, offered(), this_launch_command)
+        // A dev build's own data folder, for the shim (`snippet`); nothing in a release build.
+        let dev_dir = crate::paths::data_dir_override_text();
+        connect_checked(
+            app,
+            &name,
+            &scopes,
+            offered(),
+            dev_dir.as_deref(),
+            this_launch_command,
+        )
     })
     .await
 }

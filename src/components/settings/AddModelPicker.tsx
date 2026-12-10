@@ -200,6 +200,16 @@ function DirectChoices({
                   {(note ?? m.note) && (
                     <span className="block text-xs text-ink4">{note ?? m.note}</span>
                   )}
+                  {/* Two things the last key check and PM's list know about a model, said before it
+                      is picked (the picker this dialog replaced said both). The row stays
+                      selectable: the key's list may be out of date, and a retiring model still
+                      answers until its day. */}
+                  {m.unlisted && (
+                    <span className="block text-xs text-ink3">Not in your key&apos;s list</span>
+                  )}
+                  {m.retires && (
+                    <span className="block text-xs text-st-due">Retires {m.retires}</span>
+                  )}
                   {taken && <span className="block text-xs text-ink3">Already in your list</span>}
                 </span>
               </Button>

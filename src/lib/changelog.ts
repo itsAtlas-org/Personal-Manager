@@ -24,6 +24,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.218.1-alpha",
+    date: "2026-12-08",
+    highlights: [
+      "Connected apps now says plainly what ticking Calendar events shares: events you marked private are included, and an event's location can hold a meeting link. Who is invited is still never shared.",
+      "A fresh install of PM now refuses any list of mods older than the one published on 4 December, so it can't be handed an out-of-date list.",
+      "Add a model says again when a model isn't in your key's own list, and when it is due to retire. You can still pick it.",
+      "On Linux and Mac, the first screen no longer points you at Share with other accounts, which only Windows has. When a shared vault's folder won't open, PM no longer blames Windows or hands out Windows commands there, and every message that sent you to Settings → Vault now names the page it is on, Data & Security.",
+      "In the installed app, some rarer Cyrillic letters fell back to a system font. They now show in PM's own fonts.",
+      "Security updates: the library PM reads and writes JSON with, a helper inside the document engine, and two tools used only to build PM. The next time PM needs its document engine it sets it up again, once; that takes a moment and needs the internet. Documents offers Set it up now if you'd rather do it first.",
+      "Under the hood: a test build of PM now gives a connected app the right data folder.",
+    ],
+  },
+  {
     version: "3.218.0-alpha",
     date: "2026-11-30",
     highlights: [

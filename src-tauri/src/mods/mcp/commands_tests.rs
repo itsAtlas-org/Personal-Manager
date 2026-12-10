@@ -72,7 +72,7 @@ fn the_state_of_a_fresh_vault_is_off_with_no_apps() {
 #[test]
 fn the_state_never_contains_a_token_or_its_hash() {
     let (host, here) = rig();
-    let made = connect(&host, CMD, "Desk", &scopes(&["tasks.read"])).unwrap();
+    let made = connect(&host, CMD, None, "Desk", &scopes(&["tasks.read"])).unwrap();
     let hash: String = host.sql(|c| {
         c.query_row("SELECT token_hash FROM mcp_clients", [], |r| r.get(0))
             .unwrap()
@@ -95,6 +95,7 @@ fn the_state_lists_an_app_with_its_scopes_and_whether_this_device_holds_its_pair
     let made = connect(
         &host,
         CMD,
+        None,
         "Desk",
         &scopes(&["tasks.read", "calendar.read"]),
     )
@@ -124,7 +125,7 @@ fn no_open_vault_is_the_no_store_refusal() {
     assert_eq!(read_state(&host).unwrap_err().code, Code::NoStore);
     assert_eq!(switch(&host, true).unwrap_err().code, Code::NoStore);
     assert_eq!(
-        connect(&host, CMD, "Desk", &scopes(&["tasks.read"]))
+        connect(&host, CMD, None, "Desk", &scopes(&["tasks.read"]))
             .unwrap_err()
             .code,
         Code::NoStore
@@ -137,7 +138,7 @@ fn no_open_vault_is_the_no_store_refusal() {
 #[test]
 fn the_switch_is_this_devices_file_and_off_keeps_the_apps() {
     let (host, here) = rig();
-    connect(&host, CMD, "Desk", &scopes(&["tasks.read"])).unwrap();
+    connect(&host, CMD, None, "Desk", &scopes(&["tasks.read"])).unwrap();
     assert!(!read_state(&host).unwrap().on);
     switch(&host, true).unwrap();
     assert!(read_state(&host).unwrap().on);
@@ -166,7 +167,7 @@ fn the_switch_is_this_devices_file_and_off_keeps_the_apps() {
 #[test]
 fn a_build_that_does_not_offer_it_answers_a_hidden_state_even_with_the_switch_on() {
     let (host, here) = rig();
-    connect(&host, CMD, "Desk", &scopes(&["tasks.read"])).unwrap();
+    connect(&host, CMD, None, "Desk", &scopes(&["tasks.read"])).unwrap();
     switch(&host, true).unwrap();
     // A debug build on the same data folder wrote this: the file says on, an app is paired.
     assert!(device::device_state(&here).on);
@@ -182,15 +183,20 @@ fn a_build_that_does_not_offer_it_answers_a_hidden_state_even_with_the_switch_on
 #[test]
 fn a_build_that_does_not_offer_it_refuses_on_and_connecting_but_always_allows_off_and_revoke() {
     let (host, here) = rig();
-    let made = connect(&host, CMD, "Desk", &scopes(&["tasks.read"])).unwrap();
+    let made = connect(&host, CMD, None, "Desk", &scopes(&["tasks.read"])).unwrap();
     // On is refused and writes nothing.
     let e = switch_checked(&host, true, false).unwrap_err();
     assert_eq!(e.code, Code::NotAllowed);
     assert!(!device::device_state(&here).on);
     // Connecting is refused whole: no row, no pairing, and the launcher is never asked.
-    let e = connect_checked(&host, "Laptop", &scopes(&["tasks.read"]), false, || {
-        panic!("the launcher is not asked where nothing is offered")
-    })
+    let e = connect_checked(
+        &host,
+        "Laptop",
+        &scopes(&["tasks.read"]),
+        false,
+        None,
+        || panic!("the launcher is not asked where nothing is offered"),
+    )
     .unwrap_err();
     assert_eq!(e.code, Code::NotAllowed);
     assert_eq!(rows(&host), 1);
@@ -208,12 +214,20 @@ fn a_build_that_does_not_offer_it_refuses_on_and_connecting_but_always_allows_of
 #[test]
 fn an_offering_build_connects_through_the_checked_path_and_a_missing_launcher_makes_nothing() {
     let (host, _here) = rig();
-    let ok = connect_checked(&host, "Desk", &scopes(&["tasks.read"]), true, || {
+    let ok = connect_checked(&host, "Desk", &scopes(&["tasks.read"]), true, None, || {
         Some(CMD.to_owned())
     })
     .unwrap();
     assert!(ok.snippet.contains(CMD));
-    let e = connect_checked(&host, "Laptop", &scopes(&["tasks.read"]), true, || None).unwrap_err();
+    let e = connect_checked(
+        &host,
+        "Laptop",
+        &scopes(&["tasks.read"]),
+        true,
+        None,
+        || None,
+    )
+    .unwrap_err();
     assert_eq!(e.code, Code::NotAllowed);
     assert_eq!(rows(&host), 1, "a refusal leaves no app nothing can start");
 }
@@ -231,7 +245,12 @@ fn every_command_passes_the_build_check_to_the_function_that_gates_on_it() {
     assert!(body("mcp_state").contains("read_state)"));
     assert!(include_str!("commands.rs").contains("    read_state_if(host, offered())\n"));
     assert!(body("mcp_set_on").contains("switch_checked(app, on, offered())"));
-    assert!(body("mcp_connect_app").contains("offered(), this_launch_command"));
+    // One argument to a line now, so the body is read with its line breaks folded to spaces.
+    let connect = body("mcp_connect_app")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(connect.contains("offered(), dev_dir.as_deref(), this_launch_command"));
 }
 
 // --- Connecting ---------------------------------------------------------------------------------
@@ -242,6 +261,7 @@ fn connecting_pairs_the_app_and_answers_with_the_token_inside_the_config() {
     let made = connect(
         &host,
         CMD,
+        None,
         "Desk",
         &scopes(&["tasks.read", "projects.read", "calendar.read"]),
     )
@@ -269,6 +289,31 @@ fn connecting_pairs_the_app_and_answers_with_the_token_inside_the_config() {
 }
 
 #[test]
+fn a_dev_build_on_its_own_folder_names_it_in_the_config_for_the_shim() {
+    // The shim an app starts gets only the environment the config gives it, and finds PM's socket
+    // through `PM_DATA_DIR` (`mcp_shim::data_dir`). A release build never has a folder to pass.
+    const COPY: &str = "/somewhere/pm-test-copy";
+    let (host, _here) = rig();
+    let made = connect_checked(
+        &host,
+        "Desk",
+        &scopes(&["tasks.read"]),
+        true,
+        Some(COPY),
+        || Some(CMD.to_owned()),
+    )
+    .unwrap();
+    let config: Value = serde_json::from_str(&made.snippet).unwrap();
+    let env = config["mcpServers"]["personal-manager"]["env"]
+        .as_object()
+        .unwrap();
+    assert_eq!(env["PM_DATA_DIR"], COPY);
+    assert_eq!(env["PM_MCP_TOKEN"], made.token.as_str());
+    assert_eq!(env.len(), 2);
+    assert_eq!(made.snippet.matches(&made.token).count(), 1);
+}
+
+#[test]
 fn connecting_refuses_calendar_details_unknown_scopes_and_no_scopes_and_makes_nothing() {
     let (host, here) = rig();
     for bad in [
@@ -279,7 +324,7 @@ fn connecting_refuses_calendar_details_unknown_scopes_and_no_scopes_and_makes_no
         scopes(&[""]),
         scopes(&[]),
     ] {
-        let e = connect(&host, CMD, "Desk", &bad).unwrap_err();
+        let e = connect(&host, CMD, None, "Desk", &bad).unwrap_err();
         assert_eq!(e.code, Code::BadRequest, "{bad:?}");
     }
     assert_eq!(rows(&host), 0);
@@ -290,18 +335,18 @@ fn connecting_refuses_calendar_details_unknown_scopes_and_no_scopes_and_makes_no
 fn connecting_refuses_a_blank_or_overlong_name() {
     let (host, _here) = rig();
     for bad in ["", "   ", &"x".repeat(61)] {
-        let e = connect(&host, CMD, bad, &scopes(&["tasks.read"])).unwrap_err();
+        let e = connect(&host, CMD, None, bad, &scopes(&["tasks.read"])).unwrap_err();
         assert_eq!(e.code, Code::BadRequest, "{bad:?}");
     }
     assert_eq!(rows(&host), 0);
-    connect(&host, CMD, &"x".repeat(60), &scopes(&["tasks.read"])).unwrap();
+    connect(&host, CMD, None, &"x".repeat(60), &scopes(&["tasks.read"])).unwrap();
 }
 
 #[test]
 fn a_refusal_never_carries_a_token_or_a_path() {
     let (host, _here) = rig();
-    let first = connect(&host, CMD, "Desk", &scopes(&["tasks.read"])).unwrap();
-    let e = connect(&host, CMD, "Desk", &scopes(&["calendar.details"])).unwrap_err();
+    let first = connect(&host, CMD, None, "Desk", &scopes(&["tasks.read"])).unwrap();
+    let e = connect(&host, CMD, None, "Desk", &scopes(&["calendar.details"])).unwrap_err();
     let said = format!("{} {:?}", e.message, e);
     assert!(!said.contains("pmcp_"));
     assert!(!said.contains(&first.token));
@@ -311,7 +356,7 @@ fn a_refusal_never_carries_a_token_or_a_path() {
 #[test]
 fn a_connected_apps_debug_text_leaves_the_token_out() {
     let (host, _here) = rig();
-    let made = connect(&host, CMD, "Desk", &scopes(&["tasks.read"])).unwrap();
+    let made = connect(&host, CMD, None, "Desk", &scopes(&["tasks.read"])).unwrap();
     let text = format!("{made:?}");
     assert!(!text.contains("pmcp_"));
     assert!(!text.contains(made.token.strip_prefix("pmcp_").unwrap()));
@@ -322,8 +367,8 @@ fn a_connected_apps_debug_text_leaves_the_token_out() {
 #[test]
 fn revoking_deletes_the_row_and_the_pairing_and_a_second_time_is_no_error() {
     let (host, here) = rig();
-    let a = connect(&host, CMD, "Desk", &scopes(&["tasks.read"])).unwrap();
-    let b = connect(&host, CMD, "Laptop", &scopes(&["tasks.read"])).unwrap();
+    let a = connect(&host, CMD, None, "Desk", &scopes(&["tasks.read"])).unwrap();
+    let b = connect(&host, CMD, None, "Laptop", &scopes(&["tasks.read"])).unwrap();
     revoke(&host, a.client_id).unwrap();
     assert_eq!(rows(&host), 1);
     assert!(device::device_state(&here)
@@ -354,7 +399,7 @@ fn revoking_a_row_this_device_never_paired_removes_it_from_the_store() {
 #[test]
 fn a_revoked_apps_token_no_longer_verifies() {
     let (host, here) = rig();
-    let made = connect(&host, CMD, "Desk", &scopes(&["tasks.read"])).unwrap();
+    let made = connect(&host, CMD, None, "Desk", &scopes(&["tasks.read"])).unwrap();
     switch(&host, true).unwrap();
     assert!(host
         .sql(|c| clients::verify(c, &here, &made.token))

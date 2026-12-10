@@ -723,15 +723,15 @@ pub struct AppState {
 /// The sentence a command gets when it needs the store but the session is closed. Pure
 /// so it unit-tests: `None` keeps today's "the vault is locked" (a passphrase vault
 /// awaiting unlock); a Denied fault names the real problem and the way out; anything
-/// else surfaces its own message with a pointer to the Vault settings.
+/// else surfaces its own message with a pointer to Settings → Data & Security, where the vault is.
 pub(crate) fn session_unavailable_message(fault: Option<&error::VaultFault>) -> String {
     match fault {
         None => "the vault is locked".to_string(),
         Some(f) if f.code == error::VaultFaultCode::Denied => format!(
-            "PM lost access to the vault folder — {} — use Repair access in Settings → Vault",
+            "PM lost access to the vault folder — {} — use Repair access in Settings → Data & Security",
             f.message
         ),
-        Some(f) => format!("{} — check Settings → Vault", f.message),
+        Some(f) => format!("{} — check Settings → Data & Security", f.message),
     }
 }
 
@@ -1654,7 +1654,7 @@ pub fn run() {
                     } else {
                         match fault.code {
                             error::VaultFaultCode::Denied => format!(
-                                "Windows is refusing this account access to your vault at \
+                                "This computer is refusing this account access to your vault at \
                                  {root} — your documents are still there, nothing has been \
                                  deleted. Repair access below, or the vault's owner may need \
                                  to re-add this account"
@@ -2556,7 +2556,8 @@ mod tests {
                 .into(),
         };
         let msg = session_unavailable_message(Some(&denied));
-        assert!(msg.contains("Repair access"));
+        // The button, and the page it is on today ("Settings → Vault" named a page long gone).
+        assert!(msg.contains("Repair access in Settings → Data & Security"));
         assert!(msg.contains("C:/shared"));
         assert!(!msg.contains("the vault is locked"));
         // Any other fault surfaces its own message with a Settings pointer.
@@ -2568,7 +2569,7 @@ mod tests {
         };
         let msg = session_unavailable_message(Some(&other));
         assert!(msg.contains("disk I/O error"));
-        assert!(msg.contains("Settings"));
+        assert!(msg.contains("check Settings → Data & Security"));
     }
 
     #[test]

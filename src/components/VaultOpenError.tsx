@@ -4,7 +4,7 @@
 // The vault open-error gate (spec §2; B1-6): shown when the store *failed to open* at boot.
 // The carried `VaultFault` decides the story and the actions (issue #343):
 //
-//  - "denied"   — Windows is refusing this account access to the (usually shared) folder.
+//  - "denied"   — the computer is refusing this account access to the (usually shared) folder.
 //                 The data is intact; Repair access is the primary action, never deletion.
 //  - "no-vault"/"not-found" — the pointed folder no longer holds a vault (moved, deleted,
 //                 or an unplugged drive). Try again / step back to a vault on this account.
@@ -154,7 +154,7 @@ export function VaultOpenError({
         </h1>
         <p className="mt-1 max-w-xs text-sm text-ink4">
           {denied
-            ? "Windows is refusing this account access to the vault folder. Your documents " +
+            ? "This computer is refusing this account access to the vault folder. Your documents " +
               "are still there and still encrypted — nothing has been deleted."
             : newer
               ? "A newer version of PM wrote this vault, so this version can't open it. Your " +

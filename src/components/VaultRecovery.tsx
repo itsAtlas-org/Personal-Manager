@@ -17,6 +17,7 @@ import { useState } from "react";
 import { acknowledgeDeletedSharedVault, repairVaultAccess } from "../lib/ipc";
 import type { DeletedVaultNotice as DeletedNotice, VaultStatus } from "../lib/types";
 import { formatDateOnly } from "../lib/format";
+import { PLATFORM } from "../lib/setupGuide";
 import { Button, Callout, Dialog } from "./ui";
 
 /** The admin fallback recipe for `path`, shown when in-app repair fails. `%USERNAME%`
@@ -100,25 +101,43 @@ export function RepairAccessButton({
       {failure && (
         <div className="w-full rounded-[var(--radius)] border border-border bg-surface p-3 text-left">
           <p className="break-words text-xs text-st-due">{failure}</p>
-          <p className="mt-2 text-xs text-ink3">
-            PM couldn't repair it from this account. If this vault is <strong>yours</strong>, open
-            PowerShell as Administrator (Win+X → Terminal (Admin)), run the line below, then try
-            again:
-          </p>
-          {recipe && (
-            <div className="mt-2 space-y-2">
-              <CommandLine command={recipe.grant} />
-              <p className="text-xs text-ink4">
-                If Windows still says access is denied, take ownership first, then re-run the line
-                above:
+          {/* The recipe is PowerShell and the re-add path is the Windows-only "Manage sharing", so
+              a Mac or Linux is told what has to change and not handed commands that can't run. */}
+          {PLATFORM === "windows" ? (
+            <>
+              <p className="mt-2 text-xs text-ink3">
+                PM couldn't repair it from this account. If this vault is <strong>yours</strong>,
+                open PowerShell as Administrator (Win+X → Terminal (Admin)), run the line below,
+                then try again:
               </p>
-              <CommandLine command={recipe.takeown} />
-            </div>
+              {recipe && (
+                <div className="mt-2 space-y-2">
+                  <CommandLine command={recipe.grant} />
+                  <p className="text-xs text-ink4">
+                    If Windows still says access is denied, take ownership first, then re-run the
+                    line above:
+                  </p>
+                  <CommandLine command={recipe.takeown} />
+                </div>
+              )}
+              <p className="mt-2 text-xs text-ink4">
+                If someone else set the vault up, ask them to open PM on their account and re-add
+                you: Settings → Data &amp; Security → Manage sharing.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="mt-2 text-xs text-ink3">
+                PM couldn't repair it from this account. If this vault is <strong>yours</strong>,
+                give this account read and write access to the vault's folder again, from the
+                account that owns the folder or as an administrator, then try again.
+              </p>
+              <p className="mt-2 text-xs text-ink4">
+                If someone else set the vault up, ask them to give your account access to the folder
+                again.
+              </p>
+            </>
           )}
-          <p className="mt-2 text-xs text-ink4">
-            If someone else set the vault up, ask them to open PM on their account and re-add you:
-            Settings → Vault → Manage sharing.
-          </p>
         </div>
       )}
     </div>
@@ -228,7 +247,7 @@ export function DetachConfirm({
       </p>
       <p className="mt-3 text-xs text-ink4">
         Nothing{folder ? ` in ${folder}` : " in the shared folder"} is deleted. You can rejoin it
-        any time from Settings → Vault with the passphrase.
+        any time from Settings → Data &amp; Security with the passphrase.
       </p>
     </Dialog>
   );

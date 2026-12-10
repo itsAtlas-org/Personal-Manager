@@ -180,7 +180,7 @@ Two supply-chain rules contributors hit most often:
   chain hole.
 - **A new Rust dependency's licence must be allow-listed in *two* places** —
   `src-tauri/deny.toml` (the PR gate) **and** `src-tauri/about.toml` (the release
-  NOTICE). Miss the second and a green PR still fails at release time.
+  NOTICE). Miss the second and the PR's NOTICE step fails (`just notice-rust` checks it locally).
 
 ---
 

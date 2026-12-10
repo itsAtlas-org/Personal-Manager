@@ -211,6 +211,12 @@ describe("connecting an app", () => {
     const tasks = SCOPE_CHOICES.find((s) => s.id === "tasks.read")!.detail;
     expect(tasks).toMatch(/notes/);
     expect(tasks).toMatch(/only if you tick/);
+    // Nor does the calendar line: an event marked private goes too, and a location can be a link.
+    const events = SCOPE_CHOICES.find((s) => s.id === "calendar.read")!.detail;
+    expect(screen.getByText(events)).toBeTruthy();
+    expect(events).toMatch(/marked private/);
+    expect(events).toMatch(/meeting link/);
+    expect(events).toMatch(/Never who is invited/);
     // And nothing offers to change anything.
     expect(screen.queryByText(/write/i)).toBeNull();
   });

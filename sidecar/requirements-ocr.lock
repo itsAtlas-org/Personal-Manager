@@ -22,7 +22,7 @@
 # pm-lock: 1
 # pm-python-floor: 3.12
 # pm-input: sidecar/requirements-optional.txt@sha256:687fa3d6278b28bd596ae84a9c46fc7a6491fafa6abf969f3f18358a8ddc62fd
-# pm-constraint: sidecar/requirements.lock@sha256:8bc95f5c386ed3265e0416bbd3ff78e89a6f06211054c07b930b1454e02288e1
+# pm-constraint: sidecar/requirements.lock@sha256:6d20e0eae4e5d673fb4af9a7ec6026c561ff7c15129b710a716036bc7eea0c63
 # pm-pins: rapidocr==3.10.0 pi-heif==1.4.0
 certifi==2026.10.23 \
     --hash=sha256:a9895e6e2758b371e0545e321a3a8fd1fcfd9829ada8824a936dfb16aaaf36cd \

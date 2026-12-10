@@ -10,6 +10,7 @@
 
 import { useState } from "react";
 import { adoptSharedVault, vaultFaultOf } from "../lib/ipc";
+import { PLATFORM } from "../lib/setupGuide";
 import type { SharedVaultAd } from "../lib/types";
 import { paddedPassphraseHint } from "../lib/vaultPassphrase";
 import { Button, Callout, Input } from "./ui";
@@ -23,11 +24,16 @@ export function joinErrorMessage(e: unknown, passphrase = ""): string {
   const fault = vaultFaultOf(e);
   switch (fault?.code) {
     case "denied":
-      return (
-        "The vault's owner needs to add this Windows account before you can join — on " +
-        "their side: Settings → Vault → Manage sharing. (If this vault is yours, open PM " +
-        "on the account that set it up and use Repair access.)"
-      );
+      // "Manage sharing" and the account picker behind it exist on Windows only (VaultCard), and the
+      // manual join that reaches this message is offered on a Mac and on Linux too, where the folder
+      // was simply not opened to this account.
+      return PLATFORM === "windows"
+        ? "The vault's owner needs to add this Windows account before you can join — on " +
+            "their side: Settings → Data & Security → Manage sharing. (If this vault is yours, " +
+            "open PM on the account that set it up and use Repair access.)"
+        : "This account isn't allowed to open that folder. The vault's owner needs to give " +
+            "this account access to the folder before you can join. (If this vault is yours, " +
+            "open PM on the account that set it up and use Repair access.)";
     case "wrong-passphrase":
       return (
         "That passphrase doesn't match this vault. The folder itself is fine." +

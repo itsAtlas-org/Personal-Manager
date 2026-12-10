@@ -591,6 +591,20 @@ mod tests {
 
     const NOW: &str = "2027-01-15T00:00:00Z";
 
+    /// [`super::accept`] with the minimum at 1. These tests are about the record on disk and use
+    /// small seqs; held to the release's [`MIN_INDEX_SEQ`] they would break each time a release
+    /// raises it. `the_release_s_minimum_is_the_one_accept_uses` covers the real one.
+    fn accept(
+        data_dir: &Path,
+        ring: &KeyRing,
+        index: &[u8],
+        signature: &[u8],
+        now: DateTime<Utc>,
+        origin: Origin,
+    ) -> Outcome {
+        accept_with_minimum(data_dir, ring, index, signature, now, origin, 1)
+    }
+
     fn scratch() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
     }
@@ -623,7 +637,13 @@ mod tests {
         );
         assert_eq!(next.last_good_fetch, Some(now));
         assert_eq!(next.cached.as_ref().unwrap().index, v.bytes);
-        assert_eq!(next.floor(), 3);
+        // The floor is the seen seq, and never below the release's minimum.
+        assert_eq!(next.floor(), MIN_INDEX_SEQ.max(3));
+        let past = IndexState {
+            seq: MIN_INDEX_SEQ + 3,
+            ..next.clone()
+        };
+        assert_eq!(past.floor(), MIN_INDEX_SEQ + 3);
 
         // The same index again: only the fetch time moves.
         let later = now + chrono::Duration::hours(6);
@@ -1178,6 +1198,31 @@ mod tests {
         let out = accept_with_minimum(dir.path(), &ring, &bytes, &sig, t(NOW), Origin::Fetched, 5);
         assert!(out.verdict.unwrap().is_good());
         assert_eq!(load(dir.path(), &ring).state.seq, 5);
+    }
+
+    #[test]
+    fn the_release_s_minimum_is_the_one_accept_uses() {
+        let dir = scratch();
+        let keys = Keys::new();
+        let ring = keys.ring();
+        // A first run: an authentic index one below the release's minimum is refused, and nothing
+        // is written.
+        let below = MIN_INDEX_SEQ - 1;
+        let (bytes, sig) = signed(&good_index(below), &keys.main);
+        let out = super::accept(dir.path(), &ring, &bytes, &sig, t(NOW), Origin::Fetched);
+        assert_eq!(
+            out.verdict,
+            Ok(Verdict::Refused(Stale::BelowMinimum {
+                seq: below,
+                minimum: MIN_INDEX_SEQ
+            }))
+        );
+        assert!(!state_path(dir.path()).exists());
+        // The minimum itself is taken.
+        let (bytes, sig) = signed(&good_index(MIN_INDEX_SEQ), &keys.main);
+        let out = super::accept(dir.path(), &ring, &bytes, &sig, t(NOW), Origin::Fetched);
+        assert!(out.verdict.unwrap().is_good());
+        assert_eq!(load(dir.path(), &ring).state.seq, MIN_INDEX_SEQ);
     }
 
     /// The replay a damaged record must not allow: seq 40 with the main key revoked, the file
