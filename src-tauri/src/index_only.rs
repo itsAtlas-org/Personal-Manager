@@ -495,6 +495,23 @@ pub(crate) fn note_rekeys(conn: &Connection, pairs: &[(String, String)]) -> Resu
     Ok(())
 }
 
+/// The ids the noted re-keys move onto `id` in the end (`a→b`, `b→id`: both `a` and `b`), oldest note
+/// last: what a manifest not yet carried may still call the document that now holds `id`. One pass
+/// over the notes, newest first, tracking where each id ends up.
+pub(crate) fn rekeyed_into(conn: &Connection, id: &str) -> Result<Vec<String>> {
+    let pending = pending_rekeys(conn)?;
+    let mut ends: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+    let mut into = Vec::new();
+    for (old, new) in pending.pairs.iter().rev() {
+        let end = ends.get(new.as_str()).copied().unwrap_or(new.as_str());
+        ends.insert(old.as_str(), end);
+        if end == id {
+            into.push(old.clone());
+        }
+    }
+    Ok(into)
+}
+
 /// Clear the notes a write carried, in the caller's transaction.
 fn clear_notes(conn: &Connection, keys: &[String]) -> Result<()> {
     let mut delete = conn.prepare("DELETE FROM settings WHERE key = ?1")?;
@@ -3089,6 +3106,19 @@ mod tests {
             !carry_rekeys(&conn, dir.path(), &cipher).unwrap(),
             "nothing this build can read is owed"
         );
+    }
+
+    #[test]
+    fn the_ids_a_chain_of_notes_moves_onto_an_id_are_every_link_still_heading_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        for pair in [("a", "b"), ("x", "y"), ("b", "c"), ("y", "a")] {
+            note_rekeys(&conn, &[(pair.0.into(), pair.1.into())]).unwrap();
+        }
+        assert_eq!(rekeyed_into(&conn, "c").unwrap(), vec!["b", "a"]);
+        // `y→a` came after `a` had moved on, so `x` and `y` end at `a`, and `a` itself does not.
+        assert_eq!(rekeyed_into(&conn, "a").unwrap(), vec!["y", "x"]);
+        assert!(rekeyed_into(&conn, "b").unwrap().is_empty());
     }
 
     #[test]

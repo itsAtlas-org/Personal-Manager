@@ -420,19 +420,20 @@ pub async fn reset_connector_documents(app: AppHandle) -> Result<usize> {
                     .into(),
             ));
         }
-        let (vault_root, manifest_cipher) = state.manifest_io()?;
         let conn = state.conn()?;
+        let (vault_root, manifest_cipher) = state.manifest_io()?;
         let tx = conn.unchecked_transaction()?;
         let deleted = reset_connector_rows(&tx)?;
         tx.commit()?;
+        // After the commit, like every manifest side effect: an entry outliving its row heals itself,
+        // a row outliving its entry does not. Under the guard, so no flush lands between this read and
+        // write (#1211).
+        index_only::forget_all(&vault_root, &manifest_cipher)?;
         // Released before the duplicate watch is touched, for the lock order `delete_document` names.
         drop(conn);
         for id in &deleted {
             crate::duplicates::forget_document(&app, *id);
         }
-        // After the commit, like every manifest side effect: an entry outliving its row heals itself,
-        // a row outliving its entry does not.
-        index_only::forget_all(&vault_root, &manifest_cipher)?;
         Ok(deleted.len())
     })
     .await?;

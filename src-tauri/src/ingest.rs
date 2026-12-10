@@ -1244,10 +1244,10 @@ pub fn promote_spreadsheet(
 
     // 7. Strip the promoted source from the encrypted manifest so it can't be resurrected as an
     //    index-only ghost. AFTER the commit — the DB mirror already excludes it, so even a racing sync's
-    //    `write_synced` can only re-add it from the file, which this then removes.
-    crate::index_only::forget_source(vault_root, manifest_cipher, &source_id)?;
-
+    //    `write_synced` can only re-add it from the file, which this then removes. Under the DB guard,
+    //    so no flush or re-key carry (#1211) lands between this read and write and is undone.
     let conn = state.conn()?;
+    crate::index_only::forget_source(vault_root, manifest_cipher, &source_id)?;
     load_document(&conn, doc_id)
 }
 
@@ -1651,6 +1651,8 @@ pub fn ingest_note_document(
     // A promoted legacy note must be stripped from the encrypted manifest so the DB-∪-file union can't
     // resurrect it as an index-only ghost. AFTER the commit (mirror already excludes it). Idempotent.
     if matches!(&existing, Some(e) if e.source_type == SOURCE_TYPE_INDEX_ONLY) {
+        // Under the DB guard, like every manifest write (#1211).
+        let _guard = state.conn()?;
         crate::index_only::forget_source(vault_root, manifest_cipher, &source_id)?;
     }
     // Remove a stale prior vault file if the on-disk name changed (a vault re-key) — never a synthetic
