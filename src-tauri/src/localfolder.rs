@@ -2496,14 +2496,18 @@ async fn upsert_local_path(
         let conn = state.conn()?;
         known_item(&conn, &source_id)?
     };
+    // A rename or move moves the pointer (and maybe the title, #1205) without touching the content, so
+    // its outcome reads `NoChange`; the row did change, though, and the `local://changed` this feeds is
+    // what an open Documents list re-reads on. The walk never comes through here, so a sync still
+    // raises no event per file.
+    let moved = plan_file(known.as_ref(), &file.abs_path.to_string_lossy(), None)
+        .renamed_to
+        .is_some();
     // A single watcher event: flush its manifest change immediately (no O(n²) loop to batch here).
     let mut manifest_flush = connector_sync::ManifestFlusher::new(app);
     let outcome = reconcile_present_file(app, &file, known.as_ref(), &mut manifest_flush).await?;
     manifest_flush.flush()?;
-    Ok(matches!(
-        outcome,
-        PresentOutcome::Indexed | PresentOutcome::Updated
-    ))
+    Ok(moved || matches!(outcome, PresentOutcome::Indexed | PresentOutcome::Updated))
 }
 
 /// Reconcile a removed path → soft-delete the item that pointed at it (by stored external ref, since a
