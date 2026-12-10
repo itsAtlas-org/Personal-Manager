@@ -1293,34 +1293,24 @@ impl AppState {
         }
     }
 
-    /// Carry a set of source-id changes made in the DB into the portable manifest, so they survive a
-    /// Rebuild (#711).
-    ///
-    /// The two halves are not interchangeable. A **retired** id is a document that no longer exists,
-    /// so it is stripped ([`index_only::forget_source`]); a **re-keyed** one is the same document
-    /// under a new id, so it is renamed in place — stripping it would throw away the user's filing.
-    /// A re-key is noted in its own transaction ([`index_only::rekey_document`]), and carried here
-    /// under the DB guard `conn` is ([`index_only::carry_rekeys`]).
+    /// Strip the ids a sweep at the open retired from the portable manifest, so they are not restored
+    /// by a Rebuild (#711): a **retired** id is a document that no longer exists. A **re-keyed** one is
+    /// the same document under a new id, renamed rather than stripped (stripping would throw away the
+    /// user's filing): each re-key is noted in its own transaction ([`index_only::rekey_document`]),
+    /// and the manifest reconcile below carries the notes, renamed in the file before it is read
+    /// (#1211), so nothing here writes the file DB-first over a filing that is newer in the file.
     ///
     /// Best-effort and logged, like every other step of the open: a manifest write that fails must
     /// not block the vault opening, and the DB is the live truth either way. A retired id that was not
-    /// stripped costs a sweep that runs again next open; a re-key that was not carried stays noted,
-    /// and the manifest reconcile below carries it.
-    fn carry_to_manifest(
-        conn: &rusqlite::Connection,
+    /// stripped costs a sweep that runs again next open.
+    fn strip_from_manifest(
         vault_root: &std::path::Path,
         cipher: &index_only::ManifestCipher,
         retired: &[String],
-        rekeyed: &[(String, String)],
     ) {
         for source_id in retired {
             if let Err(e) = index_only::forget_source(vault_root, cipher, source_id) {
                 eprintln!("index_only: could not strip {source_id} from the manifest ({e})");
-            }
-        }
-        if !rekeyed.is_empty() {
-            if let Err(e) = index_only::carry_rekeys(conn, vault_root, cipher) {
-                eprintln!("index_only: could not re-key the manifest ({e})");
             }
         }
     }
@@ -1351,8 +1341,9 @@ impl AppState {
                 // #711: carry the sweep into the portable manifest. Without this the whole sweep was
                 // a ghost — the DB changed, the file did not, and `reconcile_on_open`'s mirror-∪-file
                 // union below restored what had just been retired. It went unnoticed because the
-                // sweep is idempotent: it simply did the same work again on every open, forever.
-                Self::carry_to_manifest(&conn, &vault_root, &cipher, &s.retired_ids, &s.rekeyed);
+                // sweep is idempotent: it simply did the same work again on every open, forever. Its
+                // re-keys were noted, and `reconcile_on_open` carries them (#1211).
+                Self::strip_from_manifest(&vault_root, &cipher, &s.retired_ids);
             }
             Err(e) => eprintln!("drive: shared-drive twin sweep skipped ({e})"),
         }
@@ -1381,7 +1372,7 @@ impl AppState {
                     "duplicates: folded {} rows into files PM already had",
                     f.folded
                 );
-                Self::carry_to_manifest(&conn, &vault_root, &cipher, &f.retired, &[]);
+                Self::strip_from_manifest(&vault_root, &cipher, &f.retired);
             }
             Ok(_) => {}
             Err(e) => eprintln!("duplicates: identity fold skipped ({e})"),

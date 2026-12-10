@@ -798,6 +798,30 @@ fn apply_classification(conn: &Connection, manifest: &Manifest) -> Result<bool> 
     Ok(minted)
 }
 
+/// The open's carrying write (#1211): the re-keys the DB noted and no write has carried yet (the
+/// process died, or the vault locked, first), renamed in the file itself, before the open reads it
+/// as truth. Only the renames: the file's filing of each moved document stays the file's, so a newer
+/// one (made on another computer) lands on the document under its new id, rather than on nothing
+/// and then under the DB's older one. A full DB-wins write here would override every such filing.
+/// Writes only when a rename changed the file; clears the notes either way.
+fn carry_noted_into_file(
+    conn: &Connection,
+    vault_root: &Path,
+    cipher: &ManifestCipher,
+    mut manifest: Manifest,
+) -> Result<Manifest> {
+    let pending = pending_rekeys(conn)?;
+    if pending.pairs.is_empty() {
+        return Ok(manifest);
+    }
+    if rekey_items(&mut manifest.items, &pending.pairs) > 0 {
+        manifest.items.sort_by(|a, b| a.source_id.cmp(&b.source_id));
+        write_manifest(vault_root, cipher, &manifest)?;
+    }
+    clear_notes(conn, &pending.keys)?;
+    Ok(manifest)
+}
+
 /// Reconcile the encrypted manifest with the DB mirror at session open. The file is the portable
 /// truth for index-only CLASSIFICATION (project/tags/state/pointer/summary) — but NOT the embeddings,
 /// which live only in the DB and come back only via a Rebuild. So: when the file is present, apply
@@ -830,6 +854,7 @@ pub fn reconcile_on_open(
             } else {
                 manifest
             };
+            let manifest = carry_noted_into_file(conn, vault_root, cipher, manifest)?;
             let tx = conn.unchecked_transaction()?;
             let minted = apply_classification(&tx, &manifest)?;
             tx.commit()?;
@@ -838,9 +863,7 @@ pub fn reconcile_on_open(
             // the file (the portable truth). `apply_classification` only flows file→DB; without a pass
             // in the other direction the orphan persists until an unrelated `write_synced`, and a
             // Rebuild-from-manifest before that drops the item entirely. Union the mirror back into the
-            // file when it holds ids the file lacks — gated so a normal boot rewrites nothing. A re-key
-            // noted but never carried (the process died, or the vault locked, first) always leaves the
-            // mirror holding an id the file lacks, so this write is also what carries it (#1211).
+            // file when it holds ids the file lacks — gated so a normal boot rewrites nothing.
             if mirror_has_unfiled(conn, &manifest)? {
                 write_synced(conn, vault_root, cipher)?;
             }
@@ -2910,6 +2933,44 @@ mod tests {
         let ids: Vec<&str> = m.items.iter().map(|i| i.source_id.as_str()).collect();
         assert_eq!(ids, vec!["new"]);
         assert_eq!(m.items[0].project, "Archive");
+    }
+
+    #[test]
+    fn the_open_renames_a_noted_re_key_in_the_file_before_reading_it_as_truth() {
+        // A re-key the DB noted and no write carried (the process died first), while the file filed
+        // the document under its old id more recently than the DB (another computer filed it). The
+        // open renames it in the file before applying it, so that filing lands on the document under
+        // its new id, instead of on nothing and then under the DB's older filing.
+        let dir = tempfile::tempdir().unwrap();
+        let cipher = ManifestCipher::from_master(VAULT_ID, &MASTER);
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        insert_index_only(&conn, "old", "Unsorted");
+        let mut filed = item("old", "Taxes");
+        filed.source_content_hash = Some("bytes-of-the-old-file".into());
+        write_manifest(
+            dir.path(),
+            &cipher,
+            &Manifest {
+                schema: MANIFEST_SCHEMA,
+                items: vec![filed, item("other", "Archive")],
+            },
+        )
+        .unwrap();
+        assert!(rekey_document(&conn, "old", "new").unwrap());
+
+        reconcile_on_open(&conn, dir.path(), &cipher).unwrap();
+        let (project, hash): (String, Option<String>) = conn
+            .query_row(
+                "SELECT project, source_content_hash FROM documents WHERE source_id = 'new'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((project.as_str(), hash), ("Taxes", None));
+        let m = read_manifest(dir.path(), &cipher).unwrap().unwrap();
+        let ids: Vec<&str> = m.items.iter().map(|i| i.source_id.as_str()).collect();
+        assert_eq!(ids, vec!["new", "other"]);
+        assert!(note_keys(&conn).is_empty(), "carried");
     }
 
     /// The keys of every re-key note in the store, readable or not.
