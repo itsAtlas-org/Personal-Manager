@@ -444,9 +444,10 @@ pub enum FsChange {
 /// Reduce one debounced notify event (its kind + paths) to zero or more [`FsChange`]s. **PURE** over
 /// notify's own types, so the create/modify/delete/rename mapping is unit-testable without touching a
 /// real filesystem. Access-only events and empty-path events reduce to nothing. An ambiguous kind
-/// (a bare `Any`/`Other`, or a one-sided rename we can't place) degrades to an `Upsert`, which the
-/// reconcile self-heals — a vanished path there simply finds nothing to index and the next sweep
-/// catches the deletion.
+/// (a bare `Any`/`Other`) degrades to an `Upsert`, and a one-sided rename we can't pair becomes a
+/// `Removed` (its `From` side) or an `Arrived` (its `To` side, or macOS's `Any`); the reconcile
+/// self-heals either way — a vanished path simply finds nothing to index and the next sweep catches
+/// the deletion.
 pub fn classify_event(kind: &EventKind, paths: &[PathBuf]) -> Vec<FsChange> {
     match kind {
         EventKind::Create(_) => paths.iter().cloned().map(FsChange::Arrived).collect(),
@@ -1716,7 +1717,24 @@ async fn reconcile_present_file(
     if needs_body {
         match build_local_pointer(app, file, &hash, current_iso.clone()).await {
             Ok(Some(input)) => {
-                flusher.note(apply_local_actions_off_lock(app, actions, Some(input)).await?)?;
+                let dirtied = match apply_local_actions_off_lock(app, actions, Some(input)).await {
+                    Ok(dirtied) => dirtied,
+                    // A new file another reconcile ingested meanwhile (a walk and the watcher's per-file
+                    // path reached it together): this one lost the insert, and its transaction left
+                    // nothing behind. Stand down rather than abort the whole pass.
+                    Err(e) => {
+                        let lost_the_race = known.is_none() && {
+                            let state = app.state::<AppState>();
+                            let conn = state.conn()?;
+                            indexed_meanwhile(&conn, &file.source_id)?
+                        };
+                        if lost_the_race {
+                            return Ok(PresentOutcome::NoChange);
+                        }
+                        return Err(e);
+                    }
+                };
+                flusher.note(dirtied)?;
                 Ok(match category {
                     connector_sync::ActionKind::Indexed => PresentOutcome::Indexed,
                     connector_sync::ActionKind::Updated => PresentOutcome::Updated,
@@ -1735,6 +1753,21 @@ async fn reconcile_present_file(
         touch_modified_at(&conn, &file.source_id, current_iso.as_deref())?;
         Ok(PresentOutcome::NoChange)
     }
+}
+
+/// Whether a file this reconcile found new, and then failed to ingest, has a document after all,
+/// because another reconcile saw it at the same moment and won the insert: the live watcher's per-file
+/// path and a walk (an arrival's, the poll's, Sync now) both reach a file that lands mid-pass. The
+/// loser's insert is one transaction (`ingest::index_document`), so its failure left nothing behind.
+/// Asked of the document row as well as its location, because `register_pointer` commits the row and
+/// records the anchor location in two steps.
+fn indexed_meanwhile(conn: &Connection, source_id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM documents WHERE source_id = ?1) \
+             OR EXISTS(SELECT 1 FROM document_locations WHERE source_id = ?1)",
+        params![source_id],
+        |r| r.get(0),
+    )?)
 }
 
 /// Reconcile ONE deleted local item → soft `source_missing` (kept findable, never a hard drop), via
@@ -1977,6 +2010,49 @@ const LOCAL_WATCH_RETRY_SECS: u64 = 300;
 /// batch (an inotify queue that keeps overflowing), and each sweep walks every tracked folder — with
 /// no floor the errors and the sweeps feed each other.
 const LOCAL_HEAL_MIN_GAP_SECS: u64 = 60;
+/// How long the watcher must have been quiet before it runs a walk a directory arrival owes (#1204).
+/// A copy, a download or a sync client still landing keeps raising debounced events every couple of
+/// seconds, so this keeps the walk from reading its files half-written; a plain move raises one event
+/// and is walked this long after it.
+const ARRIVAL_QUIET_SECS: u64 = 5;
+
+/// Which owed arrival walks may start now, and how long to wait before asking again (#1204).
+///
+/// A folder's walk waits for `ARRIVAL_QUIET_SECS` with no watcher batch, and for
+/// `LOCAL_HEAL_MIN_GAP_SECS` since that folder's last arrival walk started, so a long inflow (a cloud
+/// client's first sync, a build writing `dist/` on every run) costs a walk a minute at most rather than
+/// one after another. Nothing starts while a Rebuild runs. Nothing is ever dropped either: a folder
+/// that may not start yet comes back in the wait, so its walk TRAILS the burst, and the caller keeps it
+/// owed until it runs. Pure (the clock and the Rebuild flag are arguments), so the timing is testable.
+fn arrival_walks_due(
+    owed: &std::collections::BTreeSet<String>,
+    last_batch: Instant,
+    last_walk: &HashMap<String, Instant>,
+    rebuilding: bool,
+    now: Instant,
+) -> (Vec<String>, Option<Duration>) {
+    if owed.is_empty() {
+        return (Vec::new(), None);
+    }
+    if rebuilding {
+        // `sync_local_folder` refuses during a Rebuild, and so does this; ask again after a quiet spell.
+        return (Vec::new(), Some(Duration::from_secs(ARRIVAL_QUIET_SECS)));
+    }
+    let mut due = Vec::new();
+    let mut wait: Option<Duration> = None;
+    for key in owed {
+        let quiet = last_batch + Duration::from_secs(ARRIVAL_QUIET_SECS);
+        let floor = last_walk
+            .get(key)
+            .map(|t| *t + Duration::from_secs(LOCAL_HEAL_MIN_GAP_SECS));
+        let at = floor.map_or(quiet, |f| f.max(quiet));
+        match at.checked_duration_since(now).filter(|d| !d.is_zero()) {
+            None => due.push(key.clone()),
+            Some(left) => wait = Some(wait.map_or(left, |w| w.min(left))),
+        }
+    }
+    (due, wait)
+}
 
 /// When the last watcher-error self-heal sweep fired. Watcher-local bookkeeping with no reader
 /// outside this module, so it stays out of `AppState` (and out of the database).
@@ -2080,23 +2156,41 @@ pub fn spawn_local_watcher(app: AppHandle) {
 
     // Processor: apply each debounced batch as it arrives (prompt, not tied to the manager's tick).
     tauri::async_runtime::spawn(async move {
-        while let Some(res) = rx.recv().await {
-            // The folders a directory ARRIVED in (#1204), reconciled once the batches are applied.
-            let mut arrived = std::collections::BTreeSet::new();
-            process_local_watch_batch(&app, res, &mut arrived).await;
-            // Fold in every batch already waiting (one that queued behind the last reconcile, or a copy
-            // still landing) before reconciling, so a burst of arrivals costs one pass per folder and
-            // the pass starts after the last of them: the trailing run, without a timer.
-            while let Ok(more) = rx.try_recv() {
-                process_local_watch_batch(&app, more, &mut arrived).await;
+        // The folders a directory ARRIVED in that still owe a walk (#1204), when each last had one,
+        // and when the last batch was applied: what `arrival_walks_due` decides from.
+        let mut owed = std::collections::BTreeSet::new();
+        let mut last_walk: HashMap<String, Instant> = HashMap::new();
+        let mut last_batch = Instant::now();
+        loop {
+            let rebuilding = app.state::<AppState>().rebuild_running();
+            let (due, wait) =
+                arrival_walks_due(&owed, last_batch, &last_walk, rebuilding, Instant::now());
+            for key in due {
+                owed.remove(&key);
+                last_walk.insert(key.clone(), Instant::now());
+                // Detached, like the heal, so the watcher keeps applying saves while the walk runs.
+                // Single-flight: with a sync already running this queues one follow-up pass for the
+                // folder. A new file the walk and this processor both reach is ingested once: the
+                // loser of the insert stands down (see `indexed_meanwhile`).
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = local_sync_core(&app, Some(key)).await;
+                });
             }
-            for key in arrived {
-                // Awaited here rather than spawned: the walk would otherwise race this processor's own
-                // per-file reconcile over the same new files (a copied tree raises a create for each),
-                // and both would ingest one. Single-flight: with a sync already running, this queues one
-                // follow-up pass for the folder and returns.
-                let _ = local_sync_core(&app, Some(key)).await;
-            }
+            // While something is owed, wait for the next batch only until the soonest walk is due.
+            // `recv` is cancel-safe, so a timeout loses no batch.
+            let next = match wait {
+                None => rx.recv().await,
+                Some(wait) => match tokio::time::timeout(wait, rx.recv()).await {
+                    Ok(next) => next,
+                    Err(_) => continue,
+                },
+            };
+            let Some(res) = next else { return };
+            process_local_watch_batch(&app, res, &mut owed).await;
+            // Quiet is counted from the END of the batch, so batches that queued while it was applied
+            // are taken before any walk starts.
+            last_batch = Instant::now();
         }
     });
 }
@@ -2205,7 +2299,7 @@ fn manage_local_watches(
 /// Apply one debounced batch of filesystem events. Quiet while the vault is locked or the engine
 /// isn't ready (a catch-up sweep heals on the next unlock). Emits `local://changed` once if anything
 /// in the batch altered the index, so a UI can refresh. Adds to `arrived` the key of every tracked
-/// folder a directory arrived in, for the processor to reconcile once the batch is applied.
+/// folder a directory arrived in, for the processor to walk once the watcher has gone quiet.
 async fn process_local_watch_batch(
     app: &AppHandle,
     res: DebounceEventResult,
@@ -2276,10 +2370,11 @@ async fn process_local_watch_batch(
 /// the directory ([`rename_local_dir`] / [`remove_local_dir`]). `Upsert` and `Arrived` deliberately do
 /// NOT fan out per event: notify's Windows backend reports directory LAST_WRITE constantly, and a
 /// scoped fan-out per event would be a hot-path regression. A directory that ARRIVED instead (a
-/// create, a move in from outside the tracked folder, a rename in from another tracked folder; never a
-/// plain modify, so that noise stays ignored) is picked out by [`dir_arrival`] before this runs, and
-/// the processor runs the folder's own reconcile for it once the batch is applied (#1204): a same-disk
-/// move raises one event for the directory and none for the files it brings.
+/// create, a move in from outside the tracked folder, a rename in from another tracked folder or from
+/// a subfolder the walk skips; never a plain modify, so that noise stays ignored) is picked out by
+/// [`dir_arrival`] before this runs, and the processor runs the folder's own reconcile for it once the
+/// watcher has gone quiet ([`arrival_walks_due`], #1204): a same-disk move raises one event for the
+/// directory and none for the files it brings.
 async fn handle_fs_change(app: &AppHandle, change: FsChange, roots: &[LocalRoot]) -> Result<bool> {
     match change {
         FsChange::Arrived(path) | FsChange::Upsert(path) => {
@@ -2307,18 +2402,28 @@ async fn handle_fs_change(app: &AppHandle, change: FsChange, roots: &[LocalRoot]
 
 /// The tracked folder a directory ARRIVAL owes a reconcile to (#1204), or `None`.
 ///
-/// An arrival is a [`FsChange::Arrived`], or a directory renamed in from ANOTHER tracked folder (the
-/// case [`rename_local_dir`] hands to [`remove_local_dir`]: re-keying those items into this folder is
-/// the walk's job). Only when the path is a real directory now (a symlink is not: the walk never
-/// follows one), the walk would enter it ([`walk_enters_dir`]), and it holds something: an empty one
-/// ("New folder" in a file manager) has nothing to index, and whatever lands in it later raises its
-/// own event.
+/// An arrival is a [`FsChange::Arrived`], or a directory renamed in from somewhere the walk of its new
+/// folder never entered: ANOTHER tracked folder (the case [`rename_local_dir`] hands to
+/// [`remove_local_dir`]: re-keying those items into this folder is the walk's job), or a subfolder of
+/// the same one the walk skips (an excluded one, a dot-folder, an ignored name, below the depth cap),
+/// where `rename_local_dir` finds nothing to repoint. Only when the path is a real directory now (a
+/// symlink is not: the walk never follows one), the walk would enter it ([`walk_enters_dir`]), and it
+/// holds something the walk could index: an empty one ("New folder" in a file manager), or one holding
+/// only dot-entries (`.DS_Store`, `.git`), has nothing, and whatever lands in it later raises its own
+/// event.
 fn dir_arrival(change: &FsChange, roots: &[LocalRoot]) -> Option<String> {
     let path = match change {
         FsChange::Arrived(path) => path,
-        FsChange::Renamed { from, to }
-            if folder_of(from, roots).map(|f| f.key) != folder_of(to, roots).map(|f| f.key) =>
-        {
+        FsChange::Renamed { from, to } => {
+            let walked_before = folder_of(from, roots).is_some_and(|f| {
+                folder_of(to, roots).is_some_and(|t| t.key == f.key)
+                    && from
+                        .strip_prefix(&f.root)
+                        .is_ok_and(|rel| walk_enters_dir(rel, &f.exclude))
+            });
+            if walked_before {
+                return None;
+            }
             to
         }
         _ => return None,
@@ -2326,7 +2431,12 @@ fn dir_arrival(change: &FsChange, roots: &[LocalRoot]) -> Option<String> {
     let LocalRoot { key, root, exclude } = folder_of(path, roots)?;
     let rel = path.strip_prefix(&root).ok()?;
     let is_dir = std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
-    let holds_something = || std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_some());
+    // An entry that won't read counts as something: a walk then finds out, rather than this guessing.
+    let holds_something = || {
+        std::fs::read_dir(path).is_ok_and(|mut d| {
+            d.any(|e| e.map_or(true, |e| !e.file_name().to_string_lossy().starts_with('.')))
+        })
+    };
     (is_dir && walk_enters_dir(rel, &exclude) && holds_something()).then_some(key)
 }
 
@@ -2430,7 +2540,7 @@ async fn remove_local_path(
 /// A subtree that moved BETWEEN tracked roots, or one whose source wasn't strictly below its root, is
 /// handed to [`remove_local_dir`] instead: re-keying every item into the other folder's
 /// `local:<key>:` namespace is the walk's job, and it does it correctly. [`dir_arrival`] counts that
-/// move as an arrival, so the processor runs the destination folder's walk once the batch is applied.
+/// move as an arrival, so the processor runs the destination folder's walk once the watcher goes quiet.
 async fn rename_local_dir(
     app: &AppHandle,
     from: &Path,
@@ -3470,6 +3580,177 @@ mod tests {
         assert_eq!(arrived(root.join("gone")), None);
         assert_eq!(arrived(dir.path().join("loose")), None);
         assert_eq!(arrived(root.clone()), None);
+    }
+
+    #[test]
+    fn a_folder_renamed_into_view_inside_its_tracked_folder_owes_a_walk() {
+        // From a subfolder the walk never enters to one it does, in the same tracked folder:
+        // `rename_local_dir` finds nothing under `from` to repoint, so only a walk indexes the files.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("watched");
+        let project = root.join("ProjectX");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("plan.md"), "x").unwrap();
+        let roots = vec![LocalRoot {
+            key: "w".into(),
+            root: root.clone(),
+            exclude: vec!["Archive".into()],
+        }];
+        let renamed_from = |from: PathBuf| {
+            dir_arrival(
+                &FsChange::Renamed {
+                    from,
+                    to: project.clone(),
+                },
+                &roots,
+            )
+        };
+        // `mv Archive/ProjectX ProjectX` with Archive excluded.
+        assert_eq!(
+            renamed_from(root.join("Archive").join("ProjectX")),
+            Some("w".to_string())
+        );
+        // `mv .drafts ProjectX`, and an ignored name.
+        assert_eq!(renamed_from(root.join(".drafts")), Some("w".to_string()));
+        assert_eq!(
+            renamed_from(root.join("node_modules").join("ProjectX")),
+            Some("w".to_string())
+        );
+        // Below the depth cap.
+        let deep: PathBuf = (0..MAX_WALK_DEPTH).map(|i| format!("d{i}")).collect();
+        assert_eq!(renamed_from(root.join(deep)), Some("w".to_string()));
+        // From a folder the walk did enter: the repoint covers it.
+        assert_eq!(renamed_from(root.join("Old name")), None);
+    }
+
+    #[test]
+    fn a_folder_holding_only_dot_entries_owes_no_walk() {
+        // `.DS_Store` or a `.git` folder is nothing the walk would index, so it is no reason to run one.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("watched");
+        let finder = root.join("from-a-mac");
+        let repo = root.join("a-checkout");
+        std::fs::create_dir_all(&finder).unwrap();
+        std::fs::write(finder.join(".DS_Store"), "x").unwrap();
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::write(repo.join(".git").join("HEAD"), "x").unwrap();
+        let roots = vec![LocalRoot {
+            key: "w".into(),
+            root: root.clone(),
+            exclude: Vec::new(),
+        }];
+        let arrived = |p: &PathBuf| dir_arrival(&FsChange::Arrived(p.clone()), &roots);
+        assert_eq!(arrived(&finder), None);
+        assert_eq!(arrived(&repo), None);
+        // One real file beside them and it does.
+        std::fs::write(repo.join("README.md"), "x").unwrap();
+        assert_eq!(arrived(&repo), Some("w".to_string()));
+    }
+
+    fn owed(keys: &[&str]) -> std::collections::BTreeSet<String> {
+        keys.iter().map(|k| k.to_string()).collect()
+    }
+
+    #[test]
+    fn an_arrival_walk_waits_for_the_watcher_to_go_quiet() {
+        let t0 = Instant::now();
+        let secs = Duration::from_secs;
+        let none = HashMap::new();
+        let quiet = secs(ARRIVAL_QUIET_SECS);
+
+        // Nothing owed: wait for the next batch, however long.
+        assert_eq!(
+            arrival_walks_due(&owed(&[]), t0, &none, false, t0),
+            (Vec::new(), None)
+        );
+        // A first arrival runs once the watcher has been quiet for the quiet period, not before, so a
+        // copy still landing is not walked half-written.
+        assert_eq!(
+            arrival_walks_due(&owed(&["w"]), t0, &none, false, t0),
+            (Vec::new(), Some(quiet))
+        );
+        assert_eq!(
+            arrival_walks_due(&owed(&["w"]), t0, &none, false, t0 + quiet),
+            (vec!["w".to_string()], None)
+        );
+        // A batch landing later pushes it back: the walk starts after the LAST of a burst.
+        assert_eq!(
+            arrival_walks_due(&owed(&["w"]), t0 + secs(3), &none, false, t0 + quiet),
+            (Vec::new(), Some(secs(3)))
+        );
+    }
+
+    #[test]
+    fn a_second_arrival_walk_trails_the_floor_and_is_never_dropped() {
+        let t0 = Instant::now();
+        let secs = Duration::from_secs;
+        let just_w = owed(&["w"]);
+        let quiet = secs(ARRIVAL_QUIET_SECS);
+        let floor = secs(LOCAL_HEAL_MIN_GAP_SECS);
+
+        // A second arrival inside the floor waits for the floor to end, and then runs: trailing, not
+        // dropped, and never a second walk straight after the first.
+        let walked: HashMap<String, Instant> = [("w".to_string(), t0)].into();
+        let later_batch = t0 + secs(20);
+        assert_eq!(
+            arrival_walks_due(&just_w, later_batch, &walked, false, later_batch + quiet),
+            (Vec::new(), Some(floor - secs(20) - quiet))
+        );
+        assert_eq!(
+            arrival_walks_due(&just_w, later_batch, &walked, false, t0 + floor),
+            (vec!["w".to_string()], None)
+        );
+
+        // Two folders: the one that may run does, and the wait is what the other has left.
+        assert_eq!(
+            arrival_walks_due(&owed(&["o", "w"]), t0, &walked, false, t0 + quiet),
+            (vec!["o".to_string()], Some(floor - quiet))
+        );
+    }
+
+    #[test]
+    fn no_arrival_walk_starts_during_a_rebuild_and_none_is_dropped() {
+        // `sync_local_folder` refuses during a Rebuild; the arrival walk holds back too, however
+        // overdue, and asks again after a quiet spell (the caller keeps it owed meanwhile).
+        let t0 = Instant::now();
+        let quiet = Duration::from_secs(ARRIVAL_QUIET_SECS);
+        let floor = Duration::from_secs(LOCAL_HEAL_MIN_GAP_SECS);
+        assert_eq!(
+            arrival_walks_due(&owed(&["w"]), t0, &HashMap::new(), true, t0 + floor),
+            (Vec::new(), Some(quiet))
+        );
+    }
+
+    #[test]
+    fn a_new_file_another_reconcile_ingested_meanwhile_counts_as_indexed() {
+        // The walk and the watcher can reach one new file together; the loser of the insert stands
+        // down instead of aborting its pass, once this says the other committed it.
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        assert!(!indexed_meanwhile(&conn, "local:k:f1").unwrap());
+
+        // The winner has committed its row but not yet recorded its location (two steps in
+        // `register_pointer`): already indexed.
+        conn.execute(
+            "INSERT INTO documents(source_type, source_id, title, project, tags, reviewed, \
+                 vault_path, content_hash) \
+             VALUES ('index_only', 'local:k:f1', 'a.md', 'Unsorted', '[]', 0, 'idx://local:k:f1', 'h1')",
+            [],
+        )
+        .unwrap();
+        assert!(indexed_meanwhile(&conn, "local:k:f1").unwrap());
+
+        // A location folded onto another document is a home for the file too.
+        let other = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO document_locations(document_id, source_id, source_state) \
+             VALUES (?1, 'local:k:f2', 'ok')",
+            params![other],
+        )
+        .unwrap();
+        assert!(indexed_meanwhile(&conn, "local:k:f2").unwrap());
+        assert!(!indexed_meanwhile(&conn, "local:k:f3").unwrap());
     }
 
     #[cfg(unix)]

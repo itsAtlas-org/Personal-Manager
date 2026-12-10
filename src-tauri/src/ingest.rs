@@ -5794,6 +5794,31 @@ mod tests {
     }
 
     #[test]
+    fn a_second_insert_of_the_same_item_fails_and_leaves_the_first_alone() {
+        // The premise a local-folder reconcile that loses an insert race leans on (a walk and the
+        // watcher reaching one new file together): its insert fails rather than replacing the
+        // winner's row, so standing down loses nothing.
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = crate::db::open(&dir.path().join("pm.sqlite"), TEST_KEY).unwrap();
+        insert_in_own_transaction(&mut conn, &connector_item("local:k:f1"));
+        let first: i64 = conn
+            .query_row("SELECT id FROM documents", [], |r| r.get(0))
+            .unwrap();
+        {
+            let tx = conn.transaction().unwrap();
+            assert!(insert_document_row(&tx, &connector_item("local:k:f1")).is_err());
+        }
+        let ids: Vec<i64> = conn
+            .prepare("SELECT id FROM documents")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert_eq!(ids, vec![first]);
+    }
+
+    #[test]
     fn upsert_keeps_the_document_id_so_corrections_survive_a_rebuild() {
         // `corrections.document_id` is declared ON DELETE SET NULL (migrations.rs), so the old
         // drop-and-recreate rebuild silently unlinked the ENTIRE Learning-You corpus from its documents on
