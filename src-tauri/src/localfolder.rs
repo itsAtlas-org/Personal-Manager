@@ -164,7 +164,9 @@ pub struct LocalFile {
 /// system, and the Recycle Bin holds other accounts' folders PM cannot open, beside this account's
 /// deleted files, which are not its documents. Unskipped, a tracked drive root made every walk
 /// incomplete: no deletion sweep and no path continuity (I-09.3). Matched whatever the letter case,
-/// as NTFS matches names (the bin is `$Recycle.Bin` on disk, `$RECYCLE.BIN` in older listings).
+/// as NTFS matches names: Windows names the bin `$Recycle.Bin` on its system volume and `$RECYCLE.BIN`
+/// on other and removable volumes. Windows XP's `RECYCLER` and `RECYCLED` are not skipped: a folder of
+/// one's own may well be called "Recycled", and skipping it would drop its files.
 const SYSTEM_DIRS: &[&str] = &["System Volume Information", "$Recycle.Bin"];
 
 /// Whether a directory name is one we never descend into (VCS/build/cache, a volume's system folders,
@@ -245,8 +247,8 @@ pub(crate) fn read_failure_hides_files(kind: std::io::ErrorKind, depth: usize) -
 
 /// Recursively collect the indexable files under `root`, keyed by OS file id. Skips ignored/hidden
 /// directories, any `exclude`d subfolder (and its whole subtree), unsupported extensions, over-cap
-/// files, and (below the top level) directory symlinks — the same cycle/scope guards the drag-drop
-/// walk uses. `root` itself must be a directory. `exclude` holds root-relative subfolder paths.
+/// files, and (below the top level) every symlink, to a directory or to a file. `root` itself must be
+/// a directory. `exclude` holds root-relative subfolder paths.
 /// Returns the collected files and whether the walk did NOT provably see everything: it hit the
 /// `MAX_COLLECTED_FILES` cap, or a directory/entry it could not read (see
 /// [`read_failure_hides_files`]). Either way the enumeration is incomplete and the caller must NOT
@@ -278,16 +280,17 @@ fn walk_into(
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
-    // Below the top level, don't follow directory symlinks (cycle / escape guard); a symlinked file
-    // still indexes, and the root the user explicitly picked is always honoured. The stat result is
-    // kept rather than discarded: a FAILED stat is the only evidence we have that a listed entry
-    // exists but could not be seen (the non-dir/non-file arm below).
+    // Below the top level no symlink is listed or followed: a link to a directory could loop or leave
+    // the folder, and a link to a file shares its target's OS id, so listed beside the target it would
+    // hand that document two paths in turn, and a save of the target by replace while the document
+    // named the link would make a second one (#1211). The target is listed where the walk finds it, as
+    // the watcher sees it ([`arriving_file`]). The root the user explicitly picked is always honoured.
+    // The stat result is kept rather than discarded: a FAILED stat is the only evidence we have that a
+    // listed entry exists but could not be seen (the non-dir/non-file arm below).
     let link_meta = if depth > 0 {
         let meta = std::fs::symlink_metadata(path);
-        if let Ok(m) = &meta {
-            if m.file_type().is_symlink() && !path.is_file() {
-                return;
-            }
+        if meta.as_ref().is_ok_and(|m| m.file_type().is_symlink()) {
+            return;
         }
         Some(meta)
     } else {
@@ -343,8 +346,8 @@ fn walk_into(
     if !path.is_file() {
         // `read_dir` listed this entry, so something IS here. If we could not stat it (a dropped
         // share, a locked file) it is neither a dir nor a file to us — an item we could not SEE, so
-        // the same fail-closed rule applies. A broken symlink still stats fine via `symlink_metadata`
-        // and so raises no false incompleteness.
+        // the same fail-closed rule applies. A broken symlink never reaches here: it stats fine via
+        // `symlink_metadata` and is skipped above, so it raises no false incompleteness.
         if let Some(Err(e)) = &link_meta {
             if read_failure_hides_files(e.kind(), depth) {
                 *truncated = true;
@@ -357,10 +360,7 @@ fn walk_into(
     if !should_index(path, size, hidden) {
         return;
     }
-    // L-2: skip a symlinked file whose target resolves outside the tracked folder root.
-    if ingest::symlink_escapes_root(path, root) {
-        return;
-    }
+    // L-2 (a link whose target is outside the folder) is covered by the symlink skip above.
     let file_id = file_identity(path, root);
     let rel_path = path
         .strip_prefix(root)
@@ -1475,9 +1475,12 @@ fn adopt_replaced_files(
 /// its last walk found (`None` when that walk could not see everything) and when the walk started. A
 /// walk that started after a batch was handed over answers for every event in it ([`batch_changes`]),
 /// so a batch of replaced files (a checkout or a pull, a sync client, an archive unpacked over a
-/// folder) costs one walk, not one per file.
+/// folder) costs one walk, not one per file. It also keeps how many files each folder's last walk
+/// listed, kept when the walk itself is forgotten: what says a folder is too large to walk here
+/// ([`PRESENCE_WALK_MAX`]) while its documents still lag its files.
 pub(crate) struct Presence {
     walks: HashMap<String, (Instant, Option<std::collections::HashSet<String>>)>,
+    sizes: HashMap<String, usize>,
     walker: Walker,
 }
 
@@ -1492,8 +1495,14 @@ impl Presence {
     fn with_walker(walker: Walker) -> Self {
         Self {
             walks: HashMap::new(),
+            sizes: HashMap::new(),
             walker,
         }
+    }
+
+    /// How many files `key`'s last walk listed, or 0 before its first.
+    fn last_size(&self, key: &str) -> usize {
+        self.sizes.get(key).copied().unwrap_or(0)
     }
 
     /// The ids in `folder` as of a walk that started after `at`, walking it now when the last one is
@@ -1511,6 +1520,7 @@ impl Presence {
         if !fresh {
             let started = Instant::now();
             let (files, truncated) = (self.walker)(&folder.root, &folder.exclude);
+            self.sizes.insert(folder.key.clone(), files.len());
             let ids = (!truncated).then(|| files.into_iter().map(|f| f.source_id).collect());
             self.walks.insert(folder.key.clone(), (started, ids));
         }
@@ -1541,10 +1551,9 @@ pub(crate) enum Arrival {
 
 /// The file at `path` as the walk would list it, or `None`: when the walk would not list it (gone, not
 /// a file, filtered by type, size or name, inside a directory the walk skips: ignored, excluded, too
-/// deep), and for every symlink. The watcher indexes nothing the walk skips, or the next walk marks it
-/// missing again. A symlink to a file inside the folder the walk does list, under its target's OS id;
-/// the watcher leaves it to the walk, since a link and its target share that id and reconciling the
-/// link's path here would move the target's document onto the link.
+/// deep), and for every symlink, which the walk skips too ([`walk_into`]: a link shares its target's
+/// OS id, so reconciling the link's path would move the target's document onto it). The watcher
+/// indexes nothing the walk skips, or the next walk marks it missing again.
 fn arriving_file(path: &Path, folder: &LocalRoot) -> Option<LocalFile> {
     let meta = std::fs::symlink_metadata(path).ok()?;
     if !meta.is_file() {
@@ -1577,16 +1586,21 @@ fn arriving_file(path: &Path, folder: &LocalRoot) -> Option<LocalFile> {
     })
 }
 
-/// Above this many documents a folder is not walked on the watcher's route ([`plan_arrival`]): the
-/// presence walk stats every file (on Windows it opens each one for its id), and the processor waits
-/// for it, every tracked folder's events with it. Such a folder's replaced file is left to its
+/// Above this size a folder is not walked on the watcher's route ([`plan_arrival`]): the presence
+/// walk stats every file (on Windows it opens each one for its id), and the processor waits for it,
+/// every tracked folder's events with it. The size is the larger of the folder's stored locations
+/// ([`folder_locations`]) and the files its last presence walk listed ([`Presence`]): during a large
+/// folder's first sync its documents lag its files by hours, and only the walk's own count says it is
+/// large; the first save by replace there walks once. Such a folder's replaced file is left to its
 /// arrival walk instead ([`Arrival::Deferred`]), which starts once the watcher has been quiet five
 /// seconds, a minute at the latest ([`arrival_walks_due`]), and whose pre-pass adopts it: until then
 /// the document keeps its old text, not a second document.
-const PRESENCE_WALK_MAX_DOCUMENTS: i64 = 20_000;
+const PRESENCE_WALK_MAX: i64 = 20_000;
 
-/// How many locations a tracked folder holds: a range of the UNIQUE `source_id` index.
-fn folder_documents(conn: &Connection, key: &str) -> Result<i64> {
+/// How many locations of a tracked folder the store holds: every id a document of the folder is
+/// stored under, a "Source missing" one too, so a document with a second location counts twice. A
+/// range of the UNIQUE `source_id` index, so it never reads the documents.
+fn folder_locations(conn: &Connection, key: &str) -> Result<i64> {
     Ok(conn.query_row(
         "SELECT count(*) FROM document_locations WHERE source_id > ?1 || ':' AND source_id < ?1 || ';'",
         params![folder_source_id(key)],
@@ -1595,8 +1609,9 @@ fn folder_documents(conn: &Connection, key: &str) -> Result<i64> {
 }
 
 /// Path continuity on the watcher's route, the synchronous half (#1211): for a file whose event
-/// happened at `at`, its known state, or, for an id PM does not know at a path a document of its folder
-/// is stored at whose own id is gone from the folder ([`successor`]), that document moved onto it.
+/// happened by `at` (when its batch was handed over), its known state, or, for an id PM does not know at
+/// a path a document of its folder is stored at whose own id is gone from the folder ([`successor`]),
+/// that document moved onto it.
 ///
 /// The presence test is the folder's own walk, its enumeration and gates, so this route and the walk's
 /// pre-pass agree, and one walk serves every event it post-dates ([`Presence`]). The adoption runs only
@@ -1606,7 +1621,7 @@ fn folder_documents(conn: &Connection, key: &str) -> Result<i64> {
 /// or the document may continue from where the walk left it. While a Rebuild runs nothing is adopted:
 /// the Rebuild restores from a snapshot of the manifest, and would bring the old id back as a second
 /// document. An incomplete walk proves no absence (I-09.3): the file is new. A folder too large to walk
-/// here ([`PRESENCE_WALK_MAX_DOCUMENTS`]) leaves the file to its arrival walk, as a Rebuild does.
+/// here ([`PRESENCE_WALK_MAX`]) leaves the file to its arrival walk, as a Rebuild does.
 pub(crate) fn plan_arrival(
     state: &AppState,
     folder: &LocalRoot,
@@ -1623,7 +1638,8 @@ pub(crate) fn plan_arrival(
             }
             let holders = path_holders(&conn, &folder.key, Some(&path))?;
             let large = holders.iter().any(|h| h.anchor)
-                && folder_documents(&conn, &folder.key)? > PRESENCE_WALK_MAX_DOCUMENTS;
+                && (presence.last_size(&folder.key) as i64 > PRESENCE_WALK_MAX
+                    || folder_locations(&conn, &folder.key)? > PRESENCE_WALK_MAX);
             (holders, large)
         };
         if !holders.iter().any(|h| h.anchor) {
@@ -2040,6 +2056,64 @@ fn plan_walk(
     }
 }
 
+impl WalkPlan {
+    /// Whether the folder is owed a walk once the Rebuild ends: it deferred adoptions, and nothing
+    /// else comes back for them (the watcher owes walks only for what it saw itself).
+    fn owes_a_walk(&self) -> bool {
+        !self.skip.is_empty()
+    }
+}
+
+/// A walk's phase 1 for one folder, synchronous so a test drives it whole (#1211): read the folder's
+/// scope and known set, walk it with `walker`, make the adoptions the walk owes
+/// ([`adopt_replaced_files`]), and decide what phase 2 skips and the sweep marks ([`plan_walk`]) from
+/// the known ids as read before the walk started. `None` when the folder left the registry meanwhile;
+/// a root that is not a directory comes back `missing`, for the pass to fan out.
+fn gather_folder(
+    state: &AppState,
+    key: &str,
+    walker: &dyn Fn(&Path, &[String]) -> (Vec<LocalFile>, bool),
+) -> Result<Option<FolderWork>> {
+    let (scope, known) = {
+        let conn = state.conn()?;
+        let Some(scope) = get_scope(&conn, key)? else {
+            return Ok(None);
+        };
+        (scope, known_items(&conn, key)?)
+    };
+    let root = PathBuf::from(&scope.root);
+    if !root.is_dir() {
+        return Ok(Some(FolderWork {
+            key: key.to_string(),
+            root,
+            files: Vec::new(),
+            known,
+            missing: true,
+            truncated: false,
+            adopted: HashMap::new(),
+            plan: WalkPlan::default(),
+        }));
+    }
+    let before: std::collections::HashSet<String> = known.keys().cloned().collect();
+    let (files, truncated) = walker(&root, &scope.exclude);
+    // Path continuity (#1211): a file replaced since the last pass, or while PM was closed, is its
+    // document's file under a new id. Before the total is counted and the reconcile runs, so the old
+    // id is not swept as missing and the new one not ingested beside it. Withheld when the walk is
+    // incomplete (I-09.3).
+    let pass = adopt_replaced_files(state, key, &root, &files, known, !truncated)?;
+    let plan = plan_walk(&files, &before, &pass.known, &pass.deferred, !truncated);
+    Ok(Some(FolderWork {
+        key: key.to_string(),
+        root,
+        files,
+        known: pass.known,
+        missing: false,
+        truncated,
+        adopted: pass.adopted,
+        plan,
+    }))
+}
+
 /// One sync pass: walk each folder off the lock, then reconcile it against the known set. Split out so
 /// [`local_sync_core`] can run it again (the follow-up sweep) and own the running/marker lifecycle.
 async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize> {
@@ -2062,65 +2136,20 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
         }
     };
 
-    // Phase 1 — gather. Read each folder's root + known set (short locks), then walk off the lock (the
-    // walk stats + opens files for their OS id, so it must not hold the DB).
+    // Phase 1 — gather, per folder on the blocking pool ([`gather_folder`]): the walk stats and opens
+    // files for their OS id, so it must not hold the DB, and it must not pin an async worker either.
     let mut work: Vec<FolderWork> = Vec::new();
     for key in keys {
-        let scope = {
-            let state = app.state::<AppState>();
-            let conn = state.conn()?;
-            get_scope(&conn, &key)?
-        };
-        let Some(scope) = scope else {
+        let gathered = on_blocking_pool(app, move |state| gather_folder(state, &key, &walk)).await?;
+        let Some(w) = gathered else {
             continue; // the registry row was removed mid-run
         };
-        let root = PathBuf::from(&scope.root);
-        let known = {
-            let state = app.state::<AppState>();
-            let conn = state.conn()?;
-            known_items(&conn, &key)?
-        };
-        if !root.is_dir() {
-            work.push(FolderWork {
-                key,
-                root,
-                files: Vec::new(),
-                known,
-                missing: true,
-                truncated: false,
-                adopted: HashMap::new(),
-                plan: WalkPlan::default(),
-            });
-            continue;
+        // Adoptions a Rebuild deferred (#1211) are owed a walk once it ends. Spawned now, before
+        // phase 2, which can stop the pass with an error and would take the owed walk with it.
+        if w.plan.owes_a_walk() {
+            walk_after_the_rebuild(app, vec![w.key.clone()]);
         }
-        let before: std::collections::HashSet<String> = known.keys().cloned().collect();
-        let root2 = root.clone();
-        let exclude = scope.exclude.clone();
-        let (files, truncated) = tokio::task::spawn_blocking(move || walk(&root2, &exclude))
-            .await
-            .map_err(|e| Error::Other(format!("local walk task panicked: {e}")))?;
-        // Path continuity (#1211): a file replaced since the last pass, or while PM was closed, is its
-        // document's file under a new id. Before the total is counted and the reconcile runs, so the
-        // old id is not swept as missing and the new one not ingested beside it. Withheld when the walk
-        // is incomplete (I-09.3).
-        let pass = {
-            let (key, root, files) = (key.clone(), root.clone(), files.clone());
-            on_blocking_pool(app, move |state| {
-                adopt_replaced_files(state, &key, &root, &files, known, !truncated)
-            })
-            .await?
-        };
-        let plan = plan_walk(&files, &before, &pass.known, &pass.deferred, !truncated);
-        work.push(FolderWork {
-            key,
-            root,
-            files,
-            known: pass.known,
-            missing: false,
-            truncated,
-            adopted: pass.adopted,
-            plan,
-        });
+        work.push(w);
     }
 
     // Total = present files + known-but-absent (deletions); a missing folder is one fan-out step.
@@ -2328,16 +2357,6 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
     };
     // End of a PASS, not the run — accumulate; `run_detached_sync` announces the run once.
     accumulate_local_pass(app, report);
-    // Adoptions a Rebuild deferred (#1211) are owed a walk once it ends; nothing else comes back for
-    // them (the watcher owes walks only for what it saw itself).
-    let deferred: Vec<String> = work
-        .iter()
-        .filter(|w| !w.plan.skip.is_empty())
-        .map(|w| w.key.clone())
-        .collect();
-    if !deferred.is_empty() {
-        walk_after_the_rebuild(app, deferred);
-    }
 
     if !cancelled {
         if let Some(e) = last_err {
@@ -2507,15 +2526,10 @@ async fn reconcile_present_file(
         )
     });
     if needs_body {
-        match build_local_pointer(app, file, &hash, current_iso.clone()).await {
-            // A new file whose path no longer holds its id was replaced again while this ran (#1211):
-            // the newer id is the watcher's or the next walk's, and a document made for this one
-            // would be for a file that is gone. Checked last, after the conversion, to keep the window
-            // short.
-            Ok(Some(_)) if known.is_none() && !holds_its_id(file, root) => {
-                Ok(PresentOutcome::NoChange)
-            }
-            Ok(Some(input)) => {
+        let built = build_local_pointer(app, file, &hash, current_iso.clone()).await;
+        match body_step(built, known.is_none(), || holds_its_id(file, root)) {
+            BodyStep::Done(outcome) => Ok(outcome),
+            BodyStep::Apply(input) => {
                 let dirtied = match apply_local_actions_off_lock(app, actions, Some(input)).await {
                     Ok(dirtied) => dirtied,
                     // A new file another reconcile ingested meanwhile (a walk and the watcher's per-file
@@ -2540,10 +2554,6 @@ async fn reconcile_present_file(
                     _ => PresentOutcome::NoChange,
                 })
             }
-            Ok(None) => Ok(PresentOutcome::NoText),
-            Err(e) => Ok(PresentOutcome::Failed(format!(
-                "Couldn't read the file: {e}"
-            ))),
         }
     } else {
         // Same hash — a touch, not an edit. Advance the stored mtime so the next sync doesn't re-hash.
@@ -2551,6 +2561,35 @@ async fn reconcile_present_file(
         let conn = state.conn()?;
         touch_modified_at(&conn, &file.source_id, current_iso.as_deref())?;
         Ok(PresentOutcome::NoChange)
+    }
+}
+
+/// What a reconcile does once it has read a file's body for the index ([`reconcile_present_file`]).
+enum BodyStep<T> {
+    /// Write it: ingest the new file, or re-embed the known one.
+    Apply(T),
+    /// Nothing to write; the file's outcome is this.
+    Done(PresentOutcome),
+}
+
+/// Decide [`BodyStep`] from the body `built` for a file (`None`: no text to index), whether the file
+/// is `new` to PM, and whether its path still holds its id, asked only of a new file with a body. A
+/// new file whose path no longer holds its id was replaced again while this ran (#1211): the newer id
+/// is the watcher's or the next walk's, and a document made for this one would be for a file that is
+/// gone. Asked last, after the conversion, to keep that window short. Generic over the body so a test
+/// drives the decision.
+fn body_step<T>(
+    built: Result<Option<T>>,
+    new: bool,
+    holds_its_id: impl FnOnce() -> bool,
+) -> BodyStep<T> {
+    match built {
+        Ok(Some(_)) if new && !holds_its_id() => BodyStep::Done(PresentOutcome::NoChange),
+        Ok(Some(body)) => BodyStep::Apply(body),
+        Ok(None) => BodyStep::Done(PresentOutcome::NoText),
+        Err(e) => BodyStep::Done(PresentOutcome::Failed(format!(
+            "Couldn't read the file: {e}"
+        ))),
     }
 }
 
@@ -3175,8 +3214,7 @@ async fn process_local_watch_batch(
         owed: Vec::new(),
     };
     let mut touched = false;
-    for (at, change) in batch_changes(handed_over, &events) {
-        batch.at = at;
+    for change in batch_changes(&events) {
         if let Some(key) = dir_arrival(&change, &roots) {
             // Keep the FIRST time: it is what bounds the wait (`arrival_walks_due`).
             arrived.entry(key).or_insert_with(Instant::now);
@@ -3198,24 +3236,21 @@ async fn process_local_watch_batch(
     }
 }
 
-/// A batch's changes, each with the time path continuity's presence walk must have started after to
-/// answer for it ([`Presence::of`]): when the debouncer handed the batch over, for every change of it.
+/// A batch's changes. They carry no time: the time path continuity's presence walk must have started
+/// after to answer for a change ([`Presence::of`]) is the batch's, when the debouncer handed it over
+/// ([`WatchBatch::at`], set once per batch).
 ///
-/// Not the event's own time. A file written under a temporary name and renamed over the original
+/// Not an event's own time. A file written under a temporary name and renamed over the original
 /// reaches the processor as a create of the original's path carrying the TEMPORARY file's creation
 /// time (notify-debouncer-full moves the temporary path's queue onto the destination unchanged), so a
 /// walk that started between that creation and the rename counted as fresh, still listed the old file
 /// and made the replacement a second document. Every event of a batch happened before the batch was
 /// handed over, so one walk started after that answers for all of them: a batch of replaced files
-/// costs one walk. Pure, so a test drives the stamping.
-fn batch_changes(
-    handed_over: Instant,
-    events: &[notify_debouncer_full::DebouncedEvent],
-) -> Vec<(Instant, FsChange)> {
+/// costs one walk.
+fn batch_changes(events: &[notify_debouncer_full::DebouncedEvent]) -> Vec<FsChange> {
     events
         .iter()
         .flat_map(|e| classify_event(&e.event.kind, &e.event.paths))
-        .map(|change| (handed_over, change))
         .collect()
 }
 
@@ -3265,11 +3300,12 @@ async fn handle_fs_change(
 }
 
 /// What the changes of one watcher batch share: the folders' walks path continuity asks (#1211), the
-/// time a walk must have started after to answer for the change being applied ([`batch_changes`]),
+/// time a walk must have started after to answer for any change of the batch ([`batch_changes`]),
 /// the manifest flusher (which also carries the batch's adoptions), and the folders a change left to a
 /// walk.
 struct WatchBatch {
     presence: std::sync::Arc<std::sync::Mutex<Presence>>,
+    /// When the debouncer handed the batch over: set once, the same for every change of it.
     at: Instant,
     flusher: connector_sync::ManifestFlusher,
     owed: Vec<String>,
@@ -5724,6 +5760,24 @@ mod tests {
         (store, state, tracked, path, id, doc)
     }
 
+    /// Track `root` as the test sees it, not canonicalised, so the walk lists the paths the store
+    /// holds on every OS (macOS's temporary folders sit behind a link). Returns its key.
+    fn track(state: &AppState, root: &Path) -> String {
+        let conn = state.conn().unwrap();
+        let key = add_folder(&conn, root).unwrap();
+        let scope = serde_json::to_string(&LocalScope {
+            root: root.to_string_lossy().to_string(),
+            exclude: Vec::new(),
+        })
+        .unwrap();
+        conn.execute(
+            "UPDATE connector_sources SET folder_ids = ?2 WHERE id = ?1",
+            params![folder_source_id(&key), scope],
+        )
+        .unwrap();
+        key
+    }
+
     fn no_sidecar(_: &Path) -> Result<String> {
         Err(Error::Other("no sidecar in a unit test".into()))
     }
@@ -5884,8 +5938,9 @@ mod tests {
         // A file written under a temporary name and renamed over the original reaches the watcher as
         // a create of the original's path carrying the TEMPORARY file's creation time. A presence walk
         // that started between that creation and the rename still listed the old file; taken as
-        // answering for the event, it made the replacement a second document. The batch is stamped
-        // when it is handed over, so that walk is too old and a new one answers.
+        // answering for the event, it made the replacement a second document. A change carries no
+        // time of its own: the batch's is when it was handed over, so that walk is too old and a new
+        // one answers.
         let (_store, state, tracked, path, old, doc) = filed_file("notes.txt");
         let folder = folder_at(tracked.path());
         let temporary_created = Instant::now();
@@ -5896,12 +5951,13 @@ mod tests {
         let _held = hold(&path);
         save_by_replace(&path, "notes.txt.tmp", "Revised. Invented.\n");
         std::thread::sleep(Duration::from_millis(2));
-        let changes = batch_changes(Instant::now(), &[created(&path, temporary_created)]);
-        let [(at, FsChange::Arrived(p))] = changes.as_slice() else {
+        let handed_over = Instant::now();
+        let changes = batch_changes(&[created(&path, temporary_created)]);
+        let [FsChange::Arrived(p)] = changes.as_slice() else {
             panic!("{changes:?}")
         };
         let file = arriving(&folder, p);
-        let arrival = plan_arrival(&state, &folder, &file, *at, &mut presence).unwrap();
+        let arrival = plan_arrival(&state, &folder, &file, handed_over, &mut presence).unwrap();
         assert!(
             matches!(arrival, Arrival::Adopted(ref a) if a.from == old),
             "{arrival:?}"
@@ -5937,17 +5993,24 @@ mod tests {
             std::fs::rename(p.with_extension("tmp"), p).unwrap();
         }
         let (mut presence, walks) = counted();
-        // The batch as the debouncer hands it over: a create per replaced path, stamped by
-        // `batch_changes` with the hand-over time.
+        // The batch as the debouncer hands it over: a create per replaced path, every change of it
+        // answered for by a walk that started after the hand-over.
         let events: Vec<_> = paths.iter().map(|p| created(p, Instant::now())).collect();
-        let changes = batch_changes(Instant::now(), &events);
+        let handed_over = Instant::now();
+        let changes = batch_changes(&events);
         assert_eq!(changes.len(), 500);
-        for (at, change) in changes {
+        for change in changes {
             let FsChange::Arrived(p) = change else {
                 panic!("{change:?}")
             };
-            let arrival =
-                plan_arrival(&state, &folder, &arriving(&folder, &p), at, &mut presence).unwrap();
+            let arrival = plan_arrival(
+                &state,
+                &folder,
+                &arriving(&folder, &p),
+                handed_over,
+                &mut presence,
+            )
+            .unwrap();
             assert!(matches!(arrival, Arrival::Adopted(_)), "{arrival:?}");
         }
         assert_eq!(walks.load(Ordering::SeqCst), 1);
@@ -6118,29 +6181,31 @@ mod tests {
         // save. The pre-pass can adopt nothing (the path no longer holds the listed id) and reads the
         // known set again, which names the newest id: the walk never listed it, but the sweep must not
         // mark it, its file is right there. Only a document known before the walk started is swept.
+        // Driven through the walk's whole phase 1 ([`gather_folder`]), the watcher's save and adoption
+        // made inside its walk.
         let (_store, state, tracked, path, old, doc) = filed_file("notes.txt");
         let root = tracked.path();
-        let key = folder_key(root);
-        let known = {
-            let conn = state.conn().unwrap();
-            known_items(&conn, &key).unwrap()
-        };
-        let before: std::collections::HashSet<String> = known.keys().cloned().collect();
+        let key = track(&state, root);
         let _one = hold(&path);
         save_by_replace(&path, "notes.txt.1", "Save one. Invented.\n");
-        let files = walk(root, &[]).0;
         let _two = hold(&path);
-        save_by_replace(&path, "notes.txt.2", "Save two. Invented.\n");
-        let newest = id_at(root, &path);
-        {
+        let w = gather_folder(&state, &key, &|root, exclude| {
+            let listed = walk(root, exclude);
+            save_by_replace(&path, "notes.txt.2", "Save two. Invented.\n");
             let conn = state.conn().unwrap();
-            adopt_file_id(&conn, &old, &newest).unwrap().unwrap();
-        }
-        let pass = adopt_replaced_files(&state, &key, root, &files, known, true).unwrap();
-        assert!(pass.adopted.is_empty() && pass.known.contains_key(&newest));
-        let plan = plan_walk(&files, &before, &pass.known, &pass.deferred, true);
-        assert_eq!(plan, WalkPlan::default());
+            adopt_file_id(&conn, &old, &id_at(root, &path))
+                .unwrap()
+                .unwrap();
+            listed
+        })
+        .unwrap()
+        .expect("tracked");
+        let newest = id_at(root, &path);
+        assert!(w.adopted.is_empty() && w.known.contains_key(&newest));
+        assert!(!w.files.iter().any(|f| f.source_id == newest));
+        assert_eq!(w.plan, WalkPlan::default());
         assert_eq!(id_of(&state, doc), newest);
+        assert!(gather_folder(&state, "untracked", &walk).unwrap().is_none());
 
         // The rest of the rule, on invented ids: a deferred adoption's file is skipped and its
         // document spared; a document the watcher made during the walk is spared; one known before
@@ -6333,11 +6398,7 @@ mod tests {
         let (_store, state, tracked, path, old, doc) = filed_file("notes.txt");
         let root = tracked.path();
         let folder = folder_at(root);
-        let known = {
-            let conn = state.conn().unwrap();
-            known_items(&conn, &folder.key).unwrap()
-        };
-        let before = known.keys().cloned().collect();
+        let key = track(&state, root);
         let _held = hold(&path);
         save_by_replace(&path, "notes.txt.tmp", "Revised. Invented.\n");
         let file = arriving(&folder, &path);
@@ -6350,12 +6411,10 @@ mod tests {
             0,
             "no presence walk while it runs"
         );
-        let files = walk(root, &[]).0;
-        let pass = adopt_replaced_files(&state, &folder.key, root, &files, known, true).unwrap();
-        assert!(pass.adopted.is_empty());
-        assert!(pass.deferred.contains(&old) && pass.deferred.contains(&file.source_id));
-        let plan = plan_walk(&files, &before, &pass.known, &pass.deferred, true);
-        assert!(plan.skip.contains(&file.source_id) && plan.sweep.is_empty());
+        let w = gather_folder(&state, &key, &walk).unwrap().expect("tracked");
+        assert!(w.adopted.is_empty());
+        assert!(w.plan.skip.contains(&file.source_id) && w.plan.sweep.is_empty());
+        assert!(w.plan.owes_a_walk(), "owed a walk once the Rebuild ends");
         assert_eq!(id_of(&state, doc), old);
         state.ingest_busy.store(false, Ordering::SeqCst);
         let arrival = plan_arrival(&state, &folder, &file, Instant::now(), &mut presence).unwrap();
@@ -6486,7 +6545,7 @@ mod tests {
                      VALUES (?1, ?2, 'ok')",
                 )
                 .unwrap();
-            for i in 0..PRESENCE_WALK_MAX_DOCUMENTS {
+            for i in 0..PRESENCE_WALK_MAX {
                 add.execute(params![doc, format!("local:{}:fx-{i}", folder.key)])
                     .unwrap();
             }
@@ -6536,5 +6595,149 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["locked.md"]
         );
+    }
+
+    #[test]
+    fn a_new_file_replaced_again_while_its_body_was_read_stands_down() {
+        // The decision `reconcile_present_file` takes once the body is read: a new file whose path no
+        // longer holds its id was replaced again meanwhile, and the newer id is the watcher's or the
+        // next walk's (T-2). A known file is never asked: its own id follows it.
+        let asked = std::cell::Cell::new(0);
+        let holds = |answer: bool| {
+            let asked = &asked;
+            move || {
+                asked.set(asked.get() + 1);
+                answer
+            }
+        };
+        assert!(matches!(
+            body_step(Ok(Some(())), true, holds(false)),
+            BodyStep::Done(PresentOutcome::NoChange)
+        ));
+        assert!(matches!(
+            body_step(Ok(Some(())), true, holds(true)),
+            BodyStep::Apply(())
+        ));
+        assert_eq!(asked.get(), 2);
+        assert!(matches!(
+            body_step(Ok(Some(())), false, holds(false)),
+            BodyStep::Apply(())
+        ));
+        assert!(matches!(
+            body_step::<()>(Ok(None), true, holds(true)),
+            BodyStep::Done(PresentOutcome::NoText)
+        ));
+        assert!(matches!(
+            body_step::<()>(Err(Error::Other("unreadable".into())), true, holds(true)),
+            BodyStep::Done(PresentOutcome::Failed(_))
+        ));
+        assert_eq!(asked.get(), 2);
+        // What it is asked: whether the path still holds the id the file was listed with.
+        let (_store, _state, tracked, path, _, _) = filed_file("notes.txt");
+        let listed = arriving(&folder_at(tracked.path()), &path);
+        assert!(holds_its_id(&listed, tracked.path()));
+        let _held = hold(&path);
+        save_by_replace(&path, "notes.txt.tmp", "Revised. Invented.\n");
+        assert!(!holds_its_id(&listed, tracked.path()));
+    }
+
+    #[test]
+    fn a_folder_whose_last_walk_was_large_is_not_walked_again_on_the_watchers_route() {
+        // During a large folder's first sync its documents lag its files by hours, so a count of
+        // documents says small while every walk lists tens of thousands. The walk's own size counts
+        // too: the first save by replace walks, the next waits for the folder's walk (L3).
+        let (_store, state, tracked, first, _, first_doc) = filed_file("first.txt");
+        let root = tracked.path().to_path_buf();
+        let second = root.join("second.txt");
+        std::fs::write(&second, TEXT).unwrap();
+        let second_old = id_at(&root, &second);
+        let second_doc = {
+            let conn = state.conn().unwrap();
+            filed(&conn, &second_old, &second)
+        };
+        let folder = folder_at(&root);
+        let walks = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = walks.clone();
+        let mut presence = Presence::with_walker(Box::new(move |root, exclude| {
+            seen.fetch_add(1, Ordering::SeqCst);
+            let (mut files, truncated) = walk(root, exclude);
+            files.extend((0..PRESENCE_WALK_MAX).map(|i| LocalFile {
+                source_id: format!("local:fx:{i}"),
+                abs_path: root.join(format!("fx-{i}.txt")),
+                rel_path: format!("fx-{i}.txt"),
+                size: 1,
+            }));
+            (files, truncated)
+        }));
+        let _one = hold(&first);
+        save_by_replace(&first, "first.txt.tmp", "Revised. Invented.\n");
+        let arrival =
+            plan_arrival(&state, &folder, &arriving(&folder, &first), Instant::now(), &mut presence)
+                .unwrap();
+        assert!(matches!(arrival, Arrival::Adopted(_)), "{arrival:?}");
+        let _two = hold(&second);
+        save_by_replace(&second, "second.txt.tmp", "Revised. Invented.\n");
+        let arrival = plan_arrival(
+            &state,
+            &folder,
+            &arriving(&folder, &second),
+            Instant::now(),
+            &mut presence,
+        )
+        .unwrap();
+        assert!(matches!(arrival, Arrival::Deferred), "{arrival:?}");
+        assert_eq!(walks.load(Ordering::SeqCst), 1);
+        assert_eq!(id_of(&state, second_doc), second_old);
+        assert_ne!(id_of(&state, first_doc), id_of(&state, second_doc));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_link_to_a_file_in_the_folder_is_not_listed_and_its_document_follows_the_target() {
+        // A link and its target share the target's OS id. Listed both, the walk handed the document
+        // the link's path and the target's in turn, its title with them; while it named the link, a
+        // save of the target by replace found no document at its path and made a second one, and the
+        // next walk swept the filed one to "Source missing". The walk lists the target only, as the
+        // watcher does, and a document stored at the link's path moves to the target's, same id.
+        let (_store, state, tracked, target, id, doc) = filed_file("notes.txt");
+        let root = tracked.path();
+        let link = root.join("link.txt");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        {
+            let conn = state.conn().unwrap();
+            for table in ["documents", "document_locations"] {
+                conn.execute(
+                    &format!("UPDATE {table} SET external_ref = ?2 WHERE source_id = ?1"),
+                    params![id, link.to_string_lossy()],
+                )
+                .unwrap();
+            }
+        }
+        let files = walk(root, &[]).0;
+        assert_eq!(
+            files
+                .iter()
+                .map(|f| (f.rel_path.as_str(), f.source_id.as_str()))
+                .collect::<Vec<_>>(),
+            vec![("notes.txt", id.as_str())]
+        );
+        let known = known_now(&state, &folder_key(root));
+        let plan = plan_file(known.get(&id), &target.to_string_lossy(), None);
+        assert_eq!(
+            plan.renamed_to.as_deref(),
+            Some(target.to_string_lossy().as_ref())
+        );
+        assert_eq!(id_of(&state, doc), id);
+        // A link pointing out of the folder, a link to a directory and a broken link: none listed,
+        // and none makes the walk incomplete.
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("away.txt"), TEXT).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("away.txt"), root.join("away.txt"))
+            .unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.join("elsewhere")).unwrap();
+        std::os::unix::fs::symlink(root.join("gone.txt"), root.join("broken.txt")).unwrap();
+        let (files, truncated) = walk(root, &[]);
+        assert!(!truncated);
+        assert_eq!(files.len(), 1);
     }
 }
