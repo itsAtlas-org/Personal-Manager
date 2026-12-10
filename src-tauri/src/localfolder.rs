@@ -1222,12 +1222,11 @@ pub struct Adopted {
     pub content_hash: String,
 }
 
-/// Move a local document onto its file's new OS id (#1211, [`successor`] decides which). One
-/// transaction moves every place the id is stored: `documents.source_id`, its `vault_path`
-/// (`idx://<id>`, UNIQUE) and the location ([`crate::locations::rekey`]), whose change pointer is then
+/// Move a local document onto its file's new OS id (#1211, [`successor`] decides which), in one
+/// transaction: every place the id is stored moves ([`index_only::rekey_document`]: the row, its
+/// `idx://` path, its location, a flag naming it, the manifest's note), and the change pointer is
 /// cleared so the next reconcile reads the file whatever its mtime (this one, or after a crash the next
-/// walk). The row, and so its project, tags, review state, chunks and citations, stays. The caller
-/// carries the pair into the manifest once this commits ([`carry_adoptions`]).
+/// walk). The row, and so its project, tags, review state, chunks and citations, stays.
 ///
 /// The id moves rather than a second location being recorded: ext4 and XFS reuse inode numbers, and
 /// a stale id would later claim an unrelated file. `None`, writing nothing, when the old id is not an
@@ -1262,16 +1261,9 @@ pub fn adopt_file_id(conn: &Connection, old: &str, new: &str) -> Result<Option<A
     else {
         return Ok(None);
     };
-    tx.execute(
-        "UPDATE documents SET source_id = ?2, vault_path = 'idx://' || ?2 WHERE id = ?1",
-        params![adopted.document_id, new],
-    )?;
-    crate::locations::rekey(&tx, old, new)?;
-    tx.execute(
-        "UPDATE document_locations SET source_modified_at = NULL, source_content_hash = NULL \
-         WHERE source_id = ?1",
-        params![new],
-    )?;
+    if !index_only::rekey_document(&tx, old, new)? {
+        return Ok(None);
+    }
     tx.commit()?;
     Ok(Some(adopted))
 }
@@ -1289,9 +1281,10 @@ pub fn resalted_hash(adopted: &Adopted, new: &str, text: &str) -> Option<String>
         .then(|| index_only::pointer_content_hash(new, text))
 }
 
-/// Write [`resalted_hash`]'s answer and give the location back the change pointer the adoption
-/// cleared, so the reconcile that follows finds the file unchanged and re-embeds nothing. Only while
-/// the row still carries the hash it was adopted with: a re-embed that got there first stands.
+/// Write [`resalted_hash`]'s answer and give the location (and the row's mirror of it) back the change
+/// pointer the adoption cleared, so the reconcile that follows finds the file unchanged and re-embeds
+/// nothing. Only while the row still carries the hash it was adopted with: a re-embed that got there
+/// first stands.
 pub fn resalt(conn: &Connection, adopted: &Adopted, new: &str, salted: &str) -> Result<bool> {
     let tx = conn.unchecked_transaction()?;
     let moved = tx.execute(
@@ -1305,24 +1298,10 @@ pub fn resalt(conn: &Connection, adopted: &Adopted, new: &str, salted: &str) -> 
              WHERE source_id = ?1 AND source_content_hash IS NULL",
             params![new, adopted.source_content_hash],
         )?;
+        crate::locations::sync_document(&tx, adopted.document_id)?;
     }
     tx.commit()?;
     Ok(moved > 0)
-}
-
-/// Carry adoptions into the encrypted manifest, after their transaction committed. The DB change
-/// alone leaves the old id in the file, where the mirror-∪-file union keeps it and a Rebuild would
-/// restore it as a second document. Best-effort and logged, like Drive's re-keys.
-fn carry_adoptions(state: &AppState, pairs: &[(String, String)]) {
-    if pairs.is_empty() {
-        return;
-    }
-    let carried = state
-        .manifest_io()
-        .and_then(|(root, cipher)| index_only::rekey_sources(&root, &cipher, pairs));
-    if let Err(e) = carried {
-        eprintln!("local folder: the manifest re-key was skipped ({e})");
-    }
 }
 
 /// The walk's pre-pass for path continuity: make the adoptions [`plan_adoptions`] owes, carry them
@@ -1363,11 +1342,9 @@ fn adopt_replaced_files(
             known_items(&conn, key)?
         }
     };
-    let pairs: Vec<(String, String)> = adopted
-        .iter()
-        .map(|(new, a)| (a.from.clone(), new.clone()))
-        .collect();
-    carry_adoptions(state, &pairs);
+    if !adopted.is_empty() {
+        state.carry_rekeys();
+    }
     Ok((known, adopted))
 }
 
@@ -2150,10 +2127,7 @@ async fn adopt_at_path(
     };
     match adopted {
         Some(adopted) => {
-            carry_adoptions(
-                app.state::<AppState>().inner(),
-                &[(adopted.from.clone(), file.source_id.clone())],
-            );
+            app.state::<AppState>().carry_rekeys();
             adopted_state(app, file, &adopted).await
         }
         None => {
@@ -4877,6 +4851,13 @@ mod tests {
         let id = filed(&conn, old, &path);
         let cipher = index_only::ManifestCipher::from_master("vault-t", &[7u8; 32]);
         index_only::write_synced(&conn, dir.path(), &cipher).unwrap();
+        // A flag resolved by this document names it by id (`resolve_flag`'s artifact pointer).
+        conn.execute(
+            "INSERT INTO flags(anchor_kind, anchor, type, artifact_ptr) \
+             VALUES ('milestone', '7', 'deadline-approaching', ?1)",
+            [old],
+        )
+        .unwrap();
 
         let adopted = adopt_file_id(&conn, old, new).unwrap().expect("adopted");
         assert_eq!(adopted.document_id, id);
@@ -4927,12 +4908,24 @@ mod tests {
             Some("2026-12-10T04:49:54.000Z"),
         );
         assert_eq!((plan.content_maybe_changed, plan.renamed_to), (true, None));
+        // The row's mirror of the pointer is cleared too: `sync_document` only COALESCEs, so left
+        // alone it would carry the replaced file's facts into the manifest and back onto the location
+        // at a Re-index.
+        let mirror: (Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT source_modified_at, source_content_hash FROM documents WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(mirror, (None, None));
+        let ptr: String = conn
+            .query_row("SELECT artifact_ptr FROM flags", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ptr, new, "the flag follows the document");
 
-        // The manifest: the same item under the new id, with its filing; the old id gone.
-        assert_eq!(
-            index_only::rekey_sources(dir.path(), &cipher, &[(old.into(), new.into())]).unwrap(),
-            1
-        );
+        // The manifest: the adoption noted the pair in its own transaction, so the next write
+        // carries it, whoever makes it: the same item under the new id, with its filing.
         index_only::write_synced(&conn, dir.path(), &cipher).unwrap();
         let items = index_only::read_manifest(dir.path(), &cipher)
             .unwrap()
@@ -4942,6 +4935,10 @@ mod tests {
         assert_eq!(
             (items[0].source_id.as_str(), items[0].project.as_str()),
             (new, "Birchfield")
+        );
+        assert!(
+            !index_only::carry_rekeys(&conn, dir.path(), &cipher).unwrap(),
+            "carried once"
         );
     }
 

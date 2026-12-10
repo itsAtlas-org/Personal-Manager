@@ -1409,6 +1409,24 @@ impl AppState {
         }
     }
 
+    /// Carry the source-id re-keys the DB has noted into the encrypted manifest now, under the DB
+    /// guard ([`index_only::carry_rekeys`], #1211): a no-op when none is owed. Best-effort and logged,
+    /// like [`Self::sync_index_only`]: what is not carried stays noted, and the next manifest write,
+    /// the next open and the next Rebuild each carry it first.
+    pub fn carry_rekeys(&self) {
+        let (vault_root, cipher) = match self.manifest_io() {
+            Ok(v) => v,
+            Err(_) => return,
+        };
+        let conn = match self.conn() {
+            Ok(c) => c,
+            Err(_) => return,
+        };
+        if let Err(e) = index_only::carry_rekeys(&conn, &vault_root, &cipher) {
+            eprintln!("index_only: the manifest re-key was skipped ({e}); it stays owed");
+        }
+    }
+
     /// Whether the store is currently open (the vault is unlocked this session).
     pub fn is_unlocked(&self) -> bool {
         self.db.lock().map(|guard| guard.is_some()).unwrap_or(false)
