@@ -1039,6 +1039,56 @@ pub fn touch_modified_at(
     Ok(())
 }
 
+/// The title a renamed file's document should now carry (#1205), or `None` to leave it alone.
+///
+/// A local file whose body states no title of its own is titled by its file name (see
+/// [`build_local_pointer`]), and a rename moves only the pointer, so that title stayed the OLD name
+/// until the content next changed. It follows the new name only while it still IS the old one: a
+/// title the document stated itself differs from its file name and is kept. A directory rename
+/// changes no file name, so it moves nothing. Pure over the two stored paths.
+pub fn title_after_rename(title: &str, old_ref: &str, new_ref: &str) -> Option<String> {
+    let name = |r: &str| {
+        Path::new(r)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+    };
+    let (old, new) = (name(old_ref)?, name(new_ref)?);
+    (title == old && new != old).then_some(new)
+}
+
+/// Apply [`title_after_rename`] to the document a renamed location belongs to, once the pointer has
+/// moved. Only when that location is the document's ANCHOR (its `documents.source_id`, the place whose
+/// path the document shows): a second copy of a file being renamed says nothing about the name the
+/// document was given. Returns whether the title moved.
+///
+/// Only the row's title changes. The chunks embed the title they were cut with and are not re-embedded
+/// for a rename: they pick the new name up at the next content change.
+pub fn retitle_after_rename(
+    conn: &Connection,
+    source_id: &str,
+    old_ref: &str,
+    new_ref: &str,
+) -> Result<bool> {
+    let title: Option<String> = conn
+        .query_row(
+            "SELECT title FROM documents WHERE source_id = ?1 AND source_type = 'index_only'",
+            params![source_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some((title, new_title)) =
+        title.and_then(|t| title_after_rename(&t, old_ref, new_ref).map(|n| (t, n)))
+    else {
+        return Ok(false);
+    };
+    let moved = conn.execute(
+        "UPDATE documents SET title = ?3 \
+         WHERE source_id = ?1 AND source_type = 'index_only' AND title = ?2",
+        params![source_id, title, new_title],
+    )?;
+    Ok(moved > 0)
+}
+
 // --- sync progress + report (mirrors the Drive/OneDrive shapes) ------------
 
 /// One file the sync attempted but couldn't index (unsupported/empty, or a read error), for the report.
@@ -1549,7 +1599,9 @@ async fn reconcile_present_file(
         );
         flusher.note(apply_local_actions_off_lock(app, actions, None).await?)?;
     }
-    // It moved (same OS id, new path) → update the stored ref, keeping classification.
+    // It moved (same OS id, new path) → update the stored ref, keeping classification, and let a title
+    // that was only the old file name follow the new one (#1205). Before the flusher is told, so the
+    // manifest it writes carries the new title too.
     if let Some(newref) = &plan.renamed_to {
         let actions = index_only::react(
             index_only::ChangeEvent::Rename {
@@ -1558,7 +1610,13 @@ async fn reconcile_present_file(
             },
             cur_state.as_ref(),
         );
-        flusher.note(apply_local_actions_off_lock(app, actions, None).await?)?;
+        let mut dirtied = apply_local_actions_off_lock(app, actions, None).await?;
+        if let Some(oldref) = known.and_then(|k| k.external_ref.as_deref()) {
+            let state = app.state::<AppState>();
+            let conn = state.conn()?;
+            dirtied |= retitle_after_rename(&conn, &file.source_id, oldref, newref)?;
+        }
+        flusher.note(dirtied)?;
     }
     // Content unchanged (same mtime) and not new → normally the state work above (if any) is all
     // there was. EXCEPT an item whose stored chunks were built from its ~500-char summary (a
@@ -2469,6 +2527,119 @@ mod tests {
             )
             .unwrap();
         assert_eq!(mirrored.as_deref(), Some("2026-08-04T09:00:00Z"));
+    }
+
+    #[test]
+    fn a_rename_moves_a_title_that_was_only_the_old_file_name() {
+        // #1205: `new-quote.txt` renamed to `renamed-quote.txt` kept its old title, so Documents went
+        // on listing the old name. Built with `join` so the separators are the host's on every OS.
+        let folder = Path::new("watched");
+        let old = folder.join("new-quote.txt").to_string_lossy().to_string();
+        let new = folder
+            .join("renamed-quote.txt")
+            .to_string_lossy()
+            .to_string();
+        assert_eq!(
+            title_after_rename("new-quote.txt", &old, &new).as_deref(),
+            Some("renamed-quote.txt")
+        );
+        // A title the document stated itself is not its file name, and stays.
+        assert_eq!(title_after_rename("Kitchen quote", &old, &new), None);
+        // A folder rename (or a move) changes the path but not the file name: nothing to follow.
+        let moved = folder
+            .join("archive")
+            .join("new-quote.txt")
+            .to_string_lossy()
+            .to_string();
+        assert_eq!(title_after_rename("new-quote.txt", &old, &moved), None);
+    }
+
+    #[test]
+    fn a_renamed_files_document_takes_the_new_name_through_its_anchor_only() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let path = |name: &str| dir.path().join(name).to_string_lossy().to_string();
+        // One document per case, its anchor location recorded the way `register_pointer` records it.
+        let add = |sid: &str, title: &str, at: &str| -> i64 {
+            conn.execute(
+                "INSERT INTO documents(source_type, source_id, title, project, tags, reviewed, \
+                     vault_path, content_hash, external_ref) \
+                 VALUES ('index_only', ?1, ?2, 'Unsorted', '[]', 0, 'idx://' || ?1, 'h-' || ?1, ?3)",
+                params![sid, title, at],
+            )
+            .unwrap();
+            let id = conn.last_insert_rowid();
+            crate::locations::record(
+                &conn,
+                id,
+                &crate::locations::Location {
+                    source_id: sid.to_string(),
+                    state: index_only::SourceState::Ok,
+                    external_ref: Some(at.to_string()),
+                    source_modified_at: None,
+                    source_content_hash: None,
+                    source_parent_folder_id: None,
+                    source_parent_folder_name: None,
+                    source_folder_path: None,
+                    anchor: true,
+                },
+            )
+            .unwrap();
+            id
+        };
+        let title_of = |id: i64| -> String {
+            conn.query_row("SELECT title FROM documents WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+        // The rename as the reconcile applies it: the pointer moves (`UpdatePointer`), then the title.
+        let rename = |sid: &str, from: &str, to: &str| -> bool {
+            crate::locations::set_external_ref(&conn, sid, Some(to)).unwrap();
+            retitle_after_rename(&conn, sid, from, to).unwrap()
+        };
+
+        let named_by_file = add("local:k:f1", "new-quote.txt", &path("new-quote.txt"));
+        assert!(rename(
+            "local:k:f1",
+            &path("new-quote.txt"),
+            &path("renamed-quote.txt")
+        ));
+        assert_eq!(title_of(named_by_file), "renamed-quote.txt");
+
+        let own_title = add("local:k:f2", "Kitchen quote", &path("kitchen.docx"));
+        assert!(!rename(
+            "local:k:f2",
+            &path("kitchen.docx"),
+            &path("kitchen-2.docx")
+        ));
+        assert_eq!(title_of(own_title), "Kitchen quote");
+
+        // A second place the same document lives (not its anchor) being renamed leaves the title be.
+        let anchored = add("local:k:f3", "plan.md", &path("plan.md"));
+        crate::locations::record(
+            &conn,
+            anchored,
+            &crate::locations::Location {
+                source_id: "local:other:f3".into(),
+                state: index_only::SourceState::Ok,
+                external_ref: Some(path("copy-of-plan.md")),
+                source_modified_at: None,
+                source_content_hash: None,
+                source_parent_folder_id: None,
+                source_parent_folder_name: None,
+                source_folder_path: None,
+                anchor: false,
+            },
+        )
+        .unwrap();
+        assert!(!rename(
+            "local:other:f3",
+            &path("plan.md"),
+            &path("plan-final.md")
+        ));
+        assert_eq!(title_of(anchored), "plan.md");
     }
 
     #[test]
