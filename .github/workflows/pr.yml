@@ -154,6 +154,8 @@ jobs:
         run: "cargo test --lib --manifest-path src-tauri/Cargo.toml mods::"
       - name: "cargo test (secrets:: — Credential Manager writes: new ones stay on this computer)"
         run: "cargo test --lib --manifest-path src-tauri/Cargo.toml secrets::"
+      - name: "cargo test (--bin pm — the executable's header reserves the 8 MiB main-thread stack build.rs asks for)"
+        run: "cargo test --bin pm --manifest-path src-tauri/Cargo.toml"
 
   # --- backend on macOS: the shipped-OS compile/lint gate for the mac arm ---
   # Both the Linux `rust` and Windows `rust-windows` jobs compile out every
