@@ -1522,71 +1522,21 @@ async fn gather_shared_with_me(
         // re-key the My-Drive row INTO this namespace, whereupon the baseline re-adds it.
         let (files, owned) = drive::split_swm_descent(listed);
         // Adopt any legacy My-Drive-namespaced rows for these files, THEN read the root's known set —
-        // so an adopted row is already in that set and reconciles as an Update/no-op, not a re-ingest.
-        // The owned files split off above are resolved in the same pass and under the same guard.
-        let (known, adopted, purged): (
-            std::collections::HashSet<String>,
-            Vec<(String, String)>,
-            Vec<String>,
-        ) = {
-            let state = app.state::<AppState>();
-            let conn = state.conn()?;
-            let mut adopted = Vec::new();
-            let mut purged = Vec::new();
-            for f in &files {
-                if let Some(pair) = drive::adopt_legacy_swm_row(&conn, email, &root.id, &f.id)? {
-                    adopted.push(pair);
-                }
-            }
-            // Clear the duplicates users already have. The filter above only stops new ones; the pairs
-            // already indexed are the entire reported symptom, and they cannot be left for the user to
-            // sort out by hand.
-            for f in &owned {
-                match drive::resolve_owned_swm_duplicate(&conn, email, &root.id, &f.id)? {
-                    drive::SwmDuplicate::Absent => {}
-                    drive::SwmDuplicate::Rekeyed(old, new) => adopted.push((old, new)),
-                    drive::SwmDuplicate::Merged(removed) => purged.push(removed),
-                }
-            }
-            // Narrowed to what this enumeration can actually speak for: the owned files were split
-            // OUT of `files` above, so leaving their ids in the known set makes the reconcile read
-            // them as deleted. See `drive::narrow_swm_known` for why `resolve_owned_swm_duplicate`
-            // does not already cover it.
-            let known = drive::narrow_swm_known(
-                drive::known_swm_source_ids(&conn, &root.id)?
-                    .into_iter()
-                    .collect(),
-                &root.id,
-                owned.iter().map(|f| f.id.clone()),
-            );
-            (known, adopted, purged)
+        // so an adopted row is already in that set and reconciles as an Update, not a re-ingest. The
+        // owned files split off above are resolved in the same pass and under the same guard, and
+        // both are carried into the manifest there. While a Rebuild runs nothing moves and the root
+        // waits for the next pass, flagged incomplete so nothing is inferred from its absence.
+        let Some(known) = drive::settle_swm_root(
+            app.state::<AppState>().inner(),
+            email,
+            &root.id,
+            &files,
+            &owned,
+        )?
+        else {
+            truncated = true;
+            continue;
         };
-        // Carry each adoption into the encrypted manifest. Without this the old My-Drive-namespaced
-        // id survives in the portable truth (the mirror-∪-file union never drops it), and the next
-        // Rebuild restores it as a SECOND document beside the re-keyed one — a duplicate the user
-        // cannot tell from a real file. Each re-key was noted for the manifest in its own transaction
-        // (`index_only::rekey_document`), and this carries the notes under the DB guard. Best-effort:
-        // an adoption that already committed to the DB must not fail the sync. A carry that fails is
-        // not retried by the next sync (the adoption does not happen twice); the note stays, and the
-        // next manifest write, the next open or a Rebuild carries it first.
-        if !adopted.is_empty() {
-            app.state::<AppState>().carry_rekeys();
-        }
-        // …and drop the purged ids from it, for exactly the same reason: a row deleted only in the DB
-        // is restored by the next Rebuild, which would put the duplicate straight back.
-        if !purged.is_empty() {
-            let state = app.state::<AppState>();
-            match state.manifest_io() {
-                Ok((vault_root, cipher)) => {
-                    for id in &purged {
-                        if let Err(e) = index_only::forget_source(&vault_root, &cipher, id) {
-                            eprintln!("drive: shared-with-me manifest purge skipped ({e})");
-                        }
-                    }
-                }
-                Err(e) => eprintln!("drive: shared-with-me manifest purge skipped ({e})"),
-            }
-        }
         let root_id = root.id.clone();
         let mut recon = drive_baseline_items(files, known, root_truncated, |file_id| {
             drive::swm_source_id(&root_id, file_id)

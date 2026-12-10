@@ -1351,32 +1351,39 @@ impl AppState {
             Ok(v) => v,
             Err(_) => return,
         };
-        // v19 follow-up: retire identical shared-drive twins (harmless duplicates); a divergent twin is
-        // left in place for a user-facing merge (deferred). Best-effort, cheap after the first pass.
-        match crate::drive::resolve_shared_drive_twins(&conn) {
-            Ok(s) => {
-                if s.retired + s.divergent + s.adopted > 0 {
-                    eprintln!(
-                        "drive: shared-drive twins — retired {}, {} divergent left for review, adopted {}",
-                        s.retired, s.divergent, s.adopted
-                    );
+        // The Drive re-keys and the heal wait while a Rebuild runs (#1211): it restores from a snapshot
+        // of the manifest, and a move made after it would let the old id be restored beside the row.
+        // The next open makes them.
+        if !self.rebuild_running() {
+            // v19 follow-up: retire identical shared-drive twins (harmless duplicates); a divergent twin is
+            // left in place for a user-facing merge (deferred). Best-effort, cheap after the first pass.
+            match crate::drive::resolve_shared_drive_twins(&conn) {
+                Ok(s) => {
+                    if s.retired + s.divergent + s.adopted > 0 {
+                        eprintln!(
+                            "drive: shared-drive twins — retired {}, {} divergent left for review, adopted {}",
+                            s.retired, s.divergent, s.adopted
+                        );
+                    }
+                    // #711: carry the sweep into the portable manifest. Without this the whole sweep was
+                    // a ghost — the DB changed, the file did not, and `reconcile_on_open`'s mirror-∪-file
+                    // union below restored what had just been retired. It went unnoticed because the
+                    // sweep is idempotent: it simply did the same work again on every open, forever. Its
+                    // re-keys were noted, and `reconcile_on_open` carries them (#1211).
+                    Self::strip_from_manifest(&vault_root, &cipher, &s.retired_ids);
                 }
-                // #711: carry the sweep into the portable manifest. Without this the whole sweep was
-                // a ghost — the DB changed, the file did not, and `reconcile_on_open`'s mirror-∪-file
-                // union below restored what had just been retired. It went unnoticed because the
-                // sweep is idempotent: it simply did the same work again on every open, forever. Its
-                // re-keys were noted, and `reconcile_on_open` carries them (#1211).
-                Self::strip_from_manifest(&vault_root, &cipher, &s.retired_ids);
+                Err(e) => eprintln!("drive: shared-drive twin sweep skipped ({e})"),
             }
-            Err(e) => eprintln!("drive: shared-drive twin sweep skipped ({e})"),
-        }
-        // #1211: rows an older build re-keyed without moving their `idx://` path.
-        match crate::drive::heal_rekeyed_vault_paths(&conn) {
-            Ok(n) if n > 0 => {
-                eprintln!("drive: moved the vault path of {n} re-keyed rows to the id they hold")
+            // #1211: rows an older build re-keyed without moving their `idx://` path.
+            match crate::drive::heal_rekeyed_vault_paths(&conn) {
+                Ok(n) if n > 0 => {
+                    eprintln!(
+                        "drive: moved the vault path of {n} re-keyed rows to the id they hold"
+                    )
+                }
+                Ok(_) => {}
+                Err(e) => eprintln!("drive: re-keyed vault path heal skipped ({e})"),
             }
-            Ok(_) => {}
-            Err(e) => eprintln!("drive: re-keyed vault path heal skipped ({e})"),
         }
         // #711: fill `provenance_key` on locations written before v55, then fold every set of rows
         // that are provably the same file into one document with many locations. Ordered — the fold

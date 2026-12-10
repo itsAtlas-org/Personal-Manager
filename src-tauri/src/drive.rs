@@ -279,10 +279,12 @@ pub fn resolve_shared_drive_twins(conn: &Connection) -> Result<TwinSweep> {
                 // it, or the shared-drive corpus reaps a live file it can no longer match), and is
                 // noted for the manifest: [`crate::index_only::rekey_document`].
                 let tx = conn.unchecked_transaction()?;
-                crate::index_only::rekey_document(&tx, &source_id, &survivor_id)?;
+                let moved = crate::index_only::rekey_document(&tx, &source_id, &survivor_id)?;
                 tx.commit()?;
-                sweep.rekeyed.push((source_id.clone(), survivor_id));
-                sweep.adopted += 1;
+                if moved {
+                    sweep.rekeyed.push((source_id.clone(), survivor_id));
+                    sweep.adopted += 1;
+                }
             }
             Some((s_project, s_tags, s_importance, s_reviewed, s_entity)) => {
                 let identical = project == s_project
@@ -1223,6 +1225,61 @@ pub fn heal_rekeyed_vault_paths(conn: &Connection) -> Result<usize> {
     Ok(healed)
 }
 
+/// Settle one shared-with-me root before its reconcile, in one hold of the DB guard: adopt the legacy
+/// My-Drive rows of its `files` ([`adopt_legacy_swm_row`]), resolve the `owned` files both corpora
+/// claimed ([`resolve_owned_swm_duplicate`]), carry the re-keys into the manifest and strip the merged
+/// rows from it, and return the root's known set narrowed to what this enumeration can speak for
+/// ([`narrow_swm_known`]). The manifest writes run under the guard, so no flush or carry slips between
+/// their read and their write, and both matter: an id moved or deleted only in the DB is kept by the
+/// mirror-∪-file union, and a Rebuild restores it as a second document. Best-effort (an adoption that
+/// committed must not fail the sync): a carry that fails stays noted for the next manifest write.
+///
+/// `None`, changing nothing, while a Rebuild runs (#1211): it restores from a snapshot of the
+/// manifest, and a move made after that would let the restore of the old id succeed, a second
+/// document. The root waits for the next pass; reconciling its files without the adoption would
+/// ingest each beside the row it continues.
+pub fn settle_swm_root(
+    state: &crate::AppState,
+    email: &str,
+    root_id: &str,
+    files: &[DriveFile],
+    owned: &[DriveFile],
+) -> Result<Option<std::collections::HashSet<String>>> {
+    let conn = state.conn()?;
+    if state.rebuild_running() {
+        return Ok(None);
+    }
+    let mut moved = false;
+    for f in files {
+        moved |= adopt_legacy_swm_row(&conn, email, root_id, &f.id)?.is_some();
+    }
+    let mut purged = Vec::new();
+    for f in owned {
+        match resolve_owned_swm_duplicate(&conn, email, root_id, &f.id)? {
+            SwmDuplicate::Absent => {}
+            SwmDuplicate::Rekeyed(..) => moved = true,
+            SwmDuplicate::Merged(removed) => purged.push(removed),
+        }
+    }
+    if moved || !purged.is_empty() {
+        let written = state.manifest_io().and_then(|(root, cipher)| {
+            crate::index_only::carry_rekeys(&conn, &root, &cipher)?;
+            match purged.is_empty() {
+                true => Ok(()),
+                false => crate::index_only::forget_sources(&root, &cipher, &purged),
+            }
+        });
+        if let Err(e) = written {
+            eprintln!("drive: shared-with-me manifest update skipped ({e}); re-keys stay noted");
+        }
+    }
+    Ok(Some(narrow_swm_known(
+        known_swm_source_ids(&conn, root_id)?.into_iter().collect(),
+        root_id,
+        owned.iter().map(|f| f.id.clone()),
+    )))
+}
+
 /// Up to `limit` reachable rows under `prefix` (a namespace the changes feed serves: one account's My
 /// Drive, one whole shared drive) whose change pointer has no content hash: rows a namespace move
 /// re-keyed ([`crate::index_only::rekey_document`], [`heal_rekeyed_vault_paths`]), which wait for a
@@ -1408,9 +1465,12 @@ pub fn resolve_owned_swm_duplicate(
         // id is about to leave this corpus's enumeration for good ([`split_swm_descent`]), so a
         // location left behind on it is reaped as missing on the very next pass.
         let tx = conn.unchecked_transaction()?;
-        crate::index_only::rekey_document(&tx, &swm_id, &my_id)?;
+        let moved = crate::index_only::rekey_document(&tx, &swm_id, &my_id)?;
         tx.commit()?;
-        return Ok(SwmDuplicate::Rekeyed(swm_id, my_id));
+        return Ok(match moved {
+            true => SwmDuplicate::Rekeyed(swm_id, my_id),
+            false => SwmDuplicate::Absent,
+        });
     };
 
     let merged = merge_classification(my_class, &swm_class);
@@ -3762,6 +3822,95 @@ mod tests {
             (count, path.as_str(), project.as_str()),
             (1, format!("idx://{live}").as_str(), "Taxes")
         );
+    }
+
+    /// The source ids the manifest holds, in order.
+    fn manifest_ids(state: &crate::AppState) -> Vec<String> {
+        let (root, cipher) = state.manifest_io().unwrap();
+        crate::index_only::read_manifest(&root, &cipher)
+            .unwrap()
+            .map(|m| m.items.into_iter().map(|i| i.source_id).collect())
+            .unwrap_or_default()
+    }
+
+    fn manifest_now(state: &crate::AppState) {
+        let (root, cipher) = state.manifest_io().unwrap();
+        let conn = state.conn().unwrap();
+        crate::index_only::write_synced(&conn, &root, &cipher).unwrap();
+    }
+
+    fn source_of(state: &crate::AppState, id: i64) -> String {
+        let conn = state.conn().unwrap();
+        conn.query_row(
+            "SELECT source_id FROM documents WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_shared_with_me_root_waits_while_a_rebuild_runs_and_then_carries_its_adoption() {
+        // A Rebuild restores from a snapshot of the manifest; a namespace move made after it was taken
+        // lets the restore of the old id succeed, a second document. So nothing moves while one runs
+        // and the root waits for the next pass; then the adoption is made and reaches the manifest.
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::AppState::for_tests(dir.path(), DB_KEY);
+        let legacy = source_id_for(EMAIL, "F1");
+        let id = {
+            let conn = state.conn().unwrap();
+            row_with_location(&conn, &legacy)
+        };
+        manifest_now(&state);
+        let shared = [file(
+            "F1",
+            "application/pdf",
+            Some("m1"),
+            "2026-12-01T00:00:00Z",
+        )];
+
+        state
+            .ingest_busy
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            settle_swm_root(&state, EMAIL, "ROOT", &shared, &[]).unwrap(),
+            None
+        );
+        assert_eq!(source_of(&state, id), legacy);
+        state
+            .ingest_busy
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+
+        let known = settle_swm_root(&state, EMAIL, "ROOT", &shared, &[])
+            .unwrap()
+            .expect("settled");
+        let swm = swm_source_id("ROOT", "F1");
+        assert_eq!(source_of(&state, id), swm);
+        assert!(known.contains(&swm));
+        assert_eq!(manifest_ids(&state), vec![swm], "carried at once");
+    }
+
+    #[test]
+    fn the_twin_sweep_at_the_open_waits_for_a_rebuild_and_its_move_reaches_the_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::AppState::for_tests(dir.path(), DB_KEY);
+        let twin = format!("gdrive:{EMAIL}:sd:D1:F1");
+        let id = {
+            let conn = state.conn().unwrap();
+            row_with_location(&conn, &twin)
+        };
+        manifest_now(&state);
+        state
+            .ingest_busy
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        state.reconcile_index_only();
+        assert_eq!(source_of(&state, id), twin);
+        state
+            .ingest_busy
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        state.reconcile_index_only();
+        assert_eq!(source_of(&state, id), "gdrive:sd:D1:F1");
+        assert_eq!(manifest_ids(&state), vec!["gdrive:sd:D1:F1".to_string()]);
     }
 
     #[test]
