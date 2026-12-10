@@ -1323,8 +1323,9 @@ impl AppState {
     ///
     /// A retired id may still be the end of a re-key noted and not carried yet, and the file may name
     /// the document by its old id: the carry below would rename that onto the retired id, a file-only
-    /// entry a Rebuild restores. So each retired id goes with the old ids its notes move onto it that
-    /// no row holds now ([`index_only::with_noted_olds`]), as a delete strips them.
+    /// entry a Rebuild restores. So each retired id goes with every old id its notes move onto it
+    /// ([`index_only::with_noted_olds`]), one a live row holds now included: before the carry below,
+    /// the file's item under it is still the moved document's.
     ///
     /// Best-effort and logged, like every other step of the open: a manifest write that fails must
     /// not block the vault opening, and the DB is the live truth either way. A retired id that was not
@@ -2719,5 +2720,53 @@ mod tests {
             BusyGuard::acquire(&flag).is_some(),
             "and the subsystem must be usable again without an app restart"
         );
+    }
+
+    #[test]
+    fn the_opens_strip_takes_a_retired_ids_old_id_even_when_a_live_row_holds_it_now() {
+        // Two notes no write has carried (the process died first): O→R, then Y→O as the OS handed
+        // the freed id O to a file another document continued onto. The open's sweep retires R. The
+        // file's O is R's document's, not the live row's (that one is Y in the file): kept, the carry
+        // renamed it onto R, a file-only item a Rebuild restored (D-A).
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(
+            dir.path(),
+            "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+        );
+        let (root, cipher) = state.manifest_io().unwrap();
+        let conn = state.conn().unwrap();
+        let add = |sid: &str, project: &str| -> i64 {
+            conn.execute(
+                "INSERT INTO documents(source_type, source_id, title, project, tags, vault_path, \
+                     content_hash, stored_summary) \
+                 VALUES ('index_only', ?1, 'T', ?2, '[]', 'idx://' || ?1, 'h-' || ?2, 's')",
+                rusqlite::params![sid, project],
+            )
+            .unwrap();
+            let id = conn.last_insert_rowid();
+            conn.execute(
+                "INSERT INTO document_locations(document_id, source_id, source_state) \
+                 VALUES (?1, ?2, 'ok')",
+                rusqlite::params![id, sid],
+            )
+            .unwrap();
+            id
+        };
+        let retired = add("local:k:O", "Taxes");
+        add("local:k:Y", "Garden");
+        index_only::write_synced(&conn, &root, &cipher).unwrap();
+        assert!(index_only::rekey_document(&conn, "local:k:O", "local:k:R").unwrap());
+        assert!(index_only::rekey_document(&conn, "local:k:Y", "local:k:O").unwrap());
+        ingest::delete_document(&conn, retired).unwrap();
+        AppState::strip_from_manifest(&conn, &root, &cipher, &["local:k:R".to_string()]);
+        index_only::reconcile_on_open(&conn, &root, &cipher).unwrap();
+        let filed: Vec<(String, String)> = index_only::read_manifest(&root, &cipher)
+            .unwrap()
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|i| (i.source_id, i.project))
+            .collect();
+        assert_eq!(filed, vec![("local:k:O".to_string(), "Garden".to_string())]);
     }
 }

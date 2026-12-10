@@ -532,37 +532,45 @@ impl RekeyChains {
         Ok(Self(into))
     }
 
-    /// The ids the notes move onto `id` that no row holds now: an id a live document or location
-    /// holds (a file's OS id reused while a note was pending) names that document in the manifest,
-    /// not the one moved away from it, and is left alone.
-    pub(crate) fn olds_of(&self, conn: &Connection, id: &str) -> Result<Vec<String>> {
-        let mut olds = Vec::new();
+    /// The ids the notes move onto `id`, split into those no row holds now and those a live document
+    /// or location holds (a file's OS id reused while a note was pending): `(free, held)`. Which file
+    /// item a held id names depends on the carry: while the note moving a document off it is pending,
+    /// the file's item under it is still that document's, since every write that adds a live row's
+    /// item carries every note; once a write has carried it, the item is the live row's.
+    pub(crate) fn olds_of(
+        &self,
+        conn: &Connection,
+        id: &str,
+    ) -> Result<(Vec<String>, Vec<String>)> {
+        let (mut free, mut held) = (Vec::new(), Vec::new());
         for old in self.0.get(id).into_iter().flatten() {
-            let held: bool = conn.query_row(
+            let holds: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM documents WHERE source_id = ?1) \
                      OR EXISTS(SELECT 1 FROM document_locations WHERE source_id = ?1)",
                 params![old],
                 |r| r.get(0),
             )?;
-            if !held {
-                olds.push(old.clone());
-            }
+            if holds { &mut held } else { &mut free }.push(old.clone());
         }
-        Ok(olds)
+        Ok((free, held))
     }
 }
 
-/// `ids`, each followed by the ids the noted re-keys move onto it that no row holds now
-/// ([`RekeyChains::olds_of`]): what to strip from a manifest for documents that are gone, when the
-/// notes may not be carried into it yet. A caller that strips ids from the manifest without carrying
-/// first (the open's identity fold, its twin sweep) would otherwise leave the old id in the file, and
-/// the carry after it renames that onto the stripped id: a file-only entry a Rebuild restores.
+/// `ids`, each followed by every id the noted re-keys move onto it, held by a live row now or not
+/// ([`RekeyChains`]): what the open strips from the manifest for the documents its sweeps retired,
+/// before its carry ([`reconcile_on_open`]). A retired id may be the end of a note the file has not
+/// carried, so the file may still name that document by an old id, and the carry would rename it onto
+/// the retired id: a file-only entry a Rebuild restores. No carry has run yet at that point, so the
+/// file's item under an old id is the moved document's, even when a live row holds that id now (the
+/// OS reused it): it goes too. Were a write's carry ever on file with its notes left behind (a
+/// truth-writer rolled back after its write), a live row's item could go with it; the open's DB-wins
+/// write puts back every item of a live row the file lacks.
 pub(crate) fn with_noted_olds(conn: &Connection, ids: &[String]) -> Result<Vec<String>> {
     let chains = RekeyChains::read(conn)?;
     let mut all = Vec::with_capacity(ids.len());
     for id in ids {
         all.push(id.clone());
-        all.extend(chains.olds_of(conn, id)?);
+        all.extend(chains.0.get(id).into_iter().flatten().cloned());
     }
     Ok(all)
 }
@@ -3179,12 +3187,16 @@ mod tests {
             note_rekeys(&conn, &[(pair.0.into(), pair.1.into())]).unwrap();
         }
         let chains = RekeyChains::read(&conn).unwrap();
-        assert_eq!(chains.olds_of(&conn, "c").unwrap(), vec!["b", "a"]);
+        let none = Vec::<String>::new();
+        assert_eq!(
+            chains.olds_of(&conn, "c").unwrap(),
+            (vec!["b".to_string(), "a".to_string()], none.clone())
+        );
         // `y→a` came after `a` had moved on, so `x` and `y` end at `a`, and `a` itself does not.
-        assert_eq!(chains.olds_of(&conn, "a").unwrap(), vec!["y", "x"]);
-        assert!(chains.olds_of(&conn, "b").unwrap().is_empty());
+        assert_eq!(chains.olds_of(&conn, "a").unwrap().0, vec!["y", "x"]);
+        assert_eq!(chains.olds_of(&conn, "b").unwrap(), (none.clone(), none));
         // An old id a live row holds now (the OS handed a new file the id while the note was
-        // pending) names that row in the manifest: never one to strip for `c` (D6).
+        // pending): held, which a delete strips only when its carry fails (D6, D-A).
         conn.execute(
             "INSERT INTO documents(source_type, source_id, title, project, tags, reviewed, \
                  vault_path, content_hash) \
@@ -3192,10 +3204,15 @@ mod tests {
             [],
         )
         .unwrap();
-        assert_eq!(chains.olds_of(&conn, "c").unwrap(), vec!["b"]);
+        assert_eq!(
+            chains.olds_of(&conn, "c").unwrap(),
+            (vec!["b".to_string()], vec!["a".to_string()])
+        );
+        // The open strips every one: no carry has run yet, so the file's `a` is still the moved
+        // document's (D-A).
         assert_eq!(
             with_noted_olds(&conn, &["c".to_string(), "q".to_string()]).unwrap(),
-            vec!["c", "b", "q"]
+            vec!["c", "b", "a", "q"]
         );
     }
 

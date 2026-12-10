@@ -111,6 +111,9 @@ pub(super) struct Leftover {
     /// a file-only entry a Rebuild restores ([`index_only::RekeyChains::olds_of`]). Read in the
     /// delete's transaction.
     sources: Vec<String>,
+    /// The ids such a re-key moves onto it that a live row holds now (the OS reused one): stripped
+    /// only when the carry fails ([`ids_to_strip`]).
+    held: Vec<String>,
 }
 
 /// Delete one non-chat document's rows inside the caller's transaction, returning what is left to
@@ -155,18 +158,20 @@ pub(super) fn delete_rows(
                 .filter(nonblank)
                 .collect(),
             sources: Vec::new(),
+            held: Vec::new(),
         }
     } else {
-        let mut sources = Vec::new();
+        let (mut sources, mut held) = (Vec::new(), Vec::new());
         if let Some(id) = source_id.filter(nonblank) {
             // After the delete, so the row that went holds none of them.
-            sources = chains.olds_of(tx, &id)?;
+            (sources, held) = chains.olds_of(tx, &id)?;
             sources.push(id);
         }
         Leftover {
             document_id,
             vault_files: Vec::new(),
             sources,
+            held,
         }
     }))
 }
@@ -177,7 +182,7 @@ pub(super) fn delete_rows(
 /// by design: a file or manifest entry that outlives its row is harmless and self-healing, which is
 /// why the row goes first.
 fn tidy_after_delete(app: &AppHandle, vault_dir: &std::path::Path, leftovers: Vec<Leftover>) {
-    let mut sources = Vec::new();
+    let (mut sources, mut held) = (Vec::new(), Vec::new());
     for left in leftovers {
         // The cached duplicate report is a derived snapshot the panel re-reads on mount, and a pair
         // naming a row that no longer exists is not a question — left in place it rendered a card,
@@ -187,17 +192,20 @@ fn tidy_after_delete(app: &AppHandle, vault_dir: &std::path::Path, leftovers: Ve
             let _ = std::fs::remove_file(vault_dir.join(rel));
         }
         sources.extend(left.sources);
+        held.extend(left.held);
     }
-    forget_in_manifest(app.state::<AppState>().inner(), &sources);
+    forget_in_manifest(app.state::<AppState>().inner(), &sources, &held);
 }
 
 /// Strip deleted index-only documents from the manifest in ONE rewrite, under the DB guard, so no
 /// flush or carry lands between its read and its write and is undone (#1211). The noted re-keys are
 /// carried first: an adoption whose carry is still owed leaves the deleted document under its old
-/// id in the file, and `sources` names that id as well ([`delete_rows`]). Best-effort: when the store
-/// or the vault closed since the delete committed, the strip is skipped and said so, and the entries
-/// stay in the file until a delete or a reset removes them.
-fn forget_in_manifest(state: &AppState, sources: &[String]) {
+/// id in the file, and `sources` names that id as well ([`delete_rows`]); `held` names the old ids
+/// a live row holds now, stripped too when the carry fails ([`ids_to_strip`]). Best-effort: when the
+/// store or the vault closed since the delete committed, the strip is skipped and said so, and the
+/// entries stay in the file, where a Rebuild would restore the deleted documents, until a connector
+/// reset empties it.
+fn forget_in_manifest(state: &AppState, sources: &[String], held: &[String]) {
     if sources.is_empty() {
         return;
     }
@@ -214,10 +222,29 @@ fn forget_in_manifest(state: &AppState, sources: &[String]) {
             return;
         }
     };
-    if let Err(e) = index_only::carry_rekeys(&conn, &vault_root, &cipher) {
+    let carried = index_only::carry_rekeys(&conn, &vault_root, &cipher);
+    if let Err(e) = &carried {
         eprintln!("index_only: the re-keys owed to the manifest were not written ({e})");
     }
-    let _ = index_only::forget_sources(&vault_root, &cipher, sources);
+    let _ = index_only::forget_sources(
+        &vault_root,
+        &cipher,
+        &ids_to_strip(sources, held, carried.is_ok()),
+    );
+}
+
+/// What a delete strips from the manifest once it has tried to carry the noted re-keys (#1211):
+/// `sources`, and `held` as well when the carry failed. A held old id names the live row that holds
+/// it in the file only once a write has carried the note moving the deleted document off it (every
+/// write that adds a live row's item carries every note); while that note is owed, the file's item
+/// under it is the deleted document's, and the next write would rename it onto the deleted id, a
+/// file-only item a Rebuild restores. Stripped with it, the live row's own item comes with that write.
+fn ids_to_strip(sources: &[String], held: &[String], carried: bool) -> Vec<String> {
+    let mut ids = sources.to_vec();
+    if !carried {
+        ids.extend_from_slice(held);
+    }
+    ids
 }
 
 /// The source states the bulk delete clears: the source can't be reached (an unmounted folder, a
@@ -1295,13 +1322,16 @@ mod tests {
             .unwrap_or_default()
     }
 
-    #[test]
-    fn a_deleted_documents_owed_move_is_carried_before_the_strip_when_its_old_id_was_reused() {
-        // The document moved from `old` to `new`, the carry still owed, and the OS then gave a new
-        // file the id `old`, now a live document of its own. Deleting the moved one: `old` is the
-        // live document's, so it is not stripped (D6); only carrying first renames the file's stale
-        // `old` onto `new`, which the strip then removes. Stripped without the carry, the next write
-        // renamed it onto the deleted id: a file-only entry a Rebuild restores.
+    /// A document moved from `old` to `new`, the carry still owed (the file names it `old`), and the
+    /// OS then gave a new file the id `old`, now a live document of its own filed in Garden. The moved
+    /// one is deleted: the state, the manifest's place and what the delete leaves to tidy.
+    fn delete_the_moved_one_whose_old_id_was_reused() -> (
+        tempfile::TempDir,
+        AppState,
+        std::path::PathBuf,
+        index_only::ManifestCipher,
+        Leftover,
+    ) {
         let dir = tempfile::tempdir().unwrap();
         let state = AppState::for_tests(
             dir.path(),
@@ -1344,26 +1374,64 @@ mod tests {
         assert_eq!(
             left.sources,
             vec!["local:k:new"],
-            "the reused id is not stripped"
+            "the reused id is not stripped unless the carry fails"
         );
-        forget_in_manifest(&state, &left.sources);
-        assert_eq!(ids(&root, &cipher), vec!["local:k:old"]);
+        assert_eq!(left.held, vec!["local:k:old"]);
+        (dir, state, root, cipher, left)
+    }
+
+    /// After the next write: the manifest holds only the live document, under `old`, in Garden.
+    fn only_the_live_document_after_the_next_write(
+        state: &AppState,
+        root: &std::path::Path,
+        cipher: &index_only::ManifestCipher,
+    ) {
         {
             let conn = state.conn().unwrap();
-            index_only::write_synced(&conn, &root, &cipher).unwrap();
+            index_only::write_synced(&conn, root, cipher).unwrap();
         }
-        assert_eq!(
-            ids(&root, &cipher),
-            vec!["local:k:old"],
-            "nothing comes back"
-        );
-        let project = index_only::read_manifest(&root, &cipher)
+        let filed: Vec<(String, String)> = index_only::read_manifest(root, cipher)
             .unwrap()
             .unwrap()
             .items
-            .remove(0)
-            .project;
-        assert_eq!(project, "Garden", "the live document keeps its own filing");
+            .into_iter()
+            .map(|i| (i.source_id, i.project))
+            .collect();
+        assert_eq!(
+            filed,
+            vec![("local:k:old".to_string(), "Garden".to_string())],
+            "nothing comes back, and the live document keeps its own filing"
+        );
+    }
+
+    #[test]
+    fn a_deleted_documents_owed_move_is_carried_before_the_strip_when_its_old_id_was_reused() {
+        // Deleting the moved one: `old` is the live document's, so it is not stripped (D6); only
+        // carrying first renames the file's stale `old` onto `new`, which the strip then removes.
+        // Stripped without the carry, the next write renamed it onto the deleted id: a file-only
+        // entry a Rebuild restores.
+        let (_dir, state, root, cipher, left) = delete_the_moved_one_whose_old_id_was_reused();
+        forget_in_manifest(&state, &left.sources, &left.held);
+        assert_eq!(ids(&root, &cipher), vec!["local:k:old"]);
+        only_the_live_document_after_the_next_write(&state, &root, &cipher);
+    }
+
+    #[test]
+    fn a_deleted_documents_reused_old_id_is_stripped_too_when_its_move_was_not_carried() {
+        // The same delete, but the carry fails (a transient write fault, say) and the strip goes
+        // through: the file's `old` is still the deleted document's entry, so it goes as well. Left,
+        // the next write renamed it onto the deleted id, `new`: a file-only entry a Rebuild restores
+        // as the deleted document (D-A).
+        let (_dir, state, root, cipher, left) = delete_the_moved_one_whose_old_id_was_reused();
+        let stripped = ids_to_strip(&left.sources, &left.held, false);
+        index_only::forget_sources(&root, &cipher, &stripped).unwrap();
+        assert!(ids(&root, &cipher).is_empty());
+        only_the_live_document_after_the_next_write(&state, &root, &cipher);
+        assert_eq!(
+            ids_to_strip(&left.sources, &left.held, true),
+            left.sources,
+            "carried, the live document's entry stays"
+        );
     }
 
     fn finished_snapshot() -> crate::IngestJobState {
