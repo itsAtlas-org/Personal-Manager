@@ -1278,7 +1278,18 @@ pub fn adopt_file_id(conn: &Connection, old: &str, new: &str) -> Result<Option<A
     else {
         return Ok(None);
     };
-    Ok(index_only::rekey_document(conn, old, new)?.then_some(adopted))
+    if !index_only::rekey_document(conn, old, new)? {
+        return Ok(None);
+    }
+    // The walk's change gate is the modified time, which a file saved by replace can keep (a copy
+    // that preserves it): cleared, so the reconcile reads the file whatever its time says.
+    for sql in [
+        "UPDATE document_locations SET source_modified_at = NULL WHERE source_id = ?1",
+        "UPDATE documents SET source_modified_at = NULL WHERE source_id = ?1",
+    ] {
+        conn.execute(sql, params![new])?;
+    }
+    Ok(Some(adopted))
 }
 
 /// Whether the file at `file`'s path is still the one `file` names: the id its path has now is the one

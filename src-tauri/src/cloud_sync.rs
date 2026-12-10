@@ -1414,9 +1414,67 @@ async fn gather_shared_whole(
             });
         }
     }
+    items.extend(refetch_moved(app, token_key, &drive::shared_source_id(drive_id, "")).await);
     // Delta feed: advance the (possibly intermediate) cursor even when truncated — resumable checkpoint,
     // explicit removes only, so it drains a big backlog across passes instead of re-fetching the head.
     Ok((items, Some((drive_id.to_string(), new_cursor)), truncated))
+}
+
+/// How many moved rows one pass of a changes-feed namespace reads again ([`refetch_moved`]): a heal
+/// of thousands spreads over passes instead of holding one up.
+const REFETCH_MOVED_PER_PASS: usize = 50;
+
+/// The rows under `prefix` a namespace move left without a content hash ([`drive::moved_rows`]),
+/// fetched again as `Update`s, at most [`REFETCH_MOVED_PER_PASS`] a pass (#1211). The move cleared the
+/// hash so the next read re-embeds the row and re-salts its `content_hash` with the id it holds; a
+/// corpus re-enumerated every pass reads it then, but the changes feed names only files that change,
+/// so without this a moved row whose file never changes kept an index the reader calls out of date.
+/// A file Drive no longer has (404) is a `Delete`, so it leaves the queue as `source_missing`; any
+/// other failure is logged and tried again next pass.
+async fn refetch_moved(app: &AppHandle, token_key: &str, prefix: &str) -> Vec<DriveItem> {
+    let ids = {
+        let state = app.state::<AppState>();
+        let conn = state.conn();
+        match conn.and_then(|c| drive::moved_rows(&c, prefix, REFETCH_MOVED_PER_PASS)) {
+            Ok(ids) => ids,
+            Err(e) => {
+                eprintln!("drive: moved rows were not read again this pass ({e})");
+                return Vec::new();
+            }
+        }
+    };
+    let mut items = Vec::with_capacity(ids.len());
+    for source_id in ids {
+        let Some((_, file_id)) = source_id.rsplit_once(':') else {
+            continue;
+        };
+        let (event, file) = match drive::fetch_file(token_key, file_id).await {
+            Ok(file) => (
+                index_only::ChangeEvent::Update {
+                    source_id: source_id.clone(),
+                    modified_at: file.modified_time.clone(),
+                    new_content_hash: file.content_hash(),
+                },
+                Some(file),
+            ),
+            Err(e) if drive::is_item_missing(&e) => (
+                index_only::ChangeEvent::Delete {
+                    source_id: source_id.clone(),
+                },
+                None,
+            ),
+            Err(e) => {
+                eprintln!("drive: a moved file was not read again ({e}); next pass");
+                continue;
+            }
+        };
+        items.push(DriveItem::Reconciled {
+            source_id,
+            event,
+            file,
+        });
+    }
+    items
 }
 
 /// Gather the account's **Shared with me** work. Lists the picked shared roots (or all, when the scope
@@ -1722,11 +1780,19 @@ impl CloudDriver for DriveDriver {
                             )
                             .await
                             {
-                                Ok((changes, c, truncated)) => Ok((
-                                    changes.into_iter().map(DriveItem::Changed).collect(),
-                                    Some(c),
-                                    truncated,
-                                )),
+                                Ok((changes, c, truncated)) => {
+                                    let mut my_items: Vec<DriveItem> =
+                                        changes.into_iter().map(DriveItem::Changed).collect();
+                                    my_items.extend(
+                                        refetch_moved(
+                                            app,
+                                            &token_key,
+                                            &drive::source_id_for(&email, ""),
+                                        )
+                                        .await,
+                                    );
+                                    Ok((my_items, Some(c), truncated))
+                                }
                                 Err(e) if drive::is_cursor_expired(&e) => {
                                     baseline_my_drive(app, &token_key, &email, &cancel).await
                                 }

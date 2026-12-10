@@ -462,7 +462,7 @@ fn pending_rekeys(conn: &Connection) -> Result<Pending> {
 }
 
 /// Note re-keys for the manifest, in the caller's transaction (see [`PENDING_REKEY_PREFIX`]).
-fn note_rekeys(conn: &Connection, pairs: &[(String, String)]) -> Result<()> {
+pub(crate) fn note_rekeys(conn: &Connection, pairs: &[(String, String)]) -> Result<()> {
     if pairs.is_empty() {
         return Ok(());
     }
@@ -517,10 +517,13 @@ pub fn carry_rekeys(conn: &Connection, vault_root: &Path, cipher: &ManifestCiphe
 /// Move an index-only document from `old` to `new` everywhere PM stores its id, in the caller's
 /// transaction: the row's `source_id` and its `idx://` path, its location ([`crate::locations::rekey`]),
 /// a flag that names it as its artifact, and the manifest (noted, see [`PENDING_REKEY_PREFIX`]). The
-/// change pointer is cleared on the location and on the row's mirror of it ([`crate::locations::sync_document`]
-/// only COALESCEs, so it can never clear it), so the next pass reads the source again whatever its
-/// modified time, and a re-embed re-derives the `content_hash` the old id salted. The row, and so its
-/// filing, chunks and citations, stays. Shared by Drive's namespace moves and local path continuity.
+/// content hash of the change pointer is cleared on the location and on the row's mirror of it
+/// ([`crate::locations::sync_document`] only COALESCEs, so it can never clear it), so the next pass
+/// that reads the source re-embeds it, and the re-embed re-derives the `content_hash` the old id
+/// salted. The modified time stays: it is what the Documents list shows as the file's last change,
+/// and Drive's change gate is the hash. A local adoption clears it too ([`crate::localfolder::adopt_file_id`]):
+/// the walk's gate is the modified time. The row, and so its filing, chunks and citations, stays.
+/// Shared by Drive's namespace moves and local path continuity.
 ///
 /// `UPDATE OR IGNORE`: when another row already holds `new` (or its `idx://` path), nothing moves and
 /// this returns `false`; the caller's next pass settles the pair as it settles any duplicate.
@@ -540,12 +543,11 @@ pub fn rekey_document(conn: &Connection, old: &str, new: &str) -> Result<bool> {
     // values through `sync_document`'s COALESCE.
     crate::locations::rekey(conn, old, new)?;
     conn.execute(
-        "UPDATE document_locations SET source_modified_at = NULL, source_content_hash = NULL \
-         WHERE source_id = ?1",
+        "UPDATE document_locations SET source_content_hash = NULL WHERE source_id = ?1",
         params![new],
     )?;
     conn.execute(
-        "UPDATE documents SET source_modified_at = NULL, source_content_hash = NULL \
+        "UPDATE documents SET source_content_hash = NULL \
          WHERE source_type = 'index_only' AND source_id = ?1",
         params![new],
     )?;
