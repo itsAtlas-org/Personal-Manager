@@ -27,6 +27,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "3.218.3-alpha",
     date: "2026-12-10",
     highlights: [
+      "Opening a mod's tab, or a chat reply that moves on to the next model in your list, can no longer close PM unexpectedly.",
       "Rename a file in a folder PM keeps up with (Settings › Connectors › Local folders) and Documents now shows the new name, even if it is open at the time. Before, it kept the old name until the file itself changed. A document with a title of its own keeps that title.",
       "An open Documents page now also follows a file in such a folder being deleted or moved out, within seconds, instead of only the next time you open it.",
       "Move a folder into one PM keeps up with and its files now show in Documents within seconds, or within a minute when other folders PM keeps up with are busy or you move in several one after another. Before, they could take up to 15 minutes, or until you pressed Sync now.",
