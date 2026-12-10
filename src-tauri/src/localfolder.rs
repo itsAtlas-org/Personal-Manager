@@ -1942,8 +1942,58 @@ struct FolderWork {
     truncated: bool,
     /// What the pre-pass moved, by new id: the files whose documents it adopted (#1211).
     adopted: HashMap<String, Adopted>,
-    /// Ids the pre-pass left to the next walk while a Rebuild runs (see [`PrePass::deferred`]).
-    deferred: std::collections::HashSet<String>,
+    /// What phase 2 skips and the sweep marks missing ([`plan_walk`]).
+    plan: WalkPlan,
+}
+
+/// What a walk's phase 2 leaves alone and what its deletion sweep marks missing (#1211).
+#[derive(Debug, Default, PartialEq, Eq)]
+struct WalkPlan {
+    /// Listed files phase 2 does not reconcile: adoptions a Rebuild deferred (ingesting the file
+    /// would make the pair).
+    skip: std::collections::HashSet<String>,
+    /// Known documents the sweep marks "Source missing", in id order.
+    sweep: Vec<String>,
+}
+
+/// Decide [`WalkPlan`] from the walk's `files`, the folder's known ids as read `before` the walk, the
+/// known set as it stands after the pre-pass (`known`), the ids the pre-pass `deferred`, and whether
+/// the walk was `complete`.
+///
+/// The sweep marks a document only when it was known before the walk started and the walk did not
+/// list it. The known set is read again after the pre-pass, and by then the watcher may have made or
+/// moved a document the walk could not list: a file that arrived in a directory the walk had already
+/// read, or a save by replace the watcher adopted onto an id newer than the one the walk listed.
+/// Marking those would leave a present file "Source missing" until the next walk or save. Neither
+/// side of a deferred adoption is touched, and an incomplete walk marks nothing (I-09.3).
+fn plan_walk(
+    files: &[LocalFile],
+    before: &std::collections::HashSet<String>,
+    known: &HashMap<String, KnownItem>,
+    deferred: &std::collections::HashSet<String>,
+    complete: bool,
+) -> WalkPlan {
+    let listed: std::collections::HashSet<&str> =
+        files.iter().map(|f| f.source_id.as_str()).collect();
+    let mut sweep: Vec<String> = known
+        .keys()
+        .filter(|id| {
+            complete
+                && before.contains(*id)
+                && !listed.contains(id.as_str())
+                && !deferred.contains(*id)
+        })
+        .cloned()
+        .collect();
+    sweep.sort();
+    WalkPlan {
+        skip: files
+            .iter()
+            .filter(|f| deferred.contains(&f.source_id))
+            .map(|f| f.source_id.clone())
+            .collect(),
+        sweep,
+    }
 }
 
 /// One sync pass: walk each folder off the lock, then reconcile it against the known set. Split out so
@@ -1995,10 +2045,11 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
                 missing: true,
                 truncated: false,
                 adopted: HashMap::new(),
-                deferred: std::collections::HashSet::new(),
+                plan: WalkPlan::default(),
             });
             continue;
         }
+        let before: std::collections::HashSet<String> = known.keys().cloned().collect();
         let root2 = root.clone();
         let exclude = scope.exclude.clone();
         let (files, truncated) = tokio::task::spawn_blocking(move || walk(&root2, &exclude))
@@ -2021,6 +2072,7 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
             })
             .await?
         };
+        let plan = plan_walk(&files, &before, &pass.known, &pass.deferred, !truncated);
         work.push(FolderWork {
             key,
             root,
@@ -2029,7 +2081,7 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
             missing: false,
             truncated,
             adopted: pass.adopted,
-            deferred: pass.deferred,
+            plan,
         });
     }
 
@@ -2040,14 +2092,7 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
             if w.missing {
                 return 1;
             }
-            let present: std::collections::HashSet<&String> =
-                w.files.iter().map(|f| &f.source_id).collect();
-            let deletions = w
-                .known
-                .keys()
-                .filter(|k| !present.contains(k) && !w.deferred.contains(*k))
-                .count();
-            w.files.len() + deletions
+            w.files.len() + w.plan.sweep.len()
         })
         .sum();
     emit_local_progress(
@@ -2122,9 +2167,6 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
             });
         }
 
-        let present: std::collections::HashSet<String> =
-            w.files.iter().map(|f| f.source_id.clone()).collect();
-
         // Present files: came-back → rename → mtime→hash content, each via the shared reducer path
         // (identical to what the live watcher runs per event — see [`reconcile_present_file`]).
         for f in &w.files {
@@ -2135,7 +2177,7 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
             let name = f.rel_path.clone();
             // An owed adoption a Rebuild deferred, or a file replaced again since the walk listed it:
             // left to the next walk or the watcher (#1211), counted as seen.
-            let entry = if w.deferred.contains(&f.source_id) {
+            let entry = if w.plan.skip.contains(&f.source_id) {
                 None
             } else {
                 let (root, file) = (w.root.clone(), f.clone());
@@ -2199,30 +2241,28 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
             }
         }
 
-        // Deletions: known items no longer present → soft `source_missing` (kept findable). SKIPPED when
+        // Deletions: known items no longer present → soft `source_missing` (kept findable). None when
         // the walk was truncated — an incomplete enumeration must not read a file it never saw as
-        // deleted, whether it sat past the cap or inside a subfolder that wouldn't open.
-        if !w.truncated {
-            for (source_id, item) in &w.known {
-                if present.contains(source_id) || w.deferred.contains(source_id) {
-                    continue;
-                }
-                if local_sync_cancelled(app) {
-                    cancelled = true;
-                    break 'folders;
-                }
-                reconcile_deleted_item(app, source_id, item, &mut manifest_flush).await?;
-                removed += 1;
-                processed += 1;
-                emit_local_progress(
-                    app,
-                    LocalSyncEvent::Item {
-                        processed,
-                        total,
-                        name: source_id.clone(),
-                    },
-                );
+        // deleted, whether it sat past the cap or inside a subfolder that wouldn't open ([`plan_walk`]).
+        for source_id in &w.plan.sweep {
+            let Some(item) = w.known.get(source_id) else {
+                continue;
+            };
+            if local_sync_cancelled(app) {
+                cancelled = true;
+                break 'folders;
             }
+            reconcile_deleted_item(app, source_id, item, &mut manifest_flush).await?;
+            removed += 1;
+            processed += 1;
+            emit_local_progress(
+                app,
+                LocalSyncEvent::Item {
+                    processed,
+                    total,
+                    name: source_id.clone(),
+                },
+            );
         }
 
         // Finalize, honoring any failure: a clean pass records the time + 'ok'; a pass with any failed
@@ -5970,6 +6010,68 @@ mod tests {
             Some(None)
         );
         assert_eq!(id_of(&state, doc), newest);
+    }
+
+    #[test]
+    fn the_sweep_marks_only_what_was_known_before_the_walk_and_never_a_deferred_side() {
+        // The walk listed the path one save ago; the watcher then adopted the document onto the newest
+        // save. The pre-pass can adopt nothing (the path no longer holds the listed id) and reads the
+        // known set again, which names the newest id: the walk never listed it, but the sweep must not
+        // mark it, its file is right there. Only a document known before the walk started is swept.
+        let (_store, state, tracked, path, old, doc) = filed_file("notes.txt");
+        let root = tracked.path();
+        let key = folder_key(root);
+        let known = {
+            let conn = state.conn().unwrap();
+            known_items(&conn, &key).unwrap()
+        };
+        let before: std::collections::HashSet<String> = known.keys().cloned().collect();
+        let _one = hold(&path);
+        save_by_replace(&path, "notes.txt.1", "Save one. Invented.\n");
+        let files = walk(root, &[]).0;
+        let _two = hold(&path);
+        save_by_replace(&path, "notes.txt.2", "Save two. Invented.\n");
+        let newest = id_at(root, &path);
+        {
+            let conn = state.conn().unwrap();
+            adopt_file_id(&conn, &old, &newest).unwrap().unwrap();
+        }
+        let pass = adopt_replaced_files(&state, &key, root, &files, known).unwrap();
+        assert!(pass.adopted.is_empty() && pass.known.contains_key(&newest));
+        let plan = plan_walk(&files, &before, &pass.known, &pass.deferred, true);
+        assert_eq!(plan, WalkPlan::default());
+        assert_eq!(id_of(&state, doc), newest);
+
+        // The rest of the rule, on invented ids: a deferred adoption's file is skipped and its
+        // document spared; a document the watcher made during the walk is spared; one known before
+        // the walk and not listed is swept; an incomplete walk sweeps nothing.
+        let set = |ids: &[&str]| -> std::collections::HashSet<String> {
+            ids.iter().map(|i| i.to_string()).collect()
+        };
+        let listed = |id: &str| LocalFile {
+            source_id: id.into(),
+            abs_path: root.join(id),
+            rel_path: id.into(),
+            size: 1,
+        };
+        let known: HashMap<String, KnownItem> = ["held", "gone", "kept", "watcher"]
+            .iter()
+            .map(|i| (i.to_string(), known_at(&root.join(i), "ok")))
+            .collect();
+        let files = [listed("new"), listed("kept")];
+        let before = set(&["held", "gone", "kept"]);
+        let deferred = set(&["held", "new"]);
+        let plan = plan_walk(&files, &before, &known, &deferred, true);
+        assert_eq!(
+            plan,
+            WalkPlan {
+                skip: set(&["new"]),
+                sweep: vec!["gone".to_string()],
+            }
+        );
+        assert!(plan_walk(&files, &before, &known, &deferred, false)
+            .sweep
+            .is_empty());
     }
 
     #[test]
