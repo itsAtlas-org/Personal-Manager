@@ -38,7 +38,9 @@ export function useMailLink(on: string): {
  *  (C19 critique C2-H3, the details' links too; review 1). The guard now refuses that navigation, and
  *  this stays the first wall, so a link that isn't a web link does nothing. A web link
  *  opening in the browser opens there on the middle button, as Google Calendar's page opens a new tab:
- *  no webview does so by itself, and `useExternalLinks` hears only the first button (review 2). Its
+ *  no webview does so by itself (review 2). `useExternalLinks` now does the same for every other web
+ *  link in the app; this runs first, nearer the link, and prevents the default, so that one leaves
+ *  the click alone and the link opens once. Its
  *  failure shows in the link notice, as that click's does. Two of these can hear one click, the
  *  formatted view's and the details' around it: the first to act stops the second. */
 export function stopLinkAuxClick(e: ReactMouseEvent): void {

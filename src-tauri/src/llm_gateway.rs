@@ -2895,7 +2895,12 @@ where
         },
         |it| {
             let (i, rung) = *it;
-            let fut = attempt(i, rung);
+            // On the heap. A Local row's request holds a walk of the rows after it (`tail_stream`,
+            // `tail_complete`), and the block below holds the request twice (captured, then
+            // awaited), so an unboxed request put a doubled walk inside a doubled walk: the chat and
+            // mod-call futures grew past what a debug build's thread stack holds
+            // (`future_size_tests`).
+            let fut = Box::pin(attempt(i, rung));
             async move {
                 let result = fut.await;
                 if let Rung::Cloud(arm) = rung {

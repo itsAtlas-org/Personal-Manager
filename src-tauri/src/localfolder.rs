@@ -427,12 +427,15 @@ pub fn plan_file(
 // --- live watcher: reduce a debounced fs event to a per-file change (pure) ----
 
 /// A filesystem change already reduced from a debounced [`notify`] event to what the reconcile acts
-/// on. `Upsert` covers both a create and a modify (the reconcile decides Add vs re-embed vs touch from
-/// the file's persisted state); a `Renamed` carries both endpoints so the processor can repoint the
-/// item by its stable OS id (upsert `to`, then a remove of `from` that no-ops when the id was
-/// preserved, or soft-deletes the orphan when the file was only path-keyed).
+/// on. `Arrived` (a create, or a path renamed in from somewhere unwatched) and `Upsert` (any other
+/// modify) are handled alike for a file: the reconcile decides Add vs re-embed vs touch from its
+/// persisted state. They differ only for a DIRECTORY, where an arrival can bring files no event will
+/// ever name (#1204) and a modify is noise; see [`dir_arrival`]. A `Renamed` carries both endpoints so
+/// the processor can repoint the item by its stable OS id (upsert `to`, then a remove of `from` that
+/// no-ops when the id was preserved, or soft-deletes the orphan when the file was only path-keyed).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FsChange {
+    Arrived(PathBuf),
     Upsert(PathBuf),
     Removed(PathBuf),
     Renamed { from: PathBuf, to: PathBuf },
@@ -441,12 +444,13 @@ pub enum FsChange {
 /// Reduce one debounced notify event (its kind + paths) to zero or more [`FsChange`]s. **PURE** over
 /// notify's own types, so the create/modify/delete/rename mapping is unit-testable without touching a
 /// real filesystem. Access-only events and empty-path events reduce to nothing. An ambiguous kind
-/// (a bare `Any`/`Other`, or a one-sided rename we can't place) degrades to an `Upsert`, which the
-/// reconcile self-heals — a vanished path there simply finds nothing to index and the next sweep
-/// catches the deletion.
+/// (a bare `Any`/`Other`) degrades to an `Upsert`, and a one-sided rename we can't pair becomes a
+/// `Removed` (its `From` side) or an `Arrived` (its `To` side, or macOS's `Any`); the reconcile
+/// self-heals either way — a vanished path simply finds nothing to index and the next sweep catches
+/// the deletion.
 pub fn classify_event(kind: &EventKind, paths: &[PathBuf]) -> Vec<FsChange> {
     match kind {
-        EventKind::Create(_) => paths.iter().cloned().map(FsChange::Upsert).collect(),
+        EventKind::Create(_) => paths.iter().cloned().map(FsChange::Arrived).collect(),
         // The debouncer stitches a rename into one `Both` event carrying [from, to].
         EventKind::Modify(ModifyKind::Name(RenameMode::Both)) if paths.len() >= 2 => {
             vec![FsChange::Renamed {
@@ -454,14 +458,18 @@ pub fn classify_event(kind: &EventKind, paths: &[PathBuf]) -> Vec<FsChange> {
                 to: paths[1].clone(),
             }]
         }
-        // A half-rename that couldn't be paired: the `From` side is gone, the `To` side arrived.
+        // A half-rename that couldn't be paired: the `From` side is gone, the `To` side arrived. An
+        // unpaired `To` is what a move IN from outside the watched tree looks like on Linux and
+        // Windows; macOS reports every rename as `Any`, and an unpaired one that still exists is a move
+        // in there (one that no longer exists finds nothing to index).
         EventKind::Modify(ModifyKind::Name(RenameMode::From)) => {
             paths.iter().cloned().map(FsChange::Removed).collect()
         }
-        EventKind::Modify(ModifyKind::Name(RenameMode::To)) => {
-            paths.iter().cloned().map(FsChange::Upsert).collect()
+        EventKind::Modify(ModifyKind::Name(RenameMode::To | RenameMode::Any)) => {
+            paths.iter().cloned().map(FsChange::Arrived).collect()
         }
-        // Any other modify (data, metadata, an unplaceable name change) → re-check the path.
+        // Any other modify (data, metadata, an unplaceable name change) → re-check the path. Never an
+        // arrival: Windows reports a directory's last-write time on every change inside it.
         EventKind::Modify(_) => paths.iter().cloned().map(FsChange::Upsert).collect(),
         EventKind::Remove(_) => paths.iter().cloned().map(FsChange::Removed).collect(),
         EventKind::Access(_) => Vec::new(),
@@ -527,6 +535,20 @@ pub fn walk_admits_file(rel: &Path, exclude: &[String]) -> bool {
     comps.len() <= MAX_WALK_DEPTH
         && !comps.iter().take(dir_count).any(|c| {
             matches!(c, std::path::Component::Normal(os) if is_ignored_dir(&os.to_string_lossy()))
+        })
+        && !is_excluded(rel, exclude)
+}
+
+/// The walk's gates for a root-relative DIRECTORY: [`walk_into`] reads one only when it is strictly
+/// below the root, above the depth cap, has no ignored name on the way down (its own included) and is
+/// not in an excluded subtree. The directory twin of [`walk_admits_file`], for [`dir_arrival`]: a
+/// directory the walk would skip is never a reason to run it.
+pub fn walk_enters_dir(rel: &Path, exclude: &[String]) -> bool {
+    let comps: Vec<_> = rel.components().collect();
+    !comps.is_empty()
+        && comps.len() < MAX_WALK_DEPTH
+        && comps.iter().all(|c| {
+            matches!(c, std::path::Component::Normal(os) if !is_ignored_dir(&os.to_string_lossy()))
         })
         && !is_excluded(rel, exclude)
 }
@@ -1039,6 +1061,56 @@ pub fn touch_modified_at(
     Ok(())
 }
 
+/// The title a renamed file's document should now carry (#1205), or `None` to leave it alone.
+///
+/// A local file whose body states no title of its own is titled by its file name (see
+/// [`build_local_pointer`]), and a rename moves only the pointer, so that title stayed the OLD name
+/// until the content next changed. It follows the new name only while it still IS the old one: a
+/// title the document stated itself differs from its file name and is kept. A directory rename
+/// changes no file name, so it moves nothing. Pure over the two stored paths.
+pub fn title_after_rename(title: &str, old_ref: &str, new_ref: &str) -> Option<String> {
+    let name = |r: &str| {
+        Path::new(r)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+    };
+    let (old, new) = (name(old_ref)?, name(new_ref)?);
+    (title == old && new != old).then_some(new)
+}
+
+/// Apply [`title_after_rename`] to the document a renamed location belongs to, once the pointer has
+/// moved. Only when that location is the document's ANCHOR (its `documents.source_id`, the place whose
+/// path the document shows): a second copy of a file being renamed says nothing about the name the
+/// document was given. Returns whether the title moved.
+///
+/// Only the row's title changes. The chunks embed the title they were cut with and are not re-embedded
+/// for a rename: they pick the new name up at the next content change.
+pub fn retitle_after_rename(
+    conn: &Connection,
+    source_id: &str,
+    old_ref: &str,
+    new_ref: &str,
+) -> Result<bool> {
+    let title: Option<String> = conn
+        .query_row(
+            "SELECT title FROM documents WHERE source_id = ?1 AND source_type = 'index_only'",
+            params![source_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some((title, new_title)) =
+        title.and_then(|t| title_after_rename(&t, old_ref, new_ref).map(|n| (t, n)))
+    else {
+        return Ok(false);
+    };
+    let moved = conn.execute(
+        "UPDATE documents SET title = ?3 \
+         WHERE source_id = ?1 AND source_type = 'index_only' AND title = ?2",
+        params![source_id, title, new_title],
+    )?;
+    Ok(moved > 0)
+}
+
 // --- sync progress + report (mirrors the Drive/OneDrive shapes) ------------
 
 /// One file the sync attempted but couldn't index (unsupported/empty, or a read error), for the report.
@@ -1549,7 +1621,9 @@ async fn reconcile_present_file(
         );
         flusher.note(apply_local_actions_off_lock(app, actions, None).await?)?;
     }
-    // It moved (same OS id, new path) → update the stored ref, keeping classification.
+    // It moved (same OS id, new path) → update the stored ref, keeping classification, and let a title
+    // that was only the old file name follow the new one (#1205). Before the flusher is told, so the
+    // manifest it writes carries the new title too.
     if let Some(newref) = &plan.renamed_to {
         let actions = index_only::react(
             index_only::ChangeEvent::Rename {
@@ -1558,7 +1632,13 @@ async fn reconcile_present_file(
             },
             cur_state.as_ref(),
         );
-        flusher.note(apply_local_actions_off_lock(app, actions, None).await?)?;
+        let mut dirtied = apply_local_actions_off_lock(app, actions, None).await?;
+        if let Some(oldref) = known.and_then(|k| k.external_ref.as_deref()) {
+            let state = app.state::<AppState>();
+            let conn = state.conn()?;
+            dirtied |= retitle_after_rename(&conn, &file.source_id, oldref, newref)?;
+        }
+        flusher.note(dirtied)?;
     }
     // Content unchanged (same mtime) and not new → normally the state work above (if any) is all
     // there was. EXCEPT an item whose stored chunks were built from its ~500-char summary (a
@@ -1637,7 +1717,24 @@ async fn reconcile_present_file(
     if needs_body {
         match build_local_pointer(app, file, &hash, current_iso.clone()).await {
             Ok(Some(input)) => {
-                flusher.note(apply_local_actions_off_lock(app, actions, Some(input)).await?)?;
+                let dirtied = match apply_local_actions_off_lock(app, actions, Some(input)).await {
+                    Ok(dirtied) => dirtied,
+                    // A new file another reconcile ingested meanwhile (a walk and the watcher's per-file
+                    // path reached it together): this one lost the insert, and its transaction left
+                    // nothing behind. Stand down rather than abort the whole pass.
+                    Err(e) => {
+                        let lost_the_race = known.is_none() && {
+                            let state = app.state::<AppState>();
+                            let conn = state.conn()?;
+                            indexed_meanwhile(&conn, &file.source_id)?
+                        };
+                        if lost_the_race {
+                            return Ok(PresentOutcome::NoChange);
+                        }
+                        return Err(e);
+                    }
+                };
+                flusher.note(dirtied)?;
                 Ok(match category {
                     connector_sync::ActionKind::Indexed => PresentOutcome::Indexed,
                     connector_sync::ActionKind::Updated => PresentOutcome::Updated,
@@ -1656,6 +1753,21 @@ async fn reconcile_present_file(
         touch_modified_at(&conn, &file.source_id, current_iso.as_deref())?;
         Ok(PresentOutcome::NoChange)
     }
+}
+
+/// Whether a file this reconcile found new, and then failed to ingest, has a document after all,
+/// because another reconcile saw it at the same moment and won the insert: the live watcher's per-file
+/// path and a walk (an arrival's, the poll's, Sync now) both reach a file that lands mid-pass. The
+/// loser's insert is one transaction (`ingest::index_document`), so its failure left nothing behind.
+/// Asked of the document row as well as its location, because `register_pointer` commits the row and
+/// records the anchor location in two steps.
+fn indexed_meanwhile(conn: &Connection, source_id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM documents WHERE source_id = ?1) \
+             OR EXISTS(SELECT 1 FROM document_locations WHERE source_id = ?1)",
+        params![source_id],
+        |r| r.get(0),
+    )?)
 }
 
 /// Reconcile ONE deleted local item → soft `source_missing` (kept findable, never a hard drop), via
@@ -1898,6 +2010,57 @@ const LOCAL_WATCH_RETRY_SECS: u64 = 300;
 /// batch (an inotify queue that keeps overflowing), and each sweep walks every tracked folder — with
 /// no floor the errors and the sweeps feed each other.
 const LOCAL_HEAL_MIN_GAP_SECS: u64 = 60;
+/// How long the watcher must have been quiet before it runs a walk a directory arrival owes (#1204).
+/// A copy, a download or a sync client still landing keeps raising debounced events every couple of
+/// seconds, so this keeps the walk from reading its files half-written; a plain move raises one event
+/// and is walked this long after it.
+const ARRIVAL_QUIET_SECS: u64 = 5;
+
+/// Which owed arrival walks may start now, and how long to wait before asking again (#1204). `owed`
+/// maps each folder that owes a walk to when it FIRST became owed.
+///
+/// What is guaranteed, outside a Rebuild:
+/// - a folder's walk waits until the watcher has gone `ARRIVAL_QUIET_SECS` without a batch (from any
+///   tracked folder), so a copy or download still landing is not read half-written;
+/// - but never longer than `LOCAL_HEAL_MIN_GAP_SECS` after the folder became owed, however busy the
+///   watcher stays (a download, a log, a build or a sync client in another tracked folder);
+/// - and never sooner than `LOCAL_HEAL_MIN_GAP_SECS` after that folder's last arrival walk started.
+///
+/// So a folder is walked within a minute of the first arrival it owes (its last walk started before
+/// that arrival, so its floor ends sooner), and at most once a minute. Nothing starts while a Rebuild
+/// runs, and nothing is ever dropped: a folder that may not start yet comes back in the wait, so its
+/// walk TRAILS the burst, and the caller keeps it owed until it runs. Pure (the clock and the Rebuild
+/// flag are arguments), so the timing is testable.
+fn arrival_walks_due(
+    owed: &std::collections::BTreeMap<String, Instant>,
+    last_batch: Instant,
+    last_walk: &HashMap<String, Instant>,
+    rebuilding: bool,
+    now: Instant,
+) -> (Vec<String>, Option<Duration>) {
+    if owed.is_empty() {
+        return (Vec::new(), None);
+    }
+    if rebuilding {
+        // `sync_local_folder` refuses during a Rebuild, and so does this; ask again after a quiet spell.
+        return (Vec::new(), Some(Duration::from_secs(ARRIVAL_QUIET_SECS)));
+    }
+    let mut due = Vec::new();
+    let mut wait: Option<Duration> = None;
+    for (key, owed_since) in owed {
+        let quiet = (last_batch + Duration::from_secs(ARRIVAL_QUIET_SECS))
+            .min(*owed_since + Duration::from_secs(LOCAL_HEAL_MIN_GAP_SECS));
+        let floor = last_walk
+            .get(key)
+            .map(|t| *t + Duration::from_secs(LOCAL_HEAL_MIN_GAP_SECS));
+        let at = floor.map_or(quiet, |f| f.max(quiet));
+        match at.checked_duration_since(now).filter(|d| !d.is_zero()) {
+            None => due.push(key.clone()),
+            Some(left) => wait = Some(wait.map_or(left, |w| w.min(left))),
+        }
+    }
+    (due, wait)
+}
 
 /// When the last watcher-error self-heal sweep fired. Watcher-local bookkeeping with no reader
 /// outside this module, so it stays out of `AppState` (and out of the database).
@@ -2001,8 +2164,41 @@ pub fn spawn_local_watcher(app: AppHandle) {
 
     // Processor: apply each debounced batch as it arrives (prompt, not tied to the manager's tick).
     tauri::async_runtime::spawn(async move {
-        while let Some(res) = rx.recv().await {
-            process_local_watch_batch(&app, res).await;
+        // The folders a directory ARRIVED in that still owe a walk (#1204) and since when, when each
+        // last had one, and when the last batch was applied: what `arrival_walks_due` decides from.
+        let mut owed = std::collections::BTreeMap::new();
+        let mut last_walk: HashMap<String, Instant> = HashMap::new();
+        let mut last_batch = Instant::now();
+        loop {
+            let rebuilding = app.state::<AppState>().rebuild_running();
+            let (due, wait) =
+                arrival_walks_due(&owed, last_batch, &last_walk, rebuilding, Instant::now());
+            for key in due {
+                owed.remove(&key);
+                last_walk.insert(key.clone(), Instant::now());
+                // Detached, like the heal, so the watcher keeps applying saves while the walk runs.
+                // Single-flight: with a sync already running this queues one follow-up pass for the
+                // folder. A new file the walk and this processor both reach is ingested once: the
+                // loser of the insert stands down (see `indexed_meanwhile`).
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = local_sync_core(&app, Some(key)).await;
+                });
+            }
+            // While something is owed, wait for the next batch only until the soonest walk is due.
+            // `recv` is cancel-safe, so a timeout loses no batch.
+            let next = match wait {
+                None => rx.recv().await,
+                Some(wait) => match tokio::time::timeout(wait, rx.recv()).await {
+                    Ok(next) => next,
+                    Err(_) => continue,
+                },
+            };
+            let Some(res) = next else { return };
+            process_local_watch_batch(&app, res, &mut owed).await;
+            // Quiet is counted from the END of the batch, so batches that queued while it was applied
+            // are taken before any walk starts.
+            last_batch = Instant::now();
         }
     });
 }
@@ -2110,8 +2306,14 @@ fn manage_local_watches(
 
 /// Apply one debounced batch of filesystem events. Quiet while the vault is locked or the engine
 /// isn't ready (a catch-up sweep heals on the next unlock). Emits `local://changed` once if anything
-/// in the batch altered the index, so a UI can refresh.
-async fn process_local_watch_batch(app: &AppHandle, res: DebounceEventResult) {
+/// in the batch altered the index, so a UI can refresh. Adds to `arrived` the key of every tracked
+/// folder a directory arrived in (and when, if it was not owed already), for the processor to walk
+/// once the watcher has gone quiet, or a minute on at the latest.
+async fn process_local_watch_batch(
+    app: &AppHandle,
+    res: DebounceEventResult,
+    arrived: &mut std::collections::BTreeMap<String, Instant>,
+) {
     let ready = {
         let state = app.state::<AppState>();
         state.conn().is_ok() && state.sidecar.is_ready()
@@ -2152,6 +2354,10 @@ async fn process_local_watch_batch(app: &AppHandle, res: DebounceEventResult) {
     let mut touched = false;
     for event in events {
         for change in classify_event(&event.event.kind, &event.event.paths) {
+            if let Some(key) = dir_arrival(&change, &roots) {
+                // Keep the FIRST time: it is what bounds the wait (`arrival_walks_due`).
+                arrived.entry(key).or_insert_with(Instant::now);
+            }
             match handle_fs_change(app, change, &roots).await {
                 Ok(true) => touched = true,
                 Ok(false) => {}
@@ -2171,13 +2377,20 @@ async fn process_local_watch_batch(app: &AppHandle, res: DebounceEventResult) {
 ///
 /// Both endpoints of a rename/removal can be a DIRECTORY, and no single item's `external_ref` (always
 /// a file's absolute path) can ever match one — so those two arms fan out over the stored refs beneath
-/// the directory ([`rename_local_dir`] / [`remove_local_dir`]). `Upsert` deliberately does NOT: notify's
-/// Windows backend reports directory LAST_WRITE constantly, and a scoped fan-out per event would be a
-/// hot-path regression. A folder moved *into* a tracked root therefore still waits for the periodic
-/// walk (a copy emits per-file creates, so only same-filesystem moves are affected).
+/// the directory ([`rename_local_dir`] / [`remove_local_dir`]). `Upsert` and `Arrived` deliberately do
+/// NOT fan out per event: notify's Windows backend reports directory LAST_WRITE constantly, and a
+/// scoped fan-out per event would be a hot-path regression. A directory that ARRIVED instead (a
+/// create, a move in from outside the tracked folder, a rename in from another tracked folder or from
+/// a subfolder the walk skips; never a plain modify, so that noise stays ignored) is picked out by
+/// [`dir_arrival`] before this runs, and the processor runs the folder's own reconcile for it once the
+/// watcher has gone quiet, or a minute on at the latest ([`arrival_walks_due`], #1204): a same-disk
+/// move raises one event for the directory and none for the files it brings. An arrival whose path is
+/// already gone is a removal ([`gone_arrival_is_a_removal`]).
 async fn handle_fs_change(app: &AppHandle, change: FsChange, roots: &[LocalRoot]) -> Result<bool> {
-    match change {
-        FsChange::Upsert(path) => upsert_local_path(app, &path, roots).await,
+    match gone_arrival_is_a_removal(change) {
+        FsChange::Arrived(path) | FsChange::Upsert(path) => {
+            upsert_local_path(app, &path, roots).await
+        }
         FsChange::Removed(path) => {
             // Try the exact ref first (cheap, and the overwhelmingly common case). A gone path can't be
             // stat'd, so a directory is only recognisable as a prefix of the refs we stored.
@@ -2198,9 +2411,80 @@ async fn handle_fs_change(app: &AppHandle, change: FsChange, roots: &[LocalRoot]
     }
 }
 
+/// An [`FsChange::Arrived`] whose path no longer exists becomes a [`FsChange::Removed`]; every other
+/// change passes through. macOS reports every rename as `RenameMode::Any`, and one that LEAVES the
+/// tracked folder (moved elsewhere, or to the Trash from Finder) has no partner inside the watched
+/// tree, so the debouncer hands over the old path unpaired, which [`classify_event`] can only read as
+/// an arrival. For a path that is gone, a removal is the truth on every OS: the removal arm soft-deletes
+/// the item stored at it, or every item beneath it for a folder. Only a path that is NOT FOUND counts as
+/// gone: one that will not stat for another reason keeps its item, as before.
+///
+/// An unpaired rename of a FILE inside the folder on macOS then arrives as two changes, old path and
+/// new. Old first: its item goes `source_missing`, then the new path's arrival finds the same OS file
+/// id, so the same row comes back (`came_back`) and is repointed. New first: the row is repointed, and
+/// the old path then matches no stored ref, so nothing is touched. Either way one row, no orphan.
+///
+/// An unpaired rename of a DIRECTORY is different, in either order: the new path's arrival repoints
+/// nothing (a directory only makes its folder owe a walk, see [`dir_arrival`]), so the old path's
+/// removal finds every item still stored beneath it and marks each `source_missing`. The arrival walk
+/// then brings the same rows back by OS file id, within the minute [`arrival_walks_due`] allows, and
+/// the open Documents page re-reads when that run ends. Rare: the debouncer pairs most in-folder
+/// renames by file id, and those take the [`rename_local_dir`] route.
+fn gone_arrival_is_a_removal(change: FsChange) -> FsChange {
+    match change {
+        FsChange::Arrived(path)
+            if std::fs::symlink_metadata(&path)
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            FsChange::Removed(path)
+        }
+        other => other,
+    }
+}
+
+/// The tracked folder a directory ARRIVAL owes a reconcile to (#1204), or `None`.
+///
+/// An arrival is a [`FsChange::Arrived`], or a directory renamed in from somewhere the walk of its new
+/// folder never entered: ANOTHER tracked folder (the case [`rename_local_dir`] hands to
+/// [`remove_local_dir`]: re-keying those items into this folder is the walk's job), or a subfolder of
+/// the same one the walk skips (an excluded one, a dot-folder, an ignored name, below the depth cap),
+/// where `rename_local_dir` finds nothing to repoint. Only when the path is a real directory now (a
+/// symlink is not: the walk never follows one), the walk would enter it ([`walk_enters_dir`]), and it
+/// holds something the walk could index: an empty one ("New folder" in a file manager), or one holding
+/// only dot-entries (`.DS_Store`, `.git`), has nothing, and whatever lands in it later raises its own
+/// event.
+fn dir_arrival(change: &FsChange, roots: &[LocalRoot]) -> Option<String> {
+    let path = match change {
+        FsChange::Arrived(path) => path,
+        FsChange::Renamed { from, to } => {
+            let walked_before = folder_of(from, roots).is_some_and(|f| {
+                folder_of(to, roots).is_some_and(|t| t.key == f.key)
+                    && from
+                        .strip_prefix(&f.root)
+                        .is_ok_and(|rel| walk_enters_dir(rel, &f.exclude))
+            });
+            if walked_before {
+                return None;
+            }
+            to
+        }
+        _ => return None,
+    };
+    let LocalRoot { key, root, exclude } = folder_of(path, roots)?;
+    let rel = path.strip_prefix(&root).ok()?;
+    let is_dir = std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
+    // An entry that won't read counts as something: a walk then finds out, rather than this guessing.
+    let holds_something = || {
+        std::fs::read_dir(path).is_ok_and(|mut d| {
+            d.any(|e| e.map_or(true, |e| !e.file_name().to_string_lossy().starts_with('.')))
+        })
+    };
+    (is_dir && walk_enters_dir(rel, &exclude) && holds_something()).then_some(key)
+}
+
 /// Reconcile a created/modified path: place it to its folder, key it by OS file id, and run the shared
-/// present-file reconcile. Ignores directories and filtered files (their child file events carry the
-/// real changes). Returns whether it ingested or re-embedded.
+/// present-file reconcile. Ignores directories (a directory that arrived is [`dir_arrival`]'s) and
+/// filtered files. Returns whether it ingested or re-embedded.
 async fn upsert_local_path(
     app: &AppHandle,
     path: &std::path::Path,
@@ -2254,14 +2538,28 @@ async fn upsert_local_path(
         let conn = state.conn()?;
         known_item(&conn, &source_id)?
     };
+    // A rename or move moves the pointer (and maybe the title, #1205), and a file put back where it was
+    // (restored from the Trash, an undo in the file manager) turns a missing item reachable again, both
+    // without touching the content, so the outcome reads `NoChange`; the row did change, though, and
+    // the `local://changed` this feeds is what an open Documents list re-reads on. The walk never comes
+    // through here, so a sync still raises no event per file.
+    let changed = plan_changes_the_list(&plan_file(
+        known.as_ref(),
+        &file.abs_path.to_string_lossy(),
+        None,
+    ));
     // A single watcher event: flush its manifest change immediately (no O(n²) loop to batch here).
     let mut manifest_flush = connector_sync::ManifestFlusher::new(app);
     let outcome = reconcile_present_file(app, &file, known.as_ref(), &mut manifest_flush).await?;
     manifest_flush.flush()?;
-    Ok(matches!(
-        outcome,
-        PresentOutcome::Indexed | PresentOutcome::Updated
-    ))
+    Ok(changed || matches!(outcome, PresentOutcome::Indexed | PresentOutcome::Updated))
+}
+
+/// Whether a present file's plan changes what a Documents list shows whatever its content outcome
+/// turns out to be: the pointer moved (a rename or a move), or the item was missing or unreachable and
+/// is back. Neither reads the modified time, so the answer is the same with or without one.
+fn plan_changes_the_list(plan: &FilePlan) -> bool {
+    plan.came_back || plan.renamed_to.is_some()
 }
 
 /// Reconcile a removed path → soft-delete the item that pointed at it (by stored external ref, since a
@@ -2297,7 +2595,9 @@ async fn remove_local_path(
 ///
 /// A subtree that moved BETWEEN tracked roots, or one whose source wasn't strictly below its root, is
 /// handed to [`remove_local_dir`] instead: re-keying every item into the other folder's
-/// `local:<key>:` namespace is the walk's job, and it does it correctly.
+/// `local:<key>:` namespace is the walk's job, and it does it correctly. [`dir_arrival`] counts that
+/// move as an arrival, so the processor runs the destination folder's walk once the watcher goes quiet
+/// (a minute on at the latest).
 async fn rename_local_dir(
     app: &AppHandle,
     from: &Path,
@@ -2469,6 +2769,119 @@ mod tests {
             )
             .unwrap();
         assert_eq!(mirrored.as_deref(), Some("2026-08-04T09:00:00Z"));
+    }
+
+    #[test]
+    fn a_rename_moves_a_title_that_was_only_the_old_file_name() {
+        // #1205: `new-quote.txt` renamed to `renamed-quote.txt` kept its old title, so Documents went
+        // on listing the old name. Built with `join` so the separators are the host's on every OS.
+        let folder = Path::new("watched");
+        let old = folder.join("new-quote.txt").to_string_lossy().to_string();
+        let new = folder
+            .join("renamed-quote.txt")
+            .to_string_lossy()
+            .to_string();
+        assert_eq!(
+            title_after_rename("new-quote.txt", &old, &new).as_deref(),
+            Some("renamed-quote.txt")
+        );
+        // A title the document stated itself is not its file name, and stays.
+        assert_eq!(title_after_rename("Kitchen quote", &old, &new), None);
+        // A folder rename (or a move) changes the path but not the file name: nothing to follow.
+        let moved = folder
+            .join("archive")
+            .join("new-quote.txt")
+            .to_string_lossy()
+            .to_string();
+        assert_eq!(title_after_rename("new-quote.txt", &old, &moved), None);
+    }
+
+    #[test]
+    fn a_renamed_files_document_takes_the_new_name_through_its_anchor_only() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let path = |name: &str| dir.path().join(name).to_string_lossy().to_string();
+        // One document per case, its anchor location recorded the way `register_pointer` records it.
+        let add = |sid: &str, title: &str, at: &str| -> i64 {
+            conn.execute(
+                "INSERT INTO documents(source_type, source_id, title, project, tags, reviewed, \
+                     vault_path, content_hash, external_ref) \
+                 VALUES ('index_only', ?1, ?2, 'Unsorted', '[]', 0, 'idx://' || ?1, 'h-' || ?1, ?3)",
+                params![sid, title, at],
+            )
+            .unwrap();
+            let id = conn.last_insert_rowid();
+            crate::locations::record(
+                &conn,
+                id,
+                &crate::locations::Location {
+                    source_id: sid.to_string(),
+                    state: index_only::SourceState::Ok,
+                    external_ref: Some(at.to_string()),
+                    source_modified_at: None,
+                    source_content_hash: None,
+                    source_parent_folder_id: None,
+                    source_parent_folder_name: None,
+                    source_folder_path: None,
+                    anchor: true,
+                },
+            )
+            .unwrap();
+            id
+        };
+        let title_of = |id: i64| -> String {
+            conn.query_row("SELECT title FROM documents WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+        // The rename as the reconcile applies it: the pointer moves (`UpdatePointer`), then the title.
+        let rename = |sid: &str, from: &str, to: &str| -> bool {
+            crate::locations::set_external_ref(&conn, sid, Some(to)).unwrap();
+            retitle_after_rename(&conn, sid, from, to).unwrap()
+        };
+
+        let named_by_file = add("local:k:f1", "new-quote.txt", &path("new-quote.txt"));
+        assert!(rename(
+            "local:k:f1",
+            &path("new-quote.txt"),
+            &path("renamed-quote.txt")
+        ));
+        assert_eq!(title_of(named_by_file), "renamed-quote.txt");
+
+        let own_title = add("local:k:f2", "Kitchen quote", &path("kitchen.docx"));
+        assert!(!rename(
+            "local:k:f2",
+            &path("kitchen.docx"),
+            &path("kitchen-2.docx")
+        ));
+        assert_eq!(title_of(own_title), "Kitchen quote");
+
+        // A second place the same document lives (not its anchor) being renamed leaves the title be.
+        let anchored = add("local:k:f3", "plan.md", &path("plan.md"));
+        crate::locations::record(
+            &conn,
+            anchored,
+            &crate::locations::Location {
+                source_id: "local:other:f3".into(),
+                state: index_only::SourceState::Ok,
+                external_ref: Some(path("copy-of-plan.md")),
+                source_modified_at: None,
+                source_content_hash: None,
+                source_parent_folder_id: None,
+                source_parent_folder_name: None,
+                source_folder_path: None,
+                anchor: false,
+            },
+        )
+        .unwrap();
+        assert!(!rename(
+            "local:other:f3",
+            &path("plan.md"),
+            &path("plan-final.md")
+        ));
+        assert_eq!(title_of(anchored), "plan.md");
     }
 
     #[test]
@@ -2676,6 +3089,38 @@ mod tests {
         assert!(plan.came_back);
         assert_eq!(plan.renamed_to.as_deref(), Some("new/name.md"));
         assert!(plan.content_maybe_changed);
+    }
+
+    #[test]
+    fn a_file_put_back_or_moved_changes_the_list_and_an_untouched_one_does_not() {
+        let item = |external_ref: &str, source_state: &str| KnownItem {
+            external_ref: Some(external_ref.into()),
+            modified_at: Some("2026-01-01T00:00:00.000Z".into()),
+            content_hash: Some("deadbeef".into()),
+            source_state: source_state.into(),
+            summary_indexed: false,
+        };
+        // The watcher's single-file route plans without a modified time, as here.
+        let changes = |known: &KnownItem, path: &str| {
+            plan_changes_the_list(&plan_file(Some(known), path, None))
+        };
+        // Deleted, then restored to the same path: no rename, but the missing item is back.
+        assert!(changes(
+            &item("a/quote.txt", ingest::SOURCE_STATE_MISSING),
+            "a/quote.txt"
+        ));
+        // Renamed or moved: the pointer changes.
+        assert!(changes(
+            &item("a/quote.txt", ingest::SOURCE_STATE_OK),
+            "a/renamed.txt"
+        ));
+        // Reachable and where it was: only its content outcome can change the list.
+        assert!(!changes(
+            &item("a/quote.txt", ingest::SOURCE_STATE_OK),
+            "a/quote.txt"
+        ));
+        // A file never seen before is the content route's to report (`Indexed`).
+        assert!(!plan_changes_the_list(&plan_file(None, "a/new.txt", None)));
     }
 
     #[test]
@@ -3029,10 +3474,27 @@ mod tests {
     #[test]
     fn classify_maps_create_modify_and_delete_to_a_per_file_change() {
         let p = PathBuf::from("/root/a.md");
-        // A create and any modify both re-check the path (Add vs re-embed is the reconcile's call).
+        // A create and any modify both re-check the path (Add vs re-embed is the reconcile's call). A
+        // create is an ARRIVAL, which matters only if the path turns out to be a directory (#1204).
         assert_eq!(
             classify_event(
                 &EventKind::Create(CreateKind::File),
+                std::slice::from_ref(&p)
+            ),
+            vec![FsChange::Arrived(p.clone())]
+        );
+        assert_eq!(
+            classify_event(
+                &EventKind::Create(CreateKind::Folder),
+                std::slice::from_ref(&p)
+            ),
+            vec![FsChange::Arrived(p.clone())]
+        );
+        // Windows reports a directory's last-write time as a bare modify on every change inside it:
+        // a plain modify, never an arrival.
+        assert_eq!(
+            classify_event(
+                &EventKind::Modify(ModifyKind::Any),
                 std::slice::from_ref(&p)
             ),
             vec![FsChange::Upsert(p.clone())]
@@ -3084,7 +3546,8 @@ mod tests {
                 to: to.clone(),
             }]
         );
-        // An unpaired half-rename: the From side reads as a removal, the To side as an upsert.
+        // An unpaired half-rename: the From side reads as a removal, the To side as an arrival (a move
+        // in from outside the watched tree, on Linux and Windows).
         assert_eq!(
             classify_event(
                 &EventKind::Modify(ModifyKind::Name(RenameMode::From)),
@@ -3097,7 +3560,388 @@ mod tests {
                 &EventKind::Modify(ModifyKind::Name(RenameMode::To)),
                 std::slice::from_ref(&to)
             ),
-            vec![FsChange::Upsert(to)]
+            vec![FsChange::Arrived(to.clone())]
+        );
+        // macOS reports every rename as `Any`; the debouncer passes an unpaired one through as it came.
+        assert_eq!(
+            classify_event(
+                &EventKind::Modify(ModifyKind::Name(RenameMode::Any)),
+                std::slice::from_ref(&to)
+            ),
+            vec![FsChange::Arrived(to)]
+        );
+    }
+
+    #[test]
+    fn walk_enters_dir_applies_the_walks_own_directory_gates() {
+        let none: Vec<String> = Vec::new();
+        assert!(walk_enters_dir(Path::new("projects"), &none));
+        assert!(walk_enters_dir(&Path::new("projects").join("2026"), &none));
+        // The tracked folder itself is not below it (an unmounted root is the manager's to handle).
+        assert!(!walk_enters_dir(Path::new(""), &none));
+        // An ignored name anywhere on the way down, its own included.
+        assert!(!walk_enters_dir(Path::new("node_modules"), &none));
+        assert!(!walk_enters_dir(
+            &Path::new("app").join(".git").join("objects"),
+            &none
+        ));
+        assert!(!walk_enters_dir(&Path::new("notes").join(".drafts"), &none));
+        // An excluded subtree, at any depth beneath it; a name that only starts the same is not in it.
+        let ex = vec!["archive".to_string()];
+        assert!(!walk_enters_dir(Path::new("archive"), &ex));
+        assert!(!walk_enters_dir(&Path::new("archive").join("2019"), &ex));
+        assert!(walk_enters_dir(Path::new("archived"), &ex));
+        // The depth cap: `walk_into` reads a directory only above MAX_WALK_DEPTH.
+        let deep = |n: usize| (0..n).map(|i| format!("d{i}")).collect::<PathBuf>();
+        assert!(walk_enters_dir(&deep(MAX_WALK_DEPTH - 1), &none));
+        assert!(!walk_enters_dir(&deep(MAX_WALK_DEPTH), &none));
+    }
+
+    #[test]
+    fn a_directory_that_arrives_holding_files_owes_its_folder_a_walk() {
+        // #1204: a folder moved into a tracked one on the same disk raises ONE event, for the folder,
+        // and none for the files it brings, so nothing indexed them until the 15-minute poll.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("watched");
+        let other = dir.path().join("also-watched");
+        let with_file = |d: &Path| {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("one.md"), "x").unwrap();
+        };
+        let moved = root.join("moving-folder");
+        with_file(&moved);
+        with_file(&root.join("node_modules").join("pkg"));
+        with_file(&root.join("skipped"));
+        with_file(&dir.path().join("loose"));
+        std::fs::create_dir_all(root.join("empty")).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let roots = vec![
+            LocalRoot {
+                key: "w".into(),
+                root: root.clone(),
+                exclude: vec!["skipped".into()],
+            },
+            LocalRoot {
+                key: "o".into(),
+                root: other.clone(),
+                exclude: Vec::new(),
+            },
+        ];
+        let arrived = |p: PathBuf| dir_arrival(&FsChange::Arrived(p), &roots);
+        // What the processor does with one debounced event: classify it, then ask each change.
+        let owed_by = |kind: EventKind, p: &PathBuf| -> Vec<String> {
+            classify_event(&kind, std::slice::from_ref(p))
+                .iter()
+                .filter_map(|c| dir_arrival(c, &roots))
+                .collect()
+        };
+
+        // The event `mv` raises on Linux for a folder moved in from outside: an unpaired rename-to.
+        assert_eq!(
+            owed_by(EventKind::Modify(ModifyKind::Name(RenameMode::To)), &moved),
+            vec!["w".to_string()]
+        );
+        // Windows' bare modify on the same directory owes nothing.
+        assert!(owed_by(EventKind::Modify(ModifyKind::Any), &moved).is_empty());
+        // Moved or copied in, holding a file: the folder's reconcile is owed.
+        assert_eq!(arrived(moved.clone()), Some("w".to_string()));
+        // The same directory merely modified (Windows' last-write noise) is not an arrival.
+        assert_eq!(dir_arrival(&FsChange::Upsert(moved.clone()), &roots), None);
+        // Renamed in from ANOTHER tracked folder is one; within this folder it is `rename_local_dir`'s
+        // repoint, and nothing new arrived.
+        let renamed = |from: PathBuf| {
+            dir_arrival(
+                &FsChange::Renamed {
+                    from,
+                    to: moved.clone(),
+                },
+                &roots,
+            )
+        };
+        assert_eq!(renamed(other.join("moving-folder")), Some("w".to_string()));
+        assert_eq!(renamed(root.join("old-name")), None);
+        // Nothing for an empty folder, a file, a folder the walk skips, a path already gone again,
+        // one outside every tracked folder, or the tracked folder itself.
+        assert_eq!(arrived(root.join("empty")), None);
+        assert_eq!(arrived(moved.join("one.md")), None);
+        assert_eq!(arrived(root.join("node_modules")), None);
+        assert_eq!(arrived(root.join("skipped")), None);
+        assert_eq!(arrived(root.join("gone")), None);
+        assert_eq!(arrived(dir.path().join("loose")), None);
+        assert_eq!(arrived(root.clone()), None);
+    }
+
+    #[test]
+    fn a_folder_renamed_into_view_inside_its_tracked_folder_owes_a_walk() {
+        // From a subfolder the walk never enters to one it does, in the same tracked folder:
+        // `rename_local_dir` finds nothing under `from` to repoint, so only a walk indexes the files.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("watched");
+        let project = root.join("ProjectX");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("plan.md"), "x").unwrap();
+        let roots = vec![LocalRoot {
+            key: "w".into(),
+            root: root.clone(),
+            exclude: vec!["Archive".into()],
+        }];
+        let renamed_from = |from: PathBuf| {
+            dir_arrival(
+                &FsChange::Renamed {
+                    from,
+                    to: project.clone(),
+                },
+                &roots,
+            )
+        };
+        // `mv Archive/ProjectX ProjectX` with Archive excluded.
+        assert_eq!(
+            renamed_from(root.join("Archive").join("ProjectX")),
+            Some("w".to_string())
+        );
+        // `mv .drafts ProjectX`, and an ignored name.
+        assert_eq!(renamed_from(root.join(".drafts")), Some("w".to_string()));
+        assert_eq!(
+            renamed_from(root.join("node_modules").join("ProjectX")),
+            Some("w".to_string())
+        );
+        // Below the depth cap.
+        let deep: PathBuf = (0..MAX_WALK_DEPTH).map(|i| format!("d{i}")).collect();
+        assert_eq!(renamed_from(root.join(deep)), Some("w".to_string()));
+        // From a folder the walk did enter: the repoint covers it.
+        assert_eq!(renamed_from(root.join("Old name")), None);
+    }
+
+    #[test]
+    fn a_folder_holding_only_dot_entries_owes_no_walk() {
+        // `.DS_Store` or a `.git` folder is nothing the walk would index, so it is no reason to run one.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("watched");
+        let finder = root.join("from-a-mac");
+        let repo = root.join("a-checkout");
+        std::fs::create_dir_all(&finder).unwrap();
+        std::fs::write(finder.join(".DS_Store"), "x").unwrap();
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::write(repo.join(".git").join("HEAD"), "x").unwrap();
+        let roots = vec![LocalRoot {
+            key: "w".into(),
+            root: root.clone(),
+            exclude: Vec::new(),
+        }];
+        let arrived = |p: &PathBuf| dir_arrival(&FsChange::Arrived(p.clone()), &roots);
+        assert_eq!(arrived(&finder), None);
+        assert_eq!(arrived(&repo), None);
+        // One real file beside them and it does.
+        std::fs::write(repo.join("README.md"), "x").unwrap();
+        assert_eq!(arrived(&repo), Some("w".to_string()));
+    }
+
+    /// Folders owing an arrival walk, each since `since`.
+    fn owed(keys: &[&str], since: Instant) -> std::collections::BTreeMap<String, Instant> {
+        keys.iter().map(|k| (k.to_string(), since)).collect()
+    }
+
+    #[test]
+    fn an_arrival_walk_waits_for_the_watcher_to_go_quiet() {
+        let t0 = Instant::now();
+        let secs = Duration::from_secs;
+        let none = HashMap::new();
+        let quiet = secs(ARRIVAL_QUIET_SECS);
+
+        // Nothing owed: wait for the next batch, however long.
+        assert_eq!(
+            arrival_walks_due(&owed(&[], t0), t0, &none, false, t0),
+            (Vec::new(), None)
+        );
+        // A first arrival runs once the watcher has been quiet for the quiet period, not before, so a
+        // copy still landing is not walked half-written.
+        assert_eq!(
+            arrival_walks_due(&owed(&["w"], t0), t0, &none, false, t0),
+            (Vec::new(), Some(quiet))
+        );
+        assert_eq!(
+            arrival_walks_due(&owed(&["w"], t0), t0, &none, false, t0 + quiet),
+            (vec!["w".to_string()], None)
+        );
+        // A batch landing later pushes it back: the walk starts after the LAST of a burst.
+        assert_eq!(
+            arrival_walks_due(&owed(&["w"], t0), t0 + secs(3), &none, false, t0 + quiet),
+            (Vec::new(), Some(secs(3)))
+        );
+    }
+
+    #[test]
+    fn a_second_arrival_walk_trails_the_floor_and_is_never_dropped() {
+        let t0 = Instant::now();
+        let secs = Duration::from_secs;
+        let quiet = secs(ARRIVAL_QUIET_SECS);
+        let floor = secs(LOCAL_HEAL_MIN_GAP_SECS);
+
+        // A second arrival inside the floor waits for the floor to end, and then runs: trailing, not
+        // dropped, and never a second walk straight after the first.
+        let walked: HashMap<String, Instant> = [("w".to_string(), t0)].into();
+        let later_batch = t0 + secs(20);
+        let just_w = owed(&["w"], later_batch);
+        assert_eq!(
+            arrival_walks_due(&just_w, later_batch, &walked, false, later_batch + quiet),
+            (Vec::new(), Some(floor - secs(20) - quiet))
+        );
+        assert_eq!(
+            arrival_walks_due(&just_w, later_batch, &walked, false, t0 + floor),
+            (vec!["w".to_string()], None)
+        );
+
+        // Two folders: the one that may run does, and the wait is what the other has left.
+        assert_eq!(
+            arrival_walks_due(&owed(&["o", "w"], t0), t0, &walked, false, t0 + quiet),
+            (vec!["o".to_string()], Some(floor - quiet))
+        );
+    }
+
+    #[test]
+    fn an_arrival_whose_path_is_gone_is_followed_as_a_removal() {
+        // macOS reports every rename as `Any`; a file or folder moved out of the tracked folder (or to
+        // the Trash from Finder) arrives unpaired with its OLD path, and was dropped as a vanished
+        // arrival, so nothing was soft-deleted until the next walk.
+        let dir = tempfile::tempdir().unwrap();
+        let here = dir.path().join("kept.md");
+        std::fs::write(&here, "x").unwrap();
+        let folder = dir.path().join("kept-folder");
+        std::fs::create_dir_all(&folder).unwrap();
+        let gone = dir.path().join("moved-to-the-trash.md");
+        let gone_folder = dir.path().join("moved-out-folder");
+        // What the processor does with one debounced event: classify, then route.
+        let routed = |kind: EventKind, p: &PathBuf| -> Vec<FsChange> {
+            classify_event(&kind, std::slice::from_ref(p))
+                .into_iter()
+                .map(gone_arrival_is_a_removal)
+                .collect()
+        };
+        let any_rename = || EventKind::Modify(ModifyKind::Name(RenameMode::Any));
+        assert_eq!(
+            routed(any_rename(), &gone),
+            vec![FsChange::Removed(gone.clone())]
+        );
+        assert_eq!(
+            routed(any_rename(), &gone_folder),
+            vec![FsChange::Removed(gone_folder.clone())]
+        );
+        // A path that is still there is a real arrival, file or folder.
+        assert_eq!(
+            routed(any_rename(), &here),
+            vec![FsChange::Arrived(here.clone())]
+        );
+        assert_eq!(
+            routed(EventKind::Create(CreateKind::Folder), &folder),
+            vec![FsChange::Arrived(folder.clone())]
+        );
+        // Only an arrival is rerouted: a plain modify of a gone path stays as it was.
+        assert_eq!(
+            gone_arrival_is_a_removal(FsChange::Upsert(gone.clone())),
+            FsChange::Upsert(gone.clone())
+        );
+    }
+
+    #[test]
+    fn a_busy_watcher_delays_an_arrival_walk_by_a_minute_at_most() {
+        // A download, a log or a build in another tracked folder keeps batches coming under the quiet
+        // period apart; the walk a moved-in folder owes must not wait for all of it to stop.
+        let t0 = Instant::now();
+        let secs = Duration::from_secs;
+        let floor = secs(LOCAL_HEAL_MIN_GAP_SECS);
+        // When the walk first comes due under a batch every second for two minutes, the folder having
+        // become owed at `since` and its last arrival walk (if any) having started at `walked`.
+        let first_due = |since: Instant, walked: &HashMap<String, Instant>| {
+            (0..=120u64).find(|s| {
+                let now = since + secs(*s);
+                let (due, _) = arrival_walks_due(&owed(&["w"], since), now, walked, false, now);
+                due == vec!["w".to_string()]
+            })
+        };
+        assert_eq!(
+            first_due(t0, &HashMap::new()),
+            Some(LOCAL_HEAL_MIN_GAP_SECS)
+        );
+        // A folder walked ten seconds before this arrival: still a minute after the arrival, no later.
+        let walked: HashMap<String, Instant> = [("w".to_string(), t0)].into();
+        assert_eq!(
+            first_due(t0 + secs(10), &walked),
+            Some(LOCAL_HEAL_MIN_GAP_SECS)
+        );
+        // And the wait it reports while busy is what is left of that minute, not another quiet spell.
+        let since = t0;
+        let now = since + secs(59);
+        assert_eq!(
+            arrival_walks_due(&owed(&["w"], since), now, &HashMap::new(), false, now),
+            (Vec::new(), Some(floor - secs(59)))
+        );
+    }
+
+    #[test]
+    fn no_arrival_walk_starts_during_a_rebuild_and_none_is_dropped() {
+        // `sync_local_folder` refuses during a Rebuild; the arrival walk holds back too, however
+        // overdue, and asks again after a quiet spell (the caller keeps it owed meanwhile).
+        let t0 = Instant::now();
+        let quiet = Duration::from_secs(ARRIVAL_QUIET_SECS);
+        let floor = Duration::from_secs(LOCAL_HEAL_MIN_GAP_SECS);
+        assert_eq!(
+            arrival_walks_due(&owed(&["w"], t0), t0, &HashMap::new(), true, t0 + floor),
+            (Vec::new(), Some(quiet))
+        );
+    }
+
+    #[test]
+    fn a_new_file_another_reconcile_ingested_meanwhile_counts_as_indexed() {
+        // The walk and the watcher can reach one new file together; the loser of the insert stands
+        // down instead of aborting its pass, once this says the other committed it.
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        assert!(!indexed_meanwhile(&conn, "local:k:f1").unwrap());
+
+        // The winner has committed its row but not yet recorded its location (two steps in
+        // `register_pointer`): already indexed.
+        conn.execute(
+            "INSERT INTO documents(source_type, source_id, title, project, tags, reviewed, \
+                 vault_path, content_hash) \
+             VALUES ('index_only', 'local:k:f1', 'a.md', 'Unsorted', '[]', 0, 'idx://local:k:f1', 'h1')",
+            [],
+        )
+        .unwrap();
+        assert!(indexed_meanwhile(&conn, "local:k:f1").unwrap());
+
+        // A location folded onto another document is a home for the file too.
+        let other = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO document_locations(document_id, source_id, source_state) \
+             VALUES (?1, 'local:k:f2', 'ok')",
+            params![other],
+        )
+        .unwrap();
+        assert!(indexed_meanwhile(&conn, "local:k:f2").unwrap());
+        assert!(!indexed_meanwhile(&conn, "local:k:f3").unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_directory_never_owes_a_walk() {
+        // The walk never follows a directory symlink below the root, so one arriving is no reason to
+        // run it. Unix-only: creating a symlink on Windows needs a privilege CI does not have.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("watched");
+        let target = dir.path().join("target-folder");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("one.md"), "x").unwrap();
+        std::os::unix::fs::symlink(&target, root.join("link")).unwrap();
+        let roots = vec![LocalRoot {
+            key: "w".into(),
+            root: root.clone(),
+            exclude: Vec::new(),
+        }];
+        assert_eq!(
+            dir_arrival(&FsChange::Arrived(root.join("link")), &roots),
+            None
         );
     }
 

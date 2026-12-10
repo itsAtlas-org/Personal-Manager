@@ -6,6 +6,7 @@
 // in Rust (`offers.rs`) from the typed failure; what does not (the buttons, the lines around them,
 // the announcement, what "from now on" changes) lives here.
 
+import { limitUsd } from "./dailyLimit";
 import type { EntryRef, NotWorkingInfo, NotWorkingLimit, NotWorkingOffer } from "./types";
 
 /** The line above the buttons. A refusal is told differently: the same prompt would be refused
@@ -60,15 +61,18 @@ export function announcement(info: Pick<NotWorkingInfo, "headline" | "offers" | 
   return `${subject} isn't working.${options}`;
 }
 
-/** USD as the limit copy writes it: "$5.00". */
-function usd(x: number): string {
-  return `$${x.toFixed(2)}`;
+/** The standing line for a reply stopped by the person's own daily limit. "At least" is the same
+ *  honest floor the limit's own card uses: PM counts only what it logged. The figures print the way
+ *  every other limit line prints them (`limitUsd`), so a limit under a cent never reads "$0.00". */
+export function limitLine(limit: NotWorkingLimit): string {
+  return `PM has logged at least ${limitUsd(limit.spent_today_usd)} of your ${limitUsd(limit.limit_usd)} limit. It starts again at 00:00 (your day), or sooner if you raise the limit.`;
 }
 
-/** The standing line for a reply stopped by the person's own daily limit. "At least" is the same
- *  honest floor the limit's own card uses: PM counts only what it logged. */
-export function limitLine(limit: NotWorkingLimit): string {
-  return `PM has logged at least ${usd(limit.spent_today_usd)} of your ${usd(limit.limit_usd)} limit. It starts again at 00:00 (your day), or sooner if you raise the limit.`;
+/** Where "Raise your limit" lands in Settings → AI & Models: the block that holds that key's limit
+ *  field. OpenRouter's sits with its key at the top; every other provider's is on its own card under
+ *  "Your own keys". */
+export function raiseLimitSection(limit: NotWorkingLimit | null | undefined): string {
+  return limit?.provider === "openrouter" ? "sec-ai-keys" : "sec-ai-direct";
 }
 
 /** What a click on an offer asks the backend: the provider and the model the offer carried. */

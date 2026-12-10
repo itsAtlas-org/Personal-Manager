@@ -15,6 +15,7 @@ import {
   fromNowOnNote,
   introLine,
   limitLine,
+  raiseLimitSection,
   offerName,
   offerVia,
 } from "./notWorking";
@@ -92,7 +93,7 @@ describe("the lines around the buttons", () => {
     );
   });
 
-  it("words the limit line from the figures, with two decimals", () => {
+  it("words the limit line from the figures, in cents", () => {
     expect(
       limitLine({
         provider: "anthropic",
@@ -102,6 +103,26 @@ describe("the lines around the buttons", () => {
       }),
     ).toBe(
       "PM has logged at least $5.12 of your $5.00 limit. It starts again at 00:00 (your day), or sooner if you raise the limit.",
+    );
+  });
+
+  it("sends Raise your limit to the block that holds that key's limit field", () => {
+    const at = (provider: string) =>
+      raiseLimitSection({ provider, limit_usd: 5, spent_today_usd: 5, resumes_at: "" });
+    expect(at("openrouter")).toBe("sec-ai-keys");
+    for (const p of ["anthropic", "openai", "gemini"]) expect(at(p)).toBe("sec-ai-direct");
+  });
+
+  it("prints a limit under a cent with four places, never $0.00 of $0.00", () => {
+    expect(
+      limitLine({
+        provider: "openrouter",
+        limit_usd: 0.001,
+        spent_today_usd: 0.0012,
+        resumes_at: "2026-11-28T00:00:00+00:00",
+      }),
+    ).toBe(
+      "PM has logged at least $0.0012 of your $0.0010 limit. It starts again at 00:00 (your day), or sooner if you raise the limit.",
     );
   });
 });

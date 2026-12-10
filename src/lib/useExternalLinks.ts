@@ -36,28 +36,53 @@
 // A link that didn't open says so in the link notice (lib/linkFailure.ts, drawn by LinkNotice): the
 // backend's words, and for a mail link the address, as an event description's mail links do. A
 // machine with no mail app set up is common on Linux, and without this the click did nothing.
+//
+// The middle button. The engine sends it as `auxclick`, never `click`, so the click handler alone
+// left a middle-click on a link in chat, the reader or the briefing doing nothing, while one in a
+// calendar event's description opened the browser (`stopLinkAuxClick`). It now does the same here,
+// under the same guard and for a web link only: a mail link on the middle button stays inert, as it
+// is in a description. A handler nearer the link that has already taken the click (the calendar's)
+// prevents the default first, and this leaves it alone, so a link opens once.
 
 import { useEffect } from "react";
 import { openLink } from "./linkFailure";
 
 /** Route clicks on `target="_blank"` http(s) links to the OS browser, and on mail links to the mail
- *  app; one that didn't open shows in the link notice. Mount once per webview root. */
+ *  app; one that didn't open shows in the link notice. A middle-click opens a web link the same way.
+ *  Mount once per webview root. */
 export function useExternalLinks(): void {
   useEffect(() => {
-    function onClick(e: MouseEvent) {
-      if (e.defaultPrevented || e.button !== 0) return;
+    /** The link under a click nothing else has claimed, as `{ href, web }`, or null. */
+    function linkOf(e: MouseEvent): { href: string; web: boolean } | null {
+      if (e.defaultPrevented) return null;
       const anchor = (e.target as HTMLElement | null)?.closest?.("a");
       const href = anchor?.getAttribute("href");
-      if (!href) return;
-      const web = anchor?.target === "_blank" && /^https?:\/\//i.test(href);
-      if (web || /^mailto:/i.test(href)) {
+      if (!href) return null;
+      return { href, web: anchor?.target === "_blank" && /^https?:\/\//i.test(href) };
+    }
+    function onClick(e: MouseEvent) {
+      if (e.button !== 0) return;
+      const link = linkOf(e);
+      if (link === null) return;
+      if (link.web || /^mailto:/i.test(link.href)) {
         e.preventDefault();
         // A new click takes down the last one's notice first, so it never stays up for a link that
         // opened.
-        openLink(href);
+        openLink(link.href);
       }
     }
+    function onAuxClick(e: MouseEvent) {
+      if (e.button !== 1) return;
+      const link = linkOf(e);
+      if (link === null || !link.web) return;
+      e.preventDefault();
+      openLink(link.href);
+    }
     document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
+    document.addEventListener("auxclick", onAuxClick);
+    return () => {
+      document.removeEventListener("click", onClick);
+      document.removeEventListener("auxclick", onAuxClick);
+    };
   }, []);
 }

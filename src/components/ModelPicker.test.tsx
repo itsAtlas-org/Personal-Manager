@@ -261,6 +261,48 @@ describe("ModelPicker with a provider's own list", () => {
   });
 });
 
+describe("ModelPicker when the catalogue cannot be fetched", () => {
+  it("asks once per opening, says so, and asks again only when opened again", async () => {
+    listModels.mockRejectedValue(new Error("no connection"));
+    render(<ModelPicker value="" onChange={() => {}} />);
+    const trigger = screen.getByRole("button", { name: "Choose a model…" });
+    fireEvent.click(trigger);
+    expect(await screen.findByText(/Couldn't load models/)).toBeTruthy();
+    // The failed try has ended (the message is up). Give a retry loop every chance to spin.
+    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(listModels).toHaveBeenCalledTimes(1);
+    // A typed id still works while the list is missing.
+    fireEvent.change(screen.getByPlaceholderText("Search models…"), {
+      target: { value: "vendor/some-model" },
+    });
+    expect(screen.getByText(/Use custom model id/)).toBeTruthy();
+    expect(listModels).toHaveBeenCalledTimes(1);
+
+    // Closing and opening the menu is the way to try again, and a try that works fills the list.
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByPlaceholderText("Search models…")).toBeNull());
+    listModels.mockResolvedValue([
+      {
+        id: "vendor/back-again",
+        name: "Back Again",
+        description: "",
+        context_length: 1000,
+        prompt_price: 1,
+        completion_price: 1,
+        input_modalities: ["text"],
+      },
+    ]);
+    fireEvent.click(trigger);
+    // The search text may outlive the menu; clear it so the list is not filtered.
+    fireEvent.change(await screen.findByPlaceholderText("Search models…"), {
+      target: { value: "" },
+    });
+    expect(await screen.findByText("Back Again")).toBeTruthy();
+    expect(listModels).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Couldn't load models/)).toBeNull();
+  });
+});
+
 describe("ModelPicker as a disclosure", () => {
   it("says whether it is open, and gives focus back to the trigger on Escape and on a pick", async () => {
     const onChange = vi.fn();

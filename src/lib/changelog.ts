@@ -24,6 +24,31 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.218.3-alpha",
+    date: "2026-12-10",
+    highlights: [
+      "Opening a mod's tab, or a chat reply that moved on to the next model in your list, could close PM without warning in builds made for testing. That is fixed, and no released version had it.",
+      "Rename a file in a folder PM keeps up with (Settings › Connectors › Local folders) and Documents now shows the new name, even if it is open at the time. Before, it kept the old name until the file itself changed. A document with a title of its own keeps that title.",
+      "An open Documents page now also follows a file in such a folder being deleted or moved out, within seconds, instead of only the next time you open it.",
+      "Move a folder into one PM keeps up with and its files now show in Documents within seconds, or within a minute when other folders PM keeps up with are busy or you move in several one after another. Before, they could take up to 15 minutes, or until you pressed Sync now.",
+      "A new PM whose first documents came from a folder or a cloud account no longer asks you to rebuild the search index. Nothing needed rebuilding.",
+      "When OpenRouter's model list cannot be fetched (no connection, for one), an open model menu in Settings › AI & Models no longer asks for it over and over. It asks once each time you open the menu.",
+      "With the app lock on, the unlock prompt comes up once when PM opens. Before, it could come back by itself after you dismissed it.",
+    ],
+  },
+  {
+    version: "3.218.2-alpha",
+    date: "2026-12-09",
+    highlights: [
+      "A middle-click on a link in a chat answer, a document or the briefing now opens it in your browser. Before, it did nothing; only links in a calendar event did this.",
+      "When a reply stops at your daily limit, Raise your limit now takes you to where that limit is set (your OpenRouter key, or Your own keys), instead of the top of AI & Models. A limit under one cent now shows its real figures there, not $0.00 of $0.00.",
+      "After restoring a backup or copying a vault to another computer, Back up to Google Drive could arrive ticked and greyed out, and then neither destination could be changed. You can now untick it.",
+      "In the pop-out Calendar, the lines that send you to Settings › Connectors now say it is in PM's main window, since the pop-out has no Settings of its own.",
+      "Under Google Contacts, Keep in sync on an account you copied once now says it opens Google to sign in again, and that it is waiting while your browser is open.",
+      "With Local AI on another machine, the Local AI tab no longer calls it this computer when it says where it sits in each list. It says Your Local AI server, as the lists do.",
+    ],
+  },
+  {
     version: "3.218.1-alpha",
     date: "2026-12-08",
     highlights: [

@@ -31,7 +31,10 @@ use super::connectors::reindex_index_only_core;
 /// index and re-ingests with no per-document checkpoint. That is still strictly better than leaving
 /// a half-built index (it is already dropped; it MUST be rebuilt) — but it is a weaker guarantee
 /// than the connectors', whose resume only does the work that was left.
-const REBUILD_PENDING_KEY: &str = "rebuild_pending";
+///
+/// The key itself lives in `db`, because the insert seam reads it too: a new store's first document
+/// must not stamp the index current while a Rebuild still owes it (`db::stamp_new_store`).
+const REBUILD_PENDING_KEY: &str = db::REBUILD_PENDING_KEY;
 
 /// Delete ONE document (#575): its index rows, and the file behind it where PM owns one.
 ///

@@ -172,6 +172,21 @@ describe("CalendarPicker", () => {
     ).toBeTruthy();
   });
 
+  // The pop-out Calendar has no Settings: there the line says whose Settings it means.
+  it("says the switch is in PM's main window when the picker is in the pop-out", () => {
+    window.history.replaceState({}, "", "/?window=calendar");
+    try {
+      const { list } = open();
+      expect(
+        within(list).getByText(
+          "Editing is off for off@x.com. Turn it on in PM's main window (Settings › Connectors).",
+        ),
+      ).toBeTruthy();
+    } finally {
+      window.history.replaceState({}, "", "/");
+    }
+  });
+
   it("disables a no-private calendar for a private draft", () => {
     const { list } = open({ privateDraft: true });
     const family = within(list).getByRole("radio", {

@@ -49,8 +49,13 @@ impl WireMark {
     /// Run `fut` with this mark current, so [`send`] inside it is recorded here. The mark must be
     /// scoped around the whole call and read from outside it: a call dropped at a deadline is still
     /// judged by what it recorded up to then.
-    pub async fn scope<F: Future>(&self, fut: F) -> F::Output {
-        MARK.scope(self.clone(), fut).await
+    ///
+    /// A plain function, not an `async fn`: an `async fn` keeps `fut` as its argument AND inside the
+    /// future it awaits, so each scope doubled the call under it: a request on a person's list sits
+    /// under two (the row's and the attempt's), and a mod's AI call under one more. That is how one
+    /// mod call's future reached 190 KB and a debug build ran out of stack (`future_size_tests`).
+    pub fn scope<F: Future>(&self, fut: F) -> impl Future<Output = F::Output> {
+        MARK.scope(self.clone(), fut)
     }
 
     /// A fresh mark for ONE attempt, that also counts everything it sees on the mark that is current

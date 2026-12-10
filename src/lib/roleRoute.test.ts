@@ -17,6 +17,7 @@ import {
   groupedWithAbove,
   headDownNote,
   localFailureLine,
+  localLinkText,
   localPlaceLine,
   modsBlocked,
   movedAnnouncement,
@@ -239,6 +240,25 @@ describe("the list's shape", () => {
     );
     expect(localPlaceLine("chat", routeView([orRow("a/1"), localRow()]))).toBe(
       "This computer is number 2 of 2 in Chat's list.",
+    );
+    expect(localLinkText(false)).toBe(
+      "Where this computer sits in each list is set in AI & Models",
+    );
+  });
+
+  // A Local AI server on another machine receives what PM sends it: no line calls it this computer.
+  it("names a Local AI server on another machine the way the list does", () => {
+    expect(localPlaceLine("chat", routeView([orRow("a/1")]), true)).toBe(
+      "Your Local AI server is not in Chat's list.",
+    );
+    expect(localPlaceLine("background", routeView([localRow()]), true)).toBe(
+      "Your Local AI server is Background's only row.",
+    );
+    expect(localPlaceLine("chat", routeView([orRow("a/1"), localRow()]), true)).toBe(
+      "Your Local AI server is number 2 of 2 in Chat's list.",
+    );
+    expect(localLinkText(true)).toBe(
+      "Where your Local AI server sits in each list is set in AI & Models",
     );
   });
 });

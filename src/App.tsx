@@ -18,6 +18,7 @@ import { ThinkingToggle } from "./components/ThinkingToggle";
 import { FallbackStrip } from "./components/FallbackStrip";
 import { NotWorkingCard } from "./components/NotWorkingCard";
 import { useNotWorkingActions } from "./lib/useNotWorkingActions";
+import { raiseLimitSection } from "./lib/notWorking";
 import { PowerConsentStrip } from "./components/PowerConsentStrip";
 import { SignInStrip } from "./components/SignInStrip";
 import { ConversationTitle } from "./components/ConversationTitle";
@@ -1491,7 +1492,9 @@ export default function App() {
                         onUse={(offer) => void notWorkingActions.use(offer, false)}
                         onUseFromNowOn={(offer) => void notWorkingActions.use(offer, true)}
                         onEditList={() => openSettings("ai", "sec-ai-route-chat")}
-                        onRaiseLimit={() => openSettings("ai")}
+                        onRaiseLimit={() =>
+                          openSettings("ai", raiseLimitSection(chat.notWorking?.info.limit))
+                        }
                       />
                     )}
                     <QueuedMessages

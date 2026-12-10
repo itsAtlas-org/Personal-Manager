@@ -25,6 +25,8 @@ import {
   optionalOcrStatus,
   promoteIndexOnly,
   onIngestProgress,
+  onLocalChanged,
+  onLocalSync,
   rebuildIndex,
   ackRebuildReport,
   clearRebuildActivity,
@@ -142,6 +144,10 @@ interface Summary {
    *  filled, so this is the only thing that distinguishes a partial import from a complete one. */
   unreadable: number;
 }
+
+// How long the list waits after the local-folder watcher's last `local://changed` before it re-reads.
+// The watcher sends one per batch, and batches come about every half second while files keep changing.
+const LOCAL_CHANGE_SETTLE_MS = 750;
 
 // Image extensions that go through the photo pipeline (mirrors `PHOTO_EXTS` in the Rust ingest). Used
 // only to decide whether to offer the one-time OCR install before a drop — the backend re-checks.
@@ -549,11 +555,14 @@ export function DocumentsView({ onReviewClick }: Props) {
     };
   }, []);
 
-  async function refresh() {
+  // `reap: false` re-reads the list alone. The reap walks the whole vault and stats every vault
+  // document under the database lock and the ingest guard, which a re-read for a local-folder change
+  // never needs: those documents are index-only, so nothing a watched folder does gives it work.
+  async function refresh({ reap = true }: { reap?: boolean } = {}) {
     try {
       // A vault file deleted outside PM leaves the list first (#1024), as a Rebuild's sweep would
       // take it. Best-effort: a refusal or failure just means the list reads as it did before.
-      await reapDeletedVaultDocuments().catch(() => 0);
+      if (reap) await reapDeletedVaultDocuments().catch(() => 0);
       // Capture the arrival sequence BEFORE the await: a document committing between the query
       // running and `setDocuments` replacing the list would otherwise vanish until the next full
       // refresh. Anything that landed in that gap is unioned back in below.
@@ -582,6 +591,34 @@ export function DocumentsView({ onReviewClick }: Props) {
     return onDocumentsLanded((landed) => {
       setDocuments((prev) => mergeLandings(prev, landed));
     });
+  }, []);
+
+  // A watched local folder changed under an open list: a rename (its new name), a delete or a move
+  // out. Arrivals already come through the landings above; this re-reads the list for the rest, once
+  // per burst of watcher batches rather than once per batch.
+  //
+  // The end of a local-folder run re-reads too. A run can bring BACK a row the watcher marked missing
+  // moments earlier (on macOS a folder renamed in place can first be seen as gone, and the walk that
+  // follows finds the same files again), and a row coming back is neither a landing nor a
+  // `local://changed`, so without this the open list would keep saying "Source missing".
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const reread = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void refresh({ reap: false }), LOCAL_CHANGE_SETTLE_MS);
+    };
+    const stop = subscribeUntilCleanup(() => onLocalChanged(reread));
+    const stopRuns = subscribeUntilCleanup(() =>
+      onLocalSync((event) => {
+        if (event.type === "finished") reread();
+      }),
+    );
+    return () => {
+      clearTimeout(timer);
+      stop();
+      stopRuns();
+    };
+    // refresh is stable for this component's lifetime, as in the rebuild subscription above.
   }, []);
 
   function handleEvent(event: IngestEvent) {

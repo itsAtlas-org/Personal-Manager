@@ -26,6 +26,7 @@ import type {
 } from "../types";
 import type { DraftProblem, EditorField } from "./eventDraft";
 import { rsvpLabel } from "./rsvp";
+import { placedForThisWindow, settingsPlace } from "./settingsPlace";
 
 function unreachable(value: never): never {
   throw new Error(`unhandled calendar edit value: ${JSON.stringify(value)}`);
@@ -59,7 +60,10 @@ export function reasonText(reason: ReadOnlyReason): string {
     case "not_google":
       return "This event comes from a calendar PM can only read: a subscription, or an Outlook calendar.";
     case "editing_off":
-      return "Editing isn't on for this Google account. Turn it on in Settings › Connectors › Google Calendar.";
+      // The backend says this sentence too, and a Rust test looks for it here as one literal.
+      return placedForThisWindow(
+        "Editing isn't on for this Google account. Turn it on in Settings › Connectors › Google Calendar.",
+      );
     case "calendar_read_only":
       return "This calendar is shared with you to view only, so its events can't be changed here.";
     case "private_event":
@@ -446,8 +450,9 @@ export const CALLOUT_TONE: Record<Tone, CalloutTone> = {
 /** Whether words are for a change or a delete. */
 export type ChoiceKind = "save" | "delete";
 
-const REAUTH =
-  "Google needs you to sign in again. Reconnect the account in Settings › Connectors, then try again.";
+/** A function, not a constant: the place it names depends on which window is asking. */
+const reauth = (): string =>
+  `Google needs you to sign in again. Reconnect the account in ${settingsPlace("Connectors")}, then try again.`;
 // A 404 doesn't say which: the event was deleted, or the calendar stopped being visible to the account.
 const GONE =
   "This event is no longer in Google: it was deleted there, or this account can't see it any more.";
@@ -665,7 +670,7 @@ export function outcomeText(outcome: WriteOutcome): { tone: Tone; text: string }
         text: "Google is busy right now. Try again in a moment; your changes are still here.",
       };
     case "reauth":
-      return { tone: "error", text: REAUTH };
+      return { tone: "error", text: reauth() };
     case "unconfirmed":
       return {
         tone: "warn",
@@ -678,7 +683,7 @@ export function outcomeText(outcome: WriteOutcome): { tone: Tone; text: string }
         text: "PM lost touch with Google while creating this event, so it may already be in your calendar. Check again: PM looks for it first and sends it again only if Google still doesn't show it.",
       };
     case "failed":
-      return { tone: "error", text: outcome.message };
+      return { tone: "error", text: placedForThisWindow(outcome.message) };
     case "not_moved":
       return { tone: "warn", text: notMovedText(outcome.message, null, outcome.warnings) };
     case "moved_earlier":
@@ -709,7 +714,9 @@ export function calendarRowText(account: string, otherAccounts: boolean): string
 }
 
 /** A save whose other changes landed and whose calendar change didn't (C18d), `calendar` being the
- *  name of the one it's still on, when known. The message is the backend's, a sentence. What those
+ *  name of the one it's still on, when known. The message is the backend's, a sentence, and is
+ *  worded for this window here, once, for every caller (the editor's Save builds its banner from
+ *  this directly): the calendar's name is the person's own text and is never reworded. What those
  *  changes had to say beside "saved" (`warnings`: a call Google didn't make, say) follows it, in a
  *  save's words. */
 export function notMovedText(
@@ -719,7 +726,7 @@ export function notMovedText(
 ): string {
   const still = calendar ? `it's still on ${calendar}` : "its calendar didn't change";
   const said = warningWords(warnings).words;
-  return [`Your other changes are saved, but ${still}.`, message, ...said]
+  return [`Your other changes are saved, but ${still}.`, placedForThisWindow(message), ...said]
     .filter((sentence) => sentence !== "")
     .join(" ");
 }
@@ -881,7 +888,7 @@ export function deleteText(
     case "busy":
       return notDeleted("Google is busy right now; try again in a moment.", "warn");
     case "reauth":
-      return notDeleted(REAUTH);
+      return notDeleted(reauth());
     case "unconfirmed":
       return {
         tone: "warn",
@@ -894,10 +901,10 @@ export function deleteText(
         text: `PM lost touch with Google, so it can't tell whether ${t} was ${done}. Refresh the calendar to see.`,
       };
     case "failed":
-      return notDeleted(outcome.message);
+      return notDeleted(placedForThisWindow(outcome.message));
     // Only an editor's save answers these; a delete never does, so it says what it carries.
     case "not_moved":
-      return notDeleted(outcome.message);
+      return notDeleted(placedForThisWindow(outcome.message));
     case "moved_earlier":
       return notDeleted(movedEarlierHeldText(null, outcome.warnings));
     default:
@@ -941,14 +948,14 @@ export function replyText(
     case "busy":
       return { tone: "warn", text: "Google is busy right now. Reply again in a moment." };
     case "reauth":
-      return { tone: "error", text: REAUTH };
+      return { tone: "error", text: reauth() };
     case "unconfirmed":
       return {
         tone: "warn",
         text: "PM lost touch with Google before it could confirm your reply. Refresh the calendar to see whether it went through.",
       };
     case "failed":
-      return { tone: "error", text: outcome.message };
+      return { tone: "error", text: placedForThisWindow(outcome.message) };
     // Never a reply's answer; the switch stays exhaustive.
     case "partial_split":
     case "split_removed":
@@ -1052,7 +1059,7 @@ export function settleText(result: WriteOutcome, title: string): { tone: Tone; t
         tone: "warn",
         text: `${t}: ${
           result.note
-            ? withSettleEmails(result.note, result.offers, result.emails)
+            ? withSettleEmails(placedForThisWindow(result.note), result.offers, result.emails)
             : partialText(result.offers, result.from, result.emails)
         }`,
       };
@@ -1207,7 +1214,7 @@ export function saveBackText(outcome: WriteOutcome, title: string): { tone: Tone
     case "read_only":
       return notBack(reasonText(outcome.reason));
     case "reauth":
-      return notBack(REAUTH);
+      return notBack(reauth());
     case "unconfirmed":
     case "ambiguous":
       return {
@@ -1224,7 +1231,7 @@ export function saveBackText(outcome: WriteOutcome, title: string): { tone: Tone
     case "moved_earlier":
       return notBack("Edit it again instead.", "warn");
     case "failed":
-      return notBack(outcome.message);
+      return notBack(placedForThisWindow(outcome.message));
     default:
       return unreachable(outcome);
   }
@@ -1342,7 +1349,7 @@ export function moveText(
     case "read_only":
       return notMoved(reasonText(outcome.reason));
     case "reauth":
-      return notMoved(REAUTH);
+      return notMoved(reauth());
     case "unconfirmed":
     case "ambiguous":
       return lost;
@@ -1353,10 +1360,10 @@ export function moveText(
     case "split_removed":
       return notMoved("PM removed the new part of an earlier change instead.", "warn");
     case "failed":
-      return notMoved(outcome.message);
+      return notMoved(placedForThisWindow(outcome.message));
     // Only an editor's save answers these; a drag never does, so it says what it carries.
     case "not_moved":
-      return notMoved(outcome.message);
+      return notMoved(placedForThisWindow(outcome.message));
     case "moved_earlier":
       return notMoved(movedEarlierHeldText(null, outcome.warnings));
     default:
@@ -1396,7 +1403,7 @@ export function moveBackText(outcome: WriteOutcome, title: string): { tone: Tone
     case "read_only":
       return notBack(reasonText(outcome.reason));
     case "reauth":
-      return notBack(REAUTH);
+      return notBack(reauth());
     case "unconfirmed":
     case "ambiguous":
       return {
@@ -1413,7 +1420,7 @@ export function moveBackText(outcome: WriteOutcome, title: string): { tone: Tone
     case "moved_earlier":
       return notBack("Drag it back, or change it in Edit.", "warn");
     case "failed":
-      return notBack(outcome.message);
+      return notBack(placedForThisWindow(outcome.message));
     default:
       return unreachable(outcome);
   }
@@ -1563,7 +1570,7 @@ export function createText(
           text: `${t} wasn't sent again: it differs from the event PM was creating when it lost touch with Google. Look for it in Google Calendar before creating it again, so it isn't made twice.`,
         };
       }
-      return notMade(outcome.message);
+      return notMade(placedForThisWindow(outcome.message));
     // Held, the draft is locked to what was sent, so there's no other calendar to choose: the
     // change's own words say why, and that the first send may have landed.
     case "read_only":
@@ -1577,9 +1584,9 @@ export function createText(
       return held
         ? {
             tone: "warn",
-            text: `${t}: Google needs you to sign in again. Reconnect the account in Settings › Connectors, then check again.`,
+            text: `${t}: Google needs you to sign in again. Reconnect the account in ${settingsPlace("Connectors")}, then check again.`,
           }
-        : notMade(REAUTH);
+        : notMade(reauth());
     case "busy":
       return held
         ? { tone: "warn", text: `${t}: Google is busy right now. Check again in a moment.` }
@@ -1688,9 +1695,9 @@ export function loadText(load: Exclude<EditLoad, { outcome: "ready" }>): string 
     case "gone":
       return GONE;
     case "reauth":
-      return REAUTH;
+      return reauth();
     case "failed":
-      return load.message;
+      return placedForThisWindow(load.message);
     default:
       return unreachable(load);
   }

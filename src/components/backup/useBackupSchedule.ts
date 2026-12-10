@@ -118,7 +118,9 @@ export function useBackupSchedule({ setMessage }: BackupScheduleDeps) {
   }
 
   // Toggle a destination on/off for scheduled runs (saved immediately). Enabling Google requires a
-  // granted account; the backend rejects otherwise, so the toggle is disabled until it's granted.
+  // granted account; the backend rejects otherwise, so the box can't be ticked until it's granted.
+  // A box that arrives ticked with no grant (a restore, a vault copied over) stays enabled, so it
+  // can be cleared.
   async function doToggleDestination(which: "proton" | "gdrive", next: boolean) {
     if (!schedule) return;
     setMessage(null);

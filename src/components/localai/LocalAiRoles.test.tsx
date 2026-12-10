@@ -148,6 +148,22 @@ describe("each role's row", () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
+  // A LAN or remote server is "Your Local AI server" in the lists, so it is here too: this tab is
+  // the one place that must never call another machine "this computer".
+  it("names a server on another machine the way the lists do", async () => {
+    show({ config: cfg({ base_url: "http://192.168.1.20:11434" }), onOpenAiModels: vi.fn() });
+    expect(
+      await screen.findByText(/Your Local AI server is number 2 of 2 in Chat's list\./),
+    ).toBeTruthy();
+    expect(screen.getByText(/Your Local AI server is not in Background's list\./)).toBeTruthy();
+    expect(screen.queryByText(/This computer is/)).toBeNull();
+    expect(
+      screen.getAllByRole("button", {
+        name: "Where your Local AI server sits in each list is set in AI & Models",
+      }),
+    ).toHaveLength(2);
+  });
+
   it("says nothing about the place until the list has been read, and draws no link without a way there", () => {
     routeStatus.mockRejectedValue("no");
     show();

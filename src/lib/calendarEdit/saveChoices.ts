@@ -23,6 +23,7 @@ import {
   withSettleEmails,
   type ChoiceKind,
 } from "./editReasons";
+import { placedForThisWindow } from "./settingsPlace";
 
 export type { ChoiceKind } from "./editReasons";
 export type ReadyChoices = Extract<SeriesChoices, { outcome: "ready" }>;
@@ -112,7 +113,13 @@ function rowView(scope: SeriesScope, row: ScopeRow, kind: ChoiceKind, day?: stri
         guests: row.guests ?? null,
       };
     case "refused":
-      return { ...base, detail: row.message, selectable: false, token: null, warnings: [] };
+      return {
+        ...base,
+        detail: placedForThisWindow(row.message),
+        selectable: false,
+        token: null,
+        warnings: [],
+      };
     case "conflict": {
       const fields = conflictFields(row.fields);
       const what = fields.length ? ` (the ${listFields(fields)})` : "";

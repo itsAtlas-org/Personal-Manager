@@ -70,6 +70,10 @@ mod fit;
 // scheduler keeps them current. Assertion/resolution and chat grounding arrive in the following PRs.
 mod flags;
 mod fts_segment;
+// Upper bounds on the futures of PM's heaviest async paths, so a thread's stack holds them
+// (test-only).
+#[cfg(test)]
+mod future_size_tests;
 // Your own Google Gemini key: the one module that knows Google's wire and key check (a flavour of the
 // shared dialect, plus the tier probe and the free-key refusal).
 mod gemini_direct;

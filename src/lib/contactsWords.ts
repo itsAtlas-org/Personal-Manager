@@ -42,6 +42,11 @@ export const MODE_WORDS = {
   },
 } as const;
 
+/** Under "Keep in sync" on an account that was copied once. PM let go of that sign-in after the
+ *  copy, so choosing it opens Google's sign-in in the browser: said before the click, since a radio
+ *  that opens a browser page by itself is a surprise. */
+export const LIVE_SIGNS_IN_AGAIN = "Opens Google to sign in again.";
+
 export const CONTACTS_BLURB =
   "Copy your Google contacts into People once, or keep them in sync. PM keeps its own copy, so you can stop syncing at any time and keep everyone. PM only sends your changes to Google after you turn on “Send my PM changes to Google”.";
 
