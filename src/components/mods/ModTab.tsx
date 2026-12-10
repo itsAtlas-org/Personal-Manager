@@ -5,7 +5,9 @@
 // run; every other standing gets a screen PM draws, with its own plain sentence and the one thing
 // that brings the mod back:
 //
-//   running            the sealed frame (ModFrame)
+//   running            the sealed frame (ModFrame), once the Mods notice is accepted on this computer
+//                      in this vault; until then the notice itself, and "I understand" opens the mod
+//                      (ModsDisclaimerGate, #1213: a restored or joined vault brings its mods on)
 //   waiting for you    the first-open screen: the Mods disclaimer and the mod's permissions; the
 //                      frame starts only after "Turn on" (ModFirstOpen)
 //   installing         a placeholder; the tab is in the sidebar from the row, so it survives tab
@@ -17,6 +19,11 @@
 // The words come from the backend (`state.text`) and are drawn as plain text, as is everything else
 // the mod supplied. The page never decides a standing: it reads the row, and the row changes when
 // `mods://changed` says so (ModRowsProvider reads it again).
+//
+// THE NOTICE. This is the one place a mod's frame is mounted, and the gate stands in front of it alone:
+// the first-open screen carries the notice already (its "Turn on" accepts it), and the other panels run
+// nothing of the mod (a Resume there that starts it lands on the gate). While the gate's first answer is
+// on its way the tab draws nothing, so a computer that has accepted sees no line before its mod.
 //
 // THE FRAME'S LIFE. It is mounted only while the row says the mod runs, so a pause, an uninstall or the
 // safety list's stop swaps it for a panel and the unmount ends its session. A tab switch unmounts it
@@ -41,6 +48,7 @@ import { DevModeOffMark } from "./DevModeOffMark";
 import { ModFirstOpen } from "./ModFirstOpen";
 import { ModFrame } from "./ModFrame";
 import { ModName } from "./ModName";
+import { ModsDisclaimerGate } from "./ModsDisclaimerGate";
 import { makerCredit, modText } from "./modText";
 
 interface ModTabProps {
@@ -125,7 +133,12 @@ export function ModTab({ modId, onOpenMods, onOpenSettings }: ModTabProps) {
   }
 
   if (mod.state.kind === "running" && mod.state.running) {
-    return <RunningMod mod={mod} refresh={refresh} onOpenMods={onOpenMods} />;
+    const name = modText(mod.name) || mod.id;
+    return (
+      <ModsDisclaimerGate reading={null} shell={(screen) => <Panel title={name}>{screen}</Panel>}>
+        <RunningMod mod={mod} refresh={refresh} onOpenMods={onOpenMods} />
+      </ModsDisclaimerGate>
+    );
   }
 
   return (

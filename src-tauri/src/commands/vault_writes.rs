@@ -128,10 +128,12 @@ where
 {
     spawn_blocking_result("entity", move || -> Result<T> {
         let state = app.state::<AppState>();
+        // The guard first, then the vault's files under it, as `open_session` takes them: the other
+        // way round a vault switch in between pairs one vault's files with another's store.
+        let mut conn = state.conn()?;
         let (vault, cipher) = state.markdown_io()?;
         let (vault_root, rules_cipher) = state.rules_io()?;
         let (_, manifest_cipher) = state.manifest_io()?;
-        let mut conn = state.conn()?;
         let tx = conn.transaction()?;
 
         // The ledger is owned HERE, not by the closure, and is passed in by reference: a mutation

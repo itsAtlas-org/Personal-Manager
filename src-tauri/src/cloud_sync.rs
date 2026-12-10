@@ -207,6 +207,14 @@ trait CloudDriver: Send + Sync + Clone {
         false
     }
 
+    /// A gathered item's own phase-2 work failed: its body fetch failed or found no text
+    /// ([`ItemEffect::counts_against_item`]; an apply that failed is not the item's own). Drive counts
+    /// it against a moved row it reads again ([`drive::moved_row_failed`], #1211); the default counts
+    /// nothing.
+    fn item_failed(_conn: &Connection, _item: &Self::Item) -> Result<()> {
+        Ok(())
+    }
+
     /// Gather one account's work off the DB lock (phase 1): the whole-drive delta cursor and/or a
     /// folder-scoped reconcile, plus Drive's opted-in shared drives. Returns the [`AccountWork`] and
     /// any soft (per-account) error to fold into the pass's `last_err` — hard errors (a poisoned
@@ -399,6 +407,11 @@ struct ItemEffect {
     failed: usize,
     records_issue: bool,
     fails_account: bool,
+    /// A failure of the item's own, which its connector may count against it
+    /// ([`CloudDriver::item_failed`]): its body fetch failed or found no text. Never an apply that
+    /// failed: that is far more often the embedder or the store down for every item than a fault of
+    /// this one, and counted, five passes of an outage gave up every moved Drive row (#1211).
+    counts_against_item: bool,
 }
 
 /// The pure accounting rule for one item. Every outcome lands in exactly one counter.
@@ -413,6 +426,7 @@ fn item_effect(outcome: ItemOutcome) -> ItemEffect {
         ItemOutcome::NoText => ItemEffect {
             skipped: 1,
             records_issue: true,
+            counts_against_item: true,
             ..ItemEffect::default()
         },
         // The account survives a file that can never be fetched (gone for this user, or unindexable
@@ -423,6 +437,7 @@ fn item_effect(outcome: ItemOutcome) -> ItemEffect {
             failed: usize::from(!permanent),
             records_issue: true,
             fails_account: !permanent,
+            counts_against_item: true,
             ..ItemEffect::default()
         },
         ItemOutcome::Applied(kind) => ItemEffect {
@@ -645,6 +660,19 @@ async fn run_cloud_sync<C: CloudDriver>(
         || emit_run_finished::<C>(app),
     )
     .await
+}
+
+/// Count a phase-2 failure against `item` when `effect` says it is the item's own
+/// ([`ItemEffect::counts_against_item`]) and its connector keeps such a count
+/// ([`CloudDriver::item_failed`]). Logged, never fatal: a count not written costs one more read later.
+fn note_item_failed<C: CloudDriver>(app: &AppHandle, item: &C::Item, effect: ItemEffect) {
+    if !effect.counts_against_item {
+        return;
+    }
+    let state = app.state::<AppState>();
+    if let Err(e) = state.conn().and_then(|conn| C::item_failed(&conn, item)) {
+        eprintln!("{}: a failed item was not counted ({e})", C::SOURCE_KIND);
+    }
 }
 
 /// One sync pass: gather each account's work off the lock (phase 1), then process it item by item
@@ -871,7 +899,9 @@ async fn run_cloud_pass<C: CloudDriver>(
                     },
                     Ok(None) => {
                         processed += 1;
-                        counts.add(item_effect(ItemOutcome::NoText));
+                        let eff = item_effect(ItemOutcome::NoText);
+                        note_item_failed::<C>(app, item, eff);
+                        counts.add(eff);
                         record_issue(
                             &mut issues,
                             &mut issues_truncated,
@@ -906,6 +936,7 @@ async fn run_cloud_pass<C: CloudDriver>(
                         let eff = item_effect(ItemOutcome::FetchFailed {
                             permanent: C::is_item_gone(&e) || is_permanently_unindexable(&e),
                         });
+                        note_item_failed::<C>(app, item, eff);
                         counts.add(eff);
                         if eff.fails_account {
                             account_failed = true;
@@ -1147,6 +1178,36 @@ enum DriveItem {
         event: index_only::ChangeEvent,
         file: Option<drive::DriveFile>,
     },
+    /// A moved row's file read again ([`refetch_moved`], #1211): about a row PM holds, never a new
+    /// document. A row gone by phase 2 (deleted meanwhile, or moved away by this pass's
+    /// shared-with-me adoption) is skipped ([`resolve_reread`]), and a failure of its own (its read,
+    /// or its body fetch failing or finding no text) counts towards leaving it to its next change
+    /// ([`drive::moved_row_failed`]).
+    Reread {
+        source_id: String,
+        event: index_only::ChangeEvent,
+        file: Option<drive::DriveFile>,
+    },
+}
+
+/// A re-read item in phase 2 (#1211): processed while its row is still held, skipped once it is not.
+/// The reducer reads an `Update` for an id PM does not hold as a new file, which would bring a document
+/// the person deleted while the pass ran back as a new, unsorted one, though nothing changed at the
+/// source.
+fn resolve_reread<'a>(
+    conn: &Connection,
+    source_id: &str,
+    event: &index_only::ChangeEvent,
+    file: Option<&'a drive::DriveFile>,
+) -> Result<Resolved<'a, drive::DriveFile>> {
+    Ok(match drive::read_item_state(conn, source_id)? {
+        Some(_) => Resolved::Process {
+            file,
+            source_id: source_id.to_string(),
+            event: event.clone(),
+        },
+        None => Resolved::Skip,
+    })
 }
 
 /// Map a shared reconcile-plan entry ([`index_only::reconcile_enumeration`]) onto this connector's
@@ -1414,9 +1475,79 @@ async fn gather_shared_whole(
             });
         }
     }
+    let named: std::collections::HashSet<String> = changes
+        .iter()
+        .map(|c| drive::shared_source_id(drive_id, &c.file_id))
+        .collect();
+    items.extend(
+        refetch_moved(
+            app,
+            token_key,
+            &drive::shared_source_id(drive_id, ""),
+            &named,
+        )
+        .await,
+    );
     // Delta feed: advance the (possibly intermediate) cursor even when truncated — resumable checkpoint,
     // explicit removes only, so it drains a big backlog across passes instead of re-fetching the head.
     Ok((items, Some((drive_id.to_string(), new_cursor)), truncated))
+}
+
+/// How many moved rows one pass of a changes-feed namespace reads again ([`refetch_moved`]): a heal
+/// of thousands spreads over passes instead of holding one up.
+const REFETCH_MOVED_PER_PASS: usize = 50;
+
+/// The rows under `prefix` a namespace move left without a content hash, fetched again, at most
+/// [`REFETCH_MOVED_PER_PASS`] a pass and taken in turn ([`drive::take_moved_rows`], #1211). The move
+/// cleared the hash so the next read re-embeds the row and re-salts its `content_hash` with the id it
+/// holds; a corpus re-enumerated every pass reads it then, but the changes feed names only files that
+/// change, so without this a moved row whose file never changes kept an index the reader calls out of
+/// date. `named` are the ids this pass's own feed already names: their feed item settles them, and a
+/// second item after it would undo a removal. A file Drive no longer has (404) or has in the trash is
+/// a `Delete`, as the feed reads a trashed file, so it leaves the queue as `source_missing`; any other
+/// failure is logged, counted against the row and tried again on a later pass
+/// ([`drive::moved_row_event`]), until its reads have failed [`drive::MOVED_REFETCH_TRIES`] times.
+async fn refetch_moved(
+    app: &AppHandle,
+    token_key: &str,
+    prefix: &str,
+    named: &std::collections::HashSet<String>,
+) -> Vec<DriveItem> {
+    let ids = {
+        let state = app.state::<AppState>();
+        let conn = state.conn();
+        match conn.and_then(|c| drive::take_moved_rows(&c, prefix, REFETCH_MOVED_PER_PASS, named)) {
+            Ok(ids) => ids,
+            Err(e) => {
+                eprintln!("drive: moved rows were not read again this pass ({e})");
+                return Vec::new();
+            }
+        }
+    };
+    let mut items = Vec::with_capacity(ids.len());
+    for source_id in ids {
+        let Some((_, file_id)) = source_id.rsplit_once(':') else {
+            continue;
+        };
+        let fetched = drive::fetch_file(token_key, file_id).await;
+        match drive::moved_row_event(&source_id, fetched) {
+            Some((event, file)) => items.push(DriveItem::Reread {
+                source_id,
+                event,
+                file,
+            }),
+            None => {
+                let state = app.state::<AppState>();
+                let counted = state
+                    .conn()
+                    .and_then(|conn| drive::moved_row_failed(&conn, &source_id));
+                if let Err(e) = counted {
+                    eprintln!("drive: a moved row's failed read was not counted ({e})");
+                }
+            }
+        }
+    }
+    items
 }
 
 /// Gather the account's **Shared with me** work. Lists the picked shared roots (or all, when the scope
@@ -1464,76 +1595,21 @@ async fn gather_shared_with_me(
         // re-key the My-Drive row INTO this namespace, whereupon the baseline re-adds it.
         let (files, owned) = drive::split_swm_descent(listed);
         // Adopt any legacy My-Drive-namespaced rows for these files, THEN read the root's known set —
-        // so an adopted row is already in that set and reconciles as an Update/no-op, not a re-ingest.
-        // The owned files split off above are resolved in the same pass and under the same guard.
-        let (known, adopted, purged): (
-            std::collections::HashSet<String>,
-            Vec<(String, String)>,
-            Vec<String>,
-        ) = {
-            let state = app.state::<AppState>();
-            let conn = state.conn()?;
-            let mut adopted = Vec::new();
-            let mut purged = Vec::new();
-            for f in &files {
-                if let Some(pair) = drive::adopt_legacy_swm_row(&conn, email, &root.id, &f.id)? {
-                    adopted.push(pair);
-                }
-            }
-            // Clear the duplicates users already have. The filter above only stops new ones; the pairs
-            // already indexed are the entire reported symptom, and they cannot be left for the user to
-            // sort out by hand.
-            for f in &owned {
-                match drive::resolve_owned_swm_duplicate(&conn, email, &root.id, &f.id)? {
-                    drive::SwmDuplicate::Absent => {}
-                    drive::SwmDuplicate::Rekeyed(old, new) => adopted.push((old, new)),
-                    drive::SwmDuplicate::Merged(removed) => purged.push(removed),
-                }
-            }
-            // Narrowed to what this enumeration can actually speak for: the owned files were split
-            // OUT of `files` above, so leaving their ids in the known set makes the reconcile read
-            // them as deleted. See `drive::narrow_swm_known` for why `resolve_owned_swm_duplicate`
-            // does not already cover it.
-            let known = drive::narrow_swm_known(
-                drive::known_swm_source_ids(&conn, &root.id)?
-                    .into_iter()
-                    .collect(),
-                &root.id,
-                owned.iter().map(|f| f.id.clone()),
-            );
-            (known, adopted, purged)
+        // so an adopted row is already in that set and reconciles as an Update, not a re-ingest. The
+        // owned files split off above are resolved in the same pass and under the same guard, and
+        // both are carried into the manifest there. While a Rebuild runs nothing moves and the root
+        // waits for the next pass, flagged incomplete so nothing is inferred from its absence.
+        let Some(known) = drive::settle_swm_root(
+            app.state::<AppState>().inner(),
+            email,
+            &root.id,
+            &files,
+            &owned,
+        )?
+        else {
+            truncated = true;
+            continue;
         };
-        // Carry each adoption into the encrypted manifest, off the DB guard. Without this the old
-        // My-Drive-namespaced id survives in the portable truth (the mirror-∪-file union never drops
-        // it), and the next Rebuild restores it as a SECOND document beside the re-keyed one — a
-        // duplicate the user cannot tell from a real file. Best-effort: an adoption that already
-        // committed to the DB must not fail the sync, and the next sync retries it.
-        if !adopted.is_empty() {
-            let state = app.state::<AppState>();
-            match state.manifest_io() {
-                Ok((vault_root, cipher)) => {
-                    if let Err(e) = index_only::rekey_sources(&vault_root, &cipher, &adopted) {
-                        eprintln!("drive: shared-with-me manifest re-key skipped ({e})");
-                    }
-                }
-                Err(e) => eprintln!("drive: shared-with-me manifest re-key skipped ({e})"),
-            }
-        }
-        // …and drop the purged ids from it, for exactly the same reason: a row deleted only in the DB
-        // is restored by the next Rebuild, which would put the duplicate straight back.
-        if !purged.is_empty() {
-            let state = app.state::<AppState>();
-            match state.manifest_io() {
-                Ok((vault_root, cipher)) => {
-                    for id in &purged {
-                        if let Err(e) = index_only::forget_source(&vault_root, &cipher, id) {
-                            eprintln!("drive: shared-with-me manifest purge skipped ({e})");
-                        }
-                    }
-                }
-                Err(e) => eprintln!("drive: shared-with-me manifest purge skipped ({e})"),
-            }
-        }
         let root_id = root.id.clone();
         let mut recon = drive_baseline_items(files, known, root_truncated, |file_id| {
             drive::swm_source_id(&root_id, file_id)
@@ -1727,11 +1803,24 @@ impl CloudDriver for DriveDriver {
                             )
                             .await
                             {
-                                Ok((changes, c, truncated)) => Ok((
-                                    changes.into_iter().map(DriveItem::Changed).collect(),
-                                    Some(c),
-                                    truncated,
-                                )),
+                                Ok((changes, c, truncated)) => {
+                                    let named: std::collections::HashSet<String> = changes
+                                        .iter()
+                                        .map(|c| drive::source_id_for(&email, &c.file_id))
+                                        .collect();
+                                    let mut my_items: Vec<DriveItem> =
+                                        changes.into_iter().map(DriveItem::Changed).collect();
+                                    my_items.extend(
+                                        refetch_moved(
+                                            app,
+                                            &token_key,
+                                            &drive::source_id_for(&email, ""),
+                                            &named,
+                                        )
+                                        .await,
+                                    );
+                                    Ok((my_items, Some(c), truncated))
+                                }
                                 Err(e) if drive::is_cursor_expired(&e) => {
                                     baseline_my_drive(app, &token_key, &email, &cancel).await
                                 }
@@ -1871,7 +1960,23 @@ impl CloudDriver for DriveDriver {
                 source_id: source_id.clone(),
                 event: event.clone(),
             },
+            DriveItem::Reread {
+                source_id,
+                event,
+                file,
+            } => {
+                let state = app.state::<AppState>();
+                let conn = state.conn()?;
+                resolve_reread(&conn, source_id, event, file.as_ref())?
+            }
         })
+    }
+
+    fn item_failed(conn: &Connection, item: &DriveItem) -> Result<()> {
+        match item {
+            DriveItem::Reread { source_id, .. } => drive::moved_row_failed(conn, source_id),
+            _ => Ok(()),
+        }
     }
 
     async fn fetch_body(
@@ -2857,6 +2962,119 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_moved_row_read_again_is_never_a_new_document_and_only_its_own_failures_count() {
+        // A re-read is an `Update` for a row PM holds. One deleted while the pass ran, or moved
+        // away by the same pass's shared-with-me adoption, reached the reducer as an unknown id, and
+        // `react` made it a new, unsorted document though nothing changed at the source (D-C). And a
+        // failure of the re-read item's own (its body fetch, never its apply) counts towards giving
+        // it up, any other item's does not (D-B).
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(
+            &dir.path().join("pm.sqlite"),
+            "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+        )
+        .unwrap();
+        let reread = |file: &str| {
+            let source_id = drive::source_id_for(EMAIL, file);
+            conn.execute(
+                "INSERT INTO documents(source_type, source_id, title, project, tags, vault_path, \
+                     content_hash) \
+                 VALUES ('index_only', ?1, 'T', 'Taxes', '[]', 'idx://' || ?1, 'h-' || ?1)",
+                rusqlite::params![source_id],
+            )
+            .unwrap();
+            let id = conn.last_insert_rowid();
+            conn.execute(
+                "INSERT INTO document_locations(document_id, source_id, source_state) \
+                 VALUES (?1, ?2, 'ok')",
+                rusqlite::params![id, source_id],
+            )
+            .unwrap();
+            let file = drive_file(file, "h2", "2026-12-10T00:00:00Z");
+            let item = DriveItem::Reread {
+                source_id: source_id.clone(),
+                event: index_only::ChangeEvent::Update {
+                    source_id: source_id.clone(),
+                    modified_at: file.modified_time.clone(),
+                    new_content_hash: file.content_hash(),
+                },
+                file: Some(file),
+            };
+            (id, item)
+        };
+        // Whether phase 2 processes the item (or skips it).
+        let processed = |item: &DriveItem| -> bool {
+            let DriveItem::Reread {
+                source_id,
+                event,
+                file,
+            } = item
+            else {
+                unreachable!()
+            };
+            matches!(
+                resolve_reread(&conn, source_id, event, file.as_ref()).unwrap(),
+                Resolved::Process { .. }
+            )
+        };
+        let (deleted, gone) = reread("f1");
+        let (_, moved_away) = reread("f2");
+        let (_, kept) = reread("f3");
+        assert!(processed(&gone));
+        crate::ingest::delete_document(&conn, deleted).unwrap();
+        assert!(index_only::rekey_document(
+            &conn,
+            &drive::source_id_for(EMAIL, "f2"),
+            &drive::source_id_for(EMAIL, "elsewhere"),
+        )
+        .unwrap());
+        assert!(!processed(&gone), "deleted while the pass ran");
+        assert!(!processed(&moved_away), "moved away by the same pass");
+        assert!(processed(&kept));
+
+        DriveDriver::item_failed(&conn, &kept).unwrap();
+        DriveDriver::item_failed(
+            &conn,
+            &drive_baseline_items(
+                vec![drive_file("f3", "h3", "2026-12-10T00:00:00Z")],
+                std::collections::HashSet::new(),
+                false,
+                |id| drive::source_id_for(EMAIL, id),
+            )[0],
+        )
+        .unwrap();
+        let record: serde_json::Value = serde_json::from_str(
+            &crate::db::get_setting(
+                &conn,
+                &format!("drive_moved_refetch:{}", drive::source_id_for(EMAIL, "")),
+            )
+            .unwrap()
+            .expect("counted"),
+        )
+        .unwrap();
+        assert_eq!(
+            record["tries"],
+            serde_json::json!({ drive::source_id_for(EMAIL, "f3"): 1 })
+        );
+
+        // Which phase-2 failures are the item's own: its body fetch failing, for good or not, or
+        // finding no text. An apply that fails is not: far more often the embedder or the store is
+        // down for every row, and five passes of that outage gave up every moved row.
+        let own = |outcome: ItemOutcome| item_effect(outcome).counts_against_item;
+        assert!(own(ItemOutcome::NoText));
+        assert!(own(ItemOutcome::FetchFailed { permanent: true }));
+        assert!(own(ItemOutcome::FetchFailed { permanent: false }));
+        assert!(
+            !own(ItemOutcome::ApplyFailed),
+            "an apply failure counts nothing"
+        );
+        assert!(!own(ItemOutcome::Unmapped));
+        assert!(!own(ItemOutcome::Applied(
+            connector_sync::ActionKind::Updated
+        )));
     }
 
     #[test]
