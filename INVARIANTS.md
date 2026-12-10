@@ -177,7 +177,11 @@ indexed but answers nothing.
 ### I-09 · What a new source connector must ship — **Held**
 
 1. **A stable external id.** The key must survive a rename and a move. If the provider's id is not
-   stable, the connector defines its own correspondence and documents it.
+   stable, the connector defines its own correspondence and documents it. Local folders key on the
+   OS file id, which a save by replace changes; their correspondence is path continuity (#1211): a
+   new id at a path a document of the same folder is stored at, whose own id is gone from the
+   folder, moves that document onto the new id (`localfolder::successor`, `adopt_file_id`). A known
+   id always follows its own file.
 2. **A reachability state**, not a deletion. Enumeration that no longer sees an item marks it
    unreachable; it does not delete the row. "We never saw it" and "the user deleted it" are
    different facts and must stay distinguishable.
