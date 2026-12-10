@@ -1328,10 +1328,11 @@ const MOVED_REFETCH_KEY: &str = "drive_moved_refetch:";
 
 /// How many times a moved row's own read may fail before it is left to its next change (#1211)
 /// ([`moved_row_failed`]): the read of its file failing (a 404 or the trash removes it instead), or,
-/// in phase 2, the fetch of its body failing or finding no text PM can index, or its apply failing.
-/// A pass that never reaches the row (stopped, an account that cannot sign in, an error before it)
-/// counts nothing. A read that keeps failing would otherwise be downloaded, and could flag the
-/// account, on every pass.
+/// in phase 2, the fetch of its body failing or finding no text PM can index. A pass that never
+/// reaches the row (stopped, an account that cannot sign in, an error before it) counts nothing, and
+/// neither does an apply that fails: that is far more often the embedder or the store down for every
+/// row than a fault of this one, and such a row is simply read again when its turn comes round. A
+/// read that keeps failing would otherwise be downloaded, and could flag the account, on every pass.
 pub const MOVED_REFETCH_TRIES: u32 = 5;
 
 /// Where [`take_moved_rows`] stands in one namespace: the last row it handed out, so the next pass

@@ -207,9 +207,10 @@ trait CloudDriver: Send + Sync + Clone {
         false
     }
 
-    /// A gathered item's own phase-2 work failed: its body fetch, a body with no text, or its apply.
-    /// Drive counts it against a moved row it reads again ([`drive::moved_row_failed`], #1211); the
-    /// default counts nothing.
+    /// A gathered item's own phase-2 work failed: its body fetch failed or found no text
+    /// ([`ItemEffect::counts_against_item`]; an apply that failed is not the item's own). Drive counts
+    /// it against a moved row it reads again ([`drive::moved_row_failed`], #1211); the default counts
+    /// nothing.
     fn item_failed(_conn: &Connection, _item: &Self::Item) -> Result<()> {
         Ok(())
     }
@@ -406,6 +407,11 @@ struct ItemEffect {
     failed: usize,
     records_issue: bool,
     fails_account: bool,
+    /// A failure of the item's own, which its connector may count against it
+    /// ([`CloudDriver::item_failed`]): its body fetch failed or found no text. Never an apply that
+    /// failed: that is far more often the embedder or the store down for every item than a fault of
+    /// this one, and counted, five passes of an outage gave up every moved Drive row (#1211).
+    counts_against_item: bool,
 }
 
 /// The pure accounting rule for one item. Every outcome lands in exactly one counter.
@@ -420,6 +426,7 @@ fn item_effect(outcome: ItemOutcome) -> ItemEffect {
         ItemOutcome::NoText => ItemEffect {
             skipped: 1,
             records_issue: true,
+            counts_against_item: true,
             ..ItemEffect::default()
         },
         // The account survives a file that can never be fetched (gone for this user, or unindexable
@@ -430,6 +437,7 @@ fn item_effect(outcome: ItemOutcome) -> ItemEffect {
             failed: usize::from(!permanent),
             records_issue: true,
             fails_account: !permanent,
+            counts_against_item: true,
             ..ItemEffect::default()
         },
         ItemOutcome::Applied(kind) => ItemEffect {
@@ -654,9 +662,13 @@ async fn run_cloud_sync<C: CloudDriver>(
     .await
 }
 
-/// Count a phase-2 failure against `item`, where its connector keeps such a count
+/// Count a phase-2 failure against `item` when `effect` says it is the item's own
+/// ([`ItemEffect::counts_against_item`]) and its connector keeps such a count
 /// ([`CloudDriver::item_failed`]). Logged, never fatal: a count not written costs one more read later.
-fn note_item_failed<C: CloudDriver>(app: &AppHandle, item: &C::Item) {
+fn note_item_failed<C: CloudDriver>(app: &AppHandle, item: &C::Item, effect: ItemEffect) {
+    if !effect.counts_against_item {
+        return;
+    }
     let state = app.state::<AppState>();
     if let Err(e) = state.conn().and_then(|conn| C::item_failed(&conn, item)) {
         eprintln!("{}: a failed item was not counted ({e})", C::SOURCE_KIND);
@@ -887,8 +899,9 @@ async fn run_cloud_pass<C: CloudDriver>(
                     },
                     Ok(None) => {
                         processed += 1;
-                        note_item_failed::<C>(app, item);
-                        counts.add(item_effect(ItemOutcome::NoText));
+                        let eff = item_effect(ItemOutcome::NoText);
+                        note_item_failed::<C>(app, item, eff);
+                        counts.add(eff);
                         record_issue(
                             &mut issues,
                             &mut issues_truncated,
@@ -907,7 +920,6 @@ async fn run_cloud_pass<C: CloudDriver>(
                     }
                     Err(e) => {
                         processed += 1;
-                        note_item_failed::<C>(app, item);
                         record_issue(
                             &mut issues,
                             &mut issues_truncated,
@@ -924,6 +936,7 @@ async fn run_cloud_pass<C: CloudDriver>(
                         let eff = item_effect(ItemOutcome::FetchFailed {
                             permanent: C::is_item_gone(&e) || is_permanently_unindexable(&e),
                         });
+                        note_item_failed::<C>(app, item, eff);
                         counts.add(eff);
                         if eff.fails_account {
                             account_failed = true;
@@ -963,7 +976,6 @@ async fn run_cloud_pass<C: CloudDriver>(
                     counts.add(item_effect(ItemOutcome::Applied(category)));
                 }
                 Err(e) => {
-                    note_item_failed::<C>(app, item);
                     counts.add(item_effect(ItemOutcome::ApplyFailed));
                     record_issue(
                         &mut issues,
@@ -1168,8 +1180,9 @@ enum DriveItem {
     },
     /// A moved row's file read again ([`refetch_moved`], #1211): about a row PM holds, never a new
     /// document. A row gone by phase 2 (deleted meanwhile, or moved away by this pass's
-    /// shared-with-me adoption) is skipped ([`resolve_reread`]), and a failure of its own counts
-    /// towards leaving it to its next change ([`drive::moved_row_failed`]).
+    /// shared-with-me adoption) is skipped ([`resolve_reread`]), and a failure of its own (its read,
+    /// or its body fetch failing or finding no text) counts towards leaving it to its next change
+    /// ([`drive::moved_row_failed`]).
     Reread {
         source_id: String,
         event: index_only::ChangeEvent,
@@ -2956,8 +2969,8 @@ mod tests {
         // A re-read is an `Update` for a row PM holds. One deleted while the pass ran, or moved
         // away by the same pass's shared-with-me adoption, reached the reducer as an unknown id, and
         // `react` made it a new, unsorted document though nothing changed at the source (D-C). And a
-        // failure of the re-read item's own counts towards giving it up, any other item's does not
-        // (D-B).
+        // failure of the re-read item's own (its body fetch, never its apply) counts towards giving
+        // it up, any other item's does not (D-B).
         let dir = tempfile::tempdir().unwrap();
         let conn = crate::db::open(
             &dir.path().join("pm.sqlite"),
@@ -3046,6 +3059,22 @@ mod tests {
             record["tries"],
             serde_json::json!({ drive::source_id_for(EMAIL, "f3"): 1 })
         );
+
+        // Which phase-2 failures are the item's own: its body fetch failing, for good or not, or
+        // finding no text. An apply that fails is not: far more often the embedder or the store is
+        // down for every row, and five passes of that outage gave up every moved row.
+        let own = |outcome: ItemOutcome| item_effect(outcome).counts_against_item;
+        assert!(own(ItemOutcome::NoText));
+        assert!(own(ItemOutcome::FetchFailed { permanent: true }));
+        assert!(own(ItemOutcome::FetchFailed { permanent: false }));
+        assert!(
+            !own(ItemOutcome::ApplyFailed),
+            "an apply failure counts nothing"
+        );
+        assert!(!own(ItemOutcome::Unmapped));
+        assert!(!own(ItemOutcome::Applied(
+            connector_sync::ActionKind::Updated
+        )));
     }
 
     #[test]
