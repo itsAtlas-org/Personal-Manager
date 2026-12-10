@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // An open Documents list follows the local-folder watcher: a file renamed, deleted or moved out of a
-// watched folder sends `local://changed`, and the list re-reads itself, once per burst (#1205).
+// watched folder sends `local://changed`, and the list re-reads itself, once per burst (#1205),
+// without the vault reap a full refresh runs.
 
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +13,7 @@ import type { Document } from "../lib/types";
 const data = vi.hoisted(() => ({ docs: [] as unknown[], localChanged: [] as Array<() => void> }));
 const ipc = vi.hoisted(() => ({
   listDocuments: vi.fn(async () => data.docs),
+  reapDeletedVaultDocuments: vi.fn(async () => 0),
   onLocalChanged: vi.fn(async (handler: () => void) => {
     data.localChanged.push(handler);
     return () => {
@@ -113,6 +115,9 @@ describe("an open Documents list and the local-folder watcher", () => {
     expect(screen.getByText("new-quote.txt")).toBeTruthy();
     expect(data.localChanged).toHaveLength(1);
     const reads = ipc.listDocuments.mock.calls.length;
+    // Opening the page still reaps deleted vault files, as before.
+    const reaps = ipc.reapDeletedVaultDocuments.mock.calls.length;
+    expect(reaps).toBe(1);
 
     vi.useFakeTimers();
     data.docs = [doc({ title: "renamed-quote.txt" })];
@@ -135,6 +140,9 @@ describe("an open Documents list and the local-folder watcher", () => {
       await vi.advanceTimersByTimeAsync(100);
     });
     expect(ipc.listDocuments.mock.calls.length).toBe(reads + 1);
+    // A local-folder change never gives the vault reaper work (those documents are index-only), and
+    // the reap holds the database lock and the ingest guard: the re-read leaves it out.
+    expect(ipc.reapDeletedVaultDocuments.mock.calls.length).toBe(reaps);
 
     vi.useRealTimers();
     expect(await screen.findByText("renamed-quote.txt")).toBeTruthy();

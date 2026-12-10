@@ -554,11 +554,14 @@ export function DocumentsView({ onReviewClick }: Props) {
     };
   }, []);
 
-  async function refresh() {
+  // `reap: false` re-reads the list alone. The reap walks the whole vault and stats every vault
+  // document under the database lock and the ingest guard, which a re-read for a local-folder change
+  // never needs: those documents are index-only, so nothing a watched folder does gives it work.
+  async function refresh({ reap = true }: { reap?: boolean } = {}) {
     try {
       // A vault file deleted outside PM leaves the list first (#1024), as a Rebuild's sweep would
       // take it. Best-effort: a refusal or failure just means the list reads as it did before.
-      await reapDeletedVaultDocuments().catch(() => 0);
+      if (reap) await reapDeletedVaultDocuments().catch(() => 0);
       // Capture the arrival sequence BEFORE the await: a document committing between the query
       // running and `setDocuments` replacing the list would otherwise vanish until the next full
       // refresh. Anything that landed in that gap is unioned back in below.
@@ -597,7 +600,7 @@ export function DocumentsView({ onReviewClick }: Props) {
     const stop = subscribeUntilCleanup(() =>
       onLocalChanged(() => {
         clearTimeout(timer);
-        timer = setTimeout(() => void refresh(), LOCAL_CHANGE_SETTLE_MS);
+        timer = setTimeout(() => void refresh({ reap: false }), LOCAL_CHANGE_SETTLE_MS);
       }),
     );
     return () => {
