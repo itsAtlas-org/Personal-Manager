@@ -1447,8 +1447,8 @@ impl AppState {
 
     /// Carry the source-id re-keys the DB has noted into the encrypted manifest now, under the DB
     /// guard ([`index_only::carry_rekeys`], #1211): a no-op when none is owed. Best-effort and logged,
-    /// like [`Self::sync_index_only`]: what is not carried stays noted, and the next manifest write,
-    /// the next open and the next Rebuild each carry it first.
+    /// like [`Self::sync_index_only`]: what is not carried stays noted; the next manifest write and the
+    /// next open carry it, and a Rebuild applies it to its snapshot.
     pub fn carry_rekeys(&self) {
         // The DB guard first, then the vault's file under it, the order `open_session` takes them in:
         // the other way round a vault switch in between pairs one vault's file with another's store.

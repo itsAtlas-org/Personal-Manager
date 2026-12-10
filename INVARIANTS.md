@@ -184,16 +184,19 @@ indexed but answers nothing.
    id always follows its own file. Every re-key of an index-only id (this, and Drive's namespace
    moves) goes through `index_only::rekey_document`, which moves the id everywhere it is stored in
    the caller's transaction and notes it there for the manifest, so the next manifest write carries
-   it even across a crash; none is made while a Rebuild runs.
+   it even across a crash (the open renames it in the file before reading the file as truth, and a
+   Rebuild applies it to its snapshot); none is made while a Rebuild runs, by the watcher, a walk,
+   a Drive sync or the open's Drive sweeps.
 2. **A reachability state**, not a deletion. Enumeration that no longer sees an item marks it
    unreachable; it does not delete the row. "We never saw it" and "the user deleted it" are
    different facts and must stay distinguishable.
 3. **A partial-enumeration signal.** A walk that was truncated or hit an error reports the picture
    as incomplete, and an incomplete picture withholds any sweep that would reap rows, and local
    path continuity, which reads absence the same way. The gap this leaves: in a folder PM can never
-   list completely (a subfolder it may not open; `lost+found` is skipped, and a file it may not
-   read is still listed), nothing is marked missing and a file saved by replace becomes a second
-   document, as before #1211, until the folder can be listed.
+   list completely (a subfolder it may not open; `lost+found` and a Windows volume's `System Volume
+   Information` and `$Recycle.Bin` are skipped, and a file it may not read is still listed), the
+   walk marks nothing missing (the watcher still marks a path whose file was removed) and a file
+   saved by replace becomes a second document, as before #1211, until the folder can be listed.
 4. **A body-fetch arm for rebuild.** Index-only rows hold a short stored summary as chunk text,
    never the document body. A rebuild that re-embeds from that summary silently downgrades the
    document's retrievability, so rebuild must re-fetch the body — or skip the row and say so.

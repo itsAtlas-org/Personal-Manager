@@ -3114,7 +3114,8 @@ fn manage_local_watches(
 /// in the batch altered the index, so a UI can refresh. Adds to `arrived` the key of every tracked
 /// folder a directory arrived in, or a change left to a walk (and when, if it was not owed already),
 /// for the processor to walk once the watcher has gone quiet, or a minute on at the latest. The
-/// batch's manifest changes are written once, at its end, carrying its adoptions with them.
+/// batch's manifest changes go through one flusher, which writes at its end (and every
+/// `MANIFEST_FLUSH_EVERY` changes on the way, as every pass's does), carrying its adoptions with them.
 async fn process_local_watch_batch(
     app: &AppHandle,
     handed_over: Instant,
@@ -5833,7 +5834,8 @@ mod tests {
     fn two_saves_inside_the_debounce_window_continue_the_document_once_onto_the_last_file() {
         // The watcher reads the path when it applies an event, not what the event saw: both saves'
         // events name the path, the first adopts onto the last file's id, the second finds it known,
-        // and the middle file's id never reaches the store. One walk serves both.
+        // and the middle file's id never reaches the store. The second finds its id known without a
+        // walk, so one walk is all the pair costs.
         let (_store, state, tracked, path, old, doc) = filed_file("notes.txt");
         let folder = folder_at(tracked.path());
         let _first = hold(&path);
