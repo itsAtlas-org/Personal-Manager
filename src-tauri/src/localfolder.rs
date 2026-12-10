@@ -57,8 +57,11 @@ pub const SERVICE: &str = "folder";
 
 /// Directory names never descended into during a walk — version-control metadata, dependency/build
 /// caches, and virtualenvs: high-volume, machine-generated, and never what a user means to index.
-/// Dotfile directories are skipped generically on top of this (see [`is_ignored_dir`]).
+/// Dotfile directories are skipped generically on top of this (see [`is_ignored_dir`]). Also ext4's
+/// `lost+found`, which only root can read: at the top of a tracked drive it made every walk
+/// incomplete, and an incomplete walk marks nothing missing and continues no document (I-09.3).
 const IGNORE_DIRS: &[&str] = &[
+    "lost+found",
     ".git",
     ".svn",
     ".hg",
@@ -449,7 +452,12 @@ pub fn plan_file(
 /// swapped through a hidden name, a temp file PM had already indexed), and a volume with no stable
 /// id keys by path, so a replaced file there keeps its id. Two holders at one path (a pair left by a
 /// build without this): the live one continues before a missing one, so a pair is not flipped by
-/// its next save, then the older row.
+/// its next save, then the older row. Only a document's anchor continues: a second location of a
+/// document is not the place its path and filing describe.
+///
+/// Paths are compared exactly as stored. On a case-insensitive volume a save that changes the
+/// name's letter case is a new path to PM, so its file becomes a second document there (as the
+/// removal arm has always matched paths); on a case-sensitive one two spellings are two files.
 pub fn successor(holders: &[PathHolder], present: impl Fn(&str) -> bool) -> Option<&PathHolder> {
     let rank = |h: &PathHolder| match index_only::SourceState::from_db(&h.source_state) {
         index_only::SourceState::Ok => 0u8,
@@ -458,7 +466,7 @@ pub fn successor(holders: &[PathHolder], present: impl Fn(&str) -> bool) -> Opti
     };
     holders
         .iter()
-        .filter(|h| !present(&h.source_id))
+        .filter(|h| h.anchor && !present(&h.source_id))
         .min_by_key(|h| (rank(h), h.document_id))
 }
 
@@ -958,32 +966,41 @@ pub fn known_item(conn: &Connection, source_id: &str) -> Result<Option<KnownItem
     )
 }
 
-/// One document of a tracked folder stored at a path, as path continuity (#1211) and the removal arm
-/// weigh it: its id, its reachability, and its row (the tie-break between two documents at one path).
+/// One location of a tracked folder stored at a path, as path continuity (#1211) and the removal arm
+/// weigh it: its id, its reachability, its document (the tie-break between two at one path), and
+/// whether it is that document's anchor (only an anchor continues, see [`successor`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PathHolder {
     pub source_id: String,
     pub external_ref: String,
     pub source_state: String,
     pub document_id: i64,
+    pub anchor: bool,
 }
 
-/// The folder's documents stored at `abs_path`, or at any path when `None` (the walk's pre-pass asks
+/// [`path_holders`]' query. The folder's ids are a RANGE of `source_id` (`local:<key>:` up to
+/// `local:<key>;`, the next character), which the column's UNIQUE index answers; `LIKE` cannot use
+/// it, and this runs under the DB lock for every new file's arrival. `CROSS JOIN` keeps the locations
+/// the outer loop: left to itself SQLite starts from `documents`' `source_type` index, which is every
+/// connector document. Ordered, so ties are stable.
+const PATH_HOLDERS_SQL: &str = "SELECT l.source_id, l.external_ref, l.source_state, d.id, \
+            l.source_id IS d.source_id \
+     FROM document_locations l CROSS JOIN documents d ON d.id = l.document_id \
+     WHERE l.source_id >= ?1 || ':' AND l.source_id < ?1 || ';' \
+       AND d.source_type = 'index_only' \
+       AND l.external_ref IS NOT NULL AND (?2 IS NULL OR l.external_ref = ?2) \
+     ORDER BY d.id, l.source_id";
+
+/// The folder's locations stored at `abs_path`, or at any path when `None` (the walk's pre-pass asks
 /// once per folder, not once per file). A gone path can't re-derive its OS file id, which is why a
-/// removal resolves its documents this way. Exact equality: on a case-insensitive volume a stored
-/// path that differs only in letter case is not the same path to PM (see [`successor`]). Scoped to the
-/// folder's id prefix so two folders can't cross-match.
+/// removal resolves its documents this way. Exact equality (letter case: see [`successor`]). Scoped
+/// to the folder's ids so two folders can't cross-match.
 pub fn path_holders(
     conn: &Connection,
     key: &str,
     abs_path: Option<&str>,
 ) -> Result<Vec<PathHolder>> {
-    let mut stmt = conn.prepare(
-        "SELECT l.source_id, l.external_ref, l.source_state, d.id \
-         FROM document_locations l JOIN documents d ON d.id = l.document_id \
-         WHERE d.source_type = 'index_only' AND l.source_id LIKE ?1 || ':%' \
-           AND l.external_ref IS NOT NULL AND (?2 IS NULL OR l.external_ref = ?2)",
-    )?;
+    let mut stmt = conn.prepare(PATH_HOLDERS_SQL)?;
     let rows = stmt
         .query_map(params![folder_source_id(key), abs_path], |r| {
             Ok(PathHolder {
@@ -991,6 +1008,7 @@ pub fn path_holders(
                 external_ref: r.get(1)?,
                 source_state: r.get(2)?,
                 document_id: r.get(3)?,
+                anchor: r.get(4)?,
             })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -4475,6 +4493,7 @@ mod tests {
             external_ref: path.to_string_lossy().to_string(),
             source_state: state.to_string(),
             document_id,
+            anchor: true,
         }
     }
 
@@ -5087,5 +5106,84 @@ mod tests {
             acts.as_slice(),
             [index_only::Action::ReEmbed { .. }]
         ));
+    }
+
+    #[test]
+    fn only_an_anchor_continues_but_a_removal_reaches_every_holder() {
+        // A second location of a document at a path (one a stale re-embed once wrote) is not the
+        // place the document describes: it never continues, while a removal still marks it.
+        let p = Path::new("w").join("notes.txt");
+        let mut second = holder("local:k:old", &p, "ok", 1);
+        second.anchor = false;
+        let held = [second, holder("local:k:b", &p, "source_missing", 2)];
+        assert_eq!(successor(&held, |_| false).map(|h| h.document_id), Some(2));
+        assert_eq!(successor(&held[..1], |_| false), None);
+        assert_eq!(removal_targets(&held, None).count(), 2);
+        // Read from the store: the anchor flag, in a stable order.
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), STORE_KEY).unwrap();
+        let doc = filed(&conn, "local:k:b", &p);
+        filed(&conn, "local:k:a", &Path::new("w").join("a.txt"));
+        let mut loc = crate::locations::list(&conn, doc).unwrap().remove(0);
+        loc.source_id = "local:k:old".into();
+        loc.anchor = false;
+        crate::locations::record(&conn, doc, &loc).unwrap();
+        let read = path_holders(&conn, "k", Some(&p.to_string_lossy())).unwrap();
+        assert_eq!(
+            read.iter()
+                .map(|h| (h.source_id.as_str(), h.anchor))
+                .collect::<Vec<_>>(),
+            vec![("local:k:b", true), ("local:k:old", false)]
+        );
+        assert_eq!(path_holders(&conn, "k", None).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn path_holders_reads_the_location_index_not_the_whole_table() {
+        // Asked under the DB lock at every new file's arrival: a `LIKE` prefix cannot use the
+        // UNIQUE index on `source_id`, a range can (finding 8).
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), STORE_KEY).unwrap();
+        let mut stmt = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {PATH_HOLDERS_SQL}"))
+            .unwrap();
+        let plan: Vec<String> = stmt
+            .query_map(params!["local:k", "w/notes.txt"], |r| r.get(3))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert!(
+            plan.iter().any(|d| d.starts_with("SEARCH l USING INDEX")
+                && d.contains("source_id>? AND source_id<?")),
+            "{plan:?}"
+        );
+        assert!(!plan.iter().any(|d| d.starts_with("SCAN l")), "{plan:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn lost_and_found_and_an_unreadable_file_leave_the_walk_complete() {
+        // ext4's lost+found, root-only, at the top of a tracked drive: skipped, so the walk stays
+        // complete. A file PM may not read is still listed (its name and id come from the directory
+        // and a stat), so it does not make the walk incomplete either: its reconcile reports it.
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let lf = dir.path().join("lost+found");
+        std::fs::create_dir(&lf).unwrap();
+        std::fs::write(lf.join("#1234.md"), "Recovered. Invented.\n").unwrap();
+        std::fs::set_permissions(&lf, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let locked = dir.path().join("locked.md");
+        std::fs::write(&locked, "Private. Invented.\n").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let (files, truncated) = walk(dir.path(), &[]);
+        std::fs::set_permissions(&lf, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!truncated);
+        assert_eq!(
+            files
+                .iter()
+                .map(|f| f.rel_path.as_str())
+                .collect::<Vec<_>>(),
+            vec!["locked.md"]
+        );
     }
 }
