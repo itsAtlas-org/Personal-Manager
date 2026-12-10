@@ -540,42 +540,20 @@ pub fn forget_all(vault_root: &Path, cipher: &ManifestCipher) -> Result<()> {
     Ok(())
 }
 
-/// Re-key sources in the encrypted manifest, in one read-modify-write, so a `source_id` change made
-/// in the DB travels to the portable truth with its classification intact.
+/// Re-key manifest items, so a `source_id` change made in the DB travels to the portable truth with
+/// its classification intact: what [`write_synced`] applies for every noted re-key
+/// ([`PENDING_REKEYS_KEY`]), and a Rebuild to its snapshot.
 ///
 /// The counterpart to a bare `UPDATE documents SET source_id`. [`merged_manifest`] unions the DB
 /// mirror with every FILE item whose id is absent from the mirror, so an id re-keyed only in the DB
 /// survives in the manifest forever as a ghost — and a Rebuild, which restores from the manifest,
 /// then resurrects it as a SECOND document alongside the re-keyed one. Dropping the old id instead
-/// ([`forget_source`]) would fix the duplicate but throw away the user's filing; renaming in place
-/// keeps it.
+/// ([`forget_source`]) would fix the duplicate but throw away the user's filing where the mirror has
+/// no row for it (a store cleared for a Rebuild); renaming in place keeps it.
 ///
-/// Skips any pair whose new id is already in the file (nothing to carry over, and a rename would
-/// duplicate it) by dropping the stale old entry. Idempotent: a missing manifest, or a pair already
-/// applied, is a clean no-op that writes nothing. Returns how many items were re-keyed. Call AFTER
-/// the DB update commits, so the mirror already reports the new id.
-pub fn rekey_sources(
-    vault_root: &Path,
-    cipher: &ManifestCipher,
-    pairs: &[(String, String)],
-) -> Result<usize> {
-    if pairs.is_empty() {
-        return Ok(0);
-    }
-    let Some(mut manifest) = read_manifest(vault_root, cipher)? else {
-        return Ok(0);
-    };
-    let changed = rekey_items(&mut manifest.items, pairs);
-    if changed > 0 {
-        manifest.items.sort_by(|a, b| a.source_id.cmp(&b.source_id));
-        write_manifest(vault_root, cipher, &manifest)?;
-    }
-    Ok(changed)
-}
-
-/// [`rekey_sources`]' rule over items in memory, pairs applied in order (so `a→b` then `b→c` ends at
-/// `c`): rename each `old` to `new`, or drop it where `new` is already there. Returns how many pairs
-/// changed something.
+/// Pairs apply in order (so `a→b` then `b→c` ends at `c`): rename each `old` to `new`, or drop it
+/// where `new` is already there (a rename would duplicate it). Returns how many pairs changed
+/// something; a pair already applied changes nothing.
 fn rekey_items(items: &mut Vec<ManifestItem>, pairs: &[(String, String)]) -> usize {
     let mut changed = 0usize;
     for (old, new) in pairs {
@@ -2786,13 +2764,14 @@ mod tests {
         )
         .unwrap();
 
-        let n = rekey_sources(
-            dir.path(),
-            &cipher,
+        // Noted in the re-key's own transaction, carried by the next manifest write.
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        note_rekeys(
+            &conn,
             &[("gdrive:a@b.com:F1".into(), "gdrive:swm:R1:F1".into())],
         )
         .unwrap();
-        assert_eq!(n, 1);
+        assert!(carry_rekeys(&conn, dir.path(), &cipher).unwrap());
 
         let m = read_manifest(dir.path(), &cipher).unwrap().unwrap();
         let ids: Vec<&str> = m.items.iter().map(|i| i.source_id.as_str()).collect();
@@ -2811,14 +2790,15 @@ mod tests {
         // Untouched neighbours stay untouched.
         assert!(ids.contains(&"other"));
 
-        // Idempotent: re-running writes nothing, so a retried sync can't corrupt the file.
+        // Carried once: the note is cleared, so a later carry writes nothing.
+        assert!(!carry_rekeys(&conn, dir.path(), &cipher).unwrap());
+        // And applied again, a pair already applied changes nothing.
+        let mut items = m.items.clone();
         assert_eq!(
-            rekey_sources(
-                dir.path(),
-                &cipher,
+            rekey_items(
+                &mut items,
                 &[("gdrive:a@b.com:F1".into(), "gdrive:swm:R1:F1".into())]
-            )
-            .unwrap(),
+            ),
             0
         );
     }
@@ -2839,10 +2819,9 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(
-            rekey_sources(dir.path(), &cipher, &[("old".into(), "new".into())]).unwrap(),
-            1
-        );
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        note_rekeys(&conn, &[("old".into(), "new".into())]).unwrap();
+        assert!(carry_rekeys(&conn, dir.path(), &cipher).unwrap());
         let m = read_manifest(dir.path(), &cipher).unwrap().unwrap();
         let ids: Vec<&str> = m.items.iter().map(|i| i.source_id.as_str()).collect();
         assert_eq!(ids, vec!["new"]);

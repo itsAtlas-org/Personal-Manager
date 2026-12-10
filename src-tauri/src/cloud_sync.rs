@@ -1503,21 +1503,16 @@ async fn gather_shared_with_me(
             );
             (known, adopted, purged)
         };
-        // Carry each adoption into the encrypted manifest, off the DB guard. Without this the old
-        // My-Drive-namespaced id survives in the portable truth (the mirror-∪-file union never drops
-        // it), and the next Rebuild restores it as a SECOND document beside the re-keyed one — a
-        // duplicate the user cannot tell from a real file. Best-effort: an adoption that already
-        // committed to the DB must not fail the sync, and the next sync retries it.
+        // Carry each adoption into the encrypted manifest. Without this the old My-Drive-namespaced
+        // id survives in the portable truth (the mirror-∪-file union never drops it), and the next
+        // Rebuild restores it as a SECOND document beside the re-keyed one — a duplicate the user
+        // cannot tell from a real file. Each re-key was noted for the manifest in its own transaction
+        // (`index_only::rekey_document`), and this carries the notes under the DB guard. Best-effort:
+        // an adoption that already committed to the DB must not fail the sync. A carry that fails is
+        // not retried by the next sync (the adoption does not happen twice); the note stays, and the
+        // next manifest write, the next open or a Rebuild carries it first.
         if !adopted.is_empty() {
-            let state = app.state::<AppState>();
-            match state.manifest_io() {
-                Ok((vault_root, cipher)) => {
-                    if let Err(e) = index_only::rekey_sources(&vault_root, &cipher, &adopted) {
-                        eprintln!("drive: shared-with-me manifest re-key skipped ({e})");
-                    }
-                }
-                Err(e) => eprintln!("drive: shared-with-me manifest re-key skipped ({e})"),
-            }
+            app.state::<AppState>().carry_rekeys();
         }
         // …and drop the purged ids from it, for exactly the same reason: a row deleted only in the DB
         // is restored by the next Rebuild, which would put the duplicate straight back.
