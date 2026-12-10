@@ -247,8 +247,8 @@ pub(crate) fn read_failure_hides_files(kind: std::io::ErrorKind, depth: usize) -
 
 /// Recursively collect the indexable files under `root`, keyed by OS file id. Skips ignored/hidden
 /// directories, any `exclude`d subfolder (and its whole subtree), unsupported extensions, over-cap
-/// files, and (below the top level) every symlink, to a directory or to a file. `root` itself must be
-/// a directory. `exclude` holds root-relative subfolder paths.
+/// files, and (below the top level) every symlink [`walk_lists_link`] does not list. `root` itself
+/// must be a directory. `exclude` holds root-relative subfolder paths.
 /// Returns the collected files and whether the walk did NOT provably see everything: it hit the
 /// `MAX_COLLECTED_FILES` cap, or a directory/entry it could not read (see
 /// [`read_failure_hides_files`]). Either way the enumeration is incomplete and the caller must NOT
@@ -280,16 +280,17 @@ fn walk_into(
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
-    // Below the top level no symlink is listed or followed: a link to a directory could loop or leave
-    // the folder, and a link to a file shares its target's OS id, so listed beside the target it would
-    // hand that document two paths in turn, and a save of the target by replace while the document
-    // named the link would make a second one (#1211). The target is listed where the walk finds it, as
-    // the watcher sees it ([`arriving_file`]). The root the user explicitly picked is always honoured.
-    // The stat result is kept rather than discarded: a FAILED stat is the only evidence we have that a
-    // listed entry exists but could not be seen (the non-dir/non-file arm below).
+    // Below the top level a symlink is listed only by [`walk_lists_link`]'s rule, which the watcher
+    // applies too ([`arriving_file`]): never one to a directory, which could loop or leave the folder,
+    // and one to a file only where the walk does not list its target, since the two share the target's
+    // OS id (#1211). The root the user explicitly picked is always honoured. The stat result is kept
+    // rather than discarded: a FAILED stat is the only evidence we have that a listed entry exists but
+    // could not be seen (the non-dir/non-file arm below).
     let link_meta = if depth > 0 {
         let meta = std::fs::symlink_metadata(path);
-        if meta.as_ref().is_ok_and(|m| m.file_type().is_symlink()) {
+        if meta.as_ref().is_ok_and(|m| m.file_type().is_symlink())
+            && !walk_lists_link(path, root, exclude)
+        {
             return;
         }
         Some(meta)
@@ -360,7 +361,7 @@ fn walk_into(
     if !should_index(path, size, hidden) {
         return;
     }
-    // L-2 (a link whose target is outside the folder) is covered by the symlink skip above.
+    // L-2 (a link whose target is outside the folder) is covered by [`walk_lists_link`] above.
     let file_id = file_identity(path, root);
     let rel_path = path
         .strip_prefix(root)
@@ -636,6 +637,38 @@ pub fn walk_admits_file(rel: &Path, exclude: &[String]) -> bool {
             matches!(c, std::path::Component::Normal(os) if is_ignored_dir(&os.to_string_lossy()))
         })
         && !is_excluded(rel, exclude)
+}
+
+/// Whether the walk lists the symlink at `path`, below the folder `root` with its `exclude` list, at
+/// the link's own path (#1211). A link to a file shares its target's OS id: where the walk lists the
+/// target too, the two would hand one document two paths in turn, and a save of the target by replace
+/// while the document named the link would make a second one, so the link is not listed and the
+/// document sits at the target. A target the walk does not list (inside a dot-folder such as
+/// git-annex's store, an ignored or excluded subfolder, too deep, hidden, of a type PM does not read)
+/// leaves the link listed, as every build before #1211 listed it, so its document stays at the link.
+/// Never a link to a directory (it could loop or leave the folder), a broken link, or one whose target
+/// is outside the folder (L-2). One rule for the walk ([`walk_into`]) and the watcher
+/// ([`arriving_file`]).
+fn walk_lists_link(path: &Path, root: &Path, exclude: &[String]) -> bool {
+    // Broken, or a directory.
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    let (Ok(target), Ok(real_root)) = (std::fs::canonicalize(path), std::fs::canonicalize(root))
+    else {
+        return false;
+    };
+    // Outside the folder: the containment `ingest::symlink_escapes_root` tests, on the same paths.
+    let Ok(rel) = target.strip_prefix(&real_root) else {
+        return false;
+    };
+    let hidden = rel
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with('.'));
+    !(walk_admits_file(rel, exclude) && should_index(&target, meta.len(), hidden))
 }
 
 /// The walk's gates for a root-relative DIRECTORY: [`walk_into`] reads one only when it is strictly
@@ -1476,13 +1509,20 @@ fn adopt_replaced_files(
 /// walk that started after a batch was handed over answers for every event in it ([`batch_changes`]),
 /// so a batch of replaced files (a checkout or a pull, a sync client, an archive unpacked over a
 /// folder) costs one walk, not one per file. It also keeps how many files each folder's last walk
-/// listed, kept when the walk itself is forgotten: what says a folder is too large to walk here
-/// ([`PRESENCE_WALK_MAX`]) while its documents still lag its files.
+/// listed, and when that walk started, kept when the walk itself is forgotten: what says a folder is
+/// too large to walk here ([`PRESENCE_WALK_MAX`]) while its documents still lag its files, for
+/// [`PRESENCE_SIZE_KEPT`].
 pub(crate) struct Presence {
     walks: HashMap<String, (Instant, Option<std::collections::HashSet<String>>)>,
-    sizes: HashMap<String, usize>,
+    sizes: HashMap<String, (Instant, usize)>,
     walker: Walker,
 }
+
+/// How long the size of a folder's last presence walk counts ([`Presence`]): fifteen minutes. A folder
+/// that shrank below [`PRESENCE_WALK_MAX`] (files deleted, a large subfolder excluded) is walked on the
+/// watcher's route again once its size is that old, and one still large costs at most one presence
+/// walk per fifteen minutes, each for a save by replace at a document's path.
+const PRESENCE_SIZE_KEPT: Duration = Duration::from_secs(15 * 60);
 
 /// How [`Presence`] walks a folder: [`walk`], or a counted one in a test.
 type Walker = Box<dyn FnMut(&Path, &[String]) -> (Vec<LocalFile>, bool) + Send>;
@@ -1503,9 +1543,13 @@ impl Presence {
         }
     }
 
-    /// How many files `key`'s last walk listed, or 0 before its first.
-    fn last_size(&self, key: &str) -> usize {
-        self.sizes.get(key).copied().unwrap_or(0)
+    /// How many files `key`'s last walk listed, or 0 before its first and once that walk started
+    /// [`PRESENCE_SIZE_KEPT`] or more before `at` (when the batch asking was handed over).
+    fn last_size(&self, key: &str, at: Instant) -> usize {
+        self.sizes
+            .get(key)
+            .filter(|(walked, _)| at.saturating_duration_since(*walked) < PRESENCE_SIZE_KEPT)
+            .map_or(0, |(_, size)| *size)
     }
 
     /// The ids in `folder` as of a walk that started after `at`, walking it now when the last one is
@@ -1523,7 +1567,8 @@ impl Presence {
         if !fresh {
             let started = Instant::now();
             let (files, truncated) = (self.walker)(&folder.root, &folder.exclude);
-            self.sizes.insert(folder.key.clone(), files.len());
+            self.sizes
+                .insert(folder.key.clone(), (started, files.len()));
             let ids = (!truncated).then(|| files.into_iter().map(|f| f.source_id).collect());
             self.walks.insert(folder.key.clone(), (started, ids));
         }
@@ -1554,11 +1599,18 @@ pub(crate) enum Arrival {
 
 /// The file at `path` as the walk would list it, or `None`: when the walk would not list it (gone, not
 /// a file, filtered by type, size or name, inside a directory the walk skips: ignored, excluded, too
-/// deep), and for every symlink, which the walk skips too ([`walk_into`]: a link shares its target's
-/// OS id, so reconciling the link's path would move the target's document onto it). The watcher
-/// indexes nothing the walk skips, or the next walk marks it missing again.
+/// deep), and for a symlink the walk does not list ([`walk_lists_link`]: a link to a file the walk
+/// lists itself shares its OS id, so reconciling the link's path would move that document onto it).
+/// The watcher indexes nothing the walk skips, or the next walk marks it missing again.
 fn arriving_file(path: &Path, folder: &LocalRoot) -> Option<LocalFile> {
-    let meta = std::fs::symlink_metadata(path).ok()?;
+    let mut meta = std::fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() {
+        if !walk_lists_link(path, &folder.root, &folder.exclude) {
+            return None;
+        }
+        // The target's size, as the walk reads it.
+        meta = std::fs::metadata(path).ok()?;
+    }
     if !meta.is_file() {
         return None;
     }
@@ -1573,9 +1625,6 @@ fn arriving_file(path: &Path, folder: &LocalRoot) -> Option<LocalFile> {
         if !walk_admits_file(rel, &folder.exclude) {
             return None;
         }
-    }
-    if ingest::symlink_escapes_root(path, &folder.root) {
-        return None;
     }
     Some(LocalFile {
         source_id: source_id_for(&folder.key, &file_identity(path, &folder.root)),
@@ -1592,9 +1641,10 @@ fn arriving_file(path: &Path, folder: &LocalRoot) -> Option<LocalFile> {
 /// Above this size a folder is not walked on the watcher's route ([`plan_arrival`]): the presence
 /// walk stats every file (on Windows it opens each one for its id), and the processor waits for it,
 /// every tracked folder's events with it. The size is the larger of the folder's stored locations
-/// ([`folder_locations`]) and the files its last presence walk listed ([`Presence`]): during a large
-/// folder's first sync its documents lag its files by hours, and only the walk's own count says it is
-/// large; the first save by replace there walks once. Such a folder's replaced file is left to its
+/// ([`folder_locations`]) and the files its last presence walk listed, if that walk is recent
+/// ([`Presence`], [`PRESENCE_SIZE_KEPT`]): during a large folder's first sync its documents lag its
+/// files by hours, and only the walk's own count says it is large; the first save by replace there
+/// walks, then one every fifteen minutes at most. Such a folder's replaced file is left to its
 /// arrival walk instead ([`Arrival::Deferred`]), which starts once the watcher has been quiet five
 /// seconds, a minute at the latest ([`arrival_walks_due`]), and whose pre-pass adopts it: until then
 /// the document keeps its old text, not a second document.
@@ -1641,7 +1691,7 @@ pub(crate) fn plan_arrival(
             }
             let holders = path_holders(&conn, &folder.key, Some(&path))?;
             let large = holders.iter().any(|h| h.anchor)
-                && (presence.last_size(&folder.key) as i64 > PRESENCE_WALK_MAX
+                && (presence.last_size(&folder.key, at) as i64 > PRESENCE_WALK_MAX
                     || folder_locations(&conn, &folder.key)? > PRESENCE_WALK_MAX);
             (holders, large)
         };
@@ -6660,15 +6710,20 @@ mod tests {
         let folder = folder_at(&root);
         let walks = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let seen = walks.clone();
+        // Whether the folder holds the extra files: emptied later, as when a large subfolder goes.
+        let large = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let still_large = large.clone();
         let mut presence = Presence::with_walker(Box::new(move |root, exclude| {
             seen.fetch_add(1, Ordering::SeqCst);
             let (mut files, truncated) = walk(root, exclude);
-            files.extend((0..PRESENCE_WALK_MAX).map(|i| LocalFile {
-                source_id: format!("local:fx:{i}"),
-                abs_path: root.join(format!("fx-{i}.txt")),
-                rel_path: format!("fx-{i}.txt"),
-                size: 1,
-            }));
+            if still_large.load(Ordering::SeqCst) {
+                files.extend((0..PRESENCE_WALK_MAX).map(|i| LocalFile {
+                    source_id: format!("local:fx:{i}"),
+                    abs_path: root.join(format!("fx-{i}.txt")),
+                    rel_path: format!("fx-{i}.txt"),
+                    size: 1,
+                }));
+            }
             (files, truncated)
         }));
         let _one = hold(&first);
@@ -6696,6 +6751,30 @@ mod tests {
         assert_eq!(walks.load(Ordering::SeqCst), 1);
         assert_eq!(id_of(&state, second_doc), second_old);
         assert_ne!(id_of(&state, first_doc), id_of(&state, second_doc));
+
+        // The size counts for fifteen minutes from its walk, then no longer (L-B): the folder has
+        // shrunk meanwhile, and a save there a quarter of an hour on is walked for and continued.
+        let walked = presence.sizes[&folder.key].0;
+        let window = PRESENCE_SIZE_KEPT - Duration::from_secs(1);
+        assert!(presence.last_size(&folder.key, walked + window) as i64 > PRESENCE_WALK_MAX);
+        assert_eq!(
+            presence.last_size(&folder.key, walked + PRESENCE_SIZE_KEPT),
+            0
+        );
+        large.store(false, Ordering::SeqCst);
+        let later = walked + PRESENCE_SIZE_KEPT;
+        let arrival = plan_arrival(
+            &state,
+            &folder,
+            &arriving(&folder, &second),
+            later,
+            &mut presence,
+        )
+        .unwrap();
+        assert!(matches!(arrival, Arrival::Adopted(_)), "{arrival:?}");
+        assert_eq!(walks.load(Ordering::SeqCst), 2);
+        assert_ne!(id_of(&state, second_doc), second_old);
+        assert_eq!(presence.last_size(&folder.key, later), 2, "small again");
     }
 
     #[test]
@@ -6735,8 +6814,15 @@ mod tests {
             Some(target.to_string_lossy().as_ref())
         );
         assert_eq!(id_of(&state, doc), id);
+        // The watcher agrees: the link is not a file it reconciles, and a removal reported for it
+        // spares the document, whose file is the link's target.
+        let folder = folder_at(root);
+        assert!(arriving_file(&link, &folder).is_none());
+        let (first, missing) =
+            plan_removal(&state, &folder, &link, Instant::now(), &mut counted().0).unwrap();
+        assert!(first.is_none() && missing.is_empty(), "{missing:?}");
         // A link pointing out of the folder, a link to a directory and a broken link: none listed,
-        // and none makes the walk incomplete.
+        // by the walk or the watcher, and none makes the walk incomplete.
         let outside = tempfile::tempdir().unwrap();
         std::fs::write(outside.path().join("away.txt"), TEXT).unwrap();
         std::os::unix::fs::symlink(outside.path().join("away.txt"), root.join("away.txt")).unwrap();
@@ -6745,5 +6831,90 @@ mod tests {
         let (files, truncated) = walk(root, &[]);
         assert!(!truncated);
         assert_eq!(files.len(), 1);
+        for name in ["away.txt", "elsewhere", "broken.txt"] {
+            assert!(arriving_file(&root.join(name), &folder).is_none(), "{name}");
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_link_to_a_file_the_walk_does_not_list_keeps_its_document_at_the_link() {
+        // v3.169.1 listed a link to a file at its own path, under its target's OS id. Where the walk
+        // never lists the target (git-annex keeps it under `.git`; an excluded subfolder; a name PM
+        // does not read), that document was stable at the link, and must stay so: no flip to the
+        // target, no "Source missing" while the file opens fine. The walk and the watcher list the
+        // link where they list no target, and a save of the target by replace continues the
+        // document there (L-A).
+        let store = tempfile::tempdir().unwrap();
+        let state = route_state(store.path());
+        let tracked = tempfile::tempdir().unwrap();
+        let root = tracked.path();
+        let key = track(&state, root);
+        {
+            let conn = state.conn().unwrap();
+            let scope = serde_json::to_string(&LocalScope {
+                root: root.to_string_lossy().to_string(),
+                exclude: vec!["skip".to_string()],
+            })
+            .unwrap();
+            conn.execute(
+                "UPDATE connector_sources SET folder_ids = ?2 WHERE id = ?1",
+                params![folder_source_id(&key), scope],
+            )
+            .unwrap();
+        }
+        let folder = LocalRoot {
+            key: key.clone(),
+            root: root.to_path_buf(),
+            exclude: vec!["skip".to_string()],
+        };
+        let mut links = Vec::new();
+        for (target, link) in [
+            (".git/annex/objects/notes.txt", "annexed.txt"),
+            ("skip/away.txt", "kept.txt"),
+            ("data/blob", "blob.txt"),
+        ] {
+            let (target, link) = (root.join(target), root.join(link));
+            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+            std::fs::write(&target, TEXT).unwrap();
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+            let id = source_id_for(&key, &file_identity(&target, root));
+            let doc = {
+                let conn = state.conn().unwrap();
+                filed(&conn, &id, &link)
+            };
+            links.push((target, link, id, doc));
+        }
+        for _ in 0..2 {
+            let w = gather_folder(&state, &key, &walk)
+                .unwrap()
+                .expect("tracked");
+            assert!(!w.truncated);
+            assert_eq!(w.plan, WalkPlan::default(), "nothing is swept");
+            for (_, link, id, doc) in &links {
+                let listed = w.files.iter().find(|f| &f.source_id == id).expect("listed");
+                assert_eq!(&listed.abs_path, link);
+                let plan = plan_file(w.known.get(id), &link.to_string_lossy(), None);
+                assert!(plan.renamed_to.is_none() && !plan.came_back);
+                assert_eq!(&id_of(&state, *doc), id);
+                // The watcher lists the link as the walk does, and a removal reported for it
+                // spares the document while the link is there.
+                assert_eq!(arriving_file(link, &folder).as_ref(), Some(listed));
+                let (first, missing) =
+                    plan_removal(&state, &folder, link, Instant::now(), &mut counted().0).unwrap();
+                assert!(first.is_none() && missing.is_empty(), "{missing:?}");
+            }
+        }
+        let (target, _, old, doc) = &links[0];
+        let _held = hold(target);
+        save_by_replace(target, "notes.txt.tmp", "Revised. Invented.\n");
+        let w = gather_folder(&state, &key, &walk)
+            .unwrap()
+            .expect("tracked");
+        let new = source_id_for(&key, &file_identity(target, root));
+        assert_ne!(&new, old);
+        assert!(w.adopted.contains_key(&new), "{:?}", w.adopted.keys());
+        assert_eq!(id_of(&state, *doc), new);
+        assert_eq!(documents(&state), 3);
     }
 }
