@@ -386,6 +386,8 @@ fn reset_connector_rows(tx: &rusqlite::Connection) -> Result<Vec<i64>> {
         "UPDATE connector_sources SET cursor = NULL WHERE service IN (?1, ?2)",
         params![drive::SERVICE, onedrive::SERVICE],
     )?;
+    // Where the re-read of moved Drive rows stood (#1211): those rows are gone.
+    drive::forget_moved_refetch(tx, "")?;
     Ok(deleted)
 }
 
@@ -1114,7 +1116,11 @@ mod tests {
              INSERT INTO connector_sources(id, provider, service, label, cursor) \
              VALUES ('gdrive:a@x.com', 'google', 'drive', 'a', '{\"my\":\"t1\"}'), \
                     ('onedrive:b@x.com', 'microsoft', 'onedrive', 'b', 'delta'), \
-                    ('gcal:a@x.com', 'google', 'calendar', 'a', 'sync-token');",
+                    ('gcal:a@x.com', 'google', 'calendar', 'a', 'sync-token'); \
+             INSERT INTO settings(key, value) \
+             VALUES ('drive_moved_refetch:gdrive:a@x.com:', '{\"after\":\"gdrive:a@x.com:f1\"}'), \
+                    ('drive_moved_refetch:gdrive:sd:D1:', '{\"after\":null}'), \
+                    ('drive_moved_refetchless', 'kept');",
         )
         .unwrap();
 
@@ -1142,6 +1148,15 @@ mod tests {
         assert_eq!(cursor("gdrive:a@x.com"), None);
         assert_eq!(cursor("onedrive:b@x.com"), None);
         assert_eq!(cursor("gcal:a@x.com").as_deref(), Some("sync-token"));
+        // Where the re-read of moved Drive rows stood goes too (#1211); other settings stay.
+        let settings: Vec<String> = conn
+            .prepare("SELECT key FROM settings WHERE key LIKE 'drive_moved%' ORDER BY key")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert_eq!(settings, vec!["drive_moved_refetchless".to_string()]);
     }
 
     fn creds_for(users: &[GoogleUse]) -> drive::Credentials {

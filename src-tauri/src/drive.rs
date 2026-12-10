@@ -597,6 +597,7 @@ pub fn forget_account(conn: &Connection, email: &str, creds: Credentials) -> Res
         "DELETE FROM connector_sources WHERE id = ?1",
         params![account],
     )?;
+    forget_moved_refetch(conn, &source_id_for(email, ""))?;
     for drive_id in drives {
         soft_flag_orphaned_shared_drive(conn, &drive_id)?;
     }
@@ -1215,7 +1216,9 @@ pub fn heal_rekeyed_vault_paths(
             );
         }
         let in_file = named.as_ref().expect("read above");
-        let noted = crate::index_only::noted_rekeys(&tx)?;
+        // A set: one look-up per waiting row, not a scan of every note.
+        let noted: std::collections::HashSet<(String, String)> =
+            crate::index_only::noted_rekeys(&tx)?.into_iter().collect();
         let mut moves = Vec::new();
         for (id, old) in &rows {
             let held: bool = tx.query_row(
@@ -1323,38 +1326,71 @@ pub fn moved_rows(conn: &Connection, prefix: &str) -> Result<Vec<String>> {
 /// The settings key, per namespace prefix, of [`MovedRefetch`]: a settings row, so no schema change.
 const MOVED_REFETCH_KEY: &str = "drive_moved_refetch:";
 
-/// How many passes a moved row is read again before it is left to its next change (#1211). A read
-/// that keeps failing (a file this account may no longer download, a body with no text PM can index,
-/// an error every pass) would otherwise be downloaded, and could flag the account, on every pass.
+/// How many times a moved row's own read may fail before it is left to its next change (#1211)
+/// ([`moved_row_failed`]): the read of its file failing (a 404 or the trash removes it instead), or,
+/// in phase 2, the fetch of its body failing or finding no text PM can index, or its apply failing.
+/// A pass that never reaches the row (stopped, an account that cannot sign in, an error before it)
+/// counts nothing. A read that keeps failing would otherwise be downloaded, and could flag the
+/// account, on every pass.
 pub const MOVED_REFETCH_TRIES: u32 = 5;
 
 /// Where [`take_moved_rows`] stands in one namespace: the last row it handed out, so the next pass
-/// starts after it, and how many passes each row still moved has been handed out.
+/// starts after it, and how many times each row still moved has failed to be read
+/// ([`moved_row_failed`]).
 #[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 struct MovedRefetch {
     after: Option<String>,
     tries: std::collections::BTreeMap<String, u32>,
 }
 
-/// Up to `limit` of the [`moved_rows`] under `prefix` to read again this pass, recorded as handed
-/// out (#1211). They continue after the last row the previous pass took and wrap round, so rows that
-/// fail every pass cannot hold the same places and starve the rest. A row handed out
-/// [`MOVED_REFETCH_TRIES`] times and still moved is left alone: its document keeps its index, which
-/// the reader marks out of date (Re-index), until its file changes in Drive and the changes feed names
-/// it, as before #1211. A row read successfully has its hash back and leaves the record with the
-/// next call. Ids in `skip` (the pass's own feed names them) are not taken. Under the caller's DB
-/// guard: one read and one write of a settings row.
+/// The [`MovedRefetch`] of the namespace `prefix`, under its settings key.
+fn moved_refetch(conn: &Connection, prefix: &str) -> Result<(String, MovedRefetch)> {
+    let key = format!("{MOVED_REFETCH_KEY}{prefix}");
+    let record = crate::db::get_setting(conn, &key)?
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    Ok((key, record))
+}
+
+/// Drop the [`MovedRefetch`] record of every namespace under `prefix`: a disconnected account's own
+/// (`gdrive:<email>:`), or every one (`""`) at a connector reset.
+pub fn forget_moved_refetch(conn: &Connection, prefix: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM settings WHERE substr(key, 1, length(?1)) = ?1",
+        params![format!("{MOVED_REFETCH_KEY}{prefix}")],
+    )?;
+    Ok(())
+}
+
+/// Count one failed read of the moved row `source_id` (#1211, [`MOVED_REFETCH_TRIES`]). Under the
+/// caller's DB guard: one read and one write of a settings row.
+pub fn moved_row_failed(conn: &Connection, source_id: &str) -> Result<()> {
+    // Its namespace: everything up to its file id, as `cloud_sync::refetch_moved` splits it.
+    let Some((namespace, _)) = source_id.rsplit_once(':') else {
+        return Ok(());
+    };
+    let (key, mut record) = moved_refetch(conn, &format!("{namespace}:"))?;
+    *record.tries.entry(source_id.to_string()).or_default() += 1;
+    let raw = serde_json::to_string(&record).map_err(|e| Error::Other(e.to_string()))?;
+    crate::db::set_setting(conn, &key, &raw)
+}
+
+/// Up to `limit` of the [`moved_rows`] under `prefix` to read again this pass (#1211). They continue
+/// after the last row the previous pass took and wrap round, so rows that fail every pass cannot hold
+/// the same places and starve the rest. A row whose read has failed [`MOVED_REFETCH_TRIES`] times and
+/// is still moved is left alone: its document keeps its index, which the reader marks out of date
+/// (Re-index), until its file changes in Drive and the changes feed names it, as before #1211. A row
+/// read successfully has its hash back and leaves the record with the next call. Ids in `skip` (the
+/// pass's own feed names them) are not taken. Under the caller's DB guard: one read and one write of a
+/// settings row.
 pub fn take_moved_rows(
     conn: &Connection,
     prefix: &str,
     limit: usize,
     skip: &std::collections::HashSet<String>,
 ) -> Result<Vec<String>> {
-    let key = format!("{MOVED_REFETCH_KEY}{prefix}");
     let moved = moved_rows(conn, prefix)?;
-    let mut record: MovedRefetch = crate::db::get_setting(conn, &key)?
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default();
+    let (key, mut record) = moved_refetch(conn, prefix)?;
     let still: std::collections::HashSet<&str> = moved.iter().map(String::as_str).collect();
     record.tries.retain(|id, _| still.contains(id.as_str()));
     let open: Vec<&String> = moved
@@ -1373,13 +1409,10 @@ pub fn take_moved_rows(
         .take(limit.min(open.len()))
         .map(|id| (*id).clone())
         .collect();
-    for id in &taken {
-        *record.tries.entry(id.clone()).or_default() += 1;
-    }
     if let Some(last) = taken.last() {
         record.after = Some(last.clone());
     }
-    if record.tries.is_empty() {
+    if record.tries.is_empty() && taken.is_empty() {
         crate::db::delete_setting(conn, &key)?;
     } else {
         let raw = serde_json::to_string(&record).map_err(|e| Error::Other(e.to_string()))?;
@@ -1390,8 +1423,8 @@ pub fn take_moved_rows(
 
 /// What reading a moved row's file again comes to (#1211): an `Update` with the file, or a `Delete`
 /// when Drive no longer has it (404) or has it in the trash (as the changes feed reads a trashed file,
-/// [`parse_changes`]). `None` on any other failure, logged: the row is tried again next pass, up to
-/// [`MOVED_REFETCH_TRIES`].
+/// [`parse_changes`]). `None` on any other failure, logged: the caller counts it against the row
+/// ([`moved_row_failed`]), which is tried again next pass, up to [`MOVED_REFETCH_TRIES`] failures.
 pub fn moved_row_event(
     source_id: &str,
     fetched: Result<DriveFile>,
@@ -4210,7 +4243,9 @@ mod tests {
         // The bounded re-read used to take the first rows by id every pass: rows that failed every
         // pass held those places, were downloaded again each time and starved the rest (D2). Each
         // pass now continues after the last row the previous one took, wrapping round, a row read
-        // successfully leaves the record, and one handed out MOVED_REFETCH_TRIES times is left alone.
+        // successfully leaves the record, and one whose own read failed MOVED_REFETCH_TRIES times is
+        // left alone. Being handed out is not a failure: a pass stopped, or an account that could not
+        // sign in, before the row is reached counts nothing (D-B).
         let dir = tempfile::tempdir().unwrap();
         let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
         let moved = |file: &str| {
@@ -4245,16 +4280,34 @@ mod tests {
         // The pass's own feed names C: not taken again beside its feed item.
         let named: std::collections::HashSet<String> = [c.clone()].into();
         assert_eq!(take(&named), vec![a.clone()]);
-        // A has been handed out four times and C twice: A's fifth comes now, C's in two more.
-        assert_eq!(take(&none), vec![c.clone(), a.clone()]);
+        // Five more passes that hand both out and never reach them: no count, both still taken.
+        for _ in 0..5 {
+            assert_eq!(take(&none).len(), 2);
+        }
+        let record = || moved_refetch(&conn, &prefix).unwrap().1;
+        assert!(record().tries.is_empty(), "{:?}", record());
+        // Real failures of each one's own read: A's fifth gives it up now, C's in one more.
+        for _ in 0..MOVED_REFETCH_TRIES {
+            moved_row_failed(&conn, &a).unwrap();
+        }
+        for _ in 1..MOVED_REFETCH_TRIES {
+            moved_row_failed(&conn, &c).unwrap();
+        }
         assert_eq!(take(&none), vec![c.clone()]);
-        assert_eq!(take(&none), vec![c.clone()]);
+        moved_row_failed(&conn, &c).unwrap();
         assert_eq!(
             take(&none),
             Vec::<String>::new(),
             "both left to their next change"
         );
-        assert_eq!(moved_rows(&conn, &prefix).unwrap(), vec![a, c]);
+        assert_eq!(moved_rows(&conn, &prefix).unwrap(), vec![a.clone(), c]);
+        // A disconnect drops the account's record and leaves a shared drive's.
+        let shared = shared_source_id("D1", "");
+        moved_row_failed(&conn, &shared_source_id("D1", "F")).unwrap();
+        forget_account(&conn, EMAIL, Credentials::Keep).unwrap();
+        assert_eq!(record(), MovedRefetch::default());
+        assert_eq!(moved_refetch(&conn, &shared).unwrap().1.tries.len(), 1);
+        moved_row_failed(&conn, &a).unwrap();
         // Once nothing is moved, the record goes.
         conn.execute(
             "UPDATE document_locations SET source_content_hash = 'h'",
