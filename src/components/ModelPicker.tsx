@@ -72,9 +72,18 @@ export function ModelPicker({
     [source],
   );
 
-  // Lazy-load the catalogue the first time the dropdown is opened. Never for a direct source.
+  // Lazy-load the catalogue the first time the dropdown is opened. Never for a direct source. One try
+  // per opening: a fetch that failed stays failed (the panel says so, and a typed id still works) until
+  // the menu is closed and opened again. Without the mark, the end of a failed try re-ran this effect
+  // with nothing loaded, which asked again at once: with no connection that was hundreds of requests
+  // a second for as long as the menu stayed open.
+  const triedThisOpening = useRef(false);
   useEffect(() => {
-    if (direct || !open || models || loading) return;
+    if (!open) triedThisOpening.current = false;
+  }, [open]);
+  useEffect(() => {
+    if (direct || !open || models || loading || triedThisOpening.current) return;
+    triedThisOpening.current = true;
     setLoading(true);
     setError(null);
     listModels()
