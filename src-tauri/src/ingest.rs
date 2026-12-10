@@ -189,36 +189,33 @@ pub const DOCUMENT_LANDED: &str = "documents://landed";
 /// `Clone` because the rebuild's blocking phase runs under `spawn_blocking` ('static), so it takes
 /// its own clone; every clone addresses the same snapshot and event, so progress stays continuous
 /// across the phase boundary.
+///
+/// No unit test may hold one, not even an empty one: a test that owns or drops a type holding the
+/// app handle, or reaches `emit`, links the app's whole runtime into the test executable, and on
+/// Windows that executable then fails to start (0xc0000139: it has no manifest for the system
+/// library the window code needs). The counting rules are tested through [`apply_event`] instead.
 #[derive(Clone)]
 pub struct ProgressSink {
-    /// `None` only for a test's sink, which hears nothing: no unit test has an app handle.
-    app: Option<AppHandle>,
+    app: AppHandle,
 }
 
 impl ProgressSink {
     pub fn new(app: AppHandle) -> Self {
-        Self { app: Some(app) }
-    }
-
-    /// A sink that drops every event, for a test that drives a Rebuild's phases.
-    #[cfg(test)]
-    pub(crate) fn silent() -> Self {
-        Self { app: None }
+        Self { app }
     }
 
     /// Send one event. Best-effort by design: a failed emit must never abort the run — the whole
     /// point is that the work outlives its audience.
     pub fn send(&self, ev: IngestEvent) {
-        let Some(app) = &self.app else { return };
-        self.mirror(app, &ev);
-        let _ = app.emit(REBUILD_EVENT, ev);
+        self.mirror(&ev);
+        let _ = self.app.emit(REBUILD_EVENT, ev);
     }
 
     /// Fold an event into the shared snapshot. Best-effort: a poisoned lock is skipped rather than
     /// failing the run. Binding the guard to a named local first sidesteps the `if let`
     /// temporary-lifetime pitfall (as `cloud_sync::with_cloud_snap` does).
-    fn mirror(&self, app: &AppHandle, ev: &IngestEvent) {
-        let state = app.state::<AppState>();
+    fn mirror(&self, ev: &IngestEvent) {
+        let state = self.app.state::<AppState>();
         let guard = state.ingest_job.lock();
         let Ok(mut snap) = guard else { return };
         apply_event(&mut snap, ev);

@@ -3117,14 +3117,19 @@ mod tests {
         }
         assert!(rebuild_snapshot(&state, &root, &cipher).is_err());
         assert_eq!(std::fs::read(manifest_path(&root)).unwrap(), before);
-        // And through the Rebuild's own entry, as its manifest phase calls it.
-        let gateway = {
-            let conn = state.conn().unwrap();
-            state.gateway(&conn).unwrap()
-        };
-        let sink = crate::ingest::ProgressSink::silent();
-        assert!(rebuild_from_manifest(&state, &gateway, &root, &cipher, &sink).is_err());
-        assert_eq!(std::fs::read(manifest_path(&root)).unwrap(), before);
+        // The Rebuild's own entry starts from that snapshot and writes the file nowhere itself. No
+        // unit test can call it: its progress sink holds the app handle (see `ingest::ProgressSink`
+        // for why a test must never own one). So its text is read instead.
+        let source = include_str!("index_only.rs");
+        let at = source
+            .find("pub fn rebuild_from_manifest(")
+            .expect("rebuild_from_manifest");
+        let end = source[at..].find("\n}\n").expect("the function's end");
+        let body = &source[at..at + end];
+        assert!(body.contains("rebuild_snapshot(state, vault_root, cipher)?"));
+        for writer in ["carry_rekeys", "write_synced", "write_manifest"] {
+            assert!(!body.contains(writer), "{writer} in rebuild_from_manifest");
+        }
     }
 
     /// The keys of every re-key note in the store, readable or not.
