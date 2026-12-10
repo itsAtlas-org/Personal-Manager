@@ -43,8 +43,12 @@ describe("the launch lock screen", () => {
     unlockApp.mockResolvedValue(false); // the person dismissed the OS prompt
     const first = vi.fn();
     const view = render(<LockScreen onUnlocked={first} />);
-    expect(await screen.findByText("Verification was cancelled. Try again to continue.")).toBeTruthy();
+    expect(
+      await screen.findByText("Verification was cancelled. Try again to continue."),
+    ).toBeTruthy();
     expect(unlockApp).toHaveBeenCalledTimes(1);
+    // A dismissed prompt never offers the way in without verifying.
+    expect(screen.queryByRole("button", { name: "Open without verifying" })).toBeNull();
 
     // The app re-renders behind the lock, each time with a new function, as an inline arrow is.
     for (let i = 0; i < 5; i++) {
@@ -70,7 +74,8 @@ describe("the launch lock screen", () => {
     const onUnlocked = vi.fn();
     const view = render(<LockScreen onUnlocked={onUnlocked} />);
     expect(await screen.findByText("Couldn't verify on this device.")).toBeTruthy();
-    view.rerender(<LockScreen onUnlocked={onUnlocked} />);
+    // A re-render with a new function does not try again here either.
+    view.rerender(<LockScreen onUnlocked={() => onUnlocked()} />);
     await act(async () => {});
     expect(unlockApp).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Open without verifying" }));
