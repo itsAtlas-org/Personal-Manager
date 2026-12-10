@@ -96,8 +96,10 @@ export interface Showing {
  * written back in the same step, so two screens opening together each get their own number.
  *
  * `foldable` is a screen that folds the text away once "Don't show this again" is on (a mod's
- * first-open screen): then the full text isn't shown and nothing is counted. The Mods tab's own gate
- * isn't foldable, so it always shows the text and always counts.
+ * first-open screen): then the full text isn't shown and nothing is counted. The gate
+ * (ModsDisclaimerGate) isn't foldable, wherever it stands: in front of the Mods tab, and in a running
+ * mod's own tab on a computer that hasn't accepted the notice. It always shows the text and always
+ * counts.
  */
 export async function beginShowing(foldable: boolean): Promise<Showing> {
   const key = await currentKey();

@@ -60,7 +60,10 @@ export function ModsDisclaimerGate({
     try {
       const next = await modsDisclaimerState();
       if (alive.current && mine === asked.current) {
-        setState(next);
+        // An answer that carries a `problem` is the backend saying it couldn't tell (this device's
+        // record couldn't be read just then), not that the person withdrew: it never replaces an
+        // acceptance already held, so a mod's running frame isn't taken down by it.
+        setState((prev) => (prev?.accepted && next.problem ? prev : next));
         setReadError(null);
       }
     } catch (e) {
@@ -85,7 +88,8 @@ export function ModsDisclaimerGate({
   // is never offered here: this screen is always in full).
   useDisclaimerShowing(state !== null && !state.accepted, false);
 
-  // A read that failed after one that said "accepted" keeps the acceptance: nothing changed.
+  // Once a read has said "accepted", a later read that fails (throws) or answers with a `problem` keeps
+  // the acceptance: nothing changed. Only an answer of "not accepted" with no problem takes it away.
   if (state?.accepted) return <>{children}</>;
 
   if (state === null) {

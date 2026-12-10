@@ -125,7 +125,7 @@ describe("beginShowing", () => {
     const folded = await beginShowing(true);
     expect(folded.hide).toBe(true);
     expect(readShown(A).shown).toBe(3);
-    // The Mods tab's own gate isn't foldable: full text, one more showing.
+    // The gate isn't foldable (the Mods tab's, or a held mod tab's): full text, one more showing.
     expect((await beginShowing(false)).number).toBe(4);
     expect(readShown(A)).toEqual({ shown: 4, hide: true });
   });

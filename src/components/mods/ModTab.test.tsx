@@ -350,6 +350,31 @@ describe("the Mods notice in front of a mod's frame (#1213)", () => {
     expect(modFrameOpen).not.toHaveBeenCalled();
     expect(iframe()).toBeNull();
     expect(screen.queryByLabelText("Mod: Acme Tool")).toBeNull();
+    // A held tab's notice is a showing of the full notice, counted for this vault on this device like
+    // the Mods tab's (what a first-open screen's "Don't show this again" is offered from).
+    await waitFor(() =>
+      expect(
+        JSON.parse(localStorage.getItem("pm.mods.disclaimerShown.vault-a") ?? "{}").shown,
+      ).toBe(1),
+    );
+  });
+
+  it("keeps a running frame, and opens no second one, when a re-read can't tell (a problem)", async () => {
+    render(<Tab rows={[mod()]} />);
+    await waitFor(() => expect(iframe()).not.toBeNull());
+    const frame = iframe();
+    // The backend answers this way, without throwing, when this device's record can't be read for a
+    // moment: not a withdrawal, so the mod keeps running and keeps what it hasn't saved.
+    modsDisclaimerState.mockResolvedValue({
+      accepted: false,
+      problem: "PM couldn't read this device's record.",
+    });
+    await act(async () => changed({ cause: "paused" }));
+    expect(modsDisclaimerState).toHaveBeenCalledTimes(2);
+    expect(iframe()).toBe(frame);
+    expect(modFrameOpen).toHaveBeenCalledOnce();
+    expect(modFrameClose).not.toHaveBeenCalled();
+    expect(screen.queryByText("Before you use mods")).toBeNull();
   });
 
   it("opens the mod once I understand is pressed in its tab", async () => {
@@ -464,7 +489,9 @@ describe("the Mods notice in front of a mod's frame (#1213)", () => {
     // In ModTab: one <ModFrame>, inside RunningMod, which isn't exported...
     expect(tab.match(/<ModFrame\b/g)).toHaveLength(1);
     const runningAt = tab.indexOf("function RunningMod(");
-    const nextFunction = tab.indexOf("\nfunction ", runningAt + 1);
+    // The next top-level function (exported or not), or the end of the file when none follows.
+    const after = tab.slice(runningAt + 1).search(/\n(export )?function /);
+    const nextFunction = after === -1 ? tab.length : runningAt + 1 + after;
     expect(tab.indexOf("<ModFrame")).toBeGreaterThan(runningAt);
     expect(tab.indexOf("<ModFrame")).toBeLessThan(nextFunction);
     expect(tab).not.toMatch(/export[^\n]*\bRunningMod\b/);
