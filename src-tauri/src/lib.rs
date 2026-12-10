@@ -1227,12 +1227,13 @@ impl AppState {
     /// no-op when the vault is locked. Best-effort — the DB mirror is the live truth, so a failure
     /// is logged, never propagated to block opening the vault.
     pub fn reconcile_entity_rules(&self) {
-        let (vault_root, rules_cipher) = match self.rules_io() {
-            Ok(v) => v,
-            Err(_) => return,
-        };
+        // DB guard first, then the vault's file under it (see `reconcile_index_only`).
         let conn = match self.conn() {
             Ok(c) => c,
+            Err(_) => return,
+        };
+        let (vault_root, rules_cipher) = match self.rules_io() {
+            Ok(v) => v,
             Err(_) => return,
         };
         if let Err(e) = entities::reconcile_on_open(&conn, &vault_root, &rules_cipher) {
@@ -1296,12 +1297,13 @@ impl AppState {
     /// create one for a never-seen project — keeping the portable source of truth current. A no-op
     /// when locked; best-effort (the mirror remains the live truth if the file write hiccups).
     pub fn sync_entity_rules(&self) {
-        let (vault_root, rules_cipher) = match self.rules_io() {
-            Ok(v) => v,
-            Err(_) => return,
-        };
+        // DB guard first, then the vault's file under it (see `reconcile_index_only`).
         let conn = match self.conn() {
             Ok(c) => c,
+            Err(_) => return,
+        };
+        let (vault_root, rules_cipher) = match self.rules_io() {
+            Ok(v) => v,
             Err(_) => return,
         };
         let synced = entities::rules_from_mirror(&conn)
@@ -1339,12 +1341,14 @@ impl AppState {
     /// rebuilt aliases). A no-op when the vault is locked; best-effort, like the rules reconcile —
     /// the DB mirror is the live truth, so a hiccup never blocks the open.
     pub fn reconcile_index_only(&self) {
-        let (vault_root, cipher) = match self.manifest_io() {
-            Ok(v) => v,
-            Err(_) => return,
-        };
+        // The DB guard first, then the vault's file under it, the order `open_session` takes them in:
+        // the other way round a vault switch in between pairs one vault's file with another's store.
         let conn = match self.conn() {
             Ok(c) => c,
+            Err(_) => return,
+        };
+        let (vault_root, cipher) = match self.manifest_io() {
+            Ok(v) => v,
             Err(_) => return,
         };
         // v19 follow-up: retire identical shared-drive twins (harmless duplicates); a divergent twin is
@@ -1416,12 +1420,14 @@ impl AppState {
     /// pointer is registered / re-embedded so the portable classification stays current. A no-op
     /// when locked; best-effort.
     pub fn sync_index_only(&self) {
-        let (vault_root, cipher) = match self.manifest_io() {
-            Ok(v) => v,
-            Err(_) => return,
-        };
+        // The DB guard first, then the vault's file under it, the order `open_session` takes them in:
+        // the other way round a vault switch in between pairs one vault's file with another's store.
         let conn = match self.conn() {
             Ok(c) => c,
+            Err(_) => return,
+        };
+        let (vault_root, cipher) = match self.manifest_io() {
+            Ok(v) => v,
             Err(_) => return,
         };
         if let Err(e) = index_only::write_synced(&conn, &vault_root, &cipher).map(|_| ()) {
@@ -1437,12 +1443,14 @@ impl AppState {
     /// like [`Self::sync_index_only`]: what is not carried stays noted, and the next manifest write,
     /// the next open and the next Rebuild each carry it first.
     pub fn carry_rekeys(&self) {
-        let (vault_root, cipher) = match self.manifest_io() {
-            Ok(v) => v,
-            Err(_) => return,
-        };
+        // The DB guard first, then the vault's file under it, the order `open_session` takes them in:
+        // the other way round a vault switch in between pairs one vault's file with another's store.
         let conn = match self.conn() {
             Ok(c) => c,
+            Err(_) => return,
+        };
+        let (vault_root, cipher) = match self.manifest_io() {
+            Ok(v) => v,
             Err(_) => return,
         };
         if let Err(e) = index_only::carry_rekeys(&conn, &vault_root, &cipher) {
