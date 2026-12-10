@@ -1321,18 +1321,43 @@ impl AppState {
     /// and the manifest reconcile below carries the notes, renamed in the file before it is read
     /// (#1211), so nothing here writes the file DB-first over a filing that is newer in the file.
     ///
+    /// A retired id may still be the end of a re-key noted and not carried yet, and the file may name
+    /// the document by its old id: the carry below would rename that onto the retired id, a file-only
+    /// entry a Rebuild restores. So each retired id goes with the old ids its notes move onto it that
+    /// no row holds now ([`index_only::with_noted_olds`]), as a delete strips them.
+    ///
     /// Best-effort and logged, like every other step of the open: a manifest write that fails must
     /// not block the vault opening, and the DB is the live truth either way. A retired id that was not
     /// stripped costs a sweep that runs again next open.
     fn strip_from_manifest(
+        conn: &rusqlite::Connection,
         vault_root: &std::path::Path,
         cipher: &index_only::ManifestCipher,
         retired: &[String],
     ) {
-        for source_id in retired {
+        let retired = index_only::with_noted_olds(conn, retired).unwrap_or_else(|e| {
+            eprintln!("index_only: the retired ids' noted moves were not read ({e})");
+            retired.to_vec()
+        });
+        for source_id in &retired {
             if let Err(e) = index_only::forget_source(vault_root, cipher, source_id) {
                 eprintln!("index_only: could not strip {source_id} from the manifest ({e})");
             }
+        }
+    }
+
+    /// [`crate::drive::heal_rekeyed_vault_paths`], logged: best-effort, like every step of the open.
+    fn heal_vault_paths(
+        conn: &rusqlite::Connection,
+        vault_root: &std::path::Path,
+        cipher: &index_only::ManifestCipher,
+    ) {
+        match crate::drive::heal_rekeyed_vault_paths(conn, vault_root, cipher) {
+            Ok(n) if n > 0 => {
+                eprintln!("drive: moved the vault path of {n} re-keyed rows to the id they hold")
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("drive: re-keyed vault path heal skipped ({e})"),
         }
     }
 
@@ -1370,20 +1395,14 @@ impl AppState {
                     // union below restored what had just been retired. It went unnoticed because the
                     // sweep is idempotent: it simply did the same work again on every open, forever. Its
                     // re-keys were noted, and `reconcile_on_open` carries them (#1211).
-                    Self::strip_from_manifest(&vault_root, &cipher, &s.retired_ids);
+                    Self::strip_from_manifest(&conn, &vault_root, &cipher, &s.retired_ids);
                 }
                 Err(e) => eprintln!("drive: shared-drive twin sweep skipped ({e})"),
             }
-            // #1211: rows an older build re-keyed without moving their `idx://` path.
-            match crate::drive::heal_rekeyed_vault_paths(&conn) {
-                Ok(n) if n > 0 => {
-                    eprintln!(
-                        "drive: moved the vault path of {n} re-keyed rows to the id they hold"
-                    )
-                }
-                Ok(_) => {}
-                Err(e) => eprintln!("drive: re-keyed vault path heal skipped ({e})"),
-            }
+            // #1211: rows an older build re-keyed without moving their `idx://` path. A row whose old
+            // id the file still names keeps its path until the reconcile below has carried the move;
+            // the heal after it moves the rest.
+            Self::heal_vault_paths(&conn, &vault_root, &cipher);
         }
         // #711: fill `provenance_key` on locations written before v55, then fold every set of rows
         // that are provably the same file into one document with many locations. Ordered — the fold
@@ -1402,7 +1421,7 @@ impl AppState {
                     "duplicates: folded {} rows into files PM already had",
                     f.folded
                 );
-                Self::strip_from_manifest(&vault_root, &cipher, &f.retired);
+                Self::strip_from_manifest(&conn, &vault_root, &cipher, &f.retired);
             }
             Ok(_) => {}
             Err(e) => eprintln!("duplicates: identity fold skipped ({e})"),
@@ -1414,6 +1433,11 @@ impl AppState {
             // and round it goes forever. Dropping the connection first: `sync_entity_rules` takes
             // its own, and re-entering `conn()` under the guard self-deadlocks the whole app.
             Ok(minted) => {
+                // The file no longer names the old ids the heal above left in place: their paths move
+                // now. Not after a failed write, which leaves them named.
+                if !self.rebuild_running() {
+                    Self::heal_vault_paths(&conn, &vault_root, &cipher);
+                }
                 drop(conn);
                 if minted {
                     self.sync_entity_rules();

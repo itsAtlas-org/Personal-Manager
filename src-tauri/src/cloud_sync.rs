@@ -1414,7 +1414,19 @@ async fn gather_shared_whole(
             });
         }
     }
-    items.extend(refetch_moved(app, token_key, &drive::shared_source_id(drive_id, "")).await);
+    let named: std::collections::HashSet<String> = changes
+        .iter()
+        .map(|c| drive::shared_source_id(drive_id, &c.file_id))
+        .collect();
+    items.extend(
+        refetch_moved(
+            app,
+            token_key,
+            &drive::shared_source_id(drive_id, ""),
+            &named,
+        )
+        .await,
+    );
     // Delta feed: advance the (possibly intermediate) cursor even when truncated — resumable checkpoint,
     // explicit removes only, so it drains a big backlog across passes instead of re-fetching the head.
     Ok((items, Some((drive_id.to_string(), new_cursor)), truncated))
@@ -1424,18 +1436,26 @@ async fn gather_shared_whole(
 /// of thousands spreads over passes instead of holding one up.
 const REFETCH_MOVED_PER_PASS: usize = 50;
 
-/// The rows under `prefix` a namespace move left without a content hash ([`drive::moved_rows`]),
-/// fetched again as `Update`s, at most [`REFETCH_MOVED_PER_PASS`] a pass (#1211). The move cleared the
-/// hash so the next read re-embeds the row and re-salts its `content_hash` with the id it holds; a
-/// corpus re-enumerated every pass reads it then, but the changes feed names only files that change,
-/// so without this a moved row whose file never changes kept an index the reader calls out of date.
-/// A file Drive no longer has (404) is a `Delete`, so it leaves the queue as `source_missing`; any
-/// other failure is logged and tried again next pass.
-async fn refetch_moved(app: &AppHandle, token_key: &str, prefix: &str) -> Vec<DriveItem> {
+/// The rows under `prefix` a namespace move left without a content hash, fetched again, at most
+/// [`REFETCH_MOVED_PER_PASS`] a pass and taken in turn ([`drive::take_moved_rows`], #1211). The move
+/// cleared the hash so the next read re-embeds the row and re-salts its `content_hash` with the id it
+/// holds; a corpus re-enumerated every pass reads it then, but the changes feed names only files that
+/// change, so without this a moved row whose file never changes kept an index the reader calls out of
+/// date. `named` are the ids this pass's own feed already names: their feed item settles them, and a
+/// second item after it would undo a removal. A file Drive no longer has (404) or has in the trash is
+/// a `Delete`, as the feed reads a trashed file, so it leaves the queue as `source_missing`; any other
+/// failure is logged and tried again on a later pass ([`drive::moved_row_event`]), until the row has
+/// been handed out [`drive::MOVED_REFETCH_TRIES`] times.
+async fn refetch_moved(
+    app: &AppHandle,
+    token_key: &str,
+    prefix: &str,
+    named: &std::collections::HashSet<String>,
+) -> Vec<DriveItem> {
     let ids = {
         let state = app.state::<AppState>();
         let conn = state.conn();
-        match conn.and_then(|c| drive::moved_rows(&c, prefix, REFETCH_MOVED_PER_PASS)) {
+        match conn.and_then(|c| drive::take_moved_rows(&c, prefix, REFETCH_MOVED_PER_PASS, named)) {
             Ok(ids) => ids,
             Err(e) => {
                 eprintln!("drive: moved rows were not read again this pass ({e})");
@@ -1448,31 +1468,14 @@ async fn refetch_moved(app: &AppHandle, token_key: &str, prefix: &str) -> Vec<Dr
         let Some((_, file_id)) = source_id.rsplit_once(':') else {
             continue;
         };
-        let (event, file) = match drive::fetch_file(token_key, file_id).await {
-            Ok(file) => (
-                index_only::ChangeEvent::Update {
-                    source_id: source_id.clone(),
-                    modified_at: file.modified_time.clone(),
-                    new_content_hash: file.content_hash(),
-                },
-                Some(file),
-            ),
-            Err(e) if drive::is_item_missing(&e) => (
-                index_only::ChangeEvent::Delete {
-                    source_id: source_id.clone(),
-                },
-                None,
-            ),
-            Err(e) => {
-                eprintln!("drive: a moved file was not read again ({e}); next pass");
-                continue;
-            }
-        };
-        items.push(DriveItem::Reconciled {
-            source_id,
-            event,
-            file,
-        });
+        let fetched = drive::fetch_file(token_key, file_id).await;
+        if let Some((event, file)) = drive::moved_row_event(&source_id, fetched) {
+            items.push(DriveItem::Reconciled {
+                source_id,
+                event,
+                file,
+            });
+        }
     }
     items
 }
@@ -1731,6 +1734,10 @@ impl CloudDriver for DriveDriver {
                             .await
                             {
                                 Ok((changes, c, truncated)) => {
+                                    let named: std::collections::HashSet<String> = changes
+                                        .iter()
+                                        .map(|c| drive::source_id_for(&email, &c.file_id))
+                                        .collect();
                                     let mut my_items: Vec<DriveItem> =
                                         changes.into_iter().map(DriveItem::Changed).collect();
                                     my_items.extend(
@@ -1738,6 +1745,7 @@ impl CloudDriver for DriveDriver {
                                             app,
                                             &token_key,
                                             &drive::source_id_for(&email, ""),
+                                            &named,
                                         )
                                         .await,
                                     );

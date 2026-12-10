@@ -374,8 +374,11 @@ fn reset_connector_rows(tx: &rusqlite::Connection) -> Result<Vec<i64>> {
         rows
     };
     let mut deleted = Vec::with_capacity(ids.len());
+    // No noted re-key chains: the reset strips every manifest entry (`forget_all`), old ids included,
+    // so reading them per document would be work for nothing.
+    let chains = index_only::RekeyChains::default();
     for id in ids {
-        if let Some(left) = super::archivist::delete_rows(tx, id)? {
+        if let Some(left) = super::archivist::delete_rows(tx, id, &chains)? {
             deleted.push(left.document_id);
         }
     }
@@ -794,8 +797,9 @@ pub(super) async fn reindex_index_only_core(app: &AppHandle, doc_id: i64) -> Res
         // The re-embed rewrote the DB row (chunk map + source_state='ok' + summary); push those to the
         // encrypted manifest (the source of truth) so a reconcile-on-open can't revert them — every
         // other index-only write path syncs the manifest, and this must too.
-        let (vault_root, manifest_cipher) = state.manifest_io()?;
+        // The guard first, then the vault's file under it, as `open_session` takes them.
         let conn = state.conn()?;
+        let (vault_root, manifest_cipher) = state.manifest_io()?;
         // The re-embed already committed, so a failed push leaves the file behind the mirror — record
         // it, or the next boot applies the older file back over what we just wrote.
         if let Err(e) = index_only::write_synced(&conn, &vault_root, &manifest_cipher) {
@@ -902,7 +906,6 @@ pub async fn promote_index_only(app: AppHandle, doc_id: i64) -> Result<Document>
         let state = app2.state::<AppState>();
         let build = || -> Result<Document> {
             let (vault, cipher) = state.markdown_io()?;
-            let (vault_root, manifest_cipher) = state.manifest_io()?;
             let gateway = {
                 let conn = state.conn()?;
                 state.gateway_for_write(&conn)?
@@ -912,8 +915,6 @@ pub async fn promote_index_only(app: AppHandle, doc_id: i64) -> Result<Document>
                 &gateway,
                 &vault,
                 &cipher,
-                &vault_root,
-                &manifest_cipher,
                 doc_id,
                 &path,
                 Some("xlsx"),

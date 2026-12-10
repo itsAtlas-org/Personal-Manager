@@ -69,8 +69,11 @@ pub async fn delete_document(app: AppHandle, document_id: i64) -> Result<()> {
 
 fn delete_document_blocking(app: &AppHandle, document_id: i64) -> Result<()> {
     let state = app.state::<AppState>();
-    let (vault_dir, _cipher) = state.markdown_io()?;
     let conn = state.conn()?;
+    let (vault_dir, _cipher) = state.markdown_io()?;
+    // Required before anything is deleted, as it always was: a pointer whose manifest entry cannot be
+    // removed is not deleted at all. Read again under the guard by the strip after the commit.
+    state.manifest_io()?;
 
     // A chat document belongs to a conversation — delete that instead (see above).
     let conversation_id: Option<i64> = conn
@@ -85,12 +88,13 @@ fn delete_document_blocking(app: &AppHandle, document_id: i64) -> Result<()> {
     }
 
     let tx = conn.unchecked_transaction()?;
-    let leftover = delete_rows(&tx, document_id)?
+    let chains = index_only::RekeyChains::read(&tx)?;
+    let leftover = delete_rows(&tx, document_id, &chains)?
         .ok_or_else(|| Error::Other("that document no longer exists".into()))?;
     tx.commit()?;
     // Release the connection BEFORE the duplicate watch is touched below: `sweep_arrivals` takes the
     // watch and then a connection, so taking them the other way round here is how the two would
-    // deadlock. Nothing after this point needs the DB.
+    // deadlock. The manifest strip after it takes the connection again, once the watch is released.
     drop(conn);
     tidy_after_delete(app, &vault_dir, vec![leftover]);
     Ok(())
@@ -102,17 +106,23 @@ pub(super) struct Leftover {
     /// Vault-relative files PM held for it: the Markdown, and a photo's saved original.
     vault_files: Vec<String>,
     /// An index-only pointer's `source_id`, whose `.pmindex` manifest entry must go too, and every
-    /// id a re-key not yet carried moves onto it (#1211): the manifest may still name the document by
-    /// one of those, and the carry would rename that entry onto the deleted id, a file-only entry a
-    /// Rebuild restores. Read in the delete's transaction.
+    /// id a re-key not yet carried moves onto it that no row holds now (#1211): the manifest may still
+    /// name the document by one of those, and the carry would rename that entry onto the deleted id,
+    /// a file-only entry a Rebuild restores ([`index_only::RekeyChains::olds_of`]). Read in the
+    /// delete's transaction.
     sources: Vec<String>,
 }
 
 /// Delete one non-chat document's rows inside the caller's transaction, returning what is left to
 /// tidy after the commit — or `None` when the row is already gone. The rows half of
 /// [`delete_document`], shared with the bulk delete and the connector reset so none of them can
-/// disagree on what a deletion removes.
-pub(super) fn delete_rows(tx: &rusqlite::Connection, document_id: i64) -> Result<Option<Leftover>> {
+/// disagree on what a deletion removes. `chains` are the noted re-keys, read once by the caller's
+/// transaction for all its deletes.
+pub(super) fn delete_rows(
+    tx: &rusqlite::Connection,
+    document_id: i64,
+    chains: &index_only::RekeyChains,
+) -> Result<Option<Leftover>> {
     let Some((vault_path, source_type, source_id)) = tx
         .query_row(
             "SELECT vault_path, source_type, source_id FROM documents WHERE id = ?1",
@@ -149,7 +159,8 @@ pub(super) fn delete_rows(tx: &rusqlite::Connection, document_id: i64) -> Result
     } else {
         let mut sources = Vec::new();
         if let Some(id) = source_id.filter(nonblank) {
-            sources = index_only::rekeyed_into(tx, &id)?;
+            // After the delete, so the row that went holds none of them.
+            sources = chains.olds_of(tx, &id)?;
             sources.push(id);
         }
         Leftover {
@@ -183,14 +194,25 @@ fn tidy_after_delete(app: &AppHandle, vault_dir: &std::path::Path, leftovers: Ve
 /// Strip deleted index-only documents from the manifest in ONE rewrite, under the DB guard, so no
 /// flush or carry lands between its read and its write and is undone (#1211). The noted re-keys are
 /// carried first: an adoption whose carry is still owed leaves the deleted document under its old
-/// id in the file, and `sources` names that id as well ([`delete_rows`]). Best-effort.
+/// id in the file, and `sources` names that id as well ([`delete_rows`]). Best-effort: when the store
+/// or the vault closed since the delete committed, the strip is skipped and said so, and the entries
+/// stay in the file until a delete or a reset removes them.
 fn forget_in_manifest(state: &AppState, sources: &[String]) {
     if sources.is_empty() {
         return;
     }
-    let Ok(conn) = state.conn() else { return };
-    let Ok((vault_root, cipher)) = state.manifest_io() else {
-        return;
+    let io = state
+        .conn()
+        .and_then(|conn| state.manifest_io().map(|io| (conn, io)));
+    let (conn, (vault_root, cipher)) = match io {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!(
+                "index_only: {} deleted entries were not removed from the manifest ({e})",
+                sources.len()
+            );
+            return;
+        }
     };
     if let Err(e) = index_only::carry_rekeys(&conn, &vault_root, &cipher) {
         eprintln!("index_only: the re-keys owed to the manifest were not written ({e})");
@@ -232,13 +254,15 @@ fn still_dead(conn: &rusqlite::Connection, ids: &[i64]) -> Result<Vec<i64>> {
 pub async fn delete_unreachable_documents(app: AppHandle, document_ids: Vec<i64>) -> Result<usize> {
     spawn_blocking_result("unreachable delete", move || -> Result<usize> {
         let state = app.state::<AppState>();
-        let (vault_dir, _cipher) = state.markdown_io()?;
         let conn = state.conn()?;
+        let (vault_dir, _cipher) = state.markdown_io()?;
+        state.manifest_io()?;
         let doomed = still_dead(&conn, &document_ids)?;
         let tx = conn.unchecked_transaction()?;
+        let chains = index_only::RekeyChains::read(&tx)?;
         let mut leftovers = Vec::with_capacity(doomed.len());
         for id in doomed {
-            leftovers.extend(delete_rows(&tx, id)?);
+            leftovers.extend(delete_rows(&tx, id, &chains)?);
         }
         tx.commit()?;
         drop(conn);
@@ -772,7 +796,6 @@ pub async fn dev_apply_change_event(
             let conn = state.conn()?;
             state.gateway_for_write(&conn)?
         };
-        let (vault_root, manifest_cipher) = state.manifest_io()?;
 
         // The item's current persisted state (for the reducer). `None` if the source id is unknown.
         let current: Option<(String, Option<String>, Option<String>, String)> = {
@@ -896,7 +919,9 @@ pub async fn dev_apply_change_event(
             crate::mods::api::events::note_landed(&[document.id]);
         }
         if applied.dirtied {
+            // The guard first, then the vault's file under it, as `open_session` takes them.
             let conn = state.conn()?;
+            let (vault_root, manifest_cipher) = state.manifest_io()?;
             index_only::write_synced(&conn, &vault_root, &manifest_cipher)?;
         }
         Ok(())
@@ -1245,25 +1270,92 @@ mod tests {
         let left = {
             let conn = state.conn().unwrap();
             let tx = conn.unchecked_transaction().unwrap();
-            let left = delete_rows(&tx, id).unwrap().unwrap();
+            let chains = index_only::RekeyChains::read(&tx).unwrap();
+            let left = delete_rows(&tx, id, &chains).unwrap().unwrap();
             tx.commit().unwrap();
             left
         };
-        forget_in_manifest(&state, &left.sources);
-        let items = || {
-            index_only::read_manifest(&root, &cipher)
-                .unwrap()
-                .unwrap()
-                .items
-                .len()
-        };
-        assert_eq!(items(), 0);
-        // Whatever writes the manifest next, the deleted document does not come back.
+        assert_eq!(left.sources, vec!["local:k:old", "local:k:new"]);
+        // The carry failed (a transient write fault, say) and the strip went through: the old id
+        // goes with the new one, so the carry that comes later renames nothing onto the deleted id.
+        index_only::forget_sources(&root, &cipher, &left.sources).unwrap();
+        assert!(ids(&root, &cipher).is_empty());
         {
             let conn = state.conn().unwrap();
             index_only::write_synced(&conn, &root, &cipher).unwrap();
         }
-        assert_eq!(items(), 0);
+        assert!(ids(&root, &cipher).is_empty(), "nothing comes back");
+    }
+
+    /// The manifest's ids, in order.
+    fn ids(root: &std::path::Path, cipher: &index_only::ManifestCipher) -> Vec<String> {
+        index_only::read_manifest(root, cipher)
+            .unwrap()
+            .map(|m| m.items.into_iter().map(|i| i.source_id).collect())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_deleted_documents_owed_move_is_carried_before_the_strip_when_its_old_id_was_reused() {
+        // The document moved from `old` to `new`, the carry still owed, and the OS then gave a new
+        // file the id `old`, now a live document of its own. Deleting the moved one: `old` is the
+        // live document's, so it is not stripped (D6); only carrying first renames the file's stale
+        // `old` onto `new`, which the strip then removes. Stripped without the carry, the next write
+        // renamed it onto the deleted id: a file-only entry a Rebuild restores.
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(
+            dir.path(),
+            "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+        );
+        let (root, cipher) = state.manifest_io().unwrap();
+        let add = |conn: &rusqlite::Connection, sid: &str, project: &str| -> i64 {
+            conn.execute(
+                "INSERT INTO documents(source_type, source_id, title, project, tags, vault_path, \
+                     content_hash, stored_summary) \
+                 VALUES ('index_only', ?1, 'T', ?2, '[]', 'idx://' || ?1, 'h-' || ?2, 's')",
+                params![sid, project],
+            )
+            .unwrap();
+            let id = conn.last_insert_rowid();
+            conn.execute(
+                "INSERT INTO document_locations(document_id, source_id, source_state) \
+                 VALUES (?1, ?2, 'ok')",
+                params![id, sid],
+            )
+            .unwrap();
+            id
+        };
+        let moved = {
+            let conn = state.conn().unwrap();
+            let moved = add(&conn, "local:k:old", "Taxes");
+            index_only::write_synced(&conn, &root, &cipher).unwrap();
+            assert!(index_only::rekey_document(&conn, "local:k:old", "local:k:new").unwrap());
+            add(&conn, "local:k:old", "Garden");
+            moved
+        };
+        let left = {
+            let conn = state.conn().unwrap();
+            let tx = conn.unchecked_transaction().unwrap();
+            let chains = index_only::RekeyChains::read(&tx).unwrap();
+            let left = delete_rows(&tx, moved, &chains).unwrap().unwrap();
+            tx.commit().unwrap();
+            left
+        };
+        assert_eq!(left.sources, vec!["local:k:new"], "the reused id is not stripped");
+        forget_in_manifest(&state, &left.sources);
+        assert_eq!(ids(&root, &cipher), vec!["local:k:old"]);
+        {
+            let conn = state.conn().unwrap();
+            index_only::write_synced(&conn, &root, &cipher).unwrap();
+        }
+        assert_eq!(ids(&root, &cipher), vec!["local:k:old"], "nothing comes back");
+        let project = index_only::read_manifest(&root, &cipher)
+            .unwrap()
+            .unwrap()
+            .items
+            .remove(0)
+            .project;
+        assert_eq!(project, "Garden", "the live document keeps its own filing");
     }
 
     fn finished_snapshot() -> crate::IngestJobState {

@@ -454,11 +454,26 @@ fn pending_rekeys(conn: &Connection) -> Result<Pending> {
                 pending.pairs.push(pair);
             }
             Err(e) => {
-                eprintln!("index_only: left a re-key note this build cannot read ({key}: {e})")
+                // Once a run: every manifest write reads the notes, and the note stays.
+                if !UNREADABLE_NOTE_LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    eprintln!(
+                        "index_only: left a re-key note this build cannot read ({key}: {e}); \
+                         said once a run"
+                    )
+                }
             }
         }
     }
     Ok(pending)
+}
+
+/// Whether [`pending_rekeys`] has logged a note it cannot read this run.
+static UNREADABLE_NOTE_LOGGED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// The re-keys noted and not carried yet that this build can read, oldest first.
+pub(crate) fn noted_rekeys(conn: &Connection) -> Result<Vec<(String, String)>> {
+    Ok(pending_rekeys(conn)?.pairs)
 }
 
 /// Note re-keys for the manifest, in the caller's transaction (see [`PENDING_REKEY_PREFIX`]).
@@ -495,21 +510,61 @@ pub(crate) fn note_rekeys(conn: &Connection, pairs: &[(String, String)]) -> Resu
     Ok(())
 }
 
-/// The ids the noted re-keys move onto `id` in the end (`a→b`, `b→id`: both `a` and `b`), oldest note
-/// last: what a manifest not yet carried may still call the document that now holds `id`. One pass
-/// over the notes, newest first, tracking where each id ends up.
-pub(crate) fn rekeyed_into(conn: &Connection, id: &str) -> Result<Vec<String>> {
-    let pending = pending_rekeys(conn)?;
-    let mut ends: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
-    let mut into = Vec::new();
-    for (old, new) in pending.pairs.iter().rev() {
-        let end = ends.get(new.as_str()).copied().unwrap_or(new.as_str());
-        ends.insert(old.as_str(), end);
-        if end == id {
-            into.push(old.clone());
+/// The noted re-keys' chains, read once (#1211): for each id a chain of notes ends at, the ids the
+/// notes move onto it (`a→b`, `b→c`: `c` from both `b` and `a`), newest note first. What a manifest not
+/// yet carried may still call the document that now holds that id. Read once per transaction by a
+/// caller that asks for many ids (a bulk delete), not once per id.
+#[derive(Debug, Default)]
+pub(crate) struct RekeyChains(std::collections::HashMap<String, Vec<String>>);
+
+impl RekeyChains {
+    /// One pass over the notes, newest first, tracking where each id ends up.
+    pub(crate) fn read(conn: &Connection) -> Result<Self> {
+        let pending = pending_rekeys(conn)?;
+        let mut ends: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+        let mut into: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        for (old, new) in pending.pairs.iter().rev() {
+            let end = ends.get(new.as_str()).copied().unwrap_or(new.as_str());
+            ends.insert(old.as_str(), end);
+            into.entry(end.to_string()).or_default().push(old.clone());
         }
+        Ok(Self(into))
     }
-    Ok(into)
+
+    /// The ids the notes move onto `id` that no row holds now: an id a live document or location
+    /// holds (a file's OS id reused while a note was pending) names that document in the manifest,
+    /// not the one moved away from it, and is left alone.
+    pub(crate) fn olds_of(&self, conn: &Connection, id: &str) -> Result<Vec<String>> {
+        let mut olds = Vec::new();
+        for old in self.0.get(id).into_iter().flatten() {
+            let held: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM documents WHERE source_id = ?1) \
+                     OR EXISTS(SELECT 1 FROM document_locations WHERE source_id = ?1)",
+                params![old],
+                |r| r.get(0),
+            )?;
+            if !held {
+                olds.push(old.clone());
+            }
+        }
+        Ok(olds)
+    }
+}
+
+/// `ids`, each followed by the ids the noted re-keys move onto it that no row holds now
+/// ([`RekeyChains::olds_of`]): what to strip from a manifest for documents that are gone, when the
+/// notes may not be carried into it yet. A caller that strips ids from the manifest without carrying
+/// first (the open's identity fold, its twin sweep) would otherwise leave the old id in the file, and
+/// the carry after it renames that onto the stripped id: a file-only entry a Rebuild restores.
+pub(crate) fn with_noted_olds(conn: &Connection, ids: &[String]) -> Result<Vec<String>> {
+    let chains = RekeyChains::read(conn)?;
+    let mut all = Vec::with_capacity(ids.len());
+    for id in ids {
+        all.push(id.clone());
+        all.extend(chains.olds_of(conn, id)?);
+    }
+    Ok(all)
 }
 
 /// Clear the notes a write carried, in the caller's transaction.
@@ -3054,6 +3109,14 @@ mod tests {
         }
         assert!(rebuild_snapshot(&state, &root, &cipher).is_err());
         assert_eq!(std::fs::read(manifest_path(&root)).unwrap(), before);
+        // And through the Rebuild's own entry, as its manifest phase calls it.
+        let gateway = {
+            let conn = state.conn().unwrap();
+            state.gateway(&conn).unwrap()
+        };
+        let sink = crate::ingest::ProgressSink::silent();
+        assert!(rebuild_from_manifest(&state, &gateway, &root, &cipher, &sink).is_err());
+        assert_eq!(std::fs::read(manifest_path(&root)).unwrap(), before);
     }
 
     /// The keys of every re-key note in the store, readable or not.
@@ -3115,10 +3178,25 @@ mod tests {
         for pair in [("a", "b"), ("x", "y"), ("b", "c"), ("y", "a")] {
             note_rekeys(&conn, &[(pair.0.into(), pair.1.into())]).unwrap();
         }
-        assert_eq!(rekeyed_into(&conn, "c").unwrap(), vec!["b", "a"]);
+        let chains = RekeyChains::read(&conn).unwrap();
+        assert_eq!(chains.olds_of(&conn, "c").unwrap(), vec!["b", "a"]);
         // `y→a` came after `a` had moved on, so `x` and `y` end at `a`, and `a` itself does not.
-        assert_eq!(rekeyed_into(&conn, "a").unwrap(), vec!["y", "x"]);
-        assert!(rekeyed_into(&conn, "b").unwrap().is_empty());
+        assert_eq!(chains.olds_of(&conn, "a").unwrap(), vec!["y", "x"]);
+        assert!(chains.olds_of(&conn, "b").unwrap().is_empty());
+        // An old id a live row holds now (the OS handed a new file the id while the note was
+        // pending) names that row in the manifest: never one to strip for `c` (D6).
+        conn.execute(
+            "INSERT INTO documents(source_type, source_id, title, project, tags, reviewed, \
+                 vault_path, content_hash) \
+             VALUES ('index_only', 'a', 'Reused', 'Taxes', '[]', 1, 'idx://a', 'h-a')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(chains.olds_of(&conn, "c").unwrap(), vec!["b"]);
+        assert_eq!(
+            with_noted_olds(&conn, &["c".to_string(), "q".to_string()]).unwrap(),
+            vec!["c", "b", "q"]
+        );
     }
 
     #[test]
