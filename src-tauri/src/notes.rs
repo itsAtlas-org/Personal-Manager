@@ -104,15 +104,7 @@ pub fn save_as(
     };
     let (vault, cipher) = state.markdown_io()?;
     ingest::ingest_note_document(
-        state,
-        &gateway,
-        &vault,
-        &cipher,
-        namespace,
-        arrival,
-        key,
-        title,
-        body,
+        state, &gateway, &vault, &cipher, namespace, arrival, key, title, body,
     )
 }
 

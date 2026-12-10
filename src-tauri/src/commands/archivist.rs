@@ -1341,14 +1341,22 @@ mod tests {
             tx.commit().unwrap();
             left
         };
-        assert_eq!(left.sources, vec!["local:k:new"], "the reused id is not stripped");
+        assert_eq!(
+            left.sources,
+            vec!["local:k:new"],
+            "the reused id is not stripped"
+        );
         forget_in_manifest(&state, &left.sources);
         assert_eq!(ids(&root, &cipher), vec!["local:k:old"]);
         {
             let conn = state.conn().unwrap();
             index_only::write_synced(&conn, &root, &cipher).unwrap();
         }
-        assert_eq!(ids(&root, &cipher), vec!["local:k:old"], "nothing comes back");
+        assert_eq!(
+            ids(&root, &cipher),
+            vec!["local:k:old"],
+            "nothing comes back"
+        );
         let project = index_only::read_manifest(&root, &cipher)
             .unwrap()
             .unwrap()

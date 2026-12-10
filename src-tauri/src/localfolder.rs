@@ -1487,6 +1487,9 @@ pub(crate) struct Presence {
 /// How [`Presence`] walks a folder: [`walk`], or a counted one in a test.
 type Walker = Box<dyn FnMut(&Path, &[String]) -> (Vec<LocalFile>, bool) + Send>;
 
+/// How [`gather_folder`] walks a folder: [`walk`], or one a test acts inside.
+type WalkWith<'a> = dyn Fn(&Path, &[String]) -> (Vec<LocalFile>, bool) + 'a;
+
 impl Presence {
     pub(crate) fn new() -> Self {
         Self::with_walker(Box::new(walk))
@@ -2069,11 +2072,7 @@ impl WalkPlan {
 /// ([`adopt_replaced_files`]), and decide what phase 2 skips and the sweep marks ([`plan_walk`]) from
 /// the known ids as read before the walk started. `None` when the folder left the registry meanwhile;
 /// a root that is not a directory comes back `missing`, for the pass to fan out.
-fn gather_folder(
-    state: &AppState,
-    key: &str,
-    walker: &dyn Fn(&Path, &[String]) -> (Vec<LocalFile>, bool),
-) -> Result<Option<FolderWork>> {
+fn gather_folder(state: &AppState, key: &str, walker: &WalkWith<'_>) -> Result<Option<FolderWork>> {
     let (scope, known) = {
         let conn = state.conn()?;
         let Some(scope) = get_scope(&conn, key)? else {
@@ -2140,7 +2139,8 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
     // files for their OS id, so it must not hold the DB, and it must not pin an async worker either.
     let mut work: Vec<FolderWork> = Vec::new();
     for key in keys {
-        let gathered = on_blocking_pool(app, move |state| gather_folder(state, &key, &walk)).await?;
+        let gathered =
+            on_blocking_pool(app, move |state| gather_folder(state, &key, &walk)).await?;
         let Some(w) = gathered else {
             continue; // the registry row was removed mid-run
         };
@@ -6411,7 +6411,9 @@ mod tests {
             0,
             "no presence walk while it runs"
         );
-        let w = gather_folder(&state, &key, &walk).unwrap().expect("tracked");
+        let w = gather_folder(&state, &key, &walk)
+            .unwrap()
+            .expect("tracked");
         assert!(w.adopted.is_empty());
         assert!(w.plan.skip.contains(&file.source_id) && w.plan.sweep.is_empty());
         assert!(w.plan.owes_a_walk(), "owed a walk once the Rebuild ends");
@@ -6671,9 +6673,14 @@ mod tests {
         }));
         let _one = hold(&first);
         save_by_replace(&first, "first.txt.tmp", "Revised. Invented.\n");
-        let arrival =
-            plan_arrival(&state, &folder, &arriving(&folder, &first), Instant::now(), &mut presence)
-                .unwrap();
+        let arrival = plan_arrival(
+            &state,
+            &folder,
+            &arriving(&folder, &first),
+            Instant::now(),
+            &mut presence,
+        )
+        .unwrap();
         assert!(matches!(arrival, Arrival::Adopted(_)), "{arrival:?}");
         let _two = hold(&second);
         save_by_replace(&second, "second.txt.tmp", "Revised. Invented.\n");
@@ -6732,8 +6739,7 @@ mod tests {
         // and none makes the walk incomplete.
         let outside = tempfile::tempdir().unwrap();
         std::fs::write(outside.path().join("away.txt"), TEXT).unwrap();
-        std::os::unix::fs::symlink(outside.path().join("away.txt"), root.join("away.txt"))
-            .unwrap();
+        std::os::unix::fs::symlink(outside.path().join("away.txt"), root.join("away.txt")).unwrap();
         std::os::unix::fs::symlink(outside.path(), root.join("elsewhere")).unwrap();
         std::os::unix::fs::symlink(root.join("gone.txt"), root.join("broken.txt")).unwrap();
         let (files, truncated) = walk(root, &[]);

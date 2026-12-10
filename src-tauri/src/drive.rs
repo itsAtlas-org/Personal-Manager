@@ -3997,7 +3997,11 @@ mod tests {
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o555)).unwrap();
         state.reconcile_index_only();
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(path(), format!("idx://{ghost}"), "held while the file names it");
+        assert_eq!(
+            path(),
+            format!("idx://{ghost}"),
+            "held while the file names it"
+        );
         let mut still = manifest_ids(&state);
         still.sort();
         assert_eq!(still, ids);
@@ -4226,7 +4230,11 @@ mod tests {
             take_moved_rows(&conn, &prefix, 2, skip).unwrap()
         };
         assert_eq!(take(&none), vec![a.clone(), b.clone()]);
-        assert_eq!(take(&none), vec![c.clone(), a.clone()], "after B, wrapping round");
+        assert_eq!(
+            take(&none),
+            vec![c.clone(), a.clone()],
+            "after B, wrapping round"
+        );
         // B is read: its hash is back, so it leaves the queue and the record.
         conn.execute(
             "UPDATE document_locations SET source_content_hash = 'h' WHERE source_id = ?1",
@@ -4241,11 +4249,18 @@ mod tests {
         assert_eq!(take(&none), vec![c.clone(), a.clone()]);
         assert_eq!(take(&none), vec![c.clone()]);
         assert_eq!(take(&none), vec![c.clone()]);
-        assert_eq!(take(&none), Vec::<String>::new(), "both left to their next change");
+        assert_eq!(
+            take(&none),
+            Vec::<String>::new(),
+            "both left to their next change"
+        );
         assert_eq!(moved_rows(&conn, &prefix).unwrap(), vec![a, c]);
         // Once nothing is moved, the record goes.
-        conn.execute("UPDATE document_locations SET source_content_hash = 'h'", [])
-            .unwrap();
+        conn.execute(
+            "UPDATE document_locations SET source_content_hash = 'h'",
+            [],
+        )
+        .unwrap();
         assert_eq!(take(&none), Vec::<String>::new());
         assert_eq!(
             crate::db::get_setting(&conn, &format!("{MOVED_REFETCH_KEY}{prefix}")).unwrap(),
@@ -4270,7 +4285,10 @@ mod tests {
             Some((ChangeEvent::Update { .. }, Some(_)))
         ));
         assert!(matches!(
-            moved_row_event(&sid, Err(Error::Other("Drive said no (404 Not Found)".into()))),
+            moved_row_event(
+                &sid,
+                Err(Error::Other("Drive said no (404 Not Found)".into()))
+            ),
             Some((ChangeEvent::Delete { .. }, None))
         ));
         assert!(moved_row_event(&sid, Err(Error::Other("timed out".into()))).is_none());
