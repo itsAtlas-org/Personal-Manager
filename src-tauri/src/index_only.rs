@@ -1328,23 +1328,8 @@ pub fn rebuild_from_manifest(
     cipher: &ManifestCipher,
     on_event: &crate::ingest::ProgressSink,
 ) -> Result<(usize, usize)> {
-    // Re-keys the DB made that the file may not carry yet go first, under the guard, so an id moved
-    // before the Rebuild started is not restored beside its document (#1211). Applied to the snapshot
-    // as well, should the carry's write fail. Adoptions wait while a Rebuild runs, so the snapshot
-    // stays true for the rest of it.
-    let manifest = {
-        let conn = state.conn()?;
-        if let Err(e) = carry_rekeys(&conn, vault_root, cipher) {
-            eprintln!("index_only: the re-keys owed to the manifest were not written ({e})");
-        }
-        let pending = pending_rekeys(&conn)?;
-        match read_manifest(vault_root, cipher)? {
-            Some(mut m) => {
-                rekey_items(&mut m.items, &pending.pairs);
-                m
-            }
-            None => return Ok((0, 0)),
-        }
+    let Some(manifest) = rebuild_snapshot(state, vault_root, cipher)? else {
+        return Ok((0, 0));
     };
     let (mut restored, mut failed) = (0usize, 0usize);
     for item in &manifest.items {
@@ -1398,6 +1383,26 @@ pub fn rebuild_from_manifest(
         state.sync_entity_rules();
     }
     Ok((restored, failed))
+}
+
+/// What a Rebuild restores from: the manifest as the file holds it, with the re-keys the DB noted
+/// and no write has carried yet applied (#1211), so an id moved before the Rebuild started is not
+/// restored beside its document. Re-keys wait while a Rebuild runs, so the snapshot stays true for
+/// the rest of it. Read under the guard, and only read: a carrying write here, inside a store the
+/// wipe arm has emptied, would turn a failed read of the file into an empty file and every
+/// connector filing gone, where a failed read must fail the Rebuild and leave the file alone. The
+/// Rebuild's closing [`AppState::sync_index_only`] carries the notes, with the restored mirror.
+fn rebuild_snapshot(
+    state: &AppState,
+    vault_root: &Path,
+    cipher: &ManifestCipher,
+) -> Result<Option<Manifest>> {
+    let conn = state.conn()?;
+    let pending = pending_rekeys(&conn)?;
+    Ok(read_manifest(vault_root, cipher)?.map(|mut m| {
+        rekey_items(&mut m.items, &pending.pairs);
+        m
+    }))
 }
 
 /// Self-heal a stale manifest entry left by a promote (F-21). When a source is promoted to a full
@@ -2971,6 +2976,65 @@ mod tests {
         let ids: Vec<&str> = m.items.iter().map(|i| i.source_id.as_str()).collect();
         assert_eq!(ids, vec!["new", "other"]);
         assert!(note_keys(&conn).is_empty(), "carried");
+    }
+
+    #[test]
+    fn a_rebuild_restores_a_noted_re_key_under_its_new_id() {
+        // A re-key no write has carried yet: the file still names the moved document by its old id.
+        // The Rebuild's snapshot renames it, so the restore finds the document already there instead
+        // of making a second one, under the old id, with its filing.
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), DB_KEY);
+        let (root, cipher) = state.manifest_io().unwrap();
+        write_manifest(
+            &root,
+            &cipher,
+            &Manifest {
+                schema: MANIFEST_SCHEMA,
+                items: vec![item("old", "Taxes")],
+            },
+        )
+        .unwrap();
+        {
+            let conn = state.conn().unwrap();
+            insert_index_only(&conn, "old", "Taxes");
+            assert!(rekey_document(&conn, "old", "new").unwrap());
+        }
+        let snapshot = rebuild_snapshot(&state, &root, &cipher).unwrap().unwrap();
+        let filed: Vec<(&str, &str)> = snapshot
+            .items
+            .iter()
+            .map(|i| (i.source_id.as_str(), i.project.as_str()))
+            .collect();
+        assert_eq!(filed, vec![("new", "Taxes")]);
+    }
+
+    #[test]
+    fn a_rebuild_that_cannot_read_the_manifest_fails_and_leaves_it_alone() {
+        // The wipe arm has emptied the store and a re-key is still noted when the file cannot be read
+        // (a transient fault; here, a file under another key). The snapshot must not write: a carry
+        // would read the file, fail, swallow it, and write the empty mirror over every connector
+        // filing while the Rebuild reported success. It fails the Rebuild and the file stays.
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), DB_KEY);
+        let (root, cipher) = state.manifest_io().unwrap();
+        let elsewhere = ManifestCipher::from_master(VAULT_ID, &[9u8; 32]);
+        write_manifest(
+            &root,
+            &elsewhere,
+            &Manifest {
+                schema: MANIFEST_SCHEMA,
+                items: vec![item("new", "Taxes")],
+            },
+        )
+        .unwrap();
+        let before = std::fs::read(manifest_path(&root)).unwrap();
+        {
+            let conn = state.conn().unwrap();
+            note_rekeys(&conn, &[("old".into(), "new".into())]).unwrap();
+        }
+        assert!(rebuild_snapshot(&state, &root, &cipher).is_err());
+        assert_eq!(std::fs::read(manifest_path(&root)).unwrap(), before);
     }
 
     /// The keys of every re-key note in the store, readable or not.

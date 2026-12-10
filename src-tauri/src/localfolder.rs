@@ -5474,18 +5474,7 @@ mod tests {
     /// The routes' state: a store with a vault runtime, so the lock, the manifest and the Rebuild
     /// flag are the real ones. No sidecar: a conversion fails, as it may in the field.
     fn route_state(dir: &Path) -> AppState {
-        let conn = crate::db::open(&dir.join("pm.sqlite"), STORE_KEY).unwrap();
-        let sidecar = crate::sidecar::SidecarManager::new(crate::sidecar::SidecarPaths {
-            source_dir: dir.join("sidecar"),
-            venv_dir: dir.join("venv"),
-        });
-        let vault = dir.join("vault-root");
-        std::fs::create_dir_all(&vault).unwrap();
-        let meta = crate::vault::ensure_device_meta(&vault).unwrap();
-        let resolved = crate::vault::resolve_layout(&vault, None);
-        let master = crate::vault::master_from_db_key_hex(STORE_KEY).unwrap();
-        let runtime = crate::VaultRuntime::build(&resolved, &meta, &master);
-        AppState::new(Some(conn), Some(runtime), sidecar, None, None)
+        AppState::for_tests(dir, STORE_KEY)
     }
 
     fn folder_at(root: &Path) -> LocalRoot {

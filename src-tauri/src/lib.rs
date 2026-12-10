@@ -815,6 +815,25 @@ impl AppState {
         }
     }
 
+    /// A state over a fresh store in `dir` (keyed by `db_key`) with its vault runtime, as an open
+    /// leaves it: the real lock, manifest and Rebuild flag. No sidecar is installed, so a conversion
+    /// or an embedding fails, as it may in the field.
+    #[cfg(test)]
+    pub(crate) fn for_tests(dir: &std::path::Path, db_key: &str) -> Self {
+        let conn = db::open(&dir.join("pm.sqlite"), db_key).unwrap();
+        let sidecar = SidecarManager::new(sidecar::SidecarPaths {
+            source_dir: dir.join("sidecar"),
+            venv_dir: dir.join("venv"),
+        });
+        let vault_root = dir.join("vault-root");
+        std::fs::create_dir_all(&vault_root).unwrap();
+        let meta = vault::ensure_device_meta(&vault_root).unwrap();
+        let resolved = vault::resolve_layout(&vault_root, None);
+        let master = vault::master_from_db_key_hex(db_key).unwrap();
+        let runtime = VaultRuntime::build(&resolved, &meta, &master);
+        Self::new(Some(conn), Some(runtime), sidecar, None, None)
+    }
+
     /// Mark the user as active right now. Bumped on a chat send, on ingest, and — via the
     /// `mark_activity` command (F-08) — on any real webview interaction (reading, scrolling,
     /// triaging, editing), so every idle-gated background job backs off during active use, not only
