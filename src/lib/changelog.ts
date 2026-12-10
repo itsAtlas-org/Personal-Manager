@@ -27,8 +27,9 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "3.218.3-alpha",
     date: "2026-12-10",
     highlights: [
-      "Rename a file in a folder PM keeps up with (Settings › Connectors › Local folders) and Documents now shows the new name. Before, it kept the old name until the file itself changed. A document with a title of its own keeps that title.",
-      "Move a folder into one PM keeps up with and its files now show in Documents within seconds. Before, they could take up to 15 minutes, or until you pressed Sync now.",
+      "Rename a file in a folder PM keeps up with (Settings › Connectors › Local folders) and Documents now shows the new name, even if it is open at the time. Before, it kept the old name until the file itself changed. A document with a title of its own keeps that title.",
+      "An open Documents page now also follows a file in such a folder being deleted or moved out, within seconds, instead of only the next time you open it.",
+      "Move a folder into one PM keeps up with and its files now show in Documents within seconds, or within a minute when you move in several one after another. Before, they could take up to 15 minutes, or until you pressed Sync now.",
       "A new PM whose first documents came from a folder or a cloud account no longer asks you to rebuild the search index. Nothing needed rebuilding.",
     ],
   },
