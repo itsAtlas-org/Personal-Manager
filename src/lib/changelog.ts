@@ -27,6 +27,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "3.218.4-alpha",
     date: "2026-12-10",
     highlights: [
+      'Many editors and sync apps save a file by writing a new copy and swapping it in. In a folder PM keeps up with (Settings › Connectors › Local folders), a file saved that way now keeps its document, with its project, labels and review, whether PM was open or closed at the time. Before, it became a second, unsorted document, and the first was later marked "Source missing". If an earlier version left you such a pair, delete the newer copy in Documents and press Sync now for that folder: the original takes the file back.',
+      "A Google Drive file PM knew under two ids (one in a shared drive, or one shared with you that is also in your own Drive) no longer asks to be re-indexed in the reader after PM joins the two. PM reads the file again by itself.",
+      "Keeping up with a whole disk works properly now: PM skips the system's own folders there (lost+found on Linux, System Volume Information and the Recycle Bin on Windows). Before, one of those that PM could not open could keep it from noticing files deleted while it was closed.",
+      "A link to a file in the same folder no longer makes that document's name switch back and forth between the link and the file.",
       "A mod that came with a restored backup, or with a vault you opened on another computer, now waits until you have read the Mods notice on that computer. Its tab shows the notice first, and I understand opens the mod. Before, the mod ran there straight away.",
       "Under the hood: on Windows, PM now gives its main thread the same amount of stack as it has on Linux and Mac. It is a safeguard against the kind of crash fixed in 3.218.3.",
       "Under the hood: routine updates to libraries PM is built with. One of them makes PM stricter about a mod file whose zip headers repeat themselves; nothing else changes in how PM looks or works.",
