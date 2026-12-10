@@ -427,12 +427,15 @@ pub fn plan_file(
 // --- live watcher: reduce a debounced fs event to a per-file change (pure) ----
 
 /// A filesystem change already reduced from a debounced [`notify`] event to what the reconcile acts
-/// on. `Upsert` covers both a create and a modify (the reconcile decides Add vs re-embed vs touch from
-/// the file's persisted state); a `Renamed` carries both endpoints so the processor can repoint the
-/// item by its stable OS id (upsert `to`, then a remove of `from` that no-ops when the id was
-/// preserved, or soft-deletes the orphan when the file was only path-keyed).
+/// on. `Arrived` (a create, or a path renamed in from somewhere unwatched) and `Upsert` (any other
+/// modify) are handled alike for a file: the reconcile decides Add vs re-embed vs touch from its
+/// persisted state. They differ only for a DIRECTORY, where an arrival can bring files no event will
+/// ever name (#1204) and a modify is noise; see [`dir_arrival`]. A `Renamed` carries both endpoints so
+/// the processor can repoint the item by its stable OS id (upsert `to`, then a remove of `from` that
+/// no-ops when the id was preserved, or soft-deletes the orphan when the file was only path-keyed).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FsChange {
+    Arrived(PathBuf),
     Upsert(PathBuf),
     Removed(PathBuf),
     Renamed { from: PathBuf, to: PathBuf },
@@ -446,7 +449,7 @@ pub enum FsChange {
 /// catches the deletion.
 pub fn classify_event(kind: &EventKind, paths: &[PathBuf]) -> Vec<FsChange> {
     match kind {
-        EventKind::Create(_) => paths.iter().cloned().map(FsChange::Upsert).collect(),
+        EventKind::Create(_) => paths.iter().cloned().map(FsChange::Arrived).collect(),
         // The debouncer stitches a rename into one `Both` event carrying [from, to].
         EventKind::Modify(ModifyKind::Name(RenameMode::Both)) if paths.len() >= 2 => {
             vec![FsChange::Renamed {
@@ -454,14 +457,18 @@ pub fn classify_event(kind: &EventKind, paths: &[PathBuf]) -> Vec<FsChange> {
                 to: paths[1].clone(),
             }]
         }
-        // A half-rename that couldn't be paired: the `From` side is gone, the `To` side arrived.
+        // A half-rename that couldn't be paired: the `From` side is gone, the `To` side arrived. An
+        // unpaired `To` is what a move IN from outside the watched tree looks like on Linux and
+        // Windows; macOS reports every rename as `Any`, and an unpaired one that still exists is a move
+        // in there (one that no longer exists finds nothing to index).
         EventKind::Modify(ModifyKind::Name(RenameMode::From)) => {
             paths.iter().cloned().map(FsChange::Removed).collect()
         }
-        EventKind::Modify(ModifyKind::Name(RenameMode::To)) => {
-            paths.iter().cloned().map(FsChange::Upsert).collect()
+        EventKind::Modify(ModifyKind::Name(RenameMode::To | RenameMode::Any)) => {
+            paths.iter().cloned().map(FsChange::Arrived).collect()
         }
-        // Any other modify (data, metadata, an unplaceable name change) → re-check the path.
+        // Any other modify (data, metadata, an unplaceable name change) → re-check the path. Never an
+        // arrival: Windows reports a directory's last-write time on every change inside it.
         EventKind::Modify(_) => paths.iter().cloned().map(FsChange::Upsert).collect(),
         EventKind::Remove(_) => paths.iter().cloned().map(FsChange::Removed).collect(),
         EventKind::Access(_) => Vec::new(),
@@ -527,6 +534,20 @@ pub fn walk_admits_file(rel: &Path, exclude: &[String]) -> bool {
     comps.len() <= MAX_WALK_DEPTH
         && !comps.iter().take(dir_count).any(|c| {
             matches!(c, std::path::Component::Normal(os) if is_ignored_dir(&os.to_string_lossy()))
+        })
+        && !is_excluded(rel, exclude)
+}
+
+/// The walk's gates for a root-relative DIRECTORY: [`walk_into`] reads one only when it is strictly
+/// below the root, above the depth cap, has no ignored name on the way down (its own included) and is
+/// not in an excluded subtree. The directory twin of [`walk_admits_file`], for [`dir_arrival`]: a
+/// directory the walk would skip is never a reason to run it.
+pub fn walk_enters_dir(rel: &Path, exclude: &[String]) -> bool {
+    let comps: Vec<_> = rel.components().collect();
+    !comps.is_empty()
+        && comps.len() < MAX_WALK_DEPTH
+        && comps.iter().all(|c| {
+            matches!(c, std::path::Component::Normal(os) if !is_ignored_dir(&os.to_string_lossy()))
         })
         && !is_excluded(rel, exclude)
 }
@@ -2060,7 +2081,22 @@ pub fn spawn_local_watcher(app: AppHandle) {
     // Processor: apply each debounced batch as it arrives (prompt, not tied to the manager's tick).
     tauri::async_runtime::spawn(async move {
         while let Some(res) = rx.recv().await {
-            process_local_watch_batch(&app, res).await;
+            // The folders a directory ARRIVED in (#1204), reconciled once the batches are applied.
+            let mut arrived = std::collections::BTreeSet::new();
+            process_local_watch_batch(&app, res, &mut arrived).await;
+            // Fold in every batch already waiting (one that queued behind the last reconcile, or a copy
+            // still landing) before reconciling, so a burst of arrivals costs one pass per folder and
+            // the pass starts after the last of them: the trailing run, without a timer.
+            while let Ok(more) = rx.try_recv() {
+                process_local_watch_batch(&app, more, &mut arrived).await;
+            }
+            for key in arrived {
+                // Awaited here rather than spawned: the walk would otherwise race this processor's own
+                // per-file reconcile over the same new files (a copied tree raises a create for each),
+                // and both would ingest one. Single-flight: with a sync already running, this queues one
+                // follow-up pass for the folder and returns.
+                let _ = local_sync_core(&app, Some(key)).await;
+            }
         }
     });
 }
@@ -2168,8 +2204,13 @@ fn manage_local_watches(
 
 /// Apply one debounced batch of filesystem events. Quiet while the vault is locked or the engine
 /// isn't ready (a catch-up sweep heals on the next unlock). Emits `local://changed` once if anything
-/// in the batch altered the index, so a UI can refresh.
-async fn process_local_watch_batch(app: &AppHandle, res: DebounceEventResult) {
+/// in the batch altered the index, so a UI can refresh. Adds to `arrived` the key of every tracked
+/// folder a directory arrived in, for the processor to reconcile once the batch is applied.
+async fn process_local_watch_batch(
+    app: &AppHandle,
+    res: DebounceEventResult,
+    arrived: &mut std::collections::BTreeSet<String>,
+) {
     let ready = {
         let state = app.state::<AppState>();
         state.conn().is_ok() && state.sidecar.is_ready()
@@ -2210,6 +2251,9 @@ async fn process_local_watch_batch(app: &AppHandle, res: DebounceEventResult) {
     let mut touched = false;
     for event in events {
         for change in classify_event(&event.event.kind, &event.event.paths) {
+            if let Some(key) = dir_arrival(&change, &roots) {
+                arrived.insert(key);
+            }
             match handle_fs_change(app, change, &roots).await {
                 Ok(true) => touched = true,
                 Ok(false) => {}
@@ -2229,13 +2273,18 @@ async fn process_local_watch_batch(app: &AppHandle, res: DebounceEventResult) {
 ///
 /// Both endpoints of a rename/removal can be a DIRECTORY, and no single item's `external_ref` (always
 /// a file's absolute path) can ever match one — so those two arms fan out over the stored refs beneath
-/// the directory ([`rename_local_dir`] / [`remove_local_dir`]). `Upsert` deliberately does NOT: notify's
-/// Windows backend reports directory LAST_WRITE constantly, and a scoped fan-out per event would be a
-/// hot-path regression. A folder moved *into* a tracked root therefore still waits for the periodic
-/// walk (a copy emits per-file creates, so only same-filesystem moves are affected).
+/// the directory ([`rename_local_dir`] / [`remove_local_dir`]). `Upsert` and `Arrived` deliberately do
+/// NOT fan out per event: notify's Windows backend reports directory LAST_WRITE constantly, and a
+/// scoped fan-out per event would be a hot-path regression. A directory that ARRIVED instead (a
+/// create, a move in from outside the tracked folder, a rename in from another tracked folder; never a
+/// plain modify, so that noise stays ignored) is picked out by [`dir_arrival`] before this runs, and
+/// the processor runs the folder's own reconcile for it once the batch is applied (#1204): a same-disk
+/// move raises one event for the directory and none for the files it brings.
 async fn handle_fs_change(app: &AppHandle, change: FsChange, roots: &[LocalRoot]) -> Result<bool> {
     match change {
-        FsChange::Upsert(path) => upsert_local_path(app, &path, roots).await,
+        FsChange::Arrived(path) | FsChange::Upsert(path) => {
+            upsert_local_path(app, &path, roots).await
+        }
         FsChange::Removed(path) => {
             // Try the exact ref first (cheap, and the overwhelmingly common case). A gone path can't be
             // stat'd, so a directory is only recognisable as a prefix of the refs we stored.
@@ -2256,9 +2305,34 @@ async fn handle_fs_change(app: &AppHandle, change: FsChange, roots: &[LocalRoot]
     }
 }
 
+/// The tracked folder a directory ARRIVAL owes a reconcile to (#1204), or `None`.
+///
+/// An arrival is a [`FsChange::Arrived`], or a directory renamed in from ANOTHER tracked folder (the
+/// case [`rename_local_dir`] hands to [`remove_local_dir`]: re-keying those items into this folder is
+/// the walk's job). Only when the path is a real directory now (a symlink is not: the walk never
+/// follows one), the walk would enter it ([`walk_enters_dir`]), and it holds something: an empty one
+/// ("New folder" in a file manager) has nothing to index, and whatever lands in it later raises its
+/// own event.
+fn dir_arrival(change: &FsChange, roots: &[LocalRoot]) -> Option<String> {
+    let path = match change {
+        FsChange::Arrived(path) => path,
+        FsChange::Renamed { from, to }
+            if folder_of(from, roots).map(|f| f.key) != folder_of(to, roots).map(|f| f.key) =>
+        {
+            to
+        }
+        _ => return None,
+    };
+    let LocalRoot { key, root, exclude } = folder_of(path, roots)?;
+    let rel = path.strip_prefix(&root).ok()?;
+    let is_dir = std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
+    let holds_something = || std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_some());
+    (is_dir && walk_enters_dir(rel, &exclude) && holds_something()).then_some(key)
+}
+
 /// Reconcile a created/modified path: place it to its folder, key it by OS file id, and run the shared
-/// present-file reconcile. Ignores directories and filtered files (their child file events carry the
-/// real changes). Returns whether it ingested or re-embedded.
+/// present-file reconcile. Ignores directories (a directory that arrived is [`dir_arrival`]'s) and
+/// filtered files. Returns whether it ingested or re-embedded.
 async fn upsert_local_path(
     app: &AppHandle,
     path: &std::path::Path,
@@ -2355,7 +2429,8 @@ async fn remove_local_path(
 ///
 /// A subtree that moved BETWEEN tracked roots, or one whose source wasn't strictly below its root, is
 /// handed to [`remove_local_dir`] instead: re-keying every item into the other folder's
-/// `local:<key>:` namespace is the walk's job, and it does it correctly.
+/// `local:<key>:` namespace is the walk's job, and it does it correctly. [`dir_arrival`] counts that
+/// move as an arrival, so the processor runs the destination folder's walk once the batch is applied.
 async fn rename_local_dir(
     app: &AppHandle,
     from: &Path,
@@ -3200,10 +3275,27 @@ mod tests {
     #[test]
     fn classify_maps_create_modify_and_delete_to_a_per_file_change() {
         let p = PathBuf::from("/root/a.md");
-        // A create and any modify both re-check the path (Add vs re-embed is the reconcile's call).
+        // A create and any modify both re-check the path (Add vs re-embed is the reconcile's call). A
+        // create is an ARRIVAL, which matters only if the path turns out to be a directory (#1204).
         assert_eq!(
             classify_event(
                 &EventKind::Create(CreateKind::File),
+                std::slice::from_ref(&p)
+            ),
+            vec![FsChange::Arrived(p.clone())]
+        );
+        assert_eq!(
+            classify_event(
+                &EventKind::Create(CreateKind::Folder),
+                std::slice::from_ref(&p)
+            ),
+            vec![FsChange::Arrived(p.clone())]
+        );
+        // Windows reports a directory's last-write time as a bare modify on every change inside it:
+        // a plain modify, never an arrival.
+        assert_eq!(
+            classify_event(
+                &EventKind::Modify(ModifyKind::Any),
                 std::slice::from_ref(&p)
             ),
             vec![FsChange::Upsert(p.clone())]
@@ -3255,7 +3347,8 @@ mod tests {
                 to: to.clone(),
             }]
         );
-        // An unpaired half-rename: the From side reads as a removal, the To side as an upsert.
+        // An unpaired half-rename: the From side reads as a removal, the To side as an arrival (a move
+        // in from outside the watched tree, on Linux and Windows).
         assert_eq!(
             classify_event(
                 &EventKind::Modify(ModifyKind::Name(RenameMode::From)),
@@ -3268,7 +3361,137 @@ mod tests {
                 &EventKind::Modify(ModifyKind::Name(RenameMode::To)),
                 std::slice::from_ref(&to)
             ),
-            vec![FsChange::Upsert(to)]
+            vec![FsChange::Arrived(to.clone())]
+        );
+        // macOS reports every rename as `Any`; the debouncer passes an unpaired one through as it came.
+        assert_eq!(
+            classify_event(
+                &EventKind::Modify(ModifyKind::Name(RenameMode::Any)),
+                std::slice::from_ref(&to)
+            ),
+            vec![FsChange::Arrived(to)]
+        );
+    }
+
+    #[test]
+    fn walk_enters_dir_applies_the_walks_own_directory_gates() {
+        let none: Vec<String> = Vec::new();
+        assert!(walk_enters_dir(Path::new("projects"), &none));
+        assert!(walk_enters_dir(&Path::new("projects").join("2026"), &none));
+        // The tracked folder itself is not below it (an unmounted root is the manager's to handle).
+        assert!(!walk_enters_dir(Path::new(""), &none));
+        // An ignored name anywhere on the way down, its own included.
+        assert!(!walk_enters_dir(Path::new("node_modules"), &none));
+        assert!(!walk_enters_dir(
+            &Path::new("app").join(".git").join("objects"),
+            &none
+        ));
+        assert!(!walk_enters_dir(&Path::new("notes").join(".drafts"), &none));
+        // An excluded subtree, at any depth beneath it; a name that only starts the same is not in it.
+        let ex = vec!["archive".to_string()];
+        assert!(!walk_enters_dir(Path::new("archive"), &ex));
+        assert!(!walk_enters_dir(&Path::new("archive").join("2019"), &ex));
+        assert!(walk_enters_dir(Path::new("archived"), &ex));
+        // The depth cap: `walk_into` reads a directory only above MAX_WALK_DEPTH.
+        let deep = |n: usize| (0..n).map(|i| format!("d{i}")).collect::<PathBuf>();
+        assert!(walk_enters_dir(&deep(MAX_WALK_DEPTH - 1), &none));
+        assert!(!walk_enters_dir(&deep(MAX_WALK_DEPTH), &none));
+    }
+
+    #[test]
+    fn a_directory_that_arrives_holding_files_owes_its_folder_a_walk() {
+        // #1204: a folder moved into a tracked one on the same disk raises ONE event, for the folder,
+        // and none for the files it brings, so nothing indexed them until the 15-minute poll.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("watched");
+        let other = dir.path().join("also-watched");
+        let with_file = |d: &Path| {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("one.md"), "x").unwrap();
+        };
+        let moved = root.join("moving-folder");
+        with_file(&moved);
+        with_file(&root.join("node_modules").join("pkg"));
+        with_file(&root.join("skipped"));
+        with_file(&dir.path().join("loose"));
+        std::fs::create_dir_all(root.join("empty")).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let roots = vec![
+            LocalRoot {
+                key: "w".into(),
+                root: root.clone(),
+                exclude: vec!["skipped".into()],
+            },
+            LocalRoot {
+                key: "o".into(),
+                root: other.clone(),
+                exclude: Vec::new(),
+            },
+        ];
+        let arrived = |p: PathBuf| dir_arrival(&FsChange::Arrived(p), &roots);
+        // What the processor does with one debounced event: classify it, then ask each change.
+        let owed_by = |kind: EventKind, p: &PathBuf| -> Vec<String> {
+            classify_event(&kind, std::slice::from_ref(p))
+                .iter()
+                .filter_map(|c| dir_arrival(c, &roots))
+                .collect()
+        };
+
+        // The event `mv` raises on Linux for a folder moved in from outside: an unpaired rename-to.
+        assert_eq!(
+            owed_by(EventKind::Modify(ModifyKind::Name(RenameMode::To)), &moved),
+            vec!["w".to_string()]
+        );
+        // Windows' bare modify on the same directory owes nothing.
+        assert!(owed_by(EventKind::Modify(ModifyKind::Any), &moved).is_empty());
+        // Moved or copied in, holding a file: the folder's reconcile is owed.
+        assert_eq!(arrived(moved.clone()), Some("w".to_string()));
+        // The same directory merely modified (Windows' last-write noise) is not an arrival.
+        assert_eq!(dir_arrival(&FsChange::Upsert(moved.clone()), &roots), None);
+        // Renamed in from ANOTHER tracked folder is one; within this folder it is `rename_local_dir`'s
+        // repoint, and nothing new arrived.
+        let renamed = |from: PathBuf| {
+            dir_arrival(
+                &FsChange::Renamed {
+                    from,
+                    to: moved.clone(),
+                },
+                &roots,
+            )
+        };
+        assert_eq!(renamed(other.join("moving-folder")), Some("w".to_string()));
+        assert_eq!(renamed(root.join("old-name")), None);
+        // Nothing for an empty folder, a file, a folder the walk skips, a path already gone again,
+        // one outside every tracked folder, or the tracked folder itself.
+        assert_eq!(arrived(root.join("empty")), None);
+        assert_eq!(arrived(moved.join("one.md")), None);
+        assert_eq!(arrived(root.join("node_modules")), None);
+        assert_eq!(arrived(root.join("skipped")), None);
+        assert_eq!(arrived(root.join("gone")), None);
+        assert_eq!(arrived(dir.path().join("loose")), None);
+        assert_eq!(arrived(root.clone()), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_directory_never_owes_a_walk() {
+        // The walk never follows a directory symlink below the root, so one arriving is no reason to
+        // run it. Unix-only: creating a symlink on Windows needs a privilege CI does not have.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("watched");
+        let target = dir.path().join("target-folder");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("one.md"), "x").unwrap();
+        std::os::unix::fs::symlink(&target, root.join("link")).unwrap();
+        let roots = vec![LocalRoot {
+            key: "w".into(),
+            root: root.clone(),
+            exclude: Vec::new(),
+        }];
+        assert_eq!(
+            dir_arrival(&FsChange::Arrived(root.join("link")), &roots),
+            None
         );
     }
 
