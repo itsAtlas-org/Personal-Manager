@@ -2016,16 +2016,23 @@ const LOCAL_HEAL_MIN_GAP_SECS: u64 = 60;
 /// and is walked this long after it.
 const ARRIVAL_QUIET_SECS: u64 = 5;
 
-/// Which owed arrival walks may start now, and how long to wait before asking again (#1204).
+/// Which owed arrival walks may start now, and how long to wait before asking again (#1204). `owed`
+/// maps each folder that owes a walk to when it FIRST became owed.
 ///
-/// A folder's walk waits for `ARRIVAL_QUIET_SECS` with no watcher batch, and for
-/// `LOCAL_HEAL_MIN_GAP_SECS` since that folder's last arrival walk started, so a long inflow (a cloud
-/// client's first sync, a build writing `dist/` on every run) costs a walk a minute at most rather than
-/// one after another. Nothing starts while a Rebuild runs. Nothing is ever dropped either: a folder
-/// that may not start yet comes back in the wait, so its walk TRAILS the burst, and the caller keeps it
-/// owed until it runs. Pure (the clock and the Rebuild flag are arguments), so the timing is testable.
+/// What is guaranteed, outside a Rebuild:
+/// - a folder's walk waits until the watcher has gone `ARRIVAL_QUIET_SECS` without a batch (from any
+///   tracked folder), so a copy or download still landing is not read half-written;
+/// - but never longer than `LOCAL_HEAL_MIN_GAP_SECS` after the folder became owed, however busy the
+///   watcher stays (a download, a log, a build or a sync client in another tracked folder);
+/// - and never sooner than `LOCAL_HEAL_MIN_GAP_SECS` after that folder's last arrival walk started.
+///
+/// So a folder is walked within a minute of the first arrival it owes (its last walk started before
+/// that arrival, so its floor ends sooner), and at most once a minute. Nothing starts while a Rebuild
+/// runs, and nothing is ever dropped: a folder that may not start yet comes back in the wait, so its
+/// walk TRAILS the burst, and the caller keeps it owed until it runs. Pure (the clock and the Rebuild
+/// flag are arguments), so the timing is testable.
 fn arrival_walks_due(
-    owed: &std::collections::BTreeSet<String>,
+    owed: &std::collections::BTreeMap<String, Instant>,
     last_batch: Instant,
     last_walk: &HashMap<String, Instant>,
     rebuilding: bool,
@@ -2040,8 +2047,9 @@ fn arrival_walks_due(
     }
     let mut due = Vec::new();
     let mut wait: Option<Duration> = None;
-    for key in owed {
-        let quiet = last_batch + Duration::from_secs(ARRIVAL_QUIET_SECS);
+    for (key, owed_since) in owed {
+        let quiet = (last_batch + Duration::from_secs(ARRIVAL_QUIET_SECS))
+            .min(*owed_since + Duration::from_secs(LOCAL_HEAL_MIN_GAP_SECS));
         let floor = last_walk
             .get(key)
             .map(|t| *t + Duration::from_secs(LOCAL_HEAL_MIN_GAP_SECS));
@@ -2156,9 +2164,9 @@ pub fn spawn_local_watcher(app: AppHandle) {
 
     // Processor: apply each debounced batch as it arrives (prompt, not tied to the manager's tick).
     tauri::async_runtime::spawn(async move {
-        // The folders a directory ARRIVED in that still owe a walk (#1204), when each last had one,
-        // and when the last batch was applied: what `arrival_walks_due` decides from.
-        let mut owed = std::collections::BTreeSet::new();
+        // The folders a directory ARRIVED in that still owe a walk (#1204) and since when, when each
+        // last had one, and when the last batch was applied: what `arrival_walks_due` decides from.
+        let mut owed = std::collections::BTreeMap::new();
         let mut last_walk: HashMap<String, Instant> = HashMap::new();
         let mut last_batch = Instant::now();
         loop {
@@ -2299,11 +2307,12 @@ fn manage_local_watches(
 /// Apply one debounced batch of filesystem events. Quiet while the vault is locked or the engine
 /// isn't ready (a catch-up sweep heals on the next unlock). Emits `local://changed` once if anything
 /// in the batch altered the index, so a UI can refresh. Adds to `arrived` the key of every tracked
-/// folder a directory arrived in, for the processor to walk once the watcher has gone quiet.
+/// folder a directory arrived in (and when, if it was not owed already), for the processor to walk
+/// once the watcher has gone quiet, or a minute on at the latest.
 async fn process_local_watch_batch(
     app: &AppHandle,
     res: DebounceEventResult,
-    arrived: &mut std::collections::BTreeSet<String>,
+    arrived: &mut std::collections::BTreeMap<String, Instant>,
 ) {
     let ready = {
         let state = app.state::<AppState>();
@@ -2346,7 +2355,8 @@ async fn process_local_watch_batch(
     for event in events {
         for change in classify_event(&event.event.kind, &event.event.paths) {
             if let Some(key) = dir_arrival(&change, &roots) {
-                arrived.insert(key);
+                // Keep the FIRST time: it is what bounds the wait (`arrival_walks_due`).
+                arrived.entry(key).or_insert_with(Instant::now);
             }
             match handle_fs_change(app, change, &roots).await {
                 Ok(true) => touched = true,
@@ -2373,10 +2383,11 @@ async fn process_local_watch_batch(
 /// create, a move in from outside the tracked folder, a rename in from another tracked folder or from
 /// a subfolder the walk skips; never a plain modify, so that noise stays ignored) is picked out by
 /// [`dir_arrival`] before this runs, and the processor runs the folder's own reconcile for it once the
-/// watcher has gone quiet ([`arrival_walks_due`], #1204): a same-disk move raises one event for the
-/// directory and none for the files it brings.
+/// watcher has gone quiet, or a minute on at the latest ([`arrival_walks_due`], #1204): a same-disk
+/// move raises one event for the directory and none for the files it brings. An arrival whose path is
+/// already gone is a removal ([`gone_arrival_is_a_removal`]).
 async fn handle_fs_change(app: &AppHandle, change: FsChange, roots: &[LocalRoot]) -> Result<bool> {
-    match change {
+    match gone_arrival_is_a_removal(change) {
         FsChange::Arrived(path) | FsChange::Upsert(path) => {
             upsert_local_path(app, &path, roots).await
         }
@@ -2397,6 +2408,31 @@ async fn handle_fs_change(app: &AppHandle, change: FsChange, roots: &[LocalRoot]
             let removed = remove_local_path(app, &from, roots).await?;
             Ok(upserted || removed)
         }
+    }
+}
+
+/// An [`FsChange::Arrived`] whose path no longer exists becomes a [`FsChange::Removed`]; every other
+/// change passes through. macOS reports every rename as `RenameMode::Any`, and one that LEAVES the
+/// tracked folder (moved elsewhere, or to the Trash from Finder) has no partner inside the watched
+/// tree, so the debouncer hands over the old path unpaired, which [`classify_event`] can only read as
+/// an arrival. For a path that is gone, a removal is the truth on every OS: the removal arm soft-deletes
+/// the item stored at it, or every item beneath it for a folder. Only a path that is NOT FOUND counts as
+/// gone: one that will not stat for another reason keeps its item, as before.
+///
+/// An unpaired rename INSIDE the folder on macOS then arrives as two changes, old path and new. Old
+/// first: its item goes `source_missing`, then the new path's arrival finds the same OS file id, so the
+/// same row comes back (`came_back`) and is repointed. New first: the row is repointed, and the old
+/// path then matches no stored ref (and no directory of them), so nothing is touched. Either way one
+/// row, no orphan.
+fn gone_arrival_is_a_removal(change: FsChange) -> FsChange {
+    match change {
+        FsChange::Arrived(path)
+            if std::fs::symlink_metadata(&path)
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            FsChange::Removed(path)
+        }
+        other => other,
     }
 }
 
@@ -2544,7 +2580,8 @@ async fn remove_local_path(
 /// A subtree that moved BETWEEN tracked roots, or one whose source wasn't strictly below its root, is
 /// handed to [`remove_local_dir`] instead: re-keying every item into the other folder's
 /// `local:<key>:` namespace is the walk's job, and it does it correctly. [`dir_arrival`] counts that
-/// move as an arrival, so the processor runs the destination folder's walk once the watcher goes quiet.
+/// move as an arrival, so the processor runs the destination folder's walk once the watcher goes quiet
+/// (a minute on at the latest).
 async fn rename_local_dir(
     app: &AppHandle,
     from: &Path,
@@ -3651,8 +3688,9 @@ mod tests {
         assert_eq!(arrived(&repo), Some("w".to_string()));
     }
 
-    fn owed(keys: &[&str]) -> std::collections::BTreeSet<String> {
-        keys.iter().map(|k| k.to_string()).collect()
+    /// Folders owing an arrival walk, each since `since`.
+    fn owed(keys: &[&str], since: Instant) -> std::collections::BTreeMap<String, Instant> {
+        keys.iter().map(|k| (k.to_string(), since)).collect()
     }
 
     #[test]
@@ -3664,22 +3702,22 @@ mod tests {
 
         // Nothing owed: wait for the next batch, however long.
         assert_eq!(
-            arrival_walks_due(&owed(&[]), t0, &none, false, t0),
+            arrival_walks_due(&owed(&[], t0), t0, &none, false, t0),
             (Vec::new(), None)
         );
         // A first arrival runs once the watcher has been quiet for the quiet period, not before, so a
         // copy still landing is not walked half-written.
         assert_eq!(
-            arrival_walks_due(&owed(&["w"]), t0, &none, false, t0),
+            arrival_walks_due(&owed(&["w"], t0), t0, &none, false, t0),
             (Vec::new(), Some(quiet))
         );
         assert_eq!(
-            arrival_walks_due(&owed(&["w"]), t0, &none, false, t0 + quiet),
+            arrival_walks_due(&owed(&["w"], t0), t0, &none, false, t0 + quiet),
             (vec!["w".to_string()], None)
         );
         // A batch landing later pushes it back: the walk starts after the LAST of a burst.
         assert_eq!(
-            arrival_walks_due(&owed(&["w"]), t0 + secs(3), &none, false, t0 + quiet),
+            arrival_walks_due(&owed(&["w"], t0), t0 + secs(3), &none, false, t0 + quiet),
             (Vec::new(), Some(secs(3)))
         );
     }
@@ -3688,7 +3726,6 @@ mod tests {
     fn a_second_arrival_walk_trails_the_floor_and_is_never_dropped() {
         let t0 = Instant::now();
         let secs = Duration::from_secs;
-        let just_w = owed(&["w"]);
         let quiet = secs(ARRIVAL_QUIET_SECS);
         let floor = secs(LOCAL_HEAL_MIN_GAP_SECS);
 
@@ -3696,6 +3733,7 @@ mod tests {
         // dropped, and never a second walk straight after the first.
         let walked: HashMap<String, Instant> = [("w".to_string(), t0)].into();
         let later_batch = t0 + secs(20);
+        let just_w = owed(&["w"], later_batch);
         assert_eq!(
             arrival_walks_due(&just_w, later_batch, &walked, false, later_batch + quiet),
             (Vec::new(), Some(floor - secs(20) - quiet))
@@ -3707,8 +3745,87 @@ mod tests {
 
         // Two folders: the one that may run does, and the wait is what the other has left.
         assert_eq!(
-            arrival_walks_due(&owed(&["o", "w"]), t0, &walked, false, t0 + quiet),
+            arrival_walks_due(&owed(&["o", "w"], t0), t0, &walked, false, t0 + quiet),
             (vec!["o".to_string()], Some(floor - quiet))
+        );
+    }
+
+    #[test]
+    fn an_arrival_whose_path_is_gone_is_followed_as_a_removal() {
+        // macOS reports every rename as `Any`; a file or folder moved out of the tracked folder (or to
+        // the Trash from Finder) arrives unpaired with its OLD path, and was dropped as a vanished
+        // arrival, so nothing was soft-deleted until the next walk.
+        let dir = tempfile::tempdir().unwrap();
+        let here = dir.path().join("kept.md");
+        std::fs::write(&here, "x").unwrap();
+        let folder = dir.path().join("kept-folder");
+        std::fs::create_dir_all(&folder).unwrap();
+        let gone = dir.path().join("moved-to-the-trash.md");
+        let gone_folder = dir.path().join("moved-out-folder");
+        // What the processor does with one debounced event: classify, then route.
+        let routed = |kind: EventKind, p: &PathBuf| -> Vec<FsChange> {
+            classify_event(&kind, std::slice::from_ref(p))
+                .into_iter()
+                .map(gone_arrival_is_a_removal)
+                .collect()
+        };
+        let any_rename = || EventKind::Modify(ModifyKind::Name(RenameMode::Any));
+        assert_eq!(
+            routed(any_rename(), &gone),
+            vec![FsChange::Removed(gone.clone())]
+        );
+        assert_eq!(
+            routed(any_rename(), &gone_folder),
+            vec![FsChange::Removed(gone_folder.clone())]
+        );
+        // A path that is still there is a real arrival, file or folder.
+        assert_eq!(
+            routed(any_rename(), &here),
+            vec![FsChange::Arrived(here.clone())]
+        );
+        assert_eq!(
+            routed(EventKind::Create(CreateKind::Folder), &folder),
+            vec![FsChange::Arrived(folder.clone())]
+        );
+        // Only an arrival is rerouted: a plain modify of a gone path stays as it was.
+        assert_eq!(
+            gone_arrival_is_a_removal(FsChange::Upsert(gone.clone())),
+            FsChange::Upsert(gone.clone())
+        );
+    }
+
+    #[test]
+    fn a_busy_watcher_delays_an_arrival_walk_by_a_minute_at_most() {
+        // A download, a log or a build in another tracked folder keeps batches coming under the quiet
+        // period apart; the walk a moved-in folder owes must not wait for all of it to stop.
+        let t0 = Instant::now();
+        let secs = Duration::from_secs;
+        let floor = secs(LOCAL_HEAL_MIN_GAP_SECS);
+        // When the walk first comes due under a batch every second for two minutes, the folder having
+        // become owed at `since` and its last arrival walk (if any) having started at `walked`.
+        let first_due = |since: Instant, walked: &HashMap<String, Instant>| {
+            (0..=120u64).find(|s| {
+                let now = since + secs(*s);
+                let (due, _) = arrival_walks_due(&owed(&["w"], since), now, walked, false, now);
+                due == vec!["w".to_string()]
+            })
+        };
+        assert_eq!(
+            first_due(t0, &HashMap::new()),
+            Some(LOCAL_HEAL_MIN_GAP_SECS)
+        );
+        // A folder walked ten seconds before this arrival: still a minute after the arrival, no later.
+        let walked: HashMap<String, Instant> = [("w".to_string(), t0)].into();
+        assert_eq!(
+            first_due(t0 + secs(10), &walked),
+            Some(LOCAL_HEAL_MIN_GAP_SECS)
+        );
+        // And the wait it reports while busy is what is left of that minute, not another quiet spell.
+        let since = t0;
+        let now = since + secs(59);
+        assert_eq!(
+            arrival_walks_due(&owed(&["w"], since), now, &HashMap::new(), false, now),
+            (Vec::new(), Some(floor - secs(59)))
         );
     }
 
@@ -3720,7 +3837,7 @@ mod tests {
         let quiet = Duration::from_secs(ARRIVAL_QUIET_SECS);
         let floor = Duration::from_secs(LOCAL_HEAL_MIN_GAP_SECS);
         assert_eq!(
-            arrival_walks_due(&owed(&["w"]), t0, &HashMap::new(), true, t0 + floor),
+            arrival_walks_due(&owed(&["w"], t0), t0, &HashMap::new(), true, t0 + floor),
             (Vec::new(), Some(quiet))
         );
     }
