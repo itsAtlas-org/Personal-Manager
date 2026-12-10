@@ -1459,9 +1459,9 @@ fn adopt_replaced_files(
 
 /// The presence sets the watcher's path continuity asks ([`successor`]): per tracked folder, the ids
 /// its last walk found (`None` when that walk could not see everything) and when the walk started. A
-/// walk that started after an event happened answers for that event, so a batch of replaced files (a
-/// checkout or a pull, a sync client, an archive unpacked over a folder) costs one walk, not one per
-/// file, and a later batch whose events that walk post-dates reuses it.
+/// walk that started after a batch was handed over answers for every event in it ([`batch_changes`]),
+/// so a batch of replaced files (a checkout or a pull, a sync client, an archive unpacked over a
+/// folder) costs one walk, not one per file.
 pub(crate) struct Presence {
     walks: HashMap<String, (Instant, Option<std::collections::HashSet<String>>)>,
     walker: Walker,
@@ -2807,14 +2807,16 @@ fn heal_if_due(app: &AppHandle) {
 /// vault is locked (the manager drops its watches and the processor skips events; a lock→unlock
 /// re-watches everything and runs a catch-up reconcile for anything changed while away).
 pub fn spawn_local_watcher(app: AppHandle) {
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<DebounceEventResult>();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(Instant, DebounceEventResult)>();
 
     // Manager: owns the debouncer, keeps the watch set matching the registry.
     let manager_app = app.clone();
     tauri::async_runtime::spawn(async move {
         let handler = move |res: DebounceEventResult| {
-            // Forward to the processor; a full channel/closed receiver just means we're shutting down.
-            let _ = tx.send(res);
+            // Forward to the processor, stamped with when the debouncer handed it over: every event in
+            // it happened by then (see `batch_changes`). A full channel/closed receiver just means
+            // we're shutting down.
+            let _ = tx.send((Instant::now(), res));
         };
         // `follow_symlinks(false)`: the periodic walk refuses to descend a symlink, so a watcher that
         // followed them would register (and spend inotify watches on) trees the walk will never index
@@ -2893,8 +2895,10 @@ pub fn spawn_local_watcher(app: AppHandle) {
                     Err(_) => continue,
                 },
             };
-            let Some(res) = next else { return };
-            process_local_watch_batch(&app, res, &mut owed, &presence).await;
+            let Some((handed_over, res)) = next else {
+                return;
+            };
+            process_local_watch_batch(&app, handed_over, res, &mut owed, &presence).await;
             // Quiet is counted from the END of the batch, so batches that queued while it was applied
             // are taken before any walk starts.
             last_batch = Instant::now();
@@ -3011,6 +3015,7 @@ fn manage_local_watches(
 /// batch's manifest changes are written once, at its end, carrying its adoptions with them.
 async fn process_local_watch_batch(
     app: &AppHandle,
+    handed_over: Instant,
     res: DebounceEventResult,
     arrived: &mut std::collections::BTreeMap<String, Instant>,
     presence: &std::sync::Arc<std::sync::Mutex<Presence>>,
@@ -3052,31 +3057,31 @@ async fn process_local_watch_batch(
         return;
     }
 
-    // A walk older than this answers no event still to come (the debouncer holds an event two
-    // seconds, a busy path's a little longer).
-    presence
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .forget_before(Instant::now() - Duration::from_secs(LOCAL_HEAL_MIN_GAP_SECS));
+    // No walk older than the batch answers for it (see `batch_changes`). `checked_sub`: an `Instant`
+    // a minute back does not exist in the first minute after boot, and the subtraction would panic.
+    if let Some(cutoff) = handed_over.checked_sub(Duration::from_secs(LOCAL_HEAL_MIN_GAP_SECS)) {
+        presence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .forget_before(cutoff);
+    }
     let mut batch = WatchBatch {
         presence: presence.clone(),
-        at: Instant::now(),
+        at: handed_over,
         flusher: connector_sync::ManifestFlusher::new(app),
         owed: Vec::new(),
     };
     let mut touched = false;
-    for event in events {
-        batch.at = event.time;
-        for change in classify_event(&event.event.kind, &event.event.paths) {
-            if let Some(key) = dir_arrival(&change, &roots) {
-                // Keep the FIRST time: it is what bounds the wait (`arrival_walks_due`).
-                arrived.entry(key).or_insert_with(Instant::now);
-            }
-            match handle_fs_change(app, change, &roots, &mut batch).await {
-                Ok(true) => touched = true,
-                Ok(false) => {}
-                Err(e) => eprintln!("local watcher: applying a change failed: {e}"),
-            }
+    for (at, change) in batch_changes(handed_over, &events) {
+        batch.at = at;
+        if let Some(key) = dir_arrival(&change, &roots) {
+            // Keep the FIRST time: it is what bounds the wait (`arrival_walks_due`).
+            arrived.entry(key).or_insert_with(Instant::now);
+        }
+        match handle_fs_change(app, change, &roots, &mut batch).await {
+            Ok(true) => touched = true,
+            Ok(false) => {}
+            Err(e) => eprintln!("local watcher: applying a change failed: {e}"),
         }
     }
     if let Err(e) = batch.flusher.flush() {
@@ -3088,6 +3093,27 @@ async fn process_local_watch_batch(
     if touched {
         let _ = app.emit("local://changed", ());
     }
+}
+
+/// A batch's changes, each with the time path continuity's presence walk must have started after to
+/// answer for it ([`Presence::of`]): when the debouncer handed the batch over, for every change of it.
+///
+/// Not the event's own time. A file written under a temporary name and renamed over the original
+/// reaches the processor as a create of the original's path carrying the TEMPORARY file's creation
+/// time (notify-debouncer-full moves the temporary path's queue onto the destination unchanged), so a
+/// walk that started between that creation and the rename counted as fresh, still listed the old file
+/// and made the replacement a second document. Every event of a batch happened before the batch was
+/// handed over, so one walk started after that answers for all of them: a batch of replaced files
+/// costs one walk. Pure, so a test drives the stamping.
+fn batch_changes(
+    handed_over: Instant,
+    events: &[notify_debouncer_full::DebouncedEvent],
+) -> Vec<(Instant, FsChange)> {
+    events
+        .iter()
+        .flat_map(|e| classify_event(&e.event.kind, &e.event.paths))
+        .map(|change| (handed_over, change))
+        .collect()
 }
 
 /// Route one reduced filesystem change to the shared per-file reconcile. Returns whether the index
@@ -3136,9 +3162,10 @@ async fn handle_fs_change(
     }
 }
 
-/// What the changes of one watcher batch share: the folders' walks path continuity asks (#1211), when
-/// the event being applied happened (a walk that started later answers for it), the manifest flusher
-/// (one write for the batch, which also carries its adoptions), and the folders a change left to a walk.
+/// What the changes of one watcher batch share: the folders' walks path continuity asks (#1211), the
+/// time a walk must have started after to answer for the change being applied ([`batch_changes`]),
+/// the manifest flusher (which also carries the batch's adoptions), and the folders a change left to a
+/// walk.
 struct WatchBatch {
     presence: std::sync::Arc<std::sync::Mutex<Presence>>,
     at: Instant,
@@ -5712,6 +5739,46 @@ mod tests {
         assert_eq!((documents(&state), walks.load(Ordering::SeqCst)), (1, 1));
     }
 
+    /// A debounced create of `path`, as notify reports it, carrying `time`.
+    fn created(path: &Path, time: Instant) -> notify_debouncer_full::DebouncedEvent {
+        notify_debouncer_full::DebouncedEvent::new(
+            notify::Event::new(EventKind::Create(notify::event::CreateKind::File))
+                .add_path(path.to_path_buf()),
+            time,
+        )
+    }
+
+    #[test]
+    fn a_walk_between_the_temporary_files_creation_and_the_rename_does_not_answer_for_it() {
+        // A file written under a temporary name and renamed over the original reaches the watcher as
+        // a create of the original's path carrying the TEMPORARY file's creation time. A presence walk
+        // that started between that creation and the rename still listed the old file; taken as
+        // answering for the event, it made the replacement a second document. The batch is stamped
+        // when it is handed over, so that walk is too old and a new one answers.
+        let (_store, state, tracked, path, old, doc) = filed_file("notes.txt");
+        let folder = folder_at(tracked.path());
+        let temporary_created = Instant::now();
+        let (mut presence, walks) = counted();
+        assert!(presence
+            .of(&folder, temporary_created)
+            .is_some_and(|ids| ids.contains(&old)));
+        let _held = hold(&path);
+        save_by_replace(&path, "notes.txt.tmp", "Revised. Invented.\n");
+        std::thread::sleep(Duration::from_millis(2));
+        let changes = batch_changes(Instant::now(), &[created(&path, temporary_created)]);
+        let [(at, FsChange::Arrived(p))] = changes.as_slice() else {
+            panic!("{changes:?}")
+        };
+        let file = arriving(&folder, p);
+        let arrival = plan_arrival(&state, &folder, &file, *at, &mut presence).unwrap();
+        assert!(
+            matches!(arrival, Arrival::Adopted(ref a) if a.from == old),
+            "{arrival:?}"
+        );
+        assert_eq!(walks.load(Ordering::SeqCst), 2);
+        assert_eq!((id_of(&state, doc), documents(&state)), (file.source_id, 1));
+    }
+
     #[test]
     fn five_hundred_files_replaced_in_one_batch_cost_one_walk() {
         // A checkout, a sync client or an archive unpacked over a folder replaces many tracked files
@@ -5739,10 +5806,17 @@ mod tests {
             std::fs::rename(p.with_extension("tmp"), p).unwrap();
         }
         let (mut presence, walks) = counted();
-        let at = Instant::now();
-        for p in &paths {
+        // The batch as the debouncer hands it over: a create per replaced path, stamped by
+        // `batch_changes` with the hand-over time.
+        let events: Vec<_> = paths.iter().map(|p| created(p, Instant::now())).collect();
+        let changes = batch_changes(Instant::now(), &events);
+        assert_eq!(changes.len(), 500);
+        for (at, change) in changes {
+            let FsChange::Arrived(p) = change else {
+                panic!("{change:?}")
+            };
             let arrival =
-                plan_arrival(&state, &folder, &arriving(&folder, p), at, &mut presence).unwrap();
+                plan_arrival(&state, &folder, &arriving(&folder, &p), at, &mut presence).unwrap();
             assert!(matches!(arrival, Arrival::Adopted(_)), "{arrival:?}");
         }
         assert_eq!(walks.load(Ordering::SeqCst), 1);
