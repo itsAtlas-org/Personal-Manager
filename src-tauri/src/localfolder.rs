@@ -1520,7 +1520,8 @@ pub(crate) enum Arrival {
     Adopted(Adopted),
     /// No document of the folder continues as this file: ingest it.
     New,
-    /// An id PM does not know at a stored path while a Rebuild runs: left to the folder's walk.
+    /// An id PM does not know at a stored path while a Rebuild runs, or in a folder too large to
+    /// walk on the watcher's route: left to the folder's walk.
     Deferred,
 }
 
@@ -1560,6 +1561,23 @@ fn arriving_file(path: &Path, folder: &LocalRoot) -> Option<LocalFile> {
     })
 }
 
+/// Above this many documents a folder is not walked on the watcher's route ([`plan_arrival`]): the
+/// presence walk stats every file (on Windows it opens each one for its id), and the processor waits
+/// for it, every tracked folder's events with it. Such a folder's replaced file is left to its
+/// arrival walk instead ([`Arrival::Deferred`]), which starts once the watcher has been quiet five
+/// seconds, a minute at the latest ([`arrival_walks_due`]), and whose pre-pass adopts it: until then
+/// the document keeps its old text, not a second document.
+const PRESENCE_WALK_MAX_DOCUMENTS: i64 = 20_000;
+
+/// How many locations a tracked folder holds: a range of the UNIQUE `source_id` index.
+fn folder_documents(conn: &Connection, key: &str) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT count(*) FROM document_locations WHERE source_id > ?1 || ':' AND source_id < ?1 || ';'",
+        params![folder_source_id(key)],
+        |r| r.get(0),
+    )?)
+}
+
 /// Path continuity on the watcher's route, the synchronous half (#1211): for a file whose event
 /// happened at `at`, its known state, or, for an id PM does not know at a path a document of its folder
 /// is stored at whose own id is gone from the folder ([`successor`]), that document moved onto it.
@@ -1571,7 +1589,8 @@ fn arriving_file(path: &Path, folder: &LocalRoot) -> Option<LocalFile> {
 /// longer holds), the state is read again and the decision made once more: the id may be known by now,
 /// or the document may continue from where the walk left it. While a Rebuild runs nothing is adopted:
 /// the Rebuild restores from a snapshot of the manifest, and would bring the old id back as a second
-/// document. An incomplete walk proves no absence (I-09.3): the file is new.
+/// document. An incomplete walk proves no absence (I-09.3): the file is new. A folder too large to walk
+/// here ([`PRESENCE_WALK_MAX_DOCUMENTS`]) leaves the file to its arrival walk, as a Rebuild does.
 pub(crate) fn plan_arrival(
     state: &AppState,
     folder: &LocalRoot,
@@ -1581,17 +1600,20 @@ pub(crate) fn plan_arrival(
 ) -> Result<Arrival> {
     let path = file.abs_path.to_string_lossy().to_string();
     for _ in 0..2 {
-        let holders = {
+        let (holders, large) = {
             let conn = state.conn()?;
             if let Some(known) = known_item(&conn, &file.source_id)? {
                 return Ok(Arrival::Known(known));
             }
-            path_holders(&conn, &folder.key, Some(&path))?
+            let holders = path_holders(&conn, &folder.key, Some(&path))?;
+            let large = holders.iter().any(|h| h.anchor)
+                && folder_documents(&conn, &folder.key)? > PRESENCE_WALK_MAX_DOCUMENTS;
+            (holders, large)
         };
         if !holders.iter().any(|h| h.anchor) {
             return Ok(Arrival::New);
         }
-        if state.rebuild_running() {
+        if large || state.rebuild_running() {
             return Ok(Arrival::Deferred);
         }
         let Some(present) = presence.of(folder, at) else {
@@ -1625,7 +1647,8 @@ pub(crate) fn plan_arrival(
 /// left by an older build flips to its older row (see [`successor`]).
 ///
 /// Then the documents the removal makes "Source missing": every one stored at the path except the one
-/// whose own file is there now ([`removal_targets`]), with the state each is reconciled from.
+/// whose own file is there now ([`removal_targets`]), with the state each is reconciled from. None
+/// when the replacement was deferred to the folder's walk: that walk settles the path.
 #[allow(clippy::type_complexity)]
 pub(crate) fn plan_removal(
     state: &AppState,
@@ -1650,6 +1673,11 @@ pub(crate) fn plan_removal(
         }
         None => None,
     };
+    if matches!(first, Some((_, Arrival::Deferred))) {
+        // The replacement waits for the folder's walk, whose pre-pass continues the document: marked
+        // missing now, it would read "Source missing" with its file present until then.
+        return Ok((first, Vec::new()));
+    }
     let live = std::fs::symlink_metadata(path)
         .is_ok()
         .then(|| source_id_for(&folder.key, &file_identity(path, &folder.root)));
@@ -2290,6 +2318,16 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
     };
     // End of a PASS, not the run — accumulate; `run_detached_sync` announces the run once.
     accumulate_local_pass(app, report);
+    // Adoptions a Rebuild deferred (#1211) are owed a walk once it ends; nothing else comes back for
+    // them (the watcher owes walks only for what it saw itself).
+    let deferred: Vec<String> = work
+        .iter()
+        .filter(|w| !w.plan.skip.is_empty())
+        .map(|w| w.key.clone())
+        .collect();
+    if !deferred.is_empty() {
+        walk_after_the_rebuild(app, deferred);
+    }
 
     if !cancelled {
         if let Some(e) = last_err {
@@ -2297,6 +2335,20 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
         }
     }
     Ok(indexed + updated + removed)
+}
+
+/// Walk each of `keys` once no Rebuild runs (polled every few seconds), detached. A plain `fn`, so the
+/// walk that owes these can spawn the next without its future containing itself.
+fn walk_after_the_rebuild(app: &AppHandle, keys: Vec<String>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while app.state::<AppState>().rebuild_running() {
+            tokio::time::sleep(Duration::from_secs(ARRIVAL_QUIET_SECS)).await;
+        }
+        for key in keys {
+            let _ = local_sync_core(&app, Some(key)).await;
+        }
+    });
 }
 
 /// How reconciling one present local file resolved. Kept distinct from an `Err` (a fatal DB/embed
@@ -3196,8 +3248,7 @@ async fn handle_fs_change(
                 return rename_local_dir(app, &from, &to, roots, batch).await;
             }
             let upserted = upsert_local_path(app, &to, roots, batch).await?;
-            let removed = remove_local_path(app, &from, roots, batch).await?;
-            Ok(upserted || removed)
+            keep_change(upserted, remove_local_path(app, &from, roots, batch).await)
         }
     }
 }
@@ -3337,13 +3388,17 @@ async fn reconcile_arrival(
             return Ok(false);
         }
         Arrival::Adopted(adopted) => {
-            batch.flusher.note(true)?;
+            let noted = batch.flusher.note(true);
             let file = file.clone();
             let known = on_blocking_pool(app, move |state| {
                 adopted_state(state, &file, &adopted, &|p| sidecar_text(state, p))
             })
-            .await?;
-            (known, true)
+            .await;
+            match noted.and(known) {
+                Ok(known) => (known, true),
+                // The row has moved: the list re-reads it whatever failed after.
+                Err(e) => return keep_change(true, Err(e)),
+            }
         }
     };
     let changed = adopted
@@ -3362,10 +3417,17 @@ async fn reconcile_arrival(
 /// already changed still reports the change, so an open Documents list re-reads it; the failure is
 /// logged as any other change's is.
 fn settle(changed: bool, outcome: Result<PresentOutcome>) -> Result<bool> {
-    match outcome {
-        Ok(outcome) => {
-            Ok(changed || matches!(outcome, PresentOutcome::Indexed | PresentOutcome::Updated))
-        }
+    keep_change(
+        changed,
+        outcome.map(|o| matches!(o, PresentOutcome::Indexed | PresentOutcome::Updated)),
+    )
+}
+
+/// `changed`, or the next step's answer: a step that fails after an earlier one already changed the
+/// list still reports the change (logged), so an open Documents list re-reads it.
+fn keep_change(changed: bool, then: Result<bool>) -> Result<bool> {
+    match then {
+        Ok(more) => Ok(changed || more),
         Err(e) if changed => {
             eprintln!("local watcher: applying a change failed: {e}");
             Ok(true)
@@ -3409,8 +3471,8 @@ async fn remove_local_path(
         changed |= reconcile_arrival(app, &folder, &file, arrival, batch).await?;
     }
     for (source_id, known) in &missing {
-        reconcile_deleted_item(app, source_id, known, &mut batch.flusher).await?;
-        changed = true;
+        let marked = reconcile_deleted_item(app, source_id, known, &mut batch.flusher).await;
+        changed = keep_change(changed, marked.map(|()| true))?;
     }
     Ok(changed)
 }
@@ -6222,14 +6284,72 @@ mod tests {
     }
 
     #[test]
-    fn a_change_whose_reconcile_fails_after_the_row_moved_still_says_so() {
-        // An adoption (or a rename) already changed the row when the reconcile fails: the list is
-        // told to re-read it, and the failure is logged (finding 9).
+    fn settle_and_keep_change_report_a_change_a_later_step_failed_after() {
+        // An adoption (or a rename) already changed the row when the reconcile fails, a removal's
+        // second document fails after its first was marked, or a rename's removal half fails after
+        // its upsert: the list is told to re-read it, and the failure is logged (finding 9, M6).
+        // These are the rules the watcher's routes apply; the routes themselves run on an app handle
+        // no unit test has.
         let fail = || Err(Error::Other("embedding failed".into()));
         assert!(settle(true, fail()).unwrap());
         assert!(settle(false, fail()).is_err());
         assert!(!settle(false, Ok(PresentOutcome::NoChange)).unwrap());
         assert!(settle(false, Ok(PresentOutcome::Updated)).unwrap());
+        let failed = || Err(Error::Other("the second document's write failed".into()));
+        assert!(keep_change(true, failed()).unwrap());
+        assert!(keep_change(false, failed()).is_err());
+        assert!(keep_change(false, Ok(true)).unwrap());
+        assert!(!keep_change(false, Ok(false)).unwrap());
+    }
+
+    #[test]
+    fn a_removal_whose_replacement_waits_for_the_walk_marks_nothing_missing() {
+        // While a Rebuild runs the replacement is left to the folder's walk after it, which continues
+        // the document. Marked missing now, the document would read "Source missing" with its file
+        // right there until that walk.
+        let (_store, state, tracked, path, old, doc) = filed_file("notes.txt");
+        let folder = folder_at(tracked.path());
+        let _held = hold(&path);
+        save_by_replace(&path, "notes.txt.tmp", "Revised. Invented.\n");
+        state.ingest_busy.store(true, Ordering::SeqCst);
+        let (mut presence, _) = counted();
+        let (first, missing) =
+            plan_removal(&state, &folder, &path, Instant::now(), &mut presence).unwrap();
+        assert!(matches!(first, Some((_, Arrival::Deferred))), "{first:?}");
+        assert!(missing.is_empty(), "{missing:?}");
+        assert_eq!(id_of(&state, doc), old);
+    }
+
+    #[test]
+    fn a_folder_too_large_to_walk_on_the_watchers_route_leaves_the_file_to_its_walk() {
+        // The presence walk stats (on Windows opens) every file while every folder's events wait. Past
+        // the bound the replacement is left to the folder's arrival walk, without a walk here.
+        let (_store, state, tracked, path, old, doc) = filed_file("notes.txt");
+        let folder = folder_at(tracked.path());
+        {
+            let conn = state.conn().unwrap();
+            let tx = conn.unchecked_transaction().unwrap();
+            let mut add = tx
+                .prepare(
+                    "INSERT INTO document_locations(document_id, source_id, source_state) \
+                     VALUES (?1, ?2, 'ok')",
+                )
+                .unwrap();
+            for i in 0..PRESENCE_WALK_MAX_DOCUMENTS {
+                add.execute(params![doc, format!("local:{}:fx-{i}", folder.key)])
+                    .unwrap();
+            }
+            drop(add);
+            tx.commit().unwrap();
+        }
+        let _held = hold(&path);
+        save_by_replace(&path, "notes.txt.tmp", "Revised. Invented.\n");
+        let (mut presence, walks) = counted();
+        let file = arriving(&folder, &path);
+        let arrival = plan_arrival(&state, &folder, &file, Instant::now(), &mut presence).unwrap();
+        assert!(matches!(arrival, Arrival::Deferred), "{arrival:?}");
+        assert_eq!(walks.load(Ordering::SeqCst), 0);
+        assert_eq!(id_of(&state, doc), old);
     }
 
     #[test]
