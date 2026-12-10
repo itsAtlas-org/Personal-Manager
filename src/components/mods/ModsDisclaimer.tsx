@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The Mods disclaimer (spec §1.13): mods are made by people, what PM checks, and what it can't. One
-// text, drawn by PM, for the Mods tab's first open and for an auto-installed mod's first-open screen
-// (D17), so the two can't say different things. It is static: nothing a mod supplies goes in it.
+// text, drawn by PM, for the Mods tab's first open, for a running mod's own tab on a computer that
+// hasn't accepted it yet (both through ModsDisclaimerGate) and for an auto-installed mod's first-open
+// screen (D17), so they can't say different things. It is static: nothing a mod supplies goes in it.
 
 export function ModsDisclaimer() {
   return (

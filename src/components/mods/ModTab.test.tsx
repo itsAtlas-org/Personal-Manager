@@ -23,8 +23,15 @@ const consentMod = vi.fn();
 const resumeMod = vi.fn();
 const repairMod = vi.fn();
 const retryAutoInstall = vi.fn();
+const modsDisclaimerState = vi.fn();
+const acceptModsDisclaimer = vi.fn();
 let faulted: (() => void) | null = null;
-let changed: ((e: ModsChanged) => void) | null = null;
+// Every live `mods://changed` listener: the tab has one, and the Mods notice's gate in front of a
+// running mod has its own.
+const changedListeners = new Set<(e: ModsChanged) => void>();
+const changed = (e: ModsChanged) => {
+  for (const listener of [...changedListeners]) listener(e);
+};
 
 vi.mock("../../lib/ipc", () => ({
   modsHeartbeat: () => Promise.resolve(),
@@ -39,13 +46,17 @@ vi.mock("../../lib/ipc", () => ({
   resumeMod: (id: string) => resumeMod(id),
   repairMod: (id: string) => repairMod(id),
   retryAutoInstall: () => retryAutoInstall(),
+  modsDisclaimerState: () => modsDisclaimerState(),
+  acceptModsDisclaimer: () => acceptModsDisclaimer(),
   onVaultFault: (handler: () => void) => {
     faulted = handler;
     return Promise.resolve(() => {});
   },
   onModsChanged: (handler: (e: ModsChanged) => void) => {
-    changed = handler;
-    return Promise.resolve(() => {});
+    changedListeners.add(handler);
+    return Promise.resolve(() => {
+      changedListeners.delete(handler);
+    });
   },
 }));
 
@@ -161,7 +172,10 @@ beforeEach(() => {
   resetModActions();
   localStorage.clear();
   faulted = null;
-  changed = null;
+  changedListeners.clear();
+  // This computer has accepted the Mods notice in this vault, unless a test says otherwise.
+  modsDisclaimerState.mockResolvedValue({ accepted: true, problem: null });
+  acceptModsDisclaimer.mockResolvedValue(undefined);
   let n = 0;
   modFrameOpen.mockImplementation(() => {
     n += 1;
@@ -310,11 +324,185 @@ describe("a store that closes under the frame", () => {
     expect(screen.getByText(/can't reach your vault/)).toBeTruthy();
 
     // An unrelated change doesn't bring it back; the store opening (`loaded`) does.
-    act(() => changed?.({ cause: "paused" }));
+    act(() => changed({ cause: "paused" }));
     expect(iframe()).toBeNull();
-    act(() => changed?.({ cause: "loaded" }));
+    act(() => changed({ cause: "loaded" }));
     await waitFor(() => expect(iframe()).not.toBeNull());
     expect(modFrameOpen).toHaveBeenCalledTimes(2);
+  });
+});
+
+// #1213: a mod's consent travels with the vault, so a restored or joined vault brings its mods on. On a
+// computer that hasn't accepted the Mods notice in this vault, the mod's own tab shows that notice and
+// starts nothing; "I understand" there opens the mod.
+describe("the Mods notice in front of a mod's frame (#1213)", () => {
+  const notAccepted = { accepted: false, problem: null };
+  const accepted = { accepted: true, problem: null };
+
+  it("holds a running mod behind the notice on a computer that hasn't accepted it, and starts no frame", async () => {
+    modsDisclaimerState.mockResolvedValue(notAccepted);
+    render(<Tab rows={[mod()]} />);
+    expect(await screen.findByRole("heading", { name: "Before you use mods" })).toBeTruthy();
+    // In the mod's tab, under its name: the same notice the Mods tab shows, and its one button.
+    expect(screen.getByRole("heading", { level: 1, name: "Acme Tool" })).toBeTruthy();
+    expect(screen.getByText("What PM can't check.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "I understand" })).toBeTruthy();
+    expect(modFrameOpen).not.toHaveBeenCalled();
+    expect(iframe()).toBeNull();
+    expect(screen.queryByLabelText("Mod: Acme Tool")).toBeNull();
+    // A held tab's notice is a showing of the full notice, counted for this vault on this device like
+    // the Mods tab's (what a first-open screen's "Don't show this again" is offered from).
+    await waitFor(() =>
+      expect(
+        JSON.parse(localStorage.getItem("pm.mods.disclaimerShown.vault-a") ?? "{}").shown,
+      ).toBe(1),
+    );
+  });
+
+  it("keeps a running frame, and opens no second one, when a re-read can't tell (a problem)", async () => {
+    render(<Tab rows={[mod()]} />);
+    await waitFor(() => expect(iframe()).not.toBeNull());
+    const frame = iframe();
+    // The backend answers this way, without throwing, when this device's record can't be read for a
+    // moment: not a withdrawal, so the mod keeps running and keeps what it hasn't saved.
+    modsDisclaimerState.mockResolvedValue({
+      accepted: false,
+      problem: "PM couldn't read this device's record.",
+    });
+    await act(async () => changed({ cause: "paused" }));
+    expect(modsDisclaimerState).toHaveBeenCalledTimes(2);
+    expect(iframe()).toBe(frame);
+    expect(modFrameOpen).toHaveBeenCalledOnce();
+    expect(modFrameClose).not.toHaveBeenCalled();
+    expect(screen.queryByText("Before you use mods")).toBeNull();
+  });
+
+  it("opens the mod once I understand is pressed in its tab", async () => {
+    modsDisclaimerState.mockResolvedValueOnce(notAccepted).mockResolvedValue(accepted);
+    render(<Tab rows={[mod()]} />);
+    fireEvent.click(await screen.findByRole("button", { name: "I understand" }));
+    await waitFor(() => expect(iframe()).not.toBeNull());
+    expect(acceptModsDisclaimer).toHaveBeenCalledOnce();
+    expect(modFrameOpen).toHaveBeenCalledOnce();
+    expect(modFrameOpen).toHaveBeenCalledWith("acme.tool", expect.any(Function));
+    expect(screen.queryByText("Before you use mods")).toBeNull();
+  });
+
+  it("keeps holding it, and says so, when the acceptance can't be saved", async () => {
+    modsDisclaimerState.mockResolvedValue(notAccepted);
+    acceptModsDisclaimer.mockRejectedValue(new Error("PM couldn't write to the vault."));
+    render(<Tab rows={[mod()]} />);
+    fireEvent.click(await screen.findByRole("button", { name: "I understand" }));
+    expect(await screen.findByText("PM couldn't write to the vault.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Before you use mods" })).toBeTruthy();
+    expect(modFrameOpen).not.toHaveBeenCalled();
+  });
+
+  it("draws nothing, and starts no frame, while the answer is on its way", async () => {
+    let answer!: (s: typeof accepted) => void;
+    modsDisclaimerState.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const view = render(<Tab rows={[mod()]} />);
+    await act(async () => {});
+    // No "Loading…" line flashes in front of a mod on a computer that has accepted: nothing at all.
+    expect(view.container.textContent).toBe("");
+    expect(modFrameOpen).not.toHaveBeenCalled();
+    await act(async () => answer(accepted));
+    await waitFor(() => expect(iframe()).not.toBeNull());
+    expect(screen.queryByText("Before you use mods")).toBeNull();
+    expect(screen.queryByText("Loading…")).toBeNull();
+  });
+
+  it("starts no frame when the answer can't be read: the reason and Try again, in the mod's panel", async () => {
+    modsDisclaimerState
+      .mockRejectedValueOnce(new Error("The vault is busy."))
+      .mockResolvedValue(accepted);
+    render(<Tab rows={[mod()]} />);
+    expect(await screen.findByText("The vault is busy.")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Acme Tool" })).toBeTruthy();
+    expect(modFrameOpen).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(iframe()).not.toBeNull());
+  });
+
+  it("opens a mod straight away on a computer that has accepted, with no notice", async () => {
+    render(<Tab rows={[mod()]} />);
+    await waitFor(() => expect(iframe()).not.toBeNull());
+    expect(modsDisclaimerState).toHaveBeenCalled();
+    expect(screen.queryByText("Before you use mods")).toBeNull();
+    expect(screen.queryByRole("button", { name: "I understand" })).toBeNull();
+  });
+
+  it("meets the notice when a mod starts again (a Resume) on a computer that hasn't accepted it", async () => {
+    modsDisclaimerState.mockResolvedValue(notAccepted);
+    const paused = mod({
+      state: standing("paused-by-you", { reason: "user", text: "Paused by you.", fix: "resume" }),
+    });
+    const view = render(<Tab rows={[paused]} />);
+    // A paused mod's panel is PM's own, and runs nothing of the mod: no notice in front of it.
+    expect(screen.getByText("Paused by you.")).toBeTruthy();
+    expect(screen.queryByText("Before you use mods")).toBeNull();
+    view.rerender(<Tab rows={[mod()]} />);
+    expect(await screen.findByRole("heading", { name: "Before you use mods" })).toBeTruthy();
+    expect(modFrameOpen).not.toHaveBeenCalled();
+  });
+
+  it("leaves a waiting mod's first-open screen as it is: the notice once, and Turn on, not I understand", async () => {
+    modsDisclaimerState.mockResolvedValue(notAccepted);
+    render(
+      <Tab
+        rows={[
+          mod({
+            tier: "first",
+            consented: false,
+            state: { ...RUNNING, kind: "waiting-for-you", fix: "turn-on", running: false },
+          }),
+        ]}
+      />,
+    );
+    await act(async () => {});
+    expect(screen.getByRole("heading", { name: "Turn on “Acme Tool”?" })).toBeTruthy();
+    expect(screen.getAllByText("What PM can't check.")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "I understand" })).toBeNull();
+    expect(modsDisclaimerState).not.toHaveBeenCalled();
+    expect(modFrameOpen).not.toHaveBeenCalled();
+  });
+
+  it("mounts a mod's frame only in ModTab, and there only inside the notice's gate", () => {
+    const sources = Object.entries(
+      import.meta.glob<string>(["../../**/*.ts", "../../**/*.tsx"], {
+        query: "?raw",
+        import: "default",
+        eager: true,
+      }),
+    ).filter(([path]) => !/\.test\.tsx?$/.test(path) && !path.endsWith("/ModFrame.tsx"));
+    // Nothing but ModTab imports the frame component or draws it, so nothing else can mount it.
+    const using = sources
+      .filter(([, text]) => /["'][^"']*\/ModFrame["']|<ModFrame\b/.test(text))
+      .map(([path]) => path);
+    expect(using).toHaveLength(1);
+    expect(using[0]).toMatch(/\/ModTab\.tsx$/);
+    const tab = sources.find(([path]) => /\/ModTab\.tsx$/.test(path))?.[1] ?? "";
+    // In ModTab: one <ModFrame>, inside RunningMod, which isn't exported...
+    expect(tab.match(/<ModFrame\b/g)).toHaveLength(1);
+    const runningAt = tab.indexOf("function RunningMod(");
+    // The next top-level function (exported or not), or the end of the file when none follows.
+    const after = tab.slice(runningAt + 1).search(/\n(export )?function /);
+    const nextFunction = after === -1 ? tab.length : runningAt + 1 + after;
+    expect(tab.indexOf("<ModFrame")).toBeGreaterThan(runningAt);
+    expect(tab.indexOf("<ModFrame")).toBeLessThan(nextFunction);
+    expect(tab).not.toMatch(/export[^\n]*\bRunningMod\b/);
+    // ...and RunningMod is drawn once, between the gate's tags.
+    expect(tab.match(/<RunningMod\b/g)).toHaveLength(1);
+    const gateOpen = tab.indexOf("<ModsDisclaimerGate");
+    const gateClose = tab.indexOf("</ModsDisclaimerGate>");
+    const running = tab.indexOf("<RunningMod");
+    expect(gateOpen).toBeGreaterThan(-1);
+    expect(running).toBeGreaterThan(gateOpen);
+    expect(gateClose).toBeGreaterThan(running);
   });
 });
 

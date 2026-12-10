@@ -110,7 +110,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-mod-tab": {
     title: "A mod's tab",
-    body: "A tab an installed mod added, marked 'mod' because the mod chose its name. What's inside is the mod's own page, running in a sealed box: it can only use what you allowed it. If the mod's maker wrote help for it, the About this mod button above the page shows it. Right-click the tab to pin it to the top or hide it. A hidden mod tab is still reachable with Ctrl K and from the Mods tab.",
+    body: "A tab an installed mod added, marked 'mod' because the mod chose its name. What's inside is the mod's own page, running in a sealed box: it can only use what you allowed it. On a computer where you haven't read the Mods notice yet (a vault you restored or joined brings its mods with it), the tab shows that notice first, and 'I understand' opens the mod. If the mod's maker wrote help for it, the About this mod button above the page shows it. Right-click the tab to pin it to the top or hide it. A hidden mod tab is still reachable with Ctrl K and from the Mods tab.",
   },
   "mod-about": {
     title: "About this mod",
@@ -146,7 +146,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mods-disclaimer": {
     title: "Before you use mods",
-    body: "A short notice you read once on this computer in this vault. Mods are made by people, PM checks what it can (the signature, the safety list, the sealed box) and can't check whether a mod is any good. 'I understand' saves that you've read it; a new computer, or a vault you join, asks again.",
+    body: "A short notice you read once on this computer in this vault. Mods are made by people, PM checks what it can (the signature, the safety list, the sealed box) and can't check whether a mod is any good. 'I understand' saves that you've read it; a new computer, or a vault you join, asks again. Until you have, a mod's own tab shows this notice before the mod, and no mod runs on this computer.",
   },
   "mods-safety": {
     title: "The safety list",

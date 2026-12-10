@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Mods tab's first open (spec §1.13): nothing the tab offers shows until the backend says this
-// device has accepted the disclaimer in this vault. "I understand" is `accept_mods_disclaimer`; a
-// "Turn on" elsewhere writes the same record, and the next `mods://changed` lifts the gate.
+// The Mods disclaimer's gate (spec §1.13), in front of the Mods tab and of a running mod's own tab
+// (#1213): nothing behind it shows until the backend says this device has accepted the disclaimer in
+// this vault. "I understand" is `accept_mods_disclaimer`; a "Turn on" elsewhere writes the same
+// record, and the next `mods://changed` lifts the gate.
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
@@ -246,5 +247,79 @@ describe("ModsDisclaimerGate", () => {
     modsDisclaimerState.mockRejectedValue({ code: "locked", message: "PM is locked." });
     await act(async () => changed?.({ cause: "loaded" }));
     expect(screen.getByText("the sections")).toBeTruthy();
+  });
+
+  it("keeps the very same sections when a later answer says it couldn't tell (a problem)", async () => {
+    // The backend answers `accepted: false` WITH a problem, without throwing, when this device's
+    // record can't be read for a moment: not a withdrawal, so what it guards stays mounted.
+    modsDisclaimerState.mockResolvedValueOnce(state(true));
+    gate();
+    const before = await screen.findByText("the sections");
+    modsDisclaimerState.mockResolvedValue(state(false, "PM couldn't read this device's record."));
+    await act(async () => changed?.({ cause: "loaded" }));
+    expect(modsDisclaimerState).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("the sections")).toBe(before);
+    expect(screen.queryByRole("button", { name: "I understand" })).toBeNull();
+  });
+
+  it("takes the sections away when a later answer says not accepted, with no problem", async () => {
+    modsDisclaimerState.mockResolvedValueOnce(state(true));
+    gate();
+    await screen.findByText("the sections");
+    modsDisclaimerState.mockResolvedValue(state(false));
+    await act(async () => changed?.({ cause: "loaded" }));
+    expect(screen.queryByText("the sections")).toBeNull();
+    expect(screen.getByRole("button", { name: "I understand" })).toBeTruthy();
+  });
+
+  // A mod's own tab (ModTab, #1213) puts the same gate in front of the mod's frame: nothing while the
+  // first answer is on its way, and its own screens inside the mod's panel. The Mods tab passes
+  // neither, and keeps its "Loading…" line and its screens as they were.
+  describe("in a mod's tab", () => {
+    function inTab() {
+      return render(
+        <ModsDisclaimerGate
+          reading={null}
+          shell={(screen) => <div data-testid="shell">{screen}</div>}
+        >
+          <p>the mod</p>
+        </ModsDisclaimerGate>,
+      );
+    }
+    const shell = () => document.querySelector("[data-testid=shell]");
+
+    it("draws what it is given while it reads, never the Loading line", async () => {
+      let answer!: (s: ModsDisclaimerState) => void;
+      modsDisclaimerState.mockReturnValue(
+        new Promise<ModsDisclaimerState>((res) => {
+          answer = res;
+        }),
+      );
+      const view = inTab();
+      expect(view.container.textContent).toBe("");
+      expect(shell()).toBeNull();
+      await act(async () => answer(state(true)));
+      expect(screen.getByText("the mod")).toBeTruthy();
+    });
+
+    it("puts the notice in the shell, and what it guards never", async () => {
+      modsDisclaimerState.mockResolvedValueOnce(state(false)).mockResolvedValue(state(true));
+      acceptModsDisclaimer.mockResolvedValue(undefined);
+      inTab();
+      const button = await screen.findByRole("button", { name: "I understand" });
+      expect(shell()?.textContent).toContain("Before you use mods");
+      expect(screen.queryByText("the mod")).toBeNull();
+      fireEvent.click(button);
+      await screen.findByText("the mod");
+      expect(shell()).toBeNull();
+    });
+
+    it("puts a read that failed in the shell too, with Try again", async () => {
+      modsDisclaimerState.mockRejectedValueOnce({ code: "locked", message: "PM is locked." });
+      inTab();
+      const retry = await screen.findByRole("button", { name: "Try again" });
+      expect(shell()?.contains(retry)).toBe(true);
+      expect(screen.queryByText("the mod")).toBeNull();
+    });
   });
 });

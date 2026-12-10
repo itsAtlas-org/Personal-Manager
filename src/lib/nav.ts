@@ -50,7 +50,8 @@ export type CoreView =
 
 /** A mod's own tab, `mod:<mod id>`. An installed mod that names a tab contributes one
  *  (`modNavEntries`, from the rows `lib/modRows` reads); App draws it through ModTab, which puts
- *  the mod's frame in it when the mod can run and PM's own panel when it can't. */
+ *  the mod's frame in it when the mod can run (behind the Mods notice, until it is accepted on this
+ *  computer) and PM's own panel when it can't. */
 export type ModView = `mod:${string}`;
 
 export type View = CoreView | ModView;
