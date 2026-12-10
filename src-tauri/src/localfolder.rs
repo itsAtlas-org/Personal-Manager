@@ -1240,8 +1240,8 @@ pub struct Adopted {
     pub content_hash: String,
 }
 
-/// Move a local document onto its file's new OS id (#1211, [`successor`] decides which), in one
-/// transaction: every place the id is stored moves ([`index_only::rekey_document`]: the row, its
+/// Move a local document onto its file's new OS id (#1211, [`successor`] decides which), in the
+/// caller's transaction, so a pass of adoptions can share one: every place the id is stored moves ([`index_only::rekey_document`]: the row, its
 /// `idx://` path, its location, a flag naming it, the manifest's note), and the change pointer is
 /// cleared so the next reconcile reads the file whatever its mtime (this one, or after a crash the next
 /// walk). The row, and so its project, tags, review state, chunks and citations, stays.
@@ -1250,8 +1250,7 @@ pub struct Adopted {
 /// a stale id would later claim an unrelated file. `None`, writing nothing, when the old id is not an
 /// anchor here or the new one is already known: another reconcile got there first.
 pub fn adopt_file_id(conn: &Connection, old: &str, new: &str) -> Result<Option<Adopted>> {
-    let tx = conn.unchecked_transaction()?;
-    let taken: bool = tx.query_row(
+    let taken: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM document_locations WHERE source_id = ?1) \
              OR EXISTS(SELECT 1 FROM documents WHERE source_id = ?1 OR vault_path = 'idx://' || ?1)",
         params![new],
@@ -1260,7 +1259,7 @@ pub fn adopt_file_id(conn: &Connection, old: &str, new: &str) -> Result<Option<A
     if taken {
         return Ok(None);
     }
-    let Some(adopted) = tx
+    let Some(adopted) = conn
         .query_row(
             "SELECT d.id, l.source_content_hash, d.content_hash \
              FROM document_locations l JOIN documents d ON d.id = l.document_id \
@@ -1279,11 +1278,31 @@ pub fn adopt_file_id(conn: &Connection, old: &str, new: &str) -> Result<Option<A
     else {
         return Ok(None);
     };
-    if !index_only::rekey_document(&tx, old, new)? {
+    Ok(index_only::rekey_document(conn, old, new)?.then_some(adopted))
+}
+
+/// Whether the file at `file`'s path is still the one `file` names: the id its path has now is the one
+/// the walk listed or the event read. A save by replace gives the path a new id in between; the old
+/// one then names a file that is gone, and the newer id is the watcher's (or the next walk's).
+fn holds_its_id(file: &LocalFile, root: &Path) -> bool {
+    file.source_id
+        .rsplit_once(':')
+        .is_some_and(|(_, id)| file_identity(&file.abs_path, root) == id)
+}
+
+/// [`adopt_file_id`], only while `file`'s path still holds its id ([`holds_its_id`]). A walk's list, or an
+/// event, can be a save behind by the time the adoption runs, and moving the document onto the id the
+/// path held then would move it backwards, onto a file that is gone.
+fn adopt_if_still(
+    conn: &Connection,
+    old: &str,
+    file: &LocalFile,
+    root: &Path,
+) -> Result<Option<Adopted>> {
+    if !holds_its_id(file, root) {
         return Ok(None);
     }
-    tx.commit()?;
-    Ok(Some(adopted))
+    adopt_file_id(conn, old, &file.source_id)
 }
 
 /// The content hash an adopted document carries under its new id when its file's text is unchanged,
@@ -1322,48 +1341,399 @@ pub fn resalt(conn: &Connection, adopted: &Adopted, new: &str, salted: &str) -> 
     Ok(moved > 0)
 }
 
+/// How many adoptions share one transaction (and one hold of the DB lock) on a walk's pre-pass. A
+/// volume back under a new device number re-ids every file at once; one hold for all of them would
+/// keep every other command waiting.
+const ADOPT_CHUNK: usize = 64;
+
+/// What the walk's pre-pass for path continuity did (#1211).
+struct PrePass {
+    /// The folder's known set as it stands after the adoptions.
+    known: HashMap<String, KnownItem>,
+    /// What each adoption moved, by new id (for [`keep_unchanged_index`]).
+    adopted: HashMap<String, Adopted>,
+    /// Owed adoptions left to the next walk because a Rebuild is running, both ids of each: the
+    /// reconcile skips the file (ingesting it would make the pair) and the deletion sweep leaves the
+    /// document alone.
+    deferred: std::collections::HashSet<String>,
+}
+
 /// The walk's pre-pass for path continuity: make the adoptions [`plan_adoptions`] owes, carry them
-/// into the manifest, and return the folder's known set as it now stands, plus what each adoption
-/// moved (for [`keep_unchanged_index`]). Reloading the set is what keeps the old ids out of the
-/// deletion sweep and the progress total. The store is asked for holders only when an unknown file
-/// sits at a stored path, so a settled folder costs one pass over the walk in memory.
+/// into the manifest, and return the folder's known set as it now stands. The store is asked for
+/// holders only when an unknown file sits at a stored path, so a settled folder costs one pass over
+/// the walk in memory.
+///
+/// The walk listed the files a moment ago, so each adoption first checks that the file's path still
+/// holds the id it was listed with ([`adopt_if_still`]). The known set is read again whenever the store
+/// was asked, adopted or not: the watcher may have moved a document since it was loaded, and a stale
+/// set would read that document's new id as a new file and its old one as deleted. Adoptions are
+/// committed in chunks with the lock released between them, carried together, and carried even when a
+/// later chunk fails. None is made while a Rebuild runs (its manifest snapshot would bring the old id
+/// back as a second document); those are deferred to the next walk.
 fn adopt_replaced_files(
     state: &AppState,
     key: &str,
+    root: &Path,
     files: &[LocalFile],
     known: HashMap<String, KnownItem>,
-) -> Result<(HashMap<String, KnownItem>, HashMap<String, Adopted>)> {
+) -> Result<PrePass> {
+    let mut pass = PrePass {
+        known,
+        adopted: HashMap::new(),
+        deferred: std::collections::HashSet::new(),
+    };
     let owed = {
-        let stored: std::collections::HashSet<&str> = known
+        let stored: std::collections::HashSet<&str> = pass
+            .known
             .values()
             .filter_map(|k| k.external_ref.as_deref())
             .collect();
         files.iter().any(|f| {
-            !known.contains_key(&f.source_id)
+            !pass.known.contains_key(&f.source_id)
                 && stored.contains(f.abs_path.to_string_lossy().as_ref())
         })
     };
     if !owed {
-        return Ok((known, HashMap::new()));
+        return Ok(pass);
     }
-    let mut adopted = HashMap::new();
-    let known = {
+    let plan = {
         let conn = state.conn()?;
-        for (old, new) in plan_adoptions(files, &known, &path_holders(&conn, key, None)?) {
-            if let Some(a) = adopt_file_id(&conn, &old, &new)? {
-                adopted.insert(new, a);
+        plan_adoptions(files, &pass.known, &path_holders(&conn, key, None)?)
+    };
+    let by_id: HashMap<&str, &LocalFile> =
+        files.iter().map(|f| (f.source_id.as_str(), f)).collect();
+    let mut failed = None;
+    for chunk in plan.chunks(ADOPT_CHUNK) {
+        let step = (|| -> Result<Vec<(String, Adopted)>> {
+            let conn = state.conn()?;
+            // Under the lock, so a Rebuild's manifest snapshot (read under it too) is taken either
+            // before these commit, with their re-keys carried, or after this sees it running.
+            if state.rebuild_running() {
+                pass.deferred
+                    .extend(chunk.iter().flat_map(|(o, n)| [o.clone(), n.clone()]));
+                return Ok(Vec::new());
+            }
+            let tx = conn.unchecked_transaction()?;
+            let mut done = Vec::new();
+            for (old, new) in chunk {
+                if let Some(a) = adopt_if_still(&tx, old, by_id[new.as_str()], root)? {
+                    done.push((new.clone(), a));
+                }
+            }
+            tx.commit()?;
+            Ok(done)
+        })();
+        match step {
+            Ok(done) => pass.adopted.extend(done),
+            Err(e) => {
+                failed = Some(e);
+                break;
             }
         }
-        if adopted.is_empty() {
-            known
-        } else {
-            known_items(&conn, key)?
-        }
-    };
-    if !adopted.is_empty() {
+    }
+    if !pass.adopted.is_empty() {
         state.carry_rekeys();
     }
-    Ok((known, adopted))
+    if let Some(e) = failed {
+        return Err(e);
+    }
+    pass.known = {
+        let conn = state.conn()?;
+        known_items(&conn, key)?
+    };
+    Ok(pass)
+}
+
+// --- path continuity on the watcher's route (#1211) ------------------------
+
+/// The presence sets the watcher's path continuity asks ([`successor`]): per tracked folder, the ids
+/// its last walk found (`None` when that walk could not see everything) and when the walk started. A
+/// walk that started after an event happened answers for that event, so a batch of replaced files (a
+/// checkout or a pull, a sync client, an archive unpacked over a folder) costs one walk, not one per
+/// file, and a later batch whose events that walk post-dates reuses it.
+pub(crate) struct Presence {
+    walks: HashMap<String, (Instant, Option<std::collections::HashSet<String>>)>,
+    walker: Walker,
+}
+
+/// How [`Presence`] walks a folder: [`walk`], or a counted one in a test.
+type Walker = Box<dyn FnMut(&Path, &[String]) -> (Vec<LocalFile>, bool) + Send>;
+
+impl Presence {
+    pub(crate) fn new() -> Self {
+        Self::with_walker(Box::new(walk))
+    }
+
+    fn with_walker(walker: Walker) -> Self {
+        Self {
+            walks: HashMap::new(),
+            walker,
+        }
+    }
+
+    /// The ids in `folder` as of a walk that started after `at`, walking it now when the last one is
+    /// older. `None` when that walk could not see everything: an absence it did not see proves nothing
+    /// (I-09.3).
+    fn of(
+        &mut self,
+        folder: &LocalRoot,
+        at: Instant,
+    ) -> Option<&std::collections::HashSet<String>> {
+        let fresh = self
+            .walks
+            .get(&folder.key)
+            .is_some_and(|(started, _)| *started >= at);
+        if !fresh {
+            let started = Instant::now();
+            let (files, truncated) = (self.walker)(&folder.root, &folder.exclude);
+            let ids = (!truncated).then(|| files.into_iter().map(|f| f.source_id).collect());
+            self.walks.insert(folder.key.clone(), (started, ids));
+        }
+        self.walks
+            .get(&folder.key)
+            .and_then(|(_, ids)| ids.as_ref())
+    }
+
+    /// Drop the walks that started before `cutoff`: no event still to come is that old.
+    fn forget_before(&mut self, cutoff: Instant) {
+        self.walks.retain(|_, (started, _)| *started >= cutoff);
+    }
+}
+
+/// What the watcher does with an arriving file, decided by [`plan_arrival`].
+#[derive(Debug)]
+pub(crate) enum Arrival {
+    /// Its id is known: reconcile with this state.
+    Known(KnownItem),
+    /// The document at its path moved onto its id: reconcile from [`adopted_state`].
+    Adopted(Adopted),
+    /// No document of the folder continues as this file: ingest it.
+    New,
+    /// An id PM does not know at a stored path while a Rebuild runs: left to the folder's walk.
+    Deferred,
+}
+
+/// The file at `path` as the walk would list it, or `None` when the walk would not: gone, not a file,
+/// filtered by type, size or name, inside a directory the walk skips (ignored, excluded, too deep), or
+/// a symlink leading out of the folder. The watcher indexes nothing the walk skips, or the next walk
+/// marks it missing again.
+fn arriving_file(path: &Path, folder: &LocalRoot) -> Option<LocalFile> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    if !should_index(path, meta.len(), name.starts_with('.')) {
+        return None;
+    }
+    if let Ok(rel) = path.strip_prefix(&folder.root) {
+        if !walk_admits_file(rel, &folder.exclude) {
+            return None;
+        }
+    }
+    if ingest::symlink_escapes_root(path, &folder.root) {
+        return None;
+    }
+    Some(LocalFile {
+        source_id: source_id_for(&folder.key, &file_identity(path, &folder.root)),
+        abs_path: path.to_path_buf(),
+        rel_path: path
+            .strip_prefix(&folder.root)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .to_string(),
+        size: meta.len(),
+    })
+}
+
+/// Path continuity on the watcher's route, the synchronous half (#1211): for a file whose event
+/// happened at `at`, its known state, or, for an id PM does not know at a path a document of its folder
+/// is stored at whose own id is gone from the folder ([`successor`]), that document moved onto it.
+///
+/// The presence test is the folder's own walk, its enumeration and gates, so this route and the walk's
+/// pre-pass agree, and one walk serves every event it post-dates ([`Presence`]). The adoption runs only
+/// while the path still holds the file's id ([`adopt_if_still`]). When it writes nothing because the
+/// store moved meanwhile (a walk's pre-pass adopted the document first, perhaps onto an id the path no
+/// longer holds), the state is read again and the decision made once more: the id may be known by now,
+/// or the document may continue from where the walk left it. While a Rebuild runs nothing is adopted:
+/// the Rebuild restores from a snapshot of the manifest, and would bring the old id back as a second
+/// document. An incomplete walk proves no absence (I-09.3): the file is new.
+pub(crate) fn plan_arrival(
+    state: &AppState,
+    folder: &LocalRoot,
+    file: &LocalFile,
+    at: Instant,
+    presence: &mut Presence,
+) -> Result<Arrival> {
+    let path = file.abs_path.to_string_lossy().to_string();
+    for _ in 0..2 {
+        let holders = {
+            let conn = state.conn()?;
+            if let Some(known) = known_item(&conn, &file.source_id)? {
+                return Ok(Arrival::Known(known));
+            }
+            path_holders(&conn, &folder.key, Some(&path))?
+        };
+        if !holders.iter().any(|h| h.anchor) {
+            return Ok(Arrival::New);
+        }
+        if state.rebuild_running() {
+            return Ok(Arrival::Deferred);
+        }
+        let Some(present) = presence.of(folder, at) else {
+            return Ok(Arrival::New);
+        };
+        let Some(holder) = successor(&holders, |id| present.contains(id)) else {
+            return Ok(Arrival::New);
+        };
+        let conn = state.conn()?;
+        if state.rebuild_running() {
+            return Ok(Arrival::Deferred);
+        }
+        let tx = conn.unchecked_transaction()?;
+        let adopted = adopt_if_still(&tx, &holder.source_id, file, &folder.root)?;
+        tx.commit()?;
+        if let Some(adopted) = adopted {
+            return Ok(Arrival::Adopted(adopted));
+        }
+    }
+    let conn = state.conn()?;
+    Ok(known_item(&conn, &file.source_id)?.map_or(Arrival::New, Arrival::Known))
+}
+
+/// The synchronous half of a removal reported for `path` (#1211), in the order it must run.
+///
+/// First, when the path holds a file the walk would list whose id is not one of the path's documents,
+/// that file's arrival ([`plan_arrival`]): the removal overtook it. macOS can fold a save by replace
+/// into one event, notify can hand over the removal after the create, and the debouncer can drop the
+/// create from the path's queue, so the replacement's own event may come later or not at all. Weighed
+/// the other way round, the removal marks the document missing while its file is present, and a pair
+/// left by an older build flips to its older row (see [`successor`]).
+///
+/// Then the documents the removal makes "Source missing": every one stored at the path except the one
+/// whose own file is there now ([`removal_targets`]), with the state each is reconciled from.
+#[allow(clippy::type_complexity)]
+pub(crate) fn plan_removal(
+    state: &AppState,
+    folder: &LocalRoot,
+    path: &Path,
+    at: Instant,
+    presence: &mut Presence,
+) -> Result<(Option<(LocalFile, Arrival)>, Vec<(String, KnownItem)>)> {
+    let abs = path.to_string_lossy().to_string();
+    let first = match arriving_file(path, folder) {
+        Some(file) => {
+            let holders = {
+                let conn = state.conn()?;
+                path_holders(&conn, &folder.key, Some(&abs))?
+            };
+            if holders.is_empty() || holders.iter().any(|h| h.source_id == file.source_id) {
+                None
+            } else {
+                let arrival = plan_arrival(state, folder, &file, at, presence)?;
+                Some((file, arrival))
+            }
+        }
+        None => None,
+    };
+    let live = std::fs::symlink_metadata(path)
+        .is_ok()
+        .then(|| source_id_for(&folder.key, &file_identity(path, &folder.root)));
+    let conn = state.conn()?;
+    let mut missing = Vec::new();
+    for holder in removal_targets(
+        &path_holders(&conn, &folder.key, Some(&abs))?,
+        live.as_deref(),
+    ) {
+        if let Some(known) = known_item(&conn, &holder.source_id)? {
+            missing.push((holder.source_id.clone(), known));
+        }
+    }
+    Ok((first, missing))
+}
+
+/// An adopted file's state for the reconcile that reads it again (#1211), once
+/// [`keep_unchanged_index`] has had its go. Changed bytes come back with no change pointer, so the
+/// reconcile re-embeds the document in place; unchanged ones with the pointer restored, so it does
+/// nothing. A missing document comes back with its file either way (`came_back`). `convert` turns the
+/// file into the text PM indexes (the sidecar).
+fn adopted_state(
+    state: &AppState,
+    file: &LocalFile,
+    adopted: &Adopted,
+    convert: &dyn Fn(&Path) -> Result<String>,
+) -> Result<Option<KnownItem>> {
+    if let Err(e) = keep_unchanged_index(state, file, adopted, convert) {
+        // Not fatal: the cleared pointer makes the reconcile re-embed instead.
+        eprintln!("local folder: an adopted file's index was not kept ({e}); it is re-read");
+    }
+    let conn = state.conn()?;
+    known_item(&conn, &file.source_id)
+}
+
+/// Keep the index of an adopted file whose bytes did not change (the same text saved by replace, or
+/// a volume back under a new device number): convert it, and when the stored chunk map indexes that
+/// text, re-derive the content hash under the new id ([`resalted_hash`], [`resalt`]). A conversion,
+/// never an embedding. Changed bytes, or a map that does not match, are left to the reconcile.
+fn keep_unchanged_index(
+    state: &AppState,
+    file: &LocalFile,
+    adopted: &Adopted,
+    convert: &dyn Fn(&Path) -> Result<String>,
+) -> Result<()> {
+    let Some(before) = adopted.source_content_hash.as_deref() else {
+        return Ok(());
+    };
+    if ingest::hex_digest(&std::fs::read(&file.abs_path)?) != before {
+        return Ok(());
+    }
+    let text = convert(&file.abs_path)?;
+    let Some(salted) = resalted_hash(adopted, &file.source_id, text.trim()) else {
+        return Ok(());
+    };
+    let conn = state.conn()?;
+    resalt(&conn, adopted, &file.source_id, &salted)?;
+    Ok(())
+}
+
+/// The walk's phase 2 for one listed file, before its reconcile (#1211): the state to reconcile it
+/// with, or `None` to skip it. An adopted file's state is read after [`adopted_state`]. A file with no
+/// document whose path no longer holds its id was replaced again after the walk listed it (saved
+/// again while a long pass ran, and adopted onto by the watcher): the newer id is the watcher's or the
+/// next walk's, and ingesting this one would make a document for a file that is gone.
+fn walk_entry(
+    state: &AppState,
+    root: &Path,
+    file: &LocalFile,
+    known: Option<KnownItem>,
+    adopted: Option<&Adopted>,
+    convert: &dyn Fn(&Path) -> Result<String>,
+) -> Result<Option<Option<KnownItem>>> {
+    let known = match adopted {
+        Some(adopted) => adopted_state(state, file, adopted, convert)?,
+        None => known,
+    };
+    Ok((known.is_some() || holds_its_id(file, root)).then_some(known))
+}
+
+/// The sidecar's conversion of a file, as [`adopted_state`] takes it.
+fn sidecar_text(state: &AppState, path: &Path) -> Result<String> {
+    Ok(state.sidecar.convert(path)?.0)
+}
+
+/// Run `f` with the app's state on the blocking pool: the routes' synchronous halves stat, walk and
+/// convert, which must not pin an async worker.
+async fn on_blocking_pool<T: Send + 'static>(
+    app: &AppHandle,
+    f: impl FnOnce(&AppState) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let app = app.clone();
+    tokio::task::spawn_blocking(move || f(app.state::<AppState>().inner()))
+        .await
+        .map_err(|e| Error::Other(format!("local folder task panicked: {e}")))?
 }
 
 // --- sync progress + report (mirrors the Drive/OneDrive shapes) ------------
@@ -1561,6 +1931,8 @@ struct FolderWork {
     truncated: bool,
     /// What the pre-pass moved, by new id: the files whose documents it adopted (#1211).
     adopted: HashMap<String, Adopted>,
+    /// Ids the pre-pass left to the next walk while a Rebuild runs (see [`PrePass::deferred`]).
+    deferred: std::collections::HashSet<String>,
 }
 
 /// One sync pass: walk each folder off the lock, then reconcile it against the known set. Split out so
@@ -1612,6 +1984,7 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
                 missing: true,
                 truncated: false,
                 adopted: HashMap::new(),
+                deferred: std::collections::HashSet::new(),
             });
             continue;
         }
@@ -1624,19 +1997,28 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
         // document's file under a new id. Before the total is counted and the reconcile runs, so the
         // old id is not swept as missing and the new one not ingested beside it. Withheld when the walk
         // is incomplete: an absence it did not see proves nothing (I-09.3).
-        let (known, adopted) = if truncated {
-            (known, HashMap::new())
+        let pass = if truncated {
+            PrePass {
+                known,
+                adopted: HashMap::new(),
+                deferred: std::collections::HashSet::new(),
+            }
         } else {
-            adopt_replaced_files(app.state::<AppState>().inner(), &key, &files, known)?
+            let (key, root, files) = (key.clone(), root.clone(), files.clone());
+            on_blocking_pool(app, move |state| {
+                adopt_replaced_files(state, &key, &root, &files, known)
+            })
+            .await?
         };
         work.push(FolderWork {
             key,
             root,
             files,
-            known,
+            known: pass.known,
             missing: false,
             truncated,
-            adopted,
+            adopted: pass.adopted,
+            deferred: pass.deferred,
         });
     }
 
@@ -1649,7 +2031,11 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
             }
             let present: std::collections::HashSet<&String> =
                 w.files.iter().map(|f| &f.source_id).collect();
-            let deletions = w.known.keys().filter(|k| !present.contains(k)).count();
+            let deletions = w
+                .known
+                .keys()
+                .filter(|k| !present.contains(k) && !w.deferred.contains(*k))
+                .count();
             w.files.len() + deletions
         })
         .sum();
@@ -1736,11 +2122,31 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
                 break 'folders;
             }
             let name = f.rel_path.clone();
-            let mut known = w.known.get(&f.source_id).cloned();
-            if let Some(adopted) = w.adopted.get(&f.source_id) {
-                known = adopted_state(app, f, adopted).await?;
-            }
-            match reconcile_present_file(app, f, known.as_ref(), &mut manifest_flush).await? {
+            // An owed adoption a Rebuild deferred, or a file replaced again since the walk listed it:
+            // left to the next walk or the watcher (#1211), counted as seen.
+            let entry = if w.deferred.contains(&f.source_id) {
+                None
+            } else {
+                let (root, file) = (w.root.clone(), f.clone());
+                let (known, adopted) = (
+                    w.known.get(&f.source_id).cloned(),
+                    w.adopted.get(&f.source_id).cloned(),
+                );
+                on_blocking_pool(app, move |state| {
+                    walk_entry(state, &root, &file, known, adopted.as_ref(), &|p| {
+                        sidecar_text(state, p)
+                    })
+                })
+                .await?
+            };
+            let outcome = match entry {
+                Some(known) => {
+                    reconcile_present_file(app, &w.root, f, known.as_ref(), &mut manifest_flush)
+                        .await?
+                }
+                None => PresentOutcome::NoChange,
+            };
+            match outcome {
                 PresentOutcome::Indexed => indexed += 1,
                 PresentOutcome::Updated => updated += 1,
                 PresentOutcome::NoChange => {}
@@ -1787,7 +2193,7 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
         // deleted, whether it sat past the cap or inside a subfolder that wouldn't open.
         if !w.truncated {
             for (source_id, item) in &w.known {
-                if present.contains(source_id) {
+                if present.contains(source_id) || w.deferred.contains(source_id) {
                     continue;
                 }
                 if local_sync_cancelled(app) {
@@ -1863,9 +2269,11 @@ enum PresentOutcome {
 /// semantics — the on-demand walk calls it for every file it finds, the live watcher calls it for the
 /// one file an fs event touched, so both behave identically. Performs its IO (stat/hash/convert) off
 /// the DB lock. `known` is the item's persisted state (`None` = never indexed). A fatal DB/embed error
-/// propagates as `Err`; a per-file read/convert failure returns `Ok(PresentOutcome::Failed)`.
+/// propagates as `Err`; a per-file read/convert failure returns `Ok(PresentOutcome::Failed)`. `root` is
+/// the file's tracked folder.
 async fn reconcile_present_file(
     app: &AppHandle,
+    root: &Path,
     file: &LocalFile,
     known: Option<&KnownItem>,
     flusher: &mut connector_sync::ManifestFlusher,
@@ -1987,6 +2395,13 @@ async fn reconcile_present_file(
     });
     if needs_body {
         match build_local_pointer(app, file, &hash, current_iso.clone()).await {
+            // A new file whose path no longer holds its id was replaced again while this ran (#1211):
+            // the newer id is the watcher's or the next walk's, and a document made for this one
+            // would be for a file that is gone. Checked last, after the conversion, to keep the window
+            // short.
+            Ok(Some(_)) if known.is_none() && !holds_its_id(file, root) => {
+                Ok(PresentOutcome::NoChange)
+            }
             Ok(Some(input)) => {
                 let dirtied = match apply_local_actions_off_lock(app, actions, Some(input)).await {
                     Ok(dirtied) => dirtied,
@@ -2058,102 +2473,6 @@ async fn reconcile_deleted_item(
         Some(&cur_state),
     );
     flusher.note(apply_local_actions_off_lock(app, actions, None).await?)
-}
-
-/// An adopted file's state for the reconcile that reads it again (#1211), once
-/// [`keep_unchanged_index`] has had its go. Changed bytes come back with no change pointer, so the
-/// reconcile re-embeds the document in place; unchanged ones with the pointer restored, so it does
-/// nothing. A missing document comes back with its file either way (`came_back`).
-async fn adopted_state(
-    app: &AppHandle,
-    file: &LocalFile,
-    adopted: &Adopted,
-) -> Result<Option<KnownItem>> {
-    if let Err(e) = keep_unchanged_index(app, file, adopted).await {
-        // Not fatal: the cleared pointer makes the reconcile re-embed instead.
-        eprintln!("local folder: an adopted file's index was not kept ({e}); it is re-read");
-    }
-    let state = app.state::<AppState>();
-    let conn = state.conn()?;
-    known_item(&conn, &file.source_id)
-}
-
-/// Keep the index of an adopted file whose bytes did not change (the same text saved by replace, or
-/// a volume back under a new device number): convert it, and when the stored chunk map indexes that
-/// text, re-derive the content hash under the new id ([`resalted_hash`], [`resalt`]). A conversion,
-/// never an embedding. Changed bytes, or a map that does not match, are left to the reconcile.
-async fn keep_unchanged_index(app: &AppHandle, file: &LocalFile, adopted: &Adopted) -> Result<()> {
-    let Some(before) = adopted.source_content_hash.clone() else {
-        return Ok(());
-    };
-    let (path, app2) = (file.abs_path.clone(), app.clone());
-    let text = tokio::task::spawn_blocking(move || -> Result<Option<String>> {
-        if ingest::hex_digest(&std::fs::read(&path)?) != before {
-            return Ok(None);
-        }
-        let (markdown, _) = app2.state::<AppState>().sidecar.convert(&path)?;
-        Ok(Some(markdown.trim().to_string()))
-    })
-    .await
-    .map_err(|e| Error::Other(format!("local re-salt task panicked: {e}")))??;
-    let Some(salted) = text.and_then(|t| resalted_hash(adopted, &file.source_id, &t)) else {
-        return Ok(());
-    };
-    let state = app.state::<AppState>();
-    let conn = state.conn()?;
-    resalt(&conn, adopted, &file.source_id, &salted)?;
-    Ok(())
-}
-
-/// Path continuity on the watcher's route (#1211). `file`'s id is unknown: when a document of its
-/// folder is stored at its path and that document's own id is gone from the folder ([`successor`]),
-/// move the document onto `file`'s id and return its state for the reconcile. The presence test is
-/// the folder's own walk, its enumeration and gates, so this route and the walk's pre-pass agree; it
-/// runs only for a new id at a stored path, which is what a save by replace looks like. An incomplete
-/// walk proves no absence (I-09.3) and adopts nothing. When another reconcile adopted or ingested the
-/// file meanwhile, the id is known by now and that state is returned instead.
-async fn adopt_at_path(
-    app: &AppHandle,
-    folder: &LocalRoot,
-    file: &LocalFile,
-) -> Result<Option<KnownItem>> {
-    let path = file.abs_path.to_string_lossy().to_string();
-    let holders = {
-        let state = app.state::<AppState>();
-        let conn = state.conn()?;
-        path_holders(&conn, &folder.key, Some(&path))?
-    };
-    if holders.is_empty() {
-        return Ok(None);
-    }
-    let (root, exclude) = (folder.root.clone(), folder.exclude.clone());
-    let (files, truncated) = tokio::task::spawn_blocking(move || walk(&root, &exclude))
-        .await
-        .map_err(|e| Error::Other(format!("local walk task panicked: {e}")))?;
-    if truncated {
-        return Ok(None);
-    }
-    let present: std::collections::HashSet<String> =
-        files.into_iter().map(|f| f.source_id).collect();
-    let Some(holder) = successor(&holders, |id| present.contains(id)) else {
-        return Ok(None);
-    };
-    let adopted = {
-        let state = app.state::<AppState>();
-        let conn = state.conn()?;
-        adopt_file_id(&conn, &holder.source_id, &file.source_id)?
-    };
-    match adopted {
-        Some(adopted) => {
-            app.state::<AppState>().carry_rekeys();
-            adopted_state(app, file, &adopted).await
-        }
-        None => {
-            let state = app.state::<AppState>();
-            let conn = state.conn()?;
-            known_item(&conn, &file.source_id)
-        }
-    }
 }
 
 /// Read + convert a local file's body via the sidecar (off the DB lock), returning the foundation's
@@ -2536,6 +2855,8 @@ pub fn spawn_local_watcher(app: AppHandle) {
         let mut owed = std::collections::BTreeMap::new();
         let mut last_walk: HashMap<String, Instant> = HashMap::new();
         let mut last_batch = Instant::now();
+        // The folders' walks path continuity asks, kept across batches (#1211, see `Presence`).
+        let presence = std::sync::Arc::new(std::sync::Mutex::new(Presence::new()));
         loop {
             let rebuilding = app.state::<AppState>().rebuild_running();
             let (due, wait) =
@@ -2562,7 +2883,7 @@ pub fn spawn_local_watcher(app: AppHandle) {
                 },
             };
             let Some(res) = next else { return };
-            process_local_watch_batch(&app, res, &mut owed).await;
+            process_local_watch_batch(&app, res, &mut owed, &presence).await;
             // Quiet is counted from the END of the batch, so batches that queued while it was applied
             // are taken before any walk starts.
             last_batch = Instant::now();
@@ -2674,12 +2995,14 @@ fn manage_local_watches(
 /// Apply one debounced batch of filesystem events. Quiet while the vault is locked or the engine
 /// isn't ready (a catch-up sweep heals on the next unlock). Emits `local://changed` once if anything
 /// in the batch altered the index, so a UI can refresh. Adds to `arrived` the key of every tracked
-/// folder a directory arrived in (and when, if it was not owed already), for the processor to walk
-/// once the watcher has gone quiet, or a minute on at the latest.
+/// folder a directory arrived in, or a change left to a walk (and when, if it was not owed already),
+/// for the processor to walk once the watcher has gone quiet, or a minute on at the latest. The
+/// batch's manifest changes are written once, at its end, carrying its adoptions with them.
 async fn process_local_watch_batch(
     app: &AppHandle,
     res: DebounceEventResult,
     arrived: &mut std::collections::BTreeMap<String, Instant>,
+    presence: &std::sync::Arc<std::sync::Mutex<Presence>>,
 ) {
     let ready = {
         let state = app.state::<AppState>();
@@ -2718,19 +3041,38 @@ async fn process_local_watch_batch(
         return;
     }
 
+    // A walk older than this answers no event still to come (the debouncer holds an event two
+    // seconds, a busy path's a little longer).
+    presence
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .forget_before(Instant::now() - Duration::from_secs(LOCAL_HEAL_MIN_GAP_SECS));
+    let mut batch = WatchBatch {
+        presence: presence.clone(),
+        at: Instant::now(),
+        flusher: connector_sync::ManifestFlusher::new(app),
+        owed: Vec::new(),
+    };
     let mut touched = false;
     for event in events {
+        batch.at = event.time;
         for change in classify_event(&event.event.kind, &event.event.paths) {
             if let Some(key) = dir_arrival(&change, &roots) {
                 // Keep the FIRST time: it is what bounds the wait (`arrival_walks_due`).
                 arrived.entry(key).or_insert_with(Instant::now);
             }
-            match handle_fs_change(app, change, &roots).await {
+            match handle_fs_change(app, change, &roots, &mut batch).await {
                 Ok(true) => touched = true,
                 Ok(false) => {}
                 Err(e) => eprintln!("local watcher: applying a change failed: {e}"),
             }
         }
+    }
+    if let Err(e) = batch.flusher.flush() {
+        eprintln!("local watcher: the manifest write failed: {e}");
+    }
+    for key in batch.owed {
+        arrived.entry(key).or_insert_with(Instant::now);
     }
     if touched {
         let _ = app.emit("local://changed", ());
@@ -2753,29 +3095,44 @@ async fn process_local_watch_batch(
 /// watcher has gone quiet, or a minute on at the latest ([`arrival_walks_due`], #1204): a same-disk
 /// move raises one event for the directory and none for the files it brings. An arrival whose path is
 /// already gone is a removal ([`gone_arrival_is_a_removal`]).
-async fn handle_fs_change(app: &AppHandle, change: FsChange, roots: &[LocalRoot]) -> Result<bool> {
+async fn handle_fs_change(
+    app: &AppHandle,
+    change: FsChange,
+    roots: &[LocalRoot],
+    batch: &mut WatchBatch,
+) -> Result<bool> {
     match gone_arrival_is_a_removal(change) {
         FsChange::Arrived(path) | FsChange::Upsert(path) => {
-            upsert_local_path(app, &path, roots).await
+            upsert_local_path(app, &path, roots, batch).await
         }
         FsChange::Removed(path) => {
             // Try the exact ref first (cheap, and the overwhelmingly common case). A gone path can't be
             // stat'd, so a directory is only recognisable as a prefix of the refs we stored.
-            if remove_local_path(app, &path, roots).await? {
+            if remove_local_path(app, &path, roots, batch).await? {
                 Ok(true)
             } else {
-                remove_local_dir(app, &path, roots).await
+                remove_local_dir(app, &path, roots, batch).await
             }
         }
         FsChange::Renamed { from, to } => {
             if to.is_dir() {
-                return rename_local_dir(app, &from, &to, roots).await;
+                return rename_local_dir(app, &from, &to, roots, batch).await;
             }
-            let upserted = upsert_local_path(app, &to, roots).await?;
-            let removed = remove_local_path(app, &from, roots).await?;
+            let upserted = upsert_local_path(app, &to, roots, batch).await?;
+            let removed = remove_local_path(app, &from, roots, batch).await?;
             Ok(upserted || removed)
         }
     }
+}
+
+/// What the changes of one watcher batch share: the folders' walks path continuity asks (#1211), when
+/// the event being applied happened (a walk that started later answers for it), the manifest flusher
+/// (one write for the batch, which also carries its adoptions), and the folders a change left to a walk.
+struct WatchBatch {
+    presence: std::sync::Arc<std::sync::Mutex<Presence>>,
+    at: Instant,
+    flusher: connector_sync::ManifestFlusher,
+    owed: Vec<String>,
 }
 
 /// An [`FsChange::Arrived`] whose path no longer exists becomes a [`FsChange::Removed`]; every other
@@ -2851,87 +3208,92 @@ fn dir_arrival(change: &FsChange, roots: &[LocalRoot]) -> Option<String> {
 
 /// Reconcile a created/modified path: place it to its folder, key it by OS file id, and run the shared
 /// present-file reconcile. Ignores directories (a directory that arrived is [`dir_arrival`]'s) and
-/// filtered files. Returns whether it ingested or re-embedded.
+/// files the walk would skip ([`arriving_file`]). Returns whether it changed the list.
 async fn upsert_local_path(
     app: &AppHandle,
     path: &std::path::Path,
     roots: &[LocalRoot],
+    batch: &mut WatchBatch,
 ) -> Result<bool> {
     let Some(folder) = folder_of(path, roots) else {
         return Ok(false);
     };
-    let LocalRoot { key, root, exclude } = &folder;
-    let meta = match std::fs::symlink_metadata(path) {
-        Ok(m) => m,
-        Err(_) => return Ok(false), // vanished between the event and now — a remove will follow
+    let Some(file) = arriving_file(path, &folder) else {
+        return Ok(false);
     };
-    if !meta.is_file() {
-        return Ok(false);
-    }
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
-    if !should_index(path, meta.len(), name.starts_with('.')) {
-        return Ok(false);
-    }
-    // Match the periodic walk's DIRECTORY guards too (not just should_index's file guards): never index
-    // a file the walk would skip — one inside an ignored dir (node_modules/.git/…), an excluded subtree,
-    // or below the depth cap — or the next walk (which does skip it) soft-deletes it → ok↔source_missing
-    // thrash.
-    if let Ok(rel) = path.strip_prefix(root) {
-        if !walk_admits_file(rel, exclude) {
+    let arrival = {
+        let (folder, file, at) = (folder.clone(), file.clone(), batch.at);
+        let presence = batch.presence.clone();
+        on_blocking_pool(app, move |state| {
+            let mut presence = presence
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            plan_arrival(state, &folder, &file, at, &mut presence)
+        })
+        .await?
+    };
+    reconcile_arrival(app, &folder, &file, arrival, batch).await
+}
+
+/// Reconcile a file the watcher saw arrive, once [`plan_arrival`] has decided what it is. Returns
+/// whether it changed the list.
+///
+/// A rename or move moves the pointer (and maybe the title, #1205), and a file put back where it was
+/// (restored from the Trash, an undo in the file manager) turns a missing item reachable again, both
+/// without touching the content, so the outcome reads `NoChange`; the row did change, though, and the
+/// `local://changed` this feeds is what an open Documents list re-reads on. An adoption is the same
+/// kind of change (#1211), and dirties the batch's manifest write, which carries it. The walk never
+/// comes through here, so a sync still raises no event per file.
+async fn reconcile_arrival(
+    app: &AppHandle,
+    folder: &LocalRoot,
+    file: &LocalFile,
+    arrival: Arrival,
+    batch: &mut WatchBatch,
+) -> Result<bool> {
+    let (known, adopted) = match arrival {
+        Arrival::Known(known) => (Some(known), false),
+        Arrival::New => (None, false),
+        Arrival::Deferred => {
+            batch.owed.push(folder.key.clone());
             return Ok(false);
         }
-    }
-    // L-2: skip a symlinked file whose target resolves outside the tracked folder root.
-    if ingest::symlink_escapes_root(path, root) {
-        return Ok(false);
-    }
-    let file_id = file_identity(path, root);
-    let source_id = source_id_for(key, &file_id);
-    let rel_path = path
-        .strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .to_string();
-    let file = LocalFile {
-        source_id: source_id.clone(),
-        abs_path: path.to_path_buf(),
-        rel_path,
-        size: meta.len(),
-    };
-    let known = {
-        let state = app.state::<AppState>();
-        let conn = state.conn()?;
-        known_item(&conn, &source_id)?
-    };
-    // A new id at a path a document of this folder is stored at: a save by replace (#1211), which
-    // moves that document onto the new id when its own file is gone.
-    let (known, adopted) = match known {
-        Some(known) => (Some(known), false),
-        None => {
-            let adopted = adopt_at_path(app, &folder, &file).await?;
-            let moved = adopted.is_some();
-            (adopted, moved)
+        Arrival::Adopted(adopted) => {
+            batch.flusher.note(true)?;
+            let file = file.clone();
+            let known = on_blocking_pool(app, move |state| {
+                adopted_state(state, &file, &adopted, &|p| sidecar_text(state, p))
+            })
+            .await?;
+            (known, true)
         }
     };
-    // A rename or move moves the pointer (and maybe the title, #1205), and a file put back where it was
-    // (restored from the Trash, an undo in the file manager) turns a missing item reachable again, both
-    // without touching the content, so the outcome reads `NoChange`; the row did change, though, and
-    // the `local://changed` this feeds is what an open Documents list re-reads on. An adoption is the
-    // same kind of change. The walk never comes through here, so a sync still raises no event per file.
     let changed = adopted
         || plan_changes_the_list(&plan_file(
             known.as_ref(),
             &file.abs_path.to_string_lossy(),
             None,
         ));
-    // A single watcher event: flush its manifest change immediately (no O(n²) loop to batch here).
-    let mut manifest_flush = connector_sync::ManifestFlusher::new(app);
-    let outcome = reconcile_present_file(app, &file, known.as_ref(), &mut manifest_flush).await?;
-    manifest_flush.flush()?;
-    Ok(changed || matches!(outcome, PresentOutcome::Indexed | PresentOutcome::Updated))
+    let outcome =
+        reconcile_present_file(app, &folder.root, file, known.as_ref(), &mut batch.flusher).await;
+    settle(changed, outcome)
+}
+
+/// Whether a watcher change altered the list: `changed` (a rename, a return, an adoption, known before
+/// the reconcile) or a reconcile that indexed or re-embedded. A reconcile that fails after the row has
+/// already changed still reports the change, so an open Documents list re-reads it; the failure is
+/// logged as any other change's is.
+fn settle(changed: bool, outcome: Result<PresentOutcome>) -> Result<bool> {
+    match outcome {
+        Ok(outcome) => {
+            Ok(changed || matches!(outcome, PresentOutcome::Indexed | PresentOutcome::Updated))
+        }
+        Err(e) if changed => {
+            eprintln!("local watcher: applying a change failed: {e}");
+            Ok(true)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// Whether a present file's plan changes what a Documents list shows whatever its content outcome
@@ -2942,44 +3304,37 @@ fn plan_changes_the_list(plan: &FilePlan) -> bool {
 }
 
 /// Reconcile a removed path → soft-delete the items stored at it (by external ref, since a gone path
-/// can't re-derive its OS id), except one whose own file is at the path again ([`removal_targets`]).
-/// A path we never indexed is a clean no-op.
+/// can't re-derive its OS id), after reconciling a replacement the removal overtook, and except one
+/// whose own file is at the path again ([`plan_removal`]). A path we never indexed is a clean no-op.
 async fn remove_local_path(
     app: &AppHandle,
     path: &std::path::Path,
     roots: &[LocalRoot],
+    batch: &mut WatchBatch,
 ) -> Result<bool> {
-    let Some(LocalRoot { key, root, .. }) = folder_of(path, roots) else {
+    let Some(folder) = folder_of(path, roots) else {
         return Ok(false);
     };
-    let abs = path.to_string_lossy().to_string();
-    // The file at the path now, if any. The backup-then-write save renames the old file away and
-    // writes a new one, and the watcher may hand over the new file first (#1211): by the time the
-    // old one's removal comes, its document already holds the new file's id.
-    let live = std::fs::symlink_metadata(path)
-        .is_ok()
-        .then(|| source_id_for(&key, &file_identity(path, &root)));
-    let found = {
-        let state = app.state::<AppState>();
-        let conn = state.conn()?;
-        let mut found = Vec::new();
-        for holder in removal_targets(&path_holders(&conn, &key, Some(&abs))?, live.as_deref()) {
-            if let Some(known) = known_item(&conn, &holder.source_id)? {
-                found.push((holder.source_id.clone(), known));
-            }
-        }
-        found
+    let (first, missing) = {
+        let (folder, path, at) = (folder.clone(), path.to_path_buf(), batch.at);
+        let presence = batch.presence.clone();
+        on_blocking_pool(app, move |state| {
+            let mut presence = presence
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            plan_removal(state, &folder, &path, at, &mut presence)
+        })
+        .await?
     };
-    if found.is_empty() {
-        return Ok(false);
+    let mut changed = false;
+    if let Some((file, arrival)) = first {
+        changed |= reconcile_arrival(app, &folder, &file, arrival, batch).await?;
     }
-    // A single watcher event: flush its manifest change immediately (no O(n²) loop to batch here).
-    let mut manifest_flush = connector_sync::ManifestFlusher::new(app);
-    for (source_id, known) in &found {
-        reconcile_deleted_item(app, source_id, known, &mut manifest_flush).await?;
+    for (source_id, known) in &missing {
+        reconcile_deleted_item(app, source_id, known, &mut batch.flusher).await?;
+        changed = true;
     }
-    manifest_flush.flush()?;
-    Ok(true)
+    Ok(changed)
 }
 
 /// Reconcile a renamed/moved DIRECTORY: repoint every stored ref beneath it, then soft-delete whatever
@@ -2997,13 +3352,14 @@ async fn rename_local_dir(
     from: &Path,
     to: &Path,
     roots: &[LocalRoot],
+    batch: &mut WatchBatch,
 ) -> Result<bool> {
     let Some(LocalRoot { key, root, exclude }) = folder_of(to, roots) else {
         return Ok(false);
     };
     let from_key = folder_of(from, roots).map(|f| f.key);
     if from_key.as_deref() != Some(key.as_str()) || fanout_dir(from, &root).is_none() {
-        return remove_local_dir(app, from, roots).await;
+        return remove_local_dir(app, from, roots, batch).await;
     }
     // Collect under a guard that DROPS before any await (the DB mutex is not reentrant, and
     // `reconcile_present_file` takes its own short locks).
@@ -3012,7 +3368,6 @@ async fn rename_local_dir(
         let conn = state.conn()?;
         items_under_dir(&conn, &key, from)?
     };
-    let mut flusher = connector_sync::ManifestFlusher::new(app);
     let mut changed = false;
     for (source_id, external_ref, known) in items {
         let Some(new_path) = repoint_ref(&external_ref, from, to) else {
@@ -3036,13 +3391,12 @@ async fn rename_local_dir(
         // A volume with no stable file id keys items by PATH, so the move produced a NEW id: hand the
         // reconcile no prior state and let it ingest a fresh item (the old one is soft-deleted below).
         let known = (file.source_id == source_id).then_some(known);
-        reconcile_present_file(app, &file, known.as_ref(), &mut flusher).await?;
+        reconcile_present_file(app, &root, &file, known.as_ref(), &mut batch.flusher).await?;
         changed = true; // a repoint IS a row change even when the content outcome is NoChange
     }
-    flusher.flush()?;
     // Ordering is load-bearing: this re-reads the refs under `from` AFTER the repoint loop, so an item
     // that moved no longer matches and only genuine leftovers are soft-deleted.
-    let removed = remove_local_dir(app, from, roots).await?;
+    let removed = remove_local_dir(app, from, roots, batch).await?;
     Ok(changed || removed)
 }
 
@@ -3053,7 +3407,12 @@ async fn rename_local_dir(
 /// The tracked ROOT is never fanned out (see [`fanout_dir`]), and neither is anything beneath a root
 /// that has itself gone away: an unmounted or deleted root is the manager's `unreachable` path, and
 /// per-item `source_missing` there would be the mass deletion that path exists to prevent.
-async fn remove_local_dir(app: &AppHandle, dir: &Path, roots: &[LocalRoot]) -> Result<bool> {
+async fn remove_local_dir(
+    app: &AppHandle,
+    dir: &Path,
+    roots: &[LocalRoot],
+    batch: &mut WatchBatch,
+) -> Result<bool> {
     let Some(LocalRoot { key, root, .. }) = folder_of(dir, roots) else {
         return Ok(false);
     };
@@ -3066,16 +3425,14 @@ async fn remove_local_dir(app: &AppHandle, dir: &Path, roots: &[LocalRoot]) -> R
         let conn = state.conn()?;
         items_under_dir(&conn, &key, dir)?
     };
-    let mut flusher = connector_sync::ManifestFlusher::new(app);
     let mut changed = false;
     for (source_id, external_ref, known) in items {
         if Path::new(&external_ref).exists() {
             continue; // still on disk → this was a rename of an ancestor, not a deletion
         }
-        reconcile_deleted_item(app, &source_id, &known, &mut flusher).await?;
+        reconcile_deleted_item(app, &source_id, &known, &mut batch.flusher).await?;
         changed = true;
     }
-    flusher.flush()?;
     Ok(changed)
 }
 
@@ -4497,6 +4854,15 @@ mod tests {
         }
     }
 
+    /// Keep a file's inode allocated while the test runs. ext4 hands the next new file the inode the
+    /// last one freed, so a file replaced and then a temp file written could share an id and the walk
+    /// would read the replaced file as still present.
+    fn hold(path: &Path) -> Option<std::fs::File> {
+        // NTFS does not hand a freed file id straight back, and Windows refuses to rename over an
+        // open file, so only Unix holds.
+        cfg!(unix).then(|| std::fs::File::open(path).unwrap())
+    }
+
     fn known_at(path: &Path, state: &str) -> KnownItem {
         KnownItem {
             external_ref: Some(path.to_string_lossy().to_string()),
@@ -4548,15 +4914,20 @@ mod tests {
 
     #[test]
     fn a_file_saved_by_replacing_it_continues_its_document_on_the_walk() {
-        // The survey's first three rows, read by the walk (a file replaced while PM was closed takes
-        // exactly this route): a temp file with a visible name and new text, one with a hidden name,
-        // and one with the same text. Each replacement is a new OS id at the stored path, and the old
-        // id is gone, so each document moves onto the new id instead of a second one appearing.
+        // The survey's first two rows and the same text saved again, read by the walk (a file replaced
+        // while PM was closed takes exactly this route): a temp file with a visible name and new text,
+        // one with a hidden name, and one with the same text. Each replacement is a new OS id at the
+        // stored path, and the old id is gone, so each document moves onto the new id instead of a
+        // second one appearing.
         let (dir, known, holders) = tracked(&["notes.txt", "notes2.txt", "same.txt"], "ok");
         let root = dir.path();
         let old: Vec<String> = ["notes.txt", "notes2.txt", "same.txt"]
             .iter()
             .map(|n| id_at(root, &root.join(n)))
+            .collect();
+        let _held: Vec<_> = ["notes.txt", "notes2.txt", "same.txt"]
+            .iter()
+            .map(|n| hold(&root.join(n)))
             .collect();
         save_by_replace(
             &root.join("notes.txt"),
@@ -4676,42 +5047,30 @@ mod tests {
     }
 
     #[test]
-    fn two_saves_inside_the_debounce_window_make_one_adoption_onto_the_last_file() {
-        // PM reads the path when it acts, not what each event saw: the middle file's id never
-        // reaches it, and once the document holds the last id the next event finds it known.
-        let (dir, mut known, holders) = tracked(&["notes.txt"], "ok");
+    fn a_file_moved_into_a_subfolder_the_walk_skips_is_gone_from_the_folder() {
+        // Presence goes by the walk's gates: the original moved into an excluded subfolder is out of
+        // the folder as PM sees it, so a new file at its old path continues its document, as it would
+        // had the original been deleted. The same move into a subfolder the walk lists is a rename,
+        // and the newcomer is a second file.
+        let (dir, known, holders) = tracked(&["plan.md"], "ok");
         let root = dir.path();
-        let path = root.join("notes.txt");
-        let old = id_at(root, &path);
-        save_by_replace(&path, "notes.txt.1", "Save one. Invented.\n");
-        save_by_replace(&path, "notes.txt.2", "Save two. Invented.\n");
-        let last = id_at(root, &path);
-        let files = walk(root, &[]).0;
+        let plan = root.join("plan.md");
+        let old = id_at(root, &plan);
+        for sub in ["drafts", "kept"] {
+            std::fs::create_dir(root.join(sub)).unwrap();
+        }
+        std::fs::rename(&plan, root.join("drafts").join("plan.md")).unwrap();
+        std::fs::write(&plan, "Plan, the new one. Invented.\n").unwrap();
+        let files = walk(root, &["drafts".to_string()]).0;
         assert_eq!(
             plan_adoptions(&files, &known, &holders),
-            vec![(old.clone(), last.clone())]
+            vec![(old, id_at(root, &plan))]
         );
-        let moved = known.remove(&old).unwrap();
-        known.insert(last.clone(), moved);
-        let holders = vec![holder(&last, &path, "ok", 1)];
-        assert_eq!(plan_adoptions(&files, &known, &holders), vec![]);
-    }
-
-    #[test]
-    fn files_outside_the_gates_are_never_adopted() {
-        // A document stored in a subfolder the user has since excluded: the walk no longer lists its
-        // replacement, so nothing is adopted (and the watcher's route stops at the same gate first).
-        let (dir, known, holders) = tracked(&["keep.md"], "ok");
-        let root = dir.path();
-        std::fs::create_dir(root.join("drafts")).unwrap();
-        let draft = root.join("drafts").join("x.md");
-        std::fs::write(&draft, "Draft. Invented.\n").unwrap();
-        let mut known = known;
-        let draft_id = id_at(root, &draft);
-        known.insert(draft_id.clone(), known_at(&draft, "ok"));
-        let mut holders = holders;
-        holders.push(holder(&draft_id, &draft, "ok", 9));
-        save_by_replace(&draft, "x.md.tmp", "Draft, revised. Invented.\n");
+        std::fs::rename(
+            root.join("drafts").join("plan.md"),
+            root.join("kept").join("plan.md"),
+        )
+        .unwrap();
         let files = walk(root, &["drafts".to_string()]).0;
         assert_eq!(plan_adoptions(&files, &known, &holders), vec![]);
     }
@@ -4878,7 +5237,9 @@ mod tests {
         )
         .unwrap();
 
-        let adopted = adopt_file_id(&conn, old, new).unwrap().expect("adopted");
+        let tx = conn.unchecked_transaction().unwrap();
+        let adopted = adopt_file_id(&tx, old, new).unwrap().expect("adopted");
+        tx.commit().unwrap();
         assert_eq!(adopted.document_id, id);
         assert_eq!(adopted.source_content_hash.as_deref(), Some("bytes-before"));
         let (sid, vault_path, project, tags, reviewed): (String, String, String, String, i64) =
@@ -5108,6 +5469,530 @@ mod tests {
         ));
     }
 
+    // --- path continuity through the routes (#1211) -------------------------------------------
+
+    /// The routes' state: a store with a vault runtime, so the lock, the manifest and the Rebuild
+    /// flag are the real ones. No sidecar: a conversion fails, as it may in the field.
+    fn route_state(dir: &Path) -> AppState {
+        let conn = crate::db::open(&dir.join("pm.sqlite"), STORE_KEY).unwrap();
+        let sidecar = crate::sidecar::SidecarManager::new(crate::sidecar::SidecarPaths {
+            source_dir: dir.join("sidecar"),
+            venv_dir: dir.join("venv"),
+        });
+        let vault = dir.join("vault-root");
+        std::fs::create_dir_all(&vault).unwrap();
+        let meta = crate::vault::ensure_device_meta(&vault).unwrap();
+        let resolved = crate::vault::resolve_layout(&vault, None);
+        let master = crate::vault::master_from_db_key_hex(STORE_KEY).unwrap();
+        let runtime = crate::VaultRuntime::build(&resolved, &meta, &master);
+        AppState::new(Some(conn), Some(runtime), sidecar, None, None)
+    }
+
+    fn folder_at(root: &Path) -> LocalRoot {
+        LocalRoot {
+            key: folder_key(root),
+            root: root.to_path_buf(),
+            exclude: Vec::new(),
+        }
+    }
+
+    /// The file at `path` as an event hands it over.
+    fn arriving(folder: &LocalRoot, path: &Path) -> LocalFile {
+        arriving_file(path, folder).expect("the walk lists it")
+    }
+
+    /// A presence cache whose walks are counted.
+    fn counted() -> (Presence, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let walks = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = walks.clone();
+        let presence = Presence::with_walker(Box::new(move |root, exclude| {
+            seen.fetch_add(1, Ordering::SeqCst);
+            walk(root, exclude)
+        }));
+        (presence, walks)
+    }
+
+    fn id_of(state: &AppState, doc: i64) -> String {
+        let conn = state.conn().unwrap();
+        conn.query_row(
+            "SELECT source_id FROM documents WHERE id = ?1",
+            [doc],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    fn documents(state: &AppState) -> i64 {
+        let conn = state.conn().unwrap();
+        conn.query_row("SELECT count(*) FROM documents", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    fn manifest_ids(state: &AppState) -> Vec<String> {
+        let (root, cipher) = state.manifest_io().unwrap();
+        index_only::read_manifest(&root, &cipher)
+            .unwrap()
+            .map(|m| m.items.into_iter().map(|i| i.source_id).collect())
+            .unwrap_or_default()
+    }
+
+    fn write_manifest_now(state: &AppState) {
+        let (root, cipher) = state.manifest_io().unwrap();
+        let conn = state.conn().unwrap();
+        index_only::write_synced(&conn, &root, &cipher).unwrap();
+    }
+
+    /// A tracked folder holding `name`, filed as one document: the store, the folder, the file's
+    /// path, its id and the document.
+    fn filed_file(
+        name: &str,
+    ) -> (
+        tempfile::TempDir,
+        AppState,
+        tempfile::TempDir,
+        PathBuf,
+        String,
+        i64,
+    ) {
+        let store = tempfile::tempdir().unwrap();
+        let state = route_state(store.path());
+        let tracked = tempfile::tempdir().unwrap();
+        let path = tracked.path().join(name);
+        std::fs::write(&path, TEXT).unwrap();
+        let id = id_at(tracked.path(), &path);
+        let doc = {
+            let conn = state.conn().unwrap();
+            filed(&conn, &id, &path)
+        };
+        (store, state, tracked, path, id, doc)
+    }
+
+    fn no_sidecar(_: &Path) -> Result<String> {
+        Err(Error::Other("no sidecar in a unit test".into()))
+    }
+
+    #[test]
+    fn the_watcher_adopts_nothing_while_the_old_file_is_still_in_the_folder() {
+        // The backup kept under a name PM indexes: the watcher's presence walk finds the old id, so
+        // the new file at the path is a second document and the first keeps its id (14a).
+        let (_store, state, tracked, plan, old, doc) = filed_file("plan.md");
+        let folder = folder_at(tracked.path());
+        std::fs::rename(&plan, tracked.path().join("plan (backup).md")).unwrap();
+        std::fs::write(&plan, "Plan, revised. Invented.\n").unwrap();
+        let (mut presence, walks) = counted();
+        let arrival = plan_arrival(
+            &state,
+            &folder,
+            &arriving(&folder, &plan),
+            Instant::now(),
+            &mut presence,
+        )
+        .unwrap();
+        assert!(matches!(arrival, Arrival::New), "{arrival:?}");
+        assert_eq!(id_of(&state, doc), old);
+        assert_eq!(walks.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_removal_reported_after_the_watcher_adopted_spares_the_document() {
+        // The backup-then-write save, the new file's event first: the watcher adopts, then the old
+        // path's removal comes and finds the document already holding the file at the path (14b).
+        let (_store, state, tracked, plan, _old, doc) = filed_file("plan.md");
+        let folder = folder_at(tracked.path());
+        std::fs::rename(&plan, tracked.path().join("plan.md~")).unwrap();
+        std::fs::write(&plan, "Plan, revised. Invented.\n").unwrap();
+        let (mut presence, _) = counted();
+        let at = Instant::now();
+        let file = arriving(&folder, &plan);
+        let arrival = plan_arrival(&state, &folder, &file, at, &mut presence).unwrap();
+        assert!(matches!(arrival, Arrival::Adopted(_)), "{arrival:?}");
+        let (first, missing) = plan_removal(&state, &folder, &plan, at, &mut presence).unwrap();
+        assert!(first.is_none());
+        assert!(missing.is_empty(), "{missing:?}");
+        assert_eq!(id_of(&state, doc), file.source_id);
+    }
+
+    #[test]
+    fn a_removal_that_overtakes_the_replacements_arrival_continues_the_live_document() {
+        // A pair an older build left at one path: the older row "Source missing", the newer one
+        // holding the file. The file is saved by replace, and the watcher hands over the removal of
+        // the path with no arrival before it (macOS folds the events, or the debouncer drops the
+        // create). The removal reconciles the replacement first, so the live document continues and
+        // only the missing one is marked; then the arrival's own event, if it comes, finds it known.
+        // The other order ends the same (finding 4).
+        for removal_first in [true, false] {
+            let store = tempfile::tempdir().unwrap();
+            let state = route_state(store.path());
+            let tracked = tempfile::tempdir().unwrap();
+            let folder = folder_at(tracked.path());
+            let path = tracked.path().join("notes.txt");
+            std::fs::write(&path, TEXT).unwrap();
+            let live_id = id_at(tracked.path(), &path);
+            let stale = format!("local:{}:fi0-dead", folder.key);
+            let (stale_doc, live_doc) = {
+                let conn = state.conn().unwrap();
+                let stale_doc = filed(&conn, &stale, &path);
+                crate::locations::set_state(&conn, &stale, index_only::SourceState::SourceMissing)
+                    .unwrap();
+                (stale_doc, filed(&conn, &live_id, &path))
+            };
+            assert!(stale_doc < live_doc);
+            let _held = hold(&path);
+            save_by_replace(&path, "notes.txt.tmp", "Revised. Invented.\n");
+            let new = arriving(&folder, &path);
+            let (mut presence, _) = counted();
+            let at = Instant::now();
+            let missing = if removal_first {
+                let (first, missing) =
+                    plan_removal(&state, &folder, &path, at, &mut presence).unwrap();
+                let (file, arrival) = first.expect("the replacement is reconciled first");
+                assert_eq!(file.source_id, new.source_id);
+                assert!(
+                    matches!(arrival, Arrival::Adopted(ref a) if a.from == live_id),
+                    "{arrival:?}"
+                );
+                missing
+            } else {
+                let arrival = plan_arrival(&state, &folder, &new, at, &mut presence).unwrap();
+                assert!(
+                    matches!(arrival, Arrival::Adopted(ref a) if a.from == live_id),
+                    "{arrival:?}"
+                );
+                let (first, missing) =
+                    plan_removal(&state, &folder, &path, at, &mut presence).unwrap();
+                assert!(first.is_none());
+                missing
+            };
+            assert_eq!(
+                missing.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>(),
+                vec![stale.clone()],
+                "removal first: {removal_first}"
+            );
+            assert_eq!(id_of(&state, live_doc), new.source_id);
+            assert_eq!(id_of(&state, stale_doc), stale);
+        }
+    }
+
+    #[test]
+    fn two_saves_inside_the_debounce_window_continue_the_document_once_onto_the_last_file() {
+        // The watcher reads the path when it applies an event, not what the event saw: both saves'
+        // events name the path, the first adopts onto the last file's id, the second finds it known,
+        // and the middle file's id never reaches the store. One walk serves both.
+        let (_store, state, tracked, path, old, doc) = filed_file("notes.txt");
+        let folder = folder_at(tracked.path());
+        let _first = hold(&path);
+        save_by_replace(&path, "notes.txt.1", "Save one. Invented.\n");
+        let _middle = hold(&path);
+        save_by_replace(&path, "notes.txt.2", "Save two. Invented.\n");
+        let last = id_at(tracked.path(), &path);
+        let (mut presence, walks) = counted();
+        let at = Instant::now();
+        let one = plan_arrival(
+            &state,
+            &folder,
+            &arriving(&folder, &path),
+            at,
+            &mut presence,
+        )
+        .unwrap();
+        assert!(
+            matches!(one, Arrival::Adopted(ref a) if a.from == old),
+            "{one:?}"
+        );
+        let two = plan_arrival(
+            &state,
+            &folder,
+            &arriving(&folder, &path),
+            at,
+            &mut presence,
+        )
+        .unwrap();
+        assert!(matches!(two, Arrival::Known(_)), "{two:?}");
+        assert_eq!(id_of(&state, doc), last);
+        assert_eq!((documents(&state), walks.load(Ordering::SeqCst)), (1, 1));
+    }
+
+    #[test]
+    fn five_hundred_files_replaced_in_one_batch_cost_one_walk() {
+        // A checkout, a sync client or an archive unpacked over a folder replaces many tracked files
+        // at once. Every event in a batch happened before the batch was delivered, so the walk the
+        // first one starts answers for all of them (finding 6).
+        let store = tempfile::tempdir().unwrap();
+        let state = route_state(store.path());
+        let tracked = tempfile::tempdir().unwrap();
+        let folder = folder_at(tracked.path());
+        let paths: Vec<PathBuf> = (0..500)
+            .map(|i| tracked.path().join(format!("note-{i:03}.txt")))
+            .collect();
+        {
+            let conn = state.conn().unwrap();
+            for p in &paths {
+                std::fs::write(p, TEXT).unwrap();
+                filed(&conn, &id_at(tracked.path(), p), p);
+            }
+        }
+        // Every new file before any rename, so no new file can take a freed inode.
+        for p in &paths {
+            std::fs::write(p.with_extension("tmp"), "Revised. Invented.\n").unwrap();
+        }
+        for p in &paths {
+            std::fs::rename(p.with_extension("tmp"), p).unwrap();
+        }
+        let (mut presence, walks) = counted();
+        let at = Instant::now();
+        for p in &paths {
+            let arrival =
+                plan_arrival(&state, &folder, &arriving(&folder, p), at, &mut presence).unwrap();
+            assert!(matches!(arrival, Arrival::Adopted(_)), "{arrival:?}");
+        }
+        assert_eq!(walks.load(Ordering::SeqCst), 1);
+        assert_eq!(documents(&state), 500);
+        // An event that happened after that walk started gets a walk of its own.
+        let later = Instant::now();
+        let file = arriving(&folder, &paths[0]);
+        assert!(matches!(
+            plan_arrival(&state, &folder, &file, later, &mut presence).unwrap(),
+            Arrival::Known(_)
+        ));
+        let p = tracked.path().join("note-000.txt");
+        let _held = hold(&p);
+        save_by_replace(&p, "note-000.txt.tmp", "Again. Invented.\n");
+        let later = Instant::now();
+        plan_arrival(
+            &state,
+            &folder,
+            &arriving(&folder, &p),
+            later,
+            &mut presence,
+        )
+        .unwrap();
+        assert_eq!(walks.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn an_adoption_a_walk_made_meanwhile_is_continued_from_where_it_left_the_document() {
+        // The watcher read the path's holder, then walked; meanwhile a walk's pre-pass moved the
+        // document onto the id the path held a save earlier (its still-check passed just before the
+        // second save landed). The watcher's adoption from the id it read writes nothing, so it reads
+        // the holders again and continues the document from there, rather than ingesting the file as
+        // a second document (finding 2).
+        let store = tempfile::tempdir().unwrap();
+        let state = route_state(store.path());
+        let tracked = tempfile::tempdir().unwrap();
+        let folder = folder_at(tracked.path());
+        let path = tracked.path().join("notes.txt");
+        std::fs::write(&path, TEXT).unwrap();
+        let first = id_at(tracked.path(), &path);
+        let doc = {
+            let conn = state.conn().unwrap();
+            filed(&conn, &first, &path)
+        };
+        let _one = hold(&path);
+        save_by_replace(&path, "notes.txt.1", "Save one. Invented.\n");
+        let middle = id_at(tracked.path(), &path);
+        let _two = hold(&path);
+        save_by_replace(&path, "notes.txt.2", "Save two. Invented.\n");
+        let other = crate::db::open(&store.path().join("pm.sqlite"), STORE_KEY).unwrap();
+        let (from, to) = (first.clone(), middle.clone());
+        let mut walked = false;
+        let mut presence = Presence::with_walker(Box::new(move |root, exclude| {
+            if !std::mem::replace(&mut walked, true) {
+                let tx = other.unchecked_transaction().unwrap();
+                adopt_file_id(&tx, &from, &to).unwrap().unwrap();
+                tx.commit().unwrap();
+            }
+            walk(root, exclude)
+        }));
+        let file = arriving(&folder, &path);
+        let arrival = plan_arrival(&state, &folder, &file, Instant::now(), &mut presence).unwrap();
+        assert!(
+            matches!(arrival, Arrival::Adopted(ref a) if a.from == middle),
+            "{arrival:?}"
+        );
+        assert_eq!((id_of(&state, doc), documents(&state)), (file.source_id, 1));
+    }
+
+    #[test]
+    fn the_walks_pre_pass_never_moves_a_document_back_onto_an_id_its_path_no_longer_holds() {
+        // The walk listed the path a save ago; the watcher has since moved the document onto the
+        // newest file. The pre-pass adopts only while the path still holds the id it listed, so the
+        // document stays on the newest id; and it reads the known set again, so the reconcile sees
+        // that id as known rather than new (findings 1 and 2).
+        let (_store, state, tracked, path, old, doc) = filed_file("notes.txt");
+        let root = tracked.path();
+        let key = folder_key(root);
+        let known = {
+            let conn = state.conn().unwrap();
+            known_items(&conn, &key).unwrap()
+        };
+        let _one = hold(&path);
+        save_by_replace(&path, "notes.txt.1", "Save one. Invented.\n");
+        let files = walk(root, &[]).0;
+        let _two = hold(&path);
+        save_by_replace(&path, "notes.txt.2", "Save two. Invented.\n");
+        let newest = id_at(root, &path);
+        {
+            let conn = state.conn().unwrap();
+            adopt_file_id(&conn, &old, &newest).unwrap().unwrap();
+        }
+        let pass = adopt_replaced_files(&state, &key, root, &files, known).unwrap();
+        assert!(pass.adopted.is_empty());
+        assert_eq!(id_of(&state, doc), newest);
+        assert!(
+            pass.known.contains_key(&newest),
+            "the known set is read again"
+        );
+        assert!(!pass.known.contains_key(&old));
+    }
+
+    #[test]
+    fn a_file_replaced_again_during_a_long_walk_is_left_to_the_watcher() {
+        // The pre-pass adopted the document onto the file the walk listed; the person saved again
+        // while phase 2 worked through other files, and the watcher moved the document on. When the
+        // walk reaches the file it listed, its id names nothing and its path holds another: it is
+        // skipped, not ingested as a second document (finding 1).
+        let (_store, state, tracked, path, _old, doc) = filed_file("notes.txt");
+        let root = tracked.path();
+        let key = folder_key(root);
+        let known = {
+            let conn = state.conn().unwrap();
+            known_items(&conn, &key).unwrap()
+        };
+        let _one = hold(&path);
+        save_by_replace(&path, "notes.txt.1", "Save one. Invented.\n");
+        let files = walk(root, &[]).0;
+        let pass = adopt_replaced_files(&state, &key, root, &files, known).unwrap();
+        let listed = files[0].clone();
+        let adopted = pass
+            .adopted
+            .get(&listed.source_id)
+            .cloned()
+            .expect("adopted");
+        let _two = hold(&path);
+        save_by_replace(&path, "notes.txt.2", "Save two. Invented.\n");
+        let newest = id_at(root, &path);
+        {
+            let conn = state.conn().unwrap();
+            adopt_file_id(&conn, &listed.source_id, &newest)
+                .unwrap()
+                .unwrap();
+        }
+        let entry = walk_entry(
+            &state,
+            root,
+            &listed,
+            pass.known.get(&listed.source_id).cloned(),
+            Some(&adopted),
+            &no_sidecar,
+        )
+        .unwrap();
+        assert_eq!(entry, None);
+        // A new file whose path still holds its id is reconciled as new, and a known one as known.
+        let fresh = root.join("fresh.txt");
+        std::fs::write(&fresh, "New. Invented.\n").unwrap();
+        let fresh = arriving(&folder_at(root), &fresh);
+        assert_eq!(
+            walk_entry(&state, root, &fresh, None, None, &no_sidecar).unwrap(),
+            Some(None)
+        );
+        assert_eq!(id_of(&state, doc), newest);
+    }
+
+    #[test]
+    fn the_walks_pre_pass_carries_its_adoptions_into_the_manifest_in_chunks() {
+        // More files than one transaction takes, all replaced while PM was closed: every document
+        // continues, and the manifest names each by its new id and none by its old, without waiting
+        // for another write (14c, findings 5 and 7).
+        let store = tempfile::tempdir().unwrap();
+        let state = route_state(store.path());
+        let tracked = tempfile::tempdir().unwrap();
+        let root = tracked.path();
+        let key = folder_key(root);
+        let n = ADOPT_CHUNK + 6;
+        let paths: Vec<PathBuf> = (0..n).map(|i| root.join(format!("n{i}.md"))).collect();
+        let mut old = Vec::new();
+        {
+            let conn = state.conn().unwrap();
+            for p in &paths {
+                std::fs::write(p, TEXT).unwrap();
+                old.push(id_at(root, p));
+                filed(&conn, old.last().unwrap(), p);
+            }
+        }
+        write_manifest_now(&state);
+        for p in &paths {
+            std::fs::write(p.with_extension("tmp"), "Revised. Invented.\n").unwrap();
+        }
+        for p in &paths {
+            std::fs::rename(p.with_extension("tmp"), p).unwrap();
+        }
+        let known = {
+            let conn = state.conn().unwrap();
+            known_items(&conn, &key).unwrap()
+        };
+        let files = walk(root, &[]).0;
+        let pass = adopt_replaced_files(&state, &key, root, &files, known).unwrap();
+        assert_eq!(pass.adopted.len(), n);
+        let mut ids = manifest_ids(&state);
+        ids.sort();
+        let mut new: Vec<String> = files.iter().map(|f| f.source_id.clone()).collect();
+        new.sort();
+        assert_eq!(ids, new);
+        assert!(old.iter().all(|o| !ids.contains(o)));
+    }
+
+    #[test]
+    fn an_adoption_reaches_the_manifest_even_when_the_process_dies_before_it_is_written() {
+        // The watcher adopts, and the batch's manifest write never happens (a crash, the vault
+        // locked). The pair was noted in the adoption's own transaction, so the next manifest write
+        // carries it: at the open, the one that unions the mirror's new id into the file (finding 5).
+        let (_store, state, tracked, path, old, _doc) = filed_file("notes.txt");
+        let folder = folder_at(tracked.path());
+        write_manifest_now(&state);
+        let _held = hold(&path);
+        save_by_replace(&path, "notes.txt.tmp", "Revised. Invented.\n");
+        let file = arriving(&folder, &path);
+        let (mut presence, _) = counted();
+        let arrival = plan_arrival(&state, &folder, &file, Instant::now(), &mut presence).unwrap();
+        assert!(matches!(arrival, Arrival::Adopted(_)));
+        assert_eq!(manifest_ids(&state), vec![old]);
+        {
+            let (root, cipher) = state.manifest_io().unwrap();
+            let conn = state.conn().unwrap();
+            index_only::reconcile_on_open(&conn, &root, &cipher).unwrap();
+        }
+        assert_eq!(manifest_ids(&state), vec![file.source_id.clone()]);
+    }
+
+    #[test]
+    fn nothing_is_adopted_while_a_rebuild_runs() {
+        // A Rebuild restores from a snapshot of the manifest, so an id moved meanwhile would come back
+        // as a second document. Both routes leave the file to a walk after it: the watcher owes the
+        // folder one, the walk skips the file and spares the document from its sweep (finding 5).
+        let (_store, state, tracked, path, old, doc) = filed_file("notes.txt");
+        let root = tracked.path();
+        let folder = folder_at(root);
+        let known = {
+            let conn = state.conn().unwrap();
+            known_items(&conn, &folder.key).unwrap()
+        };
+        let _held = hold(&path);
+        save_by_replace(&path, "notes.txt.tmp", "Revised. Invented.\n");
+        let file = arriving(&folder, &path);
+        state.ingest_busy.store(true, Ordering::SeqCst);
+        let (mut presence, _) = counted();
+        let arrival = plan_arrival(&state, &folder, &file, Instant::now(), &mut presence).unwrap();
+        assert!(matches!(arrival, Arrival::Deferred), "{arrival:?}");
+        let pass =
+            adopt_replaced_files(&state, &folder.key, root, &walk(root, &[]).0, known).unwrap();
+        assert!(pass.adopted.is_empty());
+        assert!(pass.deferred.contains(&old) && pass.deferred.contains(&file.source_id));
+        assert_eq!(id_of(&state, doc), old);
+        state.ingest_busy.store(false, Ordering::SeqCst);
+        let arrival = plan_arrival(&state, &folder, &file, Instant::now(), &mut presence).unwrap();
+        assert!(matches!(arrival, Arrival::Adopted(_)), "{arrival:?}");
+    }
+
     #[test]
     fn only_an_anchor_continues_but_a_removal_reaches_every_holder() {
         // A second location of a document at a path (one a stale re-embed once wrote) is not the
@@ -5158,6 +6043,17 @@ mod tests {
             "{plan:?}"
         );
         assert!(!plan.iter().any(|d| d.starts_with("SCAN l")), "{plan:?}");
+    }
+
+    #[test]
+    fn a_change_whose_reconcile_fails_after_the_row_moved_still_says_so() {
+        // An adoption (or a rename) already changed the row when the reconcile fails: the list is
+        // told to re-read it, and the failure is logged (finding 9).
+        let fail = || Err(Error::Other("embedding failed".into()));
+        assert!(settle(true, fail()).unwrap());
+        assert!(settle(false, fail()).is_err());
+        assert!(!settle(false, Ok(PresentOutcome::NoChange)).unwrap());
+        assert!(settle(false, Ok(PresentOutcome::Updated)).unwrap());
     }
 
     #[test]
