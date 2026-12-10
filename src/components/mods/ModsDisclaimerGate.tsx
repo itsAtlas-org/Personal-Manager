@@ -1,17 +1,26 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Mods tab's first open (Mods spec §1.13): the disclaimer, before any mod can be used. "I
-// understand" is `accept_mods_disclaimer`, and the backend remembers it per device AND per vault, so a
-// new machine or a vault the person joins asks again. What it says is `ModsDisclaimer`, the one text
-// the first-open screen of an auto-installed mod shows too (D17: that screen's "Turn on" also counts as
-// accepting, so the next read here finds it accepted without a press).
+// The Mods disclaimer, before any mod can be used on this computer (Mods spec §1.13). "I understand"
+// is `accept_mods_disclaimer`, and the backend remembers it per device AND per vault, so a new machine
+// (a backup restored there included) or a vault the person joins asks again. What it says is
+// `ModsDisclaimer`, the one text the first-open screen of an auto-installed mod shows too (D17: that
+// screen's "Turn on" also counts as accepting, so the next read here finds it accepted without a press).
 //
-// The gate answers only what the backend says: while it hasn't answered, or can't, nothing the tab
-// offers is shown, because "nobody has told me" is not "they accepted". It reads again on every
-// `mods://changed` (a "Turn on" elsewhere writes the same record) and after its own button.
+// It stands in two places, the one notice in both: in front of the Mods tab's sections, and in front
+// of a running mod's frame in that mod's own tab (ModTab, #1213). A mod's consent travels with the
+// vault, so a mod that came with a restored or shared vault is on; on a computer that hasn't accepted
+// the notice, its tab shows the notice instead of the mod, and accepting it there opens the mod. Every
+// way to a mod's page (the sidebar, Ctrl K, the Calendar's Pinboard dots, the pop-out's links) ends in
+// that tab, and its frame is mounted nowhere else, so no mod's code runs here before the answer.
+//
+// The gate answers only what the backend says: while it hasn't answered, or can't, nothing behind it
+// is shown, because "nobody has told me" is not "they accepted". It reads again on every
+// `mods://changed` (a "Turn on" elsewhere writes the same record) and after its own button. While the
+// first answer is on its way the Mods tab says "Loading…"; a mod's tab draws nothing (`reading`), so on
+// a computer that has accepted the mod simply appears, with no line flashing in front of it first.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { acceptModsDisclaimer, modsDisclaimerState, onModsChanged } from "../../lib/ipc";
 import { runModAction, clearModError, useModActions } from "../../lib/modActions";
 import { failureText, type ModsDisclaimerState } from "../../lib/modsTypes";
@@ -22,12 +31,29 @@ import { ModsDisclaimer } from "./ModsDisclaimer";
 
 const KEY = "disclaimer";
 
-export function ModsDisclaimerGate({ children }: { children: ReactNode }) {
+const LOADING = <p className="text-sm text-ink3">Loading…</p>;
+const AS_IS = (screen: ReactNode) => screen;
+
+export function ModsDisclaimerGate({
+  children,
+  reading = LOADING,
+  shell = AS_IS,
+}: {
+  children: ReactNode;
+  /** What shows while the first answer is on its way: the Mods tab's "Loading…" line by default. */
+  reading?: ReactNode;
+  /** What the gate's own screens (the notice, a read that failed) are drawn in; never `children`.
+   *  The Mods tab draws them as they are; a mod's tab puts them in its panel, under the mod's name. */
+  shell?: (screen: ReactNode) => ReactNode;
+}) {
   const [state, setState] = useState<ModsDisclaimerState | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const asked = useRef(0);
   const alive = useRef(true);
   const { busy, errors } = useModActions();
+  // Its own id: a mod's tab that is retiring (hidden, see ModTabHost) can briefly sit beside another
+  // screen that holds this notice, and a heading's id must name one element.
+  const titleId = useId();
 
   const read = useCallback(async () => {
     const mine = ++asked.current;
@@ -63,24 +89,23 @@ export function ModsDisclaimerGate({ children }: { children: ReactNode }) {
   if (state?.accepted) return <>{children}</>;
 
   if (state === null) {
-    return readError ? (
+    if (!readError) return reading;
+    return shell(
       <div className="space-y-3">
         <Callout size="md">{readError}</Callout>
         <Button variant="secondary" onClick={() => void read()}>
           Try again
         </Button>
-      </div>
-    ) : (
-      <p className="text-sm text-ink3">Loading…</p>
+      </div>,
     );
   }
 
   const working = busy.has(KEY);
   const error = errors.get(KEY) ?? null;
-  return (
-    <section aria-labelledby="mods-disclaimer-title" data-help="mods-disclaimer">
+  return shell(
+    <section aria-labelledby={titleId} data-help="mods-disclaimer">
       <Card className="space-y-4 p-5">
-        <h2 id="mods-disclaimer-title" className="font-head text-base font-semibold text-ink">
+        <h2 id={titleId} className="font-head text-base font-semibold text-ink">
           Before you use mods
         </h2>
         {state.problem && (
@@ -104,6 +129,6 @@ export function ModsDisclaimerGate({ children }: { children: ReactNode }) {
           {working ? "Saving…" : "I understand"}
         </Button>
       </Card>
-    </section>
+    </section>,
   );
 }

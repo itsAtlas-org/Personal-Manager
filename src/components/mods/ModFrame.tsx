@@ -66,7 +66,8 @@
 //   tab switch is waiting on; Rust holds the deadline. This component only relays it: whoever retires
 //   the frame (ModTabHost for a tab switch) keeps it mounted until the wait is over.
 // - While mounted it keeps the frozen-page watchdog's heartbeat going (`modWatchdog.ts`).
-// - ModTab (the mod's tab) mounts it, and only while the mod's row says it can run. The frame's
+// - ModTab (the mod's tab) mounts it, and only while the mod's row says it can run and the Mods notice
+//   is accepted on this computer (ModsDisclaimerGate; nothing else may mount it). The frame's
 //   session ends when the frame unmounts (a tab switch, the lock, a pause that changes the row) and
 //   when the backend says `session.closed`: the owner is told through `onClosed` and decides what
 //   replaces the frame. A store that closes under a mounted frame sends no goodbye, so the owner

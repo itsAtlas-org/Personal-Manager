@@ -1359,8 +1359,9 @@ export default function App() {
                   "project").
 
                   A mod's tab (`mod:<id>`) is NOT drawn here: ModTabHost (below) draws it, through ModTab,
-                  which puts the mod's frame in it when the mod can run and PM's own panel when it
-                  can't. It sits outside this keyed boundary so a tab just left can stay mounted,
+                  which puts the mod's frame in it when the mod can run (behind the Mods notice until
+                  it is accepted on this computer) and PM's own panel when it can't. It sits outside
+                  this keyed boundary so a tab just left can stay mounted,
                   hidden, while its frame saves (`lifecycle.suspend`). A `mod:` view draws nothing
                   here, and must never fall through to the last branch, which is the chat's. */}
               <ErrorBoundary key={`${view}:${selectedProject ?? ""}`} what="This view">
