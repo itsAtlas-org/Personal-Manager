@@ -159,9 +159,20 @@ pub struct LocalFile {
     pub size: u64,
 }
 
-/// Whether a directory name is one we never descend into (VCS/build/cache, or any dotfile dir).
+/// The folders Windows keeps at the root of every NTFS volume (and so of an NTFS disk mounted on Linux
+/// or macOS), which PM can never list completely: "System Volume Information" refuses everyone but the
+/// system, and the Recycle Bin holds other accounts' folders PM cannot open, beside this account's
+/// deleted files, which are not its documents. Unskipped, a tracked drive root made every walk
+/// incomplete: no deletion sweep and no path continuity (I-09.3). Matched whatever the letter case,
+/// as NTFS matches names (the bin is `$Recycle.Bin` on disk, `$RECYCLE.BIN` in older listings).
+const SYSTEM_DIRS: &[&str] = &["System Volume Information", "$Recycle.Bin"];
+
+/// Whether a directory name is one we never descend into (VCS/build/cache, a volume's system folders,
+/// or any dotfile dir).
 fn is_ignored_dir(name: &str) -> bool {
-    name.starts_with('.') || IGNORE_DIRS.contains(&name)
+    name.starts_with('.')
+        || IGNORE_DIRS.contains(&name)
+        || SYSTEM_DIRS.iter().any(|d| d.eq_ignore_ascii_case(name))
 }
 
 /// A path's `Normal` components, lower-cased. Used to compare a walked path against a stored exclude
@@ -3935,6 +3946,11 @@ mod tests {
         assert!(is_ignored_dir(".anything")); // any dotfile dir
         assert!(!is_ignored_dir("src"));
         assert!(!is_ignored_dir("Documents"));
+        // A Windows volume's own folders, whatever the case they are listed in.
+        assert!(is_ignored_dir("System Volume Information"));
+        assert!(is_ignored_dir("$Recycle.Bin"));
+        assert!(is_ignored_dir("$RECYCLE.BIN"));
+        assert!(!is_ignored_dir("Recycle Bin notes"));
     }
 
     #[test]
@@ -6354,7 +6370,7 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
-    fn lost_and_found_and_an_unreadable_file_leave_the_walk_complete() {
+    fn lost_and_found_a_volumes_system_folders_and_an_unreadable_file_leave_the_walk_complete() {
         // ext4's lost+found, root-only, at the top of a tracked drive: skipped, so the walk stays
         // complete. A file PM may not read is still listed (its name and id come from the directory
         // and a stat), so it does not make the walk incomplete either: its reconcile reports it.
@@ -6364,11 +6380,19 @@ mod tests {
         std::fs::create_dir(&lf).unwrap();
         std::fs::write(lf.join("#1234.md"), "Recovered. Invented.\n").unwrap();
         std::fs::set_permissions(&lf, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // An NTFS disk's own folders, as a Linux mount shows them: unreadable, and skipped.
+        let svi = dir.path().join("System Volume Information");
+        std::fs::create_dir(&svi).unwrap();
+        std::fs::set_permissions(&svi, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let bin = dir.path().join("$RECYCLE.BIN");
+        std::fs::create_dir(&bin).unwrap();
+        std::fs::write(bin.join("$R2X9.docx"), "Deleted. Invented.\n").unwrap();
         let locked = dir.path().join("locked.md");
         std::fs::write(&locked, "Private. Invented.\n").unwrap();
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
         let (files, truncated) = walk(dir.path(), &[]);
         std::fs::set_permissions(&lf, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&svi, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(!truncated);
         assert_eq!(
             files
