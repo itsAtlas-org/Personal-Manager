@@ -163,8 +163,9 @@ pub fn get_retrieval_stamp(
     }
 }
 
-/// Record the retrieval-config stamp for this vault — written after a fresh ingest or a Rebuild,
-/// so the stored index and the stamp always describe the same pipeline.
+/// Record the retrieval-config stamp for this vault — written when an empty store takes its first
+/// document ([`stamp_new_store`]) or after a Rebuild, so the stored index and the stamp always
+/// describe the same pipeline.
 pub fn set_retrieval_stamp(
     conn: &Connection,
     cfg: &crate::retrieval_config::RetrievalConfig,
@@ -172,6 +173,32 @@ pub fn set_retrieval_stamp(
     let json = serde_json::to_string(cfg)
         .map_err(|e| Error::Other(format!("encode retrieval stamp: {e}")))?;
     set_setting(conn, RETRIEVAL_STAMP_KEY, &json)
+}
+
+/// The `settings` key of a Rebuild's crash-resume marker: written before the Rebuild's first
+/// destructive statement and cleared only when it succeeds, so a non-empty value means a Rebuild is
+/// running or stopped part-way. `commands::archivist` owns it; [`stamp_new_store`] reads it.
+pub(crate) const REBUILD_PENDING_KEY: &str = "rebuild_pending";
+
+/// Stamp the index current as an EMPTY store takes its first document (#1206). Called by
+/// `ingest::insert_document_row`, the one INSERT every path that creates a document goes through
+/// (a hand import, a connector's index-only item, a chat, a note), inside the caller's transaction,
+/// so the stamp commits or rolls back with the row.
+///
+/// Sound because nothing in an empty store was built by another config: this document is the whole
+/// index, and this build made it with the store's own embedder. Without it only a hand import into
+/// an empty store stamped, so a store whose first document came any other way read as needing a
+/// Rebuild from the start. A store that already holds documents is never stamped here (an old
+/// pre-stamp store must keep its prompt), and neither is one a Rebuild still owes: its wipe arm
+/// empties the store and re-inserts, and the stamp is `commands::rebuild_passes`' to write once both
+/// phases finish clean, so a Rebuild that stops part-way keeps its prompt.
+pub(crate) fn stamp_new_store(conn: &Connection) -> Result<()> {
+    let rebuild_owed = get_setting(conn, REBUILD_PENDING_KEY)?.is_some_and(|m| !m.is_empty());
+    if rebuild_owed {
+        return Ok(());
+    }
+    let current = crate::retrieval_config::RetrievalConfig::current_for(&selected_embedder(conn)?);
+    set_retrieval_stamp(conn, &current)
 }
 
 /// The `settings` key naming the vault's embedder (seeded by migration v2; chosen at onboarding).

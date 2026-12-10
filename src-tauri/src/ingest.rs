@@ -23,7 +23,6 @@ use crate::error::{Error, Result};
 use crate::model_gateway::ModelGateway;
 use crate::photos::{self, PhotoRecord, PhotoSourceType};
 use crate::registry::{self, ModelEntry};
-use crate::retrieval_config::RetrievalConfig;
 use crate::splitter::{self, ChunkKind, SplitMeta, Splitter};
 use crate::spreadsheets::{self, SpreadsheetRecord};
 use crate::vault::MarkdownCipher;
@@ -407,15 +406,9 @@ pub fn run(
     let (files, unreadable) = collect_files(&inputs);
     let _ = on_event.send(IngestEvent::Counted { total: files.len() });
 
-    // If the vault has no documents yet, everything this run indexes is produced under the
-    // current retrieval config, so we can stamp it at the end and spare the user a rebuild
-    // prompt for an already-correct index. With pre-existing docs the index may be mixed
-    // (e.g. a pre-stamp vault), so we leave the stamp untouched until a full Rebuild.
-    let was_empty = {
-        let conn = state.conn()?;
-        let n: i64 = conn.query_row("SELECT count(*) FROM documents", [], |r| r.get(0))?;
-        n == 0
-    };
+    // The retrieval stamp is not this run's to write: the first document an empty store takes is
+    // stamped where it is inserted (`insert_document_row` → `db::stamp_new_store`), whichever path
+    // brought it, and a store that already held documents keeps its stamp until a Rebuild.
 
     let (mut ingested, mut skipped, mut failed) = (0usize, 0usize, 0usize);
     for path in files {
@@ -469,12 +462,6 @@ pub fn run(
                     error: e.to_string(),
                 });
             }
-        }
-    }
-
-    if was_empty {
-        if let Ok(conn) = state.conn() {
-            let _ = crate::db::set_retrieval_stamp(&conn, &RetrievalConfig::current_for(&embedder));
         }
     }
 
@@ -2738,6 +2725,13 @@ pub(crate) fn insert_document_row(tx: &Connection, meta: &DocMeta) -> Result<i64
         .source_id
         .as_deref()
         .and_then(crate::drive::account_of);
+    // Whether this row is the store's FIRST document (#1206). Read through the caller's transaction,
+    // before the INSERT, so it sees exactly the table this row lands in (the one connection is held for
+    // the whole transaction, and an earlier insert in the same one is already visible).
+    let first_document: bool =
+        tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM documents)", [], |r| {
+            r.get(0)
+        })?;
     tx.execute(
         "INSERT INTO documents \
          (source_path, vault_path, title, content_hash, ext, byte_size, created_at, ingested_at, \
@@ -2785,6 +2779,9 @@ pub(crate) fn insert_document_row(tx: &Connection, meta: &DocMeta) -> Result<i64
         ],
     )?;
     let doc_id = tx.last_insert_rowid();
+    if first_document {
+        crate::db::stamp_new_store(tx)?;
+    }
     crate::tags::set_document_projects(tx, doc_id, &meta.project, &meta.linked_projects)?;
     crate::tags::set_document_group_tags(tx, doc_id, &meta.tags)?;
     Ok(doc_id)
@@ -5696,6 +5693,104 @@ mod tests {
         std::fs::write(&present, "x").unwrap();
         assert_eq!(FileState::of(&present), FileState::Present);
         assert_eq!(FileState::of(&dir.path().join("nope.md")), FileState::Gone);
+    }
+
+    /// An index-only item as a connector lands it: the shape a local folder's first file takes.
+    fn connector_item(source_id: &str) -> DocMeta {
+        DocMeta {
+            source_path: None,
+            vault_path: format!("idx://{source_id}"),
+            title: "new-quote.txt".into(),
+            content_hash: format!("h-{source_id}"),
+            ext: None,
+            byte_size: None,
+            created_at: None,
+            ingested_at: "2026-12-09T10:00:00Z".into(),
+            project: "Unsorted".into(),
+            linked_projects: Vec::new(),
+            tags: vec![],
+            importance: None,
+            reviewed: false,
+            last_activity: None,
+            source: SourceMeta {
+                source_type: SOURCE_TYPE_INDEX_ONLY.into(),
+                source_state: SOURCE_STATE_OK.into(),
+                source_id: Some(source_id.into()),
+                ..SourceMeta::default()
+            },
+        }
+    }
+
+    fn insert_in_own_transaction(conn: &mut Connection, meta: &DocMeta) {
+        let tx = conn.transaction().unwrap();
+        insert_document_row(&tx, meta).unwrap();
+        tx.commit().unwrap();
+    }
+
+    #[test]
+    fn a_new_stores_first_document_stamps_the_index_current_whatever_brought_it() {
+        // #1206: a fresh store whose first document came from a local folder showed "PM's chunking
+        // improved in this update. Rebuild the search index once" at once, because only a hand import
+        // into an empty store wrote the stamp. The insert seam writes it now, for every path.
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = crate::db::open(&dir.path().join("pm.sqlite"), TEST_KEY).unwrap();
+        assert_eq!(crate::db::get_retrieval_stamp(&conn).unwrap(), None);
+
+        insert_in_own_transaction(&mut conn, &connector_item("local:k:f1"));
+
+        let current = crate::retrieval_config::RetrievalConfig::current_for(
+            &crate::db::selected_embedder(&conn).unwrap(),
+        );
+        assert_eq!(
+            crate::db::get_retrieval_stamp(&conn).unwrap(),
+            Some(current),
+            "the first document was built by this build, so the index is current"
+        );
+    }
+
+    #[test]
+    fn a_store_that_already_holds_documents_keeps_its_rebuild_prompt() {
+        // A pre-stamp store: documents built before stamping existed, no stamp. A new arrival must not
+        // stamp it current: the older documents were cut by whatever config was in force then.
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = crate::db::open(&dir.path().join("pm.sqlite"), TEST_KEY).unwrap();
+        conn.execute(
+            "INSERT INTO documents(vault_path, title, content_hash) VALUES ('old.md','Old','h-old')",
+            [],
+        )
+        .unwrap();
+
+        insert_in_own_transaction(&mut conn, &connector_item("local:k:f1"));
+
+        assert_eq!(crate::db::get_retrieval_stamp(&conn).unwrap(), None);
+    }
+
+    #[test]
+    fn a_rebuild_still_owed_keeps_its_prompt_when_it_refills_an_empty_store() {
+        // The Rebuild's wipe arm empties the store and re-inserts through the same seam. If it stops
+        // part-way, the stamp must still be missing so the prompt stays: only a Rebuild that finished
+        // both phases clean writes it (`commands::rebuild_passes`).
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = crate::db::open(&dir.path().join("pm.sqlite"), TEST_KEY).unwrap();
+        crate::db::set_setting(&conn, crate::db::REBUILD_PENDING_KEY, "{\"pass\":\"p\"}").unwrap();
+
+        insert_in_own_transaction(&mut conn, &connector_item("local:k:f1"));
+
+        assert_eq!(crate::db::get_retrieval_stamp(&conn).unwrap(), None);
+    }
+
+    #[test]
+    fn a_first_document_that_rolls_back_leaves_no_stamp() {
+        // The stamp is written inside the caller's transaction, so it can't outlive the row it vouches
+        // for.
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = crate::db::open(&dir.path().join("pm.sqlite"), TEST_KEY).unwrap();
+        {
+            let tx = conn.transaction().unwrap();
+            insert_document_row(&tx, &connector_item("local:k:f1")).unwrap();
+            // Dropped without a commit.
+        }
+        assert_eq!(crate::db::get_retrieval_stamp(&conn).unwrap(), None);
     }
 
     #[test]
