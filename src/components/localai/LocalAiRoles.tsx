@@ -363,7 +363,7 @@ function RoleRow({
   routing: string;
   /** Where this role's requests really go, or null while the status hasn't been read. */
   effective: EffectiveRoute | null;
-  /** "on this computer" | "on your model server". */
+  /** "on this computer" | "on your Local AI server". */
   where: string;
   /** The bound model isn't one the server is serving right now. */
   notServed: boolean;

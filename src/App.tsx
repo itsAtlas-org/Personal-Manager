@@ -76,6 +76,7 @@ import { useLocalLlmStatus } from "./lib/useLocalLlmStatus";
 import { aiReady as deriveAiReady } from "./lib/aiGate";
 import { isNewChatTrigger } from "./lib/chatSession";
 import { useUpdater } from "./lib/useUpdater";
+import { useSettingsOnRouteChange } from "./lib/useSettingsOnRouteChange";
 import { useExternalLinks } from "./lib/useExternalLinks";
 import { useFollowSignIns } from "./lib/signInPages";
 import { followStoredPrefs, hydrateStoredPrefs } from "./lib/storedPrefs";
@@ -363,6 +364,9 @@ export default function App() {
   useEffect(() => {
     refreshSettings();
   }, [refreshSettings]);
+  // A chat or background walk that marks rows not working (and a list edit) changes what the footer's
+  // model name and "+N" say; Settings is not mounted to hear it. Settings only: never help mode.
+  useSettingsOnRouteChange(setSettings);
 
   const updateHelpMode = useCallback((enabled: boolean) => {
     setHelpModeState(enabled);

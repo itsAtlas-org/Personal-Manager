@@ -84,8 +84,9 @@ describe("isLoopback", () => {
 
   it("words where a model runs from it", () => {
     expect(whereOf("http://127.0.0.1:11434")).toBe("on this computer");
-    expect(whereOf("http://192.168.1.20:11434")).toBe("on your model server");
-    expect(whereOf(null)).toBe("on your model server");
+    // The model lists name a server on another machine "Your Local AI server"; so does this.
+    expect(whereOf("http://192.168.1.20:11434")).toBe("on your Local AI server");
+    expect(whereOf(null)).toBe("on your Local AI server");
   });
 });
 
@@ -476,7 +477,7 @@ describe("standing — where the user stands, first match wins", () => {
     const lan = both("qwen2.5:7b", "local_then_cloud", "local-then-cloud");
     lan.config = cfg({ ...lan.config, base_url: "http://192.168.1.20:11434" });
     expect(standing(lan)).toBe(
-      "Chat and background work run on qwen2.5:7b, on your model server, with your cloud model as a fallback.",
+      "Chat and background work run on qwen2.5:7b, on your Local AI server, with your cloud model as a fallback.",
     );
   });
 

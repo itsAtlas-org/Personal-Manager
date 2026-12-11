@@ -75,9 +75,9 @@ export function runnerOf(url: string | null | undefined): RunnerName | null {
 /**
  * Whether an endpoint address is this computer: `localhost`, `127.*` or `::1`.
  *
- * What lets copy say "on this computer" — anything else is "your model server", because a LAN or
- * remote server receives what PM sends it, and saying otherwise would be the one claim about privacy
- * this tab must never get wrong.
+ * What lets copy say "on this computer" — anything else is "on your Local AI server" (`whereOf`),
+ * because a LAN or remote server receives what PM sends it, and saying otherwise would be the one
+ * claim about privacy this tab must never get wrong.
  */
 export function isLoopback(url: string | null | undefined): boolean {
   if (!url) return false;
@@ -95,9 +95,11 @@ export function isLoopback(url: string | null | undefined): boolean {
   }
 }
 
-/** "on this computer" for a loopback address, else "on your model server". */
+/** "on this computer" for a loopback address, else "on your Local AI server": the name the model
+ *  lists give that row (`LOCAL_ELSEWHERE_NAME`), so the tab's Chat/Background sentences and its
+ *  summary line call it what the lists beside them do. */
 export function whereOf(url: string | null | undefined): string {
-  return isLoopback(url) ? "on this computer" : "on your model server";
+  return isLoopback(url) ? "on this computer" : "on your Local AI server";
 }
 
 // ── The start card ─────────────────────────────────────────────────────────────────────────────
