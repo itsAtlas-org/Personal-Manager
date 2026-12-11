@@ -161,6 +161,56 @@ describe("swipeStep — one swipe moves one day", () => {
   });
 });
 
+// Bobby (#1226): "the usual flickering is when i sidescroll on a week view, and the dates flicker
+// rapidly +- 1 day". WebKitGTK scales a notch with the window, so one event can be far past the
+// threshold, and the tail of a swipe (recoil, momentum with a jittering sign) can swing 110px or more
+// either side. The flick-back rule re-armed after every undo, so each swing moved the day again:
+// +1, -1, +1, -1 for as long as the tail swung. A swipe undoes its day at most once, and a recoil
+// that is small beside the swipe it follows is not a flick back.
+describe("swipeStep — the tail of a swipe doesn't flick the day back and forth (#1226)", () => {
+  it("does not flick the day back on the recoil as the fingers stop", () => {
+    // 20 events of 150px forward (3000px), then 3 events of -50px: 150px of recoil, 5% of the swipe,
+    // past twice the 55px threshold.
+    const there = swipe(150, 20, 0);
+    expect(run([...there, ...swipe(-50, 3, after(there, 16))]).steps).toEqual([1]);
+  });
+
+  it("does not ping-pong the day as the tail swings either side", () => {
+    // Forward, then bursts of 120px back and forth, each past twice the threshold: one day, not 1,-1,1,-1.
+    const there = swipe(150, 20, 0);
+    let t = after(there, 0);
+    const tail: Ev[] = [];
+    for (let k = 0; k < 4; k++) {
+      for (let j = 0; j < 2; j++) tail.push([(k % 2 === 0 ? -1 : 1) * 60, (t += 16)]);
+    }
+    expect(run([...there, ...tail]).steps).toEqual([1]);
+  });
+
+  it("undoes the day at most once in one swipe, however it swings on", () => {
+    const there = swipe(30, 4, 0); // 120px: one day
+    let t = after(there, 0);
+    const swings: Ev[] = [];
+    for (let k = 0; k < 6; k++) {
+      for (let j = 0; j < 4; j++) swings.push([(k % 2 === 0 ? -1 : 1) * 30, (t += 16)]);
+    }
+    expect(run([...there, ...swings]).steps).toEqual([1, -1]);
+  });
+
+  it("still undoes the day on a deliberate flick back, as long as the swipe was", () => {
+    // The guard against over-correcting: a flick back comparable to the swipe is still a flick back.
+    const there = swipe(100, 10, 0); // 1000px, one day
+    const back = swipe(-100, 10, after(there, 40)); // 1000px back, 40ms later
+    expect(run([...there, ...back]).steps).toEqual([1, -1]);
+  });
+
+  it("lets the next swipe, after a pause, move a day again", () => {
+    const there = swipe(150, 20, 0);
+    const back = swipe(-100, 20, after(there, 16));
+    const next = swipe(60, 4, after(back, SWIPE_GAP_MS + 1));
+    expect(run([...there, ...back, ...next]).steps).toEqual([1, -1, 1]);
+  });
+});
+
 describe("horizontalPixels — the threshold is in pixels, so the delta must be too", () => {
   it("passes a pixel delta through untouched", () => {
     expect(horizontalPixels({ deltaX: 120, deltaMode: 0 })).toBe(120);
