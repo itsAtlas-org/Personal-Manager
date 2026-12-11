@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.218.5-alpha",
+    date: "2026-12-11",
+    highlights: [
+      "In the Calendar's Month view, scrolling more than a few weeks no longer runs on by itself, faster and faster, to years ahead or behind. Weeks still settle into place as you scroll. The Year view had the same fault in a narrow window, and that is fixed too.",
+      "If the Calendar showed none of your events from before the start of last month, PM now notices at its next calendar sync and downloads them again, and the Calendar says they are still downloading until they are back. This could happen after an older version of PM had run on the same data as a newer one.",
+      "Settings › General › Time zone, on Manual, now shows the zone by its name with a Change button, which opens the same searchable list the Calendar uses. Before, it was a long list of every zone with no search.",
+      'After a restore, or on a vault copied from another computer, Back up to Proton Drive and Back up to Google Drive can both arrive ticked without Google Drive access on this computer. Unticking Proton Drive now works. Before, PM refused with "Grant Google Drive backup access before enabling it." Only ticking Google Drive on asks for access.',
+    ],
+  },
+  {
     version: "3.218.4-alpha",
     date: "2026-12-10",
     highlights: [

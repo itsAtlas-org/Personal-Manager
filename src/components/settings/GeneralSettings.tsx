@@ -50,7 +50,6 @@ import { navPlacementIsDefault, resetNavPlacement, useNavPlacement } from "../..
 import {
   ACCENTS,
   accentName,
-  allTimeZones,
   coordsForTimezone,
   deviceCoords,
   EIGENGRAU,
@@ -72,6 +71,8 @@ import {
   Toggle,
 } from "../ui";
 import { ResetLink, TabResetSection } from "./ResetControls";
+import { ZoneSearchList } from "../calendar/ZoneSearchList";
+import { zoneOption } from "../../lib/zoneLabel";
 
 /** The General Settings tab: appearance (system/mode/accent/depth/location), time zone, and
  *  help mode. Everything here already persists immediately — theme axes through the theme context,
@@ -138,6 +139,10 @@ export function GeneralSettings() {
   // computer's, which after a trip called a stale Auto "Manual". A store that never recorded one is
   // Auto: the main window records it at its first reconcile.
   const [tzMode, setTzMode] = useState<TimeZoneMode>("auto");
+  // Manual's zone is changed through the Calendar's searchable list, opened by a button so the row
+  // stays a readable name rather than a ~400-entry list.
+  const [pickingZone, setPickingZone] = useState(false);
+  const changeZoneRef = useRef<HTMLButtonElement | null>(null);
   // This computer's zone, kept current: what Auto follows, shown live.
   const deviceZone = useDeviceZone();
   // The zone an upgrade to 3.214.0 switched away from, said here once, with a button to keep it.
@@ -209,6 +214,7 @@ export function GeneralSettings() {
   function changeTz(mode: TimeZoneMode, zone: string) {
     setZoneWas(null);
     clearZoneWas();
+    setPickingZone(false);
     setTzMode(mode);
     if (mode === "manual") setTimeZoneState(zone);
     void (async () => {
@@ -681,20 +687,55 @@ export function GeneralSettings() {
         {tzMode === "manual" && (
           <SettingRow label="Zone">
             {(a11y) => (
-              <Select
-                {...a11y}
-                value={timeZone}
-                onChange={(e) => changeTz("manual", e.target.value)}
-                className="max-w-[14rem]"
-              >
-                {allTimeZones().map((z) => (
-                  <option key={z} value={z}>
-                    {z}
-                  </option>
-                ))}
-              </Select>
+              <div className="flex min-w-0 items-center gap-2">
+                {/* The title keeps the zone id in reach when a long name is cut at the city. */}
+                <span
+                  className="min-w-0 truncate text-xs text-ink3"
+                  data-testid="tz-zone-name"
+                  title={timeZone || undefined}
+                >
+                  {timeZone ? zoneOption(timeZone).label : "—"}
+                </span>
+                <Button
+                  // Named for what it changes, as the row's label no longer names the button; the
+                  // visible word stays in the name.
+                  aria-label={pickingZone ? "Close time zone list" : "Change time zone"}
+                  aria-describedby={a11y["aria-describedby"]}
+                  ref={changeZoneRef}
+                  variant="tertiary"
+                  size="sm"
+                  className="shrink-0"
+                  aria-expanded={pickingZone}
+                  onClick={() => setPickingZone((open) => !open)}
+                >
+                  {pickingZone ? "Close" : "Change"}
+                </Button>
+              </div>
             )}
           </SettingRow>
+        )}
+        {tzMode === "manual" && pickingZone && (
+          <div
+            className="mt-2 rounded-[var(--radius-sm)] border border-border2 p-2"
+            onKeyDown={(e) => {
+              // Escape closes this list, not the whole Settings dialog.
+              // Modal's own Escape listener skips a key that was handled, so say so as well.
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setPickingZone(false);
+                changeZoneRef.current?.focus();
+              }
+            }}
+          >
+            <ZoneSearchList
+              autoFocus
+              onPick={(zone) => {
+                changeTz("manual", zone);
+                changeZoneRef.current?.focus();
+              }}
+            />
+          </div>
         )}
         {/* The zone in force is a readout — it stays visible; only what the zone *means* folds away. */}
         <p className="mt-2 text-xs text-ink4" data-testid="tz-readout">

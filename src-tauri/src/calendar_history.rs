@@ -270,6 +270,96 @@ pub struct HistoryState {
     /// mark can land mid-fetch, about a change that fetch may not have seen.
     #[serde(default)]
     pub marks: u64,
+    /// How many rows the mirror held before the live band ([`marker_cutoff`]) when the last complete
+    /// history pass finished. The marker alone can't say the history is still there: an older PM that
+    /// ran on the same data deletes a calendar's rows and writes back only its own window, and leaves
+    /// this marker standing over nothing. `None` is a marker written before PM counted (nothing is
+    /// known about what's behind it); `Some(0)` a calendar that really has no old events.
+    #[serde(default)]
+    pub rows_before: Option<u64>,
+    /// When a fetch owed on account of the marker ([`Owed::Unverified`], [`Owed::Vanished`]) was last
+    /// started, so one that keeps failing is tried again after a day ([`owed_fetch`]) instead of at
+    /// every sync. A finished fetch clears it.
+    #[serde(default, with = "rfc3339_opt")]
+    pub attempted_at: Option<DateTime<Utc>>,
+}
+
+/// Where the rows that count as "before the live band" end: a live listing reaches [`margin`] past
+/// its start (and lists any event that overlaps it), so rows from there on don't say whether the
+/// history is still held. A row counts only if it also ended before this.
+pub fn marker_cutoff(live_from: DateTime<Utc>) -> DateTime<Utc> {
+    live_from - margin()
+}
+
+/// Why a calendar's history is owed a fetch, apart from a save's `stale` mark (see [`history_owed`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Owed {
+    /// Nothing is owed on account of the marker.
+    No,
+    /// Never downloaded: no marker.
+    FirstDownload,
+    /// A marker from before PM counted what's behind it, and the mirror holds nothing before the live
+    /// band: fetched once, which counts what comes back (none for a calendar with no old events).
+    Unverified,
+    /// The marker says rows were there and none are now.
+    Vanished,
+}
+
+impl Owed {
+    pub fn is_owed(self) -> bool {
+        self != Owed::No
+    }
+
+    /// Whether a marker stood with nothing known to be behind it (what the log line reports).
+    pub fn hollow_marker(self) -> bool {
+        matches!(self, Owed::Unverified | Owed::Vanished)
+    }
+}
+
+/// Whether a calendar's history must be downloaded again because its marker can't be trusted. One
+/// rule for the sync and for the overview's `history_ready`, so the "still downloading" line stays up
+/// exactly while a fetch is owed. `rows_now` says whether the mirror holds any row before the live
+/// band ([`marker_cutoff`]); it's read unless the marker recorded none (a calendar with no old
+/// events), so that case costs nothing. A marker written before rows were counted (every one from
+/// 3.169.1 on) is settled by that same look: where the history is held, nothing is downloaded again.
+pub fn history_owed(state: Option<&HistoryState>, rows_now: impl FnOnce() -> bool) -> Owed {
+    match state {
+        None => Owed::FirstDownload,
+        Some(HistoryState {
+            rows_before: Some(0),
+            ..
+        }) => Owed::No,
+        Some(HistoryState {
+            rows_before: None, ..
+        }) => {
+            if rows_now() {
+                Owed::No
+            } else {
+                Owed::Unverified
+            }
+        }
+        Some(_) => {
+            if rows_now() {
+                Owed::No
+            } else {
+                Owed::Vanished
+            }
+        }
+    }
+}
+
+/// Whether an owed history fetch ([`history_owed`]) is made at this sync. A first download always
+/// is. One owed on account of the marker is made at most once a day: it stops at the first slice
+/// that fails, and without this it would start over from the top at every sync (unlock, every 15
+/// minutes, Refresh), which for Outlook is several multi-year slices each time.
+pub fn owed_fetch(owed: Owed, state: Option<&HistoryState>, now: DateTime<Utc>) -> bool {
+    match owed {
+        Owed::No => false,
+        Owed::FirstDownload => true,
+        Owed::Unverified | Owed::Vanished => !state
+            .and_then(|s| s.attempted_at)
+            .is_some_and(|at| at <= now && now - at < TimeDelta::days(1)),
+    }
 }
 
 /// [`HistoryState::checked_at`] as RFC 3339 text (chrono is built here without its serde support).
@@ -286,6 +376,29 @@ mod rfc3339 {
         DateTime::parse_from_rfc3339(&raw)
             .map(|t| t.with_timezone(&Utc))
             .map_err(serde::de::Error::custom)
+    }
+}
+
+/// [`HistoryState::attempted_at`]: RFC 3339 text, or absent.
+mod rfc3339_opt {
+    use chrono::{DateTime, Utc};
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(at: &Option<DateTime<Utc>>, s: S) -> Result<S::Ok, S::Error> {
+        match at {
+            Some(at) => s.serialize_str(&at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<DateTime<Utc>>, D::Error> {
+        Option::<String>::deserialize(d)?
+            .map(|raw| {
+                DateTime::parse_from_rfc3339(&raw)
+                    .map(|t| t.with_timezone(&Utc))
+                    .map_err(serde::de::Error::custom)
+            })
+            .transpose()
     }
 }
 
@@ -621,6 +734,8 @@ mod tests {
             checked_at: t,
             stale: false,
             marks: 0,
+            rows_before: Some(3),
+            attempted_at: None,
         };
         assert_eq!(
             next_step(Some(&fresh)),
@@ -649,6 +764,131 @@ mod tests {
         assert!(!s.stale);
         let back: HistoryState = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back, s);
+    }
+
+    #[test]
+    fn a_marker_written_before_rows_were_counted_reads_as_uncounted_and_round_trips() {
+        let old: HistoryState = serde_json::from_str(
+            r#"{"checked_at":"2026-11-05T10:00:00Z","stale":false,"marks":2}"#,
+        )
+        .unwrap();
+        assert_eq!(old.rows_before, None);
+        assert_eq!(old.marks, 2);
+        let counted = HistoryState {
+            rows_before: Some(41),
+            ..old.clone()
+        };
+        let back: HistoryState =
+            serde_json::from_str(&serde_json::to_string(&counted).unwrap()).unwrap();
+        assert_eq!(back, counted);
+        let zero = HistoryState {
+            rows_before: Some(0),
+            ..old
+        };
+        let back: HistoryState =
+            serde_json::from_str(&serde_json::to_string(&zero).unwrap()).unwrap();
+        assert_eq!(back.rows_before, Some(0), "zero is kept apart from unknown");
+    }
+
+    #[test]
+    fn a_fetch_is_owed_when_the_marker_has_nothing_behind_it() {
+        let state = |rows_before| HistoryState {
+            checked_at: at("2026-11-05T10:00:00Z"),
+            stale: false,
+            marks: 0,
+            rows_before,
+            attempted_at: None,
+        };
+        let never = || panic!("the mirror must not be read");
+        assert_eq!(history_owed(None, never), Owed::FirstDownload);
+        assert_eq!(
+            history_owed(Some(&state(None)), || true),
+            Owed::No,
+            "a marker from before the rows were counted, over history that is there, costs no download"
+        );
+        assert_eq!(
+            history_owed(Some(&state(None)), || false),
+            Owed::Unverified,
+            "one over nothing is fetched once, which counts what comes back"
+        );
+        assert_eq!(
+            history_owed(Some(&state(Some(0))), never),
+            Owed::No,
+            "a calendar with no old events must not refetch every sync"
+        );
+        assert_eq!(
+            history_owed(Some(&state(Some(7))), || true),
+            Owed::No,
+            "the rows are still there"
+        );
+        assert_eq!(
+            history_owed(Some(&state(Some(7))), || false),
+            Owed::Vanished,
+            "counted once, none now"
+        );
+        assert!(Owed::FirstDownload.is_owed() && Owed::Unverified.is_owed());
+        assert!(Owed::Vanished.is_owed() && !Owed::No.is_owed());
+        assert!(Owed::Unverified.hollow_marker() && Owed::Vanished.hollow_marker());
+        assert!(!Owed::FirstDownload.hollow_marker() && !Owed::No.hollow_marker());
+    }
+
+    /// Every owed fetch is made, whichever provider asks (the sync's `if` reads this one rule), but a
+    /// fetch owed on account of the marker that was started within a day isn't started again: one
+    /// slice that keeps failing must not make every sync download the whole history from the top.
+    #[test]
+    fn an_owed_fetch_is_made_once_a_day_when_it_keeps_failing() {
+        let now = at("2026-11-05T10:00:00Z");
+        let state = |attempted_at| HistoryState {
+            checked_at: at("2026-11-01T10:00:00Z"),
+            stale: false,
+            marks: 0,
+            rows_before: None,
+            attempted_at,
+        };
+        let fresh = state(None);
+        assert!(!owed_fetch(Owed::No, Some(&fresh), now));
+        assert!(owed_fetch(Owed::FirstDownload, None, now));
+        assert!(owed_fetch(Owed::Unverified, Some(&fresh), now));
+        assert!(owed_fetch(Owed::Vanished, Some(&fresh), now));
+        let tried = state(Some(now - TimeDelta::hours(1)));
+        assert!(
+            !owed_fetch(Owed::Unverified, Some(&tried), now),
+            "tried an hour ago and it didn't finish"
+        );
+        assert!(!owed_fetch(Owed::Vanished, Some(&tried), now));
+        let day_old = state(Some(now - TimeDelta::hours(24)));
+        assert!(owed_fetch(Owed::Unverified, Some(&day_old), now));
+        let from_the_future = state(Some(now + TimeDelta::hours(1)));
+        assert!(
+            owed_fetch(Owed::Vanished, Some(&from_the_future), now),
+            "a clock set back can't hold it off for good"
+        );
+    }
+
+    #[test]
+    fn an_attempt_time_round_trips_and_a_marker_without_one_still_reads() {
+        let t = at("2026-11-05T10:00:00Z");
+        let with = HistoryState {
+            checked_at: t,
+            stale: false,
+            marks: 1,
+            rows_before: Some(2),
+            attempted_at: Some(t),
+        };
+        let back: HistoryState =
+            serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
+        assert_eq!(back, with);
+        let without: HistoryState = serde_json::from_str(
+            r#"{"checked_at":"2026-11-05T10:00:00Z","stale":false,"marks":0,"rows_before":4}"#,
+        )
+        .unwrap();
+        assert_eq!(without.attempted_at, None);
+    }
+
+    #[test]
+    fn the_cutoff_leaves_the_live_listings_own_margin_out_of_the_count() {
+        let live_from = at("2026-11-01T00:00:00Z");
+        assert_eq!(marker_cutoff(live_from), at("2026-10-30T00:00:00Z"));
     }
 
     #[test]

@@ -96,6 +96,7 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
   }),
 }));
 
+import { Modal } from "../ui";
 import { GeneralSettings } from "./GeneralSettings";
 
 const WAS_KEY = "pm.timeZone.was";
@@ -133,7 +134,8 @@ describe("Auto and Manual come from the stored mode", () => {
     expect(pressed(s, "Auto")).toBe("true");
     expect(pressed(s, "Manual")).toBe("false");
     expect(s.getByTestId("tz-readout").textContent).toBe("Following this computer: Europe/Paris");
-    expect(s.queryByRole("combobox")).toBeNull();
+    expect(s.queryByTestId("tz-zone-name")).toBeNull();
+    expect(s.queryByRole("button", { name: "Change time zone" })).toBeNull();
   });
 
   it("Manual reads Manual, even in this computer's own zone, with the chosen zone", async () => {
@@ -141,7 +143,9 @@ describe("Auto and Manual come from the stored mode", () => {
     const s = await general();
     expect(pressed(s, "Manual")).toBe("true");
     expect(s.getByTestId("tz-readout").textContent).toBe("Selected: Europe/Paris");
-    expect((s.getByRole("combobox") as HTMLSelectElement).value).toBe("Europe/Paris");
+    // The zone in force reads by its readable name, not the raw id, and the list stays shut.
+    expect(s.getByTestId("tz-zone-name").textContent).toBe("Europe / France / Paris");
+    expect(s.queryByLabelText("Filter timezones")).toBeNull();
   });
 
   it("a store that never recorded a mode reads Auto", async () => {
@@ -206,10 +210,84 @@ describe("changing it", () => {
     fireEvent.click(s.getByRole("button", { name: "Manual" }));
     await act(async () => {});
     expect(h.order).toEqual(["mode:manual", "zone:Europe/Paris"]);
-    fireEvent.change(s.getByRole("combobox"), { target: { value: "Asia/Tokyo" } });
+    fireEvent.click(s.getByRole("button", { name: "Change time zone" }));
+    fireEvent.change(s.getByLabelText("Filter timezones"), { target: { value: "tokyo" } });
+    fireEvent.click(s.getByTitle("Asia/Tokyo"));
     await act(async () => {});
     expect(h.order.slice(2)).toEqual(["mode:manual", "zone:Asia/Tokyo"]);
     expect(s.getByTestId("tz-readout").textContent).toBe("Selected: Asia/Tokyo");
+  });
+
+  it("Manual's zone is searched, not scrolled: 'shang' offers Asia/Shanghai and picking it stores it", async () => {
+    h.stored = { zone: "Europe/Paris", mode: "manual" };
+    const s = await general();
+    expect(s.queryByLabelText("Filter timezones")).toBeNull();
+    fireEvent.click(s.getByRole("button", { name: "Change time zone" }));
+    const filter = s.getByLabelText<HTMLInputElement>("Filter timezones");
+    // The search box takes focus at once, so the list is usable from the keyboard.
+    expect(document.activeElement).toBe(filter);
+    fireEvent.change(filter, { target: { value: "shang" } });
+    fireEvent.click(s.getByTitle("Asia/Shanghai"));
+    await act(async () => {});
+    // Same mode and zone id as the old list stored.
+    expect(h.order).toEqual(["mode:manual", "zone:Asia/Shanghai"]);
+    expect(s.getByTestId("tz-readout").textContent).toBe("Selected: Asia/Shanghai");
+    expect(s.getByTestId("tz-zone-name").textContent).toBe("Asia / China / Shanghai");
+    // The list closes once a zone is picked.
+    expect(s.queryByLabelText("Filter timezones")).toBeNull();
+  });
+
+  it("Escape closes the zone list and keeps the zone, returning focus to Change", async () => {
+    h.stored = { zone: "Europe/Paris", mode: "manual" };
+    const s = await general();
+    fireEvent.click(s.getByRole("button", { name: "Change time zone" }));
+    fireEvent.keyDown(s.getByLabelText("Filter timezones"), { key: "Escape" });
+    expect(s.queryByLabelText("Filter timezones")).toBeNull();
+    expect(document.activeElement).toBe(s.getByRole("button", { name: "Change time zone" }));
+    expect(h.order).toEqual([]);
+    expect(s.getByTestId("tz-zone-name").textContent).toBe("Europe / France / Paris");
+  });
+
+  it("Escape in the zone list does not close the Settings dialog around it", async () => {
+    h.stored = { zone: "Europe/Paris", mode: "manual" };
+    const onClose = vi.fn();
+    render(
+      <Modal open onClose={onClose} label="Settings">
+        <GeneralSettings />
+      </Modal>,
+    );
+    await act(async () => {});
+    const s = within(document.getElementById("sec-general-timezone")!);
+    fireEvent.click(s.getByRole("button", { name: "Change time zone" }));
+    fireEvent.keyDown(s.getByLabelText("Filter timezones"), { key: "Escape" });
+    expect(s.queryByLabelText("Filter timezones")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    // With the list shut, the same key reaches the dialog and closes it.
+    fireEvent.keyDown(s.getByRole("button", { name: "Change time zone" }), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a stored zone this webview doesn't know still reads, and the list still replaces it", async () => {
+    h.stored = { zone: "Not/AZone", mode: "manual" };
+    const s = await general();
+    expect(s.getByTestId("tz-zone-name").textContent).not.toBe("");
+    expect(s.getByTestId("tz-zone-name").getAttribute("title")).toBe("Not/AZone");
+    fireEvent.click(s.getByRole("button", { name: "Change time zone" }));
+    fireEvent.change(s.getByLabelText("Filter timezones"), { target: { value: "tokyo" } });
+    fireEvent.click(s.getByTitle("Asia/Tokyo"));
+    await act(async () => {});
+    expect(h.order).toEqual(["mode:manual", "zone:Asia/Tokyo"]);
+  });
+
+  it("choosing Auto while the zone list is open closes it and stores no zone", async () => {
+    h.stored = { zone: "Europe/Paris", mode: "manual" };
+    const s = await general();
+    fireEvent.click(s.getByRole("button", { name: "Change time zone" }));
+    expect(s.getByLabelText("Filter timezones")).toBeTruthy();
+    fireEvent.click(s.getByRole("button", { name: "Auto" }));
+    await act(async () => {});
+    expect(s.queryByLabelText("Filter timezones")).toBeNull();
+    expect(h.order).toEqual(["mode:auto"]);
   });
 
   it("Manual starts from the zone in force now, after the main window followed a trip (verify N4)", async () => {

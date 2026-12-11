@@ -231,6 +231,9 @@ describe("MonthView: dragging", () => {
     ).toBeNull();
     expect(stream().className).toContain("snap-y");
     expect(stream().className).not.toContain("select-none");
+    // What they snap onto is a marker per week of the whole stream, not the few weeks drawn.
+    expect(stream().querySelectorAll(".snap-start").length).toBeGreaterThan(1000);
+    expect(drawnRows().some((w) => w.className.includes("snap-start"))).toBe(false);
   });
 
   it("marks the weeks, each day, and each chip and band with its event", () => {
@@ -292,9 +295,12 @@ describe("MonthView: dragging", () => {
   it("a live drag turns snapping off, and it comes back after", () => {
     const { rerender } = month(busy, still);
     expect(stream().className).toContain("snap-y");
+    const markers = stream().querySelectorAll(".snap-start").length;
     rerender({ ...still, live: true });
     expect(stream().className).toContain("snap-none");
     expect(stream().className).not.toContain("snap-y");
+    // The markers stay where they are: only the scroller's snapping is off, so nothing is redrawn.
+    expect(stream().querySelectorAll(".snap-start")).toHaveLength(markers);
     rerender(still);
     expect(stream().className).toContain("snap-y");
     expect(stream().className).not.toContain("snap-none");
@@ -461,6 +467,90 @@ describe("MonthView: the stream has no wall", () => {
     rerender(new Date(2031, 2, 1));
     expect(stream().dataset.gridStart).toBe(was);
     expect(document.querySelector("[data-day='2031-03-05']")).not.toBeNull();
+  });
+
+  // The runaway scroll (Bobby, live test of 11-12): the weeks settle onto a row, and when the drawn
+  // rows moved, WebKit kept the scroller on the same INDEX of its new list of snap points, which is
+  // the rows swapped further on; that scroll moved the rows again, to the end of ten years. This
+  // plays WebKit's part: the snap points are the `snap-start` elements in the stream, and after each
+  // frame the scroller goes back to the same index in the new list.
+  it("a moved slice doesn't carry the scroll with it: the snap points are the same before and after", () => {
+    mountAt(new Date(2026, 9, 1));
+    settle(700);
+    const s = stream();
+    const snapTops = () =>
+      [...s.querySelectorAll<HTMLElement>(".snap-start")]
+        .map((el) => parseInt(el.style.top, 10))
+        .sort((a, b) => a - b);
+    s.scrollTop = OCT_ROW * 100;
+    fireEvent.scroll(s);
+    settle(20);
+    // Five weeks of the user's scrolling: past the four a slice waits for before it moves.
+    const stopsAt = (OCT_ROW + 5) * 100;
+    s.scrollTop = stopsAt;
+    const index = snapTops().indexOf(stopsAt);
+    expect(index).toBeGreaterThanOrEqual(0);
+    fireEvent.scroll(s);
+    for (let frame = 0; frame < 12; frame += 1) {
+      settle(20); // the frame: the drawn rows follow the scroll
+      s.scrollTop = snapTops()[index]; // WebKit's re-snap to the same index
+      fireEvent.scroll(s);
+    }
+    expect(s.scrollTop).toBe(stopsAt);
+    // And the drawn rows really did move on the way, so this isn't a test of a slice that stood still.
+    // (From 12 rows before the week it opened on to 12 before the week it stopped at.)
+    expect(drawnRows()[0].style.top).toBe(`${(OCT_ROW + 5 - 12) * 100}px`);
+  });
+
+  // The same WebKit re-snap at the ends of the stream, and after a far jump (Today, a search reveal),
+  // where the drawn slice moves by far more than a few rows at once.
+  it.each([
+    ["the first row", () => 0, 5],
+    ["the last row", (rows: number) => rows - 6, 5],
+    ["a far jump", () => OCT_ROW + 200, 3],
+  ])("a moved slice keeps the scroll where it stopped: %s", (_name, from, weeks) => {
+    mountAt(new Date(2026, 9, 1));
+    settle(700);
+    const s = stream();
+    const rows = Number(s.dataset.weeks);
+    const snapTops = () =>
+      [...s.querySelectorAll<HTMLElement>(".snap-start")]
+        .map((el) => parseInt(el.style.top, 10))
+        .sort((a, b) => a - b);
+    const before = snapTops();
+    const start = from(rows);
+    s.scrollTop = start * 100;
+    fireEvent.scroll(s);
+    settle(20);
+    const stopsAt = (start + weeks) * 100;
+    s.scrollTop = stopsAt;
+    const index = snapTops().indexOf(stopsAt);
+    expect(index).toBe(start + weeks);
+    fireEvent.scroll(s);
+    for (let frame = 0; frame < 12; frame += 1) {
+      settle(20);
+      s.scrollTop = snapTops()[index];
+      fireEvent.scroll(s);
+    }
+    expect(s.scrollTop).toBe(stopsAt);
+    expect(snapTops()).toEqual(before);
+  });
+
+  it("the weeks settle on markers for the whole stream, and no drawn row is a snap point itself", () => {
+    mountAt(new Date(2026, 9, 1));
+    const rows = Number(stream().dataset.weeks);
+    const markers = [...stream().querySelectorAll<HTMLElement>(".snap-start")];
+    expect(markers).toHaveLength(rows);
+    expect(markers.map((m) => parseInt(m.style.top, 10))).toEqual(
+      Array.from({ length: rows }, (_, i) => i * 100),
+    );
+    expect(markers.every((m) => m.style.height === "100px")).toBe(true);
+    // Empty, hidden from a reader, and out of a pointer's way.
+    expect(markers.every((m) => m.textContent === "")).toBe(true);
+    expect(markers[0].parentElement!.getAttribute("aria-hidden")).toBe("true");
+    expect(markers[0].parentElement!.className).toContain("pointer-events-none");
+    expect(drawnRows().every((w) => !w.className.includes("snap-start"))).toBe(true);
+    expect(drawnRows().some((w) => w.querySelector(".snap-start"))).toBe(false);
   });
 
   describe("PM's own scrolls", () => {
