@@ -200,6 +200,72 @@ describe("YearView: the stream has no wall", () => {
     }
   });
 
+  // The snap points are a marker per row of the whole stream, never the drawn months: a changing list
+  // of them is what made Month run away (WebKit keeps the same index in the new list), and at one
+  // column, where a row holds a single month, Year had the same flaw. Played here as WebKit does:
+  // after each frame the scroller goes back to the same index in the new list of snap points.
+  describe("the snap points", () => {
+    const snapTops = () =>
+      [...stream().querySelectorAll<HTMLElement>(".snap-start")]
+        .map((el) => parseInt(el.style.top, 10))
+        .sort((a, b) => a - b);
+    // A pane 400 px wide is one column; the cells cap at 40 px, so the rows are as tall as ever.
+    let width: PropertyDescriptor | undefined;
+    beforeEach(() => {
+      width = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth");
+    });
+    afterEach(() => {
+      if (width) Object.defineProperty(Element.prototype, "clientWidth", width);
+    });
+    const narrow = () =>
+      Object.defineProperty(Element.prototype, "clientWidth", {
+        configurable: true,
+        get: () => 400,
+      });
+
+    it("are a marker per row of the whole stream, level with the months, and no month is one", () => {
+      mountAt(new Date(2026, 9, 1));
+      const rows = Math.ceil(601 / COLS);
+      const tops = snapTops();
+      // The months start 16 px in, inside the scroller's padding.
+      expect(tops).toEqual(Array.from({ length: rows }, (_, i) => 16 + i * ROW));
+      const markers = [...stream().querySelectorAll<HTMLElement>(".snap-start")];
+      expect(markers.every((m) => m.style.height === "286px" && m.textContent === "")).toBe(true);
+      expect(markers[0].parentElement!.getAttribute("aria-hidden")).toBe("true");
+      expect(markers[0].parentElement!.className).toContain("pointer-events-none");
+      const inner = stream().firstElementChild as HTMLElement;
+      expect(inner.querySelector(".snap-start")).toBeNull();
+    });
+
+    it("stay the same when the drawn rows move, so a one-column pane doesn't run away", () => {
+      narrow();
+      mountAt(new Date(2026, 9, 1));
+      settle(700);
+      const s = stream();
+      // One column: a row is a month, 601 of them, and October is row 300.
+      s.scrollTop = 300 * ROW;
+      fireEvent.scroll(s);
+      settle(20);
+      const before = snapTops();
+      // Five rows of the user's scrolling: past the two a slice waits for before it moves.
+      const index = before.findIndex((t) => t >= 305 * ROW);
+      const stopsAt = before[index];
+      s.scrollTop = stopsAt;
+      fireEvent.scroll(s);
+      for (let frame = 0; frame < 12; frame += 1) {
+        settle(20); // the frame: the drawn rows follow the scroll
+        s.scrollTop = snapTops()[index]; // WebKit's re-snap to the same index
+        fireEvent.scroll(s);
+      }
+      expect(s.scrollTop).toBe(stopsAt);
+      expect(snapTops()).toEqual(before);
+      expect(before).toHaveLength(601);
+      // The drawn months did move on the way, so this isn't a slice that stood still.
+      const first = stream().firstElementChild!.firstElementChild as HTMLElement;
+      expect(parseInt(first.style.top, 10)).toBe(299 * ROW);
+    });
+  });
+
   it("keeps a glide's target month at the top when the columns change mid-glide", () => {
     const callbacks: ResizeObserverCallback[] = [];
     const had = (globalThis as { ResizeObserver?: unknown }).ResizeObserver;

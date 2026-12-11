@@ -4,11 +4,15 @@
 // The Month view: a continuously vertically-scrolling stream of Monday-first week rows spanning ten
 // years each side of an anchor month, with CSS scroll-snap to each WEEK (never a whole month). Only
 // the rows near the viewport are drawn (each absolutely placed in a scroller of the full height, see
-// `streamWindow`), so the stream can be that long without a fling reaching its end. Days stay full-
-// emphasis; the month name shows inline at each month's first day and alternating months carry a faint
-// tint so boundaries read at a glance. Scrolling reports the month filling the view up via onFocusDate
-// so the header label tracks it; the nav arrows, Today and the mini-calendar scroll here in turn. The
-// per-week chips + multi-day band overlay reuse buildWeekRows, so they match the single-month grid.
+// `streamWindow`), so the stream can be that long without a fling reaching its end. The drawn rows
+// aren't the snap points: an empty marker per week of the whole stream is (`SnapMarkers`), because a
+// list of snap points that changes whenever the drawn rows move makes WebKit carry the scroll to the
+// same place in the new list, and that scroll moves the rows again, to the end of the stream. Days
+// stay full-emphasis; the month name shows inline at each month's first day and alternating months
+// carry a faint tint so boundaries read at a glance. Scrolling reports the month filling the view up
+// via onFocusDate so the header label tracks it; the nav arrows, Today and the mini-calendar scroll
+// here in turn. The per-week chips + multi-day band overlay reuse buildWeekRows, so they match the
+// single-month grid.
 // Given an `interaction` (the calendar's Month, C16c), it draws what a drag needs: data attributes the
 // drag measures (the stream's weeks, each chip's and band's event), what a press must never create
 // on, the ghost over the days it would land on, and the pending look; and it stops snapping to weeks
@@ -55,6 +59,7 @@ import { cn } from "../../ui";
 import { declinedName, isDeclined } from "../../../lib/calendarEdit/rsvp";
 import { DragGhost, type GhostView } from "../parts/DragGhost";
 import { EventChip } from "../parts/EventChip";
+import { SnapMarkers } from "../parts/SnapMarkers";
 import { SourceDot } from "../parts/SourceDot";
 import { useProgrammaticScroll } from "../parts/useProgrammaticScroll";
 import { buildWeekRows, chipsShown, weekStartMonday, weekdayLabels } from "../parts/useMonthGrid";
@@ -332,15 +337,14 @@ export function MonthView({
         ))}
       </div>
 
-      {/* Scrolling week stream */}
       {/* Scrolling week stream. On a calendar that drags, the drag reads its weeks here; it isn't
           selectable, and while a drag is under way it stops snapping to weeks, which would pull
-          the drag's own scrolling back. */}
+          the drag's own scrolling back. `relative` places the snap markers, which scroll with it. */}
       <div
         ref={scrollRef}
         onScroll={onScroll}
         className={cn(
-          "min-h-0 flex-1 overflow-y-auto",
+          "relative min-h-0 flex-1 overflow-y-auto",
           interaction?.live ? "snap-none" : "snap-y snap-proximity",
           interaction && "select-none",
         )}
@@ -368,7 +372,7 @@ export function MonthView({
               return (
                 <div
                   key={dayKey(week.cells[0].date)}
-                  className="absolute inset-x-0 grid snap-start grid-cols-7 border-b border-rule"
+                  className="absolute inset-x-0 grid grid-cols-7 border-b border-rule"
                   style={{ top: `${(slice.first + i) * weekH}px`, height: `${weekH}px` }}
                 >
                   {week.cells.map((cell) => {
@@ -610,6 +614,10 @@ export function MonthView({
               );
             })}
         </div>
+        {/* What the weeks settle onto: a marker per week of the whole stream, not the drawn rows,
+            so the snap points stay put when the drawn rows move. After the stream, so the drawn
+            rows stay the scroller's first child. See SnapMarkers. */}
+        {weekH > 0 && <SnapMarkers rows={rows} stride={weekH} height={weekH} />}
       </div>
     </div>
   );

@@ -115,6 +115,30 @@ fn by_account<T: Copy>(
         .collect()
 }
 
+/// Whether every selected calendar that has a history to download holds it: none is owed a fetch
+/// ([`crate::calendar_history::history_owed`]), so a marker with nothing behind it keeps the "older
+/// events are still downloading" line up until the sync fills it again. `live_from` is the live
+/// band's start (`mirror_start`, as the sync reads it); one that can't be read leaves the check to
+/// the markers alone.
+fn history_ready_of(
+    conn: &rusqlite::Connection,
+    calendars: &[calendar::Calendar],
+    live_from: &str,
+) -> Result<bool> {
+    let live_from = crate::calendar_history::start_instant(live_from);
+    for cal in calendars.iter().filter(|c| c.selected && !is_feed(c)) {
+        let state = calendar::history_state(conn, &cal.id)?;
+        let owed = match live_from {
+            Some(from) => calendar::history_owed_now(conn, &cal.id, state.as_ref(), from),
+            None => crate::calendar_history::history_owed(state.as_ref(), || true),
+        };
+        if owed.is_owed() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// The unified calendar state across every provider. Runs the one-time legacy Google migration first
 /// so an upgrading single-account user appears in the new model.
 #[tauri::command]
@@ -135,14 +159,7 @@ pub async fn calendar_overview(app: AppHandle) -> Result<CalendarOverview> {
     };
     let history_ready = {
         let conn = state.conn()?;
-        let mut ready = true;
-        for cal in calendars.iter().filter(|c| c.selected && !is_feed(c)) {
-            if calendar::history_state(&conn, &cal.id)?.is_none() {
-                ready = false;
-                break;
-            }
-        }
-        ready
+        history_ready_of(&conn, &calendars, &mirror_start)?
     };
     let default_length = by_account(&accounts, &lengths);
     let auto_meet = by_account(&accounts, &meets);
@@ -1094,9 +1111,39 @@ async fn sync_history(
     // The marks a save had left when this began: one landing while it runs keeps history stale.
     let seen_marks = state_now.as_ref().map_or(0, |s| s.marks);
     let google = cal.provider == "google";
+    // A marker with no history behind it (an older PM on the same data wrote only its window back)
+    // is fetched like a first download, whatever the marker says; at most once a day when that fetch
+    // keeps failing ([`history::owed_fetch`]). One written before rows were counted, over history
+    // that is held, costs no fetch: it's counted instead.
+    let owed = {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        let owed = calendar::history_owed_now(&conn, &cal.id, state_now.as_ref(), live_from);
+        if owed == history::Owed::No && state_now.as_ref().is_some_and(|s| s.rows_before.is_none())
+        {
+            calendar::set_history_counted(&conn, &cal.id, live_from)?;
+        }
+        owed
+    };
+    let owed_now = history::owed_fetch(owed, state_now.as_ref(), chrono::Utc::now());
+    if owed.hollow_marker() && owed_now {
+        eprintln!(
+            "calendar: a calendar's history marker had nothing behind it ({}); downloading its history again",
+            if owed == history::Owed::Vanished {
+                "the rows were gone"
+            } else {
+                "written before PM counted"
+            }
+        );
+    }
     // When a Google check found nothing reaching history: Google's time for it, to count from next.
     let mut checked_at = None;
-    let fetch = if google {
+    let fetch = if owed_now {
+        true
+    } else if owed.is_owed() {
+        // Owed, but tried within the day: only a save of PM's own (stale) asks again before then.
+        state_now.as_ref().is_some_and(|s| s.stale)
+    } else if google {
         match (history::next_step(state_now.as_ref()), changes) {
             (Next::Fetch, _) => true,
             (Next::Check(_), Some((items, more))) => {
@@ -1163,6 +1210,12 @@ async fn sync_history(
     };
     let no_feeds = std::collections::HashMap::new();
     let mut server_time = None;
+    if owed.hollow_marker() {
+        // Noted before the first slice: a slice that fails below leaves the rest for the next day.
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        calendar::note_history_attempt(&conn, &cal.id, chrono::Utc::now())?;
+    }
     for band in &bands {
         let one = sync_one_calendar(app, cal, &no_feeds, band, calendar::HISTORY_PAGES, tz).await?;
         server_time = server_time.or(one.server_time);
@@ -1185,7 +1238,7 @@ async fn sync_history(
     };
     let state = app.state::<AppState>();
     let conn = state.conn()?;
-    calendar::set_history_checked(&conn, &cal.id, at, seen_marks)?;
+    calendar::set_history_fetched(&conn, &cal.id, at, seen_marks, live_from)?;
     Ok(HistoryPass::Fetched)
 }
 
@@ -2251,6 +2304,126 @@ mod tests {
         // Both disconnects that can revoke forget Contacts' write grant with Calendar's.
         assert!(body_of("pub async fn disconnect_google_calendar_account(")
             .contains("forget_write_grants(&conn, &email)?;"));
+    }
+
+    /// The "older events are still downloading" line stays up while a history fetch is owed: no
+    /// marker, a marker from before rows were counted, or one that counted rows and has none behind
+    /// it now (an older PM wrote the window back over them). A calendar that counted none is ready.
+    #[test]
+    fn history_is_not_ready_while_a_marker_has_nothing_behind_it() {
+        let (_dir, conn, cal) = store();
+        let mirror_start = "2026-11-01T00:00:00Z";
+        let ready =
+            |cals: &[calendar::Calendar]| history_ready_of(&conn, cals, mirror_start).unwrap();
+        let cals = [cal.clone()];
+        let marker = |json: &str| {
+            crate::db::set_setting(&conn, &format!("calendar_history:{CAL}"), json).unwrap()
+        };
+        assert!(!ready(&cals), "never downloaded");
+
+        marker(r#"{"checked_at":"2026-11-05T10:00:00Z","stale":false,"marks":0}"#);
+        assert!(!ready(&cals), "a marker from before rows were counted");
+
+        marker(r#"{"checked_at":"2026-11-05T10:00:00Z","stale":false,"marks":0,"rows_before":12}"#);
+        assert!(!ready(&cals), "twelve counted, none held before the band");
+        // What the older PM left: its window only (inside the band and its margin).
+        conn.execute(
+            "INSERT INTO calendar_events (id, calendar_id, summary, start, end, all_day) VALUES \
+             ('e1', ?1, 'x', '2026-11-05T09:00:00Z', '2026-11-05T10:00:00Z', 0), \
+             ('e2', ?1, 'x', '2026-10-31T09:00:00Z', '2026-10-31T10:00:00Z', 0)",
+            [CAL],
+        )
+        .unwrap();
+        assert!(!ready(&cals), "the live listing's own rows are not history");
+
+        conn.execute(
+            "INSERT INTO calendar_events (id, calendar_id, summary, start, end, all_day) VALUES \
+             ('e3', ?1, 'x', '2026-06-05T09:00:00Z', '2026-06-05T10:00:00Z', 0)",
+            [CAL],
+        )
+        .unwrap();
+        assert!(ready(&cals), "the history is held again");
+        // The same rows under a marker from before rows were counted: held, so nothing is owed.
+        marker(r#"{"checked_at":"2026-11-05T10:00:00Z","stale":false,"marks":0}"#);
+        assert!(ready(&cals), "an uncounted marker over held history");
+
+        conn.execute("DELETE FROM calendar_events", []).unwrap();
+        marker(r#"{"checked_at":"2026-11-05T10:00:00Z","stale":false,"marks":0,"rows_before":0}"#);
+        assert!(ready(&cals), "a calendar with no old events is ready");
+
+        let unselected = calendar::Calendar {
+            selected: false,
+            ..cal.clone()
+        };
+        let feed = calendar::Calendar {
+            provider: "ics".into(),
+            ..cal
+        };
+        marker(r#"{"checked_at":"2026-11-05T10:00:00Z"}"#);
+        assert!(
+            ready(&[unselected]),
+            "an unselected calendar is not waited on"
+        );
+        assert!(ready(&[feed]), "a feed brings its history with every sync");
+        assert!(ready(&[]), "no calendar, nothing to wait for");
+    }
+
+    /// The loop guard through the overview's own check, for a Google and an Outlook calendar alike:
+    /// counted rows that are gone are owed, the fetch's stamp (a calendar with no old events counts
+    /// zero) ends it.
+    #[test]
+    fn a_finished_history_fetch_ends_the_wait_for_either_provider() {
+        let (_dir, conn, cal) = store();
+        let live_from = crate::calendar_history::start_instant("2026-11-01T00:00:00Z").unwrap();
+        let at = crate::calendar_history::start_instant("2026-11-05T10:00:00Z").unwrap();
+        for provider in ["google", "microsoft"] {
+            let cal = calendar::Calendar {
+                provider: provider.into(),
+                ..cal.clone()
+            };
+            let cals = [cal.clone()];
+            crate::db::set_setting(
+                &conn,
+                &format!("calendar_history:{}", cal.id),
+                r#"{"checked_at":"2026-11-05T10:00:00Z","stale":false,"marks":0,"rows_before":5}"#,
+            )
+            .unwrap();
+            assert!(
+                !history_ready_of(&conn, &cals, "2026-11-01T00:00:00Z").unwrap(),
+                "{provider}: counted five, none held"
+            );
+            calendar::set_history_fetched(&conn, &cal.id, at, 0, live_from).unwrap();
+            assert!(
+                history_ready_of(&conn, &cals, "2026-11-01T00:00:00Z").unwrap(),
+                "{provider}: fetched, and the calendar has no old events"
+            );
+        }
+    }
+
+    /// The sync's history pass is async and needs the app, so a test can't run it: pin the lines
+    /// that carry the fix instead. An owed fetch is made by the one rule (`owed_fetch`) whichever
+    /// provider asks, and a finished pass stamps the count (`set_history_fetched`), which is what
+    /// ends the debt.
+    #[test]
+    fn the_history_pass_makes_an_owed_fetch_and_stamps_the_count() {
+        let source = include_str!("calendars.rs");
+        let shipped = source
+            .split("#[cfg(test)]\nmod tests {")
+            .next()
+            .unwrap_or_default();
+        let start = shipped
+            .find("async fn sync_history(")
+            .expect("the history pass is there");
+        let end = shipped[start..]
+            .find("\n}\n")
+            .map_or(shipped.len(), |e| start + e);
+        let body = &shipped[start..end];
+        assert!(body.contains("history::owed_fetch(owed, state_now.as_ref(), chrono::Utc::now())"));
+        assert!(body.contains("let fetch = if owed_now {\n        true\n"));
+        assert!(body.contains("calendar::note_history_attempt("));
+        assert!(body.contains(
+            "calendar::set_history_fetched(&conn, &cal.id, at, seen_marks, live_from)?;"
+        ));
     }
 
     /// The calendar view reads what it may offer on a row beside the row's own fields (C14): one

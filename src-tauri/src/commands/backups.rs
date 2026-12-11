@@ -1741,37 +1741,58 @@ pub async fn restore_from_gdrive(
     Ok(finalize_restore(&app, &state, outcome))
 }
 
-/// Enable/disable each backup destination for scheduled runs. Enabling Google Drive requires a
+/// Whether a destinations request needs a Google Drive grant: only one that turns Google Drive ON
+/// from off. A request that leaves it as it was (Google ticked with no grant after a restore or a
+/// copied vault, and the user unticking Proton) or turns it off must go through, or the stale tick
+/// would pin every other destination in place.
+fn gdrive_change_needs_grant(stored_enabled: bool, requested_enabled: bool) -> bool {
+    requested_enabled && !stored_enabled
+}
+
+/// Enable/disable each backup destination for scheduled runs. Turning Google Drive on requires a
 /// granted account (mirrors the passphrase guard on the schedule) so the scheduler never sees
-/// "gdrive enabled" with nothing to back up to.
+/// "gdrive enabled" with nothing to back up to. The screen sends both values on every change, so
+/// the guard compares with the stored value rather than trusting the request alone.
 #[tauri::command]
 pub fn set_backup_destinations(
     state: State<'_, AppState>,
     proton_enabled: bool,
     gdrive_enabled: bool,
 ) -> Result<()> {
-    use crate::backup::schedule::{
-        BACKUP_GDRIVE_ACCOUNT_KEY, BACKUP_GDRIVE_ENABLED_KEY, BACKUP_PROTON_ENABLED_KEY,
-    };
+    use crate::backup::schedule::BACKUP_GDRIVE_ACCOUNT_KEY;
     let conn = state.conn()?;
-    if gdrive_enabled {
-        let granted = match crate::db::get_setting(&conn, BACKUP_GDRIVE_ACCOUNT_KEY)?
-            .filter(|s| !s.is_empty())
-        {
-            Some(email) => google::token_has_scope(
-                &crate::drive::account_token_key(&email),
-                google::DRIVE_FILE_SCOPE,
-            )?,
-            None => false,
-        };
-        if !granted {
-            return Err(Error::Other(
-                "Grant Google Drive backup access before enabling it.".into(),
-            ));
-        }
+    apply_destinations(&conn, proton_enabled, gdrive_enabled, |conn| {
+        Ok(
+            match crate::db::get_setting(conn, BACKUP_GDRIVE_ACCOUNT_KEY)?.filter(|s| !s.is_empty())
+            {
+                Some(email) => google::token_has_scope(
+                    &crate::drive::account_token_key(&email),
+                    google::DRIVE_FILE_SCOPE,
+                )?,
+                None => false,
+            },
+        )
+    })
+}
+
+/// [`set_backup_destinations`] without the app or the keychain: `has_grant` says whether Google
+/// Drive has a granted account, and is asked only when the request turns Google Drive on from off.
+/// A refusal writes nothing.
+fn apply_destinations(
+    conn: &rusqlite::Connection,
+    proton_enabled: bool,
+    gdrive_enabled: bool,
+    has_grant: impl FnOnce(&rusqlite::Connection) -> Result<bool>,
+) -> Result<()> {
+    use crate::backup::schedule::{BACKUP_GDRIVE_ENABLED_KEY, BACKUP_PROTON_ENABLED_KEY};
+    let stored_gdrive = crate::db::get_bool(conn, BACKUP_GDRIVE_ENABLED_KEY, false)?;
+    if gdrive_change_needs_grant(stored_gdrive, gdrive_enabled) && !has_grant(conn)? {
+        return Err(Error::Other(
+            "Grant Google Drive backup access before enabling it.".into(),
+        ));
     }
-    crate::db::set_bool(&conn, BACKUP_PROTON_ENABLED_KEY, proton_enabled)?;
-    crate::db::set_bool(&conn, BACKUP_GDRIVE_ENABLED_KEY, gdrive_enabled)?;
+    crate::db::set_bool(conn, BACKUP_PROTON_ENABLED_KEY, proton_enabled)?;
+    crate::db::set_bool(conn, BACKUP_GDRIVE_ENABLED_KEY, gdrive_enabled)?;
     Ok(())
 }
 
@@ -1811,6 +1832,60 @@ mod tests {
         BackupDestination::GoogleDrive {
             token_key: "google_oauth_token_drive::me@x.com".into(),
         }
+    }
+
+    #[test]
+    fn only_turning_google_drive_on_needs_a_grant() {
+        // Google ticked with no grant (a restore, a copied vault) and Proton unticked: the request
+        // still says Google on, but it is not a change, so it must not be refused.
+        assert!(!gdrive_change_needs_grant(true, true));
+        // Off to on is the one change that needs access.
+        assert!(gdrive_change_needs_grant(false, true));
+        // On to off (the 3.218.2 untick) and off to off never do.
+        assert!(!gdrive_change_needs_grant(true, false));
+        assert!(!gdrive_change_needs_grant(false, false));
+    }
+
+    /// The command's body over a real settings table, every stored/requested pair: the #1222 fault
+    /// was Google stored on with no grant, and Proton unticked, refused as "grant access first".
+    #[test]
+    fn unticking_proton_with_a_stale_google_tick_is_accepted_and_saved() {
+        use crate::backup::schedule::{BACKUP_GDRIVE_ENABLED_KEY, BACKUP_PROTON_ENABLED_KEY};
+        let read = |conn: &rusqlite::Connection| {
+            (
+                crate::db::get_bool(conn, BACKUP_PROTON_ENABLED_KEY, false).unwrap(),
+                crate::db::get_bool(conn, BACKUP_GDRIVE_ENABLED_KEY, false).unwrap(),
+            )
+        };
+        let seed = |stored_gdrive: bool| {
+            let (dir, conn) = temp_db();
+            crate::db::set_bool(&conn, BACKUP_PROTON_ENABLED_KEY, true).unwrap();
+            crate::db::set_bool(&conn, BACKUP_GDRIVE_ENABLED_KEY, stored_gdrive).unwrap();
+            (dir, conn)
+        };
+        let no_grant = |_: &rusqlite::Connection| Ok(false);
+        let grant = |_: &rusqlite::Connection| Ok(true);
+        let never = |_: &rusqlite::Connection| -> Result<bool> {
+            panic!("a request that is no change to Google Drive must not ask for a grant")
+        };
+
+        // On stays on, no grant, Proton off: accepted, and the Proton untick is written.
+        let (_d, conn) = seed(true);
+        apply_destinations(&conn, false, true, never).unwrap();
+        assert_eq!(read(&conn), (false, true));
+        // Off to on with no grant: refused, nothing written.
+        let (_d, conn) = seed(false);
+        let err = apply_destinations(&conn, false, true, no_grant).unwrap_err();
+        assert!(err.to_string().contains("Grant Google Drive backup access"));
+        assert_eq!(read(&conn), (true, false));
+        // Off to on with a grant: both written.
+        apply_destinations(&conn, false, true, grant).unwrap();
+        assert_eq!(read(&conn), (false, true));
+        // On to off, and off to off: accepted without a grant.
+        apply_destinations(&conn, true, false, never).unwrap();
+        assert_eq!(read(&conn), (true, false));
+        apply_destinations(&conn, false, false, never).unwrap();
+        assert_eq!(read(&conn), (false, false));
     }
 
     #[test]

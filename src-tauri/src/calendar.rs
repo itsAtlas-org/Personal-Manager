@@ -2389,15 +2389,121 @@ pub fn set_history_checked(
     at: chrono::DateTime<chrono::Utc>,
     seen_marks: u64,
 ) -> Result<()> {
+    // A check that found nothing to fetch leaves what the last fetch counted, and the time of a
+    // fetch that didn't finish, as they were.
+    let kept = history_state(conn, calendar_id)?;
+    let rows_before = kept.as_ref().and_then(|s| s.rows_before);
+    let attempted_at = kept.and_then(|s| s.attempted_at);
+    write_history_state(conn, calendar_id, at, seen_marks, rows_before, attempted_at)
+}
+
+/// [`set_history_checked`] after a history fetch finished: also notes how many rows the mirror now
+/// holds before the live band, so a later run can tell the history has gone from under the marker
+/// ([`crate::calendar_history::history_owed`]).
+pub fn set_history_fetched(
+    conn: &Connection,
+    calendar_id: &str,
+    at: chrono::DateTime<chrono::Utc>,
+    seen_marks: u64,
+    live_from: chrono::DateTime<chrono::Utc>,
+) -> Result<()> {
+    let rows = rows_before_live(conn, calendar_id, live_from, None)?;
+    write_history_state(conn, calendar_id, at, seen_marks, Some(rows), None)
+}
+
+/// A marker written before rows were counted, over history that is held: count it now, leaving the
+/// rest of the marker as it is, so a later run can tell if the history goes from under it.
+pub fn set_history_counted(
+    conn: &Connection,
+    calendar_id: &str,
+    live_from: chrono::DateTime<chrono::Utc>,
+) -> Result<()> {
+    let Some(mut state) = history_state(conn, calendar_id)? else {
+        return Ok(());
+    };
+    if state.rows_before.is_some() {
+        return Ok(());
+    }
+    state.rows_before = Some(rows_before_live(conn, calendar_id, live_from, None)?);
+    let raw = serde_json::to_string(&state).map_err(|e| Error::Other(e.to_string()))?;
+    db::set_setting(conn, &history_key(calendar_id), &raw)
+}
+
+/// A fetch owed on account of the marker is starting at `at`: noted on the marker (when there is
+/// one), so one that fails is tried again after a day, not at every sync
+/// ([`crate::calendar_history::owed_fetch`]).
+pub fn note_history_attempt(
+    conn: &Connection,
+    calendar_id: &str,
+    at: chrono::DateTime<chrono::Utc>,
+) -> Result<()> {
+    let Some(mut state) = history_state(conn, calendar_id)? else {
+        return Ok(());
+    };
+    state.attempted_at = Some(at);
+    let raw = serde_json::to_string(&state).map_err(|e| Error::Other(e.to_string()))?;
+    db::set_setting(conn, &history_key(calendar_id), &raw)
+}
+
+fn write_history_state(
+    conn: &Connection,
+    calendar_id: &str,
+    at: chrono::DateTime<chrono::Utc>,
+    seen_marks: u64,
+    rows_before: Option<u64>,
+    attempted_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<()> {
     let now = history_state(conn, calendar_id)?;
     let marks = now.as_ref().map_or(0, |s| s.marks);
     let state = HistoryState {
         checked_at: at,
         stale: marks != seen_marks,
         marks,
+        rows_before,
+        attempted_at,
     };
     let raw = serde_json::to_string(&state).map_err(|e| Error::Other(e.to_string()))?;
     db::set_setting(conn, &history_key(calendar_id), &raw)
+}
+
+/// How many rows of a calendar sit before the live band, up to `limit` (`None`: all): those that
+/// started and ended before [`calendar_history::marker_cutoff`], so a row a live listing writes by
+/// itself (inside its margin, or an event running into the band) never counts as history. Read
+/// through `idx_calendar_events_calendar`, so only this calendar's rows are looked at, and `limit`
+/// stops at the first row when only "any?" is asked.
+pub fn rows_before_live(
+    conn: &Connection,
+    calendar_id: &str,
+    live_from: chrono::DateTime<chrono::Utc>,
+    limit: Option<u64>,
+) -> Result<u64> {
+    let cutoff = calendar_history::marker_cutoff(live_from)
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let limit = limit.map_or(-1, |l| i64::try_from(l).unwrap_or(i64::MAX));
+    let n: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM (SELECT 1 FROM calendar_events \
+         WHERE calendar_id = ?1 \
+           AND julianday(start) < julianday(?2) \
+           AND julianday(COALESCE(end, start)) <= julianday(?2) \
+         LIMIT ?3)",
+        params![calendar_id, cutoff, limit],
+        |r| r.get(0),
+    )?;
+    Ok(u64::try_from(n).unwrap_or(0))
+}
+
+/// Whether a calendar's history is owed a fetch on account of its marker
+/// ([`calendar_history::history_owed`]), reading the mirror unless the marker recorded no old rows.
+pub fn history_owed_now(
+    conn: &Connection,
+    calendar_id: &str,
+    state: Option<&HistoryState>,
+    live_from: chrono::DateTime<chrono::Utc>,
+) -> calendar_history::Owed {
+    calendar_history::history_owed(state, || {
+        // A read that fails is taken as "rows are there": no fetch loop on a database error.
+        rows_before_live(conn, calendar_id, live_from, Some(1)).map_or(true, |n| n > 0)
+    })
 }
 
 /// A save of PM's own reached a calendar's history without landing there: fetch it again at the
@@ -3696,6 +3802,175 @@ mod tests {
         assert!(history_state(&conn, "b").unwrap().is_some());
         clear_all_events(&conn).unwrap();
         assert_eq!(history_state(&conn, "b").unwrap(), None);
+    }
+
+    /// An older PM deletes a calendar's rows and writes back its own window, leaving the marker: the
+    /// count of rows before the live band is what shows it, and a live listing's own rows (its 2-day
+    /// margin, an event running into the band) must not hide it.
+    #[test]
+    fn rows_before_the_live_band_are_counted_without_the_live_listings_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let live_from = crate::calendar_history::start_instant("2026-11-01T00:00:00Z").unwrap();
+        let put = |cal: &str, id: &str, start: &str, end: Option<&str>| {
+            conn.execute(
+                "INSERT INTO calendar_events (id, calendar_id, summary, start, end, all_day) \
+                 VALUES (?1, ?2, 'x', ?3, ?4, 0)",
+                params![format!("{cal}:{id}"), cal, start, end],
+            )
+            .unwrap();
+        };
+        let count = |cal: &str, limit| rows_before_live(&conn, cal, live_from, limit).unwrap();
+        assert_eq!(count("a", None), 0, "an empty mirror");
+        // What a live fetch writes: inside the band, inside its margin, and one running into the band.
+        put(
+            "a",
+            "in",
+            "2026-11-05T09:00:00Z",
+            Some("2026-11-05T10:00:00Z"),
+        );
+        put(
+            "a",
+            "margin",
+            "2026-10-31T09:00:00Z",
+            Some("2026-10-31T10:00:00Z"),
+        );
+        put("a", "margin-day", "2026-10-30", Some("2026-10-31"));
+        put(
+            "a",
+            "running",
+            "2026-09-20T09:00:00Z",
+            Some("2026-11-03T10:00:00Z"),
+        );
+        put("a", "no-end", "2026-10-31T23:00:00Z", None);
+        assert_eq!(
+            count("a", None),
+            0,
+            "nothing the live listing wrote is history"
+        );
+        put(
+            "a",
+            "old",
+            "2026-08-01T09:00:00Z",
+            Some("2026-08-01T10:00:00Z"),
+        );
+        put("a", "older", "2025-03-01", Some("2025-03-02"));
+        put("a", "offset", "2026-09-01T09:00:00+02:00", None);
+        put("b", "other", "2020-01-01T09:00:00Z", None);
+        assert_eq!(count("a", None), 3);
+        assert_eq!(count("a", Some(1)), 1, "an any-question stops at the first");
+        assert_eq!(count("b", None), 1, "per calendar");
+
+        // The stamp a finished fetch writes carries the count; a check that fetches nothing keeps it.
+        let at = crate::calendar_history::start_instant("2026-11-05T10:00:00Z").unwrap();
+        set_history_fetched(&conn, "a", at, 0, live_from).unwrap();
+        assert_eq!(
+            history_state(&conn, "a").unwrap().unwrap().rows_before,
+            Some(3)
+        );
+        set_history_checked(&conn, "a", at, 0).unwrap();
+        assert_eq!(
+            history_state(&conn, "a").unwrap().unwrap().rows_before,
+            Some(3)
+        );
+        mark_history_stale(&conn, "a").unwrap();
+        assert_eq!(
+            history_state(&conn, "a").unwrap().unwrap().rows_before,
+            Some(3)
+        );
+        set_history_fetched(&conn, "c", at, 0, live_from).unwrap();
+        assert_eq!(
+            history_state(&conn, "c").unwrap().unwrap().rows_before,
+            Some(0),
+            "a calendar with no old events is counted as such"
+        );
+
+        // The decision over the real mirror: held, then gone from under the marker.
+        let state = history_state(&conn, "a").unwrap();
+        let owed = |state: Option<&HistoryState>| history_owed_now(&conn, "a", state, live_from);
+        assert_eq!(owed(state.as_ref()), calendar_history::Owed::No);
+        conn.execute(
+            "DELETE FROM calendar_events WHERE calendar_id = 'a' AND start < '2026-10-30'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(owed(state.as_ref()), calendar_history::Owed::Vanished);
+    }
+
+    /// The loop guard of the sync's history pass, without the app: a marker counted rows and none
+    /// are left (Vanished), the fetch finds the calendar really has none, and its stamp ends the debt
+    /// (`Some(0)`), so the next sync doesn't fetch again. A marker from before rows were counted is
+    /// settled by looking at the mirror, and a fetch that didn't finish is held off for a day.
+    #[test]
+    fn a_fetch_that_finds_no_old_events_stops_being_owed() {
+        use calendar_history::{owed_fetch, Owed};
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let live_from = crate::calendar_history::start_instant("2026-11-01T00:00:00Z").unwrap();
+        let at = crate::calendar_history::start_instant("2026-11-05T10:00:00Z").unwrap();
+        let now = at + chrono::TimeDelta::hours(2);
+        let put_marker = |cal: &str, json: &str| {
+            crate::db::set_setting(&conn, &format!("calendar_history:{cal}"), json).unwrap();
+        };
+        let owed = |cal: &str| {
+            let state = history_state(&conn, cal).unwrap();
+            let owed = history_owed_now(&conn, cal, state.as_ref(), live_from);
+            (owed, owed_fetch(owed, state.as_ref(), now))
+        };
+
+        // Counted five, none there: owed, and the pass is made.
+        put_marker(
+            "a",
+            r#"{"checked_at":"2026-11-05T10:00:00Z","stale":false,"marks":0,"rows_before":5}"#,
+        );
+        assert_eq!(owed("a"), (Owed::Vanished, true));
+        // The fetch writes nothing old (the calendar has none): its stamp counts zero.
+        set_history_fetched(&conn, "a", at, 0, live_from).unwrap();
+        assert_eq!(
+            history_state(&conn, "a").unwrap().unwrap().rows_before,
+            Some(0)
+        );
+        assert_eq!(owed("a"), (Owed::No, false), "not fetched again");
+
+        // A marker from before rows were counted, over nothing: fetched once, then settled.
+        put_marker(
+            "b",
+            r#"{"checked_at":"2026-11-05T10:00:00Z","stale":false,"marks":0}"#,
+        );
+        assert_eq!(owed("b"), (Owed::Unverified, true));
+        // That fetch starts and fails: held off for the day, still owed (the strip keeps its line).
+        note_history_attempt(&conn, "b", now).unwrap();
+        assert_eq!(owed("b"), (Owed::Unverified, false));
+        // A check that fetches nothing keeps the note.
+        set_history_checked(&conn, "b", at, 0).unwrap();
+        assert_eq!(owed("b"), (Owed::Unverified, false));
+        set_history_fetched(&conn, "b", at, 0, live_from).unwrap();
+        assert_eq!(owed("b"), (Owed::No, false));
+
+        // The same marker over history that is held costs no fetch; it's counted instead.
+        put_marker(
+            "c",
+            r#"{"checked_at":"2026-11-05T10:00:00Z","stale":false,"marks":0}"#,
+        );
+        conn.execute(
+            "INSERT INTO calendar_events (id, calendar_id, summary, start, end, all_day) \
+             VALUES ('c:old', 'c', 'x', '2026-06-05T09:00:00Z', '2026-06-05T10:00:00Z', 0)",
+            [],
+        )
+        .unwrap();
+        assert_eq!(owed("c"), (Owed::No, false));
+        set_history_counted(&conn, "c", live_from).unwrap();
+        let counted = history_state(&conn, "c").unwrap().unwrap();
+        assert_eq!((counted.rows_before, counted.marks), (Some(1), 0));
+        assert_eq!(counted.checked_at, at, "the rest of the marker is left");
+        // Counted, so a history that later goes is noticed.
+        conn.execute("DELETE FROM calendar_events", []).unwrap();
+        assert_eq!(owed("c"), (Owed::Vanished, true));
+        // A calendar never downloaded has no marker to count or note.
+        set_history_counted(&conn, "d", live_from).unwrap();
+        note_history_attempt(&conn, "d", now).unwrap();
+        assert_eq!(history_state(&conn, "d").unwrap(), None);
+        assert_eq!(owed("d"), (Owed::FirstDownload, true));
     }
 
     /// The mirrored rows for `cal-1`, id-ordered, as `(id, summary)`.

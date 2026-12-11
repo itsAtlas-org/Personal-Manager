@@ -4,11 +4,15 @@
 // The Year view: a continuously vertically-scrolling stream of mini-months laid out in width-
 // responsive columns, with CSS scroll-snap to each MONTH row (never a whole year). It spans 25 years
 // around an anchor month, and draws only the rows near the viewport (each absolutely placed in a
-// scroller of the full height, see `streamWindow`), so a fling never reaches its end. Scrolling
-// reports the year filling the view up via onFocusDate so the header tracks it; the nav arrows, Today
-// and the mini-calendar scroll here. Event presence per day comes from the real mirror (soft disc /
-// span pill), today is the accent circle, and the current real month's title reads in accent-text.
-// Clicking a day drops the cursor there (the caller decides which view to open).
+// scroller of the full height, see `streamWindow`), so a fling never reaches its end. The drawn months
+// aren't the snap points: an empty marker per row of the whole stream is (`SnapMarkers`), since a list
+// of snap points that changes when the drawn rows move makes WebKit carry the scroll to the same place
+// in the new list (at one column, where a row holds one month, that ran away to the stream's end, as
+// it did in Month). Scrolling reports the year filling the view up via onFocusDate so the header
+// tracks it; the nav arrows, Today and the mini-calendar scroll here. Event presence per day comes
+// from the real mirror (soft disc / span pill), today is the accent circle, and the current real
+// month's title reads in accent-text. Clicking a day drops the cursor there (the caller decides which
+// view to open).
 
 import {
   useCallback,
@@ -38,6 +42,7 @@ import {
 } from "../../../lib/streamWindow";
 import { cn } from "../../ui";
 import { MiniMonth, type MiniSpan } from "../parts/MiniMonth";
+import { SnapMarkers } from "../parts/SnapMarkers";
 import { useProgrammaticScroll } from "../parts/useProgrammaticScroll";
 import { COL_GAP_PX, ROW_GAP_PX } from "../parts/useYearGridLayout";
 
@@ -52,6 +57,7 @@ interface Props {
 
 const TITLE_PX = 26; // the month-name row above each mini-month
 const WEEKDAY_PX = 16;
+const SCROLLER_PAD_PX = 16; // the scroller's p-4: where the stream starts
 const MIN_CELL_PX = 18;
 const MAX_CELL_PX = 40;
 // The stream's extent each side of the anchor month: 25 years each way, 75 rows of mini-months at
@@ -270,7 +276,8 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate }: Props) {
     <div
       ref={scrollRef}
       onScroll={onScroll}
-      className="min-h-0 flex-1 snap-y snap-proximity overflow-y-auto p-4"
+      // `relative` places the snap markers, which scroll with it.
+      className="relative min-h-0 flex-1 snap-y snap-proximity overflow-y-auto p-4"
       // Rows come and go around the viewport; the browser mustn't shift the scroll to follow them.
       style={{ overflowAnchor: "none" }}
     >
@@ -286,7 +293,7 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate }: Props) {
             return (
               <div
                 key={monthKey(m)}
-                className="absolute snap-start overflow-hidden"
+                className="absolute overflow-hidden"
                 style={{
                   top: `${Math.floor(at / cols) * rowStride}px`,
                   // The columns share the width less their gaps, as the grid's 1fr tracks did.
@@ -322,6 +329,12 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate }: Props) {
             );
           })}
         </div>
+      )}
+      {/* What the months settle onto: a marker per row of the whole stream (a row's months share
+          its one), level with the months, which sit inside the scroller's padding. After the
+          stream, so the drawn months stay the scroller's first child. See SnapMarkers. */}
+      {ready && (
+        <SnapMarkers rows={rows} stride={rowStride} height={monthH} offset={SCROLLER_PAD_PX} />
       )}
     </div>
   );
