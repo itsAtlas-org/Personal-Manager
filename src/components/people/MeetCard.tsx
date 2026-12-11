@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // One meeting's card on "Who did you meet?" (spec 6.3): its title, date and time, the guests PM knows
-// (ticked), the ones it doesn't under "Not in People yet" (unticked, "In Trash" for someone in Trash:
-// ticking brings them back), a person picker behind "Someone else…", an optional note, and the four
-// answers. It answers by itself through ipc, with no App state, so the same card works in the main
+// (those who accepted start ticked), the ones it doesn't under "Not in People yet" ("In Trash" for
+// someone in Trash: ticking brings them back), each with what they answered the invite, a person
+// picker behind "Someone else…", an optional note, and the four answers. It answers by itself through ipc, with no App state, so the same card works in the main
 // window, in a dialog over the Calendar tab, and in the pop-out Calendar window, which mounts
 // CalendarView without App.
 //
@@ -13,23 +13,30 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { formatClock, formatEventWhen } from "../../lib/format";
 import { answerMeeting, getPerson } from "../../lib/ipc";
-import { foldGuests, guestKey, guestLine, personKey, refsFor } from "../../lib/meetings";
+import { foldGuests, guestKey, guestLine, personKey, refsFor, replyWord } from "../../lib/meetings";
 import { forgetDraft, keepDraft, restoreDraft } from "../../lib/meetingDrafts";
 import { errorWords } from "../../lib/people";
 import type { MeetingAnswer, OwedMeeting, PersonRow } from "../../lib/types";
+import { useDepth } from "../../theme";
 import { Button, Callout, Textarea } from "../ui";
 import { PersonPicker } from "./PersonPicker";
 
 interface Props {
   meeting: OwedMeeting;
-  /** The meeting was answered (saved, skipped or its series skipped): the dialog drops the card. */
-  onAnswered: (meeting: OwedMeeting) => void;
+  /** The meeting was answered (saved, skipped or its series skipped, which `how` says): the host
+   *  drops the card. */
+  onAnswered: (meeting: OwedMeeting, how: MeetingAnswer) => void;
   /** Open a known guest's record. Without it the names are plain text. */
   onOpenPerson?: (uid: string) => void;
   /** A "Skip all" in progress: the card's own buttons wait. */
   locked?: boolean;
   /** Called as an answer starts and ends, so the dialog can keep its footer still meanwhile. */
   onBusy?: (busy: boolean) => void;
+  /** Sit inside something that already frames it (the Focus panel, an event's popover): no box of
+   *  its own. */
+  bare?: boolean;
+  /** Leave out the title and time, for a host that already names the meeting (an event's popover). */
+  hideHeader?: boolean;
 }
 
 /** "26-11 09:00 – 09:30" for a timed meeting, the bare date for an all-day one. */
@@ -41,8 +48,19 @@ function whenLine(m: OwedMeeting): string {
   return clock ? `${start} – ${clock}` : start;
 }
 
-export function MeetCard({ meeting, onAnswered, onOpenPerson, locked, onBusy }: Props) {
+export function MeetCard({
+  meeting,
+  onAnswered,
+  onOpenPerson,
+  locked,
+  onBusy,
+  bare,
+  hideHeader,
+}: Props) {
   const base = useId();
+  // Depth reveals, never re-lays-out: the address under a known guest and every guest's reply word
+  // are meta, so Minimal leaves them out.
+  const { showMeta } = useDepth();
   // What was ticked, picked and written before the dialog last closed (clicking a guest's name
   // opens their record and closes it), kept in memory by `meetingDrafts`; else a fresh card.
   const [kept] = useState(() => restoreDraft(meeting));
@@ -106,7 +124,7 @@ export function MeetCard({ meeting, onAnswered, onOpenPerson, locked, onBusy }: 
       );
       answered.current = true;
       forgetDraft(meeting);
-      onAnswered(meeting);
+      onAnswered(meeting, how);
     } catch (err) {
       setProblem(errorWords(err));
     } finally {
@@ -143,12 +161,14 @@ export function MeetCard({ meeting, onAnswered, onOpenPerson, locked, onBusy }: 
   return (
     <section
       aria-label={`Meeting ${title}`}
-      className="flex flex-col gap-3 rounded-[var(--radius-sm)] border border-border p-3"
+      className={`flex flex-col gap-3 ${bare ? "" : "rounded-[var(--radius-sm)] border border-border p-3"}`}
     >
-      <header>
-        <h3 className="break-words text-sm font-semibold text-ink">{title}</h3>
-        <p className="text-xs text-ink3">{whenLine(meeting)}</p>
-      </header>
+      {!hideHeader && (
+        <header>
+          <h3 className="break-words text-sm font-semibold text-ink">{title}</h3>
+          <p className="text-xs text-ink3">{whenLine(meeting)}</p>
+        </header>
+      )}
 
       {meeting.known.length > 0 && (
         <ul aria-label="Guests in People" className="m-0 flex list-none flex-col gap-1 p-0">
@@ -164,9 +184,11 @@ export function MeetCard({ meeting, onAnswered, onOpenPerson, locked, onBusy }: 
                   disabled={off}
                   onChange={() => toggle(personKey(g.id))}
                   aria-label={`${g.display_name} was there`}
+                  aria-describedby={replyWord(g.reply) ? `${id}-reply` : undefined}
                 />
                 {name(g.id, g.display_name)}
-                <span className="min-w-0 truncate text-xs text-ink3">{g.email}</span>
+                {showMeta && <span className="min-w-0 truncate text-xs text-ink3">{g.email}</span>}
+                <ReplyWord id={`${id}-reply`} reply={g.reply} show={showMeta} />
               </li>
             );
           })}
@@ -208,9 +230,22 @@ export function MeetCard({ meeting, onAnswered, onOpenPerson, locked, onBusy }: 
                     disabled={off}
                     onChange={() => toggle(guestKey(g))}
                     aria-label={`${guestLine(g)} was there`}
+                    aria-describedby={
+                      [
+                        g.trashed_id !== null ? `${id}-trash` : null,
+                        replyWord(g.reply) ? `${id}-reply` : null,
+                      ]
+                        .filter((x) => x !== null)
+                        .join(" ") || undefined
+                    }
                   />
                   <span className="min-w-0 break-words">{guestLine(g)}</span>
-                  {g.trashed_id !== null && <span className="text-xs text-ink3">In Trash</span>}
+                  {g.trashed_id !== null && (
+                    <span id={`${id}-trash`} className="text-xs text-ink3">
+                      In Trash
+                    </span>
+                  )}
+                  <ReplyWord id={`${id}-reply`} reply={g.reply} show={showMeta} />
                 </li>
               );
             })}
@@ -306,4 +341,25 @@ export function MeetCard({ meeting, onAnswered, onOpenPerson, locked, onBusy }: 
       </div>
     </section>
   );
+}
+
+/** What a guest answered the invite, in the Calendar's words; nothing when the calendar says none.
+ *  It is the guest's tick's description at every Depth: below Standard it is `hidden`, which a screen
+ *  reader still reads through `aria-describedby`, so the reason someone starts unticked is never
+ *  lost with the sight of it. */
+function ReplyWord({
+  id,
+  reply,
+  show,
+}: {
+  id: string;
+  reply: OwedMeeting["known"][number]["reply"];
+  show: boolean;
+}) {
+  const word = replyWord(reply);
+  return word ? (
+    <span id={id} hidden={!show} className="shrink-0 text-xs text-ink3">
+      {word}
+    </span>
+  ) : null;
 }

@@ -70,7 +70,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-meet": {
     title: "Who did you meet?",
-    body: "After a meeting with guests, PM asks who you met so it can remember for you. A strip at the top says how many are waiting, and the People tab lists them too, with a count beside People in the sidebar. Review opens one card for each meeting: guests already in People are ticked, guests PM doesn't know sit under Not in People yet, unticked, and ticking one adds them. Someone else lets you pick anyone from People, and a note is optional. Save logs the meeting, Skip stops PM asking about that meeting, Don't ask about this series silences a repeating meeting, and Skip all skips every card. Not now hides the strip until tomorrow or until another meeting is waiting. Log who you met on any past event, in its details or its right-click menu, opens the same card, even for an event with no guests.",
+    body: "After a meeting with guests, PM asks who you met so it can remember for you. The question is the Who did you meet? panel on the Focus tab, and it opens on the meeting's own details in the Calendar; the People tab lists the waiting ones too, with a count beside People in the sidebar. Guests who accepted the invite start ticked, so Save is one press. A guest who said maybe, never answered or declined is shown with that and starts unticked; if nobody accepted, everyone already in People is ticked except anyone who declined. Guests PM doesn't know sit under Not in People yet, and ticking one adds them. Someone else picks anyone from People, and a note is optional. Skip stops PM asking about that meeting, Don't ask about this series silences a repeating one, and Skip all skips every card shown (on the Focus tab, while some meetings are folded away it reads Skip these and leaves the folded ones waiting). Not now hides the panel until tomorrow or until another meeting is waiting. Log who you met, in any past event's details or right-click menu, opens the same card.",
   },
   "people-trash": {
     title: "People in Trash",
@@ -302,7 +302,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-panels": {
     title: "Panels",
-    body: "Choose which parts of the Focus tab you want to see — today's briefing, the focus box, Upcoming, and the projects list. Switch one off and it disappears from the tab; switch it back on here whenever you want it. The count on the button is how many of the four are showing. One panel always has to stay visible, so the last one's tick can't be cleared and the tab can never end up empty. It's remembered on this device, and 'Reset Focus' in Settings brings them all back.",
+    body: "Choose which parts of the Focus tab you want to see — today's briefing, who did you meet, the focus box, Upcoming, and the projects list. Switch one off and it disappears from the tab; switch it back on here whenever you want it. The count on the button is how many of the five are showing. One panel always has to stay visible, so the last one's tick can't be cleared and the tab can never end up empty. It's remembered on this device, and 'Reset Focus' in Settings brings them all back.",
   },
   "settings-briefing-sidebar": {
     title: "Today's briefing in the sidebar",

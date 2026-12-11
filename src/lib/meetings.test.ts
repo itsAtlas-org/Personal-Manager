@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// "Who did you meet?" without a screen: the strip's words and when it stays quiet, the card's ticks
-// and its fold, the references a Save sends, and the card a past event opens. The clock is always
+// "Who did you meet?" without a screen: when the question stays quiet, the card's ticks (by what
+// each guest answered) and its fold, the references a Save sends, and the card a past event opens. The clock is always
 // handed in. Invented people only.
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -22,12 +22,18 @@ import {
   personKey,
   readDismissal,
   refsFor,
-  stripVisible,
-  stripWords,
+  questionVisible,
+  replyWord,
   UNKNOWN_FOLD,
   writeDismissal,
 } from "./meetings";
-import type { CalendarEvent, OwedMeeting, OwedUnknownGuest } from "./types";
+import type {
+  CalendarEvent,
+  GuestReply,
+  OwedKnownGuest,
+  OwedMeeting,
+  OwedUnknownGuest,
+} from "./types";
 
 const meeting = (over: Partial<OwedMeeting> = {}): OwedMeeting => ({
   uid: "evt-1@example.com",
@@ -38,12 +44,21 @@ const meeting = (over: Partial<OwedMeeting> = {}): OwedMeeting => ({
   recurs: false,
   known: [],
   unknown: [],
+  you_listed: true,
   ...over,
+});
+
+const ann = (reply: GuestReply | null = null, id = 3): OwedKnownGuest => ({
+  id,
+  display_name: "Ann Able",
+  email: "ann@example.com",
+  reply,
 });
 
 const guest = (n: number, over: Partial<OwedUnknownGuest> = {}): OwedUnknownGuest => ({
   name: `Guest ${n}`,
   email: `guest${n}@example.com`,
+  reply: null,
   trashed_id: null,
   ...over,
 });
@@ -65,40 +80,31 @@ describe("civilToday", () => {
   });
 });
 
-describe("the strip", () => {
-  it("names a lone meeting and counts several", () => {
-    expect(stripWords([meeting()])).toBe(
-      "You had a meeting with guests: Standup. Who did you meet?",
-    );
-    expect(stripWords([meeting(), meeting({ uid: "b" }), meeting({ uid: "c" })])).toBe(
-      "You had 3 meetings with guests recently. Who did you meet?",
-    );
-  });
-
+describe("the question", () => {
   it("shows while anything is owed and nothing was put off", () => {
-    expect(stripVisible([], null, "2026-11-26")).toBe(false);
-    expect(stripVisible([meeting()], null, "2026-11-26")).toBe(true);
+    expect(questionVisible([], null, "2026-11-26")).toBe(false);
+    expect(questionVisible([meeting()], null, "2026-11-26")).toBe(true);
   });
 
   it("stays quiet after Not now until tomorrow", () => {
     const owed = [meeting()];
     const said = dismissFor(owed, "2026-11-26");
-    expect(stripVisible(owed, said, "2026-11-26")).toBe(false);
-    expect(stripVisible(owed, said, "2026-11-27")).toBe(true);
+    expect(questionVisible(owed, said, "2026-11-26")).toBe(false);
+    expect(questionVisible(owed, said, "2026-11-27")).toBe(true);
   });
 
   it("comes back at once when a meeting is owed that wasn't when Not now was said", () => {
     const said = dismissFor([meeting()], "2026-11-26");
     const now = [meeting(), meeting({ uid: "evt-2@example.com" })];
-    expect(stripVisible(now, said, "2026-11-26")).toBe(true);
+    expect(questionVisible(now, said, "2026-11-26")).toBe(true);
     // An answered meeting leaving the list is not a new one.
-    expect(stripVisible([], said, "2026-11-26")).toBe(false);
+    expect(questionVisible([], said, "2026-11-26")).toBe(false);
   });
 
   it("keys a meeting on its iCal id and its occurrence, so a series' next one is new", () => {
     expect(meetingKey(meeting())).not.toBe(meetingKey(meeting({ start: "2026-11-27T09:00:00Z" })));
     const said = dismissFor([meeting()], "2026-11-26");
-    expect(stripVisible([meeting({ start: "2026-11-27T09:00:00Z" })], said, "2026-11-26")).toBe(
+    expect(questionVisible([meeting({ start: "2026-11-27T09:00:00Z" })], said, "2026-11-26")).toBe(
       true,
     );
   });
@@ -115,12 +121,78 @@ describe("the strip", () => {
 });
 
 describe("the card's ticks", () => {
-  it("pre-ticks the guests PM knows and nobody else", () => {
-    const m = meeting({
-      known: [{ id: 3, display_name: "Ann Able", email: "ann@example.com" }],
-      unknown: [guest(1)],
-    });
-    expect([...initialTicks(m)]).toEqual([personKey(3)]);
+  const ticks = (m: Partial<OwedMeeting>) => [...initialTicks(meeting(m))];
+  const bob = (reply: GuestReply | null) => ({ ...ann(reply, 4), display_name: "Bob Baker" });
+
+  it("ticks only the known guests who accepted when anyone did", () => {
+    expect(ticks({ known: [ann("yes"), bob("maybe")] })).toEqual([personKey(3)]);
+    expect(ticks({ known: [ann("yes"), bob("awaiting")] })).toEqual([personKey(3)]);
+    expect(ticks({ known: [ann("yes"), bob(null)] })).toEqual([personKey(3)]);
+    expect(ticks({ known: [ann("yes"), bob("yes")] })).toEqual([personKey(3), personKey(4)]);
+  });
+
+  it("never ticks a guest who declined", () => {
+    expect(ticks({ known: [ann("no"), bob("yes")] })).toEqual([personKey(4)]);
+    // Nobody accepted: the fallback ticks every known guest but the decliner.
+    expect(ticks({ known: [ann("no"), bob(null)] })).toEqual([personKey(4)]);
+    expect(ticks({ known: [ann("no")] })).toEqual([]);
+  });
+
+  it("falls back to every known guest when nobody accepted", () => {
+    expect(ticks({ known: [ann(null), bob(null)] })).toEqual([personKey(3), personKey(4)]);
+    expect(ticks({ known: [ann("awaiting"), bob("maybe")] })).toEqual([personKey(3), personKey(4)]);
+    // ...and still no unknown guest.
+    expect(ticks({ known: [ann(null)], unknown: [guest(1)] })).toEqual([personKey(3)]);
+    expect(ticks({ known: [], unknown: [guest(1, { reply: "maybe" })] })).toEqual([]);
+  });
+
+  it("counts an accepted unknown guest as someone accepting, so the known guests wait", () => {
+    expect(ticks({ known: [ann(null)], unknown: [guest(1, { reply: "yes" })] })).toEqual([
+      guestKey(guest(1)),
+    ]);
+  });
+
+  it("ticks an unknown guest who accepted only in a small meeting that names the user", () => {
+    const yes = guest(1, { reply: "yes" });
+    expect(ticks({ unknown: [yes] })).toEqual([guestKey(yes)]);
+    expect(ticks({ unknown: [yes], you_listed: false })).toEqual([]);
+    expect(ticks({ unknown: [guest(1, { reply: "maybe" }), yes] })).toEqual([guestKey(yes)]);
+    // Eight others is still small; nine is a crowd.
+    const crowd = (n: number) => Array.from({ length: n }, (_, i) => guest(i + 2));
+    expect(ticks({ unknown: [yes, ...crowd(UNKNOWN_FOLD - 1)] })).toEqual([guestKey(yes)]);
+    expect(ticks({ unknown: [yes, ...crowd(UNKNOWN_FOLD)] })).toEqual([]);
+    // In a crowd the lone acceptor can't be ticked, so they don't make the known guests wait.
+    expect(ticks({ known: [ann(null)], unknown: [yes, ...crowd(UNKNOWN_FOLD)] })).toEqual([
+      personKey(3),
+    ]);
+    expect(ticks({ known: [ann(null)], unknown: [yes], you_listed: false })).toEqual([
+      personKey(3),
+    ]);
+  });
+
+  it("counts known and unknown guests together toward the crowd", () => {
+    const yes = guest(1, { reply: "yes" });
+    const many = Array.from({ length: UNKNOWN_FOLD - 1 }, (_, i) => guest(i + 2));
+    expect(ticks({ known: [ann("yes")], unknown: [yes, ...many] })).toEqual([personKey(3)]);
+  });
+
+  it("never ticks someone in Trash unasked", () => {
+    const tess = guest(1, { reply: "yes", trashed_id: 8 });
+    expect(ticks({ unknown: [tess] })).toEqual([]);
+  });
+
+  it("ticks nobody for a meeting with nobody to tick", () => {
+    expect(ticks({})).toEqual([]);
+  });
+
+  it("words a reply as the Calendar's guest list does", () => {
+    expect((["yes", "no", "maybe", "awaiting", null] as const).map((r) => replyWord(r))).toEqual([
+      "accepted",
+      "declined",
+      "maybe",
+      "no reply",
+      null,
+    ]);
   });
 
   it("folds more than eight unknown guests behind a count, and unfolds them", () => {
@@ -146,7 +218,7 @@ describe("the card's ticks", () => {
 
 describe("who a Save names", () => {
   const m = meeting({
-    known: [{ id: 3, display_name: "Ann Able", email: "ann@example.com" }],
+    known: [ann()],
     unknown: [guest(1), guest(2, { trashed_id: 8 })],
   });
 
@@ -211,7 +283,11 @@ describe("a past event", () => {
   });
 
   it("makes a card from the event and its sorted guests, empty for a lone event", () => {
-    const card = cardForEvent(timed({ recurring: true }), { known: [], unknown: [guest(1)] });
+    const card = cardForEvent(timed({ recurring: true }), {
+      known: [],
+      unknown: [guest(1)],
+      you_listed: true,
+    });
     expect(card).toMatchObject({
       uid: "evt-1@example.com",
       start: "2026-11-26T09:00:00Z",
@@ -220,7 +296,9 @@ describe("a past event", () => {
       all_day: false,
     });
     expect(card.unknown).toHaveLength(1);
-    const lone = cardForEvent(timed({ uid: null }), { known: [], unknown: [] });
+    expect(card.you_listed).toBe(true);
+    const lone = cardForEvent(timed({ uid: null }), { known: [], unknown: [], you_listed: false });
+    expect(lone.you_listed).toBe(false);
     expect(lone.uid).toBe("");
     expect(lone.recurs).toBe(false);
   });

@@ -5,7 +5,7 @@
 // How the app keeps its list of owed meetings fresh (Contacts, slice 7b): read on mount and when
 // the watched value moves, one debounced read per notice (a sync and its people notice are one), a
 // late older reply dropped, a failed read keeping the list. App has no test of its own, so a source
-// scan holds the strip out of Settings.
+// scan holds the strip's removal and the Focus tab's hand-over.
 
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,6 +43,7 @@ const meeting = (uid: string): OwedMeeting => ({
   recurs: false,
   known: [],
   unknown: [],
+  you_listed: true,
 });
 
 const flush = () => act(async () => {});
@@ -272,16 +273,21 @@ describe("a meeting that ends while the tab stays open", () => {
   });
 });
 
-describe("App's strip", () => {
+describe("App's Who did you meet? question", () => {
   it("lets go of kept card input when the store closes", () => {
     const at = appSource.indexOf("forgetAllDrafts()");
     expect(at).toBeGreaterThan(-1);
     expect(appSource.slice(appSource.lastIndexOf("\n", at - 60), at)).toContain("!storeOpen");
   });
 
-  it("is drawn only outside Settings", () => {
-    const at = appSource.indexOf("<MeetStrip");
+  it("no longer draws an app-wide strip, and hands the Focus tab the one owed list", () => {
+    expect(appSource).not.toContain("MeetStrip");
+    const at = appSource.indexOf("<FocusView");
     expect(at).toBeGreaterThan(-1);
-    expect(appSource.slice(appSource.lastIndexOf("\n", at - 80), at)).toContain("!showSettings");
+    const focus = appSource.slice(at, appSource.indexOf("/>", at));
+    expect(focus).toContain("owed={owedMeetings.meetings}");
+    expect(focus).toContain("onMeetingAnswered={owedMeetings.reload}");
+    // The one list also feeds the People badge and People's own list.
+    expect(appSource.match(/useOwedMeetings\(/g)).toHaveLength(1);
   });
 });

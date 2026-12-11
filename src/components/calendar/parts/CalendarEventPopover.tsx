@@ -42,6 +42,7 @@ import type {
   Flag,
   Milestone,
   OwedKnownGuest,
+  OwedMeeting,
   Rsvp,
   RsvpScope,
   WriteOutcome,
@@ -55,13 +56,14 @@ import {
 } from "../../../lib/calendarEdit/editReasons";
 import { responseLabel, type Reply } from "../../../lib/calendarEdit/guests";
 import { linkTarget, parseDescription } from "../../../lib/calendarEdit/descriptionHtml";
-import { eventFlags, eventGuests, getPerson, openUrl } from "../../../lib/ipc";
+import { eventFlags, eventGuests, getPerson, openUrl, owedMeetings } from "../../../lib/ipc";
 import { dismissLinkFailure } from "../../../lib/linkFailure";
-import { eventIsPast } from "../../../lib/meetings";
+import { eventIsPast, isOwedEvent } from "../../../lib/meetings";
 import { useRestoreFocus } from "../../../lib/useRestoreFocus";
 import { useDepth } from "../../../theme";
 import { eventColour } from "../../../theme/eventPalette";
 import { Button, CopyLinkButton, IconButton } from "../../ui";
+import { MeetCard } from "../../people/MeetCard";
 import { Markdown } from "../../../lib/markdown";
 import { RsvpControl } from "../edit/RsvpControl";
 import { RichDescription } from "./RichDescription";
@@ -88,7 +90,8 @@ interface Props {
    *  read-only, as FocusUpcoming shows it. */
   editing?: PopoverEditing;
   /** "Log who you met" (spec 6.3): opens the meeting card for this occurrence. Offered for an event
-   *  that is over, any event (guests or none); without it (Focus › Upcoming) there is no button. */
+   *  that is over, any event (guests or none); without it (Focus › Upcoming) there is no button. An
+   *  event PM would ask about (#1224) shows the card here instead, its guests who accepted ticked. */
   onLogMeeting?: () => void;
   /** Filled with a way to close the panel from outside it (CalendarView's Ctrl+Z), handing focus
    *  back as Escape does. */
@@ -422,6 +425,33 @@ export function CalendarEventPopover({
   }, [event.id, addresses, canLookUp]);
   const people = known?.id === event.id ? known.byEmail : null;
 
+  // The question itself, on an event PM is asking about (#1224): over, with an iCal id and guests,
+  // and on the owed list. One read when the popover opens (like the guest lookup above), kept with the
+  // event it was asked for so one event's card never shows on the next. A failed read leaves "Log
+  // who you met", which works for any past event.
+  const [owed, setOwed] = useState<{ id: string; meeting: OwedMeeting } | null>(null);
+  const [answered, setAnswered] = useState<{ id: string; words: string } | null>(null);
+  const wantsCard =
+    !!onLogMeeting && !!event.uid && attendees.length > 0 && eventIsPast(event, new Date());
+  useEffect(() => {
+    if (!wantsCard) return;
+    let alive = true;
+    owedMeetings()
+      .then((list) => {
+        if (!alive) return;
+        const hit = Array.isArray(list) ? list.find((m) => isOwedEvent(m, event)) : undefined;
+        setOwed(hit ? { id: event.id, meeting: hit } : null);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+    // The occurrence is what is asked about: its id and start.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event.id, event.start, event.uid, wantsCard]);
+  const owedHere = owed?.id === event.id ? owed.meeting : null;
+  const answeredHere = answered?.id === event.id ? answered.words : null;
+
   async function openGuest(id: number) {
     try {
       const person = await getPerson(id);
@@ -572,6 +602,37 @@ export function CalendarEventPopover({
           </Field>
         )}
 
+        {owedHere && !answeredHere && (
+          // Under Guests, full width: the card has its own ticks, note and buttons.
+          <section
+            aria-label="Who did you meet?"
+            data-help="people-meet"
+            className="mt-1 flex flex-col gap-2 border-t border-border pt-2"
+          >
+            <h3 className="font-mono text-xs uppercase tracking-wide text-ink4">
+              Who did you meet?
+            </h3>
+            <MeetCard
+              meeting={owedHere}
+              bare
+              hideHeader
+              onOpenPerson={onOpenPerson}
+              onAnswered={(_, how) => {
+                setAnswered({ id: event.id, words: how === "logged" ? "Saved." : "Skipped." });
+                // The card, with the button that held focus, is about to go: keep focus in the
+                // dialog rather than letting it fall to the page.
+                panelRef.current?.focus();
+              }}
+            />
+          </section>
+        )}
+        {owedHere && (
+          // In the tree from the moment the card is, empty, so the words put in it are announced.
+          <p role="status" className="text-xs text-ink3">
+            {answeredHere}
+          </p>
+        )}
+
         {event.conference_url && (
           <Field label="Call">
             <span className="flex min-w-0 items-center gap-2">
@@ -690,7 +751,7 @@ export function CalendarEventPopover({
             Open in Project
           </Button>
         )}
-        {onLogMeeting && eventIsPast(event, new Date()) && (
+        {onLogMeeting && eventIsPast(event, new Date()) && !(owedHere && !answeredHere) && (
           <Button
             variant="secondary"
             size="sm"
