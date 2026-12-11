@@ -27,6 +27,14 @@ vi.mock("../../../kit/theme", async (importOriginal) => ({
 
 import { MonthView } from "./MonthView";
 
+// A jump lands where it was sent, as in a browser; a glide (`smooth`) is left for the test to play.
+// The guard looks at where a scroll ended, so a first paint that stayed at 0 would read as cut short.
+function landsAtOnce(this: Element, o?: ScrollToOptions | number) {
+  if (typeof o === "object" && o.top !== undefined && o.behavior !== "smooth") {
+    this.scrollTop = o.top;
+  }
+}
+
 // jsdom lays nothing out and ships no ResizeObserver, and the view draws its weeks only once it has
 // measured its pane: give every element a height, and the pane a scrollTo, then put them back.
 let restore: (() => void) | null = null;
@@ -40,9 +48,17 @@ beforeAll(() => {
   }
   const height = Object.getOwnPropertyDescriptor(Element.prototype, "clientHeight");
   const scrollTo = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTo");
+  const scrollHeight = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight");
   Object.defineProperty(Element.prototype, "clientHeight", { configurable: true, get: () => 600 });
-  Object.defineProperty(Element.prototype, "scrollTo", { configurable: true, value: () => {} });
+  // Far more than the stream's 1,045 rows of 100 px: a scroll to any row of it is reachable, as in a
+  // browser (the guard looks at whether a scroll has arrived, which a clamped one does at the end).
+  Object.defineProperty(Element.prototype, "scrollHeight", {
+    configurable: true,
+    get: () => 1_000_000,
+  });
+  Object.defineProperty(Element.prototype, "scrollTo", { configurable: true, value: landsAtOnce });
   restore = () => {
+    if (scrollHeight) Object.defineProperty(Element.prototype, "scrollHeight", scrollHeight);
     if (height) Object.defineProperty(Element.prototype, "clientHeight", height);
     if (scrollTo) Object.defineProperty(Element.prototype, "scrollTo", scrollTo);
     else delete (Element.prototype as { scrollTo?: unknown }).scrollTo;
@@ -549,6 +565,8 @@ describe("MonthView: the stream has no wall", () => {
     expect(markers.every((m) => m.textContent === "")).toBe(true);
     expect(markers[0].parentElement!.getAttribute("aria-hidden")).toBe("true");
     expect(markers[0].parentElement!.className).toContain("pointer-events-none");
+    // The wheel is told how far apart the rows are (#1231): a week.
+    expect(markers[0].parentElement!.getAttribute("data-snap-stride")).toBe("100");
     expect(drawnRows().every((w) => !w.className.includes("snap-start"))).toBe(true);
     expect(drawnRows().some((w) => w.querySelector(".snap-start"))).toBe(false);
   });
@@ -558,7 +576,7 @@ describe("MonthView: the stream has no wall", () => {
     let kept: PropertyDescriptor | undefined;
     beforeEach(() => {
       kept = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTo");
-      scrollTo = vi.fn();
+      scrollTo = vi.fn(landsAtOnce);
       Object.defineProperty(Element.prototype, "scrollTo", { configurable: true, value: scrollTo });
     });
     afterEach(() => {
@@ -608,11 +626,88 @@ describe("MonthView: the stream has no wall", () => {
       const s = stream();
       s.scrollTop = OCT_ROW * 100;
       rerender(new Date(2026, 10, 1));
-      s.scrollTop = (OCT_ROW + 30) * 100;
+      s.scrollTop = (OCT_ROW + 2) * 100; // part-way to November's first week, 4 rows on
       fireEvent.scroll(s);
       settle(20);
       expect(onFocusDate).not.toHaveBeenCalled();
+      s.scrollTop = (OCT_ROW + 4) * 100; // arrived
+      fireEvent.scroll(s);
       fireEvent(s, new Event("scrollend"));
+      settle(20);
+      expect(onFocusDate).not.toHaveBeenCalled();
+      // Now the user's: the same position as a scroll of theirs is reported.
+      s.scrollTop = (OCT_ROW + 30) * 100;
+      fireEvent.scroll(s);
+      settle(20);
+      expect(onFocusDate).toHaveBeenCalledTimes(1);
+    });
+
+    // Held Down in Month: every repeat restarts the glide, and WebKitGTK ends the interrupted one with
+    // a `scrollend`, a few pixels into the new one. That freed the guard, the month the glide was
+    // passing was reported, and the cursor went back a month for the next repeat to step from: the
+    // label read March, April, March, April, and paged a few months a second (#1232).
+    it("keeps the guard when a held key's previous glide ends a few pixels into the next", () => {
+      const onFocusDate = vi.fn();
+      const { rerender } = mountAt(new Date(2026, 9, 1), onFocusDate);
+      const s = stream();
+      s.scrollTop = OCT_ROW * 100;
+      rerender(new Date(2026, 10, 1)); // a glide, 4 rows on
+      s.scrollTop = (OCT_ROW + 1) * 100;
+      rerender(new Date(2026, 11, 1)); // the next repeat: the glide restarts, 8 rows on
+      s.scrollTop = (OCT_ROW + 1) * 100 + 4;
+      fireEvent(s, new Event("scrollend")); // the first glide's, delivered to the second's listener
+      // The glide passes a month the cursor has left behind, as the frames of it arrive.
+      s.scrollTop = (OCT_ROW + 5) * 100;
+      fireEvent.scroll(s);
+      settle(20);
+      expect(onFocusDate).not.toHaveBeenCalled();
+    });
+
+    it("reports where the view sits when the user cut a glide short and the timer freed the guard", () => {
+      // The scroll events in between were taken for PM's own and none follows the timer, so nothing
+      // else would move the header off the glide's target.
+      const onFocusDate = vi.fn();
+      const { rerender } = mountAt(new Date(2026, 9, 1), onFocusDate);
+      const s = stream();
+      s.scrollTop = OCT_ROW * 100;
+      rerender(new Date(2026, 10, 1)); // a glide to November, 4 rows on
+      s.scrollTop = (OCT_ROW - 30) * 100; // the user takes over, months back
+      fireEvent.scroll(s);
+      settle(20);
+      expect(onFocusDate).not.toHaveBeenCalled();
+      settle(700);
+      expect(onFocusDate).toHaveBeenCalledTimes(1);
+      expect(onFocusDate.mock.calls[0][0].getMonth()).not.toBe(10);
+    });
+
+    it("reports nothing when the timer frees a glide that arrived without a scrollend", () => {
+      const onFocusDate = vi.fn();
+      const { rerender } = mountAt(new Date(2026, 9, 1), onFocusDate);
+      const s = stream();
+      s.scrollTop = (OCT_ROW + 4) * 100; // already at November's first week
+      rerender(new Date(2026, 10, 1));
+      settle(800);
+      expect(onFocusDate).not.toHaveBeenCalled();
+    });
+
+    it("holds the guard through a scroll event that joins the frame an earlier one asked for", () => {
+      // A frame is asked for once; the events after it join it. The guard is read when the frame runs,
+      // and by then the glide's own `scrollend` may have freed it: what the frame reports must be
+      // decided by the guard at EVERY event that joined it (#1233).
+      const onFocusDate = vi.fn();
+      const { rerender } = mountAt(new Date(2026, 9, 1), onFocusDate);
+      const s = stream();
+      s.scrollTop = OCT_ROW * 100;
+      rerender(new Date(2026, 10, 1));
+      s.scrollTop = (OCT_ROW + 2) * 100;
+      fireEvent.scroll(s); // PM's own: asks for the frame
+      s.scrollTop = (OCT_ROW + 4) * 100;
+      fireEvent(s, new Event("scrollend")); // arrived: the guard is free
+      s.scrollTop = (OCT_ROW + 30) * 100;
+      fireEvent.scroll(s); // joins the frame, which runs with the guard free
+      settle(20);
+      expect(onFocusDate).not.toHaveBeenCalled();
+      // Past that frame, the same position is the user's.
       fireEvent.scroll(s);
       settle(20);
       expect(onFocusDate).toHaveBeenCalledTimes(1);

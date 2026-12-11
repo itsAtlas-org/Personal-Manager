@@ -434,7 +434,7 @@ function splitMarker(line: string): { indent: string; content: string } {
 /** The block of whole lines a selection touches, plus whether the selection was collapsed. A
  *  selection ending exactly at a line boundary doesn't pull the next line in (standard editor
  *  convention). Shared by the line-marker toggle and the indent/outdent helpers. */
-function selectedLines(
+export function selectedLines(
   value: string,
   selStart: number,
   selEnd: number,

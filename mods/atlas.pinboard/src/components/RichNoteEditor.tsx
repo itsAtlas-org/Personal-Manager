@@ -60,6 +60,7 @@ import {
   toggleToken,
 } from "../lib/pinboard/richNote";
 import { isRomanToken } from "../lib/pinboard/notesMarkdown";
+import { LEAVE_NOTE_HINT, leaveArmedAfter } from "../lib/pinboard/leaveNote";
 import { TABLE_ACTIONS, type Align, type TableAction } from "../lib/pinboard/noteTables";
 import { openLink } from "../lib/linkFailure";
 import { canOpenLink } from "../lib/pinboard/links";
@@ -657,6 +658,43 @@ const FORMAT: Record<RichFormat, Command> = {
   checkbox: toggleList("checkbox"),
 };
 
+// Escape then Tab leaves the note (#1234). Tab is the list's and the table's, so on its own it would
+// hold a keyboard-only person in the text. Escape arms the way out (and is not taken, so whatever else
+// hears Escape still does); the next Tab or Shift+Tab is left to the browser, which moves focus on.
+// Any other key, and losing focus, disarm it. Per editor, so a second note is not left by the first's.
+const leaveArmed = new WeakSet<EditorView>();
+
+const leaveHatch = new Plugin({
+  props: {
+    handleKeyDown(view, e) {
+      if (leaveArmedAfter(leaveArmed.has(view), e.key)) leaveArmed.add(view);
+      else leaveArmed.delete(view);
+      return false;
+    },
+    handleDOMEvents: {
+      blur(view) {
+        leaveArmed.delete(view);
+        return false;
+      },
+      // A click puts the caret somewhere and goes back to editing: Tab is the note's again.
+      mousedown(view) {
+        leaveArmed.delete(view);
+        return false;
+      },
+    },
+  },
+});
+
+/** `cmd`, unless Escape was just pressed: then the key is left alone. */
+function unlessLeaving(cmd: Command): Command {
+  return (state, dispatch, view) =>
+    view && leaveArmed.has(view) ? false : cmd(state, dispatch, view);
+}
+
+/** Tab keeps the key where it has a job: in a table cell, and in a list item (even the first, which
+ *  cannot be indented). On plain text it would change nothing, so the browser has it. */
+const tabHasJob: Command = (state) => isInTable(state) || !!itemAt(state);
+
 const keys = keymap({
   "Mod-b": FORMAT.bold,
   "Mod-i": FORMAT.italic,
@@ -673,8 +711,10 @@ const keys = keymap({
     (state, dispatch) => (itemAt(state) ? liftListItem(S.nodes.list_item)(state, dispatch) : false),
     baseKeymap.Enter,
   ),
-  Tab: chainCommands(tabInTable, sinkListItem(S.nodes.list_item), () => true),
-  "Shift-Tab": chainCommands(goToNextCell(-1), liftListItem(S.nodes.list_item), lift, () => true),
+  Tab: unlessLeaving(chainCommands(tabInTable, sinkListItem(S.nodes.list_item), tabHasJob)),
+  "Shift-Tab": unlessLeaving(
+    chainCommands(goToNextCell(-1), liftListItem(S.nodes.list_item), lift, tabHasJob),
+  ),
   Backspace: chainCommands(deleteSelectedTable, backspaceInList),
   Delete: deleteSelectedTable,
 });
@@ -735,6 +775,7 @@ export const RichNoteEditor = memo(
       const state = EditorState.create({
         doc: parseNote(value),
         plugins: [
+          leaveHatch,
           rules,
           keys,
           keymap(baseKeymap),
@@ -765,7 +806,11 @@ export const RichNoteEditor = memo(
                   return true;
                 },
               },
-              attributes: { "aria-label": "Note text", spellcheck: "true" },
+              attributes: {
+                "aria-label": "Note text",
+                "aria-description": LEAVE_NOTE_HINT,
+                spellcheck: "true",
+              },
             },
           }),
         ],

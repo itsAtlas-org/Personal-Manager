@@ -288,7 +288,7 @@ describe("Button bar matches a SegmentedControl", () => {
     expect(sizing(getByRole("button").className).text).toEqual(["text-xs"]);
   });
 
-  it("gives Select's bar the same py, text size and floor as Button's", () => {
+  it("gives Select's bar the same text size and floor as Button's, and no padding of its own", () => {
     const { getByRole: getButton } = render(<Button size="bar">Go</Button>);
     const btn = sizing(getButton("button").className);
     cleanup();
@@ -298,10 +298,38 @@ describe("Button bar matches a SegmentedControl", () => {
       </Select>,
     );
     const sel = sizing(getSelect("combobox").className);
-    expect({ py: sel.py, text: sel.text, minH: sel.minH }).toEqual({
-      py: btn.py,
-      text: btn.text,
-      minH: btn.minH,
-    });
+    // A native select has a content height of its own, so unlike Button (which has none) its height
+    // must come from the floor alone: py-0, not Button's py-1.5 (which made the Days select 40px).
+    expect(sel.py).toEqual(["py-0"]);
+    expect({ text: sel.text, minH: sel.minH }).toEqual({ text: btn.text, minH: btn.minH });
   });
+
+  // What a native select draws, which jsdom cannot: on WebKitGTK a text-xs select is about 26px of
+  // content (2.17 x its font size) inside its 1px border, measured at 28px with no padding. The real
+  // box is max(floor, border + padding + that content), so any padding on top of it is added to the
+  // intrinsic height and overshoots the floor (py-1.5: 40px against the 30px Previous/Today/Next
+  // buttons). The floor is what scales with Comfortable density (tap 44px) and Large text (rem 18.4).
+  // This only models the box from the class strings: the invariant it pins is that padding never
+  // pushes the native height past the floor, so the select is sized by the floor alone. Where the
+  // digit sits inside that box, and the Terminal system's font-mono line height, are what the
+  // real-engine check measures (Days select at Standard, Comfortable and Large in each system).
+  it.each(CASES)(
+    "stays at the bar's height with a native select's own content height, at %ipx and %ipx",
+    (tap, rem) => {
+      const want = segmentedPx(tap, rem);
+      const { getByRole } = render(
+        <Select bar aria-label="Days">
+          <option>1</option>
+        </Select>,
+      );
+      const cls = getByRole("combobox").className;
+      const nativeContent = (26 / 12) * 0.75 * rem; // text-xs is 0.75rem
+      const pad = 2 * unit(cls, /(?:^|\s)py-([\d.]+)(?:\s|$)/) * rem;
+      const floor = Math.max(tap, 1.5 * rem) + 0.25 * rem + 2;
+      expect(cls).toContain("min-h-[calc(max(var(--tap-min,24px),1.5rem)_+_0.25rem_+_2px)]");
+      // The invariant itself: the native height plus any padding fits inside the floor.
+      expect(2 + pad + nativeContent).toBeLessThanOrEqual(floor);
+      expect(Math.max(floor, 2 + pad + nativeContent)).toBeCloseTo(want, 5);
+    },
+  );
 });

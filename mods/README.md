@@ -102,6 +102,9 @@ own `app/` folder and nothing else: no network, no inline script, no `<style>` t
 attribute, no module script (a classic `<script src>` only), no frames of its own. Everything else
 goes through PM.
 
+PM draws the mod's name as the page's title, in a bar above the frame with a badge for who made it, so
+the page does not need a title of its own; the bar is PM's and the frame cannot cover it.
+
 The page's only door is the bridge, `src/kit/host.ts`. A mod built with a bundler imports it by
 path; a mod without a build step loads `mod-template/app/pm-host.js`, the same file built as one
 classic script that defines `PmHost`:

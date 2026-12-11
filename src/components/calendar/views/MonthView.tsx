@@ -190,8 +190,10 @@ export function MonthView({
   // The month the scroll last reported / was last driven to — the guard that breaks the feedback loop
   // between "scroll updates the cursor" and "a cursor change scrolls the view".
   const focusKeyRef = useRef(monthKey(cursor));
-  const { programmaticRef, scrollTo } = useProgrammaticScroll();
+  const { programmaticRef, scrollTo } = useProgrammaticScroll(() => settleAfterCut());
   const rafRef = useRef(0);
+  // PM was scrolling when an event of the frame asked for came in: see `onScroll`.
+  const ownScrollRef = useRef(false);
   const didInitRef = useRef(false);
   const prevAnchorRef = useRef(anchor);
   // The week the user means to have at the top (a row, fractional while half-scrolled), kept when the
@@ -290,6 +292,27 @@ export function MonthView({
     scrollToIndex(target, smooth);
   }, [cursor, anchor, weekH, inWindow, weekIndexOfMonth, scrollToIndex]);
 
+  // Tells the header which month fills the view, if it isn't the one it already has.
+  const reportFocus = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const key = rowMonthKey(gridStart, focusRow(el.scrollTop, el.clientHeight, weekH, rows));
+    if (key === focusKeyRef.current) return;
+    focusKeyRef.current = key;
+    const [y, m] = key.split("-").map(Number);
+    onFocusDate(new Date(y, m, 1));
+  }, [weekH, rows, gridStart, onFocusDate]);
+
+  // A glide the user took over ended nowhere near its target (see `useProgrammaticScroll`): take
+  // where the view sits as the user's own, as the scroll events held back by the guard would have.
+  const settleAfterCut = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el || weekH === 0) return;
+    ownTopRef.current = null;
+    topRowRef.current = rowAtTop(el.scrollTop, weekH);
+    reportFocus();
+  }, [weekH, reportFocus]);
+
   const onScroll = useCallback(
     (e: UIEvent<HTMLDivElement>) => {
       if (weekH === 0) return;
@@ -300,9 +323,15 @@ export function MonthView({
         ownTopRef.current = null;
         topRowRef.current = rowAtTop(top, weekH);
       }
+      // Whether PM was scrolling when the frame's events came in, not only when the frame runs: a
+      // glide's last scroll event and its `scrollend` arrive together, ahead of the frame the event
+      // asked for (#1233). Read on EVERY event, including those that join a frame already asked for.
+      if (programmaticRef.current) ownScrollRef.current = true;
       if (rafRef.current) return;
       rafRef.current = window.requestAnimationFrame(() => {
         rafRef.current = 0;
+        const own = ownScrollRef.current;
+        ownScrollRef.current = false;
         const el = scrollRef.current;
         if (!el) return;
         // The rows drawn follow every scroll, PM's own included (a drag's auto-scroll needs its rows).
@@ -310,15 +339,11 @@ export function MonthView({
           nextSlice(cur, sliceRows(el.scrollTop, el.clientHeight, weekH, rows), rows),
         );
         // The focus isn't reported while PM scrolls: the cursor it was sent to is already right.
-        if (programmaticRef.current) return;
-        const key = rowMonthKey(gridStart, focusRow(el.scrollTop, el.clientHeight, weekH, rows));
-        if (key === focusKeyRef.current) return;
-        focusKeyRef.current = key;
-        const [y, m] = key.split("-").map(Number);
-        onFocusDate(new Date(y, m, 1));
+        if (own || programmaticRef.current) return;
+        reportFocus();
       });
     },
-    [weekH, rows, gridStart, onFocusDate, programmaticRef],
+    [weekH, rows, reportFocus, programmaticRef],
   );
 
   useEffect(() => () => cancelAnimationFrame(rafRef.current), []);

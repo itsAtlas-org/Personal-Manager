@@ -3,6 +3,27 @@
 The Pinboard's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.0.3
+
+- The Pinboard no longer draws its name a second time. PM's bar above it is its title, and its tools
+  now sit in one row under that bar, so the board gets more room. The sentence about the board is
+  one line that gets cut short in a narrow window (the whole of it shows when you hover it). A
+  warning that your board isn't being saved still shows in full at every Depth, on a line of its
+  own if the window is narrow.
+- The Board size line shows at Power Depth, and at every Depth once the board is 80% full, when it
+  also says "nearly full" in words. Before it showed at Standard too.
+- Scrollbars no longer stay on when every card fits. The board used to fill the window's space to
+  within a scrollbar's width, so on some window sizes the vertical and the horizontal bar each held
+  the other up and neither went away after you moved the cards back. The board now always leaves a
+  scrollbar's width on both sides (at most one column and one row less than before), so a bar can
+  never be the reason for another. A card placed against the right edge also no longer adds a
+  horizontal scrollbar when the board scrolls down. Where you put each card is still what is stored.
+- A keyboard no longer gets stuck in a note's text. Tab and Shift+Tab move on to the next or previous
+  control when they would change nothing (plain text), still move between table cells and indent
+  list items, and Esc then Tab (or Shift+Tab) always leaves the note, in both note editors. The
+  note says so in its description, and in its help. Clicking back into the text after Esc makes Tab
+  the note's again.
+
 ## 1.0.2
 
 - A click on a card that is drawn on top of another card or on top of a folder no longer puts

@@ -189,8 +189,18 @@ describe("the line that says where a job really goes", () => {
       "Runs on tiny-chat:1b on this computer, and never uses the cloud.",
     );
     expect(line("local_then_cloud", cfg({ base_url: "http://192.168.1.20:11434" }))).toBe(
-      "Runs on tiny-chat:1b on your model server; your cloud model answers when your server can't — it isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window it gives the model.",
+      "Runs on tiny-chat:1b on your Local AI server; your cloud model answers when your server can't — it isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window it gives the model.",
     );
+  });
+
+  it("calls a server on another machine 'your Local AI server' in the cloud-first sentence too", () => {
+    const text = line("cloud_then_local", cfg({ base_url: "http://192.168.1.20:11434" }));
+    expect(text).toContain(
+      "Asks your cloud model first; tiny-chat:1b on your Local AI server answers",
+    );
+    expect(text).not.toContain("model server");
+    // On this computer it keeps saying so.
+    expect(line("cloud_then_local")).toContain("tiny-chat:1b on this computer answers");
   });
 
   it("words every other route from the backend's answer", () => {

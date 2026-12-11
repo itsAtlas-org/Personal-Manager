@@ -9,8 +9,17 @@
 // by hand.
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { YearView } from "./YearView";
+
+// A jump lands where it was sent, as in a browser; a glide (`smooth`) is left for the test to play.
+// The guard looks at where a scroll ended, so a first paint that stayed at 0 would read as cut short.
+function landsAtOnce(this: Element, o?: ScrollToOptions | number) {
+  if (typeof o === "object" && o.top !== undefined && o.behavior !== "smooth") {
+    this.scrollTop = o.top;
+  }
+}
 
 let restore: (() => void) | null = null;
 beforeAll(() => {
@@ -24,14 +33,22 @@ beforeAll(() => {
   const h = Object.getOwnPropertyDescriptor(Element.prototype, "clientHeight");
   const w = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth");
   const scrollTo = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTo");
+  const scrollHeight = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight");
   // 700 px wide is two columns; 600 tall.
   Object.defineProperty(Element.prototype, "clientHeight", { configurable: true, get: () => 600 });
   Object.defineProperty(Element.prototype, "clientWidth", { configurable: true, get: () => 700 });
-  Object.defineProperty(Element.prototype, "scrollTo", { configurable: true, value: () => {} });
+  // Far more than the stream's 301 rows of 302 px: a scroll to any row of it is reachable, as in a
+  // browser (the guard looks at whether a scroll has arrived, which a clamped one does at the end).
+  Object.defineProperty(Element.prototype, "scrollHeight", {
+    configurable: true,
+    get: () => 1_000_000,
+  });
+  Object.defineProperty(Element.prototype, "scrollTo", { configurable: true, value: landsAtOnce });
   restore = () => {
     for (const [name, d] of [
       ["clientHeight", h],
       ["clientWidth", w],
+      ["scrollHeight", scrollHeight],
       ["scrollTo", scrollTo],
     ] as const) {
       if (d) Object.defineProperty(Element.prototype, name, d);
@@ -54,6 +71,8 @@ afterEach(() => {
 // Two columns of 40 px cells: a month is 26 + 16 + 6 × 40 + 4 = 286 px, and a row 302 with its gap.
 const ROW = 302;
 const COLS = 2;
+// The scroller's padding: the snap markers sit this far below a row's offset, and a glide ends there.
+const PAD = 16;
 // Anchor October 2026: 300 months before it is the first of the stream, so October is month 300.
 const OCT = 300;
 
@@ -200,6 +219,154 @@ describe("YearView: the stream has no wall", () => {
     }
   });
 
+  // PM's own glides. The cursor a step sends the view to is the cursor, whatever the glide's last
+  // frame reads at the focus row (#1233), and a held key's restarted glide doesn't free the guard
+  // with the previous one's `scrollend` (#1232).
+  describe("PM's own scrolls", () => {
+    let scrollTo: ReturnType<typeof vi.fn>;
+    let kept: PropertyDescriptor | undefined;
+    beforeEach(() => {
+      kept = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTo");
+      scrollTo = vi.fn(landsAtOnce);
+      Object.defineProperty(Element.prototype, "scrollTo", { configurable: true, value: scrollTo });
+    });
+    afterEach(() => {
+      if (kept) Object.defineProperty(Element.prototype, "scrollTo", kept);
+    });
+    const lastTop = () => scrollTo.mock.lastCall![0].top as number;
+    const monthOf = (d: Date) => `${d.getFullYear()}-${d.getMonth()}`;
+
+    /** The view with its cursor in state, as CalendarView has it: a scroll's report moves it. */
+    type Api = { cursor: Date; set: (d: Date) => void };
+    const newApi = (): Api => ({ cursor: new Date(), set: () => {} });
+    function Harness({ api }: { api: Api }) {
+      const [cursor, setCursor] = useState(new Date(2026, 9, 1));
+      api.cursor = cursor;
+      api.set = setCursor;
+      return (
+        <YearView cursor={cursor} events={[]} onSelectDay={() => {}} onFocusDate={setCursor} />
+      );
+    }
+    /** What a glide does as it ends, in the order WebKit does it: its last scroll event, then its
+     *  `scrollend` in the same frame, and the frame that the scroll event asked for runs after both. */
+    const glideEnds = (top: number) => {
+      const s = stream();
+      s.scrollTop = top - 100;
+      fireEvent.scroll(s);
+      // It ends on the snap marker, which sits PAD below the row's offset.
+      s.scrollTop = top + PAD;
+      fireEvent.scroll(s);
+      fireEvent(s, new Event("scrollend"));
+      settle(20);
+    };
+
+    it("Next then Previous lands on the same place: the glide's last frame doesn't move the cursor", () => {
+      const api = newApi();
+      render(<Harness api={api} />);
+      settle(700);
+      const start = (OCT / COLS) * ROW;
+      stream().scrollTop = start;
+      act(() => api.set(new Date(2027, 9, 1))); // Next: a year on
+      expect(lastTop()).toBe(start + 6 * ROW);
+      glideEnds(start + 6 * ROW);
+      expect(monthOf(api.cursor)).toBe("2027-9");
+      act(() => api.set(new Date(api.cursor.getFullYear() - 1, api.cursor.getMonth(), 1))); // Previous
+      expect(lastTop()).toBe(start);
+      glideEnds(start);
+      expect(monthOf(api.cursor)).toBe("2026-9");
+    });
+
+    it("each Next is the same six rows on: the cursor isn't 12 months, then 15, from a glide's last frame", () => {
+      const api = newApi();
+      render(<Harness api={api} />);
+      settle(700);
+      stream().scrollTop = (OCT / COLS) * ROW;
+      const tops: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        act(() => api.set(new Date(api.cursor.getFullYear() + 1, api.cursor.getMonth(), 1)));
+        tops.push(lastTop());
+        glideEnds(lastTop());
+      }
+      // Each Next is the same 6 rows (a year of two-column rows) further on.
+      expect(tops.map((t, i) => t - (i === 0 ? (OCT / COLS) * ROW : tops[i - 1]))).toEqual([
+        6 * ROW,
+        6 * ROW,
+        6 * ROW,
+      ]);
+    });
+
+    it("keeps the guard when a held key's previous glide ends a few pixels into the next", () => {
+      const onFocusDate = vi.fn();
+      const { rerender } = mountAt(new Date(2026, 9, 1), onFocusDate);
+      settle(700);
+      const s = stream();
+      const start = (OCT / COLS) * ROW;
+      s.scrollTop = start;
+      rerender(new Date(2026, 11, 1)); // a row on: a glide
+      s.scrollTop = start + 20;
+      rerender(new Date(2027, 1, 1)); // the next repeat: the glide restarts, another row on
+      s.scrollTop = start + 36;
+      fireEvent(s, new Event("scrollend")); // the first glide's, delivered to the second's listener
+      s.scrollTop = start + 60; // a frame of the glide, still reading December: the cursor is February
+      fireEvent.scroll(s);
+      settle(20);
+      expect(onFocusDate).not.toHaveBeenCalled();
+    });
+
+    it("frees the guard when a glide ends on its snap marker, 16 px past the row's offset", () => {
+      // The engine settles Year on the marker (the scroller's padding below the offset it was sent
+      // to): an arrival that looks 16 px short. A scroll the user makes right after it, inside the
+      // safety timer, has to be reported, or the header stays on the glide's month.
+      const onFocusDate = vi.fn();
+      const { rerender } = mountAt(new Date(2026, 9, 1), onFocusDate);
+      settle(700);
+      const s = stream();
+      const start = (OCT / COLS) * ROW;
+      s.scrollTop = start;
+      rerender(new Date(2027, 9, 1)); // Next: a year on
+      s.scrollTop = start + 6 * ROW + PAD;
+      fireEvent.scroll(s);
+      fireEvent(s, new Event("scrollend"));
+      settle(20);
+      expect(onFocusDate).not.toHaveBeenCalled();
+      s.scrollTop += 6 * ROW; // 100 ms later, well inside the 700 ms timer: the user scrolls on
+      settle(80);
+      fireEvent.scroll(s);
+      settle(20);
+      expect(onFocusDate).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports where the view sits when the user cut a glide short and the timer freed the guard", () => {
+      // Nothing else would: the scroll events in between were taken for PM's own, and none follows.
+      const onFocusDate = vi.fn();
+      const { rerender } = mountAt(new Date(2026, 9, 1), onFocusDate);
+      settle(700);
+      const s = stream();
+      const start = (OCT / COLS) * ROW;
+      s.scrollTop = start;
+      rerender(new Date(2027, 9, 1)); // Next: the glide's target is 6 rows on
+      s.scrollTop = start + 2 * ROW; // the user takes over two rows in
+      fireEvent.scroll(s);
+      settle(20);
+      expect(onFocusDate).not.toHaveBeenCalled(); // the guard is up: it was taken for the glide
+      settle(700);
+      expect(onFocusDate).toHaveBeenCalledTimes(1);
+      expect(monthOf(onFocusDate.mock.calls[0][0])).not.toBe("2027-9");
+    });
+
+    it("reports nothing when the timer frees a glide that never moved (it began at its target)", () => {
+      const onFocusDate = vi.fn();
+      const { rerender } = mountAt(new Date(2026, 9, 1), onFocusDate);
+      settle(700);
+      const s = stream();
+      const start = (OCT / COLS) * ROW;
+      s.scrollTop = start + 6 * ROW + PAD; // already there: no scroll event, no scrollend
+      rerender(new Date(2027, 9, 1));
+      settle(800);
+      expect(onFocusDate).not.toHaveBeenCalled();
+    });
+  });
+
   // The snap points are a marker per row of the whole stream, never the drawn months: a changing list
   // of them is what made Month run away (WebKit keeps the same index in the new list), and at one
   // column, where a row holds a single month, Year had the same flaw. Played here as WebKit does:
@@ -233,6 +400,8 @@ describe("YearView: the stream has no wall", () => {
       expect(markers.every((m) => m.style.height === "286px" && m.textContent === "")).toBe(true);
       expect(markers[0].parentElement!.getAttribute("aria-hidden")).toBe("true");
       expect(markers[0].parentElement!.className).toContain("pointer-events-none");
+      // The wheel steps a notch to the next row, so it is told how far apart the rows are (#1231).
+      expect(markers[0].parentElement!.getAttribute("data-snap-stride")).toBe(String(ROW));
       const inner = stream().firstElementChild as HTMLElement;
       expect(inner.querySelector(".snap-start")).toBeNull();
     });

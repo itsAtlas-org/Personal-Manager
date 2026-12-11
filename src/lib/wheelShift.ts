@@ -93,21 +93,39 @@ export interface SwipeState {
   carry: number;
   /** 0 until this swipe moves its day, then that day's direction (1 or -1). */
   dir: number;
+  /** Travel the swipe's own way since it moved its day, in pixels: what a recoil is measured against. */
+  travel: number;
+  /** The swipe has undone its day once; nothing more moves until the travel pauses. */
+  spent: boolean;
   /** The swipe's latest event's two times (see {@link SwipeEvent}). */
   raisedAt: number;
   seenAt: number;
 }
 
-export const SWIPE_IDLE: SwipeState = { carry: 0, dir: 0, raisedAt: -Infinity, seenAt: -Infinity };
+export const SWIPE_IDLE: SwipeState = {
+  carry: 0,
+  dir: 0,
+  travel: 0,
+  spent: false,
+  raisedAt: -Infinity,
+  seenAt: -Infinity,
+};
+
+/** A flick back undoes the day once the travel back reaches this share of the travel forward since
+ *  the step (never less than twice the threshold): the recoil as fingers stop is small beside the
+ *  swipe it follows, a deliberate flick back is not. */
+export const UNDO_SHARE = 0.5;
 
 /**
  * Fold one sideways event into the swipe, and say which way to step now: -1, 0 or 1 (a step is a
  * day here; the callers scale it by `calendarPrefs.swipeDays`).
  *
  * Once the swipe has moved its day, travel on the same way moves nothing more, however far it
- * runs. Travel back gathers, and moves a day back at TWICE the threshold, so a deliberate flick back
- * undoes an overshoot without waiting for the swipe to end, while the small recoil a trackpad can
- * report as the fingers stop never flicks the day back and forth. A tilt wheel's notches more than
+ * runs. Travel back gathers, and moves a day back at TWICE the threshold or {@link UNDO_SHARE} of the
+ * travel since the step, whichever is more, so a deliberate flick back undoes an overshoot without
+ * waiting for the swipe to end, while the recoil a trackpad can report as the fingers stop does not.
+ * A swipe undoes its day ONCE: a tail that swings either side (WebKitGTK's notch scales with the
+ * window, so one swing can pass 110px) used to flick the day +1, -1, +1, -1 (#1226). A tilt wheel's notches more than
  * {@link SWIPE_GAP_MS} apart are separate swipes, and travel short of a day carries between them
  * for {@link SWIPE_CARRY_MS}: with macOS WebKit's 40px notch, every second notch moves a day
  * (WebKitGTK scales a notch with the window's width, past a day on its own at any usual size).
@@ -124,16 +142,27 @@ export function swipeStep(
   const paused = Math.min(e.raisedAt - state.raisedAt, e.seenAt - state.seenAt);
   const times = { raisedAt: e.raisedAt, seenAt: e.seenAt };
   if (state.dir !== 0 && paused <= SWIPE_GAP_MS) {
-    if (Math.sign(e.px) === state.dir) return { state: { ...state, ...times, carry: 0 }, step: 0 };
+    // One undo per swipe, and nothing after it: the tail of a swipe that swings either side used to
+    // flick the day back and forth for as long as it swung (#1226).
+    if (state.spent) return { state: { ...state, ...times, carry: 0 }, step: 0 };
+    if (Math.sign(e.px) === state.dir) {
+      const travel = state.travel + Math.abs(e.px);
+      return { state: { ...state, ...times, carry: 0, travel }, step: 0 };
+    }
     const back = state.carry + e.px;
-    if (Math.abs(back) < 2 * stepPx) return { state: { ...state, ...times, carry: back }, step: 0 };
-    return { state: { carry: 0, dir: -state.dir, ...times }, step: -state.dir };
+    if (Math.abs(back) < Math.max(2 * stepPx, UNDO_SHARE * state.travel)) {
+      return { state: { ...state, ...times, carry: back }, step: 0 };
+    }
+    const undone = { carry: 0, dir: -state.dir, travel: 0, spent: true, ...times };
+    return { state: undone, step: -state.dir };
   }
   const kept = state.dir === 0 && paused <= SWIPE_CARRY_MS ? state.carry : 0;
   const carry = kept + e.px;
-  if (Math.abs(carry) < stepPx) return { state: { carry, dir: 0, ...times }, step: 0 };
+  if (Math.abs(carry) < stepPx) {
+    return { state: { carry, dir: 0, travel: 0, spent: false, ...times }, step: 0 };
+  }
   const step = Math.sign(carry);
-  return { state: { carry: 0, dir: step, ...times }, step };
+  return { state: { carry: 0, dir: step, travel: 0, spent: false, ...times }, step };
 }
 
 /**

@@ -141,8 +141,10 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate }: Props) {
   const [slice, setSlice] = useState<RowSlice>({ first: 0, last: 0 });
 
   const focusKeyRef = useRef(monthKey(cursor));
-  const { programmaticRef, scrollTo } = useProgrammaticScroll();
+  const { programmaticRef, scrollTo } = useProgrammaticScroll(() => settleAfterCut());
   const rafRef = useRef(0);
+  // PM was scrolling when an event of the frame asked for came in: see `onScroll`.
+  const ownScrollRef = useRef(false);
   const didInitRef = useRef(false);
   const prevAnchorRef = useRef(anchor);
   // The month at the top-left (fractional while half-scrolled), kept when the rows change height or
@@ -178,7 +180,8 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate }: Props) {
       setSlice((cur) => (smooth ? coverSlices(cur, target) : target));
       topMonthRef.current = row * cols;
       ownTopRef.current = null;
-      scrollTo(el, row * rowStride, smooth);
+      // The snap markers sit SCROLLER_PAD_PX below the row's offset, and the engine settles on them.
+      scrollTo(el, row * rowStride, smooth, SCROLLER_PAD_PX);
       if (!smooth) ownTopRef.current = el.scrollTop;
     },
     [rowStride, rows, cols, scrollTo],
@@ -231,6 +234,30 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate }: Props) {
     scrollToRow(target, smooth);
   }, [cursor, anchor, ready, cols, inWindow, rowOfMonth, rowStride, scrollToRow]);
 
+  // Tells the header which month fills the view, if it isn't the one it already has.
+  const reportFocus = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const idx = Math.min(
+      months.length - 1,
+      focusRow(el.scrollTop, el.clientHeight, rowStride, rows) * cols,
+    );
+    const key = monthKey(months[idx]);
+    if (key === focusKeyRef.current) return;
+    focusKeyRef.current = key;
+    onFocusDate(months[idx]);
+  }, [rowStride, rows, months, cols, onFocusDate]);
+
+  // A glide the user took over ended nowhere near its target (see `useProgrammaticScroll`): take
+  // where the view sits as the user's own, as the scroll events held back by the guard would have.
+  const settleAfterCut = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el || !ready) return;
+    ownTopRef.current = null;
+    topMonthRef.current = rowAtTop(el.scrollTop, rowStride) * cols;
+    reportFocus();
+  }, [ready, rowStride, cols, reportFocus]);
+
   const onScroll = useCallback(
     (e: UIEvent<HTMLDivElement>) => {
       if (!ready) return;
@@ -241,9 +268,17 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate }: Props) {
         ownTopRef.current = null;
         topMonthRef.current = rowAtTop(top, rowStride) * cols;
       }
+      // Whether PM was scrolling when the frame's events came in, not only when the frame runs: a
+      // glide's last scroll event and its `scrollend` arrive together, ahead of the frame the event
+      // asked for, so the guard is free by then and the report named the month at the focus row, not
+      // the one the step went to (#1233). Read on EVERY event, including those that join a frame
+      // already asked for.
+      if (programmaticRef.current) ownScrollRef.current = true;
       if (rafRef.current) return;
       rafRef.current = window.requestAnimationFrame(() => {
         rafRef.current = 0;
+        const own = ownScrollRef.current;
+        ownScrollRef.current = false;
         const el = scrollRef.current;
         if (!el) return;
         // The rows drawn follow every scroll, PM's own included.
@@ -256,18 +291,11 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate }: Props) {
           ),
         );
         // The focus isn't reported while PM scrolls: the cursor it was sent to is already right.
-        if (programmaticRef.current) return;
-        const idx = Math.min(
-          months.length - 1,
-          focusRow(el.scrollTop, el.clientHeight, rowStride, rows) * cols,
-        );
-        const key = monthKey(months[idx]);
-        if (key === focusKeyRef.current) return;
-        focusKeyRef.current = key;
-        onFocusDate(months[idx]);
+        if (own || programmaticRef.current) return;
+        reportFocus();
       });
     },
-    [ready, rowStride, rows, months, cols, onFocusDate, programmaticRef],
+    [ready, rowStride, rows, cols, reportFocus, programmaticRef],
   );
 
   useEffect(() => () => cancelAnimationFrame(rafRef.current), []);

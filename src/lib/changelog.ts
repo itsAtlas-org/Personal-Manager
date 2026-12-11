@@ -32,6 +32,33 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.219.3-alpha",
+    date: "2026-12-11",
+    highlights: [
+      "In the Calendar's Week view, a sideways swipe now moves the days once and stays there. Before, the dates could flick back and forth by a day several times before they settled. A quick flick back the other way still takes you back a day.",
+      "In the Year view, one notch of a mouse wheel now moves one row of months. Before, a single notch did nothing.",
+      "Holding an arrow key in the Month view now moves one step per key repeat, much faster than before, and the month named at the top no longer jumps back and forth while it goes. In the Year view, Down then Up (or Next then Previous) now brings you back to exactly where you started.",
+    ],
+  },
+  {
+    version: "3.219.2-alpha",
+    date: "2026-12-11",
+    highlights: [
+      "A mod's tab now takes its title from the bar PM draws across the top: the mod's name, at the size of PM's own page titles, beside the Mod label, its kind and About this mod, in a slimmer bar. The Mod label and the kind are what tell a mod's page from one of PM's own.",
+      "The Pinboard and the Document Map no longer repeat their names under that bar, so they have more room. That comes as an update to each of them (Pinboard 1.0.3, Document Map 1.1.1), along with these Pinboard fixes: scrollbars no longer stay on after every card fits again, and in a note's text, Esc then Tab now leaves the note, so the keyboard can reach the format buttons.",
+    ],
+  },
+  {
+    version: "3.219.1-alpha",
+    date: "2026-12-11",
+    highlights: [
+      "The model named at the bottom of the sidebar, and its +N, now update as soon as a reply skips a model in your list that isn't working. Before, they kept the old state until you opened and closed Settings.",
+      "In the Calendar's Day view, the Days box in the header is no longer taller than the Previous, Today and Next buttons beside it.",
+      "With Local AI on another machine, the Local AI tab now calls it your Local AI server in every sentence, as the model lists do.",
+      "Opening Settings from Search (Ctrl+K) and closing it with Escape now puts the keyboard back where it was before. Before, it was left on nothing.",
+    ],
+  },
+  {
     version: "3.219.0-alpha",
     date: "2026-12-11",
     highlights: [

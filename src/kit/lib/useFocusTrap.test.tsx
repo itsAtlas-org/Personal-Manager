@@ -344,3 +344,56 @@ describe("useFocusTrap with tabindex=-1 children", () => {
     expect(document.activeElement).toBe(query);
   });
 });
+
+// One dialog closing as another opens, in one event (the command palette's Settings row). The second
+// renders while the first's input still holds focus, so what it captures is a control that is gone by
+// the time it closes: it must restore to what the FIRST dialog was opened from, not to nothing.
+
+function SwapHarness() {
+  const [first, setFirst] = useState(false);
+  const [second, setSecond] = useState(false);
+  const firstRef = useRef<HTMLDivElement>(null);
+  const secondRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(first, firstRef);
+  useFocusTrap(second, secondRef);
+  return (
+    <>
+      <button data-testid="page" onClick={() => setFirst(true)}>
+        page
+      </button>
+      {first && (
+        <div ref={firstRef} role="dialog" aria-modal="true" tabIndex={-1}>
+          <input
+            data-testid="query"
+            onKeyDown={() => {
+              setSecond(true);
+              setFirst(false);
+            }}
+          />
+        </div>
+      )}
+      {second && (
+        <div ref={secondRef} role="dialog" aria-modal="true" tabIndex={-1} data-testid="second">
+          <button data-testid="inside">inside</button>
+          <button data-testid="done" onClick={() => setSecond(false)}>
+            done
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+describe("useFocusTrap when one dialog closes as another opens", () => {
+  it("restores to what the first dialog was opened from", () => {
+    const { getByTestId } = render(<SwapHarness />);
+    const page = getByTestId("page");
+    page.focus();
+    fireEvent.click(page);
+    expect(document.activeElement).toBe(getByTestId("query"));
+    fireEvent.keyDown(getByTestId("query"), { key: "Enter" });
+    expect(document.activeElement).toBe(getByTestId("inside"));
+    fireEvent.click(getByTestId("done"));
+    expect(document.activeElement).toBe(page);
+  });
+});

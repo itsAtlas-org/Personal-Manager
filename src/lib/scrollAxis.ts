@@ -111,6 +111,54 @@ export function atScrollEdge(
   return false;
 }
 
+/**
+ * The least a wheel delta, in pixels, that is a NOTCH rather than a touchpad's frame. A mouse notch is
+ * 100 px on Chromium and 120 to 150 on WebKitGTK (1.5 × the pane's height to the ⅔); a touchpad's
+ * events are a few pixels to a few tens each, a great many a second. Lines and pages are notches
+ * whatever their pixels. (macOS WebKit's 40 px notch can't be told from a touchpad's frame, so a notch
+ * there is not stepped: it keeps the snap's own mind about it.)
+ */
+export const MIN_NOTCH_PX = 100;
+
+/**
+ * How far a snapping scroller's rows are apart, if it snaps and says so, else null.
+ *
+ * The Month and Year streams settle (`snap-proximity`) on one marker per row of the whole stream
+ * (`SnapMarkers`), which announces the distance in `data-snap-stride`. Computed style, not the class:
+ * Month turns snapping off while a drag is under way (`snap-none`), and then the wheel is nobody's
+ * business but the scroll's.
+ */
+export function snapStride(el: HTMLElement): number | null {
+  const type = getComputedStyle(el).getPropertyValue("scroll-snap-type");
+  if (!type || type.trim() === "none") return null;
+  const marker = el.querySelector<HTMLElement>(":scope > [data-snap-stride]");
+  const stride = Number(marker?.dataset.snapStride);
+  return stride > 0 ? stride : null;
+}
+
+/**
+ * The pixels to write to a snapping scroller's offset for one wheel event of `px`.
+ *
+ * The scroller is written to, not scrolled, and the engine settles a write on the nearest snap point:
+ * a write of less than half a row goes straight back to where it was. A Year row is up to 302 px, so
+ * a notch of 120 to 150 was thrown away and the mouse wheel did nothing (#1231). So a NOTCH that is
+ * short of half a row steps to the next row in its direction: just past half (a write of exactly half
+ * snaps either way). What already clears half a row is written as it always was (Month's 144 px rows
+ * take every notch whole, a week each), and a touchpad's small deltas are left to the snap, not made a
+ * row apiece.
+ *
+ * Kept as a write, not handed to the browser: Month's one-week-a-notch settling was measured with
+ * these writes, and the runaway it had (the drawn rows were the snap points) came when the engine
+ * itself scrolled and re-snapped. A pixel notch in Month is written exactly as before; a line-mode
+ * notch (3 lines, 48 px), which used to snap back and do nothing, now steps one week like the rest.
+ */
+export function snapWheelPixels(px: number, discrete: boolean, stride: number): number {
+  const hold = Math.floor(stride / 2) + 1;
+  if (Math.abs(px) >= hold) return px;
+  if (!discrete && Math.abs(px) < MIN_NOTCH_PX) return px;
+  return Math.sign(px) * hold;
+}
+
 function onWheel(e: WheelEvent): void {
   // Zoom (Ctrl) and the native shift-to-scroll-horizontally convention are left to the browser /
   // the canvas's own handler.
@@ -141,7 +189,9 @@ function onWheel(e: WheelEvent): void {
       if (atScrollEdge(e.deltaY, near.el.scrollTop, near.el.clientHeight, near.el.scrollHeight)) {
         return;
       }
-      near.el.scrollTop += deltaToPixels(e.deltaY, e.deltaMode, near.el.clientHeight);
+      const px = deltaToPixels(e.deltaY, e.deltaMode, near.el.clientHeight);
+      const stride = snapStride(near.el);
+      near.el.scrollTop += stride === null ? px : snapWheelPixels(px, e.deltaMode !== 0, stride);
       e.preventDefault();
       return;
     }
