@@ -38,7 +38,6 @@ import {
   applyLineMarker,
   checklistItems,
   continueList,
-  indentLines,
   listIndentBeforeCaret,
   outdentLines,
   toRenderMarkdown,
@@ -47,7 +46,8 @@ import {
   type TextEdit,
 } from "../lib/pinboard/notesMarkdown";
 import { readTaskSort } from "../../../../src/kit/lib/tasks";
-import { insertTable, moveCell, tableEnter } from "../lib/pinboard/noteTables";
+import { insertTable, tableEnter } from "../lib/pinboard/noteTables";
+import { tabEdit } from "../lib/pinboard/leaveNote";
 import { NoteTablePicker } from "./NoteTablePicker";
 import { NoteEditor, type NoteEditorHandle } from "./NoteEditor";
 import {
@@ -347,8 +347,8 @@ export function PinboardView() {
   // The scroller's OWN box (`getBoundingClientRect`, to the subpixel), not `clientWidth`, which is the
   // box less whatever scrollbar is showing: the board's size fed its scrollbars and its scrollbars fed
   // its size, so the board shook, scrollbars came and went, and at some window sizes (often a
-  // maximised one) it never settled. `boardExtent` leaves room for a scrollbar only where the
-  // widgets will actually scroll.
+  // maximised one) it never settled. `boardExtent` always leaves a scrollbar's room on both axes,
+  // whether or not the widgets scroll, so no bar can be the reason for another.
   const [measured, setMeasured] = useState(() =>
     spaceOf(window.innerWidth, window.innerHeight, BOARD_INSET),
   );
@@ -777,48 +777,68 @@ export function PinboardView() {
     };
   }, [boardBounds]);
 
+  // The header's sentence about the board. One line that truncates in a narrow window, so the whole
+  // of it is also its tooltip.
+  const subtitle = `A space to think — drag to arrange, resize from the corner. ${MOD}Z undoes.${
+    load === "ready" ? " Saved on this device." : ""
+  }`;
+
+  // A save problem takes the sentence's place (blocked and too-big are alerts; a failed write is not).
+  const warning = tooBig || blocked || saveFailed;
+
   return (
     // min-w-0 / min-h-0 keep the oversized board penned inside its own overflow-auto scroller
     // (below) instead of inflating this column and pushing the header's buttons off-screen.
     <div className="flex h-full min-w-0 min-h-0 flex-1 flex-col">
-      <header className="flex items-center justify-between gap-3 border-b border-rule px-6 py-3">
-        <div className="min-w-0">
-          <h1 className="font-head text-lg font-semibold text-ink">Pinboard</h1>
-          {/* The save warning is NOT gated on `showMeta`: the prose below it is chrome and folds away
-              at min Depth, but "your work isn't being saved" is a loss warning, and those show at
-              every Depth. It also replaces the prose rather than sitting under it — the last line of
-              that sentence is the very promise being broken. */}
-          {tooBig ? (
-            <p role="alert" className="text-xs text-st-due">
-              This board is too big to save. Your latest changes are still here, but they
-              aren&rsquo;t being kept. Delete or shorten something to make room.
-            </p>
-          ) : blocked ? (
-            <p role="alert" className="text-xs text-st-due">
-              This board was changed somewhere else into something this version of the Pinboard
-              can&rsquo;t read, so what you change here isn&rsquo;t being saved. It will save again
-              once the board can be read.
-            </p>
-          ) : saveFailed ? (
-            <p className="text-xs text-st-due">
-              Couldn&rsquo;t save your board to this device — recent changes may be lost. Your next
-              change will try again.
-            </p>
-          ) : (
-            showMeta && (
-              <p className="text-xs text-ink4">
-                A space to think — drag to arrange, resize from the corner. {MOD}Z undoes.{" "}
-                {load === "ready" && "Saved on this device."}
+      {/* One row. PM's bar above the frame is the page's title and says "Pinboard", so this page does
+          not draw its name a second time (the heading stays for a screen reader). What the title
+          block held is the status slot: the sentence about the board, or a save problem in its place,
+          then how full the board is, then the tools. Each is its own item of the wrapping row, so a
+          warning that needs room takes it (a floor of its own, 18rem) and the meter or the tools drop
+          to the next line rather than squeeze it. */}
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule px-6 py-1">
+        <h1 className="sr-only">Pinboard</h1>
+        {/* The save warning is NOT gated on `showMeta`: the prose is chrome and folds away at min
+            Depth, but "your work isn't being saved" is a loss warning, and those show at every
+            Depth, in full (never cut short). It also replaces the prose rather than sitting beside
+            it: the last line of that sentence is the very promise being broken. Nothing is drawn
+            here at Minimal while there is nothing to say, so the row is just the tools. */}
+        {warning ? (
+          <div className="min-w-[min(100%,18rem)] flex-1">
+            {tooBig ? (
+              <p role="alert" className="text-xs text-st-due">
+                This board is too big to save. Your latest changes are still here, but they
+                aren&rsquo;t being kept. Delete or shorten something to make room.
               </p>
-            )
-          )}
-          {/* How full the board is against what PM keeps in one save. Always there when it is nearly
-              full or over: that is a loss warning, and those show at every Depth. */}
-          {load === "ready" && (showMeta || fullness >= SIZE_WARN_AT) && (
-            <SizeMeter bytes={sizeBytes} percent={fullness} />
-          )}
-        </div>
-        <div className="flex items-center gap-2">
+            ) : blocked ? (
+              <p role="alert" className="text-xs text-st-due">
+                This board was changed somewhere else into something this version of the Pinboard
+                can&rsquo;t read, so what you change here isn&rsquo;t being saved. It will save
+                again once the board can be read.
+              </p>
+            ) : (
+              <p className="text-xs text-st-due">
+                Couldn&rsquo;t save your board to this device — recent changes may be lost. Your
+                next change will try again.
+              </p>
+            )}
+          </div>
+        ) : (
+          showMeta && (
+            <div className="min-w-[min(100%,12rem)] flex-1">
+              <p className="truncate text-xs text-ink4" title={subtitle}>
+                {subtitle}
+              </p>
+            </div>
+          )
+        )}
+        {/* How full the board is against what PM keeps in one save. Always there when it is nearly
+            full or over: that is a loss warning, and those show at every Depth. Below that it is
+            detail, so it waits for Power. */}
+        {load === "ready" && (showPower || fullness >= SIZE_WARN_AT) && (
+          <SizeMeter bytes={sizeBytes} percent={fullness} />
+        )}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           <span role="status" aria-live="polite" className="text-xs text-ink3">
             {notice}
           </span>
@@ -1325,10 +1345,12 @@ function formatForKey(
 /** A keypress the note handles itself, as the edit it makes, or null to let the editor have it.
  *  Cmd/Ctrl formatting shortcuts win first. Tab / Shift+Tab move between a table's cells, or else
  *  indent / outdent the line(s) — indenting a checkbox nests it under the item above, and
- *  continueList carries that indent on. Backspace inside a list item's leading indent outdents rather
- *  than nibbling one space. Enter adds a table row, or continues the current list (next bullet /
- *  number / roman / checkbox) or exits it on an empty item; Shift+Enter stays a plain newline. */
-function noteKeyEdit(
+ *  continueList carries that indent on. On a plain line they have no job, so they are left to the
+ *  browser and focus can leave the note (`tabEdit`; Escape then Tab always does). Backspace inside
+ *  a list item's leading indent outdents rather than nibbling one space. Enter adds a table row,
+ *  or continues the current list (next bullet / number / roman / checkbox) or exits it on an empty
+ *  item; Shift+Enter stays a plain newline. */
+export function noteKeyEdit(
   e: KeyboardEvent,
   value: string,
   selStart: number,
@@ -1337,12 +1359,7 @@ function noteKeyEdit(
   if (e.isComposing) return null;
   const fmt = formatForKey(e);
   if (fmt) return fmt.apply(value, selStart, selEnd);
-  if (e.key === "Tab") {
-    return (
-      moveCell(value, selStart, e.shiftKey ? -1 : 1) ??
-      (e.shiftKey ? outdentLines : indentLines)(value, selStart, selEnd)
-    );
-  }
+  if (e.key === "Tab") return tabEdit(value, selStart, selEnd, e.shiftKey);
   const plain = !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey;
   if (
     e.key === "Backspace" &&

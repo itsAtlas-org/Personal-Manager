@@ -44,6 +44,7 @@ afterEach(() => {
   cleanup();
   connectPm(null);
   resetPrefs();
+  localStorage.removeItem("pm:theme:depth");
 });
 afterAll(() => connectPm(null));
 beforeEach(() => resetPrefs());
@@ -404,12 +405,94 @@ describe("PM's copy turning unreadable while the board is open", () => {
 });
 
 describe("the size meter and the too-big message", () => {
-  it("shows how full the board is, against PM's one-save cap, with a meter a reader can use", async () => {
+  it("shows how full the board is, against PM's one-save cap, with a meter a reader can use (at Power)", async () => {
+    localStorage.setItem("pm:theme:depth", "power");
     await mountStored({ version: 1, widgets: [note("n1", { text: "x".repeat(100_000) })] });
     const meter = screen.getByRole("meter", { name: "How full the board is" });
     expect(meter.getAttribute("aria-valuenow")).toBe("10");
-    expect(screen.getByText(/Board size: 97\.\d KB of 1 MB \(10%\)/)).toBeTruthy();
+    expect(screen.getByText(/Board size 97\.\d KB of 1 MB \(10%\)$/)).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the meter to Power while the board has room, at Standard and at Minimal", async () => {
+    for (const depth of ["standard", "min"]) {
+      localStorage.setItem("pm:theme:depth", depth);
+      await mountStored({ version: 1, widgets: [note("n1", { text: "x".repeat(100_000) })] });
+      expect(screen.queryByRole("meter")).toBeNull();
+      cleanup();
+      connectPm(null);
+    }
+  });
+
+  it("shows the meter at every Depth once the board is 80% full: that is a loss warning", async () => {
+    for (const depth of ["min", "standard", "power"]) {
+      localStorage.setItem("pm:theme:depth", depth);
+      await mountStored({ version: 1, widgets: [note("n1", { text: "x".repeat(850_000) })] });
+      const meter = screen.getByRole("meter", { name: "How full the board is" });
+      expect(Number(meter.getAttribute("aria-valuenow"))).toBeGreaterThanOrEqual(80);
+      // Said in words too, so "nearly full" is not carried by the colour alone.
+      expect(screen.getByText(/Board size \d+\.\d KB of 1 MB \(8\d%\) — nearly full/)).toBeTruthy();
+      cleanup();
+      connectPm(null);
+    }
+  });
+});
+
+describe("the one-row header and the too-big message", () => {
+  it("draws no visible 'Pinboard' title (PM's bar is the title), only a heading for a reader", async () => {
+    await mountStored({ version: 1, widgets: [note("n1")] });
+    const heading = screen.getByRole("heading", { name: "Pinboard" });
+    expect(heading.className).toContain("sr-only");
+    expect(screen.getAllByText("Pinboard")).toHaveLength(1);
+  });
+
+  it("says what the board is in its subtitle at Standard, with the whole sentence as its tooltip, and not at Minimal", async () => {
+    localStorage.setItem("pm:theme:depth", "standard");
+    await mountStored({ version: 1, widgets: [note("n1")] });
+    const sentence = screen.getByText(/A space to think/);
+    expect(sentence.className).toContain("truncate");
+    expect(sentence.getAttribute("title")).toBe(sentence.textContent);
+    expect(sentence.textContent).toMatch(/Saved on this device\.$/);
+    cleanup();
+    connectPm(null);
+    localStorage.setItem("pm:theme:depth", "min");
+    await mountStored({ version: 1, widgets: [note("n1")] });
+    expect(screen.queryByText(/A space to think/)).toBeNull();
+    // The tools are still all there.
+    expect(addButtons()).toHaveLength(4);
+    // With nothing to say, no empty block holds room open ahead of the tools: the header is the
+    // sr-only heading and the tools, so they stay on one row in a window that fits them.
+    const header = screen.getByRole("heading", { name: "Pinboard" }).parentElement!;
+    expect(header.children).toHaveLength(2);
+  });
+
+  it("puts the save warning in the subtitle's place at Minimal too, whole and not cut short", async () => {
+    localStorage.setItem("pm:theme:depth", "min");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await mountStored({ version: 1, widgets: [note("n1", { text: "x".repeat(1_048_300) })] });
+      await act(async () => void fireEvent.click(addButtons()[0]));
+      await act(async () => void vi.advanceTimersByTime(600));
+      await act(async () => void (await pm.settle()));
+      const alert = screen.getByRole("alert");
+      expect(alert.textContent).toMatch(/too big to save/);
+      expect(alert.className).not.toContain("truncate");
+      expect(screen.queryByText(/A space to think/)).toBeNull();
+      // The meter is up too (the board is full), at Minimal. jsdom does no layout, so what is pinned
+      // is the structure that gives the warning its room: it sits in its own row item with a floor
+      // of its own (18rem), the meter is a SIBLING of that item (not inside it, squeezing it), and the
+      // row wraps, so the meter and tools drop below the warning instead of crushing it.
+      const meter = screen.getByRole("meter");
+      const slot = alert.parentElement!;
+      expect(slot.className).toContain("min-w-[min(100%,18rem)]");
+      expect(slot.className).toContain("flex-1");
+      expect(slot.className).not.toContain("min-w-0");
+      expect(slot.contains(meter)).toBe(false);
+      expect(slot.parentElement!.className).toContain("flex-wrap");
+      expect(slot.parentElement!.contains(meter)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("over the cap: says the board is too big to save, keeps the edit on the board, and sends nothing", async () => {
