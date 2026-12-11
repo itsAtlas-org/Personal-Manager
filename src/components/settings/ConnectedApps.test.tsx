@@ -217,6 +217,8 @@ describe("connecting an app", () => {
     expect(events).toMatch(/marked private/);
     expect(events).toMatch(/meeting link/);
     expect(events).toMatch(/Never who is invited/);
+    // And it says what the code leaves out (agenda_query: quiet calendars; the MCP agenda: declined).
+    expect(events).toContain("Quiet calendars and events you declined are left out.");
     // And nothing offers to change anything.
     expect(screen.queryByText(/write/i)).toBeNull();
   });

@@ -1130,7 +1130,7 @@ port), and the folder, the socket's mode and the peer's user are checked at ever
 Another table that holds anything a client may read is added to the strip and the reset
 (I-32). A shipped scope id or tool name is never renamed (they are frozen by API 1.0). A
 build offers the section only on an operating system whose live test passed
-(`mcp::commands::OFFERED_OSES`; a debug build always offers it).
+(`mcp::commands::OFFERED_OSES`, now Linux only; a debug build always offers it).
 
 ### I-40 · Contact writes to Google have one path, and nothing on a model path reaches it — **Enforced**
 

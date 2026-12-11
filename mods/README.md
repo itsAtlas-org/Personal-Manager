@@ -218,8 +218,8 @@ configuration as `PM_MCP_TOKEN`, starting `PM --mcp`), and chooses what the app 
 tools (`search`, `tasks`, `events`, `projects`, `milestones`) each need one of the permissions above
 (`documents.text`, `tasks.read`, `calendar.read`, `projects.read`), and no tool changes anything.
 Document search is offered but not ticked by default. The events tool returns the same event
-fields as `calendar.agenda` above. In a release build the section stays hidden until PM's
-maintainers have tested it on that operating system.
+fields as `calendar.agenda` above. In a release build the section is offered on Linux and
+stays hidden on other operating systems until PM's maintainers have tested it there.
 
 ## Before you share your work
 
