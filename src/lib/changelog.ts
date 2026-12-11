@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.220.0-alpha",
+    date: "2026-12-11",
+    highlights: [
+      "On Linux, Connected apps is now in Settings › Data & Security: you can let an AI app on this computer, such as Claude Code, read your tasks, projects, milestones and coming events when you ask it something, and search your documents if you tick that too. It is off until you switch it on, each app gets its own token that you see once, it can only read, and you can revoke an app at any time. It isn't offered on macOS or Windows yet.",
+      "The Calendar events tick in Connected apps now says that quiet calendars and events you declined are left out, and a quiet calendar's description now says it is kept out of connected apps too.",
+    ],
+  },
+  {
     version: "3.219.0-alpha",
     date: "2026-12-11",
     highlights: [
