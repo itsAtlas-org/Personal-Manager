@@ -23,12 +23,14 @@ import { MergeProjectDialog } from "./MergeProjectDialog";
 import { DeleteProjectDialog } from "./DeleteProjectDialog";
 import { FocusUpcoming } from "./FocusUpcoming";
 import { Briefing } from "./Briefing";
+import { MeetPanel } from "./people/MeetPanel";
 import { ZoneNotice } from "./ZoneNotice";
 import type {
   AgendaEvent,
   Calendar,
   FocusRoute,
   Importance,
+  OwedMeeting,
   ProjectOverview,
   ProjectProposal,
   ProjectSize,
@@ -83,6 +85,15 @@ interface Props {
   /** Open Settings at the time zone, from the notice that this tab's "today" follows another zone
    *  than the Upcoming grid (#1172). */
   onOpenTimeZoneSettings?: () => void;
+  /** The meetings owed an answer, newest first: the App's one list (#1224). Without it the "Who did
+   *  you meet?" panel has nothing to show. */
+  owed?: readonly OwedMeeting[];
+  /** The user's IANA zone, so the panel's "Not now" lasts until tomorrow in theirs. */
+  zone?: string | null;
+  /** A meeting was answered in the panel: the App reads the owed list again. */
+  onMeetingAnswered?: () => void;
+  /** Open a guest's record from the panel. */
+  onOpenPerson?: (uid: string) => void;
 }
 
 // Switching tabs unmounts this view, so without a cache every return refetches and
@@ -101,7 +112,17 @@ let cachedFocusBox: { text: string; pending: FocusRoute | null; note: string | n
   note: null,
 };
 
-export function FocusView({ onOpenProject, onAsk, onOpenTimeZoneSettings }: Props) {
+const NO_MEETINGS: readonly OwedMeeting[] = [];
+
+export function FocusView({
+  onOpenProject,
+  onAsk,
+  onOpenTimeZoneSettings,
+  owed = NO_MEETINGS,
+  zone,
+  onMeetingAnswered,
+  onOpenPerson,
+}: Props) {
   const [projects, setProjects] = useState<ProjectOverview[]>(() => cachedProjects ?? []);
   // Skeleton only on the genuine first load of the session; revisits seed from cache.
   const [loading, setLoading] = useState(cachedProjects === null);
@@ -375,6 +396,14 @@ export function FocusView({ onOpenProject, onAsk, onOpenTimeZoneSettings }: Prop
   const briefingAndActions = (
     <>
       {shown("briefing") && <Briefing />}
+      {shown("meetings") && (
+        <MeetPanel
+          owed={owed}
+          zone={zone}
+          onAnswered={onMeetingAnswered}
+          onOpenPerson={onOpenPerson}
+        />
+      )}
       {/* Not gated on having projects. The focus box routes four ways and only one of them (edit)
           needs a project — asking a flag-grounded question, capturing a preference and marking a
           flag done all work on an empty install. Gating it on `projects.length > 0` made switching
@@ -388,9 +417,10 @@ export function FocusView({ onOpenProject, onAsk, onOpenTimeZoneSettings }: Prop
       )}
     </>
   );
-  // Whether the split layout's left column has anything in it. With all three off, its track would
+  // Whether the split layout's left column has anything in it. With all of them off, its track would
   // otherwise render empty and hold the project list pinned to a dead offset.
-  const leftColumnShown = shown("briefing") || shown("actions") || shown("upcoming");
+  const leftColumnShown =
+    shown("briefing") || shown("meetings") || shown("actions") || shown("upcoming");
   // Only with BOTH columns present is there anything to divide — otherwise the one that's left takes
   // the full width and the divider would be a handle onto nothing.
   const bothColumns = leftColumnShown && shown("projects");

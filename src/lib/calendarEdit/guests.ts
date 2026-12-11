@@ -196,12 +196,15 @@ export function guestSummary(
 
 // --- suggestions ---
 
-/** Someone PM has seen on an event, to offer as a guest. */
+/** Someone to offer as a guest: an address PM has seen on an event, or one from People (#1224). */
 export interface GuestSuggestion {
   email: string;
   name: string | null;
-  /** How many events they are on. */
+  /** How many events they are on (0 for someone only People holds). */
   count: number;
+  /** Set on a row from People: PM's own name for them, and the address's label ("work"). */
+  source?: "people";
+  detail?: string | null;
 }
 
 /** Calendars PM reads through an account the user signed in to (Google, Outlook): never a
@@ -529,4 +532,57 @@ export function dontSendDetail(kind: NotifyKind): string {
   const what =
     kind === "delete" ? "the cancellation" : kind === "create" ? "the invitation" : "the change";
   return `Nobody is emailed. Guests who don't use Google Calendar may never get ${what}: Google warns their calendars can stop updating, or lose the event.`;
+}
+
+/** How many of the visible suggestions People may take when the calendar has matches too, so an
+ *  address only the calendars know always has room. */
+export const PEOPLE_SLOTS = 4;
+
+/** The suggestions the guest field shows (#1224): People's matches first (the user curated them), then
+ *  the addresses PM has seen on events, `limit` in all. `fromPeople` and `seen` are already matched to
+ *  what was typed; this leaves out what can't be a guest here and joins the two.
+ *
+ *  - Left out of both: an address already on the list (`present`), the account saving the event and
+ *    the organiser (`never`), a room, anything that isn't an address. The user's OTHER accounts stay
+ *    (#1173).
+ *  - One row per address, whatever its case: People's row, so PM's name wins, with the calendar's count
+ *    kept for ordering.
+ *  - People fill at most `PEOPLE_SLOTS` of the slots while the calendar has matches to fill the rest;
+ *    a slot neither side wants goes to the other. */
+export function mergeGuestSuggestions(
+  fromPeople: readonly GuestSuggestion[],
+  seen: readonly GuestSuggestion[],
+  present: readonly string[],
+  never: readonly string[] = [],
+  limit = 6,
+): GuestSuggestion[] {
+  const out = new Set([...present, ...never].map(addressKey));
+  const usable = (s: GuestSuggestion) =>
+    isEmail(s.email) && !isRoomAddress(s.email) && !out.has(addressKey(s.email));
+  const counts = new Map<string, number>();
+  for (const s of seen) {
+    if (usable(s))
+      counts.set(addressKey(s.email), Math.max(s.count, counts.get(addressKey(s.email)) ?? 0));
+  }
+  const people: GuestSuggestion[] = [];
+  const taken = new Set<string>();
+  for (const s of fromPeople) {
+    const key = addressKey(s.email);
+    if (!usable(s) || taken.has(key)) continue;
+    taken.add(key);
+    people.push({ ...s, email: trimmed(s.email), count: counts.get(key) ?? s.count });
+  }
+  const calendar: GuestSuggestion[] = [];
+  for (const s of seen) {
+    const key = addressKey(s.email);
+    if (!usable(s) || taken.has(key)) continue;
+    taken.add(key);
+    calendar.push(s);
+  }
+  const calendarTake = Math.max(
+    0,
+    Math.min(calendar.length, limit - Math.min(people.length, PEOPLE_SLOTS)),
+  );
+  const peopleTake = Math.min(people.length, limit - calendarTake);
+  return [...people.slice(0, peopleTake), ...calendar.slice(0, calendarTake)];
 }

@@ -21,6 +21,7 @@ import {
   isEmail,
   isRoomAddress,
   matchSuggestions,
+  mergeGuestSuggestions,
   moveNotice,
   notifyOf,
   notifyQuestion,
@@ -29,6 +30,7 @@ import {
   sameAddress,
   sendDetail,
   splitAddresses,
+  type GuestSuggestion,
 } from "./guests";
 
 /** The backend's table, verbatim: (text, an address?). */
@@ -392,6 +394,127 @@ const told = (updated: number, invited = 0, removed = 0): GuestNotice => ({
   people: updated + invited + removed,
   emails: updated + invited + removed,
   complete: true,
+});
+
+describe("suggestions from People (#1224)", () => {
+  const person = (email: string, name: string, detail: string | null = null): GuestSuggestion => ({
+    email,
+    name,
+    count: 0,
+    source: "people",
+    detail,
+  });
+  const seen = (email: string, name: string | null, count: number): GuestSuggestion => ({
+    email,
+    name,
+    count,
+  });
+  const emails = (rows: readonly GuestSuggestion[]) => rows.map((r) => r.email);
+
+  it("puts People first, then what the calendars have seen", () => {
+    const got = mergeGuestSuggestions(
+      [person("a@example.com", "Ada")],
+      [seen("b@example.com", "Bo", 5)],
+      [],
+    );
+    expect(emails(got)).toEqual(["a@example.com", "b@example.com"]);
+    expect(got[0]).toMatchObject({ source: "people", name: "Ada" });
+  });
+
+  it("is one row per address, whatever its case, with PM's name and the calendar's count", () => {
+    const got = mergeGuestSuggestions(
+      [person("Ada@Example.com", "Ada Lovelace", "work")],
+      [seen("ada@example.com", "A. Lovelace", 7), seen("ADA@example.com", null, 1)],
+      [],
+    );
+    expect(got).toEqual([
+      {
+        email: "Ada@Example.com",
+        name: "Ada Lovelace",
+        count: 7,
+        source: "people",
+        detail: "work",
+      },
+    ]);
+    // Two rows for one address from People itself is one row too.
+    expect(
+      mergeGuestSuggestions(
+        [person("a@example.com", "Ada"), person("A@example.com", "Ada")],
+        [],
+        [],
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("leaves out an address on the list, the account, the organiser, a room and a non-address", () => {
+    const got = mergeGuestSuggestions(
+      [
+        person("on@example.com", "On List"),
+        person("ME@example.com", "Me"),
+        person("boss@example.com", "Boss"),
+        person("room@resource.calendar.google.com", "Room"),
+        person("not an address", "Nobody"),
+        person("fine@example.com", "Fine"),
+      ],
+      [seen("on@example.com", "On List", 3), seen("calendar.only@example.com", "Cal", 2)],
+      [" On@Example.com "],
+      ["me@example.com", "BOSS@example.com"],
+    );
+    expect(emails(got)).toEqual(["fine@example.com", "calendar.only@example.com"]);
+  });
+
+  it("keeps the user's other accounts, which come in as ordinary addresses", () => {
+    const got = mergeGuestSuggestions(
+      [person("me@work.example.com", "Me at work")],
+      [],
+      [],
+      ["me@example.com"],
+    );
+    expect(emails(got)).toEqual(["me@work.example.com"]);
+  });
+
+  it("gives People at most four of the six slots while the calendar has matches", () => {
+    const people = Array.from({ length: 8 }, (_, i) => person(`p${i}@example.com`, `P ${i}`));
+    const cal = Array.from({ length: 8 }, (_, i) => seen(`c${i}@example.com`, null, 8 - i));
+    expect(emails(mergeGuestSuggestions(people, cal, []))).toEqual([
+      "p0@example.com",
+      "p1@example.com",
+      "p2@example.com",
+      "p3@example.com",
+      "c0@example.com",
+      "c1@example.com",
+    ]);
+  });
+
+  it("hands a slot nobody wants to the other side", () => {
+    const people = Array.from({ length: 8 }, (_, i) => person(`p${i}@example.com`, `P ${i}`));
+    const cal = Array.from({ length: 8 }, (_, i) => seen(`c${i}@example.com`, null, 8 - i));
+    expect(mergeGuestSuggestions(people, [], [])).toHaveLength(6);
+    expect(emails(mergeGuestSuggestions([], cal, []))).toHaveLength(6);
+    // One calendar-only match among many People rows still gets in.
+    expect(emails(mergeGuestSuggestions(people, [cal[0]], []))).toEqual([
+      "p0@example.com",
+      "p1@example.com",
+      "p2@example.com",
+      "p3@example.com",
+      "p4@example.com",
+      "c0@example.com",
+    ]);
+    // Two People rows leave four for the calendar.
+    expect(emails(mergeGuestSuggestions(people.slice(0, 2), cal, []))).toEqual([
+      "p0@example.com",
+      "p1@example.com",
+      "c0@example.com",
+      "c1@example.com",
+      "c2@example.com",
+      "c3@example.com",
+    ]);
+  });
+
+  it("honours a smaller limit", () => {
+    const people = Array.from({ length: 4 }, (_, i) => person(`p${i}@example.com`, `P ${i}`));
+    expect(mergeGuestSuggestions(people, [], [], [], 2)).toHaveLength(2);
+  });
 });
 
 describe("who a save would email (the backend's N1-N15)", () => {

@@ -21,12 +21,17 @@ const eventFlags = vi.fn();
 const openUrl = vi.fn();
 const eventGuests = vi.fn();
 const getPerson = vi.fn();
+const owedMeetings = vi.fn();
+const answerMeeting = vi.fn();
 
 vi.mock("../../../lib/ipc", () => ({
   eventFlags: (...a: unknown[]) => eventFlags(...a),
   openUrl: (...a: unknown[]) => openUrl(...a),
   eventGuests: (...a: unknown[]) => eventGuests(...a),
   getPerson: (...a: unknown[]) => getPerson(...a),
+  owedMeetings: (...a: unknown[]) => owedMeetings(...a),
+  answerMeeting: (...a: unknown[]) => answerMeeting(...a),
+  searchPeople: async () => [],
 }));
 
 // The description is untrusted provider text and renders through the real sanitising boundary in the
@@ -114,8 +119,10 @@ function chip(label: string): HTMLElement {
 beforeEach(() => {
   eventFlags.mockResolvedValue([]);
   openUrl.mockResolvedValue(undefined);
-  eventGuests.mockResolvedValue({ known: [], unknown: [] });
+  eventGuests.mockResolvedValue({ known: [], unknown: [], you_listed: false });
   getPerson.mockResolvedValue(null);
+  owedMeetings.mockResolvedValue([]);
+  answerMeeting.mockResolvedValue({ interaction: 1, created: 0, restored: 0 });
   markdownView.mockImplementation(plainMarkdown);
 });
 
@@ -1426,6 +1433,170 @@ describe("Log who you met", () => {
   it("does not offer it where the calendar can't log (Focus › Upcoming passes no handler)", () => {
     const view = popover(past);
     expect(view.queryByRole("button", { name: "Log who you met" })).toBeNull();
+  });
+});
+
+describe("Who did you meet? in the popover (#1224)", () => {
+  const past = { start: "2020-03-02T10:00:00Z", end: "2020-03-02T11:00:00Z" };
+  const attendee = (name: string, email: string) => ({
+    name,
+    email,
+    response: "accepted",
+    optional: false,
+    organizer: false,
+    self: false,
+  });
+  const attendees = [attendee("Ann Able", "ann@example.com")];
+  const owed = (over: Record<string, unknown> = {}) => ({
+    uid: "evt-1@example.com",
+    start: past.start,
+    end: past.end,
+    title: "Design review",
+    all_day: false,
+    recurs: false,
+    known: [{ id: 3, display_name: "Ann Able", email: "ann@example.com", reply: "yes" }],
+    unknown: [],
+    you_listed: true,
+    ...over,
+  });
+  const popover = (
+    over: Partial<CalendarEvent> = {},
+    onLogMeeting: (() => void) | null = () => {},
+    id = "e1",
+  ) =>
+    render(
+      <CalendarEventPopover
+        event={calendarEvent({ id, uid: "evt-1@example.com", ...past, attendees, ...over })}
+        anchor={rect(100)}
+        calendar={null}
+        color="#000"
+        milestone={null}
+        onClose={() => {}}
+        onLogMeeting={onLogMeeting ?? undefined}
+      />,
+    );
+
+  it("shows the card inline, ticked from the replies, instead of the button, on an owed event", async () => {
+    owedMeetings.mockResolvedValue([owed()]);
+    const view = popover();
+    const card = await view.findByRole("region", { name: "Meeting Design review" });
+    expect(view.getByRole("region", { name: "Who did you meet?" })).toBeTruthy();
+    expect((within(card).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
+    // The popover already names the meeting: the card brings no title of its own.
+    expect(within(card).queryByRole("heading")).toBeNull();
+    expect(view.queryByRole("button", { name: "Log who you met" })).toBeNull();
+    expect(owedMeetings).toHaveBeenCalledOnce();
+  });
+
+  it("saves with one press, says so, and brings the button back", async () => {
+    owedMeetings.mockResolvedValue([owed()]);
+    const view = popover();
+    await view.findByRole("region", { name: "Meeting Design review" });
+    fireEvent.click(view.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(answerMeeting).toHaveBeenCalled());
+    expect(answerMeeting).toHaveBeenCalledWith(
+      "evt-1@example.com",
+      past.start,
+      [{ id: 3 }],
+      "logged",
+      null,
+      "Design review",
+    );
+    expect(await view.findByText("Saved.")).toBeTruthy();
+    expect(view.queryByRole("region", { name: "Meeting Design review" })).toBeNull();
+    expect(view.getByRole("button", { name: "Log who you met" })).toBeTruthy();
+  });
+
+  it("keeps focus in the dialog and fills a status line that was there before, after Save", async () => {
+    owedMeetings.mockResolvedValue([owed()]);
+    const view = popover();
+    await view.findByRole("region", { name: "Meeting Design review" });
+    const dialog = view.getByRole("dialog");
+    const status = view.getAllByRole("status").find((el) => el.textContent === "");
+    expect(status).toBeTruthy();
+    const save = view.getByRole("button", { name: "Save" });
+    save.focus();
+    fireEvent.click(save);
+    expect(await view.findByText("Saved.")).toBeTruthy();
+    // The same node, so a screen reader reads what was put in it; focus has not fallen to the page.
+    expect(status?.textContent).toBe("Saved.");
+    expect(status?.isConnected).toBe(true);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("says Skipped. after a skip", async () => {
+    owedMeetings.mockResolvedValue([owed()]);
+    const view = popover();
+    await view.findByRole("region", { name: "Meeting Design review" });
+    fireEvent.click(view.getByRole("button", { name: "Skip" }));
+    expect(await view.findByText("Skipped.")).toBeTruthy();
+  });
+
+  it("keeps the button on a past event that is not owed (answered, skipped, too old)", async () => {
+    owedMeetings.mockResolvedValue([owed({ uid: "another@example.com" })]);
+    const view = popover();
+    await act(async () => {});
+    expect(owedMeetings).toHaveBeenCalledOnce();
+    expect(view.getByRole("button", { name: "Log who you met" })).toBeTruthy();
+    expect(view.queryByRole("region", { name: "Who did you meet?" })).toBeNull();
+  });
+
+  it("matches the occurrence, not just the series", async () => {
+    owedMeetings.mockResolvedValue([owed({ start: "2020-03-01T10:00:00Z" })]);
+    const view = popover();
+    await act(async () => {});
+    expect(view.getByRole("button", { name: "Log who you met" })).toBeTruthy();
+  });
+
+  it("keeps the button when the owed list can't be read", async () => {
+    owedMeetings.mockRejectedValue("nope");
+    const view = popover();
+    await act(async () => {});
+    expect(view.getByRole("button", { name: "Log who you met" })).toBeTruthy();
+    expect(view.queryByRole("region", { name: "Who did you meet?" })).toBeNull();
+  });
+
+  it("asks nothing for an event that hasn't happened, has no id or no guests, or can't log", async () => {
+    const future = { start: "2099-03-02T10:00:00Z", end: "2099-03-02T11:00:00Z" };
+    for (const view of [
+      popover(future),
+      popover({ uid: null }),
+      popover({ attendees: [] }),
+      popover({}, null),
+    ]) {
+      await act(async () => {});
+      expect(view.queryByRole("region", { name: "Who did you meet?" })).toBeNull();
+      view.unmount();
+    }
+    expect(owedMeetings).not.toHaveBeenCalled();
+  });
+
+  it("doesn't carry one event's card over to the next it is pointed at", async () => {
+    owedMeetings.mockResolvedValue([owed()]);
+    const view = popover();
+    await view.findByRole("region", { name: "Meeting Design review" });
+    let answer: (v: unknown) => void = () => {};
+    owedMeetings.mockReturnValue(new Promise((r) => (answer = r)));
+    view.rerender(
+      <CalendarEventPopover
+        event={calendarEvent({
+          id: "e2",
+          uid: "evt-2@example.com",
+          ...past,
+          attendees,
+        })}
+        anchor={rect(100)}
+        calendar={null}
+        color="#000"
+        milestone={null}
+        onClose={() => {}}
+        onLogMeeting={() => {}}
+      />,
+    );
+    expect(view.queryByRole("region", { name: "Meeting Design review" })).toBeNull();
+    await act(async () => answer([]));
+    expect(view.getByRole("button", { name: "Log who you met" })).toBeTruthy();
   });
 });
 

@@ -28,9 +28,11 @@ import {
   isEmail,
   isRoomAddress,
   matchSuggestions,
+  mergeGuestSuggestions,
   responseLabel,
   sameAddress,
   splitAddresses,
+  trimmed,
   type GuestSuggestion,
 } from "../../../lib/calendarEdit/guests";
 import { problemText } from "../../../lib/calendarEdit/editReasons";
@@ -44,6 +46,10 @@ interface Props {
   base: readonly GuestDraft[];
   perms: GuestPerms;
   suggestions: readonly GuestSuggestion[];
+  /** People who match what is typed (#1224), one row per address: asked once the box holds two
+   *  characters. Picking one adds the ADDRESS only (the name is PM's, for the list). Without it, or
+   *  when it fails, only the calendar's suggestions show. */
+  fromPeople?: (query: string) => Promise<GuestSuggestion[]>;
   /** The account saving it: never suggested. */
   me: string | null;
   /** The organiser's address, on the list or not: never suggested or added. */
@@ -63,6 +69,9 @@ interface Props {
 
 /** How long "Already on the list." stays under the box. */
 const NOTE_MS = 4000;
+/** The fewest characters before People is asked, and how long typing pauses first. */
+const PEOPLE_MIN = 2;
+const PEOPLE_DELAY_MS = 150;
 
 const ALREADY = "Already on the list.";
 const ORGANISER = "That's the organiser, who is on it already.";
@@ -73,6 +82,7 @@ export function GuestField({
   base,
   perms,
   suggestions,
+  fromPeople,
   me,
   organizer,
   disabled,
@@ -125,6 +135,52 @@ export function GuestField({
   }, [guests]);
 
   const locked = disabled || omitted;
+
+  // People who match the typed text: asked after a short pause, and only the newest answer is kept (a
+  // slow reply for "an" must not land over the one for "ann"). Rows stay while the next is awaited, so
+  // the list doesn't flicker as the user types, but only while they still hold what is typed (below);
+  // they go when the box is cleared or too short. A new answer reorders the rows under the keyboard,
+  // so it clears the highlight: Enter never adds an address the user didn't see highlighted.
+  const [answer, setAnswer] = useState<{ asked: string; rows: readonly GuestSuggestion[] } | null>(
+    null,
+  );
+  const asked = useRef(0);
+  const query = trimmed(text);
+  useEffect(() => {
+    const n = ++asked.current;
+    if (!fromPeople || locked || [...query].length < PEOPLE_MIN) {
+      setAnswer((prev) => (prev === null ? prev : null));
+      return;
+    }
+    const timer = setTimeout(() => {
+      fromPeople(query)
+        .then((rows) => {
+          if (n !== asked.current) return;
+          setAnswer({ asked: query, rows });
+          setActive(-1);
+        })
+        // A failed lookup leaves the calendar's suggestions as they were.
+        .catch(() => {
+          if (n !== asked.current) return;
+          setAnswer(null);
+          setActive(-1);
+        });
+    }, PEOPLE_DELAY_MS);
+    return () => clearTimeout(timer);
+    // `fromPeople` is the editor's and may change every render; the typed text is what is asked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, locked]);
+  // Rows asked for an earlier text (the box has grown since) stay only while they still hold the
+  // text, by address or name as the calendar's rows are matched: a row for "ann" is not pickable
+  // under "annx".
+  const people = useMemo(() => {
+    if (!answer) return [];
+    const q = query.toLowerCase();
+    if (answer.asked.toLowerCase() === q) return answer.rows;
+    return answer.rows.filter(
+      (s) => s.email.toLowerCase().includes(q) || (s.name ?? "").toLowerCase().includes(q),
+    );
+  }, [answer, query]);
   const isOrganiser = (email: string) => organizer !== null && sameAddress(email, organizer);
   /** The organiser's and the user's own entries: shown, never changed. The organiser by address
    *  too, flagged by Google or not: the save never sends a change to them (`guestOps`). */
@@ -136,12 +192,14 @@ export function GuestField({
       ),
     [suggestions, me, organizer],
   );
+  const present = guests.map((g) => g.email);
   const candidates = locked
     ? []
-    : matchSuggestions(
-        offered,
-        text,
-        guests.map((g) => g.email),
+    : mergeGuestSuggestions(
+        query === "" ? [] : people,
+        matchSuggestions(offered, text, present),
+        present,
+        [me, organizer].filter((a): a is string => !!a),
       );
   const showing = open && candidates.length > 0;
   const summary = guestSummary(guests);
@@ -358,7 +416,12 @@ export function GuestField({
             }`}
           >
             <span className="block truncate text-sm text-ink2">{s.name ?? s.email}</span>
-            {s.name && <span className="block truncate text-xs text-ink4">{s.email}</span>}
+            {s.name && (
+              <span className="block truncate text-xs text-ink4">
+                {s.email}
+                {s.detail ? ` · ${s.detail}` : ""}
+              </span>
+            )}
           </li>
         ))}
       </ul>

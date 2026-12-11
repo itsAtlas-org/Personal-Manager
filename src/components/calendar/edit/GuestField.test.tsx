@@ -53,6 +53,7 @@ interface Opts {
   omitted?: boolean;
   me?: string | null;
   organizer?: string | null;
+  fromPeople?: (query: string) => Promise<GuestSuggestion[]>;
 }
 
 function setUp({
@@ -62,6 +63,7 @@ function setUp({
   omitted = false,
   me = "me@x.org",
   organizer = "me@x.org",
+  fromPeople,
 }: Opts = {}) {
   const onChange = vi.fn<(g: GuestDraft[]) => void>();
   const onPerms = vi.fn<(p: GuestPerms) => void>();
@@ -80,6 +82,7 @@ function setUp({
         base={base}
         perms={p}
         suggestions={SUGGESTED}
+        fromPeople={fromPeople}
         me={me}
         organizer={organizer}
         disabled={disabled}
@@ -333,6 +336,194 @@ describe("GuestField, suggestions", () => {
     } finally {
       window.removeEventListener("keydown", editor);
     }
+  });
+});
+
+describe("GuestField, People (#1224)", () => {
+  const person = (email: string, name: string, detail: string | null = null): GuestSuggestion => ({
+    email,
+    name,
+    count: 0,
+    source: "people",
+    detail,
+  });
+  /** Let the pause before the lookup pass and its answer land. */
+  const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(400)));
+
+  it("offers a person's name over their address, and picking adds the address only", async () => {
+    vi.useFakeTimers();
+    const fromPeople = vi.fn(async () => [person("ada@example.com", "Ada Lovelace", "work")]);
+    const { box, type, latest } = setUp({ guests: [ME], fromPeople });
+    box.focus();
+    type("ada");
+    await settle();
+    expect(fromPeople).toHaveBeenCalledWith("ada");
+    const [row] = options();
+    expect(row.textContent).toBe("Ada Lovelaceada@example.com · work");
+    fireEvent.mouseDown(row);
+    // PM's name rides the draft for the list; what the editor sends Google is the address
+    // (`NewGuest { email, optional }`, `GuestOp { email, to }`), pinned in the editors' tests.
+    expect(latest.guests[1]).toMatchObject({ email: "ada@example.com", name: "Ada Lovelace" });
+  });
+
+  it("puts People first, then the addresses the calendars have seen", async () => {
+    vi.useFakeTimers();
+    const fromPeople = async () => [person("dani@example.com", "Dani Doe")];
+    const { type } = setUp({ guests: [ME], fromPeople });
+    type("da");
+    await settle();
+    expect(options().map((o) => o.textContent)).toEqual(["Dani Doedani@example.com", "dana@x.org"]);
+  });
+
+  it("shows one row for an address both know, with PM's name", async () => {
+    vi.useFakeTimers();
+    const fromPeople = async () => [person("andy@x.org", "Andrew Anders")];
+    const { type } = setUp({ guests: [ME], fromPeople });
+    type("andy");
+    await settle();
+    expect(options().map((o) => o.textContent)).toEqual(["Andrew Andersandy@x.org"]);
+  });
+
+  it("gives a person with two addresses two rows", async () => {
+    vi.useFakeTimers();
+    const fromPeople = async () => [
+      person("bea@example.com", "Bea Baker"),
+      person("bea@work.example.com", "Bea Baker", "work"),
+    ];
+    const { type } = setUp({ guests: [ME], fromPeople });
+    type("bea");
+    await settle();
+    expect(options().map((o) => o.textContent)).toEqual([
+      "Bea Bakerbea@example.com",
+      "Bea Bakerbea@work.example.com · work",
+    ]);
+  });
+
+  it("asks nothing under two characters, and clears when the box does", async () => {
+    vi.useFakeTimers();
+    const fromPeople = vi.fn(async () => [person("ada@example.com", "Ada Lovelace")]);
+    const { type } = setUp({ guests: [ME], fromPeople });
+    type("a");
+    await settle();
+    expect(fromPeople).not.toHaveBeenCalled();
+    type("ad");
+    await settle();
+    expect(fromPeople).toHaveBeenCalledTimes(1);
+    expect(options().map((o) => o.textContent)).toEqual(["Ada Lovelaceada@example.com"]);
+    type("");
+    await settle();
+    expect(options()).toHaveLength(0);
+  });
+
+  it("pauses while typing, and ignores an older answer that lands late", async () => {
+    vi.useFakeTimers();
+    const replies: Record<string, (rows: GuestSuggestion[]) => void> = {};
+    const fromPeople = vi.fn(
+      (q: string) => new Promise<GuestSuggestion[]>((resolve) => (replies[q] = resolve)),
+    );
+    const { type } = setUp({ guests: [ME], fromPeople });
+    type("an");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+    type("ann");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+    // "an" was never sent: typing went on inside the pause.
+    expect(fromPeople).not.toHaveBeenCalled();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+    expect(fromPeople.mock.calls.map((c) => c[0])).toEqual(["ann"]);
+    type("anna");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(200)));
+    expect(fromPeople.mock.calls.map((c) => c[0])).toEqual(["ann", "anna"]);
+    // The newer answer first, then the older one: only the newer stays.
+    await act(async () => replies["anna"]([person("anna@example.com", "Anna New")]));
+    await act(async () => replies["ann"]([person("ann.old@example.com", "Ann Old")]));
+    expect(options().map((o) => o.textContent)).toEqual(["Anna Newanna@example.com"]);
+  });
+
+  it("keeps the calendar's suggestions when the lookup fails", async () => {
+    vi.useFakeTimers();
+    const fromPeople = vi.fn(async () => {
+      throw new Error("down");
+    });
+    const { type } = setUp({ guests: [ME], fromPeople });
+    type("dan");
+    await settle();
+    expect(options().map((o) => o.textContent)).toEqual(["dana@x.org"]);
+  });
+
+  it("never offers an address already on the list, the account or the organiser", async () => {
+    vi.useFakeTimers();
+    const fromPeople = async () => [
+      person("ann@x.org", "Ann Adams"),
+      person("me@x.org", "Me Myself"),
+      person("boss@example.com", "Bo Boss"),
+      person("room@resource.calendar.google.com", "Room Rita"),
+      person("not an address", "Nora Nobody"),
+      person("other@example.com", "Otto Other"),
+    ];
+    const { type } = setUp({ guests: [ME, ANN], organizer: "BOSS@example.com", fromPeople });
+    type("zz");
+    await settle();
+    expect(options().map((o) => o.textContent)).toEqual(["Otto Otherother@example.com"]);
+  });
+
+  it("changes nothing about Enter: a typed name is still refused, not picked", async () => {
+    vi.useFakeTimers();
+    const fromPeople = async () => [person("ada@example.com", "Ada Lovelace")];
+    const { box, type, emails, onReject } = setUp({ guests: [ME], fromPeople });
+    box.focus();
+    type("ada");
+    await settle();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(emails()).toEqual(["me@x.org"]);
+    expect(onReject).toHaveBeenCalledWith("ada");
+  });
+
+  it("clears the highlight when People's answer lands, so Enter never adds a row nobody saw", async () => {
+    vi.useFakeTimers();
+    let reply: (rows: GuestSuggestion[]) => void = () => {};
+    const fromPeople = () => new Promise<GuestSuggestion[]>((resolve) => (reply = resolve));
+    const { box, type, emails, onReject } = setUp({ guests: [ME], fromPeople });
+    box.focus();
+    type("ann");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(200)));
+    // The calendar's row is highlighted under the arrow key...
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    expect(options().map((o) => o.textContent)).toEqual(["Annann@x.org"]);
+    expect(options()[0].getAttribute("aria-selected")).toBe("true");
+    // ...then People's answer puts another person's row in front of it.
+    await act(async () => reply([person("ann.able@example.com", "Ann Able")]));
+    expect(options().map((o) => o.textContent)).toEqual([
+      "Ann Ableann.able@example.com",
+      "Annann@x.org",
+    ]);
+    for (const o of options()) expect(o.getAttribute("aria-selected")).toBe("false");
+    // Enter adds nothing the user didn't pick: it takes the typed text, which is not an address.
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(emails()).toEqual(["me@x.org"]);
+    expect(onReject).toHaveBeenCalledWith("ann");
+  });
+
+  it("drops a People row the box has typed past, until the next answer", async () => {
+    vi.useFakeTimers();
+    const fromPeople = vi.fn(async (q: string) =>
+      q === "ann" ? [person("ann.able@example.com", "Ann Able")] : [],
+    );
+    const { type } = setUp({ guests: [ME], fromPeople });
+    type("ann");
+    await settle();
+    expect(options().map((o) => o.textContent)).toContain("Ann Ableann.able@example.com");
+    // Typed on, with the next answer not asked for yet: the old row isn't pickable under "annx".
+    type("annx");
+    expect(options()).toEqual([]);
+    // Typed on, but the row still holds the text: it stays (no flicker).
+    type("ann.a");
+    expect(options().map((o) => o.textContent)).toEqual(["Ann Ableann.able@example.com"]);
+  });
+
+  it("works with no lookup, as before", () => {
+    const { type } = setUp({ guests: [ME] });
+    type("dan");
+    expect(options().map((o) => o.textContent)).toEqual(["dana@x.org"]);
   });
 });
 

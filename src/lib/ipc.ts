@@ -168,6 +168,7 @@ import type {
   MeetingAnswer,
   MeetingAnswered,
   OwedMeeting,
+  PeopleGuestMatch,
   PersonRef,
   TimelineCursor,
   TimelinePage,
@@ -1335,7 +1336,7 @@ export const onTasksChanged = (handler: () => void): Promise<UnlistenFn> =>
 //
 // PM's own address book, one owner (`people/`). The People tab and the pop-out Calendar's meeting
 // card read through these wrappers and re-read on `onPeopleChanged`, which every write fires. A
-// read (`listPeople`, `getPerson`, `searchPeople`) or a meeting card's call (`owedMeetings`,
+// read (`listPeople`, `getPerson`, `searchPeople`, `peopleGuestMatches`) or a meeting card's call (`owedMeetings`,
 // `eventGuests`, and `answerMeeting`, which writes) may come from the main window or the pop-out
 // Calendar; everything else is the main window's, and the backend refuses it elsewhere.
 
@@ -1401,6 +1402,13 @@ export const unlinkPersonProject = (id: number, project: string) =>
 /** Find people for Ctrl K and the pickers. Never returns anyone in Trash. */
 export const searchPeople = (query: string, limit: number) =>
   invoke<PersonRow[]>("search_people", { query, limit });
+
+/** The addresses of the people whose name, nickname, former name, email or company holds `query`
+ *  (two characters or more), one row per address, primary first: what the Calendar's guest field
+ *  offers as you type. Never anyone in Trash or without an email; reads only. Main window or the
+ *  pop-out Calendar. */
+export const peopleGuestMatches = (query: string, limit: number) =>
+  invoke<PeopleGuestMatch[]>("people_guest_matches", { query, limit });
 
 /** One page of a person's timeline, newest first. Pass the last page's `next` as `before` for the
  *  following page; `limit` defaults to 20 and is capped at 100. Main window only. */

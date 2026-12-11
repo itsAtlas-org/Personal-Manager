@@ -213,6 +213,8 @@ interface Props {
   /** People already in the user's calendars, for the guest box (worked out by the calendar).
    *  Required, so a caller can't leave the box without them unnoticed. */
   suggestions: readonly GuestSuggestion[];
+  /** People matching what the guest field holds (#1224), from CalendarView. */
+  guestsFromPeople?: (query: string) => Promise<GuestSuggestion[]>;
   /** A milestone linked to this event, which moves with it. */
   milestone: Milestone | null;
   /** The colour PM draws a calendar in: the colour list's "Calendar colour", and the Calendar row's
@@ -304,6 +306,7 @@ export function EventEditor({
   calendar: openedCalendar,
   account,
   suggestions,
+  guestsFromPeople,
   milestone,
   colorOf,
   targets,
@@ -1447,6 +1450,7 @@ export function EventEditor({
               base={loaded.base.guests}
               perms={draft.guest_perms}
               suggestions={suggestions}
+              fromPeople={guestsFromPeople}
               me={account}
               organizer={loaded.event.organizer_email}
               disabled={!may("guests")}

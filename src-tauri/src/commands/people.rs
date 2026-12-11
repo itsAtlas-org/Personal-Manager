@@ -11,10 +11,10 @@
 //! command starts with `set_` (the Settings "Saved" tick). Not model-path code (E13): no model
 //! path may name this module.
 //!
-//! The tiers: a read, and the meeting card's three commands (`owed_meetings`, `event_guests`,
-//! `answer_meeting`),
+//! The tiers: a read, the guest field's lookup (`people_guest_matches`), and the meeting card's
+//! three commands (`owed_meetings`, `event_guests`, `answer_meeting`),
 //! may come from the main window or the pop-out Calendar, where an event's "Log who you met" opens
-//! the same card; everything else is the main window's. A table in the tests pins every command's
+//! the same card and its guest field offers People; everything else is the main window's. A table in the tests pins every command's
 //! tier.
 
 use std::time::Instant;
@@ -73,6 +73,21 @@ pub fn search_people(
     require_people_window(&window)?;
     let conn = state.conn()?;
     people::search_people(&conn, &query, limit)
+}
+
+/// The addresses of the people whose name, nickname, former name, email or company holds what the
+/// guest field has typed (#1224), one row per address, primary first. Never anyone in Trash, never
+/// anyone with no email. Reads only: picking one adds the address to the invite and writes nothing.
+#[tauri::command]
+pub fn people_guest_matches(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    query: String,
+    limit: usize,
+) -> Result<Vec<people::guest_matches::GuestMatch>> {
+    require_people_window(&window)?;
+    let conn = state.conn()?;
+    people::guest_matches::guest_matches(&conn, &query, limit)
 }
 
 // --- people (main window) ---------------------------------------------------------------------------------------
@@ -769,6 +784,7 @@ mod tests {
         ("list_people", Tier::Read),
         ("get_person", Tier::Read),
         ("search_people", Tier::Read),
+        ("people_guest_matches", Tier::Read),
         ("create_person", Tier::Main),
         ("update_person", Tier::Main),
         ("trash_people", Tier::Main),

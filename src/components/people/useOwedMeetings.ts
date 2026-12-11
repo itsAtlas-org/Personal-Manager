@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The meetings owed an answer, as the app shows them: the strip, the People row's badge and the top
+// The meetings owed an answer, as the app shows them: the Focus panel, the People row's badge and the top
 // of the People tab's All view all read this one list. PM works it out whenever it looks (nothing
 // fires when an event ends), so it is read on mount, whenever `watch` moves (the open tab), and when
 // a calendar sync or a change to People says the answer may have moved. A meeting that ends while
 // the tab just stays open fires none of those, so after each read one timer is set for the soonest
 // end among those that finish before the user's next midnight (never a poll, and never more than
 // {@link END_WATCH_MAX_MS} away) and the list is read again then. A reply that lands after a newer
-// request was sent (or after the strip is gone) is dropped, and a failed read keeps the list from
-// before: the strip is a hint, never an error.
+// request was sent (or after the store closes) is dropped, and a failed read keeps the list from
+// before: the list is a hint, never an error.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listCalendarEvents, onCalendarSynced, onPeopleChanged, owedMeetings } from "../../lib/ipc";
@@ -78,7 +78,7 @@ export function useOwedMeetings(enabled: boolean, watch?: unknown): OwedMeetings
       });
   }, []);
 
-  // Gone with the strip (or while the app can't show it): nothing fires a read afterwards. Bumping
+  // Gone with the store (or while the app can't show it): nothing fires a read afterwards. Bumping
   // `sent` too makes a calendar read still in flight drop its answer instead of arming a timer
   // nothing would clear.
   useEffect(() => {

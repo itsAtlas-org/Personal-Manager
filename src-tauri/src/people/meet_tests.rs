@@ -558,7 +558,7 @@ fn ago(h: i64) -> String {
 }
 
 #[test]
-fn only_known_guests_are_pre_ticked() {
+fn guests_are_split_into_the_people_pm_knows_and_the_ones_it_does_not() {
     let (_d, conn) = store();
     calendars(&conn);
     let mut d = draft("Ann", "Able");
@@ -1072,8 +1072,217 @@ fn an_owed_meeting_serialises_with_the_spec_names() {
     put(&conn, &ev("m1", &ago(4), Some(&ago(3)), false));
     let wire = serde_json::to_value(only(&conn, "m1")).unwrap();
     for key in [
-        "uid", "start", "end", "title", "all_day", "recurs", "known", "unknown",
+        "uid",
+        "start",
+        "end",
+        "title",
+        "all_day",
+        "recurs",
+        "known",
+        "unknown",
+        "you_listed",
     ] {
         assert!(wire.get(key).is_some(), "missing {key}");
     }
+    assert_eq!(wire["you_listed"], json!(false));
+}
+
+// --- replies and who the invite names (#1224) -------------------------------------------------------
+
+/// A guest with an explicit reply word (or none) and organiser flag.
+fn replied(name: &str, email: &str, response: Option<&str>, organizer: bool) -> Value {
+    json!({ "name": name, "email": email, "response": response, "optional": false,
+            "organizer": organizer, "self": false })
+}
+
+fn reply_of_wire(response: Option<&str>, organizer: bool) -> Value {
+    let (_d, conn) = store();
+    calendars(&conn);
+    let list: Vec<Attendee> = serde_json::from_value(json!([replied(
+        "Newt",
+        "newt@example.com",
+        response,
+        organizer
+    )]))
+    .unwrap();
+    let got = event_guests(&conn, &list).unwrap();
+    serde_json::to_value(&got.unknown[0]).unwrap()["reply"].clone()
+}
+
+#[test]
+fn a_guests_reply_is_read_from_every_providers_words() {
+    // The same table as `replyOf` in src/lib/calendarEdit/guests.ts, plus the organiser.
+    for (response, organizer, want) in [
+        (Some("accepted"), false, json!("yes")),
+        (Some("declined"), false, json!("no")),
+        (Some("tentative"), false, json!("maybe")),
+        (Some("tentativelyAccepted"), false, json!("maybe")),
+        (Some("needsAction"), false, json!("awaiting")),
+        (Some("notResponded"), false, json!("awaiting")),
+        (Some("none"), false, json!("awaiting")),
+        // Outlook's host, and Google's organiser, meant to be there.
+        (Some("organizer"), true, json!("yes")),
+        (Some("organizer"), false, json!("yes")),
+        (Some("needsAction"), true, json!("yes")),
+        (None, true, json!("yes")),
+        // ...unless they plainly said no.
+        (Some("declined"), true, json!("no")),
+        // A bare iCal ATTENDEE, and a word PM doesn't know, say nothing.
+        (None, false, Value::Null),
+        (Some("delegated"), false, Value::Null),
+        (Some(""), false, Value::Null),
+    ] {
+        assert_eq!(
+            reply_of_wire(response, organizer),
+            want,
+            "{response:?} organizer={organizer}"
+        );
+    }
+}
+
+#[test]
+fn a_known_guest_carries_the_reply_too() {
+    let (_d, conn) = store();
+    calendars(&conn);
+    let mut d = draft("Ann", "Able");
+    d.details = vec![detail("email", "ann@example.com")];
+    create_person(&conn, &d).unwrap();
+    let mut e = ev("m1", &ago(4), Some(&ago(3)), false);
+    e.guests = vec![
+        replied("Ann", "ann@example.com", Some("tentative"), false),
+        replied("Newt", "newt@example.com", Some("declined"), false),
+    ];
+    put(&conn, &e);
+    let wire = serde_json::to_value(only(&conn, "m1")).unwrap();
+    assert_eq!(wire["known"][0]["reply"], json!("maybe"));
+    assert_eq!(wire["unknown"][0]["reply"], json!("no"));
+}
+
+#[test]
+fn the_same_meeting_on_two_calendars_keeps_the_firmer_reply() {
+    let (_d, conn) = store();
+    calendars(&conn);
+    let mut a = ev("m1", &ago(4), Some(&ago(3)), false);
+    a.guests = vec![
+        replied("Newt", "newt@example.com", Some("needsAction"), false),
+        replied("Olive", "olive@example.com", Some("accepted"), false),
+        replied("Pia", "pia@example.com", None, false),
+    ];
+    let mut b = ev("m1", &ago(4), Some(&ago(3)), false);
+    b.calendar = GOOGLE_ALT;
+    b.guests = vec![
+        replied("Newt", "NEWT@example.com", Some("accepted"), false),
+        replied("Olive", "olive@example.com", Some("needsAction"), false),
+        replied("Pia", "pia@example.com", Some("needsAction"), false),
+    ];
+    put(&conn, &a);
+    put(&conn, &b);
+    let m = only(&conn, "m1");
+    let replies: Vec<(String, Option<String>)> = m
+        .unknown
+        .iter()
+        .map(|g| {
+            (
+                g.email.to_lowercase(),
+                serde_json::to_value(g.reply)
+                    .unwrap()
+                    .as_str()
+                    .map(String::from),
+            )
+        })
+        .collect();
+    assert_eq!(
+        replies,
+        [
+            ("newt@example.com".to_string(), Some("yes".into())),
+            ("olive@example.com".to_string(), Some("yes".into())),
+            ("pia@example.com".to_string(), Some("awaiting".into())),
+        ]
+    );
+}
+
+#[test]
+fn a_person_invited_at_two_addresses_keeps_the_firmer_reply() {
+    let (_d, conn) = store();
+    calendars(&conn);
+    let mut d = draft("Ann", "Able");
+    d.details = vec![
+        detail("email", "ann@example.com"),
+        detail("email", "ann@work.example.com"),
+    ];
+    create_person(&conn, &d).unwrap();
+    let mut e = ev("m1", &ago(4), Some(&ago(3)), false);
+    e.guests = vec![
+        replied("Ann", "ann@example.com", Some("needsAction"), false),
+        replied("Ann", "ann@work.example.com", Some("accepted"), false),
+    ];
+    put(&conn, &e);
+    let wire = serde_json::to_value(only(&conn, "m1")).unwrap();
+    assert_eq!(wire["known"].as_array().unwrap().len(), 1);
+    assert_eq!(wire["known"][0]["reply"], json!("yes"));
+}
+
+#[test]
+fn the_meeting_says_whether_the_invite_names_the_user() {
+    let (_d, conn) = store();
+    calendars(&conn);
+    // Google marks the user `self`.
+    let mut g = ev("google", &ago(4), Some(&ago(3)), false);
+    g.guests = vec![guest("Bob", "bob@example.com"), google_me("accepted")];
+    put(&conn, &g);
+    // Outlook marks no `self`: the guest at the account's address is the user.
+    let mut o = ev("outlook", &ago(4), Some(&ago(3)), false);
+    o.calendar = OUTLOOK;
+    o.guests = vec![guest("Bob", "bob@example.com"), outlook_me("accepted")];
+    put(&conn, &o);
+    // A guest at a connected address with no flag at all.
+    let mut a = ev("address", &ago(4), Some(&ago(3)), false);
+    a.guests = vec![
+        guest("Bob", "bob@example.com"),
+        guest("Me", "me@drive.example.com"),
+    ];
+    put(&conn, &a);
+    // A feed has no account: it can't say which guest is the user.
+    let mut f = ev("feed", &ago(4), Some(&ago(3)), false);
+    f.calendar = ICS_FEED;
+    f.guests = vec![guest("Bob", "bob@example.com")];
+    put(&conn, &f);
+    // `case`, not `uid`: CodeQL reads a name like `uid` as sensitive and an assert message as a log.
+    for (case, want) in [
+        ("google", true),
+        ("outlook", true),
+        ("address", true),
+        ("feed", false),
+    ] {
+        assert_eq!(only(&conn, case).you_listed, want, "{case}");
+    }
+    // The same meeting on a feed and on Google: one copy naming the user is enough.
+    let mut both = ev("both", &ago(4), Some(&ago(3)), false);
+    both.calendar = ICS_FEED;
+    both.guests = vec![guest("Bob", "bob@example.com")];
+    put(&conn, &both);
+    let mut named = ev("both", &ago(4), Some(&ago(3)), false);
+    named.guests = vec![guest("Bob", "bob@example.com"), google_me("accepted")];
+    put(&conn, &named);
+    assert!(only(&conn, "both").you_listed);
+}
+
+#[test]
+fn an_events_guests_carry_replies_and_say_whether_the_user_is_listed() {
+    let (_d, conn) = store();
+    calendars(&conn);
+    let list: Vec<Attendee> = serde_json::from_value(json!([
+        replied("Newt", "newt@example.com", Some("accepted"), false),
+        replied("Olive", "olive@example.com", Some("needsAction"), false),
+    ]))
+    .unwrap();
+    let got = event_guests(&conn, &list).unwrap();
+    assert!(!got.you_listed);
+    let wire = serde_json::to_value(&got).unwrap();
+    assert_eq!(wire["unknown"][0]["reply"], json!("yes"));
+    assert_eq!(wire["unknown"][1]["reply"], json!("awaiting"));
+    assert_eq!(wire["you_listed"], json!(false));
+    let mut with_me = list.clone();
+    with_me.push(serde_json::from_value(google_me("accepted")).unwrap());
+    assert!(event_guests(&conn, &with_me).unwrap().you_listed);
 }
