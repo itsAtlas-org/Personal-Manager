@@ -34,6 +34,7 @@ import { tableCellOffset, unescapeCell } from "../lib/pinboard/noteTables";
 import { toggleTaskAt, type TextEdit } from "../lib/pinboard/notesMarkdown";
 import { openLink } from "../lib/linkFailure";
 import { canOpenLink } from "../lib/pinboard/links";
+import { LEAVE_NOTE_HINT, leaveArmedAfter } from "../lib/pinboard/leaveNote";
 
 /** A transaction that brings the editor in line with `value` from outside, so it isn't echoed back. */
 const external = Annotation.define<boolean>();
@@ -215,6 +216,8 @@ export const NoteEditor = memo(
     // The callbacks change identity with the note's text; the editor is built once and reads them here.
     const cb = useRef({ onChange, onFocus, keyEdit });
     cb.current = { onChange, onFocus, keyEdit };
+    // Escape has been pressed and nothing since: the next Tab or Shift+Tab leaves the note (#1234).
+    const leaving = useRef(false);
 
     function apply(view: EditorView, edit: TextEdit) {
       const now = view.state.doc.toString();
@@ -242,7 +245,11 @@ export const NoteEditor = memo(
         preview,
         EditorView.lineWrapping,
         placeholderExt(placeholder),
-        EditorView.contentAttributes.of({ "aria-label": "Note text", spellcheck: "true" }),
+        EditorView.contentAttributes.of({
+          "aria-label": "Note text",
+          "aria-description": LEAVE_NOTE_HINT,
+          spellcheck: "true",
+        }),
         EditorView.focusChangeEffect.of((_s, focusing) => setFocused.of(focusing)),
         EditorView.updateListener.of((u) => {
           if (u.focusChanged && u.view.hasFocus) cb.current.onFocus();
@@ -251,7 +258,16 @@ export const NoteEditor = memo(
           cb.current.onChange(u.state.doc.toString());
         }),
         EditorView.domEventHandlers({
+          // Escape is not taken (whatever else listens for it still hears it); it only arms the way
+          // out. Tab then is left to the browser, which moves focus on. Any other key, losing focus,
+          // and a click (which puts the caret somewhere and goes back to editing) disarm it.
+          blur() {
+            leaving.current = false;
+            return false;
+          },
           keydown(e, view) {
+            leaving.current = leaveArmedAfter(leaving.current, e.key);
+            if (leaving.current && e.key === "Tab") return false;
             const sel = view.state.selection.main;
             const edit = cb.current.keyEdit(e, view.state.doc.toString(), sel.from, sel.to);
             if (!edit) return false;
@@ -263,6 +279,7 @@ export const NoteEditor = memo(
           // (a plain click while typing just puts the cursor there). Web addresses only. One that
           // didn't open says so in the link notice.
           mousedown(e, view) {
+            leaving.current = false;
             const href = (e.target as Element).closest?.("[data-href]")?.getAttribute("data-href");
             if (!href || !canOpenLink(href)) return false;
             if (!(e.metaKey || e.ctrlKey) && view.hasFocus) return false;

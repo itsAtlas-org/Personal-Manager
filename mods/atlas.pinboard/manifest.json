@@ -2,7 +2,7 @@
   "id": "atlas.pinboard",
   "name": "Pinboard",
   "description": "Notes, task lists, timelines and folders on one free board, with your dated entries on the Calendar.",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "apiVersion": {
     "min": "1.0",
     "target": "1.0"
@@ -123,12 +123,12 @@
       {
         "id": "pinboard-note",
         "title": "A note",
-        "body": "A sticky note — type anything into it and it saves as you go. Notes are Markdown: start a line with . for a bullet or - for a dash point, 1. for a numbered list, i. for roman numerals, > for an arrow/quote, or [] for a checkbox, and pressing Enter continues the list for you. A note reads like a document while you write it: the markers turn into bullets, checkboxes, headings and tables as you type them, and Tab, Shift+Tab and Enter work on lists and tables the way they do in Docs. Click a checkbox to tick it. A note with formatting the document view can't keep exactly opens as Markdown instead, where you edit the text itself and only the line you're on shows its markers, so nothing in it is changed. Drag the header to move it, resize from the bottom-right corner, and use the ✕ to remove it. The dots along the bottom tint it a colour so related notes read together."
+        "body": "A sticky note — type anything into it and it saves as you go. Notes are Markdown: start a line with . for a bullet or - for a dash point, 1. for a numbered list, i. for roman numerals, > for an arrow/quote, or [] for a checkbox, and pressing Enter continues the list for you. A note reads like a document while you write it: the markers turn into bullets, checkboxes, headings and tables as you type them, and Tab, Shift+Tab and Enter work on lists and tables the way they do in Docs. To leave the note with the keyboard, press Esc then Tab (Esc then Shift+Tab goes back); on plain text Tab and Shift+Tab leave it by themselves. Click a checkbox to tick it. A note with formatting the document view can't keep exactly opens as Markdown instead, where you edit the text itself and only the line you're on shows its markers, so nothing in it is changed. Drag the header to move it, resize from the bottom-right corner, and use the ✕ to remove it. The dots along the bottom tint it a colour so related notes read together."
       },
       {
         "id": "pinboard-note-format",
         "title": "Format the note",
-        "body": "Quick formatting for the note: bold, italic, heading, and bullet, numbered and checklist lists. Each applies to the selected lines; press it again to turn it off, and hover for its shortcut. Table opens a grid: sweep across it (or drag, or use the arrow keys) to choose columns and rows, then click to add it at the cursor. With the cursor in a table, Table opens the table's menu, as does right-clicking a cell: add a row or column, or delete the row, the column or the table. In a table, Tab and Shift+Tab move between cells and Up and Down between rows; Tab in the last cell or Enter adds a row, and Enter on an empty last row takes you out. Down from the last row, Up from the first, or a click under the table always gives you a line to write on. Backspace just under a table selects it, and again deletes it. It's saved as a Markdown table, so it stays a table when you ingest the note."
+        "body": "Quick formatting for the note: bold, italic, heading, and bullet, numbered and checklist lists. Each applies to the selected lines; press it again to turn it off, and hover for its shortcut. Table opens a grid: sweep across it (or drag, or use the arrow keys) to choose columns and rows, then click to add it at the cursor. With the cursor in a table, Table opens the table's menu, as does right-clicking a cell: add a row or column, or delete the row, the column or the table. In a table, Tab and Shift+Tab move between cells and Up and Down between rows (Esc then Tab leaves the note); Tab in the last cell or Enter adds a row, and Enter on an empty last row takes you out. Down from the last row, Up from the first, or a click under the table always gives you a line to write on. Backspace just under a table selects it, and again deletes it. It's saved as a Markdown table, so it stays a table when you ingest the note."
       },
       {
         "id": "pinboard-note-ingest",

@@ -232,6 +232,8 @@ export function deriveDisplay(stored: readonly unknown[], cols: number, rows: nu
   // folder is NOT normalised by child count: an empty or single-card folder is a legitimate thing
   // the user made (+ Folder) and must survive a reload. This is what is DRAWN: the stored rects are
   // not changed by it, and a save writes a rect only for a card the person moved.
+  // (`cols` is the board's width from `boardExtent`, which always leaves a scrollbar's width, so a card
+  // flush against the right edge never sticks out past a board that has to scroll down.)
   return { version: BOARD_VERSION, widgets: reflowToWidth(sane, cols, rowCap) };
 }
 

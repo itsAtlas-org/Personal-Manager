@@ -166,11 +166,32 @@ describe("ModFrame", () => {
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
     expect(frame.getAttribute("allow")).toBe("");
     expect(frame.hasAttribute("srcdoc")).toBe(false);
-    const band = screen.getByText("Acme Tool", { selector: "span" }).parentElement!;
+    // The name is the page's title, drawn by PM in the band at PM's page-title size.
+    const title = screen.getByRole("heading", { name: "Acme Tool", level: 1 });
+    expect(title.className).toContain("font-head");
+    expect(title.className).toContain("text-sm");
+    const band = title.parentElement!;
     expect(band.textContent).toBe("ModAcme ToolReviewed by Atlas");
     // The band is PM's, outside the frame, and offers nothing to click.
     expect(frame.contains(band)).toBe(false);
     expect(band.querySelector("a, button, input")).toBeNull();
+  });
+
+  it("keeps the 'Mod' sign in the band for every tier, even for a mod named like a PM page", async () => {
+    // The mod's name is drawn like PM's own page titles, so a mod called "Documents" opens with a
+    // title that looks like the core page's; the band's 'Mod' label and tier badge are what differ.
+    for (const tier of ["first", "second", "third"] as const) {
+      const { unmount } = render(<ModFrame modId="acme.tool" name="Documents" tier={tier} />);
+      await theFrame();
+      const sign = screen.getByText("Mod", { selector: "span" });
+      expect(sign.className).toContain("font-medium");
+      expect(sign.className).toContain("text-ink2");
+      expect(sign.nextElementSibling!.textContent).toBe("Documents");
+      expect(sign.parentElement!.textContent).toMatch(
+        /^ModDocuments(First party|Reviewed by Atlas|Third party)$/,
+      );
+      unmount();
+    }
   });
 
   it("shows a tier it doesn't know as the least trusted one", async () => {
@@ -183,7 +204,7 @@ describe("ModFrame", () => {
     render(<ModFrame modId="acme.tool" name={'<img src=x onerror="alert(1)">'} tier="third" />);
     expect((await theFrame()).title).toBe('<img src=x onerror="alert(1)">');
     expect(document.querySelector("img")).toBeNull();
-    expect(screen.getByText('<img src=x onerror="alert(1)">', { selector: "span" })).toBeTruthy();
+    expect(screen.getByText('<img src=x onerror="alert(1)">', { selector: "h1" })).toBeTruthy();
   });
 
   it("hands its frame a port, once", async () => {
@@ -1386,7 +1407,9 @@ describe("About this mod", () => {
     expect(modFrameOpen).toHaveBeenCalledTimes(1);
     expect(modFrameClose).not.toHaveBeenCalled();
     // PM's band is still drawn above the panel, and the panel's own sits over the one with the button.
-    expect(screen.getAllByText("Acme Tool", { selector: "span" }).length).toBeGreaterThan(0);
+    // (Two bands now, one heading: the panel's copy is a plain paragraph, so the page has one h1.)
+    expect(screen.getAllByText("Acme Tool", { selector: "h1, p" })).toHaveLength(2);
+    expect(screen.getAllByRole("heading", { name: "Acme Tool", level: 1 })).toHaveLength(1);
 
     fireEvent.click(within(panel).getByRole("button", { name: "Close" }));
     expect(document.querySelector('[data-help="mod-about"]')).toBeNull();

@@ -3,6 +3,12 @@
 The Document Map's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.1.1
+
+- The Document Map no longer draws its name a second time: PM's bar above it is its title. Its
+  header is one row (the count of documents, the legend and the controls) and shorter, so the map
+  has more room.
+
 ## 1.1.0
 
 - The enhanced (t-SNE) layout is built into the Document Map. Nothing to download, on by default;
