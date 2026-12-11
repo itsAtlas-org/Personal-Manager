@@ -36,6 +36,7 @@ pub mod card;
 pub mod dupes;
 pub mod export;
 pub mod fold;
+pub mod guest_matches;
 pub mod import;
 pub mod meet;
 pub mod merge;
@@ -45,6 +46,8 @@ pub mod sources;
 pub mod timeline;
 pub mod vcard;
 
+#[cfg(test)]
+mod guest_matches_tests;
 #[cfg(test)]
 mod import_tests;
 #[cfg(test)]

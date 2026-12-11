@@ -223,11 +223,12 @@ export function writeFocusUpcomingDays(days: number): void {
 
 /** The Focus panels a user can switch off. The header is deliberately absent: it carries the control
  *  that brings a panel back, so hiding it would strand the user with no way to undo. */
-export type FocusPanel = "briefing" | "actions" | "upcoming" | "projects";
+export type FocusPanel = "briefing" | "meetings" | "actions" | "upcoming" | "projects";
 
 /** Display order + labels, shared by the Focus header control and any other lister. */
 export const FOCUS_PANELS: { id: FocusPanel; label: string }[] = [
   { id: "briefing", label: "Today's briefing" },
+  { id: "meetings", label: "Who did you meet?" },
   { id: "actions", label: "Focus box" },
   { id: "upcoming", label: "Upcoming" },
   { id: "projects", label: "Projects" },

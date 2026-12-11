@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The meetings waiting for an answer, at the top of the People tab's All view (spec 6.3): the strip
-// that follows you around can be put off with Not now, but this list is always here to come back to.
+// The meetings waiting for an answer, at the top of the People tab's All view (spec 6.3): the Focus
+// panel can be put off with Not now, but this list is always here to come back to.
 // Each row opens the meeting dialog on that one meeting; "Review all" opens every one. Titles are
 // calendar text, drawn as React text.
 

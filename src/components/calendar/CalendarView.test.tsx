@@ -67,6 +67,10 @@ const ipc = vi.hoisted(() => ({
   getSeriesSummary: vi.fn(),
   eventFlags: vi.fn(),
   eventGuests: vi.fn(),
+  owedMeetings: vi.fn(),
+  answerMeeting: vi.fn(),
+  searchPeople: vi.fn(),
+  peopleGuestMatches: vi.fn(),
   getPerson: vi.fn(),
   openUrl: vi.fn(),
   requestCalendarAccess: vi.fn(),
@@ -345,6 +349,8 @@ beforeEach(() => {
   ipc.listHeldDeletes.mockResolvedValue([]);
   ipc.onCalendarDeleteSettled.mockResolvedValue(() => {});
   ipc.eventFlags.mockResolvedValue([]);
+  ipc.owedMeetings.mockResolvedValue([]);
+  ipc.peopleGuestMatches.mockResolvedValue([]);
   // The Repeat row in quick create and the full editor: no ready-made rules, so just its own rows.
   ipc.recurrencePresets.mockResolvedValue([]);
   tasks = [];
@@ -1006,6 +1012,19 @@ describe("CalendarView: guests", () => {
     );
     expect(option.textContent).toContain("Ann");
     expect(option.textContent).toContain("ann@x.org");
+    // People is asked too (#1224): its row comes first, name over address, once two characters are in.
+    ipc.peopleGuestMatches.mockResolvedValue([
+      { id: 9, name: "Ada Lovelace", email: "ada@example.com", label: "work", primary: true },
+    ]);
+    fireEvent.change(box, { target: { value: "ad" } });
+    await waitFor(() => expect(ipc.peopleGuestMatches).toHaveBeenCalledWith("ad", 6));
+    await waitFor(() =>
+      expect(
+        within(within(editor).getByRole("listbox", { name: "Suggestions" }))
+          .getAllByRole("option")
+          .map((o) => o.textContent),
+      ).toContain("Ada Lovelaceada@example.com · work"),
+    );
   });
 
   // The list decides Delete, as the backend's gate does (C14): a row it marks undeletable (a locked

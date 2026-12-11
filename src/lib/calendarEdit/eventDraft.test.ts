@@ -732,6 +732,21 @@ describe("guests in the draft", () => {
     expect(Object.keys(sent.guests[0]).sort()).toEqual(["email", "optional"]);
   });
 
+  it("sends only the address of a guest picked from People, never PM's name for them (#1224)", () => {
+    // The guest field gives a People pick PM's name, for the list; Google is told the address alone.
+    const picked = guest("ada@example.com", { name: "Ada Lovelace" });
+    const draft: EditorFields = {
+      ...NEW_EVENT_BASE,
+      time: timed("2026-10-12", "09:00", "2026-10-12", "10:00"),
+      guests: [picked],
+    };
+    expect(toNewEvent(draft).guests).toEqual([{ email: "ada@example.com", optional: false }]);
+    const b = withGuests([ME, A]);
+    const sent = toChanges(b, { ...b, guests: [ME, A, picked] });
+    expect(sent).toEqual({ guests: [{ email: "ada@example.com", to: "required" }] });
+    expect(JSON.stringify(sent)).not.toContain("Lovelace");
+  });
+
   it("asks before a round trip only when the save would email someone", () => {
     const b = withGuests([ME, A]);
     expect(guestNotice(b, { ...b, show_as: "free" }, false)).toBeNull();

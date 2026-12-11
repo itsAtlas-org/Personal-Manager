@@ -25,7 +25,6 @@ import { ConversationTitle } from "./components/ConversationTitle";
 import { CommandPalette } from "./components/CommandPalette";
 import { PeopleView } from "./components/people/PeopleView";
 import { MeetingDialog } from "./components/people/MeetingDialog";
-import { MeetStrip } from "./components/people/MeetStrip";
 import { peopleBadgeCount, useContactsAttention } from "./components/people/useContactsAttention";
 import { useOwedMeetings } from "./components/people/useOwedMeetings";
 import { forgetAllDrafts } from "./lib/meetingDrafts";
@@ -248,8 +247,8 @@ export default function App() {
    *  once; cleared as it's taken, like the Calendar's. A uid that names nobody opens the tab with
    *  nothing selected. */
   const [peopleReveal, setPeopleReveal] = useState<{ uid: string; nonce: number } | null>(null);
-  // The meetings owed a "who did you meet?" answer: one read for the strip, the People row's badge
-  // and the top of the People tab. Only once the store is open past every gate; re-read whenever
+  // The meetings owed a "who did you meet?" answer: one read for the Focus tab's panel, the People row's
+  // badge and the top of the People tab. Only once the store is open past every gate; re-read whenever
   // the open tab changes (PM works it out when it looks), on a calendar sync and on a people change.
   const storeOpen = !loading && !vaultNeedsUnlock && !vault?.fault && vaultLock?.active !== false;
   const owedMeetings = useOwedMeetings(storeOpen, view);
@@ -260,7 +259,7 @@ export default function App() {
   // goes when the store closes behind a lock, as the rest of the people data does.
   // The dialog's own list of guests goes with them, so it never comes back over a store that has
   // answered some of those meetings in the meantime.
-  /** The meetings the dialog is showing, when it is open (Review on the strip, or on the People tab). */
+  /** The meetings the dialog is showing, when it is open (Review on the People tab). */
   const [meetingDialog, setMeetingDialog] = useState<OwedMeeting[] | null>(null);
   useEffect(() => {
     if (!storeOpen) {
@@ -1252,15 +1251,6 @@ export default function App() {
             {/* The one-time On battery question (#432). App-wide, because the moment it matters is
                 whatever tab is open when the battery runs low; renders nothing until it is asked. */}
             <PowerConsentStrip status={localAi} />
-            {/* "Who did you meet?" after meetings with guests (spec 6.3). Not inside Settings: it can
-                wait until that closes. Non-modal and never focused, like the strip above. */}
-            {!showSettings && (
-              <MeetStrip
-                owed={owedMeetings.meetings}
-                zone={userZone}
-                onReview={() => setMeetingDialog(owedMeetings.meetings)}
-              />
-            )}
             {/* A browser sign-in in progress, with its link for another browser. Settings shows it
                 itself while open, as its scrim covers this; renders nothing otherwise. */}
             {!showSettings && <SignInStrip />}
@@ -1371,6 +1361,10 @@ export default function App() {
                       onOpenProject={openProject}
                       onAsk={askInChat}
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
+                      owed={owedMeetings.meetings}
+                      zone={userZone}
+                      onMeetingAnswered={owedMeetings.reload}
+                      onOpenPerson={openPerson}
                     />
                   </main>
                 ) : view === "project" && selectedProject ? (

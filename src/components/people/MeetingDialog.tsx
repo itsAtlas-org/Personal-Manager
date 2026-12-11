@@ -8,10 +8,8 @@
 // it opens in the main window, over the Calendar tab and in the pop-out Calendar alike.
 
 import { useEffect, useRef, useState } from "react";
-import { answerMeeting } from "../../lib/ipc";
-import { forgetDraft } from "../../lib/meetingDrafts";
 import { meetingKey } from "../../lib/meetings";
-import { errorWords } from "../../lib/people";
+import { skipOwedMeetings } from "../../lib/skipMeetings";
 import type { OwedMeeting } from "../../lib/types";
 import { Button, Callout, Dialog } from "../ui";
 import { MeetCard } from "./MeetCard";
@@ -65,25 +63,13 @@ export function MeetingDialog({
   async function skipAll() {
     setSkipping(true);
     setProblem(null);
-    const skipped = new Set<string>();
-    try {
-      for (const m of left) {
-        // A meeting with no iCal id can only be logged, so it stays.
-        if (m.uid === "") continue;
-        await answerMeeting(m.uid, m.start, [], "skipped", null, m.title);
-        skipped.add(meetingKey(m));
-        // A skipped card's unsaved ticks and note go with it.
-        forgetDraft(m);
-      }
-    } catch (err) {
-      setProblem(errorWords(err));
-    } finally {
-      setSkipping(false);
-      if (skipped.size > 0) {
-        answers.current += 1;
-        onAnswered?.();
-        drop(skipped);
-      }
+    const { skipped, problem: failed } = await skipOwedMeetings(left);
+    setProblem(failed);
+    setSkipping(false);
+    if (skipped.size > 0) {
+      answers.current += 1;
+      onAnswered?.();
+      drop(skipped);
     }
   }
 

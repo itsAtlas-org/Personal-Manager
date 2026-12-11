@@ -106,6 +106,11 @@ describe("the card's other wrappers", () => {
     expect(invokeMock).toHaveBeenCalledWith("event_guests", { guests });
   });
 
+  it("ask People for the guest field's matches with the typed text and a limit", async () => {
+    await ipc.peopleGuestMatches("ann", 6);
+    expect(invokeMock).toHaveBeenCalledWith("people_guest_matches", { query: "ann", limit: 6 });
+  });
+
   it("carry a person to the main window beside the view, and null where there is none", async () => {
     await ipc.showInMainWindow({ view: "people", person: "0123456789abcdef0123456789abcdef" });
     expect(invokeMock).toHaveBeenLastCalledWith("show_in_main_window", {

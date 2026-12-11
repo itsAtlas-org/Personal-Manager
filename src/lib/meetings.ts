@@ -1,16 +1,23 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// "Who did you meet?" (spec 6.3), the parts that need no screen: the strip's words and when it
-// stays quiet, the card's ticks, the fold of a long guest list, and the card a past event opens.
-// No IPC and no clock of their own (callers hand in `now`), so each is tested on its own.
+// "Who did you meet?" (spec 6.3), the parts that need no screen: when the question stays quiet, the
+// card's ticks, the fold of a long guest list, and the card a past event opens. No IPC and no clock
+// of their own (callers hand in `now`), so each is tested on its own.
 //
 // What "Not now" remembers lives on this device only: the civil day it was said on, in the user's
-// zone, and the meetings that were owed then. The strip comes back the next day, or at once when a
-// meeting is owed that wasn't. The answers themselves are stored by the backend, never here.
+// zone, and the meetings that were owed then. The Focus panel comes back the next day, or at once
+// when a meeting is owed that wasn't. The answers themselves are stored by the backend, never here.
 
 import { wallTimeOf } from "../kit/lib/wallTime";
-import type { CalendarEvent, EventGuests, OwedMeeting, OwedUnknownGuest, PersonRef } from "./types";
+import type {
+  CalendarEvent,
+  EventGuests,
+  GuestReply,
+  OwedMeeting,
+  OwedUnknownGuest,
+  PersonRef,
+} from "./types";
 
 /** More unknown guests than this fold behind "Show {n} more guests". */
 export const UNKNOWN_FOLD = 8;
@@ -34,7 +41,7 @@ export function civilToday(zone: string | null | undefined, now: Date): string {
   return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
 }
 
-// --- the strip --------------------------------------------------------------------------------------
+// --- the question ------------------------------------------------------------------------------------
 
 /** What a meeting is keyed on: the iCal id and the occurrence's start, as the backend keys answers. */
 export const meetingKey = (m: Pick<OwedMeeting, "uid" | "start">) => `${m.uid}\n${m.start}`;
@@ -65,7 +72,7 @@ export function writeDismissal(d: Dismissal): void {
   try {
     localStorage.setItem(MEET_DISMISS_KEY, JSON.stringify(d));
   } catch {
-    // Best-effort: without it the strip simply comes back at the next look.
+    // Best-effort: without it the question simply comes back at the next look.
   }
 }
 
@@ -74,9 +81,9 @@ export function dismissFor(owed: readonly OwedMeeting[], today: string): Dismiss
   return { on: today, keys: owed.map(meetingKey) };
 }
 
-/** Whether the strip shows: something is owed, and it isn't all covered by a "Not now" said today.
- *  A new meeting owed since, or the next day, brings it back. */
-export function stripVisible(
+/** Whether the question shows (Focus's "Who did you meet?" panel): something is owed, and it isn't
+ *  all covered by a "Not now" said today. A new meeting owed since, or the next day, brings it back. */
+export function questionVisible(
   owed: readonly OwedMeeting[],
   dismissal: Dismissal | null,
   today: string,
@@ -87,13 +94,6 @@ export function stripVisible(
   return owed.some((m) => !hidden.has(meetingKey(m)));
 }
 
-/** The strip's question (spec 9.3): one meeting names itself. */
-export function stripWords(owed: readonly OwedMeeting[]): string {
-  return owed.length === 1
-    ? `You had a meeting with guests: ${owed[0].title.trim() || "(no title)"}. Who did you meet?`
-    : `You had ${owed.length} meetings with guests recently. Who did you meet?`;
-}
-
 // --- the card ----------------------------------------------------------------------------------------
 
 /** A guest's line: the invite's name and address, or the address alone. */
@@ -102,10 +102,53 @@ export function guestLine(g: { name?: string; email: string }): string {
   return name !== "" && name !== g.email ? `${name} (${g.email})` : g.email;
 }
 
-/** The ticks a card starts with: everyone PM knows, no one it doesn't. Keys are `person:{id}` for a
- *  known guest, `guest:{email}` for an unknown one. */
-export function initialTicks(m: Pick<OwedMeeting, "known">): Set<string> {
-  return new Set(m.known.map((g) => personKey(g.id)));
+/** What a guest answered the invite, as the Calendar's guest list words it; null for none. */
+export function replyWord(reply: GuestReply | null): string | null {
+  switch (reply) {
+    case "yes":
+      return "accepted";
+    case "no":
+      return "declined";
+    case "maybe":
+      return "maybe";
+    case "awaiting":
+      return "no reply";
+    default:
+      return null;
+  }
+}
+
+/** The most an entry can name (the backend's `ENTRY_PEOPLE_MAX`): a card never starts with more ticks. */
+const TICK_MAX = 500;
+
+/** The ticks a card starts with (#1224): the guests who accepted the invite. Keys are
+ *  `person:{id}` for a known guest, `guest:{email}` for an unknown one.
+ *
+ *  1. Someone who declined is never ticked.
+ *  2. When at least one guest accepted (an unknown guest counts only where rule 4 ticks them), exactly the known guests who accepted are ticked: a "maybe"
+ *     or a guest who never answered stays unticked, with their reply shown to tick by hand.
+ *  3. When nobody accepted (nobody replied, an Outlook "none", a bare iCal ATTENDEE, a feed), replies
+ *     say nothing about who came, so it is the older rule less the decliners: every known guest.
+ *  4. A guest PM doesn't know who accepted is ticked only in a small meeting (at most
+ *     `UNKNOWN_FOLD` other guests) whose invite names the user, so one big meeting never creates a
+ *     crowd by accident and a feed that can't tell which guest is the user never ticks the user
+ *     (Save would add them to their own People). Someone in Trash is never ticked unasked. */
+export function initialTicks(
+  m: Pick<OwedMeeting, "known" | "unknown" | "you_listed">,
+): Set<string> {
+  const small = m.known.length + m.unknown.length <= UNKNOWN_FOLD;
+  const unknownTicked = (g: OwedUnknownGuest) =>
+    small && m.you_listed && g.reply === "yes" && g.trashed_id === null;
+  // An acceptance counts only from someone who can start ticked, so a crowd's lone unknown acceptor
+  // doesn't leave a card with no tick at all.
+  const anyYes = m.known.some((g) => g.reply === "yes") || m.unknown.some(unknownTicked);
+  const keys: string[] = [];
+  for (const g of m.known) {
+    if (g.reply === "no") continue;
+    if (!anyYes || g.reply === "yes") keys.push(personKey(g.id));
+  }
+  for (const g of m.unknown) if (unknownTicked(g)) keys.push(guestKey(g));
+  return new Set(keys.slice(0, TICK_MAX));
 }
 
 export const personKey = (id: number) => `person:${id}`;
@@ -188,5 +231,6 @@ export function cardForEvent(ev: CalendarEvent, guests: EventGuests): OwedMeetin
     recurs: !!ev.recurring || !!ev.series_id,
     known: guests.known,
     unknown: guests.unknown,
+    you_listed: guests.you_listed,
   };
 }

@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.219.0-alpha",
+    date: "2026-12-11",
+    highlights: [
+      '"Who did you meet?" no longer sits in a strip across the top of every tab. It is now a panel on the Focus tab, and a card on the meeting itself when you open it in the Calendar. Not now hides the panel until tomorrow, or until another meeting is waiting, and Panels on the Focus tab can switch it off.',
+      "Guests in People who accepted the invite now start ticked, so saving who you met is usually one press, and the others start unticked. If nobody accepted, everyone already in People starts ticked, as before, except anyone who declined.",
+      "When you invite people to an event in the Calendar, typing a name in Add guests now offers the matching people from People, with their email. Picking one adds the email, which is all your calendar receives.",
+    ],
+  },
+  {
     version: "3.218.5-alpha",
     date: "2026-12-11",
     highlights: [

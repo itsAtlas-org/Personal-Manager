@@ -6,7 +6,7 @@
 // its Undo, the record with its editor, label management (a deleted label can be undone) and the
 // links to projects, merging, the vCard import and export dialogs, and the timeline: the entry dialog
 // (log, edit) and the question before an entry is deleted live here, beside the other dialogs. The
-// meetings owed an answer come in as a prop (App reads them once for the strip, the badge and this
+// meetings owed an answer come in as a prop (App reads them once for the Focus panel, the badge and this
 // list) and "Review" hands them back to App, which owns the one meeting dialog.
 //
 // The tab router unmounts a view on every tab switch, so this holds no truth of its own: the list is
