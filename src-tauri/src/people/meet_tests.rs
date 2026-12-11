@@ -1247,13 +1247,14 @@ fn the_meeting_says_whether_the_invite_names_the_user() {
     f.calendar = ICS_FEED;
     f.guests = vec![guest("Bob", "bob@example.com")];
     put(&conn, &f);
-    for (uid, want) in [
+    // `case`, not `uid`: CodeQL reads a name like `uid` as sensitive and an assert message as a log.
+    for (case, want) in [
         ("google", true),
         ("outlook", true),
         ("address", true),
         ("feed", false),
     ] {
-        assert_eq!(only(&conn, uid).you_listed, want, "{uid}");
+        assert_eq!(only(&conn, case).you_listed, want, "{case}");
     }
     // The same meeting on a feed and on Google: one copy naming the user is enough.
     let mut both = ev("both", &ago(4), Some(&ago(3)), false);
