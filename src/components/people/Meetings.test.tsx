@@ -2,17 +2,23 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// "Who did you meet?" on screen (Contacts, slice 7b): the strip's two forms and both answers, the
-// dialog's cards (pre-ticks, guests PM doesn't know, someone in Trash, the fold at eight, "Someone
-// else…", Save, Skip, the series skip, Skip all and closing after the last card), and the card a
-// past event opens, with or without guests. The clock is pinned, expected clocks are built with
+// "Who did you meet?" on screen (Contacts, slice 7b): the dialog's cards (pre-ticks by reply, guests
+// PM doesn't know, someone in Trash, the fold at eight, "Someone else…", Save, Skip, the series
+// skip, Skip all and closing after the last card, the reply words at each Depth), and the card a
+// past event opens, with or without guests. The Focus panel has its own file (MeetPanel.test.tsx). The clock is pinned, expected clocks are built with
 // formatClock (CI is 12-hour en-US, the dev box en_GB), and every person is invented.
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatClock } from "../../lib/format";
 import { forgetAllDrafts } from "../../lib/meetingDrafts";
-import type { CalendarEvent, OwedMeeting, OwedUnknownGuest, PersonRow } from "../../lib/types";
+import type {
+  CalendarEvent,
+  OwedKnownGuest,
+  OwedMeeting,
+  OwedUnknownGuest,
+  PersonRow,
+} from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
   answerMeeting: vi.fn(),
@@ -28,8 +34,8 @@ vi.mock("../../lib/ipc", () => ipc);
 
 import { ThemeProvider } from "../../theme";
 import { EventMeetingDialog } from "./EventMeetingDialog";
+import { MeetCard } from "./MeetCard";
 import { MeetingDialog } from "./MeetingDialog";
-import { MeetStrip } from "./MeetStrip";
 
 const meeting = (over: Partial<OwedMeeting> = {}): OwedMeeting => ({
   uid: "evt-1@example.com",
@@ -40,13 +46,34 @@ const meeting = (over: Partial<OwedMeeting> = {}): OwedMeeting => ({
   recurs: false,
   known: [],
   unknown: [],
+  you_listed: true,
   ...over,
 });
 
-const ANN = { id: 3, display_name: "Ann Able", email: "ann@example.com" };
-const BEN = { id: 4, display_name: "Ben Bryce", email: "ben@example.com" };
-const NEWT: OwedUnknownGuest = { name: "Newt Nobody", email: "newt@example.com", trashed_id: null };
-const TESS: OwedUnknownGuest = { name: "Tess Trashed", email: "tess@example.com", trashed_id: 8 };
+const ANN: OwedKnownGuest = {
+  id: 3,
+  display_name: "Ann Able",
+  email: "ann@example.com",
+  reply: null,
+};
+const BEN: OwedKnownGuest = {
+  id: 4,
+  display_name: "Ben Bryce",
+  email: "ben@example.com",
+  reply: null,
+};
+const NEWT: OwedUnknownGuest = {
+  name: "Newt Nobody",
+  email: "newt@example.com",
+  reply: null,
+  trashed_id: null,
+};
+const TESS: OwedUnknownGuest = {
+  name: "Tess Trashed",
+  email: "tess@example.com",
+  reply: null,
+  trashed_id: 8,
+};
 
 const row = (id: number, name: string): PersonRow => ({
   id,
@@ -72,11 +99,11 @@ beforeEach(() => {
   forgetAllDrafts();
   localStorage.clear();
   vi.useFakeTimers({ toFake: ["Date"] });
-  // Pinned by instant, and the strip is given a UTC zone, so no machine zone moves "today".
+  // Pinned by instant, so no machine zone moves "today".
   vi.setSystemTime(new Date("2026-11-26T12:00:00Z"));
   ipc.answerMeeting.mockResolvedValue({ interaction: 1, created: 0, restored: 0 });
   ipc.owedMeetings.mockResolvedValue([]);
-  ipc.eventGuests.mockResolvedValue({ known: [], unknown: [] });
+  ipc.eventGuests.mockResolvedValue({ known: [], unknown: [], you_listed: false });
   ipc.searchPeople.mockResolvedValue([]);
   ipc.getPerson.mockResolvedValue({ uid: "0".repeat(31) + "3" });
 });
@@ -84,73 +111,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-});
-
-describe("the strip", () => {
-  it("asks about several meetings with Review and Not now, and takes no focus", () => {
-    const onReview = vi.fn();
-    wrap(
-      <MeetStrip
-        owed={[meeting(), meeting({ uid: "b" }), meeting({ uid: "c" })]}
-        onReview={onReview}
-      />,
-    );
-    expect(
-      screen.getByText("You had 3 meetings with guests recently. Who did you meet?"),
-    ).toBeTruthy();
-    // Non-modal and never focused: a stray Enter can't answer it.
-    expect(document.activeElement).toBe(document.body);
-    fireEvent.click(screen.getByRole("button", { name: "Review" }));
-    expect(onReview).toHaveBeenCalledOnce();
-    expect(screen.getByRole("button", { name: "Not now" })).toBeTruthy();
-  });
-
-  it("names the meeting when there is one", () => {
-    wrap(<MeetStrip owed={[meeting({ title: "Roadmap chat" })]} onReview={() => {}} />);
-    expect(
-      screen.getByText("You had a meeting with guests: Roadmap chat. Who did you meet?"),
-    ).toBeTruthy();
-  });
-
-  it("draws nothing when nothing is owed", () => {
-    const { container } = wrap(<MeetStrip owed={[]} onReview={() => {}} />);
-    expect(container.textContent).toBe("");
-  });
-
-  it("hides on Not now until tomorrow, in the user's zone, and survives a remount", () => {
-    const owed = [meeting()];
-    const first = wrap(<MeetStrip owed={owed} zone="Etc/UTC" onReview={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
-    expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
-    first.unmount();
-    // The same day, a fresh mount (a tab switch, a restart): still hidden.
-    wrap(<MeetStrip owed={owed} zone="Etc/UTC" onReview={() => {}} />);
-    expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
-    cleanup();
-    // Tomorrow in that zone: back.
-    vi.setSystemTime(new Date("2026-11-27T01:00:00Z"));
-    wrap(<MeetStrip owed={owed} zone="Etc/UTC" onReview={() => {}} />);
-    expect(screen.getByRole("button", { name: "Review" })).toBeTruthy();
-  });
-
-  it("comes back at once when a new meeting becomes owed", () => {
-    const owed = [meeting()];
-    const { rerender } = wrap(<MeetStrip owed={owed} zone="Etc/UTC" onReview={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
-    expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
-    rerender(
-      <ThemeProvider>
-        <MeetStrip
-          owed={[...owed, meeting({ uid: "evt-2@example.com" })]}
-          zone="Etc/UTC"
-          onReview={() => {}}
-        />
-      </ThemeProvider>,
-    );
-    expect(
-      screen.getByText("You had 2 meetings with guests recently. Who did you meet?"),
-    ).toBeTruthy();
-  });
 });
 
 describe("the meeting dialog's cards", () => {
@@ -210,6 +170,7 @@ describe("the meeting dialog's cards", () => {
     const ten = Array.from({ length: 10 }, (_, i) => ({
       name: `Guest ${i}`,
       email: `guest${i}@example.com`,
+      reply: null,
       trashed_id: null,
     }));
     dialog([meeting({ unknown: ten })]);
@@ -454,7 +415,12 @@ describe("what a card keeps while its dialog is closed", () => {
     view.unmount();
     // Newt was added to People meanwhile (known, so ticked as a fresh card has them); Ann stays off.
     open([
-      meeting({ known: [ANN, { id: 7, display_name: "Newt Nobody", email: "newt@example.com" }] }),
+      meeting({
+        known: [
+          ANN,
+          { id: 7, display_name: "Newt Nobody", email: "newt@example.com", reply: null },
+        ],
+      }),
     ]);
     expect(tick("Ann Able was there")).toBe(false);
     expect(tick("Newt Nobody was there")).toBe(true);
@@ -543,7 +509,7 @@ describe("Log who you met on a past event", () => {
   });
 
   it("builds the card from the event's own guests when PM wouldn't have asked", async () => {
-    ipc.eventGuests.mockResolvedValue({ known: [ANN], unknown: [NEWT] });
+    ipc.eventGuests.mockResolvedValue({ known: [ANN], unknown: [NEWT], you_listed: true });
     const ev = event();
     wrap(<EventMeetingDialog event={ev} onClose={() => {}} />);
     await screen.findByRole("region", { name: "Meeting Coffee" });
@@ -572,7 +538,7 @@ describe("Log who you met on a past event", () => {
   });
 
   it("can only log an event with no iCal id: no Skip, and no answer row is promised", async () => {
-    ipc.eventGuests.mockResolvedValue({ known: [ANN], unknown: [] });
+    ipc.eventGuests.mockResolvedValue({ known: [ANN], unknown: [], you_listed: true });
     wrap(<EventMeetingDialog event={event({ uid: null })} onClose={() => {}} />);
     await screen.findByRole("region", { name: "Meeting Coffee" });
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
@@ -582,12 +548,142 @@ describe("Log who you met on a past event", () => {
   });
 
   it("says so when the guests can't be read, and tries again", async () => {
-    ipc.eventGuests.mockRejectedValueOnce("nope").mockResolvedValue({ known: [], unknown: [] });
+    ipc.eventGuests
+      .mockRejectedValueOnce("nope")
+      .mockResolvedValue({ known: [], unknown: [], you_listed: false });
     wrap(<EventMeetingDialog event={event()} onClose={() => {}} />);
     expect(await screen.findByText("nope")).toBeTruthy();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     });
     expect(await screen.findByRole("region", { name: "Meeting Coffee" })).toBeTruthy();
+  });
+});
+
+describe("who starts ticked, and what each guest answered (#1224)", () => {
+  const known = (id: number, name: string, reply: OwedKnownGuest["reply"]): OwedKnownGuest => ({
+    id,
+    display_name: name,
+    email: `${name.split(" ")[0].toLowerCase()}@example.com`,
+    reply,
+  });
+  const open = (m: OwedMeeting) => wrap(<MeetingDialog meetings={[m]} onClose={() => {}} />);
+  const tick = (name: string) =>
+    (screen.getByRole("checkbox", { name }) as HTMLInputElement).checked;
+  /** What a tick is described by (its `aria-describedby` text), hidden or not. */
+  const describedBy = (name: string) =>
+    (screen.getByRole("checkbox", { name }).getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .filter((id) => id !== "")
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+
+  it("ticks the guests who accepted and leaves a maybe, a no reply and a no unticked", () => {
+    open(
+      meeting({
+        known: [
+          known(1, "Ann Able", "yes"),
+          known(2, "Ben Bryce", "maybe"),
+          known(3, "Cy Cole", "awaiting"),
+          known(4, "Dee Dunn", "no"),
+        ],
+      }),
+    );
+    expect(tick("Ann Able was there")).toBe(true);
+    expect(tick("Ben Bryce was there")).toBe(false);
+    expect(tick("Cy Cole was there")).toBe(false);
+    expect(tick("Dee Dunn was there")).toBe(false);
+  });
+
+  it("ticks a guest PM doesn't know who accepted a small meeting that names the user", () => {
+    open(meeting({ known: [ANN], unknown: [{ ...NEWT, reply: "yes" }] }));
+    // Nobody else said yes, so Ann (no reply) is not ticked, but Newt who accepted is.
+    expect(tick("Ann Able was there")).toBe(false);
+    expect(tick("Newt Nobody (newt@example.com) was there")).toBe(true);
+  });
+
+  it("leaves that guest unticked when the invite doesn't name the user", () => {
+    open(meeting({ you_listed: false, unknown: [{ ...NEWT, reply: "yes" }] }));
+    expect(tick("Newt Nobody (newt@example.com) was there")).toBe(false);
+  });
+
+  it("saves the ticked guests with one press", async () => {
+    open(meeting({ known: [known(3, "Ann Able", "yes"), known(4, "Ben Bryce", "maybe")] }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(ipc.answerMeeting).toHaveBeenCalled());
+    expect(ipc.answerMeeting.mock.calls[0][2]).toEqual([{ id: 3 }]);
+  });
+
+  it("shows each guest's reply word beside them at the standard depth", () => {
+    open(
+      meeting({
+        known: [known(1, "Ann Able", "yes"), known(2, "Ben Bryce", "awaiting")],
+        unknown: [
+          { ...NEWT, reply: "no" },
+          { ...TESS, reply: null },
+        ],
+      }),
+    );
+    const guests = screen.getByRole("list", { name: "Guests in People" });
+    expect(within(guests).getByText("accepted")).toBeTruthy();
+    expect(within(guests).getByText("no reply")).toBeTruthy();
+    expect(within(guests).getByText("ann@example.com")).toBeTruthy();
+    const others = screen.getByRole("list", { name: "Not in People yet" });
+    expect(within(others).getByText("declined")).toBeTruthy();
+    // A guest the calendar gave no reply for shows no word.
+    expect(within(others).queryByText("no reply")).toBeNull();
+  });
+
+  it("leaves the reply words and addresses out at the minimal depth", () => {
+    localStorage.setItem("pm:theme:depth", "min");
+    open(
+      meeting({
+        known: [known(1, "Ann Able", "yes")],
+        unknown: [{ ...NEWT, reply: "no" }],
+      }),
+    );
+    // Nothing of them is drawn, but the ticks still say them to a screen reader.
+    const unseen = { ignore: "[hidden]" };
+    expect(screen.queryByText("accepted", unseen)).toBeNull();
+    expect(screen.queryByText("declined", unseen)).toBeNull();
+    expect(screen.queryByText("ann@example.com")).toBeNull();
+    expect(describedBy("Ann Able was there")).toBe("accepted");
+    expect(describedBy("Newt Nobody (newt@example.com) was there")).toBe("declined");
+    // The ticks are the same at every depth.
+    expect(tick("Ann Able was there")).toBe(true);
+  });
+
+  it("describes each tick by the guest's reply, and 'In Trash', whatever the depth", () => {
+    open(
+      meeting({
+        known: [
+          known(1, "Ann Able", "yes"),
+          known(2, "Ben Bryce", "maybe"),
+          known(3, "Cy Cole", null),
+        ],
+        unknown: [{ ...NEWT, reply: "no", trashed_id: 9 }],
+      }),
+    );
+    expect(describedBy("Ann Able was there")).toBe("accepted");
+    expect(describedBy("Ben Bryce was there")).toBe("maybe");
+    // No reply from the calendar: nothing to say.
+    expect(describedBy("Cy Cole was there")).toBe("");
+    expect(describedBy("Newt Nobody (newt@example.com) was there")).toBe("In Trash declined");
+  });
+
+  it("draws a bare card with no box, and no header when asked", () => {
+    const { rerender } = wrap(
+      <MeetCard meeting={meeting({ known: [ANN] })} bare onAnswered={() => {}} />,
+    );
+    const bare = screen.getByRole("region", { name: "Meeting Standup" });
+    expect(bare.className).not.toContain("border");
+    expect(within(bare).getByRole("heading", { level: 3 }).textContent).toBe("Standup");
+    rerender(
+      <ThemeProvider>
+        <MeetCard meeting={meeting({ known: [ANN] })} bare hideHeader onAnswered={() => {}} />
+      </ThemeProvider>,
+    );
+    expect(screen.queryByRole("heading", { level: 3 })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Ann Able was there" })).toBeTruthy();
   });
 });

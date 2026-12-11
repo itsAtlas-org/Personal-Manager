@@ -2242,6 +2242,7 @@ pub fn run() {
             commands::discard_vcard_preview,
             commands::export_people,
             commands::search_people,
+            commands::people_guest_matches,
             commands::list_timeline,
             commands::add_interaction,
             commands::update_interaction,

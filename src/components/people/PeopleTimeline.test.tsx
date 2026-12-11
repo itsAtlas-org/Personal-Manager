@@ -119,6 +119,7 @@ const owedMeeting = (over: Partial<OwedMeeting> = {}): OwedMeeting => ({
   recurs: false,
   known: [],
   unknown: [],
+  you_listed: true,
   ...over,
 });
 

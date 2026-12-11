@@ -24,13 +24,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "3.218.6-alpha",
+    version: "3.219.1-alpha",
     date: "2026-12-11",
     highlights: [
       "The model named at the bottom of the sidebar, and its +N, now update as soon as a reply skips a model in your list that isn't working. Before, they kept the old state until you opened and closed Settings.",
       "In the Calendar's Day view, the Days box in the header is no longer taller than the Previous, Today and Next buttons beside it.",
       "With Local AI on another machine, the Local AI tab now calls it your Local AI server in every sentence, as the model lists do.",
       "Opening Settings from Search (Ctrl+K) and closing it with Escape now puts the keyboard back where it was before. Before, it was left on nothing.",
+    ],
+  },
+  {
+    version: "3.219.0-alpha",
+    date: "2026-12-11",
+    highlights: [
+      '"Who did you meet?" no longer sits in a strip across the top of every tab. It is now a panel on the Focus tab, and a card on the meeting itself when you open it in the Calendar. Not now hides the panel until tomorrow, or until another meeting is waiting, and Panels on the Focus tab can switch it off.',
+      "Guests in People who accepted the invite now start ticked, so saving who you met is usually one press, and the others start unticked. If nobody accepted, everyone already in People starts ticked, as before, except anyone who declined.",
+      "When you invite people to an event in the Calendar, typing a name in Add guests now offers the matching people from People, with their email. Picking one adds the email, which is all your calendar receives.",
     ],
   },
   {

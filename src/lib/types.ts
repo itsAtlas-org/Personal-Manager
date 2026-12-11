@@ -4306,18 +4306,25 @@ export interface InteractionDraft {
   event?: InteractionEventLink | null;
 }
 
-/** A guest PM knows (someone in People, not in Trash): pre-ticked on the card. */
+/** What a guest answered the invite (`people::meet::Reply`); null when the calendar says nothing PM
+ *  understands (a bare iCal ATTENDEE, an unknown word). */
+export type GuestReply = "yes" | "no" | "maybe" | "awaiting";
+
+/** A guest PM knows (someone in People, not in Trash): pre-ticked on the card when they accepted. */
 export interface OwedKnownGuest {
   id: number;
   display_name: string;
   email: string;
+  reply: GuestReply | null;
 }
 
-/** A guest PM doesn't know: listed unticked under "Not in People yet". */
+/** A guest PM doesn't know: listed under "Not in People yet", unticked unless they accepted a small
+ *  meeting that names the user. */
 export interface OwedUnknownGuest {
   /** The name on the invite (empty when it has none). */
   name: string;
   email: string;
+  reply: GuestReply | null;
   /** Set when the address belongs only to someone in Trash: say "In Trash", and ticking them
    *  sends `{ id }` so they come back instead of a second person being made. */
   trashed_id: number | null;
@@ -4336,12 +4343,28 @@ export interface OwedMeeting {
   recurs: boolean;
   known: OwedKnownGuest[];
   unknown: OwedUnknownGuest[];
+  /** The invite names the user (Google's `self`, or a guest at one of their account addresses). */
+  you_listed: boolean;
 }
 
 /** An event's guests sorted for the card (`people::meet::EventGuests`). */
 export interface EventGuests {
   known: OwedKnownGuest[];
   unknown: OwedUnknownGuest[];
+  you_listed: boolean;
+}
+
+/** One address of a person whose name, nickname, former name, email or company matched what the
+ *  guest field holds (`people::guest_matches::GuestMatch`). */
+export interface PeopleGuestMatch {
+  id: number;
+  /** The person's display name. */
+  name: string;
+  email: string;
+  /** The address's label ("work", "home"), when it has one. */
+  label: string | null;
+  /** The person's first address. */
+  primary: boolean;
 }
 
 /** Who a card ticked: someone in People (also one in Trash, who is brought back) or a new guest. */

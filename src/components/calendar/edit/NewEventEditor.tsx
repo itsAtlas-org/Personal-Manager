@@ -158,6 +158,8 @@ interface Props {
   /** People already in the user's calendars, for the guest box (worked out by the calendar).
    *  Required, so a caller can't leave the box without them unnoticed. */
   suggestions: readonly GuestSuggestion[];
+  /** People matching what the guest field holds (#1224), from CalendarView. */
+  guestsFromPeople?: (query: string) => Promise<GuestSuggestion[]>;
   colorOf: (calendarId: string) => string;
   shapeOf: (calendarId: string) => number | undefined;
   /** Filled in with a way to bring this editor's title into focus: a second "+ New event" focuses
@@ -250,6 +252,7 @@ export function NewEventEditor({
   overview,
   hidden,
   suggestions,
+  guestsFromPeople,
   colorOf,
   shapeOf,
   focusRef,
@@ -952,6 +955,7 @@ export function NewEventEditor({
             base={NEW_EVENT_BASE.guests}
             perms={draft.guest_perms}
             suggestions={suggestions}
+            fromPeople={guestsFromPeople}
             me={account}
             organizer={target?.calendar.remote_id ?? null}
             disabled={locked}

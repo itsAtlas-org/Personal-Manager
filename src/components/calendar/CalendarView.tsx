@@ -41,6 +41,7 @@ import {
   onCalendarSynced,
   onCalendarWriteLanded,
   onTasksChanged,
+  peopleGuestMatches,
   requestCalendarAccess,
   syncCalendar,
 } from "../../lib/ipc";
@@ -72,7 +73,7 @@ import {
   type EventKinds,
 } from "../../lib/calendarFilters";
 import { askOwnerFor, copyRank, duplicable, eventRights } from "../../lib/calendarEdit/editReasons";
-import { guestSuggestions } from "../../lib/calendarEdit/guests";
+import { guestSuggestions, type GuestSuggestion } from "../../lib/calendarEdit/guests";
 import { applyPending, DEFAULT_LENGTH_MIN, dragCapability } from "../../lib/calendarDrag";
 import {
   markDeclined,
@@ -267,6 +268,20 @@ let leftQuick: LeftDraft | null = null;
 const leaveQuick = (left: LeftDraft) => {
   leftQuick = left;
 };
+
+/** The guest box's lookup in People (#1224): the addresses of people whose name, nickname, former
+ *  name, email or company holds what was typed, as suggestions. Only the address is ever sent to the
+ *  calendar; the name is PM's, for the list. */
+async function guestsFromPeople(query: string): Promise<GuestSuggestion[]> {
+  const rows = await peopleGuestMatches(query, 6);
+  return rows.map((r) => ({
+    email: r.email,
+    name: r.name,
+    count: 0,
+    source: "people" as const,
+    detail: r.label,
+  }));
+}
 
 /** How many days the grid shows for a view. Week is 7 by definition; Day is the user's chosen
  *  width (1-6). Anything else isn't a day grid. */
@@ -2331,6 +2346,7 @@ export function CalendarView({
           calendar={overview?.calendars.find((c) => c.id === editing.calendar_id) ?? null}
           account={accountOf(editing)}
           suggestions={suggestions}
+          guestsFromPeople={guestsFromPeople}
           milestone={
             editing.uid
               ? (milestones.find((m) => m.event_uid && m.event_uid === editing.uid) ?? null)
@@ -2372,6 +2388,7 @@ export function CalendarView({
           overview={overview}
           hidden={hidden}
           suggestions={suggestions}
+          guestsFromPeople={guestsFromPeople}
           colorOf={colorOf}
           shapeOf={shapeOf}
           focusRef={focusCreateRef}

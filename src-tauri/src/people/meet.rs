@@ -19,6 +19,11 @@
 //! - **One entry per occurrence.** The same meeting on two calendars is one card, keyed on the iCal
 //!   id and the occurrence's start (every occurrence of a series shares an id). It counts as declined
 //!   only when every copy that names the user says so, as the Calendar tab strikes a merged row.
+//! - **Replies ride along** (#1224). Each guest carries what the invite says they answered
+//!   ([`Reply`]), so the card can start with the people who accepted ticked. It is the calendar's own
+//!   word, never a guess: Google's `responseStatus`, Microsoft's `status.response`, an iCal PARTSTAT.
+//!   The meeting also says whether the invite names the user (`you_listed`), which tells the card
+//!   whether an address it can't place (a feed with no account) might be the user's own.
 //! - **Guest lists decode in Rust through `text_at`**, never SQL `LIKE` or `json_each`: rows over a
 //!   year old keep them as compressed blobs. A guest with no email can't be matched or added and is
 //!   left out.
@@ -59,21 +64,79 @@ const ORDINARY: &str = "default";
 
 // --- types ---------------------------------------------------------------------------------------
 
-/// A guest PM knows: someone in People (not in Trash) whose email matches the invite. Pre-ticked.
+/// What a guest answered the invite, in the words the Calendar's guest list uses. The wire words
+/// are the lower-case names; a guest who answered nothing the calendar understands has no reply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Reply {
+    Yes,
+    No,
+    Maybe,
+    Awaiting,
+}
+
+impl Reply {
+    /// How sure a reply is, for choosing between two copies of the same meeting: an answer over a
+    /// bare "no reply" over nothing.
+    fn weight(reply: Option<Reply>) -> u8 {
+        match reply {
+            Some(Reply::Yes | Reply::No | Reply::Maybe) => 2,
+            Some(Reply::Awaiting) => 1,
+            None => 0,
+        }
+    }
+}
+
+/// The more definite of two replies; a tie keeps the first (`src/lib/calendarEdit/guests.ts`'s
+/// `replyOf` is the same table).
+fn firmer(a: Option<Reply>, b: Option<Reply>) -> Option<Reply> {
+    if Reply::weight(b) > Reply::weight(a) {
+        b
+    } else {
+        a
+    }
+}
+
+/// A guest's reply as the calendar stored it: Google's words, Microsoft's (`tentativelyAccepted`,
+/// `notResponded`, `none`) and an iCal feed's normalised ones. Whoever called the meeting meant to
+/// be there, so an organiser counts as yes unless they plainly declined; a word PM doesn't know, or
+/// none, is no reply at all.
+fn reply_of(a: &Attendee) -> Option<Reply> {
+    let word = match a.response.as_deref() {
+        Some("accepted") => Some(Reply::Yes),
+        Some("declined") => Some(Reply::No),
+        Some("tentative" | "tentativelyAccepted") => Some(Reply::Maybe),
+        Some("needsAction" | "notResponded" | "none") => Some(Reply::Awaiting),
+        Some("organizer") => Some(Reply::Yes),
+        _ => None,
+    };
+    if a.organizer && word != Some(Reply::No) {
+        return Some(Reply::Yes);
+    }
+    word
+}
+
+/// A guest PM knows: someone in People (not in Trash) whose email matches the invite. Pre-ticked
+/// when they accepted (the card decides; see `initialTicks`).
 #[derive(Clone, Serialize)]
 pub struct KnownGuest {
     pub id: i64,
     pub display_name: String,
     /// The address on the invite.
     pub email: String,
+    /// What they answered the invite.
+    pub reply: Option<Reply>,
 }
 
-/// A guest PM doesn't know. Listed unticked, so one big meeting never creates a crowd by accident.
+/// A guest PM doesn't know. Unticked unless they accepted a small meeting that names the user, so
+/// one big meeting never creates a crowd by accident.
 #[derive(Clone, Serialize)]
 pub struct UnknownGuest {
     /// The name on the invite (empty when it has none).
     pub name: String,
     pub email: String,
+    /// What they answered the invite.
+    pub reply: Option<Reply>,
     /// Set when this address belongs only to someone in Trash: the card says "In Trash", and ticking
     /// them brings that person back (send `{ id }`) instead of making a second one.
     pub trashed_id: Option<i64>,
@@ -94,6 +157,9 @@ pub struct OwedMeeting {
     pub recurs: bool,
     pub known: Vec<KnownGuest>,
     pub unknown: Vec<UnknownGuest>,
+    /// The invite names the user (Google's `self`, or a guest at one of their account addresses).
+    /// False for a feed that can't say which guest is them.
+    pub you_listed: bool,
 }
 
 impl std::fmt::Debug for OwedMeeting {
@@ -215,28 +281,46 @@ fn is_other_human(a: &Attendee, mine: &HashSet<String>) -> bool {
 struct Guest {
     name: String,
     email: String,
+    reply: Option<Reply>,
+}
+
+/// Whether one copy of an event names the user: a guest Google marks `self`, one at an account
+/// address, or the calendar's own account.
+fn names_the_user(list: &[Attendee], acct: Option<&str>, mine: &HashSet<String>) -> bool {
+    the_user(list, acct).is_some()
+        || list
+            .iter()
+            .any(|a| a.is_self || address_of(a).is_some_and(|e| mine.contains(&email_key(e))))
 }
 
 /// Add the other human guests of one copy of an event to `into`, once per address (the same meeting
 /// on two calendars names the same people), cleaned and clipped. Google lists a meeting's organiser
 /// among its guests and the Outlook parser adds them the same way (`graph_attendees`); an iCal feed
 /// names whoever its ATTENDEE lines name.
+/// `at` maps each address already in `into` to its place there, so a second copy of the same guest
+/// keeps the firmer of the two replies.
 fn add_guests(
     into: &mut Vec<Guest>,
-    keys: &mut HashSet<String>,
+    at: &mut HashMap<String, usize>,
     list: &[Attendee],
     mine: &HashSet<String>,
 ) {
     for a in list.iter().filter(|a| is_other_human(a, mine)) {
         let email = clip(&clean_text(address_of(a).unwrap_or_default()), VALUE_MAX);
-        if keys.insert(email_key(&email)) {
-            into.push(Guest {
-                name: clip(
-                    &clean_text(a.name.as_deref().unwrap_or_default()),
-                    VALUE_MAX,
-                ),
-                email,
-            });
+        let reply = reply_of(a);
+        match at.get(&email_key(&email)) {
+            Some(&i) => into[i].reply = firmer(into[i].reply, reply),
+            None => {
+                at.insert(email_key(&email), into.len());
+                into.push(Guest {
+                    name: clip(
+                        &clean_text(a.name.as_deref().unwrap_or_default()),
+                        VALUE_MAX,
+                    ),
+                    email,
+                    reply,
+                });
+            }
         }
     }
 }
@@ -272,23 +356,27 @@ fn split_guests(
 ) -> Result<(Vec<KnownGuest>, Vec<UnknownGuest>)> {
     let mut known: Vec<KnownGuest> = Vec::new();
     let mut unknown = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen: HashMap<i64, usize> = HashMap::new();
     for g in guests {
         let hit = match_address(conn, &email_key(&g.email))?;
         match hit.live {
-            Some((id, display_name)) => {
-                // A person with two invited addresses is one tick.
-                if seen.insert(id) {
+            Some((id, display_name)) => match seen.get(&id) {
+                // A person with two invited addresses is one tick, with the firmer reply.
+                Some(&i) => known[i].reply = firmer(known[i].reply, g.reply),
+                None => {
+                    seen.insert(id, known.len());
                     known.push(KnownGuest {
                         id,
                         display_name,
                         email: g.email.clone(),
+                        reply: g.reply,
                     });
                 }
-            }
+            },
             None => unknown.push(UnknownGuest {
                 name: g.name.clone(),
                 email: g.email.clone(),
+                reply: g.reply,
                 trashed_id: hit.trashed,
             }),
         }
@@ -301,6 +389,8 @@ fn split_guests(
 pub struct EventGuests {
     pub known: Vec<KnownGuest>,
     pub unknown: Vec<UnknownGuest>,
+    /// The invite names the user, as on [`OwedMeeting`].
+    pub you_listed: bool,
 }
 
 /// The most guests of one event the card looks up (the most an entry can name).
@@ -313,10 +403,14 @@ const EVENT_GUESTS_MAX: usize = ENTRY_PEOPLE_MAX;
 pub fn event_guests(conn: &Connection, list: &[Attendee]) -> Result<EventGuests> {
     let mine = my_addresses(conn)?;
     let mut guests = Vec::new();
-    add_guests(&mut guests, &mut HashSet::new(), list, &mine);
+    add_guests(&mut guests, &mut HashMap::new(), list, &mine);
     guests.truncate(EVENT_GUESTS_MAX);
     let (known, unknown) = split_guests(conn, &guests)?;
-    Ok(EventGuests { known, unknown })
+    Ok(EventGuests {
+        known,
+        unknown,
+        you_listed: names_the_user(list, None, &mine),
+    })
 }
 
 // --- what is owed -----------------------------------------------------------------------------------
@@ -330,7 +424,9 @@ struct Occurrence {
     all_day: bool,
     recurs: bool,
     guests: Vec<Guest>,
-    guest_keys: HashSet<String>,
+    guest_at: HashMap<String, usize>,
+    /// Some copy lists the user by `self` or an account address.
+    you_listed: bool,
     /// Some copy names the user, and every copy that does says they declined.
     named: bool,
     all_declined: bool,
@@ -393,7 +489,8 @@ pub fn owed_meetings_at(
                     all_day: false,
                     recurs: false,
                     guests: Vec::new(),
-                    guest_keys: HashSet::new(),
+                    guest_at: HashMap::new(),
+                    you_listed: false,
                     named: false,
                     all_declined: true,
                 });
@@ -412,7 +509,8 @@ pub fn owed_meetings_at(
             o.named = true;
             o.all_declined &= me.response.as_deref() == Some("declined");
         }
-        add_guests(&mut o.guests, &mut o.guest_keys, &list, &mine);
+        o.you_listed |= names_the_user(&list, acct.as_deref(), &mine);
+        add_guests(&mut o.guests, &mut o.guest_at, &list, &mine);
     }
     drop(rows);
     drop(stmt);
@@ -436,6 +534,7 @@ pub fn owed_meetings_at(
         }
         let (known, unknown) = split_guests(conn, &o.guests)?;
         let ended = ended_at(&o, zone);
+        let you_listed = o.you_listed;
         owed.push((
             ended,
             OwedMeeting {
@@ -447,6 +546,7 @@ pub fn owed_meetings_at(
                 recurs: o.recurs,
                 known,
                 unknown,
+                you_listed,
             },
         ));
     }

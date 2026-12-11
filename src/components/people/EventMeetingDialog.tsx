@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// "Log who you met" on one calendar event (spec 6.3): the same card the strip's Review shows, for
+// "Log who you met" on one calendar event (spec 6.3): the same card Review shows, for
 // the one occurrence, whether or not PM would have asked about it (an answered or skipped meeting,
 // one older than 14 days, one with no guests at all). An occurrence that is on the owed list uses
 // that card as it is; any other is built from the event's own guests, sorted by the backend the way
