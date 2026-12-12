@@ -256,6 +256,43 @@ describe("the Usage tab's honest figures", () => {
     expect(within(await tableRow("old/model")).getByText("Before PM recorded this")).toBeTruthy();
   });
 
+  it("keeps a gap left of every number column and a token pair on one line (#1246)", async () => {
+    // jsdom has no layout, so this pins the classes that make the gap: without a left pad, "4" and
+    // "8,302 / 578" in neighbouring right-aligned cells read as "48,302 / 578".
+    costSummary.mockResolvedValue({
+      ...summary([line({ model: "qwen/short", request_count: 4, prompt_tokens: 8302 })]),
+      by_mod: [
+        {
+          mod_id: "acme.x",
+          name: "Acme",
+          request_count: 6,
+          prompt_tokens: 6116,
+          completion_tokens: 554,
+          cost_usd: null,
+          partial: false,
+        },
+      ],
+    });
+    render(<AiModelsSettings />);
+    const modelTable = (await tableRow("qwen/short")).closest("table")!;
+    const modTable = (await screen.findByText("Acme")).closest("table")!;
+    for (const [table, firstNumber] of [
+      [modelTable, 2],
+      [modTable, 1],
+    ] as const) {
+      for (const tr of Array.from(table.querySelectorAll("tr"))) {
+        const cells = Array.from(tr.children);
+        cells.slice(firstNumber).forEach((cell) => {
+          expect(cell.className).toMatch(/(^|\s)pl-3(\s|$)/);
+          expect(cell.className).toMatch(/(^|\s)whitespace-nowrap(\s|$)/);
+        });
+      }
+      // The name column is the one that gives way, so the table stays inside Settings.
+      const nameCell = table.querySelector("tbody tr td")!;
+      expect(nameCell.className).toMatch(/(^|\s)wrap-anywhere(\s|$)/);
+    }
+  });
+
   it("shows what the cache and the thinking did, and the refusals, under a model", async () => {
     costSummary.mockResolvedValue(
       summary([

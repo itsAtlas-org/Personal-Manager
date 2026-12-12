@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.221.1-alpha",
+    date: "2026-12-12",
+    highlights: [
+      "In Settings › AI & Models › Usage & cost, the Reqs, Tokens and Cost columns no longer run into each other: a short request count could sit flush against the tokens beside it, so 4 and 8,302 read as 48,302. Each number now keeps a gap and stays on one line, and a long model name wraps instead.",
+    ],
+  },
+  {
     version: "3.221.0-alpha",
     date: "2026-12-12",
     release: true,
