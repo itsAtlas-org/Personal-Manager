@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.219.2-alpha",
+    date: "2026-12-11",
+    highlights: [
+      "A mod's tab now takes its title from the bar PM draws across the top: the mod's name, at the size of PM's own page titles, beside the Mod label, its kind and About this mod, in a slimmer bar. The Mod label and the kind are what tell a mod's page from one of PM's own.",
+      "The Pinboard and the Document Map no longer repeat their names under that bar, so they have more room. That comes as an update to each of them (Pinboard 1.0.3, Document Map 1.1.1), along with these Pinboard fixes: scrollbars no longer stay on after every card fits again, and in a note's text, Esc then Tab now leaves the note, so the keyboard can reach the format buttons.",
+    ],
+  },
+  {
     version: "3.219.1-alpha",
     date: "2026-12-11",
     highlights: [

@@ -88,6 +88,56 @@ describe("NoteEditor", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  // #1234: Escape then Tab leaves the note, whatever Tab would have done there.
+  describe("leaving the note with the keyboard (#1234)", () => {
+    // The real keyEdit has an edit for Tab (an indent) and none for the other keys used here.
+    const edit = (e: unknown) =>
+      (e as KeyboardEvent).key === "Tab" ? { text: "  a", selStart: 3, selEnd: 3 } : null;
+
+    it("leaves a Tab to the browser after Escape, and keeps it for the editor otherwise", () => {
+      const keyEdit = vi.fn(edit);
+      const { container } = mount("a", keyEdit);
+      const cm = container.querySelector(".cm-content")!;
+      // Escape is not taken: whatever else listens for it still hears it.
+      expect(fireEvent.keyDown(cm, { key: "Escape" })).toBe(true);
+      keyEdit.mockClear();
+      expect(fireEvent.keyDown(cm, { key: "Shift", shiftKey: true })).toBe(true);
+      expect(fireEvent.keyDown(cm, { key: "Tab", shiftKey: true })).toBe(true);
+      expect(fireEvent.keyDown(cm, { key: "Tab" })).toBe(true);
+      const sawTab = () => keyEdit.mock.calls.some(([e]) => (e as KeyboardEvent).key === "Tab");
+      expect(sawTab()).toBe(false);
+      // Any other key disarms it: Tab is the editor's again.
+      fireEvent.keyDown(cm, { key: "a" });
+      expect(fireEvent.keyDown(cm, { key: "Tab" })).toBe(false);
+      expect(sawTab()).toBe(true);
+    });
+
+    it("forgets the Escape when the note is clicked into again", () => {
+      const keyEdit = vi.fn(edit);
+      const { container } = mount("a", keyEdit);
+      const cm = container.querySelector(".cm-content")!;
+      fireEvent.keyDown(cm, { key: "Escape" });
+      fireEvent.mouseDown(cm);
+      expect(fireEvent.keyDown(cm, { key: "Tab" })).toBe(false);
+    });
+
+    it("forgets the Escape when the note loses focus", () => {
+      const keyEdit = vi.fn(edit);
+      const { container } = mount("a", keyEdit);
+      const cm = container.querySelector(".cm-content")!;
+      fireEvent.keyDown(cm, { key: "Escape" });
+      fireEvent.blur(cm);
+      expect(fireEvent.keyDown(cm, { key: "Tab" })).toBe(false);
+    });
+
+    it("says how to leave, in the note's own description", () => {
+      const { container } = mount("one");
+      expect(container.querySelector(".cm-content")?.getAttribute("aria-description")).toBe(
+        "Esc then Tab leaves the note",
+      );
+    });
+  });
+
   it("hands keypresses to keyEdit and applies what it returns", () => {
     const keyEdit = vi.fn(() => ({ text: "a\n. ", selStart: 4, selEnd: 4 }));
     const { container, onChange } = mount("a", keyEdit);

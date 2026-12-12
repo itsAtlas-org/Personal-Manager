@@ -316,6 +316,97 @@ describe("RichNoteEditor", () => {
     expect(fireEvent.contextMenu(text)).toBe(true);
   });
 
+  // #1234: Tab and Shift+Tab were swallowed even when they changed nothing, so a keyboard-only person
+  // could not leave the text. A key the browser is left to handle is not default-prevented.
+  describe("leaving the note with the keyboard (#1234)", () => {
+    // fireEvent returns false when the page cancelled the key.
+    const key = (el: Element, k: string, init: KeyboardEventInit = {}) =>
+      fireEvent.keyDown(el, { key: k, ...init });
+
+    it("lets Tab and Shift+Tab through on plain text, changing nothing", () => {
+      const { container, onChange, caretAfter } = mount("just a line");
+      const pm = container.querySelector(".ProseMirror")!;
+      caretAfter("line");
+      expect(key(pm, "Tab")).toBe(true);
+      expect(key(pm, "Tab", { shiftKey: true })).toBe(true);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("keeps Tab for a list item, even the first, which cannot be indented", () => {
+      const { container, onChange, caretAfter } = mount(". one\n. two");
+      const pm = container.querySelector(".ProseMirror")!;
+      caretAfter("two");
+      expect(key(pm, "Tab")).toBe(false);
+      expect(onChange).toHaveBeenLastCalledWith(". one\n  . two");
+      expect(key(pm, "Tab", { shiftKey: true })).toBe(false);
+      expect(onChange).toHaveBeenLastCalledWith(". one\n. two");
+      // The first item has nothing above it to go under: the key is still the list's, so it does not
+      // throw the cursor out of the note by accident (Escape then Tab is the way out).
+      const calls = onChange.mock.calls.length;
+      caretAfter("one");
+      expect(key(pm, "Tab")).toBe(false);
+      expect(onChange).toHaveBeenCalledTimes(calls);
+      // Shift+Tab takes it out of the list, as it always did.
+      expect(key(pm, "Tab", { shiftKey: true })).toBe(false);
+      expect(onChange).toHaveBeenLastCalledWith("one\n. two");
+    });
+
+    it("keeps Shift+Tab in a table, even in the first cell", () => {
+      const { container, caretAfter } = mount("| a | b |\n| --- | --- |");
+      const pm = container.querySelector(".ProseMirror")!;
+      caretAfter("a");
+      expect(key(pm, "Tab", { shiftKey: true })).toBe(false);
+    });
+
+    it("leaves on Escape then Tab or Shift+Tab, in a list and in a table too", () => {
+      const list = mount(". one\n. two");
+      const listPm = list.container.querySelector(".ProseMirror")!;
+      list.caretAfter("two");
+      // Escape itself is not taken: whatever else listens for it still hears it.
+      expect(key(listPm, "Escape")).toBe(true);
+      expect(key(listPm, "Tab")).toBe(true);
+      expect(key(listPm, "Shift", { shiftKey: true })).toBe(true);
+      expect(key(listPm, "Tab", { shiftKey: true })).toBe(true);
+      expect(list.onChange).not.toHaveBeenCalled();
+      cleanup();
+
+      const table = mount("| a | b |\n| --- | --- |");
+      const tablePm = table.container.querySelector(".ProseMirror")!;
+      table.caretAfter("b");
+      key(tablePm, "Escape");
+      expect(key(tablePm, "Tab")).toBe(true);
+      expect(table.onChange).not.toHaveBeenCalled();
+    });
+
+    it("forgets the Escape on any other key, and when the note loses focus", () => {
+      const { container, caretAfter } = mount(". one\n. two");
+      const pm = container.querySelector(".ProseMirror")!;
+      caretAfter("two");
+      key(pm, "Escape");
+      key(pm, "ArrowLeft");
+      expect(key(pm, "Tab")).toBe(false);
+      key(pm, "Escape");
+      fireEvent.blur(pm);
+      expect(key(pm, "Tab")).toBe(false);
+    });
+
+    it("forgets the Escape when the note is clicked into again", () => {
+      const { container, caretAfter } = mount(". one\n. two");
+      const pm = container.querySelector(".ProseMirror")!;
+      caretAfter("two");
+      key(pm, "Escape");
+      fireEvent.mouseDown(pm);
+      expect(key(pm, "Tab")).toBe(false);
+    });
+
+    it("says how to leave, in the note's own description", () => {
+      const { container } = mount("one");
+      expect(container.querySelector(".ProseMirror")?.getAttribute("aria-description")).toBe(
+        "Esc then Tab leaves the note",
+      );
+    });
+  });
+
   it("takes a new value from outside without echoing it back", () => {
     const { rerender, container, onChange } = mount("one");
     rerender(

@@ -44,10 +44,12 @@ export function spaceOf(width: number, height: number, inset: number): BoardSpac
   };
 }
 
-/** The board's live extent: the space, grown to hold every widget. Where the widgets run past one
- *  axis, that axis scrolls and its scrollbar takes room from the other, so the other is sized without
- *  it. Which axes scroll is decided from the widgets, never from what the page shows at the moment, so
- *  it can't feed back on itself. */
+/** The board's live extent: the space with a scrollbar's width left on BOTH axes, grown to hold every
+ *  widget. Always leaving it (not only where the widgets scroll) is what lets a bar go away: a board
+ *  that fills the box to within a scrollbar's width is held up by the bars it caused, since each one's
+ *  width or height tips the other axis over, and the engine keeps both on a board whose cards all fit
+ *  (measured, #1225). With the room left, no bar can be the reason for another. It never depends on
+ *  what the page shows at the moment, so it can't feed back on itself. */
 export function boardExtent(
   space: BoardSpace,
   widgets: readonly { rect: Rect }[],
@@ -58,12 +60,8 @@ export function boardExtent(
     right = Math.max(right, w.rect.x + w.rect.w);
     bottom = Math.max(bottom, w.rect.y + w.rect.h);
   }
-  const barCols = space.barCols ?? space.cols;
-  const barRows = space.barRows ?? space.rows;
-  let cols = bottom > space.rows ? barCols : space.cols;
-  const rows = right > cols ? barRows : space.rows;
-  // A horizontal scrollbar can push the content past the bottom after all.
-  if (bottom > rows) cols = barCols;
+  const cols = space.barCols ?? space.cols;
+  const rows = space.barRows ?? space.rows;
   return { cols: Math.max(cols, right), rows: Math.max(rows, bottom) };
 }
 

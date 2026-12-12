@@ -846,7 +846,7 @@ function SealedFrame({ modId, name, tier, onClosed, about }: ModFrameProps) {
         // Over the whole section, band included, so the iframe can't show through or take a click;
         // the band is drawn again so the panel still sits under PM's own name-and-tier strip.
         <div className="absolute inset-0 z-10 flex min-h-0 flex-col bg-bg">
-          <ModBand name={name} tier={tier} />
+          <ModBand name={name} tier={tier} heading={false} />
           <ModAbout
             description={about.description}
             help={about.help}
@@ -859,24 +859,34 @@ function SealedFrame({ modId, name, tier, onClosed, about }: ModFrameProps) {
   );
 }
 
-/** The band above every mod frame: PM's own drawing, never the mod's. */
+/** The band above every mod frame: PM's own drawing, never the mod's. It is also the page's title: the
+ *  mod's name at the size of PM's own page titles, so a mod doesn't draw its name a second time under
+ *  it. The name and tier are the row's, and the band is a sibling of the frame, so nothing in the
+ *  frame can cover or imitate it. `heading` is false for the copy the About panel draws, so the page
+ *  has one `h1`. */
 function ModBand({
   name,
   tier,
   onAbout,
   aboutRef,
+  heading = true,
 }: {
   name: string;
   tier: ModTier;
   onAbout?: () => void;
   aboutRef?: React.Ref<HTMLButtonElement>;
+  heading?: boolean;
 }) {
+  const Name = heading ? "h1" : "p";
   return (
-    <div className="flex min-w-0 flex-none items-center gap-2 border-b border-rule bg-panel px-3 py-1.5 text-xs">
-      <span className="flex-none text-ink3">Mod</span>
-      <span className="min-w-0 truncate font-medium text-ink" title={name}>
+    <div className="flex min-w-0 flex-none items-center gap-2 border-b border-border bg-panel px-6 py-1 text-xs">
+      {/* The one thing that tells a mod's page from PM's own, whose titles look the same: a mod can be
+          named "Documents" or "Settings". So it is not the faint text it was, and the tier badge
+          beside it is the other half of the same sign. */}
+      <span className="flex-none font-medium text-ink2">Mod</span>
+      <Name className="min-w-0 truncate font-head text-sm font-semibold text-ink" title={name}>
         {name}
-      </span>
+      </Name>
       <TierBadge tier={tier} />
       {onAbout && (
         <Button ref={aboutRef} variant="secondary" size="sm" className="ml-auto" onClick={onAbout}>
