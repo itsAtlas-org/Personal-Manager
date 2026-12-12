@@ -225,7 +225,7 @@ Three formats ship per release, all x86_64 — pick one:
   (e.g. `~/Applications/`) so it can replace itself in place. If your distro lacks FUSE
   (recent Fedora minimal installs), either `sudo dnf install fuse` (Fedora) /
   `sudo apt install libfuse2` (Debian/Ubuntu) or run with `--appimage-extract-and-run`.
-- **rpm** (Fedora/RHEL/openSUSE): `sudo dnf install ./PM-*.rpm` — adds a menu entry and
+- **rpm** (Fedora/RHEL): `sudo dnf install ./PM-*.rpm` — adds a menu entry and
   icon; the downloaded file is disposable afterwards.
 - **deb** (Debian/Ubuntu/Mint): `sudo apt install ./PM_*.deb` — same as the rpm.
 
