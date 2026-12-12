@@ -603,7 +603,7 @@ mod tests {
     use super::*;
     use crate::mods::fetch::Hop;
     use crate::mods::index::tests::{good_index, signed, t, Keys};
-    use crate::mods::index::{Stale, Verdict};
+    use crate::mods::index::{Stale, Verdict, MIN_INDEX_SEQ};
     use std::collections::VecDeque;
     use std::future::Future;
     use std::sync::Mutex;
@@ -750,37 +750,41 @@ mod tests {
         let keys = Keys::new();
         let ring = keys.ring();
         let dir = tempfile::tempdir().unwrap();
-        let (bytes, sig) = signed(&good_index(5), &keys.main);
+        // Counted from the release's floor, so raising `MIN_INDEX_SEQ` never turns the replay below
+        // into a below-the-floor refusal: the older index sits exactly at the floor.
+        let current = MIN_INDEX_SEQ + 1;
+        let (bytes, sig) = signed(&good_index(current), &keys.main);
         let out = fetch_and_accept(&pair(&bytes, &sig), dir.path(), &ring)
             .await
             .unwrap();
         assert!(matches!(out.verdict, Ok(Verdict::Newer { good: true, .. })));
-        assert_eq!(out.state.seq, 5);
+        assert_eq!(out.state.seq, current);
         assert!(out.current.is_some());
 
         // Signed by a key nobody trusts: refused at the signature, the cached one stays in force.
         let stranger = Keys::new();
-        let (forged, forged_sig) = signed(&good_index(9), &stranger.main);
+        let (forged, forged_sig) = signed(&good_index(current + 4), &stranger.main);
         let out = fetch_and_accept(&pair(&forged, &forged_sig), dir.path(), &ring)
             .await
             .unwrap();
         assert!(out.verdict.is_err());
-        assert_eq!(out.state.seq, 5);
-        assert_eq!(out.current.unwrap().index.seq, 5);
+        assert_eq!(out.state.seq, current);
+        assert_eq!(out.current.unwrap().index.seq, current);
 
         // An old authentic index: a replay.
-        let (old, old_sig) = signed(&good_index(4), &keys.main);
+        let older = current - 1;
+        let (old, old_sig) = signed(&good_index(older), &keys.main);
         let out = fetch_and_accept(&pair(&old, &old_sig), dir.path(), &ring)
             .await
             .unwrap();
         assert!(matches!(
             out.verdict,
-            Ok(Verdict::Refused(Stale::Older { seq: 4, seen: 5 }))
+            Ok(Verdict::Refused(Stale::Older { seq, seen })) if seq == older && seen == current
         ));
-        assert_eq!(out.state.seq, 5);
+        assert_eq!(out.state.seq, current);
         assert_eq!(
             out.current.unwrap().index.seq,
-            5,
+            current,
             "the newer one still applies"
         );
     }
@@ -799,24 +803,25 @@ mod tests {
             ok
         };
 
-        // Taken: the full wait.
-        let (five, five_sig) = signed(&good_index(5), &keys.main);
-        let taken = fetch_and_accept(&pair(&five, &five_sig), dir.path(), &ring)
+        // Taken: the full wait. Seqs count from the release's floor (see the test above).
+        let current = MIN_INDEX_SEQ + 1;
+        let (cur, cur_sig) = signed(&good_index(current), &keys.main);
+        let taken = fetch_and_accept(&pair(&cur, &cur_sig), dir.path(), &ring)
             .await
             .unwrap();
         let mut s = Schedule::default();
         assert!(run(&taken, &mut s));
         assert!(!s.due(launch + chrono::Duration::hours(5)));
         // The same index again is a pass that worked.
-        let again = fetch_and_accept(&pair(&five, &five_sig), dir.path(), &ring)
+        let again = fetch_and_accept(&pair(&cur, &cur_sig), dir.path(), &ring)
             .await
             .unwrap();
         assert!(refusal(&again).is_none());
 
         // A torn pair: the new index with the old signature. Refused at the signature, and retried
         // within minutes.
-        let (six, _) = signed(&good_index(6), &keys.main);
-        let torn = fetch_and_accept(&pair(&six, &five_sig), dir.path(), &ring)
+        let (next, _) = signed(&good_index(current + 1), &keys.main);
+        let torn = fetch_and_accept(&pair(&next, &cur_sig), dir.path(), &ring)
             .await
             .unwrap();
         assert!(torn.verdict.is_err());
@@ -828,7 +833,7 @@ mod tests {
 
         // A replay (an older authentic index), a forgery and a record that can't be used are
         // failures too; the ones further failing back off in steps.
-        let (old, old_sig) = signed(&good_index(4), &keys.main);
+        let (old, old_sig) = signed(&good_index(current - 1), &keys.main);
         let replay = fetch_and_accept(&pair(&old, &old_sig), dir.path(), &ring)
             .await
             .unwrap();
@@ -840,14 +845,14 @@ mod tests {
         assert!(!run(&replay, &mut s));
         assert!(s.due(launch + chrono::Duration::minutes(6)));
         let stranger = Keys::new();
-        let (forged, forged_sig) = signed(&good_index(9), &stranger.main);
+        let (forged, forged_sig) = signed(&good_index(current + 4), &stranger.main);
         let forgery = fetch_and_accept(&pair(&forged, &forged_sig), dir.path(), &ring)
             .await
             .unwrap();
         assert!(refusal(&forgery).is_some());
         let damaged = tempfile::tempdir().unwrap();
         std::fs::write(damaged.path().join(index_state::STATE_FILE), b"{").unwrap();
-        let unusable = fetch_and_accept(&pair(&five, &five_sig), damaged.path(), &ring)
+        let unusable = fetch_and_accept(&pair(&cur, &cur_sig), damaged.path(), &ring)
             .await
             .unwrap();
         assert!(matches!(
