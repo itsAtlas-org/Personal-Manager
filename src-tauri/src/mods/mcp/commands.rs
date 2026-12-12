@@ -44,11 +44,14 @@ use crate::mods::devmode::Here;
 use crate::mods::tab::commands::blocking;
 use crate::mods::tab::error::{Code, ModsError, Result};
 
-/// The operating systems where connecting apps is shown in a release build. Empty until Bobby has run
-/// the live test (C-LT8) on one: the pipe's, the `PM --mcp` shim's and the launcher's behaviour there
-/// is unverified, so the section stays out of sight rather than half-work. Widening it is this one
-/// line. (A debug build always offers it, to be tested.)
-const OFFERED_OSES: [&str; 0] = [];
+/// The operating systems where connecting apps is shown in a release build: an OS is added only after
+/// Bobby has run the live test (C-LT8) on it, since the socket's, the `PM --mcp` shim's and the
+/// launcher's behaviour there is otherwise unverified. Linux passed on 11-12-2026 on a debug build
+/// (connect, read-only reads, revoke, switch off, quit, kill -9 and stale-socket recovery, restore);
+/// its "Lock PM" step is not applicable there because Linux has no App lock (unit tests cover the lock
+/// refusals). A check on an installed build (rpm, AppImage) is still owed. macOS and Windows stay out
+/// until their own live test. (A debug build always offers it, to be tested.)
+pub(super) const OFFERED_OSES: [&str; 1] = ["linux"];
 
 /// Whether the section is offered on `os` (pure): a debug build, or an OS the list names.
 pub(super) fn offered_on(os: &str, debug_build: bool, list: &[&str]) -> bool {
@@ -119,7 +122,7 @@ fn not_offered() -> ModsError {
 fn no_launcher() -> ModsError {
     ModsError::new(
         Code::NotAllowed,
-        "PM couldn't work out how an app should start it, so it made no connection.",
+        "PM couldn't work out how an app should start it, so it made no connection. If PM was just updated, close it and open it again, then try once more.",
     )
 }
 
@@ -276,12 +279,34 @@ fn in_appimage_mount(path: &Path) -> bool {
     })
 }
 
+/// Whether `path` is the name Linux gives a running program whose file was replaced or removed
+/// (`/proc/self/exe` reads `<path> (deleted)`, e.g. after a package reinstall while PM kept running):
+/// it names no file, so a config made from it would not start.
+fn is_replaced_binary(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.ends_with(" (deleted)"))
+}
+
 /// How an app's client starts PM (pure): the AppImage file itself when PM runs from one (`appimage` is
-/// its `APPIMAGE` variable), else the running binary. Never a path inside an AppImage's mount, never a
-/// relative one, and `None` rather than a lossy guess when the path isn't text.
-pub(super) fn launch_command(appimage: Option<OsString>, exe: Option<PathBuf>) -> Option<String> {
-    let usable = |p: &Path| p.is_absolute() && !in_appimage_mount(p);
+/// its `APPIMAGE` variable), else the running binary. `APPIMAGE` is inherited by child processes, so a
+/// PM started from inside another AppImage app would carry that app's value: it is trusted only when
+/// `appdir` (the `APPDIR` variable, the mount or extraction folder the AppImage runtime sets) is set
+/// and holds the running binary `exe`. Never a path inside an AppImage's mount, never a relative one,
+/// never a binary that was replaced under the running PM, and `None` rather than a lossy guess when
+/// the path isn't text.
+pub(super) fn launch_command(
+    appimage: Option<OsString>,
+    appdir: Option<OsString>,
+    exe: Option<PathBuf>,
+) -> Option<String> {
+    let usable = |p: &Path| p.is_absolute() && !in_appimage_mount(p) && !is_replaced_binary(p);
+    let inside_appimage = match (&appdir, &exe) {
+        (Some(dir), Some(exe)) => !dir.is_empty() && exe.starts_with(Path::new(dir)),
+        _ => false,
+    };
     appimage
+        .filter(|_| inside_appimage)
         .map(PathBuf::from)
         .filter(|p| !p.as_os_str().is_empty() && usable(p))
         .or_else(|| exe.filter(|p| usable(p)))
@@ -290,7 +315,11 @@ pub(super) fn launch_command(appimage: Option<OsString>, exe: Option<PathBuf>) -
 
 /// [`launch_command`] for this process.
 fn this_launch_command() -> Option<String> {
-    launch_command(std::env::var_os("APPIMAGE"), std::env::current_exe().ok())
+    launch_command(
+        std::env::var_os("APPIMAGE"),
+        std::env::var_os("APPDIR"),
+        std::env::current_exe().ok(),
+    )
 }
 
 // ---- Commands -------------------------------------------------------------------------------------

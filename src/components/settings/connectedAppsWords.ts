@@ -38,9 +38,11 @@ export const SCOPE_CHOICES: readonly {
     label: "Calendar events (no attendees)",
     // Says the two things a person wouldn't guess: an event marked private goes out like any other
     // (PM's own views show it too), and the location is whatever the organiser typed there, which
-    // can be a meeting link. The join link itself is never sent (`calendar_calls::event_dto`).
+    // can be a meeting link. The join link itself is never sent (`calendar_calls::event_dto`). It also
+    // says what is left out: quiet calendars (`calendar::agenda_query`) and declined events
+    // (`calendar_calls::agenda`); a calendar only hidden in the Calendar view is still shared.
     detail:
-      "Event titles, times and locations, including events marked private. A location can hold a meeting link. Never who is invited.",
+      "Event titles, times and locations, including events marked private. A location can hold a meeting link. Never who is invited. Quiet calendars and events you declined are left out.",
     on: true,
   },
   {

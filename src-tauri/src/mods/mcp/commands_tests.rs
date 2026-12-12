@@ -56,6 +56,16 @@ fn a_debug_build_offers_it_and_a_release_build_only_on_a_listed_os() {
     assert!(!offered_on("windows", false, &["linux"]));
 }
 
+#[test]
+fn the_real_list_offers_a_release_build_on_linux_only() {
+    // The tests run under debug assertions, where `offered()` is always true, so the shipped list is
+    // read directly: Linux passed C-LT8 (11-12-2026); macOS and Windows have not been tested.
+    assert!(offered_on("linux", false, &OFFERED_OSES));
+    assert!(!offered_on("macos", false, &OFFERED_OSES));
+    assert!(!offered_on("windows", false, &OFFERED_OSES));
+    assert_eq!(&OFFERED_OSES[..], &["linux"][..]);
+}
+
 // --- The state ----------------------------------------------------------------------------------
 
 #[test]
@@ -433,18 +443,90 @@ fn path(s: &str) -> Option<PathBuf> {
 #[test]
 fn an_appimage_is_started_by_its_file_never_by_its_mount() {
     // Inside an AppImage the running binary lives in a temporary mount that is gone when PM quits.
+    let mount = abs("/tmp/.mount_PersonXYZ");
     let mounted = path(&abs("/tmp/.mount_PersonXYZ/usr/bin/pm"));
     let appimage = abs("/home/me/Apps/PM.AppImage");
     assert_eq!(
-        launch_command(os(&appimage), mounted.clone()).as_deref(),
+        launch_command(os(&appimage), os(&mount), mounted.clone()).as_deref(),
         Some(appimage.as_str())
     );
     // No AppImage variable and only the mount to go on: nothing, rather than a path that dies.
-    assert_eq!(launch_command(None, mounted.clone()), None);
+    assert_eq!(launch_command(None, os(&mount), mounted.clone()), None);
     // A mount in the variable itself is not used either.
     let installed = abs("/usr/bin/pm");
     assert_eq!(
-        launch_command(os(&abs("/tmp/.mount_PersonXYZ/AppRun")), path(&installed)).as_deref(),
+        launch_command(
+            os(&abs("/tmp/.mount_PersonXYZ/AppRun")),
+            os(&installed),
+            path(&installed)
+        )
+        .as_deref(),
+        Some(installed.as_str())
+    );
+}
+
+#[test]
+fn another_apps_appimage_variable_is_never_handed_to_an_app() {
+    // `APPIMAGE` is inherited: a PM (rpm/deb) started from inside another AppImage app carries that
+    // app's value. Without an `APPDIR` that holds the running binary it is not PM's own, so the
+    // running binary is what an app is told to start.
+    let other = abs("/home/me/Other.AppImage");
+    let installed = abs("/usr/bin/pm");
+    assert_eq!(
+        launch_command(os(&other), None, path(&installed)).as_deref(),
+        Some(installed.as_str())
+    );
+    // A stray `APPDIR` from that other app does not hold this binary either.
+    assert_eq!(
+        launch_command(
+            os(&other),
+            os(&abs("/tmp/.mount_OtherABC")),
+            path(&installed)
+        )
+        .as_deref(),
+        Some(installed.as_str())
+    );
+    // An empty `APPDIR` holds nothing.
+    assert_eq!(
+        launch_command(os(&other), os(""), path(&installed)).as_deref(),
+        Some(installed.as_str())
+    );
+}
+
+#[test]
+fn an_extracted_appimage_is_started_by_its_file() {
+    // `--appimage-extract-and-run` runs from an extraction folder that is not a `.mount_` one: the
+    // binary still sits under `APPDIR`, so the AppImage variable is PM's own.
+    let appimage = abs("/home/me/Apps/PM.AppImage");
+    assert_eq!(
+        launch_command(
+            os(&appimage),
+            os(&abs("/tmp/appimage_extracted_0123")),
+            path(&abs("/tmp/appimage_extracted_0123/usr/bin/pm"))
+        )
+        .as_deref(),
+        Some(appimage.as_str())
+    );
+}
+
+#[test]
+fn a_binary_replaced_while_pm_runs_is_never_handed_to_an_app() {
+    // Linux reads `current_exe()` from /proc/self/exe, which says "<path> (deleted)" once a package
+    // reinstall replaced the file under a running PM. That name is no file, so nothing is handed out
+    // from it (connecting gets the "couldn't work out how an app should start it" refusal instead).
+    assert_eq!(
+        launch_command(None, None, path(&abs("/usr/bin/pm (deleted)"))),
+        None
+    );
+    // A variable that itself names a replaced file falls back to the running binary.
+    let installed = abs("/usr/bin/pm");
+    assert_eq!(
+        launch_command(
+            os(&abs("/home/me/Apps/PM.AppImage (deleted)")),
+            os(&abs("/usr/bin")),
+            path(&installed)
+        )
+        .as_deref(),
         Some(installed.as_str())
     );
 }
@@ -453,12 +535,12 @@ fn an_appimage_is_started_by_its_file_never_by_its_mount() {
 fn an_installed_pm_is_started_by_its_binary() {
     let installed = abs("/usr/bin/personal-manager");
     assert_eq!(
-        launch_command(None, path(&installed)).as_deref(),
+        launch_command(None, None, path(&installed)).as_deref(),
         Some(installed.as_str())
     );
     // An empty variable is no variable.
     assert_eq!(
-        launch_command(os(""), path(&installed)).as_deref(),
+        launch_command(os(""), os(""), path(&installed)).as_deref(),
         Some(installed.as_str())
     );
 }
@@ -468,18 +550,21 @@ fn an_installed_pm_is_started_by_its_binary() {
 #[cfg(windows)]
 #[test]
 fn a_windows_path_without_a_drive_is_never_handed_to_an_app() {
-    assert_eq!(launch_command(os("/home/me/Apps/PM.AppImage"), None), None);
     assert_eq!(
-        launch_command(None, path(r"\Program Files\PM\pm.exe")),
+        launch_command(os("/home/me/Apps/PM.AppImage"), None, None),
+        None
+    );
+    assert_eq!(
+        launch_command(None, None, path(r"\Program Files\PM\pm.exe")),
         None
     );
 }
 
 #[test]
 fn a_relative_or_missing_path_is_never_handed_to_an_app() {
-    assert_eq!(launch_command(os("PM.AppImage"), None), None);
-    assert_eq!(launch_command(None, path("pm")), None);
-    assert_eq!(launch_command(None, None), None);
+    assert_eq!(launch_command(os("PM.AppImage"), None, None), None);
+    assert_eq!(launch_command(None, None, path("pm")), None);
+    assert_eq!(launch_command(None, None, None), None);
 }
 
 // --- The commands' source ------------------------------------------------------------------------

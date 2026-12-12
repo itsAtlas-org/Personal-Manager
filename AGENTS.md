@@ -204,8 +204,9 @@ release remain the open post-v1 work.
     places (a frame's grants in `api/`, an app's scopes in `mcp/`) over one `Projection` and one core
     per call (`task_calls::list_core` and the like, which the frame handlers wrap), and `Authorised`
     is never reused for an app. `mods/mcp/` is read-only, off per device (`data_dir/mods-mcp.json`),
-    and reached by an app through `PM --mcp` (`mcp_shim.rs`); the Settings section is hidden in a
-    release build until an OS is added to `mcp::commands::OFFERED_OSES` after its live test.
+    and reached by an app through `PM --mcp` (`mcp_shim.rs`); the Settings section is offered in a
+    release build on Linux only (`mcp::commands::OFFERED_OSES`, after its live test); another OS is
+    added to that list only after its own live test.
     `outbox.rs` is the per-session event pipe (bounded by the frame's acknowledgements); a
     mod's readable set is the documents that aren't archived, so a writer of
     `documents.importance` calls `events::note_listing_change` around its UPDATE and a writer of a

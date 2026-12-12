@@ -125,8 +125,8 @@ way around any of that are in scope.
 answer an AI app running on the same computer, over MCP, through a local Unix socket (no network
 port; Linux and macOS only for now, Windows has no version of it yet). It is **off by default, per
 device and per vault**: a restored backup, a copied database or a shared vault never switches it
-on, and the Settings section for it is hidden in release builds on every system until PM has been
-tested there. When you turn it on, the socket sits in a folder only your account can enter (mode 0700,
+on, and the Settings section for it is offered in release builds on Linux only, where it has passed
+its live test; it stays hidden on macOS and Windows until PM has been tested there. When you turn it on, the socket sits in a folder only your account can enter (mode 0700,
 checked at every start; the socket itself is 0600 and a connection from another user is dropped),
 and an app is let in only with a token you generated for it in PM, shown once and kept only as a
 hash (on this device, and in the vault's list of connected apps). Each app is limited to the scopes you ticked (documents, tasks, calendar

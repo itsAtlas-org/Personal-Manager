@@ -615,7 +615,7 @@ function AccountBlock({
                     </Select>
                     <label
                       className="flex cursor-pointer items-center gap-1 text-[0.625rem] text-ink4"
-                      title="Keep this calendar on the Calendar tab, but leave it out of reminders, the daily briefing, and chat."
+                      title="Keep this calendar on the Calendar tab, but leave it out of reminders, the daily briefing, chat, and connected apps."
                     >
                       <input
                         type="checkbox"
@@ -634,7 +634,7 @@ function AccountBlock({
           {calendars.some((c) => c.selected) && (
             <p className="mt-1 text-[0.625rem] text-ink4">
               &ldquo;Quiet&rdquo; keeps a calendar visible on the Calendar tab but out of reminders,
-              the daily briefing, and chat.
+              the daily briefing, chat, and connected apps.
             </p>
           )}
         </>
