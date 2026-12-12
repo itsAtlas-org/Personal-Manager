@@ -24,7 +24,13 @@ interface Props {
 
 export const SnapMarkers = memo(function SnapMarkers({ rows, stride, height, offset = 0 }: Props) {
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0">
+    // The stride is announced for the wheel (lib/scrollAxis.ts): a write of less than half a row is
+    // pulled back by the snap, so it has to know how far apart the rows are.
+    <div
+      aria-hidden
+      data-snap-stride={stride}
+      className="pointer-events-none absolute inset-x-0 top-0"
+    >
       {Array.from({ length: rows }, (_, i) => (
         <div
           key={i}

@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.219.3-alpha",
+    date: "2026-12-11",
+    highlights: [
+      "In the Calendar's Week view, a sideways swipe now moves the days once and stays there. Before, the dates could flick back and forth by a day several times before they settled. A quick flick back the other way still takes you back a day.",
+      "In the Year view, one notch of a mouse wheel now moves one row of months. Before, a single notch did nothing.",
+      "Holding an arrow key in the Month view now moves one step per key repeat, much faster than before, and the month named at the top no longer jumps back and forth while it goes. In the Year view, Down then Up (or Next then Previous) now brings you back to exactly where you started.",
+    ],
+  },
+  {
     version: "3.219.2-alpha",
     date: "2026-12-11",
     highlights: [
