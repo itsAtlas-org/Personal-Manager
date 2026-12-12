@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.219.1-alpha",
+    date: "2026-12-11",
+    highlights: [
+      "The model named at the bottom of the sidebar, and its +N, now update as soon as a reply skips a model in your list that isn't working. Before, they kept the old state until you opened and closed Settings.",
+      "In the Calendar's Day view, the Days box in the header is no longer taller than the Previous, Today and Next buttons beside it.",
+      "With Local AI on another machine, the Local AI tab now calls it your Local AI server in every sentence, as the model lists do.",
+      "Opening Settings from Search (Ctrl+K) and closing it with Escape now puts the keyboard back where it was before. Before, it was left on nothing.",
+    ],
+  },
+  {
     version: "3.219.0-alpha",
     date: "2026-12-11",
     highlights: [

@@ -30,6 +30,12 @@
 // commit after this cleanup (once useDialogLayer's change re-renders it), claims the name from its
 // layout effect (`claimFocusReturn`), and takes focus if focus is still where this left it. React
 // runs that commit before the next microtask, when an unclaimed hand-on lapses.
+//
+// A DIALOG THAT OPENS AS ANOTHER CLOSES (the command palette's Settings row opens Settings and closes
+// the palette in one event): the render-time capture is then the palette's own input, a control of a
+// dialog that is gone by the time this one closes. The effect swaps it for the opener that dialog
+// recorded (`openerBehind`), so Escape from Settings returns to what had focus before Ctrl+K, or
+// hands on to the notice's × by name just as a direct open does.
 
 import { useEffect, useRef, type RefObject } from "react";
 
@@ -54,6 +60,24 @@ export function claimFocusReturn(name: string, el: HTMLElement): void {
 
 /** A modal dialog or a modal alert dialog (PM's own question for a mod's call). */
 const MODAL_DIALOG = '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]';
+
+/** The opener each open trap recorded, by its container, so a dialog that closes in the same commit as
+ *  another opens can say where ITS focus came from (see `openerBehind`). */
+const openersByContainer = new WeakMap<Element, HTMLElement | null>();
+
+/** The opener a trap just recorded, made real. A dialog that opens as another closes in the same event
+ *  (the command palette's Settings row: open Settings, close the palette) renders while the closing
+ *  one's control still holds focus, so the render-time capture is a control inside a dialog that is
+ *  gone by the time this runs. Keeping it would leave nothing to restore on close, and focus on the
+ *  body. The control that had focus before THAT dialog was opened is what the person left, so it is
+ *  used instead. A dialog still in the page is left alone: a dialog opened from inside another one
+ *  records the control it was opened from, and that is right. */
+function openerBehind(captured: HTMLElement | null): HTMLElement | null {
+  if (!captured || captured.isConnected) return captured;
+  const gone = captured.closest(MODAL_DIALOG);
+  if (!gone || gone.isConnected || !openersByContainer.has(gone)) return captured;
+  return openersByContainer.get(gone) ?? null;
+}
 
 /** A modal dialog nested inside `container` currently holds focus, so this trap is not the one in
  *  charge. Matches on the ARIA that makes a dialog modal rather than on a component, so a
@@ -99,6 +123,9 @@ export function useFocusTrap(active: boolean, containerRef: RefObject<HTMLElemen
     // The dialog this one was opened over (Modal doesn't portal, so it's an ancestor), where focus
     // goes back to if the opener is gone by the time this one closes (see header).
     const outer = container.parentElement?.closest<HTMLElement>(MODAL_DIALOG) ?? null;
+    // The render-time capture may be a control of a dialog that closed in this same commit.
+    openerRef.current = openerBehind(openerRef.current);
+    openersByContainer.set(container, openerRef.current);
 
     // Initial focus — unless a child already grabbed it (React `autoFocus`): honour that.
     if (!container.contains(document.activeElement)) {
