@@ -36,6 +36,7 @@ import { modText } from "../mods/modText";
 import {
   Button,
   Callout,
+  cn,
   Input,
   SectionInfo,
   SectionLabel,
@@ -73,6 +74,14 @@ function modTotal(rows: CostSummary["by_mod"]): { usd: number; partial: boolean 
   }
   return { usd, partial };
 }
+
+/** A number column in the usage tables (Reqs, Tokens in/out, Cost): a gap on its left, so two
+ *  right-aligned columns never meet ("4" beside "8,302 / 578" read as 48,302, #1246), and one line,
+ *  so a token pair doesn't wrap against the cost beside it. The name column gives way instead. */
+const USAGE_NUM_CELL = "whitespace-nowrap py-1 pl-3 text-right";
+/** The name column of the usage tables: a long model id or mod name may break anywhere, so the
+ *  one-line number columns never push the table wider than Settings. */
+const USAGE_NAME_CELL = "py-1 pr-2 wrap-anywhere";
 
 /** The copy-paste prompt handed to another AI to produce a clean, importable memory export. Kept
  *  factual + durable, and explicitly excludes anything sensitive. */
@@ -692,9 +701,9 @@ export function AiModelsSettings({
                   <tr className="border-b border-rule">
                     <th className="py-1 font-medium">Model</th>
                     <th className="py-1 font-medium">Via</th>
-                    <th className="py-1 text-right font-medium">Reqs</th>
-                    <th className="py-1 text-right font-medium">Tokens in/out</th>
-                    <th className="py-1 text-right font-medium">Cost</th>
+                    <th className={cn(USAGE_NUM_CELL, "font-medium")}>Reqs</th>
+                    <th className={cn(USAGE_NUM_CELL, "font-medium")}>Tokens in/out</th>
+                    <th className={cn(USAGE_NUM_CELL, "font-medium")}>Cost</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -702,18 +711,18 @@ export function AiModelsSettings({
                     const detail = detailLine(s);
                     return (
                       <tr key={`${s.model}|${s.served ?? ""}`} className="border-b border-rule">
-                        <td className="py-1 pr-2 text-ink2">
+                        <td className={cn(USAGE_NAME_CELL, "text-ink2")}>
                           {s.model}
                           {detail && <div className="text-ink4">{detail}</div>}
                         </td>
                         <td className="py-1 pr-2 text-ink3">{viaLabel(s.served)}</td>
-                        <td className="py-1 text-right text-ink3">{s.request_count}</td>
-                        <td className="py-1 text-right font-mono text-ink4">
+                        <td className={cn(USAGE_NUM_CELL, "text-ink3")}>{s.request_count}</td>
+                        <td className={cn(USAGE_NUM_CELL, "font-mono text-ink4")}>
                           {s.prompt_tokens.toLocaleString()} /{" "}
                           {s.completion_tokens.toLocaleString()}
                         </td>
                         <td
-                          className="py-1 text-right font-mono text-ink3"
+                          className={cn(USAGE_NUM_CELL, "font-mono text-ink3")}
                           title={partialTitle(s.cost_usd, s.partial)}
                         >
                           {s.served === "local" ? "No cost" : atLeast(s.cost_usd, s.partial)}
@@ -736,9 +745,9 @@ export function AiModelsSettings({
                 <thead className="font-mono uppercase tracking-wide text-ink4">
                   <tr className="border-b border-rule">
                     <th className="py-1 font-medium">Mod</th>
-                    <th className="py-1 text-right font-medium">Reqs</th>
-                    <th className="py-1 text-right font-medium">Tokens in/out</th>
-                    <th className="py-1 text-right font-medium">Cost</th>
+                    <th className={cn(USAGE_NUM_CELL, "font-medium")}>Reqs</th>
+                    <th className={cn(USAGE_NUM_CELL, "font-medium")}>Tokens in/out</th>
+                    <th className={cn(USAGE_NUM_CELL, "font-medium")}>Cost</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -746,15 +755,15 @@ export function AiModelsSettings({
                     <tr key={m.mod_id} className="border-b border-rule">
                       {/* The name is the mod's own text, made one plain line; a mod that is gone
                           keeps its history under PM's words. */}
-                      <td className="break-words py-1 pr-2 text-ink2">
+                      <td className={cn(USAGE_NAME_CELL, "text-ink2")}>
                         {m.name == null ? "removed mod" : modText(m.name)}
                       </td>
-                      <td className="py-1 text-right text-ink3">{m.request_count}</td>
-                      <td className="py-1 text-right font-mono text-ink4">
+                      <td className={cn(USAGE_NUM_CELL, "text-ink3")}>{m.request_count}</td>
+                      <td className={cn(USAGE_NUM_CELL, "font-mono text-ink4")}>
                         {m.prompt_tokens.toLocaleString()} / {m.completion_tokens.toLocaleString()}
                       </td>
                       <td
-                        className="py-1 text-right font-mono text-ink3"
+                        className={cn(USAGE_NUM_CELL, "font-mono text-ink3")}
                         title={partialTitle(m.cost_usd, m.partial)}
                       >
                         {/* A mod that only used models on this computer cost nothing (a dash would
