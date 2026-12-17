@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // What the import and export dialogs say: one line per count and warning, plurals that read
-// naturally, nothing for a zero. Invented names only.
+// naturally, nothing for a zero; and what the header's Import… offers. Invented names only.
 
 import { describe, expect, it } from "vitest";
 import {
@@ -11,6 +11,7 @@ import {
   headerExportChoices,
   ignoredLine,
   importedLine,
+  importSources,
   isStalePreview,
   keptLine,
   peopleCount,
@@ -238,5 +239,47 @@ describe("who an export covers", () => {
   it("says what was written", () => {
     expect(exportedLine({ people: 1 })).toBe("Exported 1 person.");
     expect(exportedLine({ people: 3 })).toBe("Exported 3 people.");
+  });
+});
+
+describe("what Import… offers", () => {
+  const keys = (s: ReturnType<typeof importSources>) => s.map((x) => x.key);
+
+  it("always offers the vCard file first, opening the file dialog", () => {
+    for (const googleLinked of [false, true]) {
+      for (const canOpenSettings of [false, true]) {
+        const [first] = importSources({ googleLinked, canOpenSettings });
+        expect(first).toEqual({
+          key: "vcard",
+          label: "From a vCard file…",
+          hint: null,
+          opens: "file",
+        });
+      }
+    }
+  });
+
+  it("offers Google only where Settings can be opened", () => {
+    expect(keys(importSources({ googleLinked: false, canOpenSettings: false }))).toEqual(["vcard"]);
+    expect(keys(importSources({ googleLinked: true, canOpenSettings: false }))).toEqual(["vcard"]);
+    expect(keys(importSources({ googleLinked: false, canOpenSettings: true }))).toEqual([
+      "vcard",
+      "google",
+    ]);
+  });
+
+  it("offers a link with no account linked, and the settings once one is: a synced account isn't imported", () => {
+    const google = (googleLinked: boolean) =>
+      importSources({ googleLinked, canOpenSettings: true }).find((s) => s.key === "google")!;
+    expect(google(false)).toEqual({
+      key: "google",
+      label: "Link Google Contacts…",
+      hint: "Opens Settings",
+      opens: "settings",
+    });
+    expect(google(true).label).toBe("Google Contacts settings…");
+    expect(google(true).opens).toBe("settings");
+    // No word of importing from an account that syncs.
+    expect(google(true).label).not.toMatch(/import|from/i);
   });
 });

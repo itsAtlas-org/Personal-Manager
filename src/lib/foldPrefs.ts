@@ -13,6 +13,11 @@ import { useState } from "react";
 
 const PREFIX = "pm.fold.";
 
+/** The fold key of a Settings → Connectors provider group, by its title. Shared by the group and
+ *  by a deep link into it (People's Import… opens the Google group before Settings mounts, or the
+ *  link would land on a group folded to nothing), so the key is spelt once. */
+export const connectorFoldKey = (group: string) => `settings.connectors.${group}`;
+
 /** The fold chosen for `key`: true open, false closed, null never chosen (or unreadable). */
 export function readFold(key: string): boolean | null {
   try {

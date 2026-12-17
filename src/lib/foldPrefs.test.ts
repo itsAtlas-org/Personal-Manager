@@ -7,7 +7,7 @@
 
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
-import { readFold, useRememberedFold, writeFold } from "./foldPrefs";
+import { connectorFoldKey, readFold, useRememberedFold, writeFold } from "./foldPrefs";
 
 beforeEach(() => localStorage.clear());
 
@@ -40,5 +40,11 @@ describe("foldPrefs", () => {
 
     const again = renderHook(() => useRememberedFold("g", false));
     expect(again.result.current[0]).toBe(true);
+  });
+
+  it("keys a Connectors group's fold as it always was, so a fold already chosen still holds", () => {
+    expect(connectorFoldKey("Google")).toBe("settings.connectors.Google");
+    localStorage.setItem("pm.fold.settings.connectors.Google", "closed");
+    expect(readFold(connectorFoldKey("Google"))).toBe(false);
   });
 });

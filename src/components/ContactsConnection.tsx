@@ -55,6 +55,7 @@ import {
 import { GoogleGrantNote } from "./GoogleGrantNote";
 import { useContactsState } from "./people/useContactsState";
 import { useContactsWrites } from "./people/useContactsWrites";
+import { CONNECTOR_ANCHORS } from "./settings/registry";
 
 /** What the "send them now?" question holds while it is open. */
 interface WaitingAsk {
@@ -219,7 +220,8 @@ export function ContactsConnection({
   const anyBusy = busy != null;
 
   return (
-    <div data-help="settings-contacts">
+    // The anchor People's Import… lands on (through App's `openSettings`).
+    <div id={CONNECTOR_ANCHORS.googleContacts} data-settings-section data-help="settings-contacts">
       <span className="text-sm font-medium text-ink">Contacts</span>
       <SectionInfo title="What does Contacts do?">
         <p>{CONTACTS_BLURB}</p>

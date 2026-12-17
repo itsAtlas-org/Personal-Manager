@@ -692,7 +692,8 @@ describe("Changes to check on the People tab", () => {
     await act(async () => {});
     expect(screen.getByText(`Google signed PM out of Contacts for ${ME}. Reconnect.`)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open Contacts in Settings" }));
-    expect(onOpen).toHaveBeenCalled();
+    // Straight to the Contacts block, where the account's Reconnect is, as Import… lands there.
+    expect(onOpen).toHaveBeenCalledWith("sec-connectors-contacts");
   });
 });
 

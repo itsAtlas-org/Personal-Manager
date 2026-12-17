@@ -317,3 +317,30 @@ describe("every selector in index.css is one a browser will accept", () => {
     expect(lists.some((s) => s.includes('li:has(input[type="checkbox"])'))).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// A native tick box or radio button is drawn by the engine, so no class in the tree gives it an edge:
+// WebKitGTK's own is 1.8:1 on a dark row. The rule in index.css draws it in `--ink4`, the edge every
+// other control has (contrast.test.ts measures that token at 3:1 and over on every surface).
+// ---------------------------------------------------------------------------------------------
+describe("an empty native tick box or radio button has an --ink4 edge", () => {
+  /** The declarations of the rule with exactly this selector. */
+  const body = (selector) => {
+    const at = CSS.indexOf(`${selector} {`);
+    return at < 0 ? null : CSS.slice(at, CSS.indexOf("}", at));
+  };
+
+  it.each([
+    [':where(input[type="checkbox"]:not(:checked, :indeterminate, :disabled))'],
+    [':where(input[type="radio"]:not(:checked, :disabled))'],
+  ])("%s", (selector) => {
+    expect(body(selector)).toContain("outline: 1px solid var(--ink4);");
+  });
+
+  it("gives way to the focus ring, which has the higher specificity", () => {
+    expect(CSS).toContain(
+      ":where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {",
+    );
+    expect(CSS).not.toMatch(/^input\[type="(checkbox|radio)"\][^{]*\{[^}]*outline/m);
+  });
+});

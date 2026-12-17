@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// "Import…" (spec 5.2): pick a vCard file, see what is in it, then import it. Three steps in one
-// dialog, each a state of the same component so a close at any point drops everything:
+// Import…'s "From a vCard file…" (spec 5.2): pick a vCard file, see what is in it, then import it.
+// Three steps in one dialog, each a state of the same component so a close at any point drops
+// everything:
 //   picking   the backend opens the file picker (the path never passes through the webview); a
 //             cancelled picker closes the dialog without a word, a refusal (a file over 128 MB, a
 //             file that can't be opened) is said and the file can be picked again;

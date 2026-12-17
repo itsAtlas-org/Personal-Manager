@@ -49,6 +49,7 @@ import { TeachView } from "./components/TeachView";
 import { Sidebar } from "./components/Sidebar";
 import { SettingsView } from "./components/SettingsView";
 import type { SettingsTab } from "./components/settings/registry";
+import { connectorFoldKey, writeFold } from "./lib/foldPrefs";
 import { SettingsPendingProvider } from "./lib/settingsPending";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { VaultCurtain } from "./components/VaultCurtain";
@@ -1404,7 +1405,12 @@ export default function App() {
                       onOpenProject={openProject}
                       owed={owedMeetings.meetings}
                       onReviewMeetings={setMeetingDialog}
-                      onOpenContactsSettings={() => openSettings("connectors")}
+                      onOpenContactsSettings={(anchor) => {
+                        // Unfold the Google group first, or the link lands on a group folded to
+                        // nothing. Settings mounts on open, so the group reads the fold then.
+                        writeFold(connectorFoldKey("Google"), true);
+                        openSettings("connectors", anchor);
+                      }}
                       zone={userZone}
                     />
                   </main>

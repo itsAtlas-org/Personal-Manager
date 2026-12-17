@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The People tab's pure helpers: what a row says, the colour of an initials circle, the birthdays
-// coming up, the sort the list is ordered by. No IPC, no clock of their own (callers hand in
-// `today`), so each is tested on its own.
+// coming up, the sort the list is ordered by and whether starred people head it. No IPC, no clock of
+// their own (callers hand in `today`), so each is tested on its own.
 
 import { birthdayIn, describeBirthday } from "./partialDate";
 import type { LeapDay, PeopleSort, PersonLabelRef, PersonRow } from "./types";
@@ -244,6 +244,33 @@ export function writePeopleSort(sort: PeopleSort): void {
   } catch {
     // Best-effort: the choice just isn't remembered on this device.
   }
+}
+
+// --- starred first, remembered on this device ----------------------------------------------------------
+
+const STARRED_FIRST_KEY = "pm.people.starredFirst";
+
+/** Whether starred people head the list. Off until ticked, so nobody's list reorders under them. */
+export function readStarredFirst(): boolean {
+  try {
+    return localStorage.getItem(STARRED_FIRST_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function writeStarredFirst(on: boolean): void {
+  try {
+    localStorage.setItem(STARRED_FIRST_KEY, String(on));
+  } catch {
+    // Best-effort, like the sort: the choice just isn't remembered on this device.
+  }
+}
+
+/** The starred people first, then everyone else. Stable, so the chosen sort still holds inside each
+ *  group; done here rather than in the backend's ORDER BY so it never multiplies the three sorts. */
+export function starredFirst<T extends { starred: boolean }>(rows: readonly T[]): T[] {
+  return [...rows.filter((r) => r.starred), ...rows.filter((r) => !r.starred)];
 }
 
 // --- selection ---------------------------------------------------------------------------------------

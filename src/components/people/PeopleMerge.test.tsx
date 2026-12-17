@@ -54,6 +54,7 @@ import { ThemeProvider } from "../../theme";
 import { ContextMenuHost } from "../ui/ContextMenuHost";
 import { closeContextMenu } from "../../lib/contextMenu";
 import { forgetAllMergeOffers } from "../../lib/mergeOffers";
+import { isAnyDialogOpen } from "../../lib/useDialogLayer";
 
 function row(id: number, name: string): PersonRow {
   return {
@@ -709,6 +710,10 @@ describe("Undo after a merge", () => {
 
   it("Ctrl+Z presses it, as for Trash", async () => {
     await mergeTwo();
+    // The merge dialog leaves the page with the notice's commit, but its layer is dropped by an
+    // effect cleanup that React runs a beat later. Ctrl+Z stands down while any layer is open, so
+    // wait for it to go rather than racing it (this test failed about one run in four without).
+    await waitFor(() => expect(isAnyDialogOpen()).toBe(false));
     fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
     await waitFor(() => expect(ipc.undoMergePeople).toHaveBeenCalledWith("token-2"));
   });
