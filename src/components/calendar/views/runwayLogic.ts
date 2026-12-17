@@ -14,13 +14,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   readRunwayFolded,
   readRunwayPastOpen,
-  readRunwayShowEvents,
   readRunwayWindows,
   RUNWAY_FOLDED_KEY,
   RUNWAY_PAST_OPEN_KEY,
   writeRunwayFolded,
   writeRunwayPastOpen,
-  writeRunwayShowEvents,
   type RunwayWindow,
 } from "../../../lib/calendarPrefs";
 import { hideFinished, keepAllDay, type EventKinds } from "../../../lib/calendarFilters";
@@ -71,12 +69,15 @@ export interface RunwayModelInput {
   archived: ReadonlySet<string>;
   windows: RunwayWindow[];
   now: Date;
-  /** The Agenda's Hide done: leave out the done tasks and met milestones (Today and later), and the
+  /** Hide done (Options' Show done, unticked): leave out the done tasks and met milestones (Today and later), and the
    *  strips' events that have ended. A task finished at or after `doneCutoff` stays, struck through
    *  (it was ticked while hiding). */
   hideDone: boolean;
   doneCutoff: Date;
-  /** The header's All | All-day, applied to the strips' events only: a task's link still resolves
+  /** Options' Show events: whether the columns show their events strips. Hidden, every column's
+   *  strip is empty, while a task's link to an event still resolves, since that reads `events`. */
+  showEvents: boolean;
+  /** Options' All | All-day, applied to the strips' events only: a task's link still resolves
    *  from `events`, so a linked timed event keeps its chip. `milestoneUids` are the events a
    *  milestone links to, which All-day keeps. */
   eventKinds: EventKinds;
@@ -87,7 +88,7 @@ export interface RunwayModelInput {
  *  no met ids to look for there. */
 const NO_IDS: ReadonlySet<string> = new Set();
 
-/** The Runway model, and the events switch that shapes it: what `useRunwayModel` returns. */
+/** The Runway model: what `useRunwayModel` returns. */
 export type RunwayState = ReturnType<typeof useRunwayModel>;
 
 /** What both Runways are given. */
@@ -98,16 +99,14 @@ export interface RunwayProps {
   events: CalendarEvent[];
   /** The model CalendarView built from the tasks, milestones and windows (`useRunwayModel`). */
   runway: RunwayState;
-  /** The header's slot for the events and window buttons: they are drawn there, by the board that
-   *  owns them, and nowhere in the board. Null until the header has mounted it. */
-  chrome: HTMLElement | null;
   /** A calendar's colour, for the dot beside an event in a strip. */
   colorOf?: (calendarId: string) => string;
   /** Switch the Agenda to its List, where Later's events past the first few are. */
   onShowList?: () => void;
-  windows: RunwayWindow[];
   now: Date;
-  onWindowsChange: (windows: RunwayWindow[]) => void;
+  /** Edit a named window, from its column's heading. The dialog is CalendarView's, as New window in
+   *  the top bar opens the same one. */
+  onEditWindow: (windowId: string) => void;
   onOpenProject?: (project: string) => void;
   /** An event's details (a pinboard entry opens the Pinboard), anchored at what was clicked. */
   onEventClick?: (ev: CalendarEvent, anchor: DOMRect) => void;
@@ -115,9 +114,7 @@ export interface RunwayProps {
   announce: (text: string) => void;
 }
 
-/** The columns, where everything sits and each column's events, for `now`'s day. The events
- *  strips can be hidden (remembered on this device): hidden, every column's strip is empty, while
- *  a task's link to an event still resolves, since that reads `events` itself. */
+/** The columns, where everything sits and each column's events, for `now`'s day. */
 export function useRunwayModel({
   tasks,
   stacks,
@@ -128,6 +125,7 @@ export function useRunwayModel({
   now,
   hideDone,
   doneCutoff,
+  showEvents,
   eventKinds,
   milestoneUids,
 }: RunwayModelInput): {
@@ -137,8 +135,6 @@ export function useRunwayModel({
   strips: Record<string, RunwayEventStrip>;
   /** How many events Hide done left out of the strips (0 while the strips are hidden). */
   hiddenEvents: number;
-  showEvents: boolean;
-  toggleEvents: () => void;
 } {
   // Keyed on the day, not the minute tick, so the model is rebuilt only when the date turns.
   const todayKey = dayKey(startOfDay(now));
@@ -149,13 +145,6 @@ export function useRunwayModel({
     () => placeCards({ tasks, stacks, milestones, columns, today, archived, hideDoneBefore }),
     [tasks, stacks, milestones, columns, today, archived, hideDoneBefore],
   );
-  const [showEvents, setShowEvents] = useState(readRunwayShowEvents);
-  const toggleEvents = useCallback(() => {
-    setShowEvents((v) => {
-      writeRunwayShowEvents(!v);
-      return !v;
-    });
-  }, []);
   // What the strips are built from: the kind filter, then Hide done. Events end on the minute tick,
   // so the clock is a dependency only while hiding (otherwise the strips would rebuild each minute).
   const clock = hideDone ? now.getTime() : 0;
@@ -179,8 +168,6 @@ export function useRunwayModel({
     model,
     strips,
     hiddenEvents: showEvents ? stripEvents.hidden : 0,
-    showEvents,
-    toggleEvents,
   };
 }
 
@@ -472,9 +459,9 @@ export function rolledWords(card: RunwayTaskCard): string | null {
   return card.daysAgo === 1 ? "planned yesterday" : `planned ${card.daysAgo}d ago`;
 }
 
-/** A new task's starting values on a Runway: it starts today. */
-export function newTaskDefaults(today: Date): Partial<TaskInput> {
-  return { doStart: dayKey(today) };
+/** A new task's starting values from the top bar: it starts on `day`. */
+export function newTaskDefaults(day: Date): Partial<TaskInput> {
+  return { doStart: dayKey(day) };
 }
 
 /** A new window's id: unique enough within one person's handful of windows. */

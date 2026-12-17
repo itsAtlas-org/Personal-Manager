@@ -3,9 +3,9 @@
 
 // The calendar's two view filters, as pure functions over the events a view is about to draw:
 //
-//   - `hideFinished` (the Agenda's Hide done): drops what has ended, so the Runway's strips and the
-//     List show what is still ahead.
-//   - `keepAllDay` (the header's All | All-day): drops the timed events, so a busy Month or List
+//   - `hideFinished` (Hide done: the Agenda's Show done, unticked): drops what has ended, so the
+//     Runway's strips and the List show what is still ahead.
+//   - `keepAllDay` (All | All-day): drops the timed events, so a busy Month or List
 //     thins to the day-level items.
 //
 // Both go on a view's props and nowhere earlier. The unfiltered lists (`visibleEvents`,

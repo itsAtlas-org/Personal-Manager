@@ -25,6 +25,18 @@ export type CalendarRange = "work" | "day" | "full";
 
 export const CALENDAR_RANGES: readonly CalendarRange[] = ["work", "day", "full"];
 
+/** The hours choices as Options and the Focus tab's range control name them, and whether each has a
+ *  window of its own to set (24h is the whole day). Here, not in a component file, so both can share it. */
+export const RANGE_CHOICES: ReadonlyArray<{
+  value: CalendarRange;
+  label: string;
+  editable: boolean;
+}> = [
+  { value: "work", label: "Work", editable: true },
+  { value: "day", label: "Day", editable: true },
+  { value: "full", label: "24h", editable: false },
+];
+
 const VIEW_KEY = "pm.calendar.view";
 const RANGE_KEY = "pm.calendar.range";
 /** The encrypted store's home for the hidden set, the last calendar an event was created in and the
@@ -65,7 +77,7 @@ export function writeView(view: CalendarViewMode): void {
  *  `settings` table under `calendar_ui` (see storedPrefs.ts) while the other fifteen keys here —
  *  view, range, roster fold, zones, bounds, day count, openOn, the cursor, the swipe distance, the
  *  agenda layout, the Runway's "Before today" fold, its events switch and its other folded columns,
- *  the Agenda's Hide done and the All | All-day filter — stay in localStorage, which is what they
+ *  the Agenda's Show done tick (stored as Hide done) and the All | All-day filter — stay in localStorage, which is what they
  *  are for. */
 export function readHidden(): Set<string> {
   const arr = readStored(PREF_KEY).hidden;
@@ -129,7 +141,7 @@ export type AgendaMode = "runway" | "list";
 
 const AGENDA_MODE_KEY = "pm.calendar.agendaMode";
 export const RUNWAY_PAST_OPEN_KEY = "pm.calendar.runwayPastOpen";
-const RUNWAY_EVENTS_KEY = "pm.calendar.runwayEvents";
+export const RUNWAY_EVENTS_KEY = "pm.calendar.runwayEvents";
 /** The Runway's other folded columns (every column but "Before today", which has its own key above
  *  and is folded by default). Exported for the `storage` event that tells the other window. */
 export const RUNWAY_FOLDED_KEY = "pm.calendar.runwayFolded";
@@ -260,16 +272,18 @@ export function writeEventKinds(kinds: EventKinds): void {
   }
 }
 
-/** Both filters off (the defaults): what General → Reset restores. */
+/** Nothing in Options is hiding anything (the defaults): what General → Reset restores. */
 export function calendarFiltersAreDefault(): boolean {
-  return !readAgendaHideDone() && readEventKinds() === "all";
+  return !readAgendaHideDone() && readEventKinds() === "all" && readRunwayShowEvents();
 }
 
-/** Put both filters back to showing everything, and tell the open Calendar, which re-reads them on
- *  the app-wide settings signal (Settings is an overlay over the still-mounted tab). */
+/** Put all three back to showing everything (done items, every kind of event, the Runway's events),
+ *  and tell the open Calendar, which re-reads them on the app-wide settings signal (Settings is an
+ *  overlay over the still-mounted tab). */
 export function resetCalendarFilters(): void {
   writeAgendaHideDone(false);
   writeEventKinds("all");
+  writeRunwayShowEvents(true);
   try {
     window.dispatchEvent(new Event("pm:settings-changed"));
   } catch {
@@ -374,7 +388,7 @@ export const ZONES_KEY = "pm.calendar.zones";
 export const MAX_EXTRA_ZONES = 2;
 
 /** The hour gutter's columns, in rem so they grow with the Text size axis like the text inside them
- *  (px widths clipped the zone codes and wrapped "+ New" at Large). 60 px for the local column and 52
+ *  (px widths clipped the zone codes at Large). 60 px for the local column and 52
  *  px per extra zone at the default size. */
 export const LOCAL_COL_REM = 3.75;
 export const ZONE_COL_REM = 3.25;

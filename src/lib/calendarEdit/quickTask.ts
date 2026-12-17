@@ -4,7 +4,7 @@
 // The Task side of quick create's Event | Task switch: the one draft the box holds, read as a PM task.
 // Pure, so what the box saves, hands to the task editor and draws as the ghost is decided here and not
 // in the component. A PM task has a plan day (or a stretch of days) and no time of day, so a time
-// clicked in Week is dropped, and the day clicked is the task's PLAN day (the Runway's + Task seeds
+// clicked in Week is dropped, and the day clicked is the task's PLAN day (New task seeds
 // the same field), never its deadline.
 
 import { TASK_CALENDAR_ID } from "../calendar-layout";
@@ -108,9 +108,9 @@ export function taskAddedAnnouncement(
 }
 
 /** What coming back to the Calendar tab does with a titled quick-create draft that went with it:
- *  "box" opens the box again (a calendar can take an event and "+ New event" is there to open
- *  under); "task-editor" reopens a task draft in the task editor, as More options does, because a
- *  task needs neither a calendar nor that button; "keep" leaves an event draft where it is until a
+ *  "box" opens the box again (a calendar can take an event, so there is one to open it on);
+ *  "task-editor" reopens a task draft in the task editor, as More options does, because a task needs
+ *  no calendar; "keep" leaves an event draft where it is until a
  *  calendar can take events again, as it has nowhere to go and a titled draft is never lost. */
 export type ResumeAction = "box" | "task-editor" | "keep";
 

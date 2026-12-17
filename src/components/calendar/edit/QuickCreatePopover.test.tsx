@@ -361,6 +361,40 @@ describe("QuickCreatePopover", () => {
     expect(box().getAttribute("data-help")).toBe("calendar-new-event");
   });
 
+  // With PM's own Reduce motion on, the box can still be hidden in the frame it is first placed in, and
+  // a hidden element takes no focus: the title must get it on a later frame, not stay without a cursor.
+  it("with Reduce motion on, the title takes focus once the box can hold it", async () => {
+    document.documentElement.setAttribute("data-reduced-motion", "on");
+    const real = HTMLElement.prototype.focus;
+    let refused = 2;
+    const spy = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (
+      this: HTMLElement,
+      options?: FocusOptions,
+    ) {
+      // The first tries land on a hidden box: nothing is focused.
+      if (this.getAttribute("aria-label") === "Title" && refused-- > 0) return;
+      real.call(this, options);
+    });
+    try {
+      open();
+      expect(document.activeElement).not.toBe(title());
+      await waitFor(() => expect(document.activeElement).toBe(title()));
+    } finally {
+      spy.mockRestore();
+      document.documentElement.removeAttribute("data-reduced-motion");
+    }
+  });
+
+  it("a later placing of the box never takes focus back from where the user went", async () => {
+    const { header } = open();
+    expect(document.activeElement).toBe(title());
+    header.current?.focus();
+    await act(async () => {
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+    });
+    expect(document.activeElement).toBe(header.current);
+  });
+
   it("Enter in the title creates with no notify and closes on saved", async () => {
     createEvent.mockResolvedValue(saved);
     const { onClose, header } = open();

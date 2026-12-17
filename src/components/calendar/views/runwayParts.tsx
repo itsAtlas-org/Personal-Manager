@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The pieces both Runways draw alike (PA-2): the buttons the Calendar header shows, a column's
-// read-only events strip, the Move… menu (the keyboard's way to do what a drag does, and the
-// Terminal's only way) and the dialog that adds, edits or deletes a named window. The hooks and words they share are in
+// The pieces both Runways draw alike (PA-2): a column's read-only events strip and the Move… menu (the
+// keyboard's way to do what a drag does, and the Terminal's only way). With them, the dialog that
+// adds, edits or deletes a named window, which CalendarView owns: the top bar's New window and either
+// Runway's column headings open the one it draws. The hooks and words they share are in
 // `runwayLogic.ts`.
 
 import { useId, useState } from "react";
-import { createPortal } from "react-dom";
 import type { RunwayWindow } from "../../../lib/calendarPrefs";
 import { dayKey, isEventPast, PAST_EVENT_CLASS } from "../../../lib/calendar-layout";
 import {
@@ -109,67 +109,6 @@ export function EventsStrip({
           <p className="font-mono text-[0.6875rem] text-ink4">{moreWords}</p>
         ))}
     </div>
-  );
-}
-
-/** The Runway's own two buttons: the events switch and + Window. They change and extend the board,
- *  so the board keeps them (and the window dialog they open), though they are drawn in the header.
- *  Both are `bar` size, the height of the header's switches, so the row reads as one. */
-export function RunwayTools({
-  showEvents,
-  onToggleEvents,
-  onAddWindow,
-}: {
-  /** Whether the columns show their events strips, and the switch for it. */
-  showEvents: boolean;
-  onToggleEvents: () => void;
-  onAddWindow: () => void;
-}) {
-  return (
-    <div data-help="calendar-runway" className="flex items-center gap-1">
-      <Button
-        variant="tertiary"
-        size="bar"
-        onClick={onToggleEvents}
-        title={
-          showEvents
-            ? "Hide the events and pinboard entries at the top of each column"
-            : "Show each day's events and pinboard entries at the top of its column"
-        }
-      >
-        {showEvents ? "Hide events" : "Show events"}
-      </Button>
-      <Button variant="tertiary" size="bar" onClick={onAddWindow} title="Name a stretch of days">
-        + Window
-      </Button>
-    </div>
-  );
-}
-
-/** The Runway's buttons, drawn into the slot the Calendar header holds beside "From today".
- *  Portaled, not lifted: the board stays the one owner of the dialogs the buttons open and of the
- *  events switch's effect, and every control exists once, in the header. CalendarView is the only
- *  mount of either board and sets the slot in the commit the header mounts, before paint, so there
- *  is no inline fallback to keep. Nothing is drawn until the slot is there. */
-export function RunwayChrome({
-  chrome,
-  showEvents,
-  onToggleEvents,
-  onAddWindow,
-}: {
-  chrome: HTMLElement | null;
-  showEvents: boolean;
-  onToggleEvents: () => void;
-  onAddWindow: () => void;
-}) {
-  if (!chrome) return null;
-  return createPortal(
-    <RunwayTools
-      showEvents={showEvents}
-      onToggleEvents={onToggleEvents}
-      onAddWindow={onAddWindow}
-    />,
-    chrome,
   );
 }
 

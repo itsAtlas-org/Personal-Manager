@@ -254,9 +254,10 @@ export function GeneralSettings() {
   // Which tabs the sidebar shows, and in what order. Pinned and hidden from a right-click on the tab
   // itself; only the Reset lives here. Live: the sidebar stays mounted behind this overlay.
   const sidebarIsDefault = navPlacementIsDefault(useNavPlacement());
-  // The Agenda's Hide done and the All | All-day filter are set on the Calendar, not here, but Reset
-  // still turns them off: they hide data, so a forgotten one must be undoable from somewhere. Read
-  // again on the app-wide settings signal (which Reset sends), as the Focus prefs above are.
+  // What the Calendar's Options hide (done items, timed events, the Runway's events) is set there, not
+  // here, but Reset shows it all again: they hide data, so a forgotten one must be undoable from
+  // somewhere. Read again on the app-wide settings signal (which Reset sends), as the Focus prefs
+  // above are.
   const [calendarFiltersDefault, setCalendarFiltersDefault] = useState(calendarFiltersAreDefault);
   useEffect(() => {
     const onChanged = () => setCalendarFiltersDefault(calendarFiltersAreDefault());
@@ -306,7 +307,7 @@ export function GeneralSettings() {
     writeOpenOn("today");
     setSwipe(SWIPE_DAYS_MIN);
     writeSwipeDays(SWIPE_DAYS_MIN);
-    // Hide done and All-day, back to showing everything; the open Calendar follows on the signal.
+    // What its Options hide, back to showing everything; the open Calendar follows on the signal.
     resetCalendarFilters();
     setCalendarFiltersDefault(true);
   }
@@ -918,10 +919,11 @@ export function GeneralSettings() {
           <>
             Restores appearance (System, Mode, Accent, Depth, Location), the Focus tab (which panels
             it shows and where the briefing appears), where the Calendar opens, how far a swipe
-            moves it and its Hide done and All-day filters (off), the Chats sidebar's folds, the
-            chat Thinking button (back to off), the sidebar's tabs (nothing pinned or hidden, and in
-            their original order), the Mods notice (shown in full again on a new mod's first
-            screen), and help mode to their defaults. Your time zone is left as-is.
+            moves it and what its Options hide (done items, timed events and the Runway's events all
+            show again), the Chats sidebar's folds, the chat Thinking button (back to off), the
+            sidebar's tabs (nothing pinned or hidden, and in their original order), the Mods notice
+            (shown in full again on a new mod's first screen), and help mode to their defaults. Your
+            time zone is left as-is.
           </>
         }
       />

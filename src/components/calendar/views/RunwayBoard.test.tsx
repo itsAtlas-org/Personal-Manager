@@ -5,8 +5,9 @@
 // The Runway board (PA-2): it draws the columns and their lanes with each card where the model puts
 // it, ticks a task through the task IPC, moves one from its Move… menu (the keyboard's path) and by
 // dragging it (a drop writes the plan, then the lane's order, and says where it went; Escape puts
-// it back), opens a stack to show its tasks, and adds and edits named windows. It never writes a
-// calendar: only `planTask`, `reorderTasks` and `changeTaskStatus` are offered here.
+// it back), opens a stack to show its tasks, and asks for the dialog of a named window. It never
+// writes a calendar: only `planTask`, `reorderTasks` and `changeTaskStatus` are offered here. What
+// sits over it (Show events, New window, + New task) is the top bar's: see CalendarView.test.
 //
 // IPC is mocked whole-module and `useTheme` is stubbed, as AgendaView.test.tsx does.
 
@@ -70,38 +71,28 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  for (const el of slots.splice(0)) el.remove();
   vi.clearAllMocks();
   vi.restoreAllMocks();
 });
 
-// The header's slot the board draws its buttons into (CalendarView holds the model and
-// the header holds the slot): a div on the body, so `screen` finds what lands in it.
-const slots: HTMLElement[] = [];
-function makeSlot(): HTMLElement {
-  const el = document.createElement("div");
-  el.setAttribute("data-testid", "header-slot");
-  document.body.appendChild(el);
-  slots.push(el);
-  return el;
-}
-
-/** The board as CalendarView mounts it: its model built outside it, and a slot to draw into. */
+/** The board as CalendarView mounts it: its model built outside it. */
 function Runway({
   milestones = [],
   archived = new Set<string>(),
-  chrome,
+  windows = [],
   hideDone = false,
   doneCutoff = OPENED,
+  showEvents = true,
   eventKinds = "all",
   milestoneUids = new Set<string>(),
   ...props
-}: Omit<RunwayProps, "runway" | "chrome"> & {
+}: Omit<RunwayProps, "runway"> & {
   milestones?: Milestone[];
   archived?: ReadonlySet<string>;
-  chrome: HTMLElement | null;
+  windows?: RunwayWindow[];
   hideDone?: boolean;
   doneCutoff?: Date;
+  showEvents?: boolean;
   eventKinds?: EventKinds;
   milestoneUids?: ReadonlySet<string>;
 }) {
@@ -111,14 +102,15 @@ function Runway({
     milestones,
     events: props.events,
     archived,
-    windows: props.windows,
+    windows,
     now: props.now,
     hideDone,
     doneCutoff,
+    showEvents,
     eventKinds,
     milestoneUids,
   });
-  return <RunwayBoard {...props} runway={runway} chrome={chrome} />;
+  return <RunwayBoard {...props} runway={runway} />;
 }
 
 // Wednesday 04-11-2026: Today, Tomorrow (Thu 05), the rest of the week (06–08), next week (09–15).
@@ -193,17 +185,17 @@ function board(
     windows?: RunwayWindow[];
     archived?: string[];
     hideDone?: boolean;
+    showEvents?: boolean;
     eventKinds?: EventKinds;
     milestoneUids?: string[];
   } = {},
 ) {
   const spies = {
-    onWindowsChange: vi.fn(),
+    onEditWindow: vi.fn(),
     onOpenProject: vi.fn(),
     onEventClick: vi.fn(),
     announce: vi.fn(),
   };
-  const chrome = makeSlot();
   render(
     <Runway
       tasks={over.tasks ?? [task()]}
@@ -211,16 +203,16 @@ function board(
       milestones={over.milestones ?? []}
       events={over.events ?? []}
       archived={new Set(over.archived ?? [])}
-      windows={over.windows ?? []}
+      windows={over.windows}
       now={NOW}
-      chrome={chrome}
       hideDone={over.hideDone}
+      showEvents={over.showEvents}
       eventKinds={over.eventKinds}
       milestoneUids={new Set(over.milestoneUids ?? [])}
       {...spies}
     />,
   );
-  return { ...spies, chrome };
+  return spies;
 }
 
 const column = (name: string) => screen.getByRole("region", { name });
@@ -260,7 +252,7 @@ describe("RunwayBoard", () => {
     expect(document.querySelector('[data-help="calendar-runway"]')).not.toBeNull();
   });
 
-  it("hides every column's events on request, and remembers it on this device", () => {
+  it("leaves every column's events out with Show events off, and the cards where they are", () => {
     const standup: CalendarEvent = {
       id: "e1",
       calendar_id: "c",
@@ -276,62 +268,34 @@ describe("RunwayBoard", () => {
     board({ events: [standup] });
     const strip = () => within(column("Today")).queryByRole("group", { name: "Events, Today" });
     expect(strip()).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Hide events" }));
-    expect(strip()).toBeNull();
-    // The tasks stay where they were.
-    expect(within(column("Today")).getByText("Draft the deck")).toBeTruthy();
     cleanup();
 
-    board({ events: [standup] });
+    board({ events: [standup], showEvents: false });
     expect(strip()).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show events" }));
-    expect(strip()).not.toBeNull();
+    expect(within(column("Today")).getByText("Draft the deck")).toBeTruthy();
   });
 
-  it("draws Hide events and + Window in the given slot, none inside its own root, and no count or next up", () => {
-    const { chrome } = board({
+  it("has no buttons of its own for what the top bar holds, and no count or next up", () => {
+    board({
       tasks: [
         task({ id: 1, status: "done" }),
         task({ id: 2, title: "Send the deck", effective_deadline: "2026-11-06" }),
       ],
     });
-    const inSlot = within(chrome);
-    expect(inSlot.getByRole("button", { name: "Hide events" })).toBeTruthy();
-    expect(inSlot.getByRole("button", { name: "+ Window" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /(Hide|Show) events|window|New task/i }),
+    ).toBeNull();
     // The count, its bar and Next up were dropped from the Agenda's header (they took room and
     // told little), at every Depth.
-    expect(inSlot.queryByText(/\d+\/\d+ done/)).toBeNull();
-    expect(inSlot.queryByText(/Next up/)).toBeNull();
-    expect(inSlot.queryByText("Send the deck")).toBeNull();
-    expect(inSlot.queryByRole("progressbar")).toBeNull();
-    // Nothing of it is left in the board itself.
-    const root = column("Today").closest<HTMLElement>('[data-help="calendar-runway"]')!;
-    expect(within(root).queryByRole("button", { name: "Hide events" })).toBeNull();
-    expect(within(root).queryByRole("button", { name: "+ Window" })).toBeNull();
-    expect(within(root).queryByText(/Next up/)).toBeNull();
+    expect(screen.queryByText(/\d+\/\d+ done/)).toBeNull();
+    expect(screen.queryByText(/Next up/)).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
-  it("draws nothing until the header's slot is there", () => {
-    render(
-      <Runway
-        tasks={[task()]}
-        stacks={[]}
-        events={[]}
-        windows={[]}
-        now={NOW}
-        chrome={null}
-        onWindowsChange={vi.fn()}
-        announce={vi.fn()}
-      />,
-    );
-    expect(screen.queryByRole("button", { name: "+ Window" })).toBeNull();
-    expect(screen.getByRole("region", { name: "Today" })).toBeTruthy();
-  });
-
-  it("says nothing about being empty in the header when nothing is planned", () => {
-    const { chrome } = board({ tasks: [] });
-    expect(within(chrome).queryByText("Nothing planned")).toBeNull();
-    expect(within(chrome).queryByText("0/0 done")).toBeNull();
+  it("says nothing about being empty when nothing is planned", () => {
+    board({ tasks: [] });
+    expect(screen.queryByText("Nothing planned")).toBeNull();
+    expect(screen.queryByText("0/0 done")).toBeNull();
   });
 
   it("remembers a folded column when the board comes back", () => {
@@ -466,46 +430,15 @@ describe("RunwayBoard", () => {
     expect(screen.getByText("Draft the deck")).toBeTruthy();
   });
 
-  it("adds a named window from + Window", () => {
-    const { onWindowsChange } = board();
-    fireEvent.click(screen.getByRole("button", { name: "+ Window" }));
-    const dialog = screen.getByRole("dialog", { name: "New window" });
-    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Lisbon" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add window" }));
-    // No last day yet: it says so and saves nothing.
-    expect(within(dialog).getByText("Pick its first and last day.")).toBeTruthy();
-    expect(onWindowsChange).not.toHaveBeenCalled();
-    const end = within(dialog).getByLabelText<HTMLInputElement>("Last day");
-    end.focus();
-    fireEvent.change(end, { target: { value: "12-11-2026" } });
-    fireEvent.blur(end);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add window" }));
-    expect(onWindowsChange).toHaveBeenCalledTimes(1);
-    const [saved] = onWindowsChange.mock.calls[0][0] as RunwayWindow[];
-    expect(saved).toMatchObject({ label: "Lisbon", start: "2026-11-04", end: "2026-11-12" });
-  });
-
-  it("shows a window as its own column, and edits and deletes it from its head", () => {
+  it("shows a window as its own column, and asks for its dialog from its head", () => {
     const trip: RunwayWindow = { id: "w1", label: "Trip", start: "2026-11-10", end: "2026-11-12" };
-    const { onWindowsChange } = board({
+    const { onEditWindow } = board({
       tasks: [task({ id: 1, do_start: "2026-11-11" })],
       windows: [trip],
     });
     expect(within(column("Trip")).getByText("Draft the deck")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Edit the window Trip" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit window" });
-    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Lisbon" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    expect(onWindowsChange).toHaveBeenLastCalledWith([{ ...trip, label: "Lisbon" }]);
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit the window Trip" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete window" }));
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Delete this window?" })).getByRole("button", {
-        name: "Delete",
-      }),
-    );
-    expect(onWindowsChange).toHaveBeenLastCalledWith([]);
+    expect(onEditWindow).toHaveBeenCalledWith("w1");
   });
 
   it("opens a task's project and its linked event", () => {
@@ -660,12 +593,10 @@ describe("RunwayBoard", () => {
     expect(screen.getByRole("button", { name: "Open the event Review" })).toBeTruthy();
   });
 
-  it("opens the shared task editor from ✎, and has no + Task of its own", async () => {
+  it("opens the shared task editor from ✎", async () => {
     board();
     fireEvent.click(screen.getByRole("button", { name: "Edit Draft the deck" }));
     expect(await screen.findByRole("dialog", { name: "Edit task" })).toBeTruthy();
-    // + Task is the Calendar header's button (CalendarView owns the new-task editor).
-    expect(screen.queryByRole("button", { name: "+ Task" })).toBeNull();
   });
 
   it("heads each column with its events and pinboard entries, read-only, opening their details", () => {
@@ -688,7 +619,7 @@ describe("RunwayBoard", () => {
     );
     const onShowList = vi.fn();
     const spies = {
-      onWindowsChange: vi.fn(),
+      onEditWindow: vi.fn(),
       onEventClick: vi.fn(),
       announce: vi.fn(),
     };
@@ -696,7 +627,6 @@ describe("RunwayBoard", () => {
       <Runway
         tasks={[]}
         stacks={[]}
-        chrome={makeSlot()}
         events={[
           standup,
           ev("Bulbs", "2026-11-05", { calendar_id: "pm:pinboard", uid: null }),

@@ -19,6 +19,7 @@ import {
   readLastCreate,
   readRunwayFolded,
   readRunwayPastOpen,
+  readRunwayShowEvents,
   readRunwayWindows,
   readSwipeDays,
   resetCalendarFilters,
@@ -39,6 +40,7 @@ import {
   writeLastCreate,
   writeRunwayFolded,
   writeRunwayPastOpen,
+  writeRunwayShowEvents,
   writeRunwayWindows,
   writeSwipeDays,
 } from "./calendarPrefs";
@@ -236,7 +238,7 @@ describe("the Agenda's layout and the Runway (PA-2)", () => {
   });
 });
 
-describe("the Agenda's Hide done and the All | All-day filter", () => {
+describe("what the Calendar's Options hide: done items, timed events, the Runway's events", () => {
   it("shows everything until the user chooses otherwise, and remembers the choice", () => {
     expect(readAgendaHideDone()).toBe(false);
     expect(readEventKinds()).toBe("all");
@@ -259,9 +261,10 @@ describe("the Agenda's Hide done and the All | All-day filter", () => {
     expect(readEventKinds()).toBe("all");
   });
 
-  it("Reset turns both off and tells the open Calendar", () => {
+  it("Reset shows all three again and tells the open Calendar", () => {
     writeAgendaHideDone(true);
     writeEventKinds("all-day");
+    writeRunwayShowEvents(false);
     expect(calendarFiltersAreDefault()).toBe(false);
     const told = vi.fn();
     window.addEventListener("pm:settings-changed", told);
@@ -269,15 +272,20 @@ describe("the Agenda's Hide done and the All | All-day filter", () => {
     window.removeEventListener("pm:settings-changed", told);
     expect(readAgendaHideDone()).toBe(false);
     expect(readEventKinds()).toBe("all");
+    expect(readRunwayShowEvents()).toBe(true);
     expect(calendarFiltersAreDefault()).toBe(true);
     expect(told).toHaveBeenCalledTimes(1);
   });
 
-  it("either filter alone is not the default", () => {
+  it("any one of them alone is not the default", () => {
     writeAgendaHideDone(true);
     expect(calendarFiltersAreDefault()).toBe(false);
     writeAgendaHideDone(false);
     writeEventKinds("all-day");
+    expect(calendarFiltersAreDefault()).toBe(false);
+    writeEventKinds("all");
+    expect(calendarFiltersAreDefault()).toBe(true);
+    writeRunwayShowEvents(false);
     expect(calendarFiltersAreDefault()).toBe(false);
   });
 });

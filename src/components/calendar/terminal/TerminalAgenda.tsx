@@ -38,7 +38,7 @@ interface Props {
   now?: Date;
   /** Open an event's detail popup, anchored at the row's on-screen rect. */
   onEventClick?: (ev: CalendarEvent, anchor: DOMRect) => void;
-  /** What an empty open-ended agenda says, when a filter is why it is empty (Hide done, All-day).
+  /** What an empty open-ended agenda says, when a filter is why it is empty (Show done unticked, All-day).
    *  Defaults to "No events in view." */
   emptyText?: string;
 }

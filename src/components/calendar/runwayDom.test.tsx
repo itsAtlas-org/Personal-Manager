@@ -132,14 +132,8 @@ const WINDOWS: RunwayWindow[] = [
   { id: "w1", label: "Lisbon trip", start: "2026-11-09", end: "2026-11-12" },
 ];
 
-/** The Runway as CalendarView mounts it: its model built outside it, and a slot to draw into. */
-function Mounted({
-  Surface,
-  chrome,
-}: {
-  Surface: typeof RunwayBoard | typeof TerminalRunway;
-  chrome: HTMLElement;
-}) {
+/** The Runway as CalendarView mounts it: its model built outside it. */
+function Mounted({ Surface }: { Surface: typeof RunwayBoard | typeof TerminalRunway }) {
   const runway = useRunwayModel({
     tasks: TASKS,
     stacks: STACKS,
@@ -150,6 +144,7 @@ function Mounted({
     now: NOW,
     hideDone: false,
     doneCutoff: OPENED,
+    showEvents: true,
     eventKinds: "all",
     milestoneUids: new Set(),
   });
@@ -158,27 +153,19 @@ function Mounted({
     stacks: STACKS,
     events: EVENTS,
     runway,
-    chrome,
-    windows: WINDOWS,
     now: NOW,
-    onWindowsChange: () => {},
+    onEditWindow: () => {},
     announce: () => {},
   };
   return <Surface {...props} />;
 }
 
-const slots: HTMLElement[] = [];
 function draw(Surface: typeof RunwayBoard | typeof TerminalRunway) {
-  const chrome = document.createElement("div");
-  chrome.setAttribute("data-testid", "header-slot");
-  document.body.appendChild(chrome);
-  slots.push(chrome);
-  const { container } = render(
+  return render(
     <ThemeProvider>
-      <Mounted Surface={Surface} chrome={chrome} />
+      <Mounted Surface={Surface} />
     </ThemeProvider>,
-  );
-  return { container, chrome };
+  ).container;
 }
 
 beforeAll(() => {
@@ -197,22 +184,17 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  for (const el of slots.splice(0)) el.remove();
   localStorage.clear();
 });
 
 describe("the Runway (exact DOM)", () => {
-  it("the board, with its header slot", async () => {
+  it("the board", async () => {
     localStorage.setItem("pm:theme:system", "slate");
-    const { container, chrome } = draw(RunwayBoard);
-    await expect(container).toMatchFileSnapshot("./__dom__/runway.board.dom.txt");
-    await expect(chrome).toMatchFileSnapshot("./__dom__/runway.boardHeader.dom.txt");
+    await expect(draw(RunwayBoard)).toMatchFileSnapshot("./__dom__/runway.board.dom.txt");
   });
 
-  it("the terminal, with its header slot", async () => {
+  it("the terminal", async () => {
     localStorage.setItem("pm:theme:system", "terminal");
-    const { container, chrome } = draw(TerminalRunway);
-    await expect(container).toMatchFileSnapshot("./__dom__/runway.terminal.dom.txt");
-    await expect(chrome).toMatchFileSnapshot("./__dom__/runway.terminalHeader.dom.txt");
+    await expect(draw(TerminalRunway)).toMatchFileSnapshot("./__dom__/runway.terminal.dom.txt");
   });
 });

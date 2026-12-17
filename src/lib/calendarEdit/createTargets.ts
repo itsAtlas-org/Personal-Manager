@@ -60,7 +60,7 @@ export function createTargets(overview: CalendarOverview): CreateTargets {
   return { groups, off };
 }
 
-/** Why no new event can be made, for "+ New event" (which shows only once a Google account is
+/** Why no new event can be made, for whatever offers one in the top bar (only once a Google account is
  *  connected), or null when a calendar can take one. With editing on somewhere, none of its
  *  calendars can; with it on nowhere, the way out is the switch in Settings. */
 export function createReasonFor(overview: CalendarOverview, t: CreateTargets): string | null {

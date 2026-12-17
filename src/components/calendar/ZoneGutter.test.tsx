@@ -5,7 +5,7 @@
 //
 // The Week/Day gutter's top-left corner: one zone-row button whose visible text is a code over each
 // hour column (the city on hover and in the accessible name), the one menu that adds and removes
-// extra zones, "+ New" in the first row, and the gutter's width as the body gutter's own string.
+// extra zones, and the gutter's width as the body gutter's own string.
 
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -79,11 +79,12 @@ describe("ZoneGutter", () => {
     expect((container.firstChild as HTMLElement).style.width).toBe(gutterWidth(2));
   });
 
-  it("draws the corner (+ New) in the first row, above the zone row", () => {
-    gutter(["Asia/Kolkata"], { corner: <button type="button">+ New</button> });
-    const [first, second] = screen.getAllByRole("button");
-    expect(first.textContent).toBe("+ New");
-    expect(second.getAttribute("aria-expanded")).toBe("false");
+  // The header row is taller than the zone row, and the codes name the hour columns under them.
+  it("sits at the foot of its cell, on the hours it names", () => {
+    const { container } = gutter(["Asia/Kolkata"]);
+    const cell = container.firstChild as HTMLElement;
+    expect(cell.className).toContain("justify-end");
+    expect(cell.children).toHaveLength(1);
   });
 
   it("reads each code for the week shown: a letter code where the platform has one", () => {

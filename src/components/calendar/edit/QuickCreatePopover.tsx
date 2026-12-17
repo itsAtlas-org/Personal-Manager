@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Quick create (#884, C10c): the small box Shift+C opens under "+ New event", as Google Calendar's
-// quick box. Type a title and press Enter; More options opens the full editor on the same draft,
-// sending nothing on the way. Times are this computer's; an end on another day and other time
-// zones are the full editor's, shown here as words.
+// Quick create (#884, C10c): the small box Shift+C, or Quick event or task in the top bar's add
+// button, opens under that button, as Google Calendar's quick box. Type a title and press Enter; More
+// options opens the full editor on the same draft, sending nothing on the way. Times are this
+// computer's; an end on another day and other time zones are the full editor's, shown here as words.
 //
 // A non-modal dialog, like an event's details: no focus trap and no scrim, so the grid behind stays
 // in view, with the new event drawn on it as it's typed (the ghost, fed by `onDraft`, which also
@@ -119,8 +119,9 @@ import { createEvent, noteCreateResult, noteHeldCreate, type CreateSent } from "
 import { useRepeatView } from "./useRepeat";
 
 interface Props {
-  /** The "+ New event" button's rect: the box opens under it. Or the slot clicked or dragged on the
-   *  grid (C17, `placement` "beside"): the box opens beside it, as Google's does. */
+  /** The add button's rect: the box opens under it, clamped to the window it sits at the right of. Or
+   *  the slot clicked or dragged on the grid (C17, `placement` "beside"): the box opens beside it, as
+   *  Google's does. */
   anchor: DOMRect;
   /** Under the anchor (the header button's), or beside it (a slot on the grid). */
   placement?: "below" | "beside";
@@ -141,8 +142,8 @@ interface Props {
   /** Where focus goes when the box closes from inside (saved, ✕, Escape): the header button, which
    *  Shift+C never focused, so remembering the focus at open would hand it to the page. */
   returnFocusTo: RefObject<HTMLElement | null>;
-  /** Filled in with a way to bring the keyboard back into the box: a click on the ghost, or on "+ New
-   *  event", comes back here rather than starting another. */
+  /** Filled in with a way to bring the keyboard back into the box: a click on the ghost, or New event
+   *  again, comes back here rather than starting another. */
   focusRef?: MutableRefObject<(() => void) | null>;
   /** A draft that went with the Calendar tab (`onLeave`), to carry on with: its fields, whether its
    *  time was the user's, and a date it couldn't read. Its calendar is `calendarId`. */
@@ -400,12 +401,25 @@ export function QuickCreatePopover({
 
   // The title takes focus once the box is placed (a hidden element can't), and only then: placing
   // it again as it grows must not pull focus back from wherever the user went.
+  // The first try can come while the box still counts as hidden (with Reduce motion on, the style
+  // change to visible is slower to land), and a hidden element takes no focus, so it tries again on
+  // the next frames, a few times, for as long as nothing in the box has focus.
   const focusedOnce = useRef(false);
+  const focusFrame = useRef(0);
   useEffect(() => {
     if (!pos || focusedOnce.current) return;
     focusedOnce.current = true;
-    if (!panelRef.current?.contains(document.activeElement)) focusBox();
+    let left = 5;
+    const take = () => {
+      const inBox = () => !!panelRef.current?.contains(document.activeElement);
+      if (inBox()) return;
+      focusBox();
+      if (!inBox() && left-- > 0) focusFrame.current = requestAnimationFrame(take);
+    };
+    take();
   }, [pos, focusBox]);
+  // Not cancelled when the box is placed again: only when it goes.
+  useEffect(() => () => cancelAnimationFrame(focusFrame.current), []);
 
   useEffect(() => {
     if (!focusRef) return;
@@ -486,7 +500,7 @@ export function QuickCreatePopover({
     else focusBox();
   }
 
-  /** Closed from inside: focus goes back to "+ New event". */
+  /** Closed from inside: focus goes back to the add button. */
   function closeBack(saved: boolean, made?: CreateKind) {
     closed.current = true;
     returnFocusTo.current?.focus();
@@ -633,7 +647,7 @@ export function QuickCreatePopover({
     onTaskMore(quickTaskDefaults(draftRef.current));
   }
 
-  /** Save on Task: a local insert through the task IPC (the Runway's + Task makes its tasks the
+  /** Save on Task: a local insert through the task IPC (New task makes its tasks the
    *  same way), with none of the event's retry token or held states. Its own small function, entered
    *  before anything of the event's save (the zone check, Check again) so none of that can stop it. */
   async function saveTask() {

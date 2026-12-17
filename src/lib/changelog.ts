@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.225.0-alpha",
+    date: "2026-12-17",
+    highlights: [
+      "Day, Week, Month, Year and Agenda now share one top bar, with everything in the same place in each view.",
+      "One add button, in every view. It makes an event, or a task in Agenda (and everywhere until you connect a Google account), and the arrow beside it has the rest: a quick event or task, a new time zone in Day and Week, or a new window on the Agenda's Runway.",
+      "Whatever changes what you see, such as the hours, the Agenda's layout, which events show and finished items, is now in Options. If something is hidden, the Options button shows it, and an empty view says where to bring it back.",
+    ],
+  },
+  {
     version: "3.224.0-alpha",
     date: "2026-12-17",
     highlights: [
