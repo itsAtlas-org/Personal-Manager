@@ -705,8 +705,24 @@ export const LOCATION_FAULT_TEXT: Record<LocationFault, string> = {
   denied: "Your system has no location service PM may use",
   unavailable: "Not available on this system yet",
   not_installed: "Location needs the installed PM, not the AppImage or a development build",
-  timeout: "Your system’s location service couldn’t be reached or gave no answer",
+  timeout: "Your system’s location service didn’t answer",
+  no_fix:
+    "Your system’s location service answered, but gave no position PM could use (it usually needs Wi-Fi)",
 };
+
+/** Whether "Check again" is offered for a location status: after a failed read, unless a second
+ *  try can't change it: no reader on this system yet (`unavailable`), or a build that has none
+ *  (`not_installed`: the AppImage or a development build). `off` and `denied` stay, since the
+ *  person may change the system's setting and try again. */
+export function canCheckLocationAgain(status: LocationState["status"] | undefined): boolean {
+  return (
+    status !== undefined &&
+    status !== "ok" &&
+    status !== "not_opted_in" &&
+    status !== "unavailable" &&
+    status !== "not_installed"
+  );
+}
 
 // --- the line's words (spec 2.1) -------------------------------------------------------------------
 

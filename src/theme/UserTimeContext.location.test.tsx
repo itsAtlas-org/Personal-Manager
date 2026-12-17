@@ -70,7 +70,13 @@ import {
 function Switch() {
   const t = useUserTime();
   const [failed, setFailed] = useState(false);
+  const [checked, setChecked] = useState(false);
   const flip = (on: boolean) => () => void t.setTravelLocationOn(on).catch(() => setFailed(true));
+  const again = () =>
+    void t
+      .checkTravelLocationAgain()
+      .then(() => setChecked(true))
+      .catch(() => setFailed(true));
   return (
     <>
       <button type="button" onClick={flip(true)}>
@@ -79,9 +85,14 @@ function Switch() {
       <button type="button" onClick={flip(false)}>
         location off
       </button>
+      <button type="button" onClick={again}>
+        check again
+      </button>
       <p data-testid="opted-in">{String(t.travelLocation.optedIn)}</p>
       <p data-testid="location-state">{t.travelLocation.state ? "readings" : "none"}</p>
+      <p data-testid="location-status">{t.travelLocation.state?.status ?? ""}</p>
       <p data-testid="failed">{failed ? "failed" : ""}</p>
+      <p data-testid="checked">{checked ? "checked" : ""}</p>
     </>
   );
 }
@@ -530,6 +541,55 @@ describe("what the location says", () => {
     // The 30-second launch read isn't asked again.
     await later(LOCATION_LAUNCH_MS + M);
     expect(asked()).toEqual(["launch"]);
+  });
+
+  it("Check again starts afresh as switching on does, reads at once, and settles with the answer", async () => {
+    // The last read failed: Rust holds the failure (and would wait an hour before reading again).
+    backend.memory = { reads: [], status: "no_fix", checked_at: at(5 * M) };
+    await mount();
+    expect(text("location-status")).toBe("no_fix");
+    let finish: (s: LocationState) => void = () => {};
+    ipc.locationZone.mockImplementationOnce(
+      (reason: LocationReason) =>
+        new Promise<LocationState>((resolve) => {
+          backend.reasons.push(reason);
+          finish = resolve;
+        }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "check again" }));
+    await settle();
+    // The switch written on again, which is what makes Rust forget the failure, then the read.
+    expect(ipc.setTravelLocation).toHaveBeenCalledWith(true);
+    expect(asked()).toEqual(["launch"]);
+    expect(text("checked")).toBe("");
+    await act(async () => finish(reads(["Europe/Paris", S])));
+    await settle();
+    expect(text("checked")).toBe("checked");
+    expect(text("location-status")).toBe("ok");
+    expect(text("opted-in")).toBe("true");
+    // It was the launch read: the 30-second one isn't asked again.
+    await later(LOCATION_LAUNCH_MS + M);
+    expect(asked()).toEqual(["launch"]);
+  });
+
+  it("Check again does nothing without the opt-in, and says so when the switch couldn't be written", async () => {
+    backend.optIn = false;
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "check again" }));
+    await settle();
+    expect(ipc.setTravelLocation).not.toHaveBeenCalled();
+    expect(asked()).toEqual([]);
+    expect(text("opted-in")).toBe("false");
+    cleanup();
+    backend.optIn = true;
+    backend.memory = { reads: [], status: "timeout", checked_at: at(5 * M) };
+    await mount();
+    ipc.setTravelLocation.mockRejectedValueOnce(new Error("store not open"));
+    fireEvent.click(screen.getByRole("button", { name: "check again" }));
+    await settle();
+    expect(text("failed")).toBe("failed");
+    expect(text("checked")).toBe("");
+    expect(asked()).toEqual([]);
   });
 
   it("drops an answer that arrives after the switch was turned off", async () => {

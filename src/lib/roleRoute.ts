@@ -47,7 +47,7 @@ export function howParagraphs(): string[] {
     "A daily limit stops a request. PM won't move it to another company's paid model by itself. This computer is the one row it does move on to, because that costs nothing.",
     "A mod that asks for AI uses the OpenRouter rows, and this computer when it sits above them, but only when your first cloud row is OpenRouter, or the list is only this computer. A mod never uses a model you reach with your own key.",
     "This computer can sit anywhere in the list, once.",
-    "Effort is how hard a model thinks before it answers. More effort is slower and costs more. Background work runs a lot, so Low keeps it quick and cheap.",
+    "Effort. How hard a model thinks before it answers, on rows that use your own key; more is slower and costs more. Chat sends none until you pick a level, so the model uses its own default, named in brackets where PM knows it. Background always sends one: Low, unless you pick another, because it runs often with nobody waiting. That is why it has no Model default; to match the model's own, pick that level by name.",
   ];
 }
 

@@ -21,8 +21,10 @@ model weights itself — PM does not); and, only if you configure them, a calend
 (read-only unless you turn on editing for a Google account, after which PM also sends the
 event changes you make to Google), a read of the contacts of a Google account you link for People
 (PM talks to Google's People API, people.googleapis.com, and, only if you turn on sending changes
-for that account, also writes the changes you make in PM), a read-only sync of the cloud accounts
-you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your own cloud. PM itself has no
+for that account, also writes the changes you make in PM; when you link it, PM also asks Google's
+sign-in service, openidconnect.googleapis.com, which account signed in), a read-only sync of the
+cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
+own cloud. PM itself has no
 telemetry, analytics, or crash reporting, and switches off the usage reporting of the libraries in
 its document engine (onnxruntime, huggingface_hub, hf-xet) and the system profile pip would send
 PyPI. Two components do reporting of their own: on Windows, Microsoft's Edge WebView2 Runtime
@@ -98,14 +100,17 @@ and a local model stays on your own endpoint. The limit and the spend are kept i
 with the mod's record, so two edges are accepted: uninstalling and reinstalling a mod starts its month's spend at
 zero again, and restoring an older backup puts the spend back to what it was then.
 
-**Google Contacts.** Linking an account for People asks Google for two scopes: `contacts.readonly`,
-to read its contacts, and `userinfo.email`, a non-sensitive scope that tells PM which account signed
-in. Sending your changes back is a second, separate consent for `contacts`, whose wording on
-Google's screen is "see, edit, download, and permanently delete your contacts", asked only when you
-turn on "Send my PM changes to Google" for that account. Each account's sign-in is its own keychain
-entry, `google_oauth_token_contacts::<email>`, never the database, a backup or a log. Nothing PM
-changes is sent to Google, and nothing in Google is changed, unless that switch is on. Even then PM deletes a Google contact only when you tick "Also
-delete them from Google Contacts", and a Google label only when you delete that label in PM. Every
+**Google Contacts.** Linking an account for People asks Google for `contacts.readonly`, to read its
+contacts, and two non-sensitive sign-in scopes, `userinfo.email` and `openid`, with which PM asks
+Google's userinfo endpoint which account signed in before anything is saved (PM reads only the
+address from the answer, and refuses one Google says isn't verified). Sending your changes back is
+a second, separate consent for `contacts`, whose wording on Google's screen is "see, edit,
+download, and permanently delete your contacts", asked only when you turn on "Send my PM changes
+to Google" for that account. Each account's sign-in is its own keychain entry,
+`google_oauth_token_contacts::<email>`, never the database, a backup or a log. Nothing PM changes
+is sent to Google, and nothing in Google is changed, unless that switch is on. Even then PM deletes
+a Google contact only when you tick "Also delete them from Google Contacts", and a Google label
+only when you delete that label in PM. Every
 update to an existing contact is built from a fresh copy of it, so what PM doesn't model (photos, phonetic names,
 fields Google adds) is kept, and a change Google made meanwhile becomes a question in "Changes to
 check" and is never overwritten. All of it goes through one sender, which in a debug build refuses

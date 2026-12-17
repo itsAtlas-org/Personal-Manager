@@ -30,6 +30,7 @@ const h = vi.hoisted(() => ({
   travel: null as null | { optedIn: boolean | null; state: LocationState | null },
 }));
 const setTravelLocationOn = vi.fn(async (on: boolean) => on);
+const checkTravelLocationAgain = vi.fn(async () => {});
 const getTimeZoneSetting = vi.fn(async () => ({ ...h.stored }));
 const setTimeZone = vi.fn(async (zone: string) => {
   if (zone === h.refuses) throw new Error(`unrecognised time zone: ${zone}`);
@@ -65,6 +66,7 @@ vi.mock("../../theme", async (importOriginal) => ({
           storedZone: h.storedZone,
           travelLocation: h.travel,
           setTravelLocationOn: (on: boolean) => setTravelLocationOn(on),
+          checkTravelLocationAgain: () => checkTravelLocationAgain(),
         }
       : h.notice || h.userZone
         ? { notice: h.notice, timeZone: h.userZone ?? "", storedZone: h.storedZone }
@@ -502,7 +504,11 @@ describe("the location switch", () => {
       ["denied", "Your system has no location service PM may use"],
       ["unavailable", "Not available on this system yet"],
       ["not_installed", "Location needs the installed PM, not the AppImage or a development build"],
-      ["timeout", "Your system’s location service couldn’t be reached or gave no answer"],
+      ["timeout", "Your system’s location service didn’t answer"],
+      [
+        "no_fix",
+        "Your system’s location service answered, but gave no position PM could use (it usually needs Wi-Fi)",
+      ],
     ];
     for (const [fault, words] of faults) {
       h.travel = at(noon, ["Europe/Paris"], fault);
@@ -510,6 +516,68 @@ describe("the location switch", () => {
       expect(line(s)?.textContent, fault).toBe(words);
       cleanup();
     }
+  });
+
+  it("offers Check again after a failure, says Checking… until the read answers, and can't be pressed twice", async () => {
+    h.travel = at(noon, ["Europe/Paris"], "no_fix");
+    let answer: () => void = () => {};
+    checkTravelLocationAgain.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (answer = resolve)),
+    );
+    const s = await general();
+    const again = s.getByRole("button", { name: "Check again" });
+    // Described by the line it acts on, and not part of that line (the switch's description).
+    expect(again.getAttribute("aria-describedby")).toBe(line(s)?.id);
+    expect(line(s)?.textContent).not.toContain("Check again");
+    await act(async () => {
+      fireEvent.click(again);
+    });
+    expect(checkTravelLocationAgain).toHaveBeenCalledTimes(1);
+    expect(line(s)?.textContent).toBe("Checking…");
+    // Still focusable (a disabled button would drop keyboard focus), but inert, and the line is a
+    // live region so the screen reader hears "Checking…" and then the answer.
+    const busy = s.getByRole("button", { name: "Check again" });
+    expect(busy.getAttribute("aria-disabled")).toBe("true");
+    expect(busy.hasAttribute("disabled")).toBe(false);
+    expect(line(s)?.getAttribute("role")).toBe("status");
+    fireEvent.click(s.getByRole("button", { name: "Check again" }));
+    expect(checkTravelLocationAgain).toHaveBeenCalledTimes(1);
+    // The read answers: the line is what the context now holds, and the button is free again.
+    await act(async () => answer());
+    expect(line(s)?.textContent).toBe(
+      "Your system’s location service answered, but gave no position PM could use (it usually needs Wi-Fi)",
+    );
+    expect(s.getByRole("button", { name: "Check again" }).hasAttribute("aria-disabled")).toBe(
+      false,
+    );
+  });
+
+  it("offers no Check again when the last check worked, before any, or where no reader exists", async () => {
+    for (const travel of [
+      at(noon),
+      { optedIn: true, state: { reads: [], status: "ok" as const, checked_at: null } },
+      at(noon, ["Europe/Paris"], "unavailable"),
+      at(noon, ["Europe/Paris"], "not_installed"),
+      { ...at(noon, ["Europe/Paris"], "timeout"), optedIn: false },
+    ]) {
+      h.travel = travel;
+      const s = await general();
+      expect(s.queryByRole("button", { name: "Check again" })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("says so, briefly, when Check again couldn't start", async () => {
+    h.travel = at(noon, ["Europe/Paris"], "timeout");
+    checkTravelLocationAgain.mockRejectedValueOnce(new Error("store not open"));
+    const s = await general();
+    await act(async () => {
+      fireEvent.click(s.getByRole("button", { name: "Check again" }));
+    });
+    expect(s.getByTestId("tz-location-error").textContent).toBe(
+      "PM couldn’t check just now. Try again in a moment.",
+    );
+    expect(line(s)?.textContent).toBe("Your system’s location service didn’t answer");
   });
 
   it("puts what it does in its own folded info under the switch, not in the state line", async () => {

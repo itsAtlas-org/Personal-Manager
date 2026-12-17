@@ -10,6 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { formatClock } from "./format";
 import {
+  canCheckLocationAgain,
   CONFIRM_GAP_MINUTES,
   fuseTravel,
   LOCATION_FAULT_TEXT,
@@ -292,11 +293,33 @@ describe("locationStatusText (Settings' line)", () => {
       ["denied", "Your system has no location service PM may use"],
       ["unavailable", "Not available on this system yet"],
       ["not_installed", "Location needs the installed PM, not the AppImage or a development build"],
-      ["timeout", "Your system’s location service couldn’t be reached or gave no answer"],
+      ["timeout", "Your system’s location service didn’t answer"],
+      [
+        "no_fix",
+        "Your system’s location service answered, but gave no position PM could use (it usually needs Wi-Fi)",
+      ],
     ];
     for (const [fault, words] of faults) {
       expect(LOCATION_FAULT_TEXT[fault]).toBe(words);
       expect(locationStatusText(true, checked(noon, ["Europe/Paris"], fault), noon)).toBe(words);
+    }
+    // Every fault has its words: none falls through to a blank line.
+    expect(Object.keys(LOCATION_FAULT_TEXT).sort()).toEqual(faults.map(([f]) => f).sort());
+  });
+
+  it("offers Check again after a failure a second try can change", () => {
+    for (const status of ["off", "denied", "timeout", "no_fix"] as const) {
+      expect(canCheckLocationAgain(status), status).toBe(true);
+    }
+    // No reader on this system or build, a read that worked, no opt-in, nothing asked yet: no button.
+    for (const status of [
+      "unavailable",
+      "not_installed",
+      "ok",
+      "not_opted_in",
+      undefined,
+    ] as const) {
+      expect(canCheckLocationAgain(status), String(status)).toBe(false);
     }
   });
 });

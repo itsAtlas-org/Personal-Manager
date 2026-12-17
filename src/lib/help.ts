@@ -673,7 +673,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-role-effort": {
     title: "Effort",
-    body: "How hard a model thinks before it answers, in that model's own levels, set on its own row. More effort is slower and costs more. Background work starts on Low. Chat uses the model's default until you choose.",
+    body: "How hard a model thinks before it answers, in that model's own levels, set on its own row for a model you use with your own key. More effort is slower and costs more. Chat sends no effort until you pick a level, so the model uses its own default: Model default names it in brackets when PM's list of models knows it. Background always sends a level, Low (or the model's lowest, if it has no Low) unless you choose another, because it runs often and nobody is waiting on it. So Background has no Model default; picking the model's own level by name there gives the same as Chat's default. The line under each row says which applies.",
   },
   "settings-role-route": {
     title: "The order of the list",
@@ -694,7 +694,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-background-models": {
     title: "Background model",
-    body: "Which model does PM's behind-the-scenes work — the sorting proposals in Review and the Learning You profile. It can differ from your chat model; free models work well here. Chain several OpenRouter models so background work keeps going when a free model's daily cap is reached, or put another provider or this computer behind it. The list works the same way as Chat's.",
+    body: "Which model does PM's behind-the-scenes work: the Focus briefing, the sorting proposals in Review, the Learning You profile, chat titles and summaries, and the AI a mod asks for. It can differ from your chat model; free models work well here. Chain several OpenRouter models so background work keeps going when a free model's daily cap is reached, or put another provider or this computer behind it. The list works the same way as Chat's.",
   },
   "settings-indexing-speed": {
     title: "Indexing speed",
@@ -769,7 +769,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-timezone": {
     title: "Time zone",
-    body: "The zone PM counts days in: 'today' on Focus, 'due soon', deadlines, the briefing, chat's answers about your schedule, and when a daily spending limit starts again. The Calendar always shows this computer's time. Auto follows this computer, also when you travel; Manual keeps one zone, and the Calendar and Focus tabs say so while its clock differs. When the computer's zone changes, the Calendar offers to keep your home zone as a column. The location switch, off until you turn it on, lets PM check now and then where this computer is, to notice when its time zone is wrong.",
+    body: "The zone PM counts days in: 'today' on Focus, 'due soon', deadlines, the briefing, chat's answers about your schedule, and when a daily spending limit starts again. The Calendar always shows this computer's time. Auto follows this computer, also when you travel; Manual keeps one zone, and the Calendar and Focus tabs say so while its clock differs. When the computer's zone changes, the Calendar offers to keep your home zone as a column. The location switch, off until you turn it on, lets PM check now and then where this computer is, to spot a wrong time zone. Check again retries a failed check.",
   },
   "settings-usage-cost": {
     title: "Usage & cost",

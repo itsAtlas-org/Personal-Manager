@@ -141,6 +141,10 @@ export interface UserTime {
    *  readings at once; on opting in, asks for a read straight away, so the system's own prompt
    *  appears while the person is still in Settings. Resolves to the opt-in as stored. */
   setTravelLocationOn: (on: boolean) => Promise<boolean>;
+  /** "Check again" after a failed read (the main window, opted in; elsewhere it does nothing): starts
+   *  afresh as switching on does, so the hour's wait after a failure is over, and reads straight
+   *  away. Settles once that read has answered; rejects only when the switch couldn't be written. */
+  checkTravelLocationAgain: () => Promise<void>;
   /** The user's effective coordinates for solar math, or null when unknown. */
   coords: Coords | null;
 }
@@ -464,8 +468,9 @@ export function UserTimeProvider({
   // switch, and lost when the window reloads: Rust's memory outlives the page, so a reload within 3
   // hours of a confirm that disagreed may allow one more (Rust's own cadence still bounds it).
   const [confirmedAt, setConfirmedAt] = useState<string | null>(null);
-  const askLocation = useCallback(
-    (reason: LocationReason) => {
+  // Settles once the answer has been taken in (or dropped), so "Check again" can wait for its read.
+  const readLocation = useCallback(
+    async (reason: LocationReason): Promise<void> => {
       if (!notices || optInRef.current !== true || switching.current) return;
       const why: LocationReason = follow ? reason : "peek";
       if (why !== "peek" && flyingRef.current) return;
@@ -473,7 +478,7 @@ export function UserTimeProvider({
       // waits, so a launch isn't greeted by the system's location indicator.
       if (why !== "peek" && why !== "launch" && !launchAsked.current) return;
       const gen = locGen.current;
-      locationZone(why)
+      await locationZone(why)
         .then((s) => {
           if (gen !== locGen.current) return;
           if (s.status === "not_opted_in") {
@@ -490,6 +495,12 @@ export function UserTimeProvider({
         });
     },
     [notices, follow],
+  );
+  const askLocation = useCallback(
+    (reason: LocationReason) => {
+      void readLocation(reason);
+    },
+    [readLocation],
   );
   // The opt-in (see above): on each bump, and each minute while unknown.
   const optInTick = locOptIn === null ? tick.getTime() : 0;
@@ -519,6 +530,8 @@ export function UserTimeProvider({
     if (!follow || !locOptIn || launchAsked.current) return;
     const wait = Math.max(0, mountedAt.current + LOCATION_LAUNCH_MS - Date.now());
     const timer = setTimeout(() => {
+      // "Check again" in the first 30 seconds was the launch read already.
+      if (launchAsked.current) return;
       launchAsked.current = true;
       askLocation("launch");
     }, wait);
@@ -590,10 +603,11 @@ export function UserTimeProvider({
   // The switch (Settings, the main window): drop the readings at once (turning off also holds every
   // ask back while the write is pending), write, then ask for a read when it is on. A write that
   // fails reads the opt-in and what Rust remembers again, so the switch and its line come back as
-  // they were, and hands the failure to Settings.
-  const setTravelLocationOn = useCallback(
-    async (on: boolean) => {
-      if (!follow) return optInRef.current === true;
+  // they were, and hands the failure to Settings. Also hands back the read it asked for, which
+  // "Check again" waits on.
+  const switchLocation = useCallback(
+    async (on: boolean): Promise<{ now: boolean; read: Promise<void> }> => {
+      if (!follow) return { now: optInRef.current === true, read: Promise.resolve() };
       locGen.current += 1;
       setLocState(null);
       clearConfirm();
@@ -624,15 +638,25 @@ export function UserTimeProvider({
       setLocOptIn(now);
       optInRef.current = now;
       setConfirmedAt(null);
-      if (now) {
-        // This is the launch read: the 30-second one isn't asked again.
-        launchAsked.current = true;
-        askLocation("launch");
-      }
-      return now;
+      if (!now) return { now, read: Promise.resolve() };
+      // This is the launch read: the 30-second one isn't asked again.
+      launchAsked.current = true;
+      return { now, read: readLocation("launch") };
     },
-    [follow, askLocation, clearConfirm],
+    [follow, askLocation, readLocation, clearConfirm],
   );
+  const setTravelLocationOn = useCallback(
+    async (on: boolean) => (await switchLocation(on)).now,
+    [switchLocation],
+  );
+  // "Check again" after a failed read: switching on again is what makes Rust forget the failure and
+  // its hour's wait (the memory starts afresh, as flipping the switch off and on does), and the
+  // switch's own read is the new attempt. Settles once that read has answered.
+  const checkTravelLocationAgain = useCallback(async () => {
+    if (!follow || optInRef.current !== true) return;
+    const { read } = await switchLocation(true);
+    await read;
+  }, [follow, switchLocation]);
   // Judged against the clock now, not the last minute tick: a read that has just landed is newer
   // than the tick, and would otherwise look stamped in the future (stale) for up to a minute.
   const location = useMemo(
@@ -700,6 +724,7 @@ export function UserTimeProvider({
       silenceLeg,
       travelLocation,
       setTravelLocationOn,
+      checkTravelLocationAgain,
       coords,
     }),
     [
@@ -712,6 +737,7 @@ export function UserTimeProvider({
       silenceLeg,
       travelLocation,
       setTravelLocationOn,
+      checkTravelLocationAgain,
       coords,
     ],
   );

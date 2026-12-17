@@ -409,11 +409,50 @@ export function effortOptions(role: RoleName, model: DirectModelView | undefined
   }));
   // The model's own default is a real level (Gemini's and Anthropic's), so say which one the person
   // gets by leaving it alone. OpenAI's chat option keeps the wording it has always had.
-  const modelDefault =
-    model.effort_default && !model.id.startsWith("openai/")
-      ? `Model default (${effortLabel(model.effort_default)})`
-      : "Model default";
+  const own = namedModelDefault(model);
+  const modelDefault = own ? `Model default (${effortLabel(own)})` : "Model default";
   return role === "chat" ? [{ value: "", label: modelDefault }, ...levels] : levels;
+}
+
+/** The model's own default effort, when PM names it: in Chat's "Model default (…)" and nowhere else
+ *  for OpenAI, whose chat option keeps the wording it has always had. A catalogue fact, never sent. */
+function namedModelDefault(model: DirectModelView): string | null {
+  return model.effort_default && !model.id.startsWith("openai/") ? model.effort_default : null;
+}
+
+/** The standing line under a row's effort Select, which says what its choice means, from the level
+ *  the row runs on (`effective`: `null` for Chat's "Model default", the stored level otherwise; the
+ *  backend stores Background's default by name, so it arrives as that level, not as null). Chat on
+ *  its default sends no effort at all, so the provider's own level applies; Background always sends
+ *  one, PM's Low unless the person picks another, because it runs often with nobody waiting.
+ *  Provider-neutral: the same words for every provider's rows, with the model's own names. `null`
+ *  when the row has no effort to choose. */
+export function effortCaption(
+  role: RoleName,
+  model: DirectModelView | undefined,
+  effective: string | null,
+): string | null {
+  if (!model || model.effort_levels.length === 0) return null;
+  const own = namedModelDefault(model);
+  const def = roleDefaultEffort(role, model);
+  let line = "Effort is how hard the model thinks.";
+  if (effective !== null && effective !== def) {
+    const where = role === "chat" ? "Chat" : "Background work";
+    const same = effective === own ? ", which is also the model's own default" : "";
+    line += ` ${where} uses ${effortLabel(effective)}, your choice${same}.`;
+  } else if (role === "chat") {
+    line += ` Chat uses the model's own default${own ? `, ${effortLabel(own)},` : ""} unless you pick one.`;
+  } else {
+    line += ` Background work runs on ${effortLabel(def ?? "")} to stay quick and cheap.`;
+    if (own && own !== def) line += ` Pick ${effortLabel(own)} for the model's own default.`;
+  }
+  // A model whose thinking Low switches off in the background ("Haiku" from "Claude Haiku 5.5"):
+  // said beside the knob, so it isn't hidden.
+  if (role === "background" && model.thinking_off) {
+    const family = model.name.replace(/^Claude /, "").split(" ")[0];
+    line += ` Low also switches ${family}'s thinking off.`;
+  }
+  return line;
 }
 
 /** The effort to WRITE when the person picks `value` in the Select. The role default is written as

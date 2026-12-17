@@ -20,10 +20,11 @@
 //! The choice is the gate, not the scope: a scope alone never turns sending on, and switching to Copy
 //! once or stopping removes the choice.
 //!
-//! Nothing here reads or writes a contact. The one call it makes is `people/me`, which names the
-//! account, and it answers in words of its own: a Google reply's body never reaches an error (a body
-//! can hold a person's address), with one exception, the link a disabled API's 403 names for turning
-//! it on, which holds no contact data.
+//! Nothing here reads or writes a contact. The one call it makes is to Google's OpenID Connect
+//! userinfo endpoint, which names the account, and it answers in words of its own: a Google reply's
+//! body never reaches an error (a body can hold a person's address), except for two things that
+//! hold no contact data: the machine reason codes of a refusal, copied through a whitelist, and the
+//! link a disabled People API's 403 names for turning it on (met by the sync's reads).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -289,32 +290,46 @@ pub fn classify_consent(
 
 // --- which account signed in ---
 
-/// The People API's own address for the signed-in account, which is the only person `people/me`
-/// answers for.
-const ME_URL: &str = "https://people.googleapis.com/v1/people/me";
+/// Google's OpenID Connect userinfo endpoint (the `userinfo_endpoint` of its discovery document),
+/// which answers for the token's own account and nobody else. A GET with the bearer and nothing else.
+pub const USERINFO_URL: &str = "https://openidconnect.googleapis.com/v1/userinfo";
 
-/// The request that names the account: `GET people/me?personFields=emailAddresses`, with **no**
-/// `sources` parameter. It is the one People call that doesn't use the pinned `SOURCES`, because the
-/// account's address is profile data and a contact-only mask would not return it. Both Contacts
-/// scopes are accepted by `people.get`. Pure, so a test pins the query.
-pub fn me_url() -> reqwest::Url {
-    reqwest::Url::parse_with_params(ME_URL, [("personFields", "emailAddresses")])
-        .expect("a constant URL with one constant parameter parses")
+/// The short name Google also accepts, and may echo, for [`google::USERINFO_EMAIL_SCOPE`].
+const EMAIL_SCOPE_ALIAS: &str = "email";
+
+/// Whether the scopes Google granted let PM ask which account signed in: the address scope, by its
+/// full name or its short alias `email`. `openid` is requested but not required here: Google may
+/// leave it out of the scope string it echoes, and its granular consent offers no box for it, so a
+/// token without it still reaches the endpoint, whose own 401 or 403 reports any refusal.
+pub fn grants_identity(granted: &str) -> bool {
+    google::scope_set_has(granted, google::USERINFO_EMAIL_SCOPE)
+        || google::scope_set_has(granted, EMAIL_SCOPE_ALIAS)
 }
 
-/// The address of the account that signed in, from `people/me`'s reply, lowercased. A refusal is
-/// answered in fixed words, never with the body: the disabled-API 403 gets the actionable error, a
-/// 401 or 403 says the sign-in was refused, a 429 says Google is busy.
-pub fn parse_address_reply(status: u16, body: &str) -> Result<String> {
+fn identity_not_granted() -> Error {
+    Error::Other(
+        "PM needs to see which Google account you're linking, so nothing was saved. Link again \
+         and allow it."
+            .into(),
+    )
+}
+
+/// The address of the account that signed in, from the userinfo endpoint's reply, lowercased. Only
+/// an address Google calls verified counts (when it says either way): an unverified one could name
+/// an inbox the account doesn't own, and every row, token and setting is keyed by it. A refusal is
+/// answered in fixed words, never with the body: a 401 or 403 carries the HTTP status and Google's
+/// reason codes, which pass only through [`reason_codes`], and a 429 says Google is busy.
+pub fn parse_userinfo_reply(status: u16, body: &str) -> Result<String> {
     match status {
         200 => {}
-        403 if is_api_disabled(body) => return Err(api_disabled_error(body)),
         401 | 403 => {
-            return Err(Error::Other(
-                "Google didn't let PM read which account signed in, so nothing was saved. Try \
-                 again and leave every box ticked."
-                    .into(),
-            ))
+            let mut said = vec![format!("HTTP {status}")];
+            said.extend(reason_codes(body));
+            return Err(Error::Other(format!(
+                "Google refused to say which account signed in ({}), so nothing was saved. Try \
+                 again in a minute; if it repeats, copy this line into a bug report.",
+                said.join(", ")
+            )));
         }
         429 => {
             return Err(Error::Other(
@@ -328,36 +343,86 @@ pub fn parse_address_reply(status: u16, body: &str) -> Result<String> {
         }
     }
     let parsed: Value = serde_json::from_str(body).map_err(|_| unreadable_reply())?;
-    let addresses = parsed
-        .get("emailAddresses")
-        .and_then(Value::as_array)
-        .ok_or_else(unreadable_reply)?;
-    // Only the address Google marks as coming from the ACCOUNT is the account's own. A primary or
-    // first entry can be a public profile address, and keying the account (its row, its keychain
-    // token, every setting) under that would hide it from Calendar's disconnect, which would then
-    // revoke the shared grant. The address scope is asked for to make this entry present; without it
-    // nothing is saved.
-    let chosen = addresses
-        .iter()
-        .find(|a| a.pointer("/metadata/source/type").and_then(Value::as_str) == Some("ACCOUNT"))
-        .and_then(|a| a.get("value"))
+    match parsed.get("email_verified") {
+        None | Some(Value::Bool(true)) => {}
+        Some(Value::String(s)) if s == "true" => {}
+        Some(_) => {
+            return Err(Error::Other(
+                "Google says this account's email address isn't verified, so PM can't tell \
+                 which account signed in and nothing was saved. Verify it in your Google \
+                 Account, then try again."
+                    .into(),
+            ))
+        }
+    }
+    // The account's own primary address, the one Calendar keys the same account by (its primary
+    // calendar's id), so the two services meet on one key and Calendar's disconnect sees this one.
+    parsed
+        .get("email")
         .and_then(Value::as_str)
         .map(key_of)
         .filter(|a| a.contains('@') && !a.contains(char::is_whitespace))
-        .ok_or_else(unreadable_reply)?;
-    Ok(chosen)
+        .ok_or_else(unreadable_reply)
 }
 
 fn unreadable_reply() -> Error {
     Error::Other("Google's answer about the account couldn't be read, so nothing was saved.".into())
 }
 
+/// The machine reason codes in a Google error body, and nothing else from it: `error.status` and the
+/// first `error.details[].reason` of Google's API errors, and `error` of an OAuth one (RFC 6750). A
+/// code is copied only when it is made of `A-Z`, `0-9` and `_` and at most 40 long, or is one of the
+/// three OAuth codes, so no address, name or sentence from the body can reach the error.
+fn reason_codes(body: &str) -> Vec<String> {
+    const OAUTH: [&str; 3] = ["invalid_request", "invalid_token", "insufficient_scope"];
+    let Ok(parsed) = serde_json::from_str::<Value>(body) else {
+        return Vec::new();
+    };
+    let error = parsed.get("error");
+    let status = error.and_then(|e| e.get("status")).and_then(Value::as_str);
+    let reason = error
+        .and_then(|e| e.get("details"))
+        .and_then(Value::as_array)
+        .and_then(|d| {
+            d.iter()
+                .find_map(|x| x.get("reason").and_then(Value::as_str))
+        });
+    let oauth = error
+        .and_then(Value::as_str)
+        .filter(|code| OAUTH.contains(code));
+    let mut codes: Vec<String> = Vec::new();
+    for code in [
+        status.filter(|c| is_enum_code(c)),
+        reason.filter(|c| is_enum_code(c)),
+        oauth,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !codes.iter().any(|c| c == code) {
+            codes.push(code.to_string());
+        }
+    }
+    codes
+}
+
+/// An enum-like Google code: `PERMISSION_DENIED`, `ACCESS_TOKEN_SCOPE_INSUFFICIENT`.
+fn is_enum_code(code: &str) -> bool {
+    (1..=40).contains(&code.len())
+        && code
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
 /// Ask Google which account a fresh token belongs to, before the token is saved anywhere. The token
-/// is in hand, seconds old, so no refresh; the call is a GET with the one parameter above.
+/// is in hand, seconds old, so no refresh. A token without the address scope can't be answered for,
+/// so that is said before any call.
 pub async fn fetch_signed_in_address(token: &google::Token) -> Result<String> {
-    let url = me_url();
-    let (status, body) = google::get_raw_with_token(token, url.as_str()).await?;
-    parse_address_reply(status, &body)
+    if !grants_identity(token.scope.as_deref().unwrap_or_default()) {
+        return Err(identity_not_granted());
+    }
+    let (status, body) = google::get_raw_with_token(token, USERINFO_URL).await?;
+    parse_userinfo_reply(status, &body)
 }
 
 // --- the People API switched off ---
@@ -368,18 +433,10 @@ pub const PEOPLE_API_ENABLE_URL: &str =
 /// The words every disabled-API error carries, which the page matches to show its link.
 pub const API_DISABLED_MARKER: &str = "People API isn't turned on";
 
-/// Whether a 403 body is Google saying the API isn't enabled on the Cloud project (rather than the
-/// grant being refused): the two markers its body carries for this case, and the older
-/// `accessNotConfigured` reason. Reconnecting can't fix it, so it needs its own answer.
-pub fn is_api_disabled(body: &str) -> bool {
-    body.contains("SERVICE_DISABLED")
-        || body.contains("has not been used in project")
-        || body.contains("accessNotConfigured")
-}
-
-/// The error for a disabled People API, naming where to turn it on: Google's own link for the
-/// project when its body carries one on a Google console host (it is the user's project number, and
-/// no contact data), else [`PEOPLE_API_ENABLE_URL`]. The only thing taken from the body is that link.
+/// The error for a disabled People API, which a contact read meets (the sync's classifier tells it
+/// from a refused grant), naming where to turn it on: Google's own link for the project when its
+/// body carries one on a Google console host (it is the user's project number, and no contact data),
+/// else [`PEOPLE_API_ENABLE_URL`]. The only thing taken from the body is that link.
 pub fn api_disabled_error(body: &str) -> Error {
     let link = enable_link(body).unwrap_or_else(|| PEOPLE_API_ENABLE_URL.to_string());
     Error::Other(format!(
@@ -691,49 +748,110 @@ mod tests {
         }
     }
 
-    /// The account's address is asked for with `personFields` and nothing else: no `sources`, which
-    /// would narrow the answer to contacts, and nothing from the account in the request at all.
+    /// The account is asked of Google's OpenID Connect userinfo endpoint, exactly: https, its own
+    /// host, no query and nothing from the account in the request at all.
     #[test]
-    fn the_account_address_call_sends_no_sources() {
-        let url = me_url();
+    fn the_account_is_asked_of_the_userinfo_endpoint() {
+        let url = reqwest::Url::parse(USERINFO_URL).unwrap();
         assert_eq!(url.scheme(), "https");
-        assert_eq!(url.host_str(), Some("people.googleapis.com"));
-        assert_eq!(url.path(), "/v1/people/me");
-        let query: Vec<(String, String)> = url
-            .query_pairs()
-            .map(|(k, v)| (k.into_owned(), v.into_owned()))
-            .collect();
-        assert_eq!(
-            query,
-            vec![("personFields".to_string(), "emailAddresses".to_string())]
-        );
-        assert!(!url.as_str().contains("sources"));
+        assert_eq!(url.host_str(), Some("openidconnect.googleapis.com"));
+        assert_eq!(url.path(), "/v1/userinfo");
+        assert_eq!(url.query(), None);
         assert_eq!(url.fragment(), None);
     }
 
     #[test]
-    fn the_signed_in_address_is_read_from_the_account_entry() {
-        let both = r#"{"resourceName":"people/1","emailAddresses":[
-            {"metadata":{"primary":true,"source":{"type":"PROFILE","id":"1"}},"value":"Public@Example.com"},
-            {"metadata":{"source":{"type":"ACCOUNT","id":"1"}},"value":" Me@Example.com "}]}"#;
-        assert_eq!(parse_address_reply(200, both).unwrap(), "me@example.com");
-        // Nothing usable: no ACCOUNT entry (a primary or first address may be a public profile one,
-        // so it is never taken for the account), no list, an empty one, a value that isn't an
-        // address, a body that isn't JSON.
+    fn the_signed_in_address_is_read_from_the_userinfo_reply() {
+        // Verified, and Google's casing and stray spaces don't matter.
         for body in [
-            r#"{"emailAddresses":[{"value":"a@example.com"},
-                {"metadata":{"primary":true},"value":"B@example.com"}]}"#,
-            r#"{"emailAddresses":[{"metadata":{"primary":true,"source":{"type":"PROFILE"}},"value":"a@example.com"}]}"#,
-            r#"{"emailAddresses":[{"value":"a@example.com"}]}"#,
-            r#"{"emailAddresses":[{"metadata":{"source":{"type":"ACCOUNT"}},"value":"not an address"}]}"#,
+            r#"{"sub":"1","email":"me@example.com","email_verified":true}"#,
+            r#"{"sub":"1","email":" Me@Example.COM ","email_verified":true}"#,
+            // An older shape spells the flag as a string.
+            r#"{"sub":"1","email":"me@example.com","email_verified":"true"}"#,
+            // A reply that doesn't say either way is taken at its word.
+            r#"{"sub":"1","email":"ME@example.com"}"#,
+        ] {
+            assert_eq!(parse_userinfo_reply(200, body).unwrap(), "me@example.com");
+        }
+        // An address Google doesn't call verified is never the account's key.
+        for body in [
+            r#"{"email":"me@example.com","email_verified":false}"#,
+            r#"{"email":"me@example.com","email_verified":"false"}"#,
+            r#"{"email":"me@example.com","email_verified":null}"#,
+        ] {
+            let message = parse_userinfo_reply(200, body).unwrap_err().to_string();
+            assert!(message.contains("isn't verified"), "{body}: {message}");
+            assert!(!message.contains("me@example.com"), "{message}");
+        }
+        // Nothing usable: no address, not a string, not an address, whitespace inside one, empty, a
+        // body that isn't JSON.
+        for body in [
+            r#"{"sub":"1","email_verified":true}"#,
+            r#"{"email":42}"#,
+            r#"{"email":"not an address"}"#,
+            r#"{"email":"me @example.com"}"#,
+            r#"{"email":"me@exa\tmple.com"}"#,
+            r#"{"email":""}"#,
+            r#"{"email":"   "}"#,
             "{}",
-            r#"{"emailAddresses":[]}"#,
-            r#"{"emailAddresses":[{"value":"not an address"}]}"#,
-            r#"{"emailAddresses":[{"value":""}]}"#,
             "<html>",
             "",
         ] {
-            assert!(parse_address_reply(200, body).is_err(), "{body}");
+            let message = parse_userinfo_reply(200, body).unwrap_err().to_string();
+            assert!(message.contains("couldn't be read"), "{body}: {message}");
+        }
+    }
+
+    /// The address scope counts by its full name or its short alias, and `openid` is not required
+    /// (Google may leave it out of the echo); scopes are matched whole.
+    #[test]
+    fn the_identity_scopes_are_found_by_either_name() {
+        let email = google::USERINFO_EMAIL_SCOPE;
+        for (granted, ok) in [
+            (google::contacts_link_scopes(), true),
+            (google::contacts_sending_scopes(), true),
+            (format!("{READ} {email} openid"), true),
+            (format!("openid {READ} email"), true),
+            (format!("email  openid\t{READ}"), true),
+            // `openid` may be missing from the echo: the endpoint's own refusal says if it matters.
+            (format!("{READ} {email}"), true),
+            (format!("{READ} email"), true),
+            // The address scope missing.
+            (format!("{READ} openid"), false),
+            // Not whole scopes.
+            (format!("{READ} emails openid"), false),
+            (format!("{READ} openid.x"), false),
+            (format!("{READ} emails"), false),
+            (
+                format!("{READ} https://www.googleapis.com/auth/userinfo openid"),
+                false,
+            ),
+            (String::new(), false),
+        ] {
+            assert_eq!(grants_identity(&granted), ok, "{granted}");
+        }
+    }
+
+    /// A token whose scopes lack the address scope is answered before any call, in words that say
+    /// what to allow, not the refusal's.
+    #[tokio::test]
+    async fn a_token_without_the_identity_scopes_is_not_asked_about() {
+        for scope in [None, Some(READ.to_string()), Some(format!("{READ} openid"))] {
+            let token = google::Token {
+                access_token: crate::secret::Secret::from("not-a-token".to_string()),
+                refresh_token: None,
+                expiry: 0,
+                scope: scope.clone(),
+                client_id: None,
+            };
+            let message = fetch_signed_in_address(&token)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(
+                message.contains("which Google account you're linking"),
+                "{scope:?}: {message}"
+            );
         }
     }
 
@@ -741,18 +859,97 @@ mod tests {
     /// error, whatever it says.
     #[test]
     fn a_refused_address_call_never_echoes_the_reply() {
-        let body =
-            r#"{"error":{"code":403,"message":"Nobody at ghost@example.com may read this"}}"#;
-        for status in [400, 401, 403, 404, 429, 500, 503] {
-            let message = parse_address_reply(status, body).unwrap_err().to_string();
-            assert!(!message.contains("ghost"), "{status}: {message}");
-            assert!(!message.contains("example.com"), "{status}: {message}");
+        for body in [
+            r#"{"error":{"code":403,"message":"Nobody at ghost@example.com may read this"}}"#,
+            // Reason fields that aren't codes: an address, a sentence, lower case, too long.
+            r#"{"error":{"status":"ghost@example.com","details":[{"reason":"Ask ghost@example.com"}]}}"#,
+            r#"{"error":{"status":"ghost","details":[{"reason":"GHOST.EXAMPLE"}]}}"#,
+            r#"{"error":{"status":"GHOST_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}"#,
+            r#"{"error":"ghost","error_description":"ghost@example.com"}"#,
+            r#"{"error":"invalid_token ghost"}"#,
+        ] {
+            for status in [400, 401, 403, 404, 429, 500, 503] {
+                let message = parse_userinfo_reply(status, body).unwrap_err().to_string();
+                assert!(
+                    !message.to_lowercase().contains("ghost"),
+                    "{status}: {message}"
+                );
+                assert!(!message.contains("example"), "{status}: {message}");
+                assert!(!message.contains("box ticked"), "{status}: {message}");
+            }
         }
         // A 200 that can't be read doesn't echo it either.
-        let message = parse_address_reply(200, "ghost@example.com not json")
+        let message = parse_userinfo_reply(200, "ghost@example.com not json")
             .unwrap_err()
             .to_string();
         assert!(!message.contains("ghost"));
+    }
+
+    /// A 401 or 403 names the HTTP status and Google's machine reason codes, each once, and only
+    /// codes that pass the whitelist: so the line says why without holding anything personal.
+    #[test]
+    fn a_refused_address_call_names_google_s_reason_codes() {
+        let said = |status: u16, body: &str| {
+            let message = parse_userinfo_reply(status, body).unwrap_err().to_string();
+            assert!(
+                message.starts_with("Google refused to say which account signed in ("),
+                "{message}"
+            );
+            assert!(
+                message.ends_with("copy this line into a bug report."),
+                "{message}"
+            );
+            let open = message.find('(').unwrap();
+            let close = message.find(')').unwrap();
+            message[open + 1..close].to_string()
+        };
+        assert_eq!(
+            said(
+                403,
+                r#"{"error":{"code":403,"message":"Request had insufficient authentication scopes.","status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT","domain":"googleapis.com"}]}}"#
+            ),
+            "HTTP 403, PERMISSION_DENIED, ACCESS_TOKEN_SCOPE_INSUFFICIENT"
+        );
+        // The first detail that has a reason; a reason equal to the status is said once.
+        assert_eq!(
+            said(
+                401,
+                r#"{"error":{"status":"UNAUTHENTICATED","details":[{"@type":"x"},{"reason":"UNAUTHENTICATED"},{"reason":"LATER"}]}}"#
+            ),
+            "HTTP 401, UNAUTHENTICATED"
+        );
+        // An OAuth-shaped refusal (RFC 6750) names its code; its description never.
+        assert_eq!(
+            said(
+                401,
+                r#"{"error":"invalid_token","error_description":"Invalid Credentials"}"#
+            ),
+            "HTTP 401, invalid_token"
+        );
+        // Codes at the limit pass, one over doesn't; digits pass.
+        let forty = "A".repeat(40);
+        assert_eq!(
+            said(403, &format!(r#"{{"error":{{"status":"{forty}"}}}}"#)),
+            format!("HTTP 403, {forty}")
+        );
+        assert_eq!(
+            said(403, &format!(r#"{{"error":{{"status":"{forty}B"}}}}"#)),
+            "HTTP 403"
+        );
+        assert_eq!(
+            said(403, r#"{"error":{"status":"ERROR_2"}}"#),
+            "HTTP 403, ERROR_2"
+        );
+        // Nothing to name: the status alone.
+        for body in [
+            "",
+            "<html>",
+            "{}",
+            r#"{"error":{}}"#,
+            r#"{"error":{"status":""}}"#,
+        ] {
+            assert_eq!(said(403, body), "HTTP 403", "{body}");
+        }
     }
 
     /// Google's documented body for a Cloud project with the API switched off.
@@ -760,16 +957,7 @@ mod tests {
 
     #[test]
     fn a_disabled_people_api_gets_the_actionable_error() {
-        assert!(is_api_disabled(DISABLED));
-        assert!(is_api_disabled("has not been used in project 1"));
-        assert!(is_api_disabled(
-            r#"{"error":{"errors":[{"reason":"accessNotConfigured"}]}}"#
-        ));
-        assert!(!is_api_disabled(
-            r#"{"error":{"status":"PERMISSION_DENIED"}}"#
-        ));
-
-        let message = parse_address_reply(403, DISABLED).unwrap_err().to_string();
+        let message = api_disabled_error(DISABLED).to_string();
         assert!(message.contains(API_DISABLED_MARKER), "{message}");
         // Google's own link for the project, and nothing else of its body.
         assert!(
@@ -788,7 +976,7 @@ mod tests {
             "SERVICE_DISABLED https://console.cloud.google.com/",
             "SERVICE_DISABLED https://console.developers.google.com/",
         ] {
-            let message = parse_address_reply(403, body).unwrap_err().to_string();
+            let message = api_disabled_error(body).to_string();
             assert!(message.contains(PEOPLE_API_ENABLE_URL), "{body}: {message}");
             assert!(!message.contains("evil"), "{message}");
         }
@@ -796,11 +984,14 @@ mod tests {
             PEOPLE_API_ENABLE_URL,
             "https://console.cloud.google.com/apis/library/people.googleapis.com"
         );
-        // A 403 for any other reason is the sign-in refused, not a disabled API.
-        let other = parse_address_reply(403, r#"{"error":{"status":"PERMISSION_DENIED"}}"#)
-            .unwrap_err()
-            .to_string();
-        assert!(!other.contains(API_DISABLED_MARKER));
+        // Asking who signed in never meets it (the userinfo endpoint is no Cloud API to switch on):
+        // a 403 there is the refusal, with its codes, not the People API's switch.
+        let other = parse_userinfo_reply(403, DISABLED).unwrap_err().to_string();
+        assert!(!other.contains(API_DISABLED_MARKER), "{other}");
+        assert!(
+            other.contains("(HTTP 403, PERMISSION_DENIED, SERVICE_DISABLED)"),
+            "{other}"
+        );
     }
 
     #[test]
