@@ -6,15 +6,26 @@
 // "+ New" beside it, Review its count of documents waiting, and People its count of meetings
 // waiting for a "who did you meet?" answer.
 //
-// Right-click a tab for Pin / Unpin, Hide, and a Show for each tab that isn't there; Focus can't be
-// hidden, so there is always a tab to right-click. One handler on the list, not one per tab: the tab
-// under the pointer is found from `data-nav-id`, which also covers Chats' "+ New", a button of its
-// own beside the tab.
+// Right-click a tab for Pin / Unpin, Move up / Move down, Hide, and a Show for each tab that isn't
+// there; Focus can't be hidden, so there is always a tab to right-click. One handler on the list,
+// not one per tab: the tab under the pointer is found from `data-nav-id`, which also covers Chats'
+// "+ New", a button of its own beside the tab. Holding a tab for a second picks it up to drag
+// somewhere else (`useNavDrag`), through one handler on the list the same way.
 
-import type { MouseEvent as ReactMouseEvent } from "react";
+import { useRef, type MouseEvent as ReactMouseEvent } from "react";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
-import { isActiveEntry, navMenuItems, useNav, writeNavPlacement, type View } from "../lib/nav";
-import { NavItem } from "./ui";
+import { useModRows } from "../lib/modRows";
+import {
+  isActiveEntry,
+  navMenuItems,
+  navMovesBlocked,
+  useNav,
+  writeNavPlacement,
+  type NavPlacement,
+  type View,
+} from "../lib/nav";
+import { cn, NavItem, VisuallyHidden } from "./ui";
+import { useNavDrag } from "./useNavDrag";
 
 interface Props {
   view: View;
@@ -26,8 +37,38 @@ interface Props {
   onNew: () => void;
 }
 
+/** The tab's own button in the list, by its id. */
+function tabButton(nav: HTMLElement | null, id: string): HTMLElement | null {
+  const row = [...(nav?.querySelectorAll<HTMLElement>("[data-nav-id]") ?? [])].find(
+    (el) => el.dataset.navId === id,
+  );
+  return row?.querySelector<HTMLElement>("button") ?? null;
+}
+
 export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew }: Props) {
   const { entries, placement, ctx, resolved } = useNav();
+  const { loaded: modsKnown, problem } = useModRows();
+  const navRef = useRef<HTMLElement>(null);
+  // Moving waits for the mods to be read; when the read failed, say so rather than wait in silence.
+  const blocked = navMovesBlocked(modsKnown, problem !== null);
+
+  // A Move, from the menu or a drop, reorders the rows, and the moved tab's button can lose the
+  // keyboard focus on the way: give it back once the list has redrawn.
+  function apply(next: NavPlacement, moved?: string) {
+    writeNavPlacement(next);
+    if (moved) setTimeout(() => tabButton(navRef.current, moved)?.focus(), 0);
+  }
+
+  const drag = useNavDrag(navRef, {
+    entries,
+    placement,
+    ctx,
+    ready: modsKnown,
+    notReady: blocked,
+    onMove: apply,
+  });
+  const lifted = (id: string) => drag.dragging.includes(id);
+  const held = (id: string) => drag.pressing.includes(id);
 
   function onMenu(e: ReactMouseEvent) {
     if (!wantsAppMenu(e)) return;
@@ -37,12 +78,22 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew }
     openContextMenu(
       e,
       entry ? `${entry.label} tab` : "Sidebar tabs",
-      navMenuItems(id, entries, placement, ctx, writeNavPlacement),
+      navMenuItems(id, entries, placement, ctx, apply, blocked),
     );
   }
 
   return (
-    <nav className="flex flex-col gap-1 px-2 pb-2" onContextMenu={onMenu}>
+    <nav
+      ref={navRef}
+      // `relative`: the drop line and the pinned group's line are placed against the list's own box.
+      // While a tab is carried, every row under the pointer shows the grabbing hand, not its own.
+      className={cn(
+        "relative flex flex-col gap-1 px-2 pb-2",
+        drag.dragging.length > 0 && "cursor-grabbing select-none [&_*]:cursor-grabbing",
+      )}
+      onContextMenu={onMenu}
+      onPointerDown={drag.onPointerDown}
+    >
       {resolved.shown.map((entry) => {
         const item = (
           <NavItem
@@ -60,14 +111,22 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew }
                 <span className="text-xs text-ink3">mod</span>
               ) : undefined
             }
-            className={entry.id === "chat" ? "min-w-0 flex-1" : undefined}
+            // Held: a faint outline from a moment in, so a deliberate hold is seen to register.
+            // Picked up: the accent's, on a dimmed row (the row stays where it is until the drop).
+            className={cn(
+              entry.id === "chat" && "min-w-0 flex-1",
+              lifted(entry.id)
+                ? "ring-2 ring-inset ring-accent"
+                : held(entry.id) && "ring-1 ring-inset ring-ink4",
+            )}
           >
             {entry.label}
           </NavItem>
         );
+        const rowClass = lifted(entry.id) ? "opacity-50" : undefined;
         if (entry.id !== "chat") {
           return (
-            <div key={entry.id} data-nav-id={entry.id}>
+            <div key={entry.id} data-nav-id={entry.id} className={rowClass}>
               {item}
             </div>
           );
@@ -83,11 +142,16 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew }
         // control made two different things with nothing to tell them apart. A project's own
         // New sits over that project's conversation list below.
         return (
-          <div key={entry.id} data-nav-id={entry.id} className="flex items-center gap-1">
+          <div
+            key={entry.id}
+            data-nav-id={entry.id}
+            className={cn("flex items-center gap-1", rowClass)}
+          >
             {item}
             <button
               onClick={onNew}
               data-help="sidebar-new-chat"
+              data-nav-nodrag=""
               title="New conversation"
               aria-label="New conversation"
               className="shrink-0 rounded-[var(--radius-sm)] px-1.5 py-1.5 text-xs text-ink4 transition hover:bg-surface hover:text-ink"
@@ -97,6 +161,27 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew }
           </div>
         );
       })}
+      {/* Drawn over the list while a tab is picked up, never as rows of it: nothing moves under the
+          pointer until the drop. The dashed line parts the pinned tabs from the rest. */}
+      {drag.boundary !== null && (
+        <div
+          aria-hidden
+          data-nav-pin-line=""
+          className="pointer-events-none absolute inset-x-2 border-t border-dashed border-ink4"
+          style={{ top: `${drag.boundary}px` }}
+        />
+      )}
+      {drag.line !== null && (
+        <div
+          aria-hidden
+          data-nav-drop-line=""
+          className="pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-accent"
+          style={{ top: `${drag.line}px` }}
+        />
+      )}
+      <VisuallyHidden role="status" aria-live="polite">
+        {drag.said}
+      </VisuallyHidden>
     </nav>
   );
 }

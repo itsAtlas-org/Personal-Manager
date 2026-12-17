@@ -7,13 +7,16 @@
 // Every one of them now reads the entries and the resolver here, so a tab added once (a mod's, in a
 // later slice) appears in the sidebar, in Ctrl K and in the fallback together.
 //
-// PLACEMENT is the user's say over that list: right-click a tab to pin it to the top or hide it.
-// It is chrome, not content (a closed set of tab ids), so it lives in this device's localStorage
-// like the folds and the Focus panels, never in the encrypted store (storedPrefs says why). Settings
-// keeps only its Reset: the controls live on the tabs ("one control, one home").
+// PLACEMENT is the user's say over that list: right-click a tab to pin it to the top or hide it, or
+// hold it for a second and drag it to a new place (`moveEntry`; the menu's Move up and Move down do
+// the same a step at a time). It is chrome, not content (a closed set of tab ids), so it lives in
+// this device's localStorage like the folds and the Focus panels, never in the encrypted store
+// (storedPrefs says why). Settings keeps only its Reset: the controls live on the tabs ("one
+// control, one home").
 //
 // THE RULE (spec §1.17, verbatim in `resolveNav`): an entry shows when it is pinned, or when it isn't
-// hidden and `defaultShown(depth)` is true; pinned entries come first, in pinned order. Two things
+// hidden and `defaultShown(depth)` is true; pinned entries come first, in pinned order. The rest
+// follow in the user's `order` where they gave one (a drag), else in canonical order. Two things
 // sit outside it on purpose:
 //   - `requires` is a capability, not a default. Dev exists only in developer mode, and no pin can
 //     bring back a tab whose capability is off.
@@ -86,6 +89,12 @@ export interface NavEntryDef {
 export interface NavPlacement {
   readonly hidden: readonly string[];
   readonly pinned: readonly string[];
+  /** The order of the tabs that aren't pinned (`pinned` is in its own order already), once the user
+   *  has moved one. Tabs it doesn't list follow the ones it does, in canonical order: a core tab a
+   *  later build adds, Dev when developer mode turns on, a mod installed since. A pinned tab may be
+   *  listed too: that is where Unpin puts it back. Left out when there is none, so a placement
+   *  nobody reordered reads and stores exactly as it did before there was an order. */
+  readonly order?: readonly string[];
 }
 
 export interface NavContext {
@@ -257,6 +266,24 @@ function available(entry: NavEntryDef, ctx: NavContext): boolean {
   return entry.requires === undefined || ctx[entry.requires];
 }
 
+/** `entries` in the user's `order`: the ones it lists first, as it lists them, then the rest in the
+ *  order they came. Ids it holds that name no entry are passed over. */
+function inOrder(
+  entries: readonly NavEntryDef[],
+  order: readonly string[] | undefined,
+): readonly NavEntryDef[] {
+  if (!order || order.length === 0) return entries;
+  const rank = new Map<string, number>();
+  order.forEach((id, i) => {
+    if (!rank.has(id)) rank.set(id, i);
+  });
+  const at = (e: NavEntryDef, i: number) => rank.get(e.id) ?? order.length + i;
+  return entries
+    .map((e, i) => ({ e, r: at(e, i) }))
+    .sort((a, b) => a.r - b.r)
+    .map((x) => x.e);
+}
+
 /** Split `entries` into what the sidebar shows (in order), what the user hid, and what this Depth
  *  leaves out. Entries whose capability is off appear in none of them. */
 export function resolveNav(
@@ -264,7 +291,11 @@ export function resolveNav(
   placement: NavPlacement,
   ctx: NavContext,
 ): ResolvedNav {
-  const usable = entries.filter((e) => available(e, ctx));
+  // In the user's order throughout, so a hidden tab is offered in Ctrl K where the user put it too.
+  const usable = inOrder(
+    entries.filter((e) => available(e, ctx)),
+    placement.order,
+  );
   const byId = new Map(usable.map((e) => [e.id as string, e]));
   const pinned: NavEntryDef[] = [];
   for (const id of placement.pinned) {
@@ -344,6 +375,7 @@ export function pinEntry(
   const ids = unitOf(entries, id).map((e) => e.id as string);
   if (ids.length === 0) return placement;
   return {
+    ...placement,
     hidden: without(placement.hidden, ids),
     pinned: [...placement.pinned, ...ids.filter((x) => !placement.pinned.includes(x))],
   };
@@ -356,7 +388,7 @@ export function unpinEntry(
 ): NavPlacement {
   const ids = unitOf(entries, id).map((e) => e.id as string);
   if (ids.length === 0) return placement;
-  return { hidden: placement.hidden, pinned: without(placement.pinned, ids) };
+  return { ...placement, pinned: without(placement.pinned, ids) };
 }
 
 /** Hide `id` (and its group). Hiding unpins too, or the pin would keep it showing. An entry that
@@ -370,6 +402,7 @@ export function hideEntry(
   if (unit.length === 0) return placement;
   const ids = unit.map((e) => e.id as string);
   return {
+    ...placement,
     hidden: [...placement.hidden, ...ids.filter((x) => !placement.hidden.includes(x))],
     pinned: without(placement.pinned, ids),
   };
@@ -390,7 +423,168 @@ export function showEntry(
   for (const e of unit) {
     if (!e.defaultShown(ctx.depth) && !pinned.includes(e.id)) pinned.push(e.id);
   }
-  return { hidden: without(placement.hidden, ids), pinned };
+  return { ...placement, hidden: without(placement.hidden, ids), pinned };
+}
+
+// --- moving a tab (pure) -------------------------------------------------------------------------
+
+/** Where a moved tab lands: in the pinned group (`pinned`) or below it, before the `index`-th tab of
+ *  that group that stays. Counted with the moved tab and its group mates taken out, so a slot never
+ *  counts the tab itself, and there is no slot between Review and Teach: they move as one. */
+export interface NavSlot {
+  readonly pinned: boolean;
+  readonly index: number;
+}
+
+/** What moving one shown tab works with. */
+export interface NavMoveFrame {
+  /** The tab and its group mates, in canonical order: they move as one, as they pin and hide. */
+  readonly unit: readonly NavEntryDef[];
+  /** "Review and Teach"; "Calendar". */
+  readonly name: string;
+  /** The shown tabs that stay, in the pinned group and below it, in order. */
+  readonly pinned: readonly NavEntryDef[];
+  readonly rest: readonly NavEntryDef[];
+  /** Whether there is a pinned group to drop into: something is pinned, the tab itself included.
+   *  With nothing pinned a move only reorders; "Pin to the top" is what starts the group. */
+  readonly pinGroup: boolean;
+  /** Whether the tab may leave the pinned group. Not when this Depth would then leave it out (the
+   *  learning tools on Minimal show BECAUSE they are pinned): a drop must never make a tab vanish. */
+  readonly canUnpin: boolean;
+  /** Where the tab is now. */
+  readonly from: NavSlot;
+}
+
+/** The frame for moving `id`, or null when it isn't in the sidebar (only a tab you can see moves). */
+export function navMoveFrame(
+  entries: readonly NavEntryDef[],
+  placement: NavPlacement,
+  ctx: NavContext,
+  id: string,
+): NavMoveFrame | null {
+  const { shown } = resolveNav(entries, placement, ctx);
+  const at = shown.findIndex((e) => e.id === id);
+  if (at < 0) return null;
+  const unit = unitOf(entries, id).filter((e) => available(e, ctx));
+  const isPinned = (e: NavEntryDef) => placement.pinned.includes(e.id);
+  const stays = (e: NavEntryDef) => !unit.includes(e);
+  const pinned = shown.filter((e) => stays(e) && isPinned(e));
+  const rest = shown.filter((e) => stays(e) && !isPinned(e));
+  const fromPinned = isPinned(shown[at]);
+  const before = shown.slice(0, at).filter((e) => stays(e) && isPinned(e) === fromPinned);
+  return {
+    unit,
+    name: names(unit),
+    pinned,
+    rest,
+    pinGroup: fromPinned || pinned.length > 0,
+    canUnpin: unit.every((e) => e.defaultShown(ctx.depth)),
+    from: { pinned: fromPinned, index: before.length },
+  };
+}
+
+/** `slot` made one the frame can take: no pinned group means no pinning by a drop, a tab that can't
+ *  leave the pinned group is put back where it was when dropped below the line (a drop that misses
+ *  the group is no move, not a move to its end), and the index is held to the group's length. */
+function clampSlot(frame: NavMoveFrame, slot: NavSlot): NavSlot {
+  if (!frame.pinGroup) return { pinned: false, index: clampIndex(slot.index, frame.rest.length) };
+  if (!slot.pinned && !frame.canUnpin) return frame.from;
+  const max = (slot.pinned ? frame.pinned : frame.rest).length;
+  return { pinned: slot.pinned, index: clampIndex(slot.index, max) };
+}
+
+function clampIndex(index: number, max: number): number {
+  return Number.isFinite(index) ? Math.max(0, Math.min(max, Math.trunc(index))) : max;
+}
+
+/** The slot a drop names, from how many of the drag's marks lie above the pointer (`dropSlot`).
+ *  The marks are the middles of the pinned tabs that stay, then (when there is a pinned group) the
+ *  line between the groups, then the middles of the rest. So the two drops either side of that line
+ *  differ: just above it is the end of the pinned group, just below it the top of the rest. */
+export function navSlotAt(frame: NavMoveFrame, above: number): NavSlot {
+  const p = frame.pinned.length;
+  const slot: NavSlot = !frame.pinGroup
+    ? { pinned: false, index: above }
+    : above <= p
+      ? { pinned: true, index: above }
+      : { pinned: false, index: above - p - 1 };
+  return clampSlot(frame, slot);
+}
+
+/** How many of `marks` (heights down the page, top to bottom) lie above `y`. */
+export function dropSlot(marks: readonly number[], y: number): number {
+  let above = 0;
+  for (const m of marks) if (y > m) above += 1;
+  return above;
+}
+
+/** `list` with `ids` taken out and put back together before the `index`-th of `visible`, or after
+ *  the last of them for an index past the end. Ids in `list` that aren't visible (a hidden tab, Dev
+ *  with developer mode off, a mod not installed now) keep their places among the rest, so each
+ *  comes back where it was. With nothing visible to place against, the ids go back where the first
+ *  of them was, or at the end. */
+function placeIn(
+  list: readonly string[],
+  ids: readonly string[],
+  visible: readonly NavEntryDef[],
+  index: number,
+): string[] {
+  const was = list.findIndex((x) => ids.includes(x));
+  const out = without(list, ids);
+  const next = visible[index];
+  const prev = visible[index - 1];
+  let at = next ? out.indexOf(next.id) : prev ? out.indexOf(prev.id) + 1 : was;
+  if (at < 0) at = out.length;
+  out.splice(at, 0, ...ids);
+  return out;
+}
+
+/** Move `id` (and its group) to `slot`. Into the pinned group pins it there; out of it unpins it, so
+ *  a drag and the menu's Pin are one idea, not two orderings. A tab put in the sidebar is un-hidden
+ *  (only a hand-edited value can have a shown tab hidden too). A move to where the tab already is
+ *  returns `placement` itself, so the caller can tell nothing changed. */
+export function moveEntry(
+  placement: NavPlacement,
+  entries: readonly NavEntryDef[],
+  ctx: NavContext,
+  id: string,
+  slot: NavSlot,
+): NavPlacement {
+  const frame = navMoveFrame(entries, placement, ctx, id);
+  if (!frame) return placement;
+  const to = clampSlot(frame, slot);
+  if (to.pinned === frame.from.pinned && to.index === frame.from.index) return placement;
+  const ids = frame.unit.map((e) => e.id as string);
+  const hidden = without(placement.hidden, ids);
+  if (to.pinned) {
+    return { ...placement, hidden, pinned: placeIn(placement.pinned, ids, frame.pinned, to.index) };
+  }
+  // Spliced into the order already stored, never rebuilt from what shows now: a tab that is
+  // hidden or can't show at the moment (Dev, a mod not installed here) keeps its own slot.
+  const order = placeIn(fullOrder(placement.order, entries), ids, frame.rest, to.index);
+  const next: NavPlacement = { hidden, pinned: without(placement.pinned, ids) };
+  return orderChangesAnything(order, entries) ? { ...next, order } : next;
+}
+
+/** The stored order with every entry it doesn't list after it, in canonical order: what the
+ *  resolver does with an unlisted tab, written out so a move can be placed against any of them. */
+function fullOrder(
+  order: readonly string[] | undefined,
+  entries: readonly NavEntryDef[],
+): string[] {
+  const out = [...(order ?? [])];
+  for (const e of entries) if (!out.includes(e.id)) out.push(e.id);
+  return out;
+}
+
+/** Whether `order` puts PM's known entries anywhere but canonical order. One that doesn't is left
+ *  out, so dragging every tab back where it started leaves nothing for Reset to undo. (Ids PM
+ *  doesn't know now, such as a mod uninstalled on this device, go with it: only their remembered
+ *  slot is lost, never the order of a tab that shows.) */
+function orderChangesAnything(order: readonly string[], entries: readonly NavEntryDef[]): boolean {
+  const known = new Set<string>(entries.map((e) => e.id));
+  const listed = order.filter((id) => known.has(id));
+  return listed.some((id, i) => id !== entries[i]?.id);
 }
 
 /** "Review and Teach"; "Map". */
@@ -403,16 +597,32 @@ function names(unit: readonly NavEntryDef[]): string {
     : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
 }
 
-/** The right-click menu over the sidebar's tabs: Pin / Unpin and Hide for the tab under the pointer
- *  (`targetId`, null on the empty part of the list), then a Show for every tab you can't see there.
- *  `apply` receives the new placement; the caller persists it. */
+/** Why a tab can't be moved yet, or null when it can: the installed mods have to be read first, so
+ *  an order is never written that keeps no slot for a tab that merely hasn't loaded. Said in the
+ *  menu under the greyed Moves and in the live region after a hold that picked nothing up. */
+export function navMovesBlocked(modsKnown: boolean, readFailed: boolean): string | null {
+  if (modsKnown) return null;
+  return readFailed
+    ? "Tabs can't be moved: PM couldn't read the installed mods."
+    : "Tabs can be moved once the installed mods are read.";
+}
+
+/** The right-click menu over the sidebar's tabs: Pin / Unpin, Move up, Move down and Hide for the
+ *  tab under the pointer (`targetId`, null on the empty part of the list), then a Show for every tab
+ *  you can't see there. `apply` receives the new placement, and with a Move the id of the tab that
+ *  moved (so the caller can give it back the keyboard focus a reorder takes away); the caller
+ *  persists it. `movesBlocked` (the reason, in words) greys the Moves and is shown under them, so a
+ *  greyed item says why: until the installed mods are read, an order written would keep no slot
+ *  for their tabs. */
 export function navMenuItems(
   targetId: string | null,
   entries: readonly NavEntryDef[],
   placement: NavPlacement,
   ctx: NavContext,
-  apply: (next: NavPlacement) => void,
+  apply: (next: NavPlacement, moved?: string) => void,
+  movesBlocked: string | null = null,
 ): MenuItem[] {
+  const canMove = movesBlocked === null;
   const resolved = resolveNav(entries, placement, ctx);
   const items: MenuItem[] = [];
   const target = resolved.shown.find((e) => e.id === targetId);
@@ -430,6 +640,25 @@ export function navMenuItems(
         label: `Pin${both} to the top`,
         onSelect: () => apply(pinEntry(placement, target.id, entries)),
       });
+    }
+    // The way to reorder without holding and dragging: a step within the tab's own group, so they
+    // never pin or unpin (Pin and Unpin above do that). Greyed at either end of the group.
+    const frame = navMoveFrame(entries, placement, ctx, target.id);
+    if (frame) {
+      const { pinned, index } = frame.from;
+      const size = (pinned ? frame.pinned : frame.rest).length;
+      const step = (by: number) => () =>
+        apply(
+          moveEntry(placement, entries, ctx, target.id, { pinned, index: index + by }),
+          target.id,
+        );
+      items.push(
+        { label: `Move${both} up`, disabled: !canMove || index === 0, onSelect: step(-1) },
+        { label: `Move${both} down`, disabled: !canMove || index >= size, onSelect: step(1) },
+      );
+      // A greyed Move with no word on why reads as broken: say what it waits for.
+      if (movesBlocked !== null)
+        items.push({ label: movesBlocked, disabled: true, onSelect: () => {} });
     }
     if (target.hideable) {
       items.push({
@@ -535,6 +764,13 @@ export function navigateTarget(
   return null;
 }
 
+/** `placement` carrying `order` only when it has one: an empty order is no order, and leaving it
+ *  out keeps a placement nobody reordered exactly the shape it always was. */
+function withOrder(placement: NavPlacement, order: readonly string[] | undefined): NavPlacement {
+  const { hidden, pinned } = placement;
+  return order && order.length > 0 ? { hidden, pinned, order } : { hidden, pinned };
+}
+
 function cleanIds(value: unknown, core: ReadonlySet<string>): string[] {
   if (!Array.isArray(value)) return [];
   const out: string[] = [];
@@ -558,7 +794,10 @@ export function parsePlacement(
     const value: unknown = JSON.parse(raw);
     if (!value || typeof value !== "object" || Array.isArray(value)) return EMPTY;
     const v = value as Record<string, unknown>;
-    return { hidden: cleanIds(v.hidden, core), pinned: cleanIds(v.pinned, core) };
+    return withOrder(
+      { hidden: cleanIds(v.hidden, core), pinned: cleanIds(v.pinned, core) },
+      cleanIds(v.order, core),
+    );
   } catch {
     return EMPTY;
   }
@@ -619,7 +858,7 @@ export function placementAfterPilotLanded(
   const id = `mod:${modId}`;
   if (!pilotHiddenRuleApplies(modId, core) || placement.pinned.includes(id)) return placement;
   if (PILOT_CORE_TAB.get(modId)?.shown(depth) || placement.hidden.includes(id)) return placement;
-  return { hidden: [...placement.hidden, id], pinned: placement.pinned };
+  return { ...placement, hidden: [...placement.hidden, id] };
 }
 
 /** The old Settings switches as a placement. "hide" hides. "show" meant shown whatever the Depth, so
@@ -707,10 +946,7 @@ export function readNavPlacement(depth: Depth): NavPlacement {
 }
 
 export function writeNavPlacement(placement: NavPlacement): void {
-  if (
-    lsSet(NAV_PLACEMENT_KEY, JSON.stringify({ hidden: placement.hidden, pinned: placement.pinned }))
-  )
-    announce();
+  if (lsSet(NAV_PLACEMENT_KEY, JSON.stringify(withOrder(placement, placement.order)))) announce();
 }
 
 /** Back to the shipped sidebar (Settings' one control for this). The old switches go too, or the
@@ -722,8 +958,13 @@ export function resetNavPlacement(): void {
   announce();
 }
 
+/** Whether there is nothing for Reset to undo: nothing pinned, hidden or reordered. */
 export function navPlacementIsDefault(placement: NavPlacement): boolean {
-  return placement.hidden.length === 0 && placement.pinned.length === 0;
+  return (
+    placement.hidden.length === 0 &&
+    placement.pinned.length === 0 &&
+    (placement.order?.length ?? 0) === 0
+  );
 }
 
 // Settings opens over a still-mounted sidebar, so both follow every write as it lands.
@@ -792,11 +1033,17 @@ export function forgetNavTab(tab: string): void {
   const raw = lsGet(NAV_PLACEMENT_KEY);
   if (raw === null) return;
   const placement = parsePlacement(raw);
-  if (!placement.hidden.includes(tab) && !placement.pinned.includes(tab)) return;
-  writeNavPlacement({
-    hidden: placement.hidden.filter((x) => x !== tab),
-    pinned: placement.pinned.filter((x) => x !== tab),
-  });
+  const order = placement.order ?? [];
+  if (![placement.hidden, placement.pinned, order].some((list) => list.includes(tab))) return;
+  writeNavPlacement(
+    withOrder(
+      {
+        hidden: placement.hidden.filter((x) => x !== tab),
+        pinned: placement.pinned.filter((x) => x !== tab),
+      },
+      order.filter((x) => x !== tab),
+    ),
+  );
 }
 
 /** `learningToolsShown` for a component that needs nothing else, and no developer mode: neither

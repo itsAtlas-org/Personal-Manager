@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.224.0-alpha",
+    date: "2026-12-17",
+    highlights: [
+      "Arrange your sidebar the way you like it: hold a tab for a second until it lifts, then drag it into place. A quick click still just opens the tab, so nothing moves by accident.",
+      "Once you've pinned a tab, a dashed line shows where the pinned ones end while you drag. Drop a tab above it to pin it there, or drag a pinned one below it to unpin it.",
+      "If you'd rather not drag, right-click a tab for Move up and Move down. Reset sidebar placement in Settings › General now puts the original order back too.",
+    ],
+  },
+  {
     version: "3.223.0-alpha",
     date: "2026-12-17",
     highlights: [

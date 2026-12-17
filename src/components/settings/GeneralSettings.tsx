@@ -317,7 +317,7 @@ export function GeneralSettings() {
     resetChatSections(); // the Chats-tab sidebar folds, back to density-derived
     resetShowThinking(); // the chat Thinking toggle, back to off
     setChatSectionsDefault(true);
-    resetNavPlacement(); // every tab back where it ships, nothing pinned or hidden
+    resetNavPlacement(); // every tab back where it ships: nothing pinned, hidden or moved
     help.setEnabled(false);
     void modsNotice.showAgain(); // the Mods notice, back on a new mod's first screen
     // Time zone is intentionally left alone — it's derived from the device, not a taste preference.
@@ -505,15 +505,15 @@ export function GeneralSettings() {
             />
           )}
         </SettingRow>
-        {/* The tabs are pinned and hidden where they are, from a right-click in the sidebar (one
-            control, one home), so this row holds only the way back. The description says where
-            the controls went: without it, the Review & Teach and Map switches that used to sit here
-            would simply have vanished. The button stays when there is nothing to undo, disabled,
-            so the row still says it exists. */}
+        {/* The tabs are pinned, hidden and moved where they are, from a right-click or a hold in
+            the sidebar (one control, one home), so this row holds only the way back. The
+            description says where the controls went: without it, the Review & Teach and Map
+            switches that used to sit here would simply have vanished. The button stays when there
+            is nothing to undo, disabled, so the row still says it exists. */}
         <SettingRow
           label="Sidebar tabs"
           helpId="settings-sidebar-placement"
-          description="Right-click a tab in the sidebar to pin it to the top or hide it."
+          description="Right-click a tab in the sidebar to pin it to the top or hide it, or hold it for a second and drag it to a new place. With a tab pinned, a drag above the dashed line pins one and below it unpins."
         >
           {(a11y) => (
             <Button
@@ -919,9 +919,9 @@ export function GeneralSettings() {
             Restores appearance (System, Mode, Accent, Depth, Location), the Focus tab (which panels
             it shows and where the briefing appears), where the Calendar opens, how far a swipe
             moves it and its Hide done and All-day filters (off), the Chats sidebar's folds, the
-            chat Thinking button (back to off), the sidebar's tabs (nothing pinned or hidden), the
-            Mods notice (shown in full again on a new mod's first screen), and help mode to their
-            defaults. Your time zone is left as-is.
+            chat Thinking button (back to off), the sidebar's tabs (nothing pinned or hidden, and in
+            their original order), the Mods notice (shown in full again on a new mod's first
+            screen), and help mode to their defaults. Your time zone is left as-is.
           </>
         }
       />

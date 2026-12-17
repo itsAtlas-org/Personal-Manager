@@ -7,7 +7,7 @@
 // Review's count) keep it. The rule itself is unit-tested in lib/nav.test.ts.
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeContextMenu } from "../lib/contextMenu";
 
 const gates = vi.hoisted(() => ({ depth: "standard", devMode: false }));
@@ -25,8 +25,15 @@ vi.mock("../lib/capabilities", async (importOriginal) => ({
 import { HELP } from "../lib/help";
 import { ModRowsContext } from "../lib/modRows";
 import type { ModInfo } from "../lib/modsTypes";
+import {
+  NAV_PLACEMENT_KEY,
+  navMovesBlocked,
+  resetNavPlacement,
+  writeNavPlacement,
+} from "../lib/nav";
 import { SidebarNav } from "./SidebarNav";
 import { ContextMenuHost } from "./ui/ContextMenuHost";
+import { NAV_HOLD_HINT_MS, NAV_HOLD_MS } from "./useNavDrag";
 
 afterEach(() => {
   act(() => closeContextMenu());
@@ -136,6 +143,54 @@ describe("SidebarNav", () => {
       "documents",
       "review",
     ]);
+  });
+
+  it("greys the menu's Move up and Move down until the installed mods are read", () => {
+    renderNav();
+    rightClick(screen.getByRole("button", { name: "Documents" }));
+    const menu = screen.getByRole("menu", { name: "Documents tab" });
+    for (const name of ["Move up", "Move down"]) {
+      expect((within(menu).getByRole("menuitem", { name }) as HTMLButtonElement).disabled).toBe(
+        true,
+      );
+    }
+    // A greyed item with no word on why reads as broken: the menu says what it waits for.
+    expect(
+      (
+        within(menu).getByRole("menuitem", {
+          name: navMovesBlocked(false, false)!,
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  it("moves a tab a step from its menu, and gives it the keyboard focus back", async () => {
+    render(
+      <ModRowsContext.Provider
+        value={{ rows: [], loaded: true, problem: null, refresh: () => Promise.resolve() }}
+      >
+        <SidebarNav view="focus" onNavigate={() => {}} reviewCount={0} onNew={() => {}} />
+        <ContextMenuHost />
+      </ModRowsContext.Provider>,
+    );
+    const documents = screen.getByRole("button", { name: "Documents" });
+    documents.focus();
+    rightClick(documents);
+    const menu = screen.getByRole("menu", { name: "Documents tab" });
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent),
+    ).toEqual(["Pin to the top", "Move up", "Move down", "Hide"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Move up" }));
+    expect(tabs().slice(2, 5)).toEqual(["calendar", "documents", "people"]);
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Documents" }));
+
+    rightClick(screen.getByRole("button", { name: "Focus" }));
+    const top = screen.getByRole("menu", { name: "Focus tab" });
+    const up = within(top).getByRole("menuitem", { name: "Move up" }) as HTMLButtonElement;
+    expect(up.disabled).toBe(true);
   });
 
   it("hides the learning tools together", () => {
@@ -265,5 +320,453 @@ describe("SidebarNav: mod tabs", () => {
       </ModRowsContext.Provider>,
     );
     expect(tabs()).toEqual(CORE);
+  });
+});
+
+// Hold a tab for a second, then drag it (Bobby: "Give it a second of holding before dragging so
+// theres no accidents"). jsdom lays nothing out, so the rows are given boxes: each 30px tall with a
+// 4px gap, in the order they are drawn, in a list 200px wide. The rules of where a drop lands are
+// lib/nav's (nav.test.ts); these pin the gesture.
+describe("SidebarNav: hold and drag to reorder", () => {
+  const ROW = 34;
+  const box = (left: number, top: number, right: number, bottom: number) =>
+    ({
+      left,
+      top,
+      right,
+      bottom,
+      x: left,
+      y: top,
+      width: right - left,
+      height: bottom - top,
+      toJSON: () => ({}),
+    }) as DOMRect;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.tagName === "NAV") return box(0, 0, 200, 600);
+      const rows = [...document.querySelectorAll("nav [data-nav-id]")];
+      const i = rows.indexOf(this);
+      return i < 0 ? box(0, 0, 0, 0) : box(0, i * ROW, 200, i * ROW + 30);
+    });
+  });
+  afterEach(() => {
+    // A drop's click-swallow is let go on the next tick: let it go before the clock is real again.
+    act(() => void vi.runOnlyPendingTimers());
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function renderDrag(loaded = true, problem: string | null = null) {
+    const onNavigate = vi.fn();
+    const onNew = vi.fn();
+    render(
+      <ModRowsContext.Provider
+        value={{ rows: [], loaded, problem, refresh: () => Promise.resolve() }}
+      >
+        <SidebarNav view="focus" onNavigate={onNavigate} reviewCount={0} onNew={onNew} />
+        <ContextMenuHost />
+      </ModRowsContext.Provider>,
+    );
+    return { onNavigate, onNew };
+  }
+
+  const at = (y: number, x = 20) => ({
+    pointerId: 1,
+    pointerType: "mouse",
+    // jsdom's pointer events default to a secondary pointer; a mouse's is the primary one.
+    isPrimary: true,
+    button: 0,
+    buttons: 1,
+    clientX: x,
+    clientY: y,
+  });
+  const tab = (name: string) => screen.getByRole("button", { name });
+  // The middle of the row drawn `i`-th.
+  const mid = (i: number) => i * ROW + 15;
+  const press = (name: string) => {
+    const id = tab(name).closest("[data-nav-id]")?.getAttribute("data-nav-id") ?? null;
+    fireEvent.pointerDown(tab(name), at(mid(tabs().indexOf(id))));
+  };
+  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  const moveTo = (y: number, x?: number) => fireEvent.pointerMove(document.body, at(y, x));
+  const release = (y: number, x?: number) =>
+    fireEvent.pointerUp(document.body, { ...at(y, x), buttons: 0 });
+  const said = () => document.querySelector("nav [role='status']")?.textContent ?? "";
+  const dropLine = () => document.querySelector<HTMLElement>("[data-nav-drop-line]");
+  const pinLine = () => document.querySelector<HTMLElement>("[data-nav-pin-line]");
+  const stored = () => localStorage.getItem(NAV_PLACEMENT_KEY);
+  const CANON = ["focus", "chat", "calendar", "people", "documents", "review", "teach", "mods"];
+
+  it("lets a press go before the second as the click it always was", () => {
+    const { onNavigate } = renderDrag();
+    press("Documents");
+    wait(NAV_HOLD_MS - 100);
+    release(mid(4));
+    fireEvent.click(tab("Documents"));
+    expect(onNavigate).toHaveBeenCalledWith("documents");
+    wait(NAV_HOLD_MS);
+    expect(said()).toBe("");
+    expect(tabs()).toEqual(CANON);
+    expect(stored()).toBeNull();
+  });
+
+  it("shows the hold registering before the pick-up, and picks the tab up at a second", () => {
+    renderDrag();
+    press("Documents");
+    const row = () => document.querySelector('[data-nav-id="documents"]')!;
+    wait(NAV_HOLD_HINT_MS - 50);
+    expect(tab("Documents").className).not.toContain("ring-");
+    wait(100);
+    expect(tab("Documents").className).toContain("ring-1");
+    expect(said()).toBe("");
+    wait(NAV_HOLD_MS);
+    expect(said()).toBe(
+      "Documents picked up. Move to place it, release to drop, Escape to cancel.",
+    );
+    expect(row().className).toContain("opacity-50");
+    expect(tab("Documents").className).toContain("ring-accent");
+    expect(document.querySelector("nav")!.className).toContain("cursor-grabbing");
+    // Nothing to drop on until it moves: a release now is still a click.
+    expect(dropLine()).toBeNull();
+    release(mid(4));
+  });
+
+  it("gives the press back when the pointer strays before the second", () => {
+    renderDrag();
+    press("Documents");
+    wait(500);
+    moveTo(mid(4) + 10);
+    wait(NAV_HOLD_MS);
+    expect(said()).toBe("");
+    expect(document.querySelector('[data-nav-id="documents"]')!.className).not.toContain("opacity");
+    moveTo(mid(1));
+    release(mid(1));
+    expect(tabs()).toEqual(CANON);
+    expect(stored()).toBeNull();
+  });
+
+  it("drops a held tab where the line shows, keeps the order, and swallows the release's click", () => {
+    const { onNavigate } = renderDrag();
+    press("Documents");
+    wait(NAV_HOLD_MS);
+    // Between Focus and Chats; the rows don't move under the pointer meanwhile.
+    moveTo(mid(0) + 20);
+    expect(dropLine()).not.toBeNull();
+    expect(tabs()).toEqual(CANON);
+    release(mid(0) + 20);
+    expect(tabs()).toEqual([
+      "focus",
+      "documents",
+      "chat",
+      "calendar",
+      "people",
+      "review",
+      "teach",
+      "mods",
+    ]);
+    expect(said()).toBe("Documents moved to position 2 of 8.");
+    expect(dropLine()).toBeNull();
+    expect(JSON.parse(stored()!).order.slice(0, 3)).toEqual(["focus", "documents", "chat"]);
+    // The click that follows the release is the drop's, not a navigation.
+    fireEvent.click(tab("Documents"));
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it("moves Review and Teach together", () => {
+    renderDrag();
+    press("Teach");
+    wait(NAV_HOLD_MS);
+    expect(said()).toMatch(/^Review and Teach picked up\./);
+    moveTo(mid(1) - 20);
+    release(mid(1) - 20);
+    expect(tabs().slice(0, 4)).toEqual(["focus", "review", "teach", "chat"]);
+  });
+
+  it("puts the tab back on Escape, with nothing written", () => {
+    const { onNavigate } = renderDrag();
+    press("Documents");
+    wait(NAV_HOLD_MS);
+    moveTo(mid(0) + 20);
+    act(() => void fireEvent.keyDown(window, { key: "Escape" }));
+    expect(said()).toBe("Documents put back.");
+    expect(dropLine()).toBeNull();
+    expect(document.querySelector('[data-nav-id="documents"]')!.className).not.toContain("opacity");
+    release(mid(0) + 20);
+    fireEvent.click(tab("Documents"));
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(tabs()).toEqual(CANON);
+    expect(stored()).toBeNull();
+  });
+
+  it("puts the tab back when let go off to the side of the list", () => {
+    renderDrag();
+    press("Documents");
+    wait(NAV_HOLD_MS);
+    moveTo(mid(0) + 20, 400);
+    expect(dropLine()).toBeNull();
+    release(mid(0) + 20, 400);
+    expect(said()).toBe("Documents put back.");
+    expect(stored()).toBeNull();
+  });
+
+  it("never picks a tab up from Chats' New, which still makes a new chat", () => {
+    const { onNew } = renderDrag();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "New conversation" }), at(mid(1)));
+    wait(NAV_HOLD_MS);
+    expect(said()).toBe("");
+    expect(document.querySelector('[data-nav-id="chat"]')!.className).not.toContain("opacity");
+    release(mid(1));
+    fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
+    expect(onNew).toHaveBeenCalledOnce();
+  });
+
+  it("still navigates when a picked-up tab is let go without moving", () => {
+    const { onNavigate } = renderDrag();
+    press("Documents");
+    wait(NAV_HOLD_MS);
+    moveTo(mid(4) + 1);
+    release(mid(4) + 1);
+    fireEvent.click(tab("Documents"));
+    expect(onNavigate).toHaveBeenCalledWith("documents");
+    expect(stored()).toBeNull();
+  });
+
+  it("pins a tab dropped just above the dashed line, and not one dropped just below it", () => {
+    writeNavPlacement({ hidden: [], pinned: ["calendar"] });
+    renderDrag();
+    press("Documents");
+    wait(NAV_HOLD_MS);
+    // Calendar, then the line between the groups (at 32), then Focus.
+    expect(pinLine()?.style.top).toBe("32px");
+    moveTo(mid(0) + 12);
+    const above = dropLine()!.style.top;
+    moveTo(mid(1) - 12);
+    const below = dropLine()!.style.top;
+    expect(parseFloat(above)).toBeLessThan(32);
+    expect(parseFloat(below)).toBeGreaterThan(32);
+    release(mid(1) - 12);
+    expect(JSON.parse(stored()!).pinned).toEqual(["calendar"]);
+    expect(tabs().slice(0, 3)).toEqual(["calendar", "documents", "focus"]);
+
+    act(() => void vi.runOnlyPendingTimers());
+    press("Documents");
+    wait(NAV_HOLD_MS);
+    moveTo(mid(0) + 12);
+    release(mid(0) + 12);
+    expect(JSON.parse(stored()!).pinned).toEqual(["calendar", "documents"]);
+  });
+
+  it("picks nothing up until the mods have been read, and says why the hold did nothing", () => {
+    const { onNavigate } = renderDrag(false);
+    press("Documents");
+    wait(NAV_HOLD_MS);
+    expect(said()).toBe(navMovesBlocked(false, false));
+    expect(tab("Documents").className).not.toContain("ring-");
+    moveTo(mid(0) + 20);
+    release(mid(0) + 20);
+    expect(stored()).toBeNull();
+    // The press was only ever a click.
+    fireEvent.click(tab("Documents"));
+    expect(onNavigate).toHaveBeenCalledWith("documents");
+  });
+
+  it("says the read failed, not that it is loading, when the mods can't be read", () => {
+    renderDrag(false, "PM couldn't read the list of mods.");
+    press("Documents");
+    wait(NAV_HOLD_MS);
+    expect(said()).toBe(navMovesBlocked(false, true));
+    expect(said()).toMatch(/couldn't read/);
+    // The menu's greyed Moves say the same.
+    rightClick(tab("Documents"));
+    const menu = screen.getByRole("menu", { name: "Documents tab" });
+    expect(
+      within(menu).getByRole("menuitem", { name: navMovesBlocked(false, true)! }),
+    ).toBeTruthy();
+  });
+
+  it("gives the press back on Escape during the hold, and the click still navigates", () => {
+    const { onNavigate } = renderDrag();
+    press("Documents");
+    wait(500);
+    act(() => void fireEvent.keyDown(window, { key: "Escape" }));
+    wait(NAV_HOLD_MS);
+    expect(said()).toBe("");
+    expect(document.querySelector('[data-nav-id="documents"]')!.className).not.toContain("opacity");
+    release(mid(4));
+    fireEvent.click(tab("Documents"));
+    expect(onNavigate).toHaveBeenCalledWith("documents");
+    expect(stored()).toBeNull();
+  });
+
+  it("gives the press back when the window loses focus, or a scroll moves the list, mid-hold", () => {
+    renderDrag();
+    press("Documents");
+    wait(500);
+    act(() => void fireEvent.blur(window));
+    wait(NAV_HOLD_MS);
+    expect(said()).toBe("");
+
+    press("Documents");
+    wait(500);
+    act(() => void fireEvent.scroll(document));
+    wait(NAV_HOLD_MS);
+    expect(said()).toBe("");
+    expect(tab("Documents").className).not.toContain("ring-");
+    release(mid(4));
+    expect(stored()).toBeNull();
+  });
+
+  it("puts a picked-up tab back on pointercancel, writes nothing, and leaves the click alone", () => {
+    const { onNavigate } = renderDrag();
+    press("Documents");
+    wait(NAV_HOLD_MS);
+    moveTo(mid(0) + 20);
+    act(() => void fireEvent.pointerCancel(document.body, at(mid(0) + 20)));
+    expect(said()).toBe("Documents put back.");
+    expect(dropLine()).toBeNull();
+    expect(document.querySelector('[data-nav-id="documents"]')!.className).not.toContain("opacity");
+    release(mid(0) + 20);
+    expect(stored()).toBeNull();
+    // A cancelled gesture sends no click of its own, so none is swallowed either.
+    fireEvent.click(tab("Documents"));
+    expect(onNavigate).toHaveBeenCalledWith("documents");
+  });
+
+  it("puts a picked-up tab back when the window loses focus", () => {
+    renderDrag();
+    press("Documents");
+    wait(NAV_HOLD_MS);
+    moveTo(mid(0) + 20);
+    act(() => void fireEvent.blur(window));
+    expect(said()).toBe("Documents put back.");
+    expect(dropLine()).toBeNull();
+    release(mid(0) + 20);
+    expect(stored()).toBeNull();
+  });
+
+  it("announces a second identical put-back again, by clearing the line between gestures", () => {
+    renderDrag();
+    for (let i = 0; i < 2; i++) {
+      press("Documents");
+      expect(said()).toBe("");
+      wait(NAV_HOLD_MS);
+      moveTo(mid(0) + 20);
+      act(() => void fireEvent.keyDown(window, { key: "Escape" }));
+      expect(said()).toBe("Documents put back.");
+      release(mid(0) + 20);
+      act(() => void vi.runOnlyPendingTimers());
+    }
+  });
+
+  it("gives a dropped tab's button the keyboard focus again", () => {
+    renderDrag();
+    tab("Documents").focus();
+    press("Documents");
+    wait(NAV_HOLD_MS);
+    moveTo(mid(0) + 20);
+    release(mid(0) + 20);
+    wait(1);
+    expect(document.activeElement).toBe(tab("Documents"));
+  });
+
+  it("starts nothing from a Ctrl, Shift or Alt press or a right-button press", () => {
+    renderDrag();
+    for (const extra of [
+      { ctrlKey: true },
+      { shiftKey: true },
+      { altKey: true },
+      { metaKey: true },
+      { button: 2, buttons: 2 },
+    ]) {
+      fireEvent.pointerDown(tab("Documents"), { ...at(mid(4)), ...extra });
+      wait(NAV_HOLD_MS);
+      expect(said()).toBe("");
+      expect(document.querySelector('[data-nav-id="documents"]')!.className).not.toContain(
+        "opacity",
+      );
+    }
+    release(mid(4));
+    expect(stored()).toBeNull();
+  });
+
+  it("starts nothing from a secondary pointer, such as a second finger", () => {
+    renderDrag();
+    fireEvent.pointerDown(tab("Documents"), { ...at(mid(4)), isPrimary: false });
+    wait(NAV_HOLD_MS);
+    expect(said()).toBe("");
+  });
+
+  it("leaves nothing behind when the sidebar goes away mid-hold or mid-drag", () => {
+    renderDrag();
+    press("Documents");
+    wait(500);
+    cleanup();
+    // The hold's timer is gone with it: no pick-up, no write, no listener left to hear the release.
+    expect(() => {
+      wait(NAV_HOLD_MS);
+      release(mid(4));
+    }).not.toThrow();
+
+    renderDrag();
+    press("Documents");
+    wait(NAV_HOLD_MS);
+    moveTo(mid(0) + 20);
+    cleanup();
+    expect(() => {
+      moveTo(mid(1) + 20);
+      release(mid(1) + 20);
+    }).not.toThrow();
+    expect(stored()).toBeNull();
+  });
+
+  it("unpins a pinned tab dragged below the dashed line, through the gesture", () => {
+    writeNavPlacement({ hidden: [], pinned: ["calendar", "documents"] });
+    renderDrag();
+    expect(tabs().slice(0, 3)).toEqual(["calendar", "documents", "focus"]);
+    press("Calendar");
+    wait(NAV_HOLD_MS);
+    // Documents stays pinned, then the line, then Focus: below the line is the top of the rest.
+    moveTo(mid(2) - 8);
+    release(mid(2) - 8);
+    expect(JSON.parse(stored()!).pinned).toEqual(["documents"]);
+    expect(tabs().slice(0, 3)).toEqual(["documents", "calendar", "focus"]);
+    expect(said()).toBe("Calendar moved to position 2 of 8, unpinned.");
+  });
+
+  it("says a drop into the pinned group pinned the tab", () => {
+    writeNavPlacement({ hidden: [], pinned: ["calendar"] });
+    renderDrag();
+    press("Documents");
+    wait(NAV_HOLD_MS);
+    moveTo(mid(0) + 12);
+    release(mid(0) + 12);
+    expect(said()).toBe("Documents moved to position 2 of 8, pinned.");
+  });
+
+  it("swallows only the drop's own click, not the one after it", () => {
+    const { onNavigate } = renderDrag();
+    press("Documents");
+    wait(NAV_HOLD_MS);
+    moveTo(mid(0) + 20);
+    release(mid(0) + 20);
+    fireEvent.click(tab("Documents"));
+    act(() => void vi.runOnlyPendingTimers());
+    fireEvent.click(tab("Documents"));
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes back to the shipped order when the placement is reset", () => {
+    renderDrag();
+    press("Documents");
+    wait(NAV_HOLD_MS);
+    moveTo(mid(0) + 20);
+    release(mid(0) + 20);
+    expect(tabs()[1]).toBe("documents");
+    act(() => resetNavPlacement());
+    expect(tabs()).toEqual(CANON);
   });
 });
