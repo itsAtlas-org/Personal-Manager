@@ -22,6 +22,7 @@ import { MilestoneList } from "./MilestoneList";
 import { MergeProjectDialog } from "./MergeProjectDialog";
 import { DeleteProjectDialog } from "./DeleteProjectDialog";
 import { FocusUpcoming } from "./FocusUpcoming";
+import { FocusToday } from "./FocusToday";
 import { Briefing } from "./Briefing";
 import { MeetPanel } from "./people/MeetPanel";
 import { ZoneNotice } from "./ZoneNotice";
@@ -396,6 +397,9 @@ export function FocusView({
   const briefingAndActions = (
     <>
       {shown("briefing") && <Briefing />}
+      {/* The Agenda's Today list, straight under the briefing: the day reads briefing, then
+          today's work, then the rest. Not gated on `loading`: it reads tasks, not projects. */}
+      {shown("today") && <FocusToday onOpenProject={onOpenProject} />}
       {shown("meetings") && (
         <MeetPanel
           owed={owed}
@@ -420,7 +424,11 @@ export function FocusView({
   // Whether the split layout's left column has anything in it. With all of them off, its track would
   // otherwise render empty and hold the project list pinned to a dead offset.
   const leftColumnShown =
-    shown("briefing") || shown("meetings") || shown("actions") || shown("upcoming");
+    shown("briefing") ||
+    shown("today") ||
+    shown("meetings") ||
+    shown("actions") ||
+    shown("upcoming");
   // Only with BOTH columns present is there anything to divide — otherwise the one that's left takes
   // the full width and the divider would be a handle onto nothing.
   const bothColumns = leftColumnShown && shown("projects");
@@ -643,8 +651,8 @@ export function FocusView({
         </div>
       </header>
 
-      {/* This tab's "today" is the stored zone's, the Upcoming grid this computer's: said when they
-          differ, or when PM needs a restart to follow the computer. */}
+      {/* This tab's "today" is the stored zone's; the Upcoming grid's and Today's tasks' are this
+          computer's. Said when they differ, or when PM needs a restart to follow the computer. */}
       <ZoneNotice onOpenSettings={onOpenTimeZoneSettings} />
 
       <div className="flex-1 overflow-y-auto">

@@ -46,10 +46,17 @@ pub const TASKS_CHANGED: &str = "tasks://changed";
 ///
 /// The mods' `tasks.changed` is told from here too, for the same reason: one place, so no writer can
 /// reach the app's views and miss a mod's frame (the hub coalesces it, `mods::api::events`).
+///
+/// So is the briefing, which names today's tasks: a coalesced [`crate::briefing::nudge`], so a burst
+/// of ticks is one check on the scheduler's next tick, and that check spends a model call only when
+/// the task lines it renders actually moved.
 pub fn announce_changed(app: &tauri::AppHandle) {
-    use tauri::Emitter;
+    use tauri::{Emitter, Manager};
     let _ = app.emit(TASKS_CHANGED, ());
     crate::mods::api::events::app_tasks_changed(app);
+    if let Some(state) = app.try_state::<crate::AppState>() {
+        crate::briefing::nudge(&state);
+    }
 }
 
 // --- the closed value sets (I-12: one owner per CHECK set; v59 mirrors these) ---------------

@@ -84,15 +84,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the Who did you meet? panel on Focus", () => {
-  it("is a panel that ships visible, after the briefing", () => {
+  it("is a panel that ships visible, after the briefing and today's tasks", () => {
     expect(FOCUS_PANELS.map((p) => p.id)).toEqual([
       "briefing",
+      "today",
       "meetings",
       "actions",
       "upcoming",
       "projects",
     ]);
-    expect(FOCUS_PANELS[1].label).toBe("Who did you meet?");
+    expect(FOCUS_PANELS[2].label).toBe("Who did you meet?");
   });
 
   it("draws the owed meetings it is given, with the answer ready to press", async () => {
@@ -113,12 +114,12 @@ describe("the Who did you meet? panel on Focus", () => {
   it("is listed in Panels with the count, switches off and stays off", async () => {
     await mount({ owed });
     fireEvent.click(screen.getByRole("button", { name: /Panels/ }));
-    expect(screen.getByText("5/5")).toBeTruthy();
+    expect(screen.getByText("6/6")).toBeTruthy();
     const box = screen.getByRole("checkbox", { name: "Who did you meet?" }) as HTMLInputElement;
     expect(box.checked).toBe(true);
     fireEvent.click(box);
     expect(screen.queryByRole("region", { name: "Meeting Roadmap chat" })).toBeNull();
-    expect(screen.getByText("4/5")).toBeTruthy();
+    expect(screen.getByText("5/6")).toBeTruthy();
     expect(JSON.parse(localStorage.getItem("pm.focus.hidden") ?? "[]")).toEqual(["meetings"]);
     cleanup();
     // A later visit: still off.

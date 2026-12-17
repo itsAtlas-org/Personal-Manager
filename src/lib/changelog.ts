@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.222.0-alpha",
+    date: "2026-12-17",
+    highlights: [
+      "Focus now shows Today's tasks, right under your briefing. It's built from Today on the Agenda's Runway, so you can tick things off, open one to edit it, or add a task without leaving Focus. Hide it from Panels if you'd rather not see it.",
+      "The daily briefing now reads your tasks and the week ahead in your calendar, so it can tell you what's due today, what has slipped and what's coming up. It gives clock times, such as 14:30, rather than “in 2 hours”, so it still makes sense when you read it later.",
+      "On a day with nothing on, the briefing says so and suggests a break, instead of holding on to an old one and refusing to refresh. It works that out without asking the AI.",
+      "Meetings you've declined no longer turn up in the briefing or among the things that need your attention.",
+    ],
+  },
+  {
     version: "3.221.2-alpha",
     date: "2026-12-17",
     highlights: [

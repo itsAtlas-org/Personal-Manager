@@ -29,7 +29,7 @@ function RefreshButton({ busy, onRefresh }: { busy: boolean; onRefresh: () => vo
       // The name is the visible word (WCAG 2.5.3 Label in Name: a speech user says "click Refresh"),
       // so there is no aria-label; what it does is the hover text, which a screen reader gets as the
       // description.
-      title="Regenerate today's briefing from your current projects and calendar"
+      title="Regenerate today's briefing from your current tasks, projects and calendar"
     >
       <RefreshIcon spinning={busy} />
       <span>{busy ? "Refreshing…" : "Refresh"}</span>
@@ -41,13 +41,18 @@ function RefreshButton({ busy, onRefresh }: { busy: boolean; onRefresh: () => vo
  * Today's briefing. Reads the shared provider, so every mounted instance shows the same text and one
  * Refresh updates all of them.
  *
- * Renders nothing at all when there is no briefing and none is being generated (e.g. an empty store)
- * — a zero-height empty state, so an enabled-but-empty surface never leaves a stray box behind.
+ * With nothing stored yet it still draws its heading and Refresh, so a first run and a failed one
+ * ("Couldn't refresh: …", e.g. no AI provider) have somewhere to show. A day with nothing to brief on
+ * is not this case: the backend stores a calm "nothing needs you today" for it. A host with no room
+ * to spare (the sidebar) passes `hideWhenEmpty` and keeps its zero-height empty state instead; the
+ * in-app floating panel hides itself the same way (BriefingPanel). The always-on-top briefing window
+ * deliberately shows the empty card with its Refresh: the user opened it on purpose.
  */
 export function Briefing({
   variant = "card",
   className = "",
   fill = false,
+  hideWhenEmpty = false,
 }: {
   variant?: BriefingVariant;
   className?: string;
@@ -57,18 +62,23 @@ export function Briefing({
    *  "Updated …". The sidebar must NOT pass it: there the cap is load-bearing, keeping a long
    *  briefing from pushing the nav out of reach. */
   fill?: boolean;
+  /** Render nothing at all while there is no briefing and none is being generated, so an
+   *  enabled-but-empty host leaves no stray box behind. */
+  hideWhenEmpty?: boolean;
 }) {
   const { briefing, busy, error, requestRefresh } = useBriefing();
   const text = briefing?.briefing.trim() ?? "";
-  if (!text && !busy) return null;
+  if (!text && !busy && hideWhenEmpty) return null;
 
   const onRefresh = () => void requestRefresh();
   const body = text ? (
     <div className="pm-inline-md text-sm leading-relaxed text-ink2">
       <Markdown>{text}</Markdown>
     </div>
-  ) : (
+  ) : busy ? (
     <p className="text-sm text-ink4">Putting together your briefing…</p>
+  ) : (
+    <p className="text-sm text-ink4">No briefing yet. Refresh to write one.</p>
   );
   // The time as well as the day: a Refresh that works on unchanged facts reads much like the old
   // briefing, and a date-only stamp could not tell the user it had run at all.

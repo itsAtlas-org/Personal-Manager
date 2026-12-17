@@ -17,6 +17,7 @@ use crate::milestones::ops::{self, touch_milestone_project};
 use crate::milestones::ops::relink;
 use crate::milestones::{self, Milestone};
 use crate::projects;
+use crate::tasks;
 use crate::tray;
 use crate::{briefing, clock, entities, flags, preferences, AppState};
 
@@ -257,15 +258,13 @@ pub(crate) async fn refresh_briefing_auto(app: &AppHandle) -> Result<briefing::D
     run_briefing_refresh(app, false).await
 }
 
-/// What a forced Refresh says when [`briefing::build_flag_snapshot`] has nothing to build on, which
-/// is when there are no active (unarchived) projects and no flags. Calendar events alone don't
-/// count (an ordinary event raises no flag), so the message names only projects and the flags
-/// that need attention, and gives no calendar advice.
-const NOTHING_TO_BRIEF_MESSAGE: &str = "There's nothing to brief on yet. The briefing is built from your active projects and from the deadlines and events that need your attention, and there are none right now. Add a project, then try again.";
-
 /// Regenerate the daily briefing from the current focus-view state. Background work: runs on the
-/// background API key, never holds the DB lock across the model call (rule #4). With nothing to
-/// summarise it returns the stored value, except that a forced Refresh is told so (an `Err`).
+/// background API key, never holds the DB lock across the model call (rule #4).
+///
+/// With nothing to brief on (see [`briefing::build_flag_snapshot`]) it stores the canned empty day
+/// ([`briefing::empty_text`]) with no model call, so it works with no AI provider set up, a forced
+/// Refresh succeeds, and an outdated briefing is replaced rather than left standing (2026-12-16,
+/// superseding #1151's error).
 ///
 /// `force` separates the user asking from the app checking. Forced, it always calls the model and
 /// surfaces a missing-provider error. Unforced, it calls the model only when
@@ -306,25 +305,20 @@ async fn run_briefing_refresh(app: &AppHandle, force: bool) -> Result<briefing::
         }
     };
 
-    let Some(plan) = llm_gateway::resolve_plan(app, Role::Background)? else {
-        if force {
-            return Err(Error::Other(llm_gateway::no_provider_message_for(
-                app,
-                Role::Background,
-            )));
-        }
-        let conn = state.conn()?;
-        return briefing::get_briefing(&conn);
-    };
-
-    let (snapshot, profile) = {
+    // The facts first, then the provider: building them is DB work only, and a day with nothing to
+    // brief on needs no model at all.
+    let (snapshot, empty, profile) = {
         let conn = state.conn()?;
         let zone = resolve_zone(&conn);
         let now = clock::now_local_iso(zone);
         let today = clock::today_sql_in(zone);
         // Archived projects (#1018) brief nothing: no status line, no "gone quiet", no flags.
         let projects = projects::list_active_overviews(&conn, &today)?;
-        let events = calendar::list_upcoming(&conn, briefing::BRIEFING_AGENDA_DAYS, &today)?;
+        let events = calendar::list_upcoming_going(&conn, briefing::BRIEFING_AGENDA_DAYS, &today)?;
+        // The Focus tab's own agenda (its Upcoming list's rules) over the briefing window, for the
+        // plain calendar view; `events` above stays the strict list flag detection runs on.
+        let agenda = calendar::focus_agenda(&conn, briefing::BRIEFING_AGENDA_DAYS, zone)?;
+        let all_tasks = tasks::list(&conn, None, &today)?;
         // Evaluate the structured flag layer BEFORE rendering (card 9): reconcile the stored flag
         // set to the current projects + calendar, then render the ACTIVE (unresolved) flags as the
         // briefing's facts. Best-effort — a detection hiccup must never fail the briefing, so a
@@ -336,18 +330,45 @@ async fn run_briefing_refresh(app: &AppHandle, force: bool) -> Result<briefing::
         // Resolved prepare-ahead flags let a still-active happening-today render "you're prepared —
         // file's here" (card 9, decision 3) instead of the line simply disappearing on resolution.
         let resolved_prep = flags::list_resolved(&conn, flags::TYPE_PREPARE_AHEAD)?;
-        let snapshot =
-            briefing::build_flag_snapshot(&active, &resolved_prep, &projects, &events, &now, zone);
+        let facts = briefing::SnapshotFacts {
+            flags: &active,
+            resolved_prep: &resolved_prep,
+            projects: &projects,
+            events: &events,
+            agenda: &agenda,
+            tasks: &all_tasks,
+        };
+        let snapshot = briefing::build_flag_snapshot(&facts, &now, zone);
+        let empty = briefing::empty_text(&all_tasks);
         // The briefing is the whole-picture view, so global + context preferences shape its voice.
         let profile = preferences::preferences_preamble(&conn, preferences::PrefContext::global())?;
-        (snapshot, profile)
+        (snapshot, empty, profile)
     };
 
-    // Nothing to brief on yet — leave any prior briefing in place. A user's Refresh is told why
-    // nothing happened (it used to look like a click that did nothing); an automatic check stays quiet.
+    // Nothing to brief on: store the calm empty day, no model call. A forced Refresh rewrites it (its
+    // stamp shows the click ran); an automatic check leaves one already stored.
     let Some(snapshot) = snapshot else {
+        let (wrote, fresh) = {
+            let conn = state.conn()?;
+            let now = ingest::iso_now(&conn)?;
+            let wrote = briefing::save_empty_day(&conn, empty, &now, force)?;
+            (wrote, briefing::get_briefing(&conn)?)
+        };
+        if wrote {
+            let _ = app.emit(briefing::BRIEFING_UPDATED_EVENT, ());
+        }
+        return Ok(fresh);
+    };
+
+    let Some(plan) = llm_gateway::resolve_plan(app, Role::Background)? else {
+        // There are facts now, but nothing can write about them: a stored empty day would go on
+        // saying "nothing needs you" over them, so it is cleared.
+        retire_empty_day(app, &state)?;
         if force {
-            return Err(Error::Other(NOTHING_TO_BRIEF_MESSAGE.to_string()));
+            return Err(Error::Other(llm_gateway::no_provider_message_for(
+                app,
+                Role::Background,
+            )));
         }
         let conn = state.conn()?;
         return briefing::get_briefing(&conn);
@@ -368,7 +389,15 @@ async fn run_briefing_refresh(app: &AppHandle, force: bool) -> Result<briefing::
     }
 
     let (text, usage, served, meta) =
-        briefing::generate(app, &plan, &snapshot, profile.as_deref()).await?;
+        match briefing::generate(app, &plan, &snapshot, profile.as_deref()).await {
+            Ok(generated) => generated,
+            Err(e) => {
+                // As with no provider: the facts moved past a stored empty day, and this run can't
+                // say so. Best-effort, so the model's own error is the one reported.
+                let _ = retire_empty_day(app, &state);
+                return Err(e);
+            }
+        };
 
     let fresh = {
         let conn = state.conn()?;
@@ -387,6 +416,21 @@ async fn run_briefing_refresh(app: &AppHandle, force: bool) -> Result<briefing::
     // Refresh clicked in one surface should land in the others rather than leaving them stale.
     let _ = app.emit(briefing::BRIEFING_UPDATED_EVENT, ());
     Ok(fresh)
+}
+
+/// Clear a stored empty day once there are facts it no longer tells the truth about but no briefing
+/// can be written ([`briefing::retire_empty_day`]), and tell every window. A real briefing is left
+/// as it is: yesterday's words about real work beat no words.
+fn retire_empty_day(app: &AppHandle, state: &AppState) -> Result<()> {
+    let cleared = {
+        let conn = state.conn()?;
+        let now = ingest::iso_now(&conn)?;
+        briefing::retire_empty_day(&conn, &now)?
+    };
+    if cleared {
+        let _ = app.emit(briefing::BRIEFING_UPDATED_EVENT, ());
+    }
+    Ok(())
 }
 
 /// Mark a flag done — a deliberate user assertion (card 9). Assertion outranks detection, so the flag
@@ -609,45 +653,112 @@ mod tests {
         );
     }
 
-    /// A Refresh the user clicked on an empty store says why nothing happened; the automatic checks
-    /// stay quiet and return the stored row. No test can build the AppHandle `run_briefing_refresh`
-    /// needs, so this reads the file's own text (as `a_relink_nudges_the_briefing` does), and pins
-    /// the message to what `build_flag_snapshot` really returns `None` for.
+    /// Bobby (2026-12-16): an outdated briefing "still cant be refreshed away. If there is nothing,
+    /// it should show something appropriate like nothing to do, take a break". A store with nothing
+    /// to brief on builds no snapshot, and what the refresh then does needs no model and no provider:
+    /// it stores the calm empty day, says it wrote (the refresh tells every window), and a forced
+    /// Refresh writes again (a new stamp) where an automatic check leaves it. The first real fact
+    /// re-briefs, and one that can't be briefed (no provider) clears the empty day rather than
+    /// leaving "nothing needs you" over it.
     #[test]
-    fn a_forced_refresh_with_nothing_to_brief_on_says_so() {
-        let source = include_str!("assistant.rs");
-        let at = source
-            .find("async fn run_briefing_refresh(")
-            .expect("the function is defined");
-        let body = &source[at..];
-        let body = &body[..body.find("\n}\n").unwrap_or(body.len())];
-        let none_branch = body
-            .find("let Some(snapshot) = snapshot else {")
-            .expect("it leaves when there is no snapshot");
-        let branch = &body[none_branch..];
-        let branch = &branch[..branch.find("};").expect("the branch ends")];
-        let forced = branch.find("if force {").expect("a forced run is told");
-        let stored = branch
-            .find("get_briefing")
-            .expect("an automatic one gets the stored row");
-        assert!(
-            branch[forced..].contains("NOTHING_TO_BRIEF_MESSAGE") && forced < stored,
-            "the forced Err comes before the stored-row fallback"
-        );
+    fn a_refresh_with_nothing_to_brief_on_stores_a_calm_empty_day() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let today = "2026-12-16";
 
-        // The message names what the snapshot is built from, and the snapshot really is `None`
-        // with neither projects nor flags.
-        assert!(NOTHING_TO_BRIEF_MESSAGE.contains("projects"));
-        assert!(!NOTHING_TO_BRIEF_MESSAGE.contains("calendar"));
-        assert!(briefing::build_flag_snapshot(
-            &[],
-            &[],
-            &[],
-            &[],
-            "2026-11-26T09:00",
-            chrono_tz::Tz::UTC
+        // An outdated briefing is stored, and now there is nothing at all.
+        briefing::save_briefing(
+            &conn,
+            "Focus on your MDS interview in 2 hours.",
+            "t0",
+            "abc",
         )
-        .is_none());
+        .unwrap();
+        let all_tasks = tasks::list(&conn, None, today).unwrap();
+        let facts = briefing::SnapshotFacts {
+            tasks: &all_tasks,
+            ..Default::default()
+        };
+        assert!(
+            briefing::build_flag_snapshot(&facts, "2026-12-16T09:00", chrono_tz::Tz::UTC).is_none()
+        );
+        let empty = briefing::empty_text(&all_tasks);
+        assert!(empty.contains("Take a break"));
+
+        // An automatic check replaces the outdated one, and the event is due.
+        let t1 = ingest::iso_now(&conn).unwrap();
+        assert!(briefing::save_empty_day(&conn, empty, &t1, false).unwrap());
+        let stored = briefing::get_briefing(&conn).unwrap();
+        assert_eq!(stored.briefing, empty);
+        assert_eq!(stored.updated_at.as_deref(), Some(t1.as_str()));
+        // The next automatic check finds it stored and fresh: no write, no event, the stamp stays.
+        assert!(!briefing::save_empty_day(&conn, empty, "t2", false).unwrap());
+        assert_eq!(
+            briefing::get_briefing(&conn).unwrap().updated_at.as_deref(),
+            Some(t1.as_str())
+        );
+        // A forced Refresh writes again, so its stamp shows the click ran.
+        assert!(briefing::save_empty_day(&conn, empty, "t3", true).unwrap());
+        assert_eq!(
+            briefing::get_briefing(&conn).unwrap().updated_at.as_deref(),
+            Some("t3")
+        );
+        // Days later on a quiet stretch the stored empty day is stale: an automatic check writes it
+        // again, so "Updated" never shows days ago under words that are true today.
+        briefing::save_briefing(
+            &conn,
+            empty,
+            "2020-01-01T09:00:00.000Z",
+            &briefing::empty_fingerprint(empty),
+        )
+        .unwrap();
+        assert!(briefing::save_empty_day(&conn, empty, "t3b", false).unwrap());
+
+        // A task lands: there is something to brief on, and its fingerprint differs from the empty
+        // day's, so the automatic check re-briefs.
+        let id = tasks::add(
+            &conn,
+            &tasks::TaskFields {
+                title: "Send the invoice".into(),
+                why: None,
+                project: None,
+                milestone_id: None,
+                event_uid: None,
+                do_start: Some(today.into()),
+                do_end: None,
+                deadline: None,
+                deadline_kind: "hard".into(),
+                deadline_from: tasks::FROM_DATE.into(),
+                lane: "foreground".into(),
+                stack_id: None,
+                parked: false,
+            },
+            tasks::SOURCE_USER,
+        )
+        .unwrap();
+        assert!(id > 0);
+        let all_tasks = tasks::list(&conn, None, today).unwrap();
+        let facts = briefing::SnapshotFacts {
+            tasks: &all_tasks,
+            ..Default::default()
+        };
+        let snapshot =
+            briefing::build_flag_snapshot(&facts, "2026-12-16T09:05", chrono_tz::Tz::UTC).unwrap();
+        assert!(snapshot.contains("Tasks for today: Send the invoice"));
+        let stored_fp = briefing::stored_fingerprint(&conn).unwrap();
+        assert!(briefing::auto_refresh_due(
+            stored_fp.as_deref(),
+            &briefing::snapshot_fingerprint(&snapshot),
+            false
+        ));
+        // With no provider to write it, the empty day is cleared rather than left standing.
+        assert!(briefing::retire_empty_day(&conn, "t4").unwrap());
+        assert_eq!(briefing::get_briefing(&conn).unwrap().briefing, "");
+        assert!(
+            !briefing::retire_empty_day(&conn, "t5").unwrap(),
+            "only an empty day is cleared"
+        );
     }
 
     /// The command nudges the briefing after [`relink`], and only once it's done: a refusal returns

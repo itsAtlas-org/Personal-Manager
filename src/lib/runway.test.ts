@@ -36,8 +36,10 @@ import {
   samePlan,
   taskOverlayEvents,
   setFoldKey,
+  todayCards,
   type RunwayColumn,
   type RunwayModel,
+  type TodayCard,
 } from "./runway";
 import type { CalendarEvent, Milestone, Task, TaskStack } from "./types";
 
@@ -717,6 +719,59 @@ describe("placeCards", () => {
   it("gives every column its lanes", () => {
     const { model, columns } = place([task({ id: 1 })]);
     for (const c of columns) expect(model.lanes[c.id]).toBeDefined();
+  });
+});
+
+describe("todayCards (the Focus tab's Today panel)", () => {
+  /** Each card as an id: tasks by id (↻ when rolled), milestones as `m<id>` (! when late). */
+  const ids = (cards: readonly TodayCard[]) =>
+    cards.map((c) =>
+      c.kind === "task"
+        ? `${c.task.id}${c.rolled ? "↻" : ""}`
+        : `m${c.milestone.id}${c.late ? "!" : ""}`,
+    );
+
+  it("is the Runway's Today column: today's plan, rolled work, late milestones, stacks opened", () => {
+    const tasks = [
+      task({ id: 1, do_start: "2026-11-04" }),
+      task({ id: 2, do_start: "2026-11-04", stack_id: 7 }),
+      task({ id: 3, do_start: "2026-11-04", stack_id: 7 }),
+      task({ id: 4, do_start: "2026-11-02" }),
+      task({ id: 5, do_start: "2026-11-05" }),
+      task({ id: 6, do_start: "2026-11-04", lane: "background" }),
+    ];
+    const milestones = [milestone({ id: 1, due_date: "2026-11-01" })];
+    const today = todayCards({
+      tasks,
+      stacks: [stack(7)],
+      milestones,
+      today: WED,
+      archived: new Set(),
+    });
+    // The board folds 2 and 3 into one stack card; the list opens it, in place.
+    expect(where(place(tasks, { stacks: [stack(7)], milestones }).model)["today/foreground"]).toBe(
+      "1 s7[2,3]2 4↻2 m1!",
+    );
+    expect(ids(today.foreground)).toEqual(["1", "2", "3", "4↻", "m1!"]);
+    expect(ids(today.background)).toEqual(["6"]);
+  });
+
+  it("is today alone, even when a named window holds today on the Runway", () => {
+    // On the Runway a trip holding today takes today's column, and the trip's other days with it.
+    const tasks = [
+      task({ id: 1, do_start: "2026-11-04" }),
+      task({ id: 2, do_start: "2026-11-05" }),
+    ];
+    const onBoard = place(tasks, { windows: [win("trip", "2026-11-03", "2026-11-06")] });
+    expect(where(onBoard.model)).toEqual({ "window:trip/foreground": "1 2" });
+    const today = todayCards({
+      tasks,
+      stacks: [],
+      milestones: [],
+      today: WED,
+      archived: new Set(),
+    });
+    expect(ids(today.foreground)).toEqual(["1"]);
   });
 });
 

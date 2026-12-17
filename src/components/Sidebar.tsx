@@ -672,13 +672,16 @@ export function Sidebar({
         )}
         {/* Today's briefing, off by default and switched on in Settings. It sits at the top of the
             footer — above the model rows at Standard/Power, above What's New at Minimal — so it is
-            pinned outside the scroller above and stays put whichever tab is open. `Briefing` renders
-            nothing at all when there's no briefing yet, so an enabled-but-empty store leaves no
-            stray box or divider behind. */}
+            pinned outside the scroller above and stays put whichever tab is open. With
+            `hideWhenEmpty`, `Briefing` renders nothing at all while there's no briefing yet (the
+            Focus card is where a first run and a failure show). The divider is its own class, not
+            a wrapper's, so an enabled-but-empty store leaves no stray box or divider behind. */}
         {briefingInSidebar && (
-          <div className="mb-1 border-b border-border px-1 pb-2">
-            <Briefing variant="panel" />
-          </div>
+          <Briefing
+            variant="panel"
+            hideWhenEmpty
+            className="mb-1 border-b border-border px-1 pb-2"
+          />
         )}
         {/* The model footer is an optional feature reveal. It follows the Depth preset by default,
             but is now a switch of its own in Settings → General → Appearance — so you can see which
