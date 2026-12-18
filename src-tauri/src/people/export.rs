@@ -103,10 +103,11 @@ fn push_folded(out: &mut String, line: &str) {
     out.push_str("\r\n");
 }
 
-/// The `TYPE` a label may be written as, from a fixed table, per kind. Anything else is a custom
-/// label and travels as an escaped `X-ABLabel` value.
+/// The `TYPE` a label may be written as, from a fixed table, per kind, in any case: the editor once
+/// saved its suggestions capitalised ("Home", "Mobile"), and they are the same types. Anything else
+/// is a custom label and travels as an escaped `X-ABLabel` value.
 fn type_for(kind: &str, label: &str) -> Option<&'static str> {
-    match (kind, label) {
+    match (kind, label.to_ascii_lowercase().as_str()) {
         ("email" | "phone" | "address", "home") => Some("HOME"),
         ("email" | "phone" | "address", "work") => Some("WORK"),
         ("phone", "mobile") => Some("CELL"),

@@ -723,6 +723,55 @@ fn a_name_write_keeps_the_parts_pm_does_not_model() {
     }
 }
 
+/// A label that is one of Google's own types goes out as Google's word, whatever case PM holds it
+/// in ("Mobile" was what PM's editor saved): on a new item and on a label edit alike. A label of the
+/// user's own goes out as written, and so does every label of a kind Google has no fixed list for.
+#[test]
+fn a_predefined_label_goes_to_google_as_its_own_word() {
+    let cases = [
+        ("email", "Home", "home"),
+        ("email", "WORK", "work"),
+        ("email", "other", "other"),
+        ("phone", "Mobile", "mobile"),
+        ("phone", "home", "home"),
+        ("phone", "HOMEFAX", "homeFax"),
+        ("phone", "workmobile", "workMobile"),
+        ("phone", "GoogleVoice", "googleVoice"),
+        ("address", "Work", "work"),
+        // The user's own words, and kinds whose types are open.
+        ("email", "Home office", "Home office"),
+        ("phone", "Godmother", "Godmother"),
+        ("address", "Mobile", "Mobile"),
+        ("web", "Website", "Website"),
+        ("relation", "Mother", "Mother"),
+    ];
+    for (kind, label, want) in cases {
+        let value = if kind == "address" {
+            "1 Example Road"
+        } else {
+            "x"
+        };
+        let d = detail(kind, label, value);
+        let (field, item) = new_item(&d).unwrap();
+        assert_eq!(item["type"], want, "new {kind} {label}");
+        let mut edited = json!({ "type": "other", "formattedType": "Other" });
+        assert!(
+            set_attr(field, &mut edited, "label", &d),
+            "edit {kind} {label}"
+        );
+        assert_eq!(edited["type"], want, "edit {kind} {label}");
+        assert!(edited.get("formattedType").is_none());
+    }
+    // Google already holding the word is no change.
+    let mut item = json!({ "value": "x", "type": "mobile" });
+    assert!(!set_attr(
+        "phoneNumbers",
+        &mut item,
+        "label",
+        &detail("phone", "Mobile", "x")
+    ));
+}
+
 #[test]
 fn set_attr_edits_one_attribute_and_leaves_the_rest() {
     let mut item = json!({ "value": "a@example.com", "type": "work", "displayName": "A at work", "formattedType": "Work" });

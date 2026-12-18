@@ -126,7 +126,13 @@ fn history_ready_of(
     live_from: &str,
 ) -> Result<bool> {
     let live_from = crate::calendar_history::start_instant(live_from);
-    for cal in calendars.iter().filter(|c| c.selected && !is_feed(c)) {
+    // A whole listing brings its history with every sync, and a calendar PM can't fetch will never
+    // download one: neither keeps the line up.
+    let downloads_history = |c: &calendar::Calendar| !whole_listing(c) && fetch_of(c).is_ok();
+    for cal in calendars
+        .iter()
+        .filter(|c| c.selected && downloads_history(c))
+    {
         let state = calendar::history_state(conn, &cal.id)?;
         let owed = match live_from {
             Some(from) => calendar::history_owed_now(conn, &cal.id, state.as_ref(), from),
@@ -917,9 +923,36 @@ fn feed_band(live: &calendar::Band) -> calendar::Band {
     }
 }
 
-/// Whether a calendar is an iCal subscription (any provider but Google's and Microsoft's sign-ins).
-fn is_feed(cal: &calendar::Calendar) -> bool {
-    !matches!(cal.provider.as_str(), "google" | "microsoft")
+/// How a calendar's events are fetched, by its provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fetch {
+    /// Google's events API, a band at a time.
+    Google,
+    /// Microsoft Graph, a band at a time.
+    Microsoft,
+    /// An iCal subscription: one download of its URL from the keychain.
+    Feed,
+}
+
+/// The one provider dispatch, exhaustive: a provider PM doesn't know is an error, never taken for a
+/// feed (it would only fail later, saying it has no stored URL).
+fn fetch_of(cal: &calendar::Calendar) -> Result<Fetch> {
+    match cal.provider.as_str() {
+        "google" => Ok(Fetch::Google),
+        "microsoft" => Ok(Fetch::Microsoft),
+        p if calendar::FEED_PROVIDERS.contains(&p) => Ok(Fetch::Feed),
+        _ => Err(Error::Other(
+            "PM can't read this kind of calendar. Remove it in Connectors, then add it again."
+                .into(),
+        )),
+    }
+}
+
+/// Whether a calendar's events come as a whole listing at every sync, as a feed's do: it is read
+/// whole whatever band is asked, its listing says where its old rows went, and it has no history of
+/// its own to download. A provider PM doesn't know is not one (its fetch is refused, [`fetch_of`]).
+fn whole_listing(cal: &calendar::Calendar) -> bool {
+    calendar::FEED_PROVIDERS.contains(&cal.provider.as_str())
 }
 
 /// A feed download's events as [`calendar::Band::of_feed_listing`] reads them.
@@ -944,8 +977,8 @@ async fn sync_one_calendar(
     // Taken before the fetch: only a fetch that began after a save may settle it (rule R4).
     let fetch_started = std::time::Instant::now();
     let mut server_time = None;
-    let (events, complete) = match cal.provider.as_str() {
-        "google" => {
+    let (events, complete) = match fetch_of(cal)? {
+        Fetch::Google => {
             let email = calendar::account_email_of(&cal.source_id).ok_or_else(|| {
                 Error::Other(format!("bad calendar source id: {}", cal.source_id))
             })?;
@@ -961,7 +994,7 @@ async fn sync_one_calendar(
             server_time = fetched.server_time;
             (fetched.events, fetched.complete)
         }
-        "microsoft" => {
+        Fetch::Microsoft => {
             let email = calendar::account_email_of(&cal.source_id).ok_or_else(|| {
                 Error::Other(format!("bad calendar source id: {}", cal.source_id))
             })?;
@@ -975,8 +1008,8 @@ async fn sync_one_calendar(
             )
             .await?
         }
-        // Any other provider is an iCal subscription (its source id is the feed id).
-        _ => {
+        // An iCal subscription: its source id is the feed id.
+        Fetch::Feed => {
             let feed = feed_by_id.get(&cal.source_id).ok_or_else(|| {
                 Error::Other(format!(
                     "calendar subscription {} has no stored URL",
@@ -995,7 +1028,7 @@ async fn sync_one_calendar(
     // itself at any date, and a one-off listed at another time was moved, from the start of today
     // (`clear_unlisted_uid_rows`). Neither reaches past `band.to`: the months loaded further ahead
     // aren't in this listing.
-    let band = if is_feed(cal) && band.from.is_none() {
+    let band = if whole_listing(cal) && band.from.is_none() {
         let now = chrono::Utc::now();
         let band = band.of_feed_listing(
             feed_listing(&events),
@@ -1100,7 +1133,7 @@ async fn sync_history(
     let Some(live_from) = live.from else {
         return Ok(HistoryPass::Unchanged);
     };
-    if is_feed(cal) {
+    if whole_listing(cal) {
         return Ok(HistoryPass::Unchanged);
     }
     let state_now = {
@@ -1379,7 +1412,11 @@ pub async fn sync_calendar(app: AppHandle) -> Result<usize> {
         .map(|cal| {
             let (app, feed_by_id, live) = (&app, &feed_by_id, &live);
             async move {
-                let band = if is_feed(cal) { feed_band(live) } else { *live };
+                let band = if whole_listing(cal) {
+                    feed_band(live)
+                } else {
+                    *live
+                };
                 let r =
                     sync_one_calendar(app, cal, feed_by_id, &band, calendar::MAX_PAGES, tz).await;
                 (cal, r)
@@ -1398,7 +1435,7 @@ pub async fn sync_calendar(app: AppHandle) -> Result<usize> {
                 total += one.count;
                 written.push(cal.id.clone());
                 if one.complete {
-                    if !is_feed(cal) {
+                    if !whole_listing(cal) {
                         history_due.push(cal);
                     }
                     ok_sources.insert(cal.source_id.clone());
@@ -2356,8 +2393,12 @@ mod tests {
             ..cal.clone()
         };
         let feed = calendar::Calendar {
-            provider: "ics".into(),
-            ..cal
+            provider: "apple".into(),
+            ..cal.clone()
+        };
+        let unknown = calendar::Calendar {
+            provider: "icloud".into(),
+            ..cal.clone()
         };
         marker(r#"{"checked_at":"2026-11-05T10:00:00Z"}"#);
         assert!(
@@ -2365,7 +2406,42 @@ mod tests {
             "an unselected calendar is not waited on"
         );
         assert!(ready(&[feed]), "a feed brings its history with every sync");
+        assert!(
+            ready(std::slice::from_ref(&unknown)),
+            "a calendar PM can't fetch never downloads a history, so nothing waits on it"
+        );
+        assert!(
+            !ready(&[unknown, cal]),
+            "the Google calendar beside it still does"
+        );
         assert!(ready(&[]), "no calendar, nothing to wait for");
+    }
+
+    /// The provider dispatch is exhaustive: Google and Microsoft are fetched by band, the three
+    /// subscription tags as a feed, and anything else is refused, never read as a feed (it used to
+    /// fail later, as a subscription with no stored URL). Only the subscription tags behave as a
+    /// whole listing.
+    #[test]
+    fn an_unknown_provider_is_refused_never_read_as_a_feed() {
+        let (_dir, _conn, cal) = store();
+        let of = |provider: &str| calendar::Calendar {
+            provider: provider.into(),
+            ..cal.clone()
+        };
+        assert_eq!(fetch_of(&of("google")).unwrap(), Fetch::Google);
+        assert_eq!(fetch_of(&of("microsoft")).unwrap(), Fetch::Microsoft);
+        for p in calendar::FEED_PROVIDERS {
+            assert_eq!(fetch_of(&of(p)).unwrap(), Fetch::Feed, "{p}");
+            assert!(whole_listing(&of(p)), "{p}");
+        }
+        for p in ["icloud", "ics", "", "Google"] {
+            let refused = fetch_of(&of(p)).unwrap_err().to_string();
+            assert!(refused.contains("can't read this kind of calendar"), "{p}");
+            assert!(!refused.contains("stored URL"), "{p}");
+            assert!(!whole_listing(&of(p)), "{p}");
+        }
+        assert!(!whole_listing(&of("google")));
+        assert!(!whole_listing(&of("microsoft")));
     }
 
     /// The loop guard through the overview's own check, for a Google and an Outlook calendar alike:

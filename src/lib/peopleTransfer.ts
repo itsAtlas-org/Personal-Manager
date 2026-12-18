@@ -107,6 +107,11 @@ const IGNORED_WORDS: Record<string, string> = {
   TZ: "time zones",
   PRODID: "the program that made the file",
   "X-ABUID": "address book ids",
+  // A card set aside as a group or a place says so on one of these lines (`KIND` is the standard
+  // one, the X- pair is Apple's): the counts are of such cards and of the people listed in them.
+  KIND: "group and place cards",
+  "X-ADDRESSBOOKSERVER-KIND": "lists of people",
+  "X-ADDRESSBOOKSERVER-MEMBER": "list members",
 };
 
 /** The most kinds the "left out" line names before it says how many more there were. */

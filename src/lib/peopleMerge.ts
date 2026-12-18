@@ -8,6 +8,7 @@
 // merge would lose) live in Rust (`people::merge`): this file only words and arranges them.
 
 import { describeBirthdayChoice, formatPartial } from "./partialDate";
+import { labelWords } from "./people";
 import type {
   DupeCard,
   DupePair,
@@ -151,7 +152,7 @@ function metText(card: DupeCard): string[] {
 function detailTexts(card: DupeCard, kind: string): string[] {
   return card.details
     .filter((d) => d.kind === kind)
-    .map((d) => (d.label.trim() ? `${d.value} (${d.label})` : d.value));
+    .map((d) => (d.label.trim() ? `${d.value} (${labelWords(d.label)})` : d.value));
 }
 
 /** Every row both cards draw, in one order, so the labels line up whatever either side holds. A

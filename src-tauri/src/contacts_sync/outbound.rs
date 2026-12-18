@@ -47,7 +47,7 @@ use super::matching;
 use super::pass::{parse_json, stop_for, Ctl, Report, Stop, Store};
 use super::wire::{PeopleWire, Reply, WireError};
 use crate::calendar_editing::EditingStatus;
-use crate::contacts_accounts::{self, PROVIDER};
+use crate::contacts_accounts::{self, Acct};
 use crate::error::Result;
 use crate::ingest::iso_now;
 use crate::people::card::Card;
@@ -83,10 +83,10 @@ enum Item {
 
 /// Whether PM may send for `acct` now: Keep in sync, the choice On, and a token that holds the write
 /// scope.
-pub fn sending_on(conn: &Connection, acct: &str, scope: Option<&str>) -> Result<bool> {
+pub fn sending_on(conn: &Connection, acct: Acct, scope: Option<&str>) -> Result<bool> {
     Ok(contacts_accounts::sending_status(
-        contacts_accounts::sync_mode(conn, acct)?,
-        contacts_accounts::writing_choice(conn, acct)?,
+        contacts_accounts::sync_mode_for(conn, acct)?,
+        contacts_accounts::writing_choice_for(conn, acct)?,
         scope,
     ) == EditingStatus::On)
 }
@@ -100,7 +100,7 @@ struct Cand {
 
 /// The sources an account is owed: waiting deletes first, then marked links, then creates. A person
 /// in Trash is out (a waiting delete excepted), and so is one whose merge Undo strip is showing.
-fn candidates(conn: &Connection, acct: &str, held: &[i64]) -> Result<Vec<Cand>> {
+fn candidates(conn: &Connection, acct: Acct, held: &[i64]) -> Result<Vec<Cand>> {
     let mut stmt = conn.prepare(
         "SELECT s.id, s.person_id, s.state, s.external_id \
            FROM person_sources s LEFT JOIN people p ON p.id = s.person_id \
@@ -114,8 +114,8 @@ fn candidates(conn: &Connection, acct: &str, held: &[i64]) -> Result<Vec<Cand>> 
     let rows = stmt
         .query_map(
             params![
-                PROVIDER,
-                acct,
+                acct.provider,
+                acct.email,
                 STATE_PENDING_DELETE,
                 STATE_LINKED,
                 STATE_PENDING_CREATE
@@ -143,7 +143,7 @@ fn candidates(conn: &Connection, acct: &str, held: &[i64]) -> Result<Vec<Cand>> 
 
 /// Whether the account has anything to send and may send it: the scheduler runs a pass for it at
 /// the next tick rather than at the next 15 minutes.
-pub fn has_work(conn: &Connection, acct: &str, scope: Option<&str>, held: &[i64]) -> Result<bool> {
+pub fn has_work(conn: &Connection, acct: Acct, scope: Option<&str>, held: &[i64]) -> Result<bool> {
     if !sending_on(conn, acct, scope)? {
         return Ok(false);
     }
@@ -166,16 +166,16 @@ pub struct Waiting {
     pub labels_deleted: usize,
 }
 
-pub fn waiting_counts(conn: &Connection, acct: &str) -> Result<Waiting> {
+pub fn waiting_counts(conn: &Connection, acct: Acct) -> Result<Waiting> {
     let marked: i64 = conn.query_row(
         "SELECT COUNT(DISTINCT person_id) FROM person_sources WHERE provider = ?1 AND account = ?2 \
             AND state IN (?3, ?4) AND dirty_at IS NOT NULL",
-        params![PROVIDER, acct, STATE_LINKED, STATE_PENDING_CREATE],
+        params![acct.provider, acct.email, STATE_LINKED, STATE_PENDING_CREATE],
         |r| r.get(0),
     )?;
     let deletes: i64 = conn.query_row(
         "SELECT COUNT(*) FROM person_sources WHERE provider = ?1 AND account = ?2 AND state = ?3",
-        params![PROVIDER, acct, STATE_PENDING_DELETE],
+        params![acct.provider, acct.email, STATE_PENDING_DELETE],
         |r| r.get(0),
     )?;
     let labels_renamed = outbox::label_ops(conn, acct)?
@@ -192,7 +192,7 @@ pub fn waiting_counts(conn: &Connection, acct: &str) -> Result<Waiting> {
 
 /// Whether a create PM sent has gone unanswered for 15 minutes with no complete listing since: the
 /// next pass lists everything once, to find it by its `pm.uid` (spec 7.5).
-pub fn lost_create_due(conn: &Connection, acct: &str, now: DateTime<Utc>) -> Result<bool> {
+pub fn lost_create_due(conn: &Connection, acct: Acct, now: DateTime<Utc>) -> Result<bool> {
     let listed = cursor::load(conn, acct)?
         .full_at
         .as_deref()
@@ -204,9 +204,10 @@ pub fn lost_create_due(conn: &Connection, acct: &str, now: DateTime<Utc>) -> Res
             AND dirty_at IS NULL AND synced_at IS NOT NULL",
     )?;
     let sent = stmt
-        .query_map(params![PROVIDER, acct, STATE_PENDING_CREATE], |r| {
-            r.get::<_, String>(0)
-        })?
+        .query_map(
+            params![acct.provider, acct.email, STATE_PENDING_CREATE],
+            |r| r.get::<_, String>(0),
+        )?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(sent
         .iter()
@@ -243,7 +244,7 @@ fn tally(report: &mut Report, item: Item) {
 pub async fn run<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
-    acct: &str,
+    acct: Acct<'_>,
     ctl: &Ctl,
     report: &mut Report,
 ) -> Res<()> {
@@ -398,7 +399,7 @@ fn still(conn: &Connection, source_id: i64, state: &str) -> Result<bool> {
 async fn group_op<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
-    acct: &str,
+    acct: Acct<'_>,
     op: &LabelOp,
 ) -> Res<Item> {
     let finish = |store: &S| store.with(|c| outbox::finish_label_op(c, acct, op));
@@ -427,7 +428,7 @@ async fn group_op<S: Store, W: PeopleWire>(
                        JOIN label_sources s ON s.label_id = l.id \
                       WHERE l.id = ?1 AND s.provider = ?2 AND s.account = ?3 \
                         AND s.external_id = ?4",
-                    params![id, PROVIDER, acct, op.external_id],
+                    params![id, acct.provider, acct.email, op.external_id],
                     |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
                 )
                 .optional()?,
@@ -457,7 +458,7 @@ async fn group_op<S: Store, W: PeopleWire>(
                 c.execute(
                     "UPDATE label_sources SET etag = ?4 \
                       WHERE provider = ?1 AND account = ?2 AND external_id = ?3",
-                    params![PROVIDER, acct, op.external_id, new_etag],
+                    params![acct.provider, acct.email, op.external_id, new_etag],
                 )?;
                 outbox::finish_label_op(c, acct, op)
             })?;
@@ -480,7 +481,7 @@ async fn group_op<S: Store, W: PeopleWire>(
 async fn make_groups<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
-    acct: &str,
+    acct: Acct<'_>,
     names: &[String],
     groups: &mut BTreeMap<String, String>,
 ) -> Res<Vec<String>> {
@@ -525,7 +526,7 @@ async fn make_groups<S: Store, W: PeopleWire>(
                  VALUES (?1, ?2, ?3, ?4, ?5) \
                  ON CONFLICT(label_id, provider, account) DO UPDATE SET \
                      external_id = excluded.external_id, etag = excluded.etag",
-                params![label, PROVIDER, acct, resource, etag],
+                params![label, acct.provider, acct.email, resource, etag],
             )?;
             Ok(true)
         })?;
@@ -539,11 +540,11 @@ async fn make_groups<S: Store, W: PeopleWire>(
 }
 
 /// Whether a label has a link on this account that means "keep it in PM only": never sent.
-fn kept_in_pm_only(conn: &Connection, acct: &str, key: &str) -> Result<bool> {
+fn kept_in_pm_only(conn: &Connection, acct: Acct, key: &str) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM label_sources s JOIN contact_labels l ON l.id = s.label_id \
           WHERE s.provider = ?1 AND s.account = ?2 AND s.external_id IS NULL AND l.name_key = ?3)",
-        params![PROVIDER, acct, key],
+        params![acct.provider, acct.email, key],
         |r| r.get(0),
     )?)
 }
@@ -566,7 +567,7 @@ struct Stage {
 
 /// Merge a freshly read contact into PM, in one transaction, and say what is left to send. `None`:
 /// the source is no longer one to send for (it changed state, or the person went to Trash).
-fn merge_stage(conn: &Connection, acct: &str, source_id: i64, m: &Mapped) -> Result<Option<Stage>> {
+fn merge_stage(conn: &Connection, acct: Acct, source_id: i64, m: &Mapped) -> Result<Option<Stage>> {
     let tx = conn.unchecked_transaction()?;
     let Some(row) = matching::source_by_row(&tx, source_id)? else {
         return Ok(None);
@@ -847,7 +848,7 @@ fn notes_of(conn: &Connection, person_id: i64) -> Result<String> {
 async fn update_one<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
-    acct: &str,
+    acct: Acct<'_>,
     cand: &Cand,
 ) -> Res<Item> {
     let Some(resource) = cand.resource.clone() else {
@@ -969,7 +970,7 @@ async fn update_one<S: Store, W: PeopleWire>(
 /// mark and the pairing, and note any field Google did not keep.
 fn record_reply(
     conn: &Connection,
-    acct: &str,
+    acct: Acct,
     source_id: i64,
     stage: &Stage,
     after: &Mapped,
@@ -1030,7 +1031,7 @@ struct Prep {
     left_out: bool,
 }
 
-fn prepare_create(conn: &Connection, acct: &str, source_id: i64) -> Result<Option<Prep>> {
+fn prepare_create(conn: &Connection, acct: Acct, source_id: i64) -> Result<Option<Prep>> {
     let row = matching::source_by_row(conn, source_id)?;
     let Some(row) = row else {
         return Ok(None);
@@ -1114,7 +1115,7 @@ fn unsend(conn: &Connection, source_id: i64, was: &str) -> Result<()> {
 async fn create_one<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
-    acct: &str,
+    acct: Acct<'_>,
     cand: &Cand,
 ) -> Res<Item> {
     let Some(mut prep) = store.with(|c| prepare_create(c, acct, cand.id))? else {
@@ -1176,7 +1177,7 @@ async fn create_one<S: Store, W: PeopleWire>(
 /// becomes PM-only.
 fn link_created(
     conn: &Connection,
-    acct: &str,
+    acct: Acct,
     source_id: i64,
     prep: &Prep,
     made: &Mapped,

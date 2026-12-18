@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.225.2-alpha",
+    date: "2026-12-23",
+    highlights: [
+      "When you choose Home, Work or Mobile for someone's email, phone or address, Google Contacts and exported contact files now get their own Home, Work and Mobile instead of a custom label that happens to share the name. Details you saved before change over the next time you edit them.",
+      'A list of people inside a contacts file from an iPhone or iCloud, such as "Book Club", is no longer imported as if it were a person. Everyone in the file still comes in.',
+    ],
+  },
+  {
     version: "3.225.1-alpha",
     date: "2026-12-22",
     highlights: [

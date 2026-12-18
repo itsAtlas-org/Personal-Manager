@@ -11,16 +11,18 @@
 // label IS the content (a relationship, a custom field's name) are always the free field.
 
 import { useState } from "react";
+import { labelWords } from "../../lib/people";
 import { hasDates, type EditorRow, type Problems } from "../../lib/personDraft";
 import type { PersonDetailKind } from "../../lib/types";
 import { Button, Input, Select, Textarea } from "../ui";
 import { PartialDateFields } from "./PartialDateFields";
 
-/** The labels each kind suggests. */
+/** The labels each kind suggests, as they are stored: the predefined ones lowercase (the words vCard
+ *  and Google use), drawn capitalised by `labelWords`. */
 const SUGGESTIONS: Partial<Record<PersonDetailKind, readonly string[]>> = {
-  email: ["Home", "Work"],
-  phone: ["Mobile", "Home", "Work"],
-  address: ["Home", "Work"],
+  email: ["home", "work"],
+  phone: ["mobile", "home", "work"],
+  address: ["home", "work"],
   web: ["Website", "Instagram", "LinkedIn", "Spotify", "Discord"],
   date: ["Anniversary"],
 };
@@ -84,7 +86,7 @@ export function DetailRow({ row, name, problems, first, last, onChange, onMove, 
         <option value="">No label</option>
         {suggestions.map((s) => (
           <option key={s} value={s}>
-            {s}
+            {labelWords(s)}
           </option>
         ))}
         <option value={OTHER}>Other label…</option>

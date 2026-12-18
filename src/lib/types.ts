@@ -1419,6 +1419,9 @@ export type ContactsSending = "off" | "on" | "paused" | "needs_consent";
 
 /** One account Contacts knows (`contacts_accounts::ContactsAccount`). */
 export interface ContactsAccount {
+  /** The provider's word (`google`): with the address, the account's identity, since two providers
+   *  can hold one address. */
+  provider: string;
   /** Lowercased. */
   email: string;
   /** `null` for an account that is only a set of kept links ("Not syncing"). */
@@ -1450,6 +1453,8 @@ export interface ForgotContactsLinks {
 
 /** One account's sync state (`contacts_sync::status::AccountStatus`): what the status line reads. */
 export interface ContactsSyncStatus {
+  /** The provider's word, as on the account. */
+  provider: string;
   /** Lowercased. */
   account: string;
   mode: ContactsMode | null;
@@ -1488,6 +1493,7 @@ export interface ContactConflict {
 export type ContactChange =
   | {
       kind: "conflicts";
+      provider: string;
       account: string;
       source_id: number;
       person_id: number;
@@ -1496,6 +1502,7 @@ export type ContactChange =
     }
   | {
       kind: "deleted";
+      provider: string;
       account: string;
       source_id: number;
       person_id: number;
@@ -1503,9 +1510,16 @@ export type ContactChange =
       /** When PM learned of it (an ISO instant). */
       deleted_at: string | null;
     }
-  | { kind: "label_deleted"; account: string; label_id: number; label_name: string }
+  | {
+      kind: "label_deleted";
+      provider: string;
+      account: string;
+      label_id: number;
+      label_name: string;
+    }
   | {
       kind: "label_collides";
+      provider: string;
       account: string;
       label_id: number;
       label_name: string;
@@ -1538,6 +1552,7 @@ export type ContactLabelCollisionAnswer = "keep_pm_name" | "merge_them";
 
 /** An account a label is a group in, and whether PM is sending for it now. */
 export interface LabelGoogleAccount {
+  provider: string;
   account: string;
   sending: boolean;
 }
@@ -4201,8 +4216,9 @@ export interface PersonRow {
   labels: PersonLabelRef[];
   starred: boolean;
   last_met: string | null;
-  /** The state of the person's first Google link, if any. */
-  google_state: string | null;
+  /** The state of the person's first link to each account provider, by provider word
+   *  (`{ google: "linked" }`). A provider the person has no link to is absent. */
+  link_states: Record<string, string>;
   trashed_at: string | null;
   /** `YYYY-MM-DD`, or `--MM-DD` when the year is unknown. */
   birthday: string | null;

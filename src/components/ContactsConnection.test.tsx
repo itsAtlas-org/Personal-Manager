@@ -51,6 +51,7 @@ const ME = "me@example.com";
 const AT = "2026-11-26T09:14:00Z";
 
 const account = (over: Partial<ContactsAccount> = {}): ContactsAccount => ({
+  provider: "google",
   email: ME,
   mode: "live",
   signed_in: true,
@@ -62,6 +63,7 @@ const account = (over: Partial<ContactsAccount> = {}): ContactsAccount => ({
 });
 
 const status = (over: Partial<ContactsSyncStatus> = {}): ContactsSyncStatus => ({
+  provider: "google",
   account: ME,
   mode: "live",
   last_synced_at: AT,

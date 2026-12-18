@@ -150,6 +150,18 @@ describe("the preview", () => {
     expect(ignoredLine([])).toBeNull();
   });
 
+  it("names an iCloud group in plain words, not as property names", () => {
+    const line = ignoredLine([
+      { name: "X-ADDRESSBOOKSERVER-KIND", count: 2 },
+      { name: "X-ADDRESSBOOKSERVER-MEMBER", count: 3 },
+      { name: "KIND", count: 1 },
+    ]);
+    expect(line).toBe(
+      "Left out, because PM doesn't keep them: lists of people (2), list members (3), group and place cards (1).",
+    );
+    expect(line).not.toMatch(/X-ADDRESSBOOKSERVER/);
+  });
+
   it("caps the left-out list and says how many more", () => {
     const many = ["LOGO", "SOUND", "KEY", "SOURCE", "GEO", "TZ", "PRODID", "FBURL"].map((name) => ({
       name,

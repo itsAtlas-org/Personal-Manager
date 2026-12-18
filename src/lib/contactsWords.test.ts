@@ -31,6 +31,7 @@ const AT = "2026-11-26T09:14:00Z";
 
 function account(over: Partial<ContactsAccount> = {}): ContactsAccount {
   return {
+    provider: "google",
     email: ME,
     mode: "live",
     signed_in: true,
@@ -44,6 +45,7 @@ function account(over: Partial<ContactsAccount> = {}): ContactsAccount {
 
 function status(over: Partial<ContactsSyncStatus> = {}): ContactsSyncStatus {
   return {
+    provider: "google",
     account: ME,
     mode: "live",
     last_synced_at: AT,
@@ -219,6 +221,7 @@ describe("changes to check", () => {
     const items: ContactChange[] = [
       {
         kind: "conflicts",
+        provider: "google",
         account: ME,
         source_id: 1,
         person_id: 1,
@@ -227,15 +230,23 @@ describe("changes to check", () => {
       },
       {
         kind: "deleted",
+        provider: "google",
         account: ME,
         source_id: 2,
         person_id: 2,
         person_name: "Ben",
         deleted_at: AT,
       },
-      { kind: "label_deleted", account: ME, label_id: 4, label_name: "Friends" },
+      {
+        kind: "label_deleted",
+        provider: "google",
+        account: ME,
+        label_id: 4,
+        label_name: "Friends",
+      },
       {
         kind: "label_collides",
+        provider: "google",
         account: ME,
         label_id: 5,
         label_name: "A",

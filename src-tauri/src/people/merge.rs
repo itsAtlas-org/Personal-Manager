@@ -39,9 +39,10 @@ use super::sources::parse_ident_list;
 use super::{
     empty_to_none, in_tx, new_ident, no_such_person, now, refuse, rekey_person,
     require_transaction, touch_people, LeapDay, DETAILS_MAX, LABELS_PER_PERSON_MAX, NOTES_MAX,
-    PROVIDER_GOOGLE, STATE_GONE, STATE_LINKED, STATE_LOCAL_ONLY, STATE_PENDING_CREATE,
+    PROVIDER_VCARD, STATE_GONE, STATE_LINKED, STATE_LOCAL_ONLY, STATE_PENDING_CREATE,
     STATE_PENDING_DELETE,
 };
+use crate::contacts_accounts::AcctKey;
 use crate::error::{Error, Result};
 
 /// How long the server keeps a merge's before-image: the strip offers Undo for 30 seconds, and a
@@ -506,14 +507,14 @@ fn load_live_pair(conn: &Connection, into: i64, from: i64) -> Result<(Facts, Fac
 }
 
 /// What merging `from` into `into` would do. Read-only, and refuses what the merge would (the same
-/// person twice, someone in Trash, someone gone). `sending` is the lowercase address of every Google
-/// Contacts account PM is sending for now: the keychain's say, read by the command before it took the
-/// guard.
+/// person twice, someone in Trash, someone gone). `sending` is every Contacts account PM is sending
+/// for now, by provider and lowercase address: the keychain's say, read by the command before it
+/// took the guard.
 pub fn preview(
     conn: &Connection,
     into: i64,
     from: i64,
-    sending: &[String],
+    sending: &[AcctKey],
 ) -> Result<MergePreview> {
     let (a, b) = load_live_pair(conn, into, from)?;
     let plan = plan_details(&a.details, &b.details);
@@ -1104,35 +1105,34 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
     })
 }
 
-/// After the sources moved: one person must never send two creates for one Google account, nor a
-/// create beside a contact they already have there (that would make a second real contact). A
+/// After the sources moved: one person must never send two creates for one account, nor a create
+/// beside a contact they already have there (that would make a second real contact). A
 /// create not yet sent (`dirty_at` set) is dropped when the person has a linked, local-only, gone
 /// or waiting-to-delete source on the account, or a create already sent there; of several unsent
 /// creates the lowest id stays. A create already sent is never dropped, so a lost answer can still
 /// be found by its `pm.uid`. Returns the dropped rows so Undo can put them back.
 fn drop_redundant_creates(tx: &Connection, person: i64) -> Result<Vec<RowImage>> {
-    let accounts: Vec<String> = {
+    let accounts: Vec<(String, String)> = {
         let mut stmt = tx.prepare(
-            "SELECT DISTINCT account FROM person_sources \
-              WHERE person_id = ?1 AND provider = ?2 AND state = ?3 AND dirty_at IS NOT NULL",
+            "SELECT DISTINCT provider, account FROM person_sources \
+              WHERE person_id = ?1 AND provider <> ?2 AND state = ?3 AND dirty_at IS NOT NULL",
         )?;
         let rows = stmt
-            .query_map(
-                params![person, PROVIDER_GOOGLE, STATE_PENDING_CREATE],
-                |r| r.get(0),
-            )?
+            .query_map(params![person, PROVIDER_VCARD, STATE_PENDING_CREATE], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         rows
     };
     let mut dropped = Vec::new();
-    for acct in accounts {
+    for (provider, acct) in accounts {
         let covered: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM person_sources WHERE person_id = ?1 AND provider = ?2 \
                 AND account = ?3 AND (state IN (?4, ?5, ?6, ?7) \
                      OR (state = ?8 AND dirty_at IS NULL)))",
             params![
                 person,
-                PROVIDER_GOOGLE,
+                provider,
                 acct,
                 STATE_LINKED,
                 STATE_LOCAL_ONLY,
@@ -1148,7 +1148,7 @@ fn drop_redundant_creates(tx: &Connection, person: i64) -> Result<Vec<RowImage>>
                 AND account = ?3 AND state = ?4 AND dirty_at IS NOT NULL ORDER BY id",
             &[
                 int(person),
-                text(PROVIDER_GOOGLE),
+                text(&provider),
                 text(&acct),
                 text(STATE_PENDING_CREATE),
             ],

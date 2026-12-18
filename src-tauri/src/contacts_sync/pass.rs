@@ -35,7 +35,7 @@ use super::groups::{self, GroupEntry, LabelMap};
 use super::matching::Index;
 use super::outbound;
 use super::wire::{PeopleWire, Reply, WireError};
-use crate::contacts_accounts;
+use crate::contacts_accounts::{self, Acct};
 use crate::error::Result;
 use crate::ingest::iso_now;
 use crate::people_google::classify::Verdict;
@@ -142,11 +142,11 @@ pub struct End {
     pub stop: Option<Stop>,
 }
 
-/// Run one pass for `acct` (a lowercased address).
+/// Run one pass for `acct` (a provider's account, by its lowercased address).
 pub async fn sync_account<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
-    acct: &str,
+    acct: Acct<'_>,
     ctl: &Ctl,
 ) -> End {
     let mut report = Report::default();
@@ -157,7 +157,7 @@ pub async fn sync_account<S: Store, W: PeopleWire>(
 async fn run<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
-    acct: &str,
+    acct: Acct<'_>,
     ctl: &Ctl,
     report: &mut Report,
 ) -> std::result::Result<(), Stop> {
@@ -221,7 +221,7 @@ async fn run<S: Store, W: PeopleWire>(
     store.with(|c| {
         c.execute(
             "UPDATE connector_sources SET last_synced_at = ?2, state = 'ok' WHERE id = ?1",
-            params![contacts_accounts::source_id(acct), iso_now(c)?],
+            params![contacts_accounts::source_id_for(acct), iso_now(c)?],
         )?;
         Ok(())
     })?;
@@ -259,7 +259,7 @@ async fn send<W: PeopleWire>(wire: &W, plan: &RequestPlan) -> std::result::Resul
 async fn sync_groups<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
-    acct: &str,
+    acct: Acct<'_>,
     cur: &mut Cursor,
 ) -> std::result::Result<bool, Stop> {
     let mut full = cur.groups_token.is_none();
@@ -325,7 +325,7 @@ async fn sync_groups<S: Store, W: PeopleWire>(
         let mut next = cur.clone();
         next.groups_token = next_token;
         let alive = store.with(|conn| {
-            if !contacts_accounts::is_linked(conn, acct)? {
+            if !contacts_accounts::is_linked_for(conn, acct)? {
                 return Ok(false);
             }
             let tx = conn.unchecked_transaction()?;
@@ -405,7 +405,7 @@ async fn fetch_whole<W: PeopleWire>(wire: &W, listed: &Mapped) -> std::result::R
 async fn list_people<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
-    acct: &str,
+    acct: Acct<'_>,
     cur: &mut Cursor,
     full: bool,
     ctl: &Ctl,
@@ -509,7 +509,7 @@ async fn list_people<S: Store, W: PeopleWire>(
         }
         let alive = store.with(|conn| {
             // Stopped (or its links forgotten) while Google was answering: bring nobody in.
-            if !contacts_accounts::is_linked(conn, acct)? {
+            if !contacts_accounts::is_linked_for(conn, acct)? {
                 return Ok(false);
             }
             let tx = conn.unchecked_transaction()?;

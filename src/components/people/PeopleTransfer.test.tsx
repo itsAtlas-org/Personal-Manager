@@ -94,7 +94,7 @@ function row(id: number, name: string, over: Partial<PersonRow> = {}): PersonRow
     labels: [],
     starred: false,
     last_met: null,
-    google_state: null,
+    link_states: {},
     trashed_at: null,
     birthday: null,
     leap_day: null,

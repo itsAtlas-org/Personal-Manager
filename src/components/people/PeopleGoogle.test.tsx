@@ -77,6 +77,7 @@ const OTHER = "other@example.com";
 const AT = "2026-11-26T09:14:00Z";
 
 const account = (over: Partial<ContactsAccount> = {}): ContactsAccount => ({
+  provider: "google",
   email: ME,
   mode: "live",
   signed_in: true,
@@ -108,7 +109,7 @@ const row = (over: Partial<PersonRow> = {}): PersonRow => ({
   labels: [],
   starred: false,
   last_met: null,
-  google_state: null,
+  link_states: {},
   trashed_at: null,
   birthday: null,
   leap_day: null,
@@ -147,14 +148,14 @@ function contactsOf(over: Partial<ContactsState> = {}): ContactsState {
   const accounts = over.accounts ?? [account()];
   const sending = accounts
     .filter((a) => a.sending === "on" && a.mode === "live")
-    .map((a) => a.email);
+    .map((a) => ({ provider: a.provider, email: a.email }));
   return {
     accounts,
     statuses: [],
     changes: [],
     loaded: true,
     sending,
-    isSendingFor: (a) => sending.includes(a),
+    isSendingFor: (provider, a) => sending.some((s) => s.provider === provider && s.email === a),
     reload: vi.fn(),
     reloadSettling: vi.fn(),
     ...over,
@@ -473,6 +474,7 @@ describe("a contact deleted in Google", () => {
 const conflictChange = (over: Partial<Extract<ContactChange, { kind: "conflicts" }>> = {}) =>
   ({
     kind: "conflicts",
+    provider: "google",
     account: ME,
     source_id: 7,
     person_id: 1,
@@ -533,6 +535,7 @@ describe("Changes to check on a record", () => {
           conflictChange({ person_id: 2, person_name: "Ben Sample" }),
           {
             kind: "deleted",
+            provider: "google",
             account: ME,
             source_id: 3,
             person_id: 1,
@@ -570,15 +573,23 @@ describe("Changes to check on the People tab", () => {
       conflictChange(),
       {
         kind: "deleted",
+        provider: "google",
         account: ME,
         source_id: 3,
         person_id: 2,
         person_name: "Ben Sample",
         deleted_at: AT,
       },
-      { kind: "label_deleted", account: ME, label_id: 4, label_name: "Climbing" },
+      {
+        kind: "label_deleted",
+        provider: "google",
+        account: ME,
+        label_id: 4,
+        label_name: "Climbing",
+      },
       {
         kind: "label_collides",
+        provider: "google",
         account: ME,
         label_id: 5,
         label_name: "Work",
@@ -614,6 +625,7 @@ describe("Changes to check on the People tab", () => {
     store.changes = [
       {
         kind: "label_collides",
+        provider: "google",
         account: ME,
         label_id: 5,
         label_name: "Work",
@@ -641,6 +653,7 @@ describe("Changes to check on the People tab", () => {
     store.changes = [
       {
         kind: "deleted",
+        provider: "google",
         account: ME,
         source_id: 3,
         person_id: 2,
@@ -670,6 +683,7 @@ describe("Changes to check on the People tab", () => {
     store.accounts = [account({ signed_in: false, needs_reconnect: true })];
     store.statuses = [
       {
+        provider: "google",
         account: ME,
         mode: "live",
         last_synced_at: AT,
@@ -700,7 +714,7 @@ describe("Changes to check on the People tab", () => {
 describe("Move to Trash and Google (P2)", () => {
   async function tab(accounts: ContactsAccount[], linked: PersonSource[]) {
     store.accounts = accounts;
-    store.rows = [row({ google_state: linked.length > 0 ? "linked" : null })];
+    store.rows = [row({ link_states: linked.length > 0 ? { google: "linked" } : {} })];
     ipc.getPerson.mockResolvedValue(person({ sources: linked }));
     render(
       <ThemeProvider>
@@ -764,8 +778,8 @@ describe("deleting a label that is a Google group", () => {
       { id: 3, uid: "l3".padEnd(32, "0"), name: "Friends", people: 1 },
     ]);
     ipc.googleAccountsOfLabel.mockResolvedValue([
-      { account: ME, sending: true },
-      { account: OTHER, sending: false },
+      { provider: "google", account: ME, sending: true },
+      { provider: "google", account: OTHER, sending: false },
     ]);
     render(
       <ThemeProvider>
@@ -793,6 +807,7 @@ describe("deleting a label that is a Google group", () => {
 describe("Changes to check keeps its focus and status lines to the answer that earned them", () => {
   const deleted = (id: number): ContactChange => ({
     kind: "deleted",
+    provider: "google",
     account: ME,
     source_id: id,
     person_id: id,

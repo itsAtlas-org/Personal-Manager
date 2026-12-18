@@ -58,7 +58,7 @@ use rusqlite::{params, Connection};
 use tauri::{AppHandle, Manager};
 
 use crate::calendar_fresh::backoff;
-use crate::contacts_accounts::{self, SyncMode, PROVIDER, SERVICE};
+use crate::contacts_accounts::{self, Acct, AcctKey, SyncMode, SERVICE};
 use crate::error::Result;
 use crate::AppState;
 use pass::{Ctl, End, Stop, Store};
@@ -191,8 +191,9 @@ pub struct Runtime {
     poked: Mutex<Option<Instant>>,
     /// vCard imports committing right now.
     importing: AtomicUsize,
-    /// Each account's state, with the store epoch it was learned in.
-    accounts: Mutex<HashMap<String, (u64, AccountRun)>>,
+    /// Each account's state, with the store epoch it was learned in. Keyed by provider and address:
+    /// two providers can hold one address.
+    accounts: Mutex<HashMap<AcctKey, (u64, AccountRun)>>,
 }
 
 impl Runtime {
@@ -214,28 +215,28 @@ impl Runtime {
         ImportGuard(&self.importing)
     }
 
-    fn run_of(&self, acct: &str, epoch: u64) -> AccountRun {
+    fn run_of(&self, acct: Acct<'_>, epoch: u64) -> AccountRun {
         self.accounts
             .lock()
             .ok()
             .and_then(|m| {
-                m.get(acct)
+                m.get(&acct.key())
                     .filter(|(e, _)| *e == epoch)
                     .map(|(_, r)| r.clone())
             })
             .unwrap_or_default()
     }
 
-    fn put_run(&self, acct: &str, epoch: u64, run: AccountRun) {
+    fn put_run(&self, acct: Acct<'_>, epoch: u64, run: AccountRun) {
         if let Ok(mut all) = self.accounts.lock() {
             // Whatever was learned in another store is gone with it.
             all.retain(|_, (e, _)| *e == epoch);
-            all.insert(acct.to_string(), (epoch, run));
+            all.insert(acct.key(), (epoch, run));
         }
     }
 
     /// What the runtime knows of an account, for its status line.
-    pub fn live_of(&self, acct: &str, epoch: u64, now: DateTime<Utc>) -> Live {
+    pub fn live_of(&self, acct: Acct<'_>, epoch: u64, now: DateTime<Utc>) -> Live {
         self.run_of(acct, epoch)
             .live(now, self.running.load(Ordering::SeqCst))
     }
@@ -305,30 +306,38 @@ impl Store for AppStore {
 
 /// An account to read.
 pub struct Due {
-    pub acct: String,
+    pub acct: AcctKey,
     pub mode: SyncMode,
 }
 
-/// The accounts a pass reads: those signed in (a Contacts row, in a state that isn't paused) with a
-/// mode. Keep in sync accounts are read on their cadence; a Copy once account that still has its
+/// The accounts a pass reads, of every provider: those signed in (a Contacts row, in a state that
+/// isn't paused) with a mode. Keep in sync accounts are read on their cadence; a Copy once account that still has its
 /// sign-in is owed its one copy. An account Google signed out, one with no row (Stop syncing, Forget,
 /// a finished copy) and one with no mode are not read at all, so nothing is re-imported.
-pub fn due_accounts(conn: &Connection, only: Option<&str>) -> Result<Vec<Due>> {
-    let modes = contacts_accounts::sync_modes(conn)?;
-    let mut stmt = conn.prepare(
-        "SELECT account_email FROM connector_sources \
-          WHERE provider = ?1 AND service = ?2 AND account_email IS NOT NULL AND state = 'ok' \
-          ORDER BY created_at",
-    )?;
-    let emails = stmt
-        .query_map(params![PROVIDER, SERVICE], |r| r.get::<_, String>(0))?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    Ok(emails
-        .into_iter()
-        .map(|e| contacts_accounts::key_of(&e))
-        .filter(|e| only.is_none_or(|o| o == e))
-        .filter_map(|acct| modes.get(&acct).map(|&mode| Due { acct, mode }))
-        .collect())
+pub fn due_accounts(conn: &Connection, only: Option<Acct<'_>>) -> Result<Vec<Due>> {
+    let only = only.map(|a| a.key());
+    let mut due = Vec::new();
+    for provider in contacts_accounts::providers() {
+        let modes = contacts_accounts::sync_modes_of(conn, provider)?;
+        let mut stmt = conn.prepare(
+            "SELECT account_email FROM connector_sources \
+              WHERE provider = ?1 AND service = ?2 AND account_email IS NOT NULL AND state = 'ok' \
+              ORDER BY created_at",
+        )?;
+        let emails = stmt
+            .query_map(params![provider, SERVICE], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        for email in emails {
+            let acct = Acct::new(provider, &email).key();
+            if only.as_ref().is_some_and(|o| *o != acct) {
+                continue;
+            }
+            if let Some(&mode) = modes.get(&acct.email) {
+                due.push(Due { acct, mode });
+            }
+        }
+    }
+    Ok(due)
 }
 
 /// Run one account's pass and take its outcome in: the runtime's ladder, and Google signing the
@@ -349,9 +358,9 @@ pub async fn run_turn<S: Store, W: PeopleWire>(
         scope: run.scope.clone(),
         held: run.held.clone(),
     };
-    let end = pass::sync_account(store, wire, &due.acct, &ctl).await;
+    let end = pass::sync_account(store, wire, due.acct.as_acct(), &ctl).await;
     if matches!(end.stop, Some(Stop::SignedOut)) {
-        let _ = store.with(|c| pause_account(c, &due.acct));
+        let _ = store.with(|c| pause_account(c, due.acct.as_acct()));
     }
     run.record(&end, now);
     end
@@ -359,18 +368,23 @@ pub async fn run_turn<S: Store, W: PeopleWire>(
 
 /// Whether a Copy once account's copy is whole: a full sync that ended without a stop and stored its
 /// token. Only then is the sign-in let go; a copy that stopped early is tried again at the next tick.
-fn copy_complete(mode: SyncMode, end: &End) -> bool {
-    mode == SyncMode::Once && end.stop.is_none() && end.report.full
+/// Only a Google account's: the release below is Google's (its mode and its token under the bare
+/// address), so another provider's finished copy must never reach it, whatever address it shares.
+fn copy_complete(acct: Acct<'_>, mode: SyncMode, end: &End) -> bool {
+    acct.provider == crate::people::PROVIDER_GOOGLE
+        && mode == SyncMode::Once
+        && end.stop.is_none()
+        && end.report.full
 }
 
 /// Remember that the account's full sync finished, and how many contacts it could not take. Only for
 /// an account that is still linked (Stop syncing or Forget while the pass ran leaves nothing behind).
-fn record_full_sync(conn: &Connection, acct: &str, skipped: usize) -> Result<()> {
-    if !contacts_accounts::is_linked(conn, acct)? {
+fn record_full_sync(conn: &Connection, acct: Acct<'_>, skipped: usize) -> Result<()> {
+    if !contacts_accounts::is_linked_for(conn, acct)? {
         return Ok(());
     }
     let at = crate::ingest::iso_now(conn)?;
-    contacts_accounts::set_full_sync(
+    contacts_accounts::set_full_sync_for(
         conn,
         acct,
         Some(contacts_accounts::FullSync {
@@ -385,17 +399,17 @@ fn record_full_sync(conn: &Connection, acct: &str, skipped: usize) -> Result<()>
 fn may_send(state: &AppState, due: &Due) -> bool {
     due.mode == SyncMode::Live
         && state.conn().is_ok_and(|conn| {
-            contacts_accounts::writing_choice(&conn, &due.acct)
+            contacts_accounts::writing_choice_for(&conn, due.acct.as_acct())
                 .is_ok_and(|choice| choice == Some(crate::calendar_editing::Choice::On))
         })
 }
 
 /// Google no longer honours the account's sign-in: mark it so nothing runs until it is reconnected
 /// (linking again resets it). No person, link or label changes.
-fn pause_account(conn: &Connection, acct: &str) -> Result<()> {
+fn pause_account(conn: &Connection, acct: Acct<'_>) -> Result<()> {
     conn.execute(
         "UPDATE connector_sources SET state = 'unreachable' WHERE id = ?1 AND service = ?2",
-        params![contacts_accounts::source_id(acct), SERVICE],
+        params![contacts_accounts::source_id_for(acct), SERVICE],
     )?;
     Ok(())
 }
@@ -405,7 +419,11 @@ fn pause_account(conn: &Connection, acct: &str) -> Result<()> {
 /// Run the accounts that are due (or the one asked for), one after another, then tell the views once
 /// if anything changed. Returns how many accounts it read, or `None` when it could not start: no
 /// store is open, a pass is already running or a vCard import is committing.
-pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger) -> Option<usize> {
+pub async fn run_accounts(
+    app: &AppHandle,
+    only: Option<Acct<'_>>,
+    trigger: Trigger,
+) -> Option<usize> {
     let state = app.state::<AppState>();
     let runtime = &state.contacts_sync;
     if runtime.import_committing() {
@@ -428,7 +446,7 @@ pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger)
     let mut changed = false;
     for due in accounts {
         let now = Utc::now();
-        let mut run = runtime.run_of(&due.acct, epoch);
+        let mut run = runtime.run_of(due.acct.as_acct(), epoch);
         // The cheap, in-memory answers first: an account backing off waits (a manual read goes
         // through), and one that isn't due on its cadence is read only if it has changes to send.
         // Neither needs the keychain, which a tick would otherwise ask once a minute per account.
@@ -446,7 +464,7 @@ pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger)
         }
         // What the keychain says the token may do, and who is waiting out a merge's Undo strip: read
         // before the turn, never under the guard (a keychain can wait on an unlock prompt).
-        let scope = contacts_accounts::stored_token_scope(&due.acct).flatten();
+        let scope = contacts_accounts::stored_token_scope_for(due.acct.as_acct()).flatten();
         let held = state
             .people_undo
             .lock()
@@ -457,7 +475,8 @@ pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger)
         // which the ceiling above honours first.)
         if !on_cadence {
             let owes = state.conn().is_ok_and(|conn| {
-                outbound::has_work(&conn, &due.acct, scope.as_deref(), &held).unwrap_or(false)
+                outbound::has_work(&conn, due.acct.as_acct(), scope.as_deref(), &held)
+                    .unwrap_or(false)
             });
             if !owes {
                 continue;
@@ -465,14 +484,14 @@ pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger)
         }
         run.scope = scope;
         run.held = held;
-        let Ok(wire) = crate::commands::contacts_wire(app, &due.acct) else {
+        let Ok(wire) = crate::commands::contacts_wire(app, due.acct.as_acct()) else {
             continue;
         };
         let end = run_turn(&store, &wire, &due, &mut run, now, false).await;
         // A complete full sync is remembered with what it left out: a Copy once account's row goes
         // with its sign-in below, and its screen still says when it was copied and how many weren't.
         if end.stop.is_none() && end.report.full {
-            let _ = store.with(|c| record_full_sync(c, &due.acct, end.report.skipped));
+            let _ = store.with(|c| record_full_sync(c, due.acct.as_acct(), end.report.skipped));
         }
         // A Copy once account is signed out of Contacts as soon as its copy is whole: the links stay,
         // the access doesn't. One that left contacts out is let go too, and says how many (above): a
@@ -481,13 +500,13 @@ pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger)
         // Only for the account as it still is, in the store the copy was made in: the user may have
         // chosen Keep in sync or Stop syncing while it ran, and a vault switched meanwhile has its
         // own account of that address. `release_finished_copy` checks both under the locks.
-        if copy_complete(due.mode, &end) {
-            let _ = crate::commands::release_finished_copy(app, &due.acct, epoch).await;
+        if copy_complete(due.acct.as_acct(), due.mode, &end) {
+            let _ = crate::commands::release_finished_copy(app, &due.acct.email, epoch).await;
         }
         changed |= end.report.changed;
         let store_moved = matches!(end.stop, Some(Stop::StoreChanged));
         if !store_moved {
-            runtime.put_run(&due.acct, epoch, run);
+            runtime.put_run(due.acct.as_acct(), epoch, run);
         }
         read += 1;
         if store_moved {
@@ -507,12 +526,13 @@ pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger)
 /// match everyone by Google's id with the normal merge, creating nobody twice. Runs in the background
 /// so the link command returns at once; the People tab refreshes on `people://changed`.
 pub fn start_first_sync(app: &AppHandle, email: &str) {
+    // A Google account's: another provider's link starts its own first read the same way.
     let app = app.clone();
     let email = contacts_accounts::key_of(email);
     tauri::async_runtime::spawn(async move {
         // A pass that is already running (the tick found the new row first) makes this wait its turn.
         for _ in 0..30 {
-            if run_accounts(&app, Some(&email), Trigger::Manual)
+            if run_accounts(&app, Some(Acct::google(&email)), Trigger::Manual)
                 .await
                 .is_some()
             {
