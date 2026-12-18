@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use super::card::flat_parts;
 use super::card::{Card, CardDetail};
-use super::dupes::{phone_group, phones_match, DupeInput, Reason};
+use super::dupes::{phone_group, phone_keys, phones_match, DupeInput, Reason};
 use super::fold::{digits_key, email_key, value_key};
 use super::merge::{plan_details, DetailFacts, Fate};
 use super::partial_date;
@@ -284,12 +284,14 @@ fn looks_like_someone(
                 if key.is_empty() {
                     continue;
                 }
-                // The candidates are the stored keys in the finder's group for this number; the
-                // finder's own rule confirms.
-                if phones
-                    .get(&phone_group(&key))
-                    .is_some_and(|have| have.iter().any(|h| phones_match(h, &key)))
-                {
+                // The candidates are the stored keys in the finder's group for each of this
+                // number's keys; the finder's own rule confirms.
+                let hit = phone_keys(&d.value, &key).iter().any(|k| {
+                    phones
+                        .get(&phone_group(k))
+                        .is_some_and(|have| have.iter().any(|h| phones_match(h, k)))
+                });
+                if hit {
                     return Ok(true);
                 }
             }
@@ -299,19 +301,25 @@ fn looks_like_someone(
     Ok(false)
 }
 
-/// Every phone key of a person outside Trash, grouped the way the duplicate finder groups them.
+/// Every phone key of a person outside Trash (each number's [`phone_keys`]), grouped the way the
+/// duplicate finder groups them.
 fn stored_phones(conn: &Connection) -> Result<HashMap<String, Vec<String>>> {
     let mut stmt = conn.prepare(
-        "SELECT DISTINCT d.value_key FROM person_details d \
+        "SELECT DISTINCT d.value, d.value_key FROM person_details d \
          JOIN people p ON p.id = d.person_id \
          WHERE d.kind = 'phone' AND p.trashed_at IS NULL AND d.value_key <> ''",
     )?;
-    let keys = stmt
-        .query_map([], |r| r.get::<_, String>(0))?
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let mut groups: HashMap<String, Vec<String>> = HashMap::new();
-    for key in keys {
-        groups.entry(phone_group(&key)).or_default().push(key);
+    for (value, value_key) in rows {
+        for key in phone_keys(&value, &value_key) {
+            let group = groups.entry(phone_group(&key)).or_default();
+            if !group.contains(&key) {
+                group.push(key);
+            }
+        }
     }
     Ok(groups)
 }

@@ -38,11 +38,30 @@ const LICENCE_FILES = [
   "COPYING",
 ];
 
+/** A package whose data is Apache-2.0 beside its own MIT code (libphonenumber-js) ships both texts;
+ *  the Apache one is appended so the NOTICE carries it, as Apache-2.0 requires. */
+function apacheTextAlongside(packageDir, chosen) {
+  if (!existsSync(packageDir)) return "";
+  let out = "";
+  for (const entry of readdirSync(packageDir).sort()) {
+    if (entry === chosen || !/^licen[cs]e[.-]apache/i.test(entry)) continue;
+    try {
+      out += "\n\n" + readFileSync(join(packageDir, entry), "utf8").replace(/\r\n/g, "\n").trim();
+    } catch {
+      // A directory with that name: nothing to add.
+    }
+  }
+  return out;
+}
+
 /** A package's licence text, or null when it ships none. */
 export function licenceTextFor(packageDir) {
   for (const name of LICENCE_FILES) {
     const path = join(packageDir, name);
-    if (existsSync(path)) return readFileSync(path, "utf8").replace(/\r\n/g, "\n").trim();
+    if (existsSync(path)) {
+      const text = readFileSync(path, "utf8").replace(/\r\n/g, "\n").trim();
+      return text + apacheTextAlongside(packageDir, name);
+    }
   }
   // Some packages put it in a subfolder, and @fontsource ships one LICENSE per family.
   if (existsSync(packageDir)) {

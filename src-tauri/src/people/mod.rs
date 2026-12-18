@@ -1426,6 +1426,34 @@ fn phone_shaped(text: &str) -> Option<String> {
     }
 }
 
+/// Digits a phone query must keep once its leading zeros are off for [`trunkless`] to try them:
+/// fewer would turn up numbers that only share a short run.
+const TRUNKLESS_DIGITS_MIN: usize = 6;
+
+/// A phone query's digits without the zeros it starts with: the trunk prefix of a number typed the
+/// national way ("020 7946 0000" is "2079460000"), which a number saved in international form
+/// ("+44 20 7946 0000", keyed "+442079460000") doesn't hold. None when the query doesn't start with
+/// a zero or too few digits would be left. It covers every country whose trunk prefix is 0, and a
+/// number dialled from abroad with "00"; Russia's 8 isn't one of them.
+fn trunkless(digits: &str) -> Option<String> {
+    let rest = digits.trim_start_matches('0');
+    (rest.len() < digits.len() && rest.len() >= TRUNKLESS_DIGITS_MIN).then(|| rest.to_string())
+}
+
+/// The match of a phone query's digits against the phone half, and its trunkless form beside it,
+/// with their parameters pushed in order.
+fn phone_match(phones: &str, digits: String, params: &mut Vec<SqlValue>) -> String {
+    let trunk_off = trunkless(&digits);
+    params.push(SqlValue::Text(digits));
+    match trunk_off {
+        Some(rest) => {
+            params.push(SqlValue::Text(rest));
+            format!("instr({phones}, ?) > 0 OR instr({phones}, ?) > 0")
+        }
+        None => format!("instr({phones}, ?) > 0"),
+    }
+}
+
 /// The SQL that ANDs the query's folded words over `people.search_key` (aliased `p`), with its
 /// parameters pushed in order. Empty when the query holds no word.
 fn search_clause(query: &str, params: &mut Vec<SqlValue>) -> String {
@@ -1442,8 +1470,8 @@ fn search_clause(query: &str, params: &mut Vec<SqlValue>) -> String {
         params.push(SqlValue::Text(word.to_string()));
         match phone_shaped(word) {
             Some(digits) => {
-                params.push(SqlValue::Text(digits));
-                clauses.push(format!("(instr({TEXT}, ?) > 0 OR instr({PHONES}, ?) > 0)"));
+                let phone = phone_match(PHONES, digits, params);
+                clauses.push(format!("(instr({TEXT}, ?) > 0 OR {phone})"));
             }
             None => clauses.push(format!("instr({TEXT}, ?) > 0")),
         }
@@ -1454,8 +1482,8 @@ fn search_clause(query: &str, params: &mut Vec<SqlValue>) -> String {
     // phone. The per-word match stays as the other branch, so a name and a number still combine.
     if words.len() > 1 {
         if let Some(digits) = phone_shaped(&words.join(" ")) {
-            params.push(SqlValue::Text(digits));
-            return format!("(({joined}) OR instr({PHONES}, ?) > 0)");
+            let phone = phone_match(PHONES, digits, params);
+            return format!("(({joined}) OR {phone})");
         }
     }
     joined

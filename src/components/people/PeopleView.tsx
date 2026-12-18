@@ -1387,6 +1387,7 @@ export function PeopleView({
           person={editor.person}
           section={editor.section}
           googleAccounts={sendingAddresses(contacts, "google")}
+          zone={zone}
           onClose={() => setEditor(null)}
           onSaved={saved}
         />

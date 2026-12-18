@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.229.0-alpha",
+    date: "2026-12-23",
+    highlights: [
+      "Phone numbers in a person's editor now have a country beside them, starting with the country of your time zone. Pick another from a list by name, or start a number with a plus and the country follows.",
+      "Numbers lay themselves out as you type and are saved in their international form, so 020 7946 0000 becomes +44 20 7946 0000. Short numbers like 999, extensions and anything PM can't read are kept exactly as typed.",
+      "Search finds a number whichever way you type it, and Possible duplicates now sees +44 (0)20 7946 0000 and +44 20 7946 0000 as the same number.",
+    ],
+  },
+  {
     version: "3.228.0-alpha",
     date: "2026-12-23",
     highlights: [
