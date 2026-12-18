@@ -375,6 +375,35 @@ describe("moveEntry", () => {
     expect(move(NONE, "teach", rest(5))).toBe(NONE);
   });
 
+  it("never puts another tab between Review and Teach: it goes past the pair, away from where it was", () => {
+    // Without Chats: Focus, Calendar, People, Documents, Review, Teach… so 5 is between the two.
+    // From above, it lands below them.
+    expect(shown(move(NONE, "chat", rest(5))).slice(3, 8)).toEqual([
+      "documents",
+      "review",
+      "teach",
+      "chat",
+      SPARE,
+    ]);
+    // From below (Mods, without which Review and Teach are 5 and 6), above them.
+    expect(shown(move(NONE, "mods", rest(6))).slice(3, 8)).toEqual([
+      "people",
+      "documents",
+      "mods",
+      "review",
+      "teach",
+    ]);
+    // The same in the pinned group.
+    const p = { hidden: [], pinned: ["review", "teach", "calendar"] };
+    expect(move(p, "calendar", pin(1)).pinned).toEqual(["calendar", "review", "teach"]);
+    expect(move(p, "documents", pin(1)).pinned).toEqual([
+      "documents",
+      "review",
+      "teach",
+      "calendar",
+    ]);
+  });
+
   it("pins a tab dropped among the pinned ones, at that place", () => {
     expect(move(TWO_PINNED, "people", pin(1)).pinned).toEqual(["calendar", "people", "documents"]);
     expect(move(TWO_PINNED, "people", pin(2)).pinned).toEqual(["calendar", "documents", "people"]);
@@ -497,6 +526,8 @@ describe("dropSlot and navSlotAt: where a drop lands", () => {
     expect(navSlotAt(frame, 2)).toEqual({ pinned: true, index: 2 });
     expect(navSlotAt(frame, 3)).toEqual({ pinned: false, index: 0 });
     expect(navSlotAt(frame, 9)).toEqual({ pinned: false, index: 6 });
+    // Between Review and Teach is no slot: People came from above, so past them.
+    expect(navSlotAt(frame, 6)).toEqual({ pinned: false, index: 4 });
   });
 
   it("has no line while nothing is pinned, and one while only the moved tab is", () => {
@@ -855,6 +886,15 @@ describe("navMenuItems", () => {
     expect(labels(unread)).toEqual(expect.arrayContaining(["Move up", "Move down", why, "Hide"]));
     expect(pick(unread, why).disabled).toBe(true);
     expect(labels(navMenuItems("chat", WITH_SPARE, p, STANDARD, () => {}))).not.toContain(why);
+  });
+
+  it("steps over Review and Teach as one, never into the middle of the pair", () => {
+    const applied: NavPlacement[] = [];
+    const apply = (next: NavPlacement) => void applied.push(next);
+    pick(navMenuItems("documents", WITH_SPARE, NONE, STANDARD, apply), "Move down").onSelect();
+    expect(shown(applied[0]).slice(4, 8)).toEqual(["review", "teach", "documents", SPARE]);
+    pick(navMenuItems(SPARE, WITH_SPARE, NONE, STANDARD, apply), "Move up").onSelect();
+    expect(shown(applied[1]).slice(4, 8)).toEqual(["documents", SPARE, "review", "teach"]);
   });
 
   it("words the wait for the mods one way when they're loading and another when the read failed", () => {
