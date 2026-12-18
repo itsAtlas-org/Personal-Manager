@@ -175,6 +175,9 @@ import type {
   MeetingAnswered,
   OwedMeeting,
   PeopleGuestMatch,
+  PlaceDraft,
+  PlaceSearch,
+  PlaceSearchState,
   PersonRef,
   TimelineCursor,
   TimelinePage,
@@ -1416,6 +1419,44 @@ export const searchPeople = (query: string, limit: number) =>
  *  pop-out Calendar. */
 export const peopleGuestMatches = (query: string, limit: number) =>
   invoke<PeopleGuestMatch[]>("people_guest_matches", { query, limit });
+
+// --- People: finding an address (the address search) ---
+//
+// One request to a Photon server, only when Find is pressed and only after this computer has said yes
+// once (`setPlaceLookup`). Rust makes it; the page only sees the answer's status and the matches. The
+// text is composed in Rust too (`composeAddress`): the page never writes an address.
+
+/** Find: search the address service for the text in an address or "where they are now" field. The
+ *  answer says whether to show the disclosure, the dropdown or the quiet failure; it never carries the
+ *  typed text. `lang` is the page's language ("en-GB"). */
+export const searchPlaces = (text: string, lang: string | null) =>
+  invoke<PlaceSearch>("search_places", { text, lang });
+
+/** The text an address's parts make, the way its country writes it. Reads and writes nothing. */
+export const composeAddress = (parts: Record<string, string>) =>
+  invoke<string>("compose_address", { parts });
+
+/** Find on map: pin a saved address or place to a picked match. With `parts` ("Use this address")
+ *  the row's parts and the text composed from them are replaced too, a normal edit that is sent when
+ *  sending is on; without, only the pin is stored and nothing Google or Apple holds changes. */
+export const pinAddress = (
+  id: number,
+  detailId: number,
+  pin: PlaceDraft,
+  parts: Record<string, string> | null,
+) => invoke<void>("pin_address", { id, detailId, pin, parts });
+
+/** The address search's switch, service address and this computer's yes. */
+export const getPlaceSearch = () => invoke<PlaceSearchState>("get_place_search");
+
+/** Save the switch and the service address (blank is the default). A refused address rejects with
+ *  words for the field and changes nothing. */
+export const setPlaceSearch = (on: boolean, service: string) =>
+  invoke<PlaceSearchState>("set_place_search", { on, service });
+
+/** Say yes (or take it back) to sending a search to the service from this computer. Resolves to what
+ *  it is now, read back. */
+export const setPlaceLookup = (on: boolean) => invoke<boolean>("set_place_lookup", { on });
 
 /** One page of a person's timeline, newest first. Pass the last page's `next` as `before` for the
  *  following page; `limit` defaults to 20 and is capped at 100. Main window only. */

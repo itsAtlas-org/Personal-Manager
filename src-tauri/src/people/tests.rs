@@ -377,7 +377,9 @@ fn invisible_bidi_characters_never_reach_a_name() {
         DetailDraft {
             kind: "address".into(),
             value: "1 Example Road\nLeeds\u{2028}".into(),
-            parts: Some(json!({"street": "1 Example\u{202e} Road", "extra_key": "kept"})),
+            parts: Some(
+                json!({"street": "1 Example\u{202e} Road", "city": "Leeds\u{2028}", "extra_key": "kept"}),
+            ),
             ..Default::default()
         },
     ];

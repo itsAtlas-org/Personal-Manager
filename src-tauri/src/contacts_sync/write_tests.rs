@@ -18,8 +18,8 @@ use super::fake::{error_body, Answer, Script, Step};
 use super::outbound;
 use super::pass::{sync_account, Ctl, End, Stop};
 use super::test_support::{
-    changed, contact, groups_page, in_groups, linked_store, page, user_group, TestStore, ACCOUNT,
-    ACCT,
+    as_written_before_country_order, changed, contact, groups_page, in_groups, linked_store, page,
+    user_group, TestStore, ACCOUNT, ACCT,
 };
 use crate::calendar_editing::Choice;
 use crate::contacts_accounts::{self, Acct};
@@ -217,6 +217,7 @@ fn draft_of(p: &Person) -> PersonDraft {
                 from_date: d.from_date.clone(),
                 to_date: d.to_date.clone(),
                 is_current: d.is_current,
+                place: None,
             })
             .collect(),
     }
@@ -897,6 +898,60 @@ async fn an_open_conflict_keeps_a_partly_ignored_write_from_turning_a_field_pm_o
     assert!(env
         .run(|c| outbox::pm_only_fields(c, source).unwrap())
         .is_empty());
+}
+
+/// An address PM stored before countries had an order of their own is still Google's address once
+/// Google's copy is composed the new way: an edit of something else sends only that, and the address
+/// is never taken for one Google wouldn't keep, which would stop PM sending its changes for good.
+#[tokio::test]
+async fn an_address_from_before_the_country_order_is_not_sent_or_given_up_on() {
+    let env = env();
+    let mut alex = contact(1, "Alex", "Example", "alex@example.com");
+    alex["addresses"] =
+        json!([{ "region": "Almaty Region", "country": "Kazakhstan", "type": "home" }]);
+    env.seed(vec![alex.clone()]).await;
+    env.run(as_written_before_country_order);
+    let noted = |v: u32, text: &str| {
+        let text = text.to_string();
+        changed(alex.clone(), v, move |p| {
+            p["biographies"] = json!([{ "value": text, "contentType": "TEXT_PLAIN" }]);
+        })
+    };
+    // Google changes a note, so the copy PM keeps is composed the new way from here on.
+    let mut steps = cut_at(vec![]);
+    let theirs = page(vec![noted(2, "Met in May")], None, Some("s0"));
+    steps.push(Step::since("s0", Answer::Json(theirs)));
+    let (end, script) = env.pass(steps, Utc::now()).await;
+    assert_eq!(end.stop, None);
+    script.finished();
+
+    let id = env.person("people/c1");
+    env.edit(id, |d| d.notes = "Met in June".into());
+    let (end, script) = env
+        .pass(
+            then(vec![
+                Step::get("people/c1", Answer::Json(noted(2, "Met in May"))),
+                Step::update(
+                    "people/c1",
+                    "biographies",
+                    Answer::Json(noted(3, "Met in June")),
+                )
+                .body_without("/addresses"),
+            ]),
+            Utc::now(),
+        )
+        .await;
+    assert_eq!(end.stop, None);
+    script.finished();
+    let source = env.source("people/c1");
+    assert!(env
+        .run(|c| outbox::pm_only_fields(c, source).unwrap())
+        .is_empty());
+    assert_eq!(
+        env.text("SELECT value FROM person_details WHERE kind = 'address'")
+            .as_deref(),
+        Some("Almaty Region\nKazakhstan")
+    );
 }
 
 #[tokio::test]

@@ -2140,6 +2140,17 @@ const MIGRATIONS: &[&str] = &[
         unread      TEXT                      -- the files Apple lists and doesn't give, as JSON (dav::unread)
     );
     "#,
+    // v67: where an address or a "where they are now" entry is on the map (Find, the address search).
+    // PM's own, never sent: JSON `{"lat","lon","precision","country_code","source","at"}` (precision
+    // building|street|postcode|city|region|country, six decimals, source "photon", `at` the day it was
+    // picked), or NULL for no pin. A column of its own, not a key of `parts`: nothing that builds a
+    // card, a vCard or a Google or iCloud request selects it, so it can't ride out to them. Rust drops it
+    // whenever the text or the parts change but for the flat alone (`people::place`). Nullable and
+    // additive: every row from before reads NULL. No UPDATE, no index (few rows have one, and the World
+    // Map, when it comes, reads them all at once).
+    r#"
+    ALTER TABLE person_details ADD COLUMN place TEXT;
+    "#,
 ];
 
 /// Whether a store at `stored` is one this build can open: at or below the migrations it knows.
@@ -2538,7 +2549,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 66,
+            version, 67,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2576,7 +2587,8 @@ mod tests {
              the people address book is v63; \
              the usage detail columns and their index are v64; \
              each mirrored event's own start and end zones are v65; \
-             PM's copy of iCloud calendars' event files is v66)"
+             PM's copy of iCloud calendars' event files is v66; \
+              an address's pin on the map is v67)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -5327,5 +5339,77 @@ mod tests {
             assert!(!sql.contains(forbidden), "v66 must not contain {forbidden}");
         }
         assert_eq!(sql.matches("CREATE TABLE").count(), 2);
+    }
+
+    /// The store a user before the address search has is at v66: it takes only v67, an address saved
+    /// before it reads no pin, every other column of that row is untouched, and the file reopens and takes a pin.
+    #[test]
+    fn v67_climbs_a_v66_store_and_old_addresses_read_no_pin() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        let pin = r#"{"lat":51.503488,"lon":-0.127697,"precision":"building","country_code":"GB","source":"photon","at":"2026-12-18"}"#;
+        {
+            let conn = crate::db::open_keyed(&path, DB_KEY).unwrap();
+            apply_through(&conn, 66);
+            assert_eq!(user_version(&conn), 66);
+            conn.execute(
+                "INSERT INTO people(uid, display_name) VALUES ('u1', 'Ada Example')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO person_details(person_id, kind, label, value, parts) \
+                 VALUES (1, 'address', 'Home', '1 Example Road\nLeeds', '{\"street\":\"1 Example Road\"}')",
+                [],
+            )
+            .unwrap();
+            super::run(&conn).unwrap();
+            assert_eq!(user_version(&conn), super::MIGRATIONS.len() as i64);
+            let row: (String, String, Option<String>, Option<String>) = conn
+                .query_row(
+                    "SELECT label, value, parts, place FROM person_details WHERE person_id = 1",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                row,
+                (
+                    "Home".into(),
+                    "1 Example Road\nLeeds".into(),
+                    Some("{\"street\":\"1 Example Road\"}".into()),
+                    None
+                ),
+                "the old row is untouched and has no pin yet"
+            );
+        }
+        let conn = crate::db::open(&path, DB_KEY).unwrap();
+        conn.execute(
+            "UPDATE person_details SET place = ?1 WHERE person_id = 1",
+            [pin],
+        )
+        .expect("the reopened store takes a pin");
+        let kept: String = conn
+            .query_row(
+                "SELECT place FROM person_details WHERE person_id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, pin);
+    }
+
+    /// v67 only ADDs the one column: no UPDATE, DELETE, DROP or RENAME, no index, so no
+    /// `guard:allow` is needed and an old row can only read NULL.
+    #[test]
+    fn v67_is_additive_only() {
+        let sql = super::MIGRATIONS[66].to_uppercase();
+        for forbidden in ["UPDATE ", "DELETE ", "DROP ", "RENAME ", "GUARD:ALLOW"] {
+            assert!(!sql.contains(forbidden), "v67 must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("ADD COLUMN").count(), 1);
+        assert_eq!(sql.matches("ALTER TABLE PERSON_DETAILS").count(), 1);
+        assert!(!sql.contains("CREATE "));
     }
 }

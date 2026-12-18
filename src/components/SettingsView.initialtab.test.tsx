@@ -217,6 +217,15 @@ describe("a deep link into Connectors", () => {
     expect(within(block).getByRole("button", { name: "Link an Apple account" })).toBeTruthy();
   });
 
+  it("lands on Address search, unfolded even after the person folded it", async () => {
+    writeFold(connectorFoldKey("Address search"), false);
+    writeFold(connectorFoldKey("Address search"), true);
+    connectors(CONNECTOR_ANCHORS.addressSearch);
+    const group = await anchor(CONNECTOR_ANCHORS.addressSearch);
+    await waitFor(() => expect(group.classList.contains("pm-locate")).toBe(true));
+    expect(within(group).getAllByRole("button")[0].getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("has an anchor on the Microsoft and Apple groups", async () => {
     connectors();
     for (const id of [CONNECTOR_ANCHORS.microsoft, CONNECTOR_ANCHORS.apple]) {
@@ -244,6 +253,10 @@ describe("App's way in", () => {
     // People's way into Contacts unfolds the provider's group, then opens on the anchor given.
     expect(app).toMatch(
       /onOpenContactsSettings=\{\(anchor\) => \{[\s\S]*?anchor === CONNECTOR_ANCHORS\.appleContacts \? "Apple" : "Google";\s*writeFold\(connectorFoldKey\(group\), true\);\s*openSettings\("connectors", anchor\);\s*\}\}/,
+    );
+    // The palette's way to the address search does the same with its own group.
+    expect(app).toMatch(
+      /onOpenAddressSearch=\{\(\) => \{\s*writeFold\(connectorFoldKey\("Address search"\), true\);\s*openSettings\("connectors", CONNECTOR_ANCHORS\.addressSearch\);\s*\}\}/,
     );
   });
 

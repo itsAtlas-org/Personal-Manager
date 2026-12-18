@@ -1629,6 +1629,10 @@ export default function App() {
                     writeFold(connectorFoldKey("Apple"), true);
                     openSettings("connectors", CONNECTOR_ANCHORS.appleContacts);
                   }}
+                  onOpenAddressSearch={() => {
+                    writeFold(connectorFoldKey("Address search"), true);
+                    openSettings("connectors", CONNECTOR_ANCHORS.addressSearch);
+                  }}
                 />
               )}
             </div>

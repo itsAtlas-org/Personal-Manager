@@ -43,6 +43,45 @@ pub fn linked_store() -> (tempfile::TempDir, Connection) {
     (dir, conn)
 }
 
+/// Put every address made of a region and a country back to how PM wrote it before countries had an
+/// order of their own (the region first), as a store from then holds it: the person's row with its
+/// keys, and the copy PM keeps of the contact.
+pub fn as_written_before_country_order(conn: &Connection) {
+    let old = |parts: &Value| {
+        let part = |key: &str| parts[key].as_str().unwrap().to_string();
+        format!("{}\n{}", part("region"), part("country"))
+    };
+    let read = |sql: &str| -> Vec<(i64, Value)> {
+        let mut stmt = conn.prepare(sql).unwrap();
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))
+            .unwrap();
+        rows.map(|r| r.unwrap())
+            .map(|(id, text)| (id, serde_json::from_str(&text).unwrap()))
+            .collect()
+    };
+    for (id, parts) in read("SELECT id, parts FROM person_details WHERE kind = 'address'") {
+        let text = old(&parts);
+        conn.execute(
+            "UPDATE person_details SET value = ?2, value_key = ?3, src_key = ?3 WHERE id = ?1",
+            rusqlite::params![id, text, crate::people::fold::fold_key(&text)],
+        )
+        .unwrap();
+    }
+    for (id, mut snapshot) in read("SELECT id, snapshot FROM person_sources") {
+        for d in snapshot["card"]["details"].as_array_mut().unwrap() {
+            if d["kind"] == "address" {
+                d["value"] = json!(old(&d["parts"]));
+            }
+        }
+        conn.execute(
+            "UPDATE person_sources SET snapshot = ?2 WHERE id = ?1",
+            rusqlite::params![id, snapshot.to_string()],
+        )
+        .unwrap();
+    }
+}
+
 /// The store a scripted pass reads and writes through: one connection, an epoch a test can change,
 /// and a count of the calls made (so "a store switch mid-pass" can switch after the nth).
 pub struct TestStore {

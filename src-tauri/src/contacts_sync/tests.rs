@@ -36,12 +36,12 @@ fn ctl(force_full: bool) -> Ctl {
     }
 }
 
-struct Env {
+pub(super) struct Env {
     _dir: tempfile::TempDir,
-    store: TestStore,
+    pub(super) store: TestStore,
 }
 
-fn env() -> Env {
+pub(super) fn env() -> Env {
     let (dir, conn) = linked_store();
     Env {
         _dir: dir,
@@ -60,7 +60,7 @@ impl Env {
             .read(|c| c.query_row(sql, [], |r| r.get(0)).unwrap())
     }
 
-    fn id_of(&self, resource: &str) -> i64 {
+    pub(super) fn id_of(&self, resource: &str) -> i64 {
         self.store.read(|c| {
             c.query_row(
                 "SELECT person_id FROM person_sources WHERE external_id = ?1",
@@ -88,7 +88,7 @@ impl Env {
 }
 
 /// The first full sync: no groups, `contacts` in one page, the token `s0`.
-async fn seed(env: &Env, contacts: Vec<Value>) {
+pub(super) async fn seed(env: &Env, contacts: Vec<Value>) {
     let script = Script::new(vec![
         Step::groups(Answer::Json(groups_page(vec![], Some("gt0")))),
         Step::full(Answer::Json(page(contacts, None, Some("s0")))),
@@ -99,7 +99,7 @@ async fn seed(env: &Env, contacts: Vec<Value>) {
 }
 
 /// An incremental pass over `changes`, from the token `s0` to `s0`.
-async fn incremental(env: &Env, changes: Vec<Value>) -> End {
+pub(super) async fn incremental(env: &Env, changes: Vec<Value>) -> End {
     let script = Script::new(vec![
         Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
         Step::since("s0", Answer::Json(page(changes, None, Some("s0")))),

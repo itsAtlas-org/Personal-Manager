@@ -154,6 +154,13 @@ const ALLOWED = [
       "Exact-pinning is the right bar for a format library whose behaviour we cannot verify by hand. It is the wrong bar for the shared test runner: vitest is a repo-wide devDependency on `^`, governed by the normal npm/Dependabot flow and used by every other test in the tree. Pinning it here would let one scripts/ test dictate the whole repo's runner version.",
   },
   {
+    file: "scripts/generate-npm-notice.test.mjs",
+    specifier: "vitest",
+    why: "The repo's existing test runner, on the same terms as the entries around it. The NOTICE's hand-added half carries the MIT notice of data compiled into PM (the country address formats), and a notice that silently stops being written is a licence breach nobody sees; `just frontend-test` already collects this file through a vitest include glob, so no dependency is added.",
+    pinExempt:
+      "Same reason as the neighbouring entries: vitest is the repo-wide test runner on a `^` range, governed by the normal npm/Dependabot flow. A scripts/ test must not dictate the whole repo's runner version.",
+  },
+  {
     file: "scripts/pack-mod.test.mjs",
     specifier: "vitest",
     why: "The repo's existing test runner, on the same terms as the entries around it. pack-mod writes the `.pmmod` file PM verifies and the pm-mods job signs, so its zip writer, its mirror of package.rs's refusals and its constants are each pinned by a test that fails without them; `just frontend-test` already collects this file through a vitest include glob, so no dependency is added.",

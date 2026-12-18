@@ -1352,6 +1352,14 @@ mod tests {
             !WEBVIEW_PREFS.contains(&crate::location::opt_in::SETTING),
             "the location opt-in is Rust's alone"
         );
+        // The address search's yes and its service address: only `places` reads or writes them, so
+        // no page can say yes for this computer or point searches somewhere.
+        for key in [
+            crate::location::opt_in::PLACES.setting(),
+            crate::places::SETTING,
+        ] {
+            assert!(!WEBVIEW_PREFS.contains(&key), "{key} is Rust's alone");
+        }
         // The keys the limit really uses, not only the names listed above.
         for p in [
             CloudProvider::OpenRouter,

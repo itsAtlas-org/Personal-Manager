@@ -72,6 +72,8 @@ pub(crate) struct DetailFacts {
     pub is_current: bool,
     pub position: i64,
     pub value_key: String,
+    /// The pin (`person_details.place`, the column's text): read here only so a merge can carry it.
+    pub place: Option<String>,
 }
 
 /// A person as the merge rules and the duplicate finder read them. Holds contact values: no
@@ -164,7 +166,7 @@ fn load_where(
     let at: HashMap<i64, usize> = people.iter().enumerate().map(|(i, p)| (p.id, i)).collect();
     let mut stmt = conn.prepare(&format!(
         "SELECT d.person_id, d.id, d.kind, d.label, d.value, d.parts, d.from_date, d.to_date, \
-                d.is_current, d.position, d.value_key \
+                d.is_current, d.position, d.value_key, d.place \
            FROM person_details d JOIN people p ON p.id = d.person_id WHERE {filter} \
           ORDER BY d.person_id, d.kind, d.position, d.id"
     ))?;
@@ -183,6 +185,7 @@ fn load_where(
             is_current: r.get(8)?,
             position: r.get(9)?,
             value_key: r.get(10)?,
+            place: r.get(11)?,
         });
     }
     Ok(people)
@@ -267,6 +270,8 @@ pub(crate) struct Fill {
     pub to_date: Option<String>,
     pub is_current: bool,
     pub parts: Option<Value>,
+    /// The dropped row's pin, only when the row that stays has none (`place::carried`).
+    pub place: Option<String>,
 }
 
 impl Fill {
@@ -276,6 +281,7 @@ impl Fill {
             && self.to_date.is_none()
             && !self.is_current
             && self.parts.is_none()
+            && self.place.is_none()
     }
 }
 
@@ -351,7 +357,11 @@ fn fill_date(kept: &Option<String>, dropped: &Option<String>, lossy: &mut bool) 
 
 fn fill_for(kept: &DetailFacts, dropped: &DetailFacts, lossy: &mut bool) -> Fill {
     let mut fill = Fill::default();
-    if kept.value.trim() != dropped.value.trim() {
+    // An address with parts reads as its country writes it, and one saved before countries had an
+    // order of their own still reads the old way: its text says nothing the parts don't, and those
+    // are compared below.
+    let composed = kept.kind == "address" && kept.parts.is_some() && dropped.parts.is_some();
+    if !composed && kept.value.trim() != dropped.value.trim() {
         // Same key, different text ("A@x.com" and "a@x.com"): the other spelling would be lost.
         *lossy = true;
     }
@@ -361,6 +371,7 @@ fn fill_for(kept: &DetailFacts, dropped: &DetailFacts, lossy: &mut bool) -> Fill
     fill.from_date = fill_date(&kept.from_date, &dropped.from_date, lossy);
     fill.to_date = fill_date(&kept.to_date, &dropped.to_date, lossy);
     fill.is_current = dropped.is_current && !kept.is_current;
+    fill.place = super::place::carried(kept.place.as_deref(), dropped.place.as_deref());
     if let Some(Value::Object(theirs)) = &dropped.parts {
         let mut ours = match &kept.parts {
             Some(Value::Object(o)) => o.clone(),
@@ -922,7 +933,8 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
                         "UPDATE person_details SET \
                              label = COALESCE(?2, label), from_date = COALESCE(?3, from_date), \
                              to_date = COALESCE(?4, to_date), is_current = (is_current OR ?5), \
-                             parts = COALESCE(?6, parts), updated_at = ?7 WHERE id = ?1",
+                             parts = COALESCE(?6, parts), updated_at = ?7, \
+                             place = COALESCE(place, ?8) WHERE id = ?1",
                         params![
                             kept.id,
                             fill.label,
@@ -930,7 +942,8 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
                             fill.to_date,
                             fill.is_current,
                             fill.parts.as_ref().map(Value::to_string),
-                            stamp
+                            stamp,
+                            fill.place
                         ],
                     )?;
                 }

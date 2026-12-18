@@ -158,9 +158,10 @@ fn an_android_2_1_file_reads_quoted_printable_bare_params_and_lowercase_framing(
     assert_eq!(labels_of(zhang, "email"), vec!["work"]);
     let adr = detail(zhang, "address")[0];
     assert_eq!(adr.label, "home");
+    // The United Kingdom writes the postcode on a line of its own (`address_format`).
     assert_eq!(
         adr.value,
-        "12 Example Street\nLeeds LS1 1AA\nUnited Kingdom"
+        "12 Example Street\nLeeds\nLS1 1AA\nUnited Kingdom"
     );
     assert_eq!(adr.parts.as_ref().unwrap()["postal_code"], "LS1 1AA");
     // The soft break keeps the continuation's leading space.
