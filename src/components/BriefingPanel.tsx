@@ -96,8 +96,10 @@ export function BriefingPanel() {
 
   const { briefing, busy } = useBriefing();
   if (!enabled) return null;
-  // Nothing to show and nothing being generated (an empty store): stay out of the way entirely
-  // rather than floating an empty box the user then has to go and switch off.
+  // Nothing stored and nothing being generated (before the first check lands, or facts with no AI
+  // provider to brief them; a day with nothing on it still stores its calm "nothing needs you"): stay
+  // out of the way entirely rather than floating an empty box the user then has to go and switch
+  // off. The Focus card is where a first run and a failed Refresh show.
   if (!briefing?.briefing.trim() && !busy) return null;
 
   return (

@@ -2873,11 +2873,20 @@ pub(crate) fn agenda_now(
     agenda_query(conn, days, limit, today, "now")
 }
 
-/// The strict forward agenda as a plain event list (briefing + flag detection), capped for display.
-pub fn list_upcoming(conn: &Connection, days: i64, today: &str) -> Result<Vec<CalendarEvent>> {
-    Ok(upcoming_events(conn, days, 250, today)?
+/// The strict forward agenda as a plain event list, capped for display, without what the user
+/// declined: the list flag detection and the briefing's flag lines run on, so "Happening today"
+/// never names a meeting the Focus agenda strikes through. The `declined` flag is the one
+/// [`agenda_query`] computes (every copy with the user's own entry says declined), so this and the
+/// Focus tab can't disagree.
+pub fn list_upcoming_going(
+    conn: &Connection,
+    days: i64,
+    today: &str,
+) -> Result<Vec<CalendarEvent>> {
+    Ok(agenda_now(conn, days, 250, today)?
         .into_iter()
-        .map(|u| u.event)
+        .filter(|a| !a.declined)
+        .map(|a| a.event)
         .collect())
 }
 
@@ -2906,7 +2915,7 @@ pub fn list_all_events(conn: &Connection) -> Result<Vec<CalendarEvent>> {
 /// after `from` and start before `to` — and only `uid`'s when it's given, ordered by start: the read
 /// behind the calendar view, which asks for the months it shows now that the mirror keeps every
 /// event (#1047). An all-day date reads as UTC midnight, so a caller asking by local days pads a day
-/// each side. Contrast [`list_upcoming`], the narrow forward agenda. Read-only; the client filters
+/// each side. Contrast [`list_upcoming_going`], the narrow forward agenda. Read-only; the client filters
 /// by locally hidden calendars. Deliberately NOT filtered by `quiet`: a quiet calendar is kept out
 /// of the assistant paths ([`agenda_query`]) but still shown on the Calendar tab — that's the whole
 /// point of quiet.

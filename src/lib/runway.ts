@@ -601,6 +601,34 @@ export function placeCards(input: PlaceInput): RunwayModel {
   return { lanes, parked, columnOf, hiddenDone };
 }
 
+/** A card of the Today column as a flat list shows it: a task (a stack's member among them) or a
+ *  milestone. */
+export type TodayCard = RunwayTaskCard | RunwayMilestoneCard;
+
+/** The Runway's Today column alone, for the Focus tab's Today panel. It is `placeCards` itself over
+ *  the default columns, so Focus and the Agenda place today's plan and deadlines, work rolled
+ *  forward, late milestones, and what was ticked off today (struck through, as the Runway shows it
+ *  with Hide done off) the same way. Named windows are left out: the panel is today, not the trip
+ *  that holds it, so a task planned over a window that is running today sits in that window's column
+ *  on the Runway but in Today here, and the Runway's Hide done setting does not apply. A stack card
+ *  is opened into its tasks in this column (a short list has no room for a card that opens), each
+ *  keeping its rolled mark. */
+export function todayCards(input: Omit<PlaceInput, "columns" | "hideDoneBefore">): {
+  foreground: TodayCard[];
+  background: TodayCard[];
+} {
+  const columns = buildColumns(input.today, []);
+  const model = placeCards({ ...input, columns });
+  const id = columns.find((c) => c.today)?.id;
+  const lanes = id === undefined ? undefined : model.lanes[id];
+  const open = (cards: readonly RunwayCard[]): TodayCard[] =>
+    cards.flatMap((c) => (c.kind === "stack" ? c.members : [c]));
+  return {
+    foreground: open(lanes?.foreground ?? []),
+    background: open(lanes?.background ?? []),
+  };
+}
+
 /** When a task finished, as a time; NaN when it has no `completed_at` (or it doesn't parse), which
  *  no cutoff comparison passes, so such a task counts as finished before any cutoff. */
 function finishedAt(t: Task): number {

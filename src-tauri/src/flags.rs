@@ -261,7 +261,7 @@ fn active_labeled(
         .flat_map(|(project, ms)| ms.iter().map(move |m| (m.id, (project.as_str(), m))))
         .collect();
     // Recurrences share a uid → keep the soonest instance for display, mirroring the briefing join.
-    let events = calendar::list_upcoming(conn, DETECT_EVENT_WINDOW_DAYS, today)?;
+    let events = calendar::list_upcoming_going(conn, DETECT_EVENT_WINDOW_DAYS, today)?;
     let mut event_by_uid: HashMap<&str, &CalendarEvent> = HashMap::new();
     for e in &events {
         if let Some(uid) = e.uid.as_deref() {
@@ -1200,7 +1200,7 @@ fn detect_and_store_at(
 /// agree on the flag set. Both leave archived projects out (#1018), so their milestones raise nothing.
 pub fn run_detection(conn: &Connection, today: &str, zone: Tz) -> Result<DetectionSummary> {
     let projects = projects::list_active_overviews(conn, today)?;
-    let events = calendar::list_upcoming(conn, DETECT_EVENT_WINDOW_DAYS, today)?;
+    let events = calendar::list_upcoming_going(conn, DETECT_EVENT_WINDOW_DAYS, today)?;
     detect_and_store(conn, &projects, &events, today, zone)
 }
 
@@ -1877,6 +1877,48 @@ mod tests {
         assert!(back
             .iter()
             .any(|f| f.anchor == "uid-m" && f.r#type == TYPE_HAPPENING_TODAY));
+    }
+
+    /// A meeting the user declined raises no flag (the Focus agenda strikes it through, so the
+    /// briefing must not tell them to attend it); one they are going to still does.
+    #[test]
+    fn a_declined_event_raises_no_flag_but_an_accepted_one_does() {
+        let (_dir, conn) = open_test_db();
+        calendar::upsert_source(
+            &conn,
+            "gcal:me@x.com",
+            "google",
+            Some("me@x.com"),
+            "me@x.com",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO calendars (id, source_id, provider, remote_id, name) \
+             VALUES ('cal-me', 'gcal:me@x.com', 'google', 'me@x.com', 'Me')",
+            [],
+        )
+        .unwrap();
+        let put = |id: &str, uid: &str, response: &str| {
+            let guests = format!(r#"[{{"email":"me@x.com","response":"{response}","self":true}}]"#);
+            conn.execute(
+                "INSERT INTO calendar_events (id, calendar_id, summary, start, end, all_day, uid, \
+                 attendees) VALUES (?1, 'cal-me', 'Standup', datetime('now', '+2 days'), \
+                 datetime('now', '+2 days', '+30 minutes'), 0, ?2, ?3)",
+                params![id, uid, guests],
+            )
+            .unwrap();
+        };
+        put("e1", "uid-declined", "declined");
+        put("e2", "uid-going", "accepted");
+
+        let today = clock::today_sql_in(Tz::UTC);
+        run_detection(&conn, &today, Tz::UTC).unwrap();
+        let anchors: Vec<String> = list_active(&conn, Some(ANCHOR_CALENDAR))
+            .unwrap()
+            .into_iter()
+            .map(|f| f.anchor)
+            .collect();
+        assert_eq!(anchors, vec!["uid-going".to_string()]);
     }
 
     /// An iCal occurrence moved on its own is an override that names its place in the series

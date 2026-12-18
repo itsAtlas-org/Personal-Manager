@@ -21,13 +21,15 @@ const LATER = "2026-11-11T10:30:00Z";
 const state = vi.hoisted(() => ({
   busy: false,
   error: null as string | null,
+  /** The stored briefing; null is nothing stored at all (a first run). */
+  text: "A quiet day." as string | null,
   updated_at: "2026-11-11T09:00:00Z",
   refresh: vi.fn(() => Promise.resolve()),
   requestRefresh: vi.fn(() => Promise.resolve(null as string | null)),
 }));
 vi.mock("../lib/briefing", () => ({
   useBriefing: () => ({
-    briefing: { briefing: "A quiet day.", updated_at: state.updated_at },
+    briefing: state.text === null ? null : { briefing: state.text, updated_at: state.updated_at },
     busy: state.busy,
     error: state.error,
     refresh: state.refresh,
@@ -48,6 +50,7 @@ afterEach(() => {
   cleanup();
   state.busy = false;
   state.error = null;
+  state.text = "A quiet day.";
   state.updated_at = UPDATED;
   state.refresh.mockClear();
   state.requestRefresh.mockClear();
@@ -59,7 +62,7 @@ describe("Briefing's Refresh", () => {
     const button = screen.getByRole("button", { name: "Refresh" });
     expect(button.getAttribute("aria-label")).toBeNull();
     expect(button.getAttribute("title")).toBe(
-      "Regenerate today's briefing from your current projects and calendar",
+      "Regenerate today's briefing from your current tasks, projects and calendar",
     );
     fireEvent.click(button);
     // The click is the user asking, so it goes through the call that shows a failure, not the
@@ -109,6 +112,51 @@ describe("Briefing's failure line", () => {
     render(<Briefing variant="card" />);
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByText(/Couldn't refresh/)).toBeNull();
+  });
+});
+
+// Bobby (2026-12-16): an outdated briefing "still cant be refreshed away". With nothing stored the
+// card used to vanish, Refresh and failure line with it; now a first run has somewhere to show.
+describe("Briefing with nothing stored", () => {
+  it.each([
+    ["the Focus card", "card", false],
+    ["the briefing window", "panel", true],
+  ] as const)("still draws %s with its Refresh", (_, variant, fill) => {
+    state.text = null;
+    render(<Briefing variant={variant} fill={fill} />);
+    expect(screen.getByRole("heading", { name: "Today" })).toBeTruthy();
+    expect(screen.getByText("No briefing yet. Refresh to write one.")).toBeTruthy();
+    expect(screen.queryByText(/^Updated /)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(state.requestRefresh).toHaveBeenCalledOnce();
+  });
+
+  it("gives a failed first Refresh a line to say why", () => {
+    state.text = "";
+    state.error = "No AI provider is set up yet.";
+    render(<Briefing variant="card" />);
+    expect(screen.getByRole("status").textContent).toBe(
+      "Couldn't refresh: No AI provider is set up yet.",
+    );
+  });
+
+  it("says it is working while the first one is written", () => {
+    state.text = null;
+    state.busy = true;
+    render(<Briefing variant="card" />);
+    expect(screen.getByText("Putting together your briefing…")).toBeTruthy();
+    expect(screen.queryByText(/No briefing yet/)).toBeNull();
+  });
+
+  it("leaves no stray box in a host that asks for none (the sidebar)", () => {
+    state.text = null;
+    const { container } = render(<Briefing variant="panel" hideWhenEmpty className="border-b" />);
+    expect(container.innerHTML).toBe("");
+    cleanup();
+    // It shows once there is something, or something on the way.
+    state.busy = true;
+    render(<Briefing variant="panel" hideWhenEmpty />);
+    expect(screen.getByText("Putting together your briefing…")).toBeTruthy();
   });
 });
 

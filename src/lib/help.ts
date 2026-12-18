@@ -302,7 +302,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-panels": {
     title: "Panels",
-    body: "Choose which parts of the Focus tab you want to see — today's briefing, who did you meet, the focus box, Upcoming, and the projects list. Switch one off and it disappears from the tab; switch it back on here whenever you want it. The count on the button is how many of the five are showing. One panel always has to stay visible, so the last one's tick can't be cleared and the tab can never end up empty. It's remembered on this device, and 'Reset Focus' in Settings brings them all back.",
+    body: "Choose which parts of the Focus tab you want to see — today's briefing, today's tasks, who did you meet, the focus box, Upcoming, and the projects list. Switch one off and it disappears from the tab; switch it back on here whenever you want it. The count on the button is how many of the six are showing. One panel always has to stay visible, so the last one's tick can't be cleared and the tab can never end up empty. It's remembered on this device, and 'Reset Focus' in Settings brings them all back.",
   },
   "settings-briefing-sidebar": {
     title: "Today's briefing in the sidebar",
@@ -1004,7 +1004,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-briefing": {
     title: "Today's briefing",
-    body: "A short, AI-written summary of where to focus today — drawn from your due-soon projects, upcoming calendar, quick wins, and anything that's gone quiet. It refreshes itself about once a day; hit Refresh to rebuild it now from your current state.",
+    body: "A short, AI-written summary of where to focus today — drawn from your tasks for today and the next few days, your deadlines, this week's calendar (minus the calendars you've set to quiet and the events you've declined), quick wins, and anything that's gone quiet. It rewrites itself when any of those change, and checks at least hourly; hit Refresh to rebuild it now. On a day with nothing to brief on it simply says so and suggests a break, which needs no AI at all.",
+  },
+  "focus-today": {
+    title: "Today's tasks",
+    body: "The Agenda's Today list, here on Focus: tasks planned for today or due today, work that rolled over from an earlier day, and milestones due today or late. Tick the box to move a task on (to do, doing, done), click a title to edit it, and use + Task to add one for today. It's built from the Runway's Today column and uses this computer's day, as the Runway does, so the two agree (a task planned over one of your windows that's running today also shows here).",
   },
   "focus-suggest": {
     title: "Suggest attributes",
