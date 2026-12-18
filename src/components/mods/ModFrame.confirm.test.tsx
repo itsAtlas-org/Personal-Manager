@@ -349,6 +349,8 @@ describe("PM's own yes/no for a MOD-2003", () => {
 
   it("takes the question down when the frame is stopped for flooding", async () => {
     modCall.mockResolvedValue(asking());
+    // Time held still, so the burst is measured against the bucket alone.
+    vi.spyOn(performance, "now").mockReturnValue(1000);
     mount();
     const port = connect(await theFrame());
     port.postMessage({ id: 1, method: "shell.openLink", args: {} });
@@ -491,6 +493,9 @@ describe("the suspend answer", () => {
   });
 
   it("charges the answer to the frame's flood line like any message", async () => {
+    // Time held still, so the burst is measured against the bucket alone: on a slow runner the
+    // burst took long enough to earn a token back, and 201 answers got through.
+    vi.spyOn(performance, "now").mockReturnValue(1000);
     mount();
     const port = connect(await theFrame());
     for (let i = 0; i < FLOOD_BURST + 5; i++) port.postMessage({ flushed: true });
