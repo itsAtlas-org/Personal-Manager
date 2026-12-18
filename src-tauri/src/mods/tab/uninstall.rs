@@ -223,7 +223,7 @@ pub fn preview<S: LedgerStore>(ledger: &Ledger<'_, S>, id: &ModId) -> Result<Uni
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Prune {
-    /// The tab id to drop from `pm.nav.placement`'s `hidden` and `pinned` lists.
+    /// The tab id to drop from `pm.nav.placement`'s `hidden`, `pinned` and `order` lists.
     pub tab: String,
     /// Every `pm.fold.` key (from `foldPrefs`) that, after that prefix, is exactly this or begins
     /// with this and a `:` came from the mod's rows in the Mods tab and should go. The Mods tab

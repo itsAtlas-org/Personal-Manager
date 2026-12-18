@@ -176,6 +176,21 @@ describe("CommandPalette's Go to", () => {
     ]);
   });
 
+  it("follows the order the tabs were dragged into", async () => {
+    writeNavPlacement({ hidden: [], pinned: [], order: ["mods", "calendar"] });
+    expect(await gotoLabels()).toEqual([
+      "Mods",
+      "Calendar",
+      "Focus",
+      "Chats",
+      "People",
+      "Documents",
+      "Review",
+      "Teach",
+      "Settings",
+    ]);
+  });
+
   it("offers an installed mod's tab, marked as a mod's, and still offers it once hidden", async () => {
     const withMod = () => (
       <ModRowsContext.Provider value={{ ...MODS, rows: [modRow("acme.tool", "Acme Tool")] }}>
