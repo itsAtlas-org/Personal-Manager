@@ -967,6 +967,8 @@ describe("ModFrame events", () => {
   });
 
   it("makes a frame that acknowledges in a loop pay for it: past the flood line it is stopped", async () => {
+    // Time held still, so the burst is measured against the bucket alone.
+    vi.spyOn(performance, "now").mockReturnValue(1000);
     mount();
     const { port } = connect(await theFrame());
     for (let i = 0; i < FLOOD_BURST + 10; i += 1) port.postMessage({ ack: i + 1 });
