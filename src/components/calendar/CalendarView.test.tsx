@@ -6,7 +6,7 @@
 // The Calendar tab's wiring for a new event (#884, C10c), over a mocked backend: `c` opens the full
 // editor and Shift+C quick create; while quick create is open a click on any event comes back to it
 // (an overlay's jump would switch tabs, and an event's details would be a second box); More options
-// and then Cancel gives focus back to "+ New event"; a saved event's ghost stays until a read that
+// and then Cancel gives focus back to the add button; a saved event's ghost stays until a read that
 // started after the save lands, and a click on it opens nothing; the ghost shows on a hidden calendar
 // and only in the views that draw it; and a titled draft that went with the tab opens again when the
 // calendar comes back. Each test loads the view afresh: its caches and that draft live in the module.
@@ -392,7 +392,25 @@ async function mount(
   return { onOpenProject, onOpenPinboard, unmount: view.unmount, View };
 }
 
-const newEvent = () => screen.getByRole("button", { name: "+ New event" });
+/** The top bar's add button, whatever it makes in this view ("+ New task" in the Agenda). Quick create
+ *  opens under it and gives focus back to it. */
+const addButton = () =>
+  within(screen.getByRole("group", { name: "Add" })).getAllByRole("button")[0];
+/** What its arrow lists, opened first if it isn't. */
+const addMenu = () => {
+  if (!screen.queryByRole("group", { name: "More to add" }))
+    fireEvent.click(screen.getByRole("button", { name: "More to add" }));
+  return within(screen.getByRole("group", { name: "More to add" }));
+};
+/** The top bar's Options, opened first if it isn't (it stays open while its rows are changed). */
+const optionsButton = () => screen.getByRole("button", { name: /Options/ });
+const options = () => {
+  if (!screen.queryByRole("group", { name: "Options" })) fireEvent.click(optionsButton());
+  return within(screen.getByRole("group", { name: "Options" }));
+};
+/** The Agenda's other layout, from Options. */
+const pickLayout = (name: "Runway" | "List") =>
+  fireEvent.click(options().getByRole("button", { name }));
 const quick = () => screen.getByRole("dialog", { name: "New event" });
 const title = () => within(quick()).getByLabelText<HTMLInputElement>("Title");
 const ghost = () => document.querySelector<HTMLElement>("[data-draft-event]");
@@ -703,21 +721,31 @@ describe("CalendarView: a new event", () => {
     expect(quick()).toBeTruthy();
   });
 
-  // One home per view: the time grid's corner in Week and Day, across the gutter over the timezone
-  // row; the header's right end where there's no corner.
-  it("+ New event sits in Week's grid corner and in Month's header", async () => {
-    localStorage.setItem("pm.calendar.view", "week");
-    const first = await mount();
-    expect(screen.getAllByRole("button", { name: "+ New event" })).toHaveLength(1);
-    expect(newEvent().closest("[data-calendar-grid]")).not.toBeNull();
-    expect(newEvent().closest("header")).toBeNull();
-    first.unmount();
-    localStorage.setItem("pm.calendar.view", "month");
+  // One home, the same in every view: the top bar. The Week and Day grid's corner holds only the
+  // time zones.
+  it("the add button is in the top bar in every view, once, and not on the grid", async () => {
     const { CalendarView } = await import("./CalendarView");
     render(<CalendarView />);
-    await screen.findByRole("button", { name: "+ New event" });
-    expect(screen.getAllByRole("button", { name: "+ New event" })).toHaveLength(1);
-    expect(newEvent().closest("header")).not.toBeNull();
+    await screen.findByRole("group", { name: "Calendar view" });
+    await act(async () => {});
+    for (const [view, label] of [
+      ["Week", "+ New event"],
+      ["Day", "+ New event"],
+      ["Month", "+ New event"],
+      ["Year", "+ New event"],
+      ["Agenda", "+ New task"],
+    ]) {
+      fireEvent.click(
+        within(screen.getByRole("group", { name: "Calendar view" })).getByRole("button", {
+          name: view,
+        }),
+      );
+      expect(addButton()).toBe(screen.getByRole("button", { name: label }));
+      expect(screen.getAllByRole("button", { name: /^\+ New/ })).toHaveLength(1);
+      expect(addButton().closest("header")).not.toBeNull();
+      const grid = document.querySelector<HTMLElement>("[data-calendar-grid]")!;
+      expect(within(grid).queryByRole("button", { name: /New/ })).toBeNull();
+    }
   });
 
   // The pop-out and the main window each keep their own copy of the zones: one added in the other
@@ -760,18 +788,108 @@ describe("CalendarView: a new event", () => {
     expect(zoneRow().textContent).toContain("Kolkata");
   });
 
-  it("Shift+C opens quick create, non-modal, under + New event; c the full editor", async () => {
+  it("Shift+C opens quick create, non-modal, under the add button; c the full editor", async () => {
     await mount();
     press("C", true);
     expect(quick().getAttribute("aria-modal")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(title()));
     fireEvent.click(within(quick()).getByRole("button", { name: "Discard" }));
     expect(screen.queryByRole("dialog", { name: "New event" })).toBeNull();
-    expect(document.activeElement).toBe(newEvent());
+    expect(document.activeElement).toBe(addButton());
     press("c");
     const editor = screen.getByRole("dialog", { name: "New event" });
     expect(editor.getAttribute("aria-modal")).toBe("true");
     expect(within(editor).getByRole("button", { name: "Save" })).toBeTruthy();
+  });
+
+  // In the Agenda the add button makes a task, so an event is behind its arrow; both its ways of
+  // making one do what the keys do, and the box still opens under the button.
+  it("New event and Quick event or task in the add menu are c and Shift+C", async () => {
+    await mount();
+    expect(addButton()).toBe(screen.getByRole("button", { name: "+ New task" }));
+    const at = { left: 700, top: 10, right: 800, bottom: 40, width: 100, height: 30 } as DOMRect;
+    vi.spyOn(addButton(), "getBoundingClientRect").mockReturnValue(at);
+    fireEvent.click(addMenu().getByRole("button", { name: "Quick event or task" }));
+    expect(quick().getAttribute("aria-modal")).toBeNull();
+    expect(parseFloat(quick().style.top)).toBeGreaterThanOrEqual(at.bottom);
+    fireEvent.click(within(quick()).getByRole("button", { name: "Discard" }));
+    expect(document.activeElement).toBe(addButton());
+    fireEvent.click(addMenu().getByRole("button", { name: "New event" }));
+    expect(screen.getByRole("dialog", { name: "New event" }).getAttribute("aria-modal")).toBe(
+      "true",
+    );
+  });
+
+  // The list of rows is open over the calendar, so a letter is for it, not for the view behind it.
+  it("the keys stand down while one of the top bar's lists is open", async () => {
+    await mount();
+    for (const opened of [addMenu, options]) {
+      opened();
+      press("c");
+      press("C", true);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    }
+    press("C", true);
+    expect(quick()).toBeTruthy();
+  });
+
+  it("with a Google account but nowhere to put an event, the button and its rows say so", async () => {
+    ipc.calendarOverview.mockResolvedValue({ ...overview, editing: { [ME]: "off" } });
+    await mount();
+    const why = addMenu().getByRole("button", { name: "New event" });
+    expect(why.getAttribute("aria-disabled")).toBe("true");
+    const reason = document.getElementById(why.getAttribute("aria-describedby")!)!.textContent!;
+    expect(reason).not.toBe("");
+    fireEvent.click(why);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // In the views whose button makes an event, the button says the same, and New task still works.
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Calendar view" })).getByRole("button", {
+        name: "Month",
+      }),
+    );
+    expect(addButton().getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(addButton());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getAllByRole("status").map((s) => s.textContent)).toContain(reason);
+    fireEvent.click(addMenu().getByRole("button", { name: "New task" }));
+    expect(await screen.findByRole("dialog", { name: "New task" })).toBeTruthy();
+  });
+
+  it("New time zone… opens the zone menu over the hours, ready to type, and Escape ends on the hours", async () => {
+    localStorage.setItem("pm.calendar.view", "week");
+    await mount();
+    fireEvent.click(addMenu().getByRole("button", { name: "New time zone…" }));
+    const menu = screen.getByRole("group", { name: "Time zones" });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(menu).getByRole("textbox", { name: "Filter timezones" }),
+      ),
+    );
+    expect(screen.queryByRole("group", { name: "More to add" })).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Time zones" })).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector("[data-zone-row]"));
+  });
+
+  it("New time zone… says when there is no room for another, and isn't offered off the hours", async () => {
+    localStorage.setItem("pm.calendar.view", "week");
+    localStorage.setItem("pm.calendar.zones", JSON.stringify(["Asia/Kolkata", "Asia/Tokyo"]));
+    await mount();
+    const zone = addMenu().getByRole("button", { name: "New time zone…" });
+    expect(zone.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(zone.getAttribute("aria-describedby")!)?.textContent).toMatch(
+      /^Up to 2 extra time zones/,
+    );
+    fireEvent.click(zone);
+    expect(screen.queryByRole("group", { name: "Time zones" })).toBeNull();
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Calendar view" })).getByRole("button", {
+        name: "Month",
+      }),
+    );
+    expect(addMenu().queryByRole("button", { name: "New time zone…" })).toBeNull();
   });
 
   // Quick create's box is non-modal: the grid stays live. A milestone's jump would switch tabs and
@@ -801,8 +919,8 @@ describe("CalendarView: a new event", () => {
   });
 
   // More options blurs what it reads, so the full editor's focus trap remembers the page, not the
-  // box: closing it puts focus back on "+ New event", as the box's own close would have.
-  it("More options and then Cancel gives focus back to + New event", async () => {
+  // box: closing it puts focus back on the add button, as the box's own close would have.
+  it("More options and then Cancel gives focus back to the add button", async () => {
     await mount();
     quickCreate("Dentist");
     fireEvent.click(within(quick()).getByRole("button", { name: "More options" }));
@@ -812,7 +930,7 @@ describe("CalendarView: a new event", () => {
     fireEvent.click(within(editor).getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(document.activeElement).toBe(newEvent());
+    expect(document.activeElement).toBe(addButton());
     expect(ipc.createCalendarEvent).not.toHaveBeenCalled();
   });
 
@@ -1822,76 +1940,135 @@ describe("CalendarView: tasks", () => {
     expect(screen.queryByRole("button", { name: "Previous" })).toBeNull();
     expect(screen.getByText("From today")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    pickLayout("List");
     await screen.findByRole("button", { name: /Standup/ });
     expect(screen.queryByRole("region", { name: "Today" })).toBeNull();
-    expect(document.querySelector('[data-help="calendar-runway"]')).toBeNull();
+    // The board's own root has gone (Options' Layout row carries the Runway's help id too).
+    expect(document.querySelector('[data-calendar-grid] [data-help="calendar-runway"]')).toBeNull();
     expect(localStorage.getItem("pm.calendar.agendaMode")).toBe("list");
-    fireEvent.click(screen.getByRole("button", { name: "Runway" }));
+    pickLayout("Runway");
     await screen.findByRole("region", { name: "Today" });
     expect(localStorage.getItem("pm.calendar.agendaMode")).toBe("runway");
   });
 
-  it("Hide events, + Window and + Task are in the header, not the board, and gone in the List", async () => {
+  /** The Agenda on its Runway, once its reads have landed. */
+  async function runway() {
     localStorage.removeItem("pm.calendar.agendaMode");
+    const View = (await import("./CalendarView")).CalendarView;
+    render(<View />);
+    const board = await screen.findByRole("region", { name: "Today" });
+    await act(async () => {});
+    return board;
+  }
+  /** Another view, from the view switcher. */
+  const pickView = (name: string) =>
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Calendar view" })).getByRole("button", { name }),
+    );
+  /** The new-task editor's start day, once it opens; closed again. */
+  async function startsOn(): Promise<string> {
+    const editor = await screen.findByRole("dialog", { name: "New task" });
+    const day = within(editor).getByLabelText<HTMLInputElement>("Start doing it on").value;
+    // One editor, not two: the board's own stays closed.
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    fireEvent.click(within(editor).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    return day;
+  }
+
+  it("the Runway's own switches and New window are in the top bar's menus, and gone in the List", async () => {
     tasks = [
       task({ id: 1, status: "done" }),
       task({ id: 2, title: "Send the deck", effective_deadline: today }),
     ];
     // The suite's milestone counts as planned work from today.
     ipc.listAllMilestones.mockResolvedValue([]);
-    const View = (await import("./CalendarView")).CalendarView;
-    render(<View />);
-    const board = await screen.findByRole("region", { name: "Today" });
-    const header = document.querySelector<HTMLElement>('[data-help="calendar-header"]')!;
-    const inHeader = within(header);
-    expect(await inHeader.findByRole("button", { name: "Hide events" })).toBeTruthy();
-    // The count and next up that once sat beside them are gone, from the header and the board.
-    expect(inHeader.queryByText(/\d+\/\d+ done/)).toBeNull();
-    expect(inHeader.queryByText(/Next up/)).toBeNull();
-    expect(inHeader.queryByRole("progressbar")).toBeNull();
-    expect(inHeader.getByRole("button", { name: "+ Window" })).toBeTruthy();
-    expect(inHeader.getByRole("button", { name: "+ Task" })).toBeTruthy();
-    // Each is in one place: none of them is left in the board.
+    const board = await runway();
+    const header = document.querySelector<HTMLElement>("header")!;
+    // The count and next up that once sat up there are gone, from the bar and the board.
     const root = board.closest<HTMLElement>('[data-help="calendar-runway"]')!;
-    expect(within(root).queryByText(/Next up/)).toBeNull();
-    expect(within(root).queryByRole("button", { name: "Hide events" })).toBeNull();
-    expect(within(root).queryByRole("button", { name: "+ Window" })).toBeNull();
-    expect(within(root).queryByRole("button", { name: "+ Task" })).toBeNull();
+    for (const place of [header, root]) {
+      expect(within(place).queryByText(/\d+\/\d+ done/)).toBeNull();
+      expect(within(place).queryByText(/Next up/)).toBeNull();
+      expect(within(place).queryByRole("progressbar")).toBeNull();
+    }
+    expect(within(root).queryByRole("button", { name: /New task|New window/ })).toBeNull();
+    expect(addMenu().getByRole("button", { name: "New window" })).toBeTruthy();
+    expect(options().getByRole("checkbox", { name: "Show events" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    pickLayout("List");
     await screen.findByRole("button", { name: /Standup/ });
-    expect(screen.queryByRole("button", { name: "Hide events" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "+ Window" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "+ Task" })).toBeNull();
+    expect(options().queryByRole("checkbox", { name: "Show events" })).toBeNull();
+    expect(addMenu().queryByRole("button", { name: "New window" })).toBeNull();
   });
 
-  it("+ Task in the header opens New task starting today", async () => {
-    localStorage.removeItem("pm.calendar.agendaMode");
-    tasks = [task({})];
-    const View = (await import("./CalendarView")).CalendarView;
-    render(<View />);
+  it("New task starts today while today is on screen, else on the day the view is on", async () => {
+    await mount();
+    // The List, whose main part it is.
+    fireEvent.click(addButton());
+    expect(await startsOn()).toBe(isoToDisplay(today));
+    // Month, from behind the arrow: this month has today in it, the next one starts on its own day.
+    pickView("Month");
+    fireEvent.click(addMenu().getByRole("button", { name: "New task" }));
+    expect(await startsOn()).toBe(isoToDisplay(today));
+    press("ArrowRight");
+    fireEvent.click(addMenu().getByRole("button", { name: "New task" }));
+    const n = new Date();
+    const next = new Date(n.getFullYear(), n.getMonth() + 1, 1);
+    expect((await startsOn()).slice(3)).toBe(`${pad2(next.getMonth() + 1)}-${next.getFullYear()}`);
+    // The Runway always runs from today, whatever month the hidden cursor was left on.
+    pickView("Agenda");
+    pickLayout("Runway");
     await screen.findByRole("region", { name: "Today" });
-    fireEvent.click(screen.getByRole("button", { name: "+ Task" }));
-    const editor = await screen.findByRole("dialog", { name: "New task" });
-    expect(within(editor).getByLabelText<HTMLInputElement>("Start doing it on").value).toBe(
-      isoToDisplay(today),
-    );
-    // One editor, not two: the board's own stays closed.
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "+ New task" }));
+    expect(await startsOn()).toBe(isoToDisplay(today));
   });
 
-  it("+ Task sits just before + New event in the header", async () => {
-    localStorage.removeItem("pm.calendar.agendaMode");
-    tasks = [task({})];
-    const View = (await import("./CalendarView")).CalendarView;
-    render(<View />);
-    await screen.findByRole("region", { name: "Today" });
-    const buttons = within(
-      document.querySelector<HTMLElement>('[data-help="calendar-header"]')!,
-    ).getAllByRole("button");
-    const at = buttons.indexOf(screen.getByRole("button", { name: "+ Task" }));
-    expect(buttons[at + 1]).toBe(screen.getByRole("button", { name: "+ New event" }));
+  it("New task gives focus back to what it was opened from: the button, or its arrow", async () => {
+    await runway();
+    addButton().focus();
+    fireEvent.click(addButton());
+    await startsOn();
+    expect(document.activeElement).toBe(addButton());
+    pickView("Week");
+    fireEvent.click(addMenu().getByRole("button", { name: "New task" }));
+    await startsOn();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "More to add" }));
+  });
+
+  it("New window in the add menu and a column's heading open the one dialog", async () => {
+    await runway();
+    fireEvent.click(addMenu().getByRole("button", { name: "New window" }));
+    const fresh = screen.getByRole("dialog", { name: "New window" });
+    fireEvent.change(within(fresh).getByLabelText("Name"), { target: { value: "Lisbon" } });
+    const end = within(fresh).getByLabelText<HTMLInputElement>("Last day");
+    end.focus();
+    fireEvent.change(end, { target: { value: isoToDisplay(today) } });
+    fireEvent.blur(end);
+    fireEvent.click(within(fresh).getByRole("button", { name: "Add window" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByRole("region", { name: "Lisbon" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit the window Lisbon" }));
+    const edit = screen.getByRole("dialog", { name: "Edit window" });
+    expect(within(edit).getByLabelText<HTMLInputElement>("Name").value).toBe("Lisbon");
+    fireEvent.change(within(edit).getByLabelText("Name"), { target: { value: "Porto" } });
+    fireEvent.click(within(edit).getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("region", { name: "Porto" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Lisbon" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Edit the window/ })).toHaveLength(1);
+  });
+
+  it("the Terminal's Runway opens the same dialog, from the same two places", async () => {
+    env.system = "terminal";
+    const tomorrow = dayKey(addDays(startOfDay(new Date()), 1));
+    env.windows = [{ id: "w1", label: "Lisbon", start: tomorrow, end: tomorrow }];
+    await runway();
+    fireEvent.click(screen.getByRole("button", { name: "Edit the window Lisbon" }));
+    const edit = screen.getByRole("dialog", { name: "Edit window" });
+    fireEvent.click(within(edit).getByRole("button", { name: /Cancel/ }));
+    fireEvent.click(addMenu().getByRole("button", { name: "New window" }));
+    expect(screen.getByRole("dialog", { name: "New window" })).toBeTruthy();
   });
 
   it("a window the other window made shows on the Runway when the settings signal comes, not only on focus", async () => {
@@ -1915,9 +2092,9 @@ describe("CalendarView: tasks", () => {
     render(<View />);
     await screen.findByRole("region", { name: "Today" });
     fireEvent.click(screen.getByRole("button", { name: "Fold Tomorrow" }));
-    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    pickLayout("List");
     await screen.findByRole("button", { name: /Standup/ });
-    fireEvent.click(screen.getByRole("button", { name: "Runway" }));
+    pickLayout("Runway");
     await screen.findByRole("region", { name: "Today" });
     // The body remounted (its key changed), and the fold came back from storage.
     expect(screen.getByRole("button", { name: "Show Tomorrow" })).toBeTruthy();
@@ -2301,7 +2478,7 @@ describe("CalendarView: the paging keys", () => {
     press("ArrowRight");
     press("n");
     // Switched to the list, the cursor is where it was: this month.
-    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    pickLayout("List");
     expect(label()).toContain(monthName(0));
   });
 });
@@ -2434,11 +2611,13 @@ describe("CalendarView: the calendar list in the header", () => {
   });
 });
 
-// The two view filters: the Agenda's Hide done (Runway and List) and the header's All | All-day.
-// Both are applied to the views' own props, never to what search, the drag and a task's link read.
+// What Options can leave out: done items (the Agenda's Runway and List), timed events (All | All-day)
+// and the Runway's events. Each is applied to the views' own props, never to what search, the drag
+// and a task's link read, and Options says on its button what is left out.
 describe("CalendarView: the filters", () => {
   const HIDE = "pm.calendar.agendaHideDone";
   const KINDS = "pm.calendar.eventKinds";
+  const EVENTS = "pm.calendar.runwayEvents";
   const at = (daysFromToday: number, time: string) =>
     `${dayKey(addDays(startOfDay(new Date()), daysFromToday))}T${time}`;
   const allDay = (id: string, summary: string, daysFromToday = 0): CalendarEvent =>
@@ -2511,20 +2690,28 @@ describe("CalendarView: the filters", () => {
     await act(async () => {});
     await act(async () => {});
   }
-  /** A view, picked from the view switcher (the range control has a "Day" of its own). */
+  /** A view, picked from the view switcher (Options' Hours has a "Day" of its own). */
   const pickView = (name: string) =>
     fireEvent.click(
       within(screen.getByRole("group", { name: "Calendar view" })).getByRole("button", { name }),
     );
-  const hideButton = () => screen.queryByRole("button", { name: /^(Hide|Show) done/ });
+  /** Options' Show done, which is off while done items are hidden, and Show events. */
+  const showDone = () =>
+    options().queryByRole<HTMLInputElement>("checkbox", { name: /^Show done/ })!;
+  const showEvents = () =>
+    options().queryByRole<HTMLInputElement>("checkbox", { name: "Show events" })!;
+  /** What the Options button says is left out, as a screen reader hears it ("Options" when nothing
+   *  is), and the number on it. */
+  const said = () => optionsButton().getAttribute("aria-label") ?? "Options";
+  const badge = () => /\d+/.exec(optionsButton().textContent ?? "")?.[0] ?? null;
   const status = () =>
     screen
       .getAllByRole("status")
       .map((s) => s.textContent)
       .join("|");
-  const kinds = () => screen.queryByRole("group", { name: "Which events" });
+  const kinds = () => options().queryByRole("group", { name: "Which events" });
   const kindsButton = (name: string) =>
-    within(screen.getByRole("group", { name: "Which events" })).getByRole("button", { name });
+    within(kinds()!).getByRole<HTMLButtonElement>("button", { name });
   const seen = (summary: RegExp) => screen.queryAllByRole("button", { name: summary }).length > 0;
 
   describe("Hide done in the List", () => {
@@ -2543,27 +2730,31 @@ describe("CalendarView: the filters", () => {
       fireEvent.click(screen.getByRole("button", { name: "Previous" }));
       expect(seen(/last week/)).toBe(true);
       expect(seen(/holiday/)).toBe(true);
-      fireEvent.click(screen.getByRole("button", { name: "Hide done" }));
+      expect(showDone().checked).toBe(true);
+      expect(said()).toBe("Options");
+      fireEvent.click(showDone());
       expect(seen(/last week/)).toBe(false);
       expect(seen(/holiday/)).toBe(false);
       expect(seen(/running/)).toBe(true);
       expect(seen(/tomorrow/)).toBe(true);
-      // The label says how many it took off the screen, and the toggle is said in the live region.
-      expect(hideButton()?.textContent).toBe("Show done (2)");
+      // Options says how many it took off the screen, and the tick is said in the live region.
+      expect(showDone().checked).toBe(false);
+      expect(badge()).toBe("2");
+      expect(said()).toBe("Options, 2 done items hidden");
       expect(status()).toContain("2 done items hidden");
-      fireEvent.click(screen.getByRole("button", { name: /Show done/ }));
+      fireEvent.click(showDone());
       expect(seen(/last week/)).toBe(true);
-      expect(hideButton()?.textContent).toBe("Hide done");
+      expect(badge()).toBeNull();
       expect(status()).toContain("Done items shown");
     });
 
     it("remembers the choice across a remount, and the pop-out reads it when it opens", async () => {
       await open();
-      fireEvent.click(screen.getByRole("button", { name: "Hide done" }));
+      fireEvent.click(showDone());
       expect(localStorage.getItem(HIDE)).toBe("true");
       cleanup();
       await open();
-      expect(hideButton()?.textContent).toMatch(/^Show done/);
+      expect(showDone().checked).toBe(false);
     });
 
     it("says how many are hidden when nothing is left", async () => {
@@ -2573,7 +2764,11 @@ describe("CalendarView: the filters", () => {
       localStorage.setItem(HIDE, "true");
       await open();
       fireEvent.click(screen.getByRole("button", { name: "Previous" }));
-      expect(await screen.findByText("Nothing left in view — 1 done hidden.")).toBeTruthy();
+      expect(
+        await screen.findByText(
+          "Nothing left in view — 1 done hidden. Tick Show done in Options to see them.",
+        ),
+      ).toBeTruthy();
     });
 
     it("takes a met milestone's overlay off the List, never an unmet one", async () => {
@@ -2634,10 +2829,11 @@ describe("CalendarView: the filters", () => {
       await open();
       const todayCol = await screen.findByRole("region", { name: "Today" });
       expect(within(todayCol).getByText("Done before")).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: "Hide done" }));
+      fireEvent.click(showDone());
       expect(within(todayCol).queryByText("Done before")).toBeNull();
       expect(within(todayCol).getByText("Open one")).toBeTruthy();
-      expect(hideButton()?.textContent).toBe("Show done (1)");
+      expect(badge()).toBe("1");
+      expect(said()).toBe("Options, 1 done item hidden");
       expect(status()).toContain("1 done item hidden");
       // Ticked now, after Hide done went on (the editor's status select or the other window reach
       // it the same way, as a fresh `completed_at`): it stays, struck through, until the toggle flips.
@@ -2648,12 +2844,12 @@ describe("CalendarView: the filters", () => {
       await act(async () => tasksChanged());
       expect(within(todayCol).getByText("Open one")).toBeTruthy();
       expect(within(todayCol).queryByText("Done before")).toBeNull();
-      // A moment on, Show done, then Hide done again: the cutoff is fresh, so now both were done
-      // before it.
+      // A moment on, Show done ticked, then unticked again: the cutoff is fresh, so now both were
+      // done before it.
       await act(() => new Promise((r) => setTimeout(r, 5)));
-      fireEvent.click(screen.getByRole("button", { name: /Show done/ }));
+      fireEvent.click(showDone());
       expect(within(todayCol).getByText("Done before")).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: "Hide done" }));
+      fireEvent.click(showDone());
       expect(within(todayCol).queryByText("Open one")).toBeNull();
       expect(within(todayCol).queryByText("Done before")).toBeNull();
     });
@@ -2666,40 +2862,45 @@ describe("CalendarView: the filters", () => {
       await open();
       const todayCol = await screen.findByRole("region", { name: "Today" });
       expect(within(todayCol).getByRole("button", { name: /Standup earlier/ })).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: "Hide done" }));
+      fireEvent.click(showDone());
       expect(within(todayCol).queryByRole("button", { name: /Standup earlier/ })).toBeNull();
       expect(within(todayCol).getByRole("button", { name: /Standup running/ })).toBeTruthy();
       // No task is done, so the one hidden is the event.
-      expect(hideButton()?.textContent).toBe("Show done (1)");
+      expect(badge()).toBe("1");
     });
 
-    it("sits beside Runway | List, in the List too, and in no other view", async () => {
+    it("sits with the layout in Options, in the List too, and in no other view", async () => {
       await open();
-      expect(hideButton()).not.toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "List" }));
-      expect(hideButton()).not.toBeNull();
+      expect(showDone()).not.toBeNull();
+      pickLayout("List");
+      expect(showDone()).not.toBeNull();
       for (const view of ["Month", "Week", "Day", "Year"]) {
         pickView(view);
-        expect(hideButton(), view).toBeNull();
+        expect(showDone(), view).toBeNull();
       }
     });
 
-    it("General → Reset turns it off, and the open Calendar follows", async () => {
+    it("General → Reset puts everything back, the Runway's events too, and the open Calendar follows", async () => {
       localStorage.setItem(HIDE, "true");
       localStorage.setItem(KINDS, "all-day");
+      localStorage.setItem(EVENTS, "hidden");
       await open();
-      expect(hideButton()?.textContent).toMatch(/^Show done/);
+      expect(showDone().checked).toBe(false);
+      expect(showEvents().checked).toBe(false);
       const { resetCalendarFilters } = await import("../../lib/calendarPrefs");
       act(() => resetCalendarFilters());
-      expect(hideButton()?.textContent).toBe("Hide done");
+      expect(showDone().checked).toBe(true);
+      expect(showEvents().checked).toBe(true);
+      expect(said()).toBe("Options");
       expect(localStorage.getItem(HIDE)).toBe("false");
       expect(localStorage.getItem(KINDS)).toBe("all");
+      expect(localStorage.getItem(EVENTS)).toBe("shown");
     });
 
-    // The pop-out and the main window share the two keys but each keeps its own state: a Reset or a
-    // toggle in the other window reaches an already-open one through `storage`, or when this window
-    // is next focused, so its own next toggle can't write a stale value back.
-    it("follows Hide done and All | All-day changed in the other window", async () => {
+    // The pop-out and the main window share the keys but each keeps its own state: a Reset or a
+    // change in the other window reaches an already-open one through `storage`, or when this window
+    // is next focused, so its own next change can't write a stale value back.
+    it("follows Show done, Show events and All | All-day changed in the other window", async () => {
       localStorage.setItem("pm.calendar.view", "month");
       await open();
       expect(kindsButton("All").getAttribute("aria-pressed")).toBe("true");
@@ -2719,12 +2920,44 @@ describe("CalendarView: the filters", () => {
       });
       expect(kindsButton("All").getAttribute("aria-pressed")).toBe("true");
       pickView("Agenda");
-      expect(hideButton()?.textContent).toBe("Hide done");
+      expect(showDone().checked).toBe(true);
       localStorage.setItem(HIDE, "true");
       await act(async () => {
         window.dispatchEvent(new StorageEvent("storage", { key: HIDE }));
       });
-      expect(hideButton()?.textContent).toMatch(/^Show done/);
+      expect(showDone().checked).toBe(false);
+      expect(showEvents().checked).toBe(true);
+      localStorage.setItem(EVENTS, "hidden");
+      await act(async () => {
+        window.dispatchEvent(new StorageEvent("storage", { key: EVENTS }));
+      });
+      expect(showEvents().checked).toBe(false);
+      localStorage.setItem(EVENTS, "shown");
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      expect(showEvents().checked).toBe(true);
+    });
+
+    it("Show events takes every column's events off the Runway, and is remembered", async () => {
+      rows = [allDay("holiday", "Standup holiday")];
+      await open();
+      const strip = () => screen.queryByRole("group", { name: "Events, Today" });
+      expect(strip()).not.toBeNull();
+      fireEvent.click(showEvents());
+      expect(strip()).toBeNull();
+      expect(said()).toBe("Options, events hidden");
+      expect(localStorage.getItem(EVENTS)).toBe("hidden");
+      cleanup();
+      await open();
+      expect(strip()).toBeNull();
+      // The List isn't the Runway's to change.
+      pickLayout("List");
+      expect(seen(/Standup holiday/)).toBe(true);
+      expect(said()).toBe("Options");
+      pickLayout("Runway");
+      fireEvent.click(showEvents());
+      expect(strip()).not.toBeNull();
     });
 
     it("the Terminal look says it on its strip and leaves the same cards out", async () => {
@@ -2836,20 +3069,24 @@ describe("CalendarView: the filters", () => {
       tasks = [];
       ipc.listAllMilestones.mockResolvedValue([]);
       await open();
-      expect(await screen.findByText("No all-day events in view.")).toBeTruthy();
+      expect(
+        await screen.findByText(
+          "No all-day events in view. Change Event kinds in Options to see the rest.",
+        ),
+      ).toBeTruthy();
     });
 
-    it("on the Runway it shows only while the strips do, and thins them", async () => {
+    it("on the Runway it thins the strips, and is greyed in place while they're off", async () => {
       localStorage.setItem("pm.calendar.view", "agenda");
       localStorage.removeItem("pm.calendar.agendaMode");
       localStorage.setItem(KINDS, "all-day");
       await open();
       const todayCol = await screen.findByRole("region", { name: "Today" });
-      expect(kinds()).not.toBeNull();
+      expect(kindsButton("All").disabled).toBe(false);
       expect(within(todayCol).queryByRole("button", { name: /Standup lunch/ })).toBeNull();
       expect(within(todayCol).getByRole("button", { name: /Standup holiday/ })).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: "Hide events" }));
-      expect(kinds()).toBeNull();
+      fireEvent.click(showEvents());
+      expect(kindsButton("All").disabled).toBe(true);
     });
 
     it("a search hit on a timed event the filter hides still opens its details", async () => {
@@ -2997,7 +3234,7 @@ describe("CalendarView: Event | Task in quick create", () => {
     await waitFor(() => expect(ghost()).toBeNull());
     await waitFor(() => expect(chips()).toHaveLength(1));
     expect(said()).toBe(`Task added: Pay rent, ${formatDateOnly(today)}.`);
-    expect(document.activeElement).toBe(newEvent());
+    expect(document.activeElement).toBe(addButton());
   });
 
   it("keeps a saved task's ghost until the read that follows the save brings its chip", async () => {
@@ -3153,7 +3390,7 @@ describe("CalendarView: Event | Task in quick create", () => {
     await waitFor(() => expect(said()).toContain("Tasks are hidden in your calendar list."));
   });
 
-  it("More options on Task opens the task editor on the title and day, and Cancel returns to + New event", async () => {
+  it("More options on Task opens the task editor on the title and day, and Cancel returns to the add button", async () => {
     await mount();
     quickCreate("Pay rent");
     fireEvent.click(taskSeg());
@@ -3169,8 +3406,7 @@ describe("CalendarView: Event | Task in quick create", () => {
     expect(ipc.addTask).not.toHaveBeenCalled();
     fireEvent.click(within(editor).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(document.activeElement).toBe(newEvent());
-    // The Runway's own + Task isn't a quick one: closing it leaves focus alone (no `fromQuick`).
+    expect(document.activeElement).toBe(addButton());
     expect(ipc.addTask).not.toHaveBeenCalled();
   });
 
@@ -3220,7 +3456,7 @@ describe("CalendarView: Event | Task in quick create", () => {
     ).toBe(true);
   });
 
-  it("with no Google account at all, so no + New event, focus still lands on a named control in the header, not the page", async () => {
+  it("with no Google account at all, so nothing that makes an event, focus still lands on the add button", async () => {
     const first = await mount();
     quickCreate("Pay rent");
     fireEvent.click(taskSeg());
@@ -3241,11 +3477,9 @@ describe("CalendarView: Event | Task in quick create", () => {
     expect(screen.queryByRole("button", { name: "+ New event" })).toBeNull();
     fireEvent.click(within(editor).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // Only the fallback can have taken focus: a named control in the header.
-    expect(document.activeElement).not.toBe(document.body);
-    expect(
-      document.querySelector('[data-help="calendar-header"]')?.contains(document.activeElement),
-    ).toBe(true);
+    // It is there with or without an account, so focus never falls to the page.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "+ New task" }));
+    expect(addButton()).toBe(document.activeElement);
   });
 
   it("an event draft is kept, with a word to say so, until a calendar can take events again", async () => {
@@ -3275,8 +3509,8 @@ describe("CalendarView: Event | Task in quick create", () => {
     expect(within(editor).getByLabelText<HTMLInputElement>("Title").value).toBe("Draft the deck");
     fireEvent.click(within(editor).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // Not from the quick box: focus isn't sent to + New event.
-    expect(document.activeElement).not.toBe(newEvent());
+    // Not from the quick box: focus isn't sent to the add button.
+    expect(document.activeElement).not.toBe(addButton());
   });
 });
 

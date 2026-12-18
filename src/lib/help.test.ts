@@ -272,6 +272,11 @@ describe("the calendar's help", () => {
         "or label",
         "Settings → Google Calendar",
         "read-only",
+        // Buttons the one top bar replaced.
+        "Hide events",
+        "Hide done",
+        "+ Window",
+        "+ Task",
       ]) {
         expect(body, `${id}: ${stale}`).not.toContain(stale);
       }
@@ -310,6 +315,13 @@ describe("the calendar's help", () => {
     // A task made in the quick box: where it lives, and where its project and deadline are set.
     expect(HELP["calendar-new-task"].body).toMatch(/never goes to Google/);
     expect(HELP["calendar-new-task"].body).toMatch(/More options opens the task editor/);
+    // The top bar: the same five things in every view, with what differs inside Options and behind
+    // the add button's arrow. Each entry names the control as it is labelled.
+    expect(HELP["calendar-header"].body).toMatch(/the same in every view.*Options.*\+ New event/);
+    expect(HELP["calendar-header"].body).toMatch(/\+ New task in Agenda/);
+    expect(HELP["calendar-zones"].body).toMatch(/New time zone…/);
+    expect(HELP["calendar-runway"].body).toMatch(/Options can hide the events.*New window/);
+    expect(HELP["calendar-filters"].body).toMatch(/untick Show done.*Show events.*All-day/);
     expect(HELP["calendar-choices"].body).toMatch(/a delete offers the same choices/);
     expect(HELP["focus-agenda"].body).toContain("Settings → Connectors");
   });

@@ -105,7 +105,7 @@ function useTodayTasks(): {
   return { data, failed, today, reload: () => void load() };
 }
 
-/** The task the editor is open on, or a new one's starting values (from + Task). */
+/** The task the editor is open on, or a new one's starting values (from + New task). */
 type Editing = { task: Task } | { defaults: Partial<TaskInput> } | null;
 
 export function FocusToday({ onOpenProject }: { onOpenProject?: (project: string) => void }) {
@@ -165,7 +165,7 @@ export function FocusToday({ onOpenProject }: { onOpenProject?: (project: string
           onClick={() => setEditing({ defaults: newTaskDefaults(today) })}
           title="Add a task planned for today"
         >
-          + Task
+          + New task
         </Button>
       </div>
       {error && (

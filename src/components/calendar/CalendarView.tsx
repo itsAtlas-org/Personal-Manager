@@ -10,9 +10,9 @@
 // on switch (respecting prefers-reduced-motion); ←/→/t drive navigation. A synced event opens its
 // detail popover, where a Google event PM may change offers Edit and Delete, and one the user is
 // invited to offers Yes, No and Maybe (#884; every change goes through `edit/useEventWrites`); an
-// event they declined is struck through, as Google draws it. "+ New event" and `c` open the editor
-// for a new one, on a calendar the user picks, and Shift+C a quick box under the button, whose
-// draft is drawn on the grid as it's typed (C10). In Day and Week an event can be dragged to a new
+// event they declined is struck through, as Google draws it. New event and `c` open the editor
+// for a new one, on a calendar the user picks, and Shift+C a quick box under the top bar's add button,
+// whose draft is drawn on the grid as it's typed (C10). In Day and Week an event can be dragged to a new
 // time, or by its edges to a new start or end, and in Month to another day, asking what a save would
 // ask (C16b-c, `useCalendarGesture` and `edit/MoveFlow`); a click or drag on empty time, the all-day
 // row or a day in Month opens quick create beside it (C17); everything else stays read-only. The two
@@ -121,6 +121,7 @@ import {
   readOpenOn,
   readRange,
   readRangeBounds,
+  readRunwayShowEvents,
   readRunwayWindows,
   readView,
   readZones,
@@ -134,12 +135,15 @@ import {
   writeHidden,
   writeRange,
   writeRangeBounds,
+  writeRunwayShowEvents,
   writeRunwayWindows,
   writeView,
   writeZones,
   ZONES_KEY,
   HIDE_DONE_KEY,
   EVENT_KINDS_KEY,
+  MAX_EXTRA_ZONES,
+  RUNWAY_EVENTS_KEY,
   type AgendaMode,
   type CalendarRange,
   type CalendarViewMode,
@@ -207,7 +211,6 @@ import {
 import { whenText } from "./parts/whenText";
 import { CalendarHeader } from "./CalendarHeader";
 import { CalendarsPopover } from "./CalendarsPopover";
-import { NewEventButton } from "./NewEventButton";
 import { DeleteEventDialog } from "./edit/DeleteEventDialog";
 import { EventEditor } from "./edit/EventEditor";
 import { NewEventEditor, type CopyOf, type CreateHandover } from "./edit/NewEventEditor";
@@ -223,6 +226,7 @@ import { AgendaView } from "./views/AgendaView";
 import { RunwayBoard } from "./views/RunwayBoard";
 import { TerminalRunway } from "./terminal/TerminalRunway";
 import { newTaskDefaults, useRunwayModel } from "./views/runwayLogic";
+import { WindowDialog } from "./views/runwayParts";
 import { TimeGridView } from "./views/TimeGridView";
 import { MonthView } from "./views/MonthView";
 import { YearView } from "./views/YearView";
@@ -412,27 +416,30 @@ export function CalendarView({
   const [archived, setArchived] = useState<Set<string>>(() => cachedArchived);
   // The Runway's named windows (user content, in the encrypted `calendar_ui` blob).
   const [windows, setWindows] = useState<RunwayWindow[]>(() => readRunwayWindows());
+  // The one window dialog (null = closed): a new window from the top bar's add button, or an existing
+  // one from its column's heading on either Runway.
+  const [windowEdit, setWindowEdit] = useState<{ window: RunwayWindow | null } | null>(null);
   // The one task editor this tab owns (null = closed): an existing task opened from the tasks
-  // overlay, or a new one with its starting values (+ Task in the Runway's header). The board's own
+  // overlay, or a new one with its starting values (New task in the top bar). The board's own
   // editor serves only a card's ✎.
   // `fromQuick`: the editor opened from quick create's More options on Task, whose box is gone, so
-  // focus goes back to "+ New event" when it closes (as the event editor's does).
+  // focus goes back to the add button when it closes (as the event editor's does).
   const [taskEditing, setTaskEditing] = useState<
     { task: Task } | { defaults: Partial<TaskInput>; fromQuick?: true } | null
   >(null);
-  // The header's slot for the Runway's buttons (the header holds the element, the board
-  // draws into it). A state setter is a stable ref callback, so it is passed straight in.
-  const [runwaySlot, setRunwaySlot] = useState<HTMLDivElement | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(() => readHidden());
   const [view, setView] = useState<CalendarViewMode>(() => readView(AVAILABLE_VIEWS, DEFAULT_VIEW));
   const [agendaMode, setAgendaMode] = useState<AgendaMode>(() => readAgendaMode());
-  // The two view filters, remembered on this device: the Agenda's Hide done (Runway and List) and
-  // the header's All | All-day (Month, Year, the List and the Runway's strips). Both off by default.
+  // What Options can hide, remembered on this device: the Agenda's done items (Runway and List), all
+  // but the all-day events (All | All-day, in Month, Year, the List and the Runway's strips) and the
+  // Runway's strips themselves (a busy calendar can push its tasks out of sight). Nothing is hidden
+  // by default.
   const [hideDone, setHideDone] = useState(readAgendaHideDone);
   const [eventKinds, setEventKinds] = useState<EventKinds>(readEventKinds);
-  // The moment Hide done counts from: a task finished at or after it stays on the Runway, struck
+  const [showEvents, setShowEvents] = useState(readRunwayShowEvents);
+  // The moment hiding done items counts from: a task finished at or after it stays on the Runway, struck
   // through, so one ticked while hiding doesn't vanish under the pointer or drop focus. Set afresh
-  // when you arrive at the Agenda, change its layout, or turn Hide done on; it keys on the task's
+  // when you arrive at the Agenda, change its layout, or untick Show done; it keys on the task's
   // `completed_at`, so the editor's status select and the other window behave as the tick does.
   // Adjusted during render (React's pattern for state derived from other state), so the first frame
   // of a new arrival already holds the new cutoff and nothing flashes.
@@ -787,15 +794,16 @@ export function CalendarView({
   useEffect(() => {
     const sync = () => {
       setHidden(readHidden());
-      // The Runway's windows follow too (they were re-read on window focus only): a + Window save
+      // The Runway's windows follow too (they were re-read on window focus only): a New window saved
       // from a stale list would write the other window's new window away.
       // (Kept as the same list when unchanged, so a calendar tick doesn't rebuild the Runway.)
       const next = readRunwayWindows();
       setWindows((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
-      // General → Reset turns both filters off through this signal (primitives, so a read that
+      // General → Reset shows everything again through this signal (primitives, so a read that
       // changes nothing re-renders nothing).
       setHideDone(readAgendaHideDone());
       setEventKinds(readEventKinds());
+      setShowEvents(readRunwayShowEvents());
     };
     window.addEventListener("pm:settings-changed", sync);
     return () => window.removeEventListener("pm:settings-changed", sync);
@@ -820,16 +828,22 @@ export function CalendarView({
     setAgendaMode(m);
     writeAgendaMode(m);
   }, []);
+  // The write is outside the state updater: it announces to the other window, and an updater must be
+  // pure (StrictMode runs it twice).
   const onToggleHideDone = useCallback(() => {
-    setHideDone((v) => {
-      writeAgendaHideDone(!v);
-      return !v;
-    });
-  }, []);
+    const next = !hideDone;
+    setHideDone(next);
+    writeAgendaHideDone(next);
+  }, [hideDone]);
   const onEventKindsChange = useCallback((kinds: EventKinds) => {
     setEventKinds(kinds);
     writeEventKinds(kinds);
   }, []);
+  const onToggleEvents = useCallback(() => {
+    const next = !showEvents;
+    setShowEvents(next);
+    writeRunwayShowEvents(next);
+  }, [showEvents]);
   // The Runway is on screen: Agenda in its board layout. It always runs from today, so paging,
   // the date label and the out-of-range hint have nothing to say there.
   const runwayShown = view === "agenda" && agendaMode === "runway";
@@ -885,9 +899,9 @@ export function CalendarView({
   // in one would be overwritten by the other's next change. Follow `storage` events and re-read;
   // a webview that doesn't deliver them between windows is covered by re-reading when this window
   // regains focus or becomes visible, which is when it is next looked at. Stays in localStorage,
-  // not calendar_ui: it is per-device view state (storedPrefs.test.ts pins that). Hide done and
-  // All | All-day are the same kind of state and follow the same way, so a Reset or a toggle in
-  // the other window reaches an already-open one, and its next toggle can't flip a stale value.
+  // not calendar_ui: it is per-device view state (storedPrefs.test.ts pins that). What Options hides
+  // is the same kind of state and follows the same way, so a Reset or a tick in the other window
+  // reaches an already-open one, and its next tick can't flip a stale value.
   useEffect(() => {
     const reread = () => {
       const next = readZones();
@@ -898,17 +912,12 @@ export function CalendarView({
       // Primitives, so a read that changes nothing re-renders nothing.
       setHideDone(readAgendaHideDone());
       setEventKinds(readEventKinds());
+      setShowEvents(readRunwayShowEvents());
     };
+    const followed = [ZONES_KEY, HIDE_DONE_KEY, EVENT_KINDS_KEY, RUNWAY_EVENTS_KEY];
     const onStorage = (e: StorageEvent) => {
       // A null key is storage being cleared.
-      if (
-        e.key !== null &&
-        e.key !== ZONES_KEY &&
-        e.key !== HIDE_DONE_KEY &&
-        e.key !== EVENT_KINDS_KEY
-      )
-        return;
-      reread();
+      if (e.key === null || followed.includes(e.key)) reread();
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") reread();
@@ -977,7 +986,7 @@ export function CalendarView({
   const popoverCloseRef = useRef<(() => void) | null>(null);
 
   // A new event being made (#884, C10): its starting fields and calendar, and where: the full editor,
-  // or quick create under "+ New event" (`anchor`, the button's rect), which More options turns into
+  // or quick create under the add button (`anchor`, its rect), which More options turns into
   // the full editor carrying its draft (`handover`), and which opens again on a draft that went with
   // the tab (`resume`). From a click or drag on the grid (C17), quick create opens beside the slot
   // (`beside`), and a dragged range is the user's own time (`timeTouched`). A copy (Duplicate, C18c)
@@ -996,22 +1005,15 @@ export function CalendarView({
   } | null>(null);
   // The event being read from Google for a copy (Duplicate, C18c): null = none.
   const [copying, setCopying] = useState<CalendarEvent | null>(null);
-  // The open surface's way to bring its title into focus: "+ New event" again, or a click on the
+  // The open surface's way to bring its title into focus: New event again, or a click on the
   // ghost, focuses it, never replaces it.
   const focusCreateRef = useRef<(() => void) | null>(null);
-  // "+ New event": quick create opens under it, and focus goes back to it when that closes.
+  // The top bar's add button (its main part), which is there in every view, with or without a Google
+  // account: quick create opens under it, and focus goes back to it when that closes, or when
+  // anything that came from it does, so focus never falls to the page.
   const createButtonRef = useRef<HTMLButtonElement>(null);
-  // Where focus goes when a surface that came from quick create closes: "+ New event", or the
-  // header's first button when that isn't there (a resumed task draft reopens with no Google account
-  // left), so focus never falls to the page. A named control with the global focus ring, not the
-  // tab's root: the root has no name, and the unlayered ring rule would draw round the whole tab.
+  const focusBackToCreate = useCallback(() => createButtonRef.current?.focus(), []);
   const calendarRootRef = useRef<HTMLDivElement>(null);
-  const focusBackToCreate = useCallback(() => {
-    (
-      createButtonRef.current ??
-      calendarRootRef.current?.querySelector<HTMLElement>("header button:not(:disabled)")
-    )?.focus();
-  }, []);
   // Quick create's draft as it's typed, and how far it has got, for the ghost on the grid. The ref is
   // for its close, which turns the last of it into the ghost that waits for the saved row.
   const [quickDraft, setQuickDraft] = useState<{
@@ -1024,8 +1026,8 @@ export function CalendarView({
     quickDraftRef.current = { draft, calendarId, state };
     setQuickDraft(quickDraftRef.current);
   }, []);
-  // Where a new event can go. With no Google account there's no button at all; with one but no
-  // calendar to take an event, the button says why.
+  // Where a new event can go. With no Google account nothing offers one (the add button makes a task);
+  // with one but no calendar to take an event, what offers it says why.
   const targets = useMemo(() => (overview ? createTargets(overview) : null), [overview]);
   const hasGoogle = overview?.accounts.some((a) => a.provider === "google") ?? false;
   // What the zone strip needs to offer a column (keep home): the saved zones, this computer's, and
@@ -1052,11 +1054,22 @@ export function CalendarView({
     [zones, deviceZone, accountHome, onAddTripZone],
   );
   const createReason = overview && targets ? createReasonFor(overview, targets) : null;
-  // "+ New event" and `c` open the full editor; Shift+C quick create under the button (as Google's
-  // keys do; without the button on screen, the full editor). Either starts on the calendar last
-  // created in (else the primary), at the next half hour today when today is on screen, else at
-  // 09:00 on the day the view is on, for the account's own default length. Times are this
-  // computer's; without its zone, the calendar's (and then nothing can be saved, which they say).
+  // The day something new from the top bar starts on, an event or a task: today when today is on
+  // screen (always, on the Runway), else the day the view is on.
+  const dayToAddOn = useCallback(
+    (now: Date): Date => {
+      if (runwayShown) return now;
+      const { start, end } = visibleRange(view, cursor, dayCount);
+      const today = startOfDay(now).getTime();
+      return today >= start.getTime() && today < end.getTime() ? now : cursor;
+    },
+    [runwayShown, view, cursor, dayCount],
+  );
+  // New event and `c` open the full editor; Quick event or task and Shift+C quick create under the
+  // add button (as Google's keys do). Either starts on the calendar last created in (else the
+  // primary), at the next half hour on today, else at 09:00 (`dayToAddOn`), for the account's own
+  // default length. Times are this computer's; without its zone, the calendar's (and then nothing can
+  // be saved, which they say).
   const startCreate = useCallback(
     (mode: "quick" | "full") => {
       if (creating) {
@@ -1069,9 +1082,7 @@ export function CalendarView({
       const anchor =
         mode === "quick" ? (createButtonRef.current?.getBoundingClientRect() ?? null) : null;
       const now = new Date();
-      const { start, end } = visibleRange(view, cursor, dayCount);
-      const today = startOfDay(now).getTime();
-      const day = today >= start.getTime() && today < end.getTime() ? now : cursor;
+      const day = dayToAddOn(now);
       const zone = deviceTimeZoneOrNull() ?? target.calendar.time_zone ?? null;
       // A saved event's ghost still waiting for its row gives way to the new one.
       setLanded(null);
@@ -1083,9 +1094,8 @@ export function CalendarView({
         anchor,
       });
     },
-    [creating, overview, targets, view, cursor, dayCount],
+    [creating, overview, targets, dayToAddOn],
   );
-  const openCreate = useCallback(() => startCreate("full"), [startCreate]);
 
   // Quick create closed: when it saved, its last draft stays drawn until a read that started after
   // the save lands (one starts now: the read the save itself set off may have begun before it).
@@ -1154,9 +1164,8 @@ export function CalendarView({
 
   // Back on the calendar after a titled quick create went with the tab (`leftQuick`): the box opens
   // again on that draft, on its calendar while that can still take an event (else the usual one). It
-  // opens with what's known at once (the overview kept from before), as the box did; a calendar on
-  // offer is a Google account's, so "+ New event" is there to open under.
-  // When the box can't open (editing turned off, the calendar gone, no "+ New event"), a TASK draft
+  // opens with what's known at once (the overview kept from before), as the box did.
+  // When the box can't open (editing turned off, the calendar gone), a TASK draft
   // reopens in the task editor, as More options does, since a task needs no calendar; an EVENT draft
   // stays in `leftQuick` (this app session) until a calendar can take events, and the tab says so
   // once. `resumeAction` decides.
@@ -1170,12 +1179,7 @@ export function CalendarView({
     if (action === "keep") {
       if (!keptSaid.current) {
         keptSaid.current = true;
-        // Only when no calendar can take it is that the wait; with one, "+ New event" is what's missing.
-        announce(
-          target
-            ? "Your unsent event draft is kept."
-            : "Your unsent event draft is kept until a calendar can take events.",
-        );
+        announce("Your unsent event draft is kept until a calendar can take events.");
       }
       return;
     }
@@ -1494,7 +1498,7 @@ export function CalendarView({
       overview?.calendars.find((c) => c.id === ev.calendar_id),
     ) && (targets?.groups.length ?? 0) > 0;
   // The original is read from Google afresh, then the full editor opens on its copy. With a new
-  // event already being made, that one takes focus instead, as "+ New event" does. Where focus is as
+  // event already being made, that one takes focus instead, as New event does. Where focus is as
   // it starts (the original's chip: the popover and the editor hand it back there first) is where
   // it goes when the copy's editor closes (critique C2-M9).
   const copyOpener = useRef<HTMLElement | null>(null);
@@ -1652,10 +1656,8 @@ export function CalendarView({
     () => (hidden.has(MILESTONE_CALENDAR_ID) ? [] : milestones),
     [hidden, milestones],
   );
-  // The Runway's model lives here, not in either board: Hide events and + Window are drawn
-  // from it (by the board, through the header's slot), and the Agenda's filters
-  // read it where the Runway is not mounted. It is cheap (memoised on the lists) and, like the
-  // events switch inside it, always built, so a layout switch loses nothing.
+  // The Runway's model lives here, not in either board: the top bar and the Agenda's filters read it
+  // where the Runway is not mounted. It is cheap (memoised on the lists), so it is always built.
   // The events a milestone links to (All-day keeps them: the milestone has no overlay of its own)
   // and the met milestones' overlay ids (Hide done takes their overlays off the List).
   const milestoneUids = useMemo(() => milestoneEventUids(milestones), [milestones]);
@@ -1670,15 +1672,25 @@ export function CalendarView({
     now,
     hideDone,
     doneCutoff,
+    showEvents,
     eventKinds,
     milestoneUids,
   });
-  // + Task: a new task that starts today, the Runway's own default.
-  const runwayToday = runway.today;
-  const openNewTask = useCallback(
-    () => setTaskEditing({ defaults: newTaskDefaults(runwayToday) }),
-    [runwayToday],
+  const editWindow = useCallback(
+    (id: string) => {
+      const w = windows.find((x) => x.id === id);
+      if (w) setWindowEdit({ window: w });
+    },
+    [windows],
   );
+  // The zone menu over the hours is the one place zones are added and removed, so New time zone… in the
+  // top bar opens that: its own button, focused first, so Escape from the menu comes back to it.
+  const openZoneMenu = () => {
+    const zoneRow = calendarRootRef.current?.querySelector<HTMLElement>("[data-zone-row]");
+    if (!zoneRow) return;
+    zoneRow.focus();
+    if (zoneRow.getAttribute("aria-expanded") !== "true") zoneRow.click();
+  };
 
   // Both day grids are the same thing now — N consecutive days starting at the cursor. Week is
   // simply N=7, which is why it can start on a Wednesday after a swipe.
@@ -1699,20 +1711,6 @@ export function CalendarView({
 
   const label = viewLabel(view, cursor, dayCount);
   const isTerminal = system === "terminal";
-  // "+ New event" has one home per view: the time grid's top-left corner in Week and Day, across
-  // the gutter and over the timezone row, and the header's right end where there's no corner
-  // (Month, Year, Agenda, and Terminal, which draws no grid). Either way it's the same button:
-  // quick create opens under it.
-  const createInCorner = !isTerminal && (view === "week" || view === "day");
-  const newEventInCorner =
-    hasGoogle && createInCorner ? (
-      <NewEventButton
-        compact
-        onCreate={openCreate}
-        createReason={createReason}
-        createRef={createButtonRef}
-      />
-    ) : undefined;
 
   // --- dragging an event to move it (#884, C16b) ---
 
@@ -1826,7 +1824,7 @@ export function CalendarView({
   });
   const moveAsk = drops.ask;
 
-  // Where a click or drag on empty space creates (C17): the calendar "+ New event" would start on,
+  // Where a click or drag on empty space creates (C17): the calendar New event would start on,
   // and only with this computer's zone, since the slot is its wall time (C16 critique C1-L17).
   const createTarget = () => {
     if (!targets || deviceTimeZoneOrNull() === null) return null;
@@ -1841,7 +1839,7 @@ export function CalendarView({
     createIn: () => createTarget()?.calendar.id ?? null,
     // The details aren't a dialog, nor is any other popover (the add-zone list, the range menu).
     overlayOpen: () => overlayShown(popoverOpenRef.current),
-    // A new event's: its calendar's account's default length, as "+ New event" gives it.
+    // A new event's: its calendar's account's default length, as New event gives it.
     lengthFor: (ev) => {
       if (!overview) return DEFAULT_LENGTH_MIN;
       if (!ev) return lengthFor(overview, createTarget()) / 60_000;
@@ -1850,7 +1848,7 @@ export function CalendarView({
     },
     zone: deviceTimeZoneOrNull,
     onCommit: drops.drop,
-    // Quick create beside the slot, or under "+ New event" when the slot isn't on screen; the
+    // Quick create beside the slot, or under the add button when the slot isn't on screen; the
     // draft it draws takes over from the drag's outline in the same render.
     onCreate: ({ timing, drag }, anchor) => {
       const target = createTarget();
@@ -1892,7 +1890,7 @@ export function CalendarView({
   const kindsInView =
     view === "month" ||
     view === "year" ||
-    (view === "agenda" && (agendaMode === "list" || runway.showEvents));
+    (view === "agenda" && (agendaMode === "list" || showEvents));
   const kindsActive = kindsInView && eventKinds === "all-day";
   const hideDoneActive = hideDone && view === "agenda";
   useEffect(() => {
@@ -1917,7 +1915,7 @@ export function CalendarView({
         : { shown: listSource, hidden: 0 },
     [listHides, listSource, now, metIds, cursor],
   );
-  // What "Show done (N)" counts: the Runway's cards and strip events left out, or the List's rows.
+  // The number on the Options button: the Runway's cards and strip events left out, or the List's rows.
   const hiddenDoneCount = !hideDoneActive
     ? 0
     : agendaMode === "runway"
@@ -1925,11 +1923,11 @@ export function CalendarView({
       : list.hidden;
   const listEmptyText =
     list.hidden > 0
-      ? `Nothing left in view — ${list.hidden} done hidden.`
+      ? `Nothing left in view — ${list.hidden} done hidden. Tick Show done in Options to see them.`
       : kindsActive
-        ? "No all-day events in view."
+        ? "No all-day events in view. Change Event kinds in Options to see the rest."
         : undefined;
-  // Turning Hide done on or off is said in the live region, with how many it took off the screen.
+  // Show done ticked or unticked is said in the live region, with how many it took off the screen.
   const hideDoneSaid = useRef(hideDone);
   useEffect(() => {
     if (hideDoneSaid.current === hideDone) return;
@@ -2004,11 +2002,9 @@ export function CalendarView({
     stacks,
     events: runwayEvents,
     runway,
-    chrome: runwaySlot,
     colorOf,
-    windows,
     now,
-    onWindowsChange,
+    onEditWindow: editWindow,
     onOpenProject,
     onEventClick,
     onShowList: showAgendaList,
@@ -2138,7 +2134,6 @@ export function CalendarView({
                   }
                 : undefined
             }
-            corner={newEventInCorner}
           />
         );
     }
@@ -2155,16 +2150,6 @@ export function CalendarView({
         view={view}
         availableViews={AVAILABLE_VIEWS}
         onViewChange={onViewChange}
-        range={range}
-        onRangeChange={onRangeChange}
-        dayCount={dayCount}
-        onDayCountChange={(n) => {
-          setDayCount(clampDayCount(n));
-          writeDayCount(n);
-        }}
-        customBounds={customBounds}
-        onBoundsChange={onBoundsChange}
-        coords={coords}
         label={label}
         cursor={cursor}
         onPickDate={onPickDate}
@@ -2174,18 +2159,41 @@ export function CalendarView({
         onRefresh={onRefresh}
         syncing={syncing}
         lastSync={overview?.last_sync ?? null}
-        onCreate={hasGoogle && !createInCorner ? openCreate : undefined}
-        createReason={createReason}
-        createRef={createButtonRef}
-        agendaMode={agendaMode}
-        onAgendaModeChange={onAgendaModeChange}
-        runwaySlotRef={setRunwaySlot}
-        onCreateTask={runwayShown ? openNewTask : undefined}
-        hideDone={hideDone}
-        hiddenCount={hiddenDoneCount}
-        onToggleHideDone={view === "agenda" ? onToggleHideDone : undefined}
-        eventKinds={eventKinds}
-        onEventKindsChange={kindsInView ? onEventKindsChange : undefined}
+        options={{
+          range,
+          onRangeChange,
+          dayCount,
+          onDayCountChange: (n) => {
+            setDayCount(clampDayCount(n));
+            writeDayCount(n);
+          },
+          customBounds,
+          onBoundsChange,
+          coords,
+          agendaMode,
+          onAgendaModeChange,
+          showEvents,
+          onToggleEvents,
+          hideDone,
+          hiddenCount: hiddenDoneCount,
+          onToggleHideDone,
+          eventKinds,
+          onEventKindsChange,
+        }}
+        add={{
+          google: hasGoogle,
+          createReason,
+          onCreate: () => startCreate("full"),
+          onQuickCreate: () => startCreate("quick"),
+          onCreateTask: () => setTaskEditing({ defaults: newTaskDefaults(dayToAddOn(new Date())) }),
+          onNewWindow: runwayShown ? () => setWindowEdit({ window: null }) : undefined,
+          onNewZone: zoneColumnsDrawn ? openZoneMenu : undefined,
+          zoneReason:
+            zones.length >= MAX_EXTRA_ZONES
+              ? `Up to ${MAX_EXTRA_ZONES} extra time zones. Click their codes over the hours to remove one.`
+              : null,
+          createRef: createButtonRef,
+        }}
         onPopOut={onPopOut}
         roster={
           rosterInHeader && overview ? (
@@ -2397,7 +2405,7 @@ export function CalendarView({
           onSaved={onTimedSaved}
           onClose={() => {
             // From quick create, the editor opened from its More options, which is gone: focus
-            // goes back to "+ New event", as quick create's own close would have sent it. A copy's
+            // goes back to the add button, as quick create's own close would have sent it. A copy's
             // editor opened from the copying dialog, gone too: focus goes back to the original's
             // chip, where the popover or the editor left it (critique C2-M9), or to its first
             // piece on the grid when the list has drawn it again since.
@@ -2508,7 +2516,16 @@ export function CalendarView({
           {gesture.chip}
         </div>
       )}
-      {/* A task opened from the tasks overlay, or a new one from + Task: the same editor every task
+      {/* A named window of the Runway, new from the add button or opened from its column's heading. */}
+      <WindowDialog
+        open={windowEdit !== null}
+        window={windowEdit?.window}
+        today={runway.today}
+        windows={windows}
+        onWindowsChange={onWindowsChange}
+        onClose={() => setWindowEdit(null)}
+      />
+      {/* A task opened from the tasks overlay, or a new one from New task: the same editor every task
           surface opens. It saves through the task IPC, and the `tasks://changed` that follows
           redraws the overlay and the Runway. */}
       <TaskEditor
@@ -2517,7 +2534,7 @@ export function CalendarView({
         defaults={taskEditing && "defaults" in taskEditing ? taskEditing.defaults : undefined}
         onClose={() => {
           // From quick create, the editor opened from its More options, which is gone: focus goes
-          // back to "+ New event", as quick create's own close would have sent it.
+          // back to the add button, as quick create's own close would have sent it.
           const fromQuick = taskEditing !== null && "fromQuick" in taskEditing;
           setTaskEditing(null);
           if (fromQuick) focusBackToCreate();

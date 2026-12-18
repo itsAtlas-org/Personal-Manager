@@ -162,7 +162,7 @@ interface Props {
   guestsFromPeople?: (query: string) => Promise<GuestSuggestion[]>;
   colorOf: (calendarId: string) => string;
   shapeOf: (calendarId: string) => number | undefined;
-  /** Filled in with a way to bring this editor's title into focus: a second "+ New event" focuses
+  /** Filled in with a way to bring this editor's title into focus: New event again focuses
    *  the one open rather than replacing it. */
   focusRef?: MutableRefObject<(() => void) | null>;
   /** Quick create's "More options": its draft and calendar to carry on with (`seed` and

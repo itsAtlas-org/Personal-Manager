@@ -3,22 +3,22 @@
 
 // @vitest-environment jsdom
 //
-// The header's one control that changes a calendar (#884, C10): "+ New event" shows once a Google
-// account is connected, and when no calendar can take an event it stays focusable and says why
-// rather than going grey and silent.
+// The Calendar's top bar: the same things in the same order in every view, Refresh last and in a cell
+// of its own, and the keys each button names. What Options lists is CalendarOptions.test's, and what
+// the add button offers is CalendarAddButton.test's.
 
-import { createRef, type ReactNode, type RefObject } from "react";
+import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const env = vi.hoisted(() => ({ system: "slate" }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth: "standard" }),
+  useTheme: () => ({ system: env.system, depth: "standard" }),
 }));
 
 import { CalendarHeader } from "./CalendarHeader";
 import type { AgendaMode, CalendarViewMode } from "../../lib/calendarPrefs";
-import type { EventKinds } from "../../lib/calendarFilters";
 import { refreshDescription, refreshTip } from "../../lib/calendarRefresh";
 import { formatClock } from "../../lib/format";
 import { resetKeyboardPrefs, writeCharacterShortcuts } from "../../lib/keyboardPrefs";
@@ -26,6 +26,7 @@ import { resetKeyboardPrefs, writeCharacterShortcuts } from "../../lib/keyboardP
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  env.system = "slate";
 });
 
 // The tooltip shows on KEYBOARD focus only (`:focus-visible`: a click's focus doesn't count), and
@@ -40,19 +41,11 @@ function tabbing() {
 const REASON = "None of your calendars can take new events.";
 
 interface Over {
-  onCreate?: () => void;
+  /** A Google account is connected: on unless a test says otherwise. */
+  google?: boolean;
   createReason?: string | null;
-  createRef?: RefObject<HTMLButtonElement | null>;
   view?: CalendarViewMode;
   agendaMode?: AgendaMode;
-  onAgendaModeChange?: (mode: AgendaMode) => void;
-  runwaySlotRef?: (el: HTMLDivElement | null) => void;
-  onCreateTask?: () => void;
-  hideDone?: boolean;
-  hiddenCount?: number;
-  onToggleHideDone?: () => void;
-  eventKinds?: EventKinds;
-  onEventKindsChange?: (kinds: EventKinds) => void;
   onPopOut?: () => void;
   roster?: ReactNode;
   onRefresh?: () => void;
@@ -64,19 +57,18 @@ function header(over: Over = {}) {
   return render(element(over));
 }
 
-function element(over: Over = {}) {
+function element({
+  google = true,
+  createReason = null,
+  view = "week",
+  agendaMode = "list",
+  ...rest
+}: Over = {}) {
   return (
     <CalendarHeader
-      view={over.view ?? "week"}
-      availableViews={["month", "week", "day", "agenda"]}
+      view={view}
+      availableViews={["year", "month", "week", "day", "agenda"]}
       onViewChange={vi.fn()}
-      range="day"
-      onRangeChange={vi.fn()}
-      dayCount={3}
-      onDayCountChange={vi.fn()}
-      customBounds={{}}
-      onBoundsChange={vi.fn()}
-      coords={null}
       label="October 2026"
       cursor={new Date(2026, 9, 12)}
       onPickDate={vi.fn()}
@@ -86,121 +78,128 @@ function element(over: Over = {}) {
       onRefresh={vi.fn()}
       syncing={false}
       lastSync={null}
-      {...over}
+      options={{
+        range: "day",
+        onRangeChange: vi.fn(),
+        dayCount: 3,
+        onDayCountChange: vi.fn(),
+        customBounds: {},
+        onBoundsChange: vi.fn(),
+        coords: null,
+        agendaMode,
+        onAgendaModeChange: vi.fn(),
+        showEvents: true,
+        onToggleEvents: vi.fn(),
+        hideDone: false,
+        hiddenCount: 0,
+        onToggleHideDone: vi.fn(),
+        eventKinds: "all",
+        onEventKindsChange: vi.fn(),
+      }}
+      add={{
+        google,
+        createReason,
+        onCreate: vi.fn(),
+        onQuickCreate: vi.fn(),
+        onCreateTask: vi.fn(),
+        onNewWindow: view === "agenda" && agendaMode === "runway" ? vi.fn() : undefined,
+        onNewZone: view === "week" || view === "day" ? vi.fn() : undefined,
+      }}
+      {...rest}
     />
   );
 }
 
-describe("CalendarHeader", () => {
-  it("New event is disabled with its reason when no calendar can take one", () => {
-    const onCreate = vi.fn();
-    header({ onCreate, createReason: REASON });
-    const button = screen.getByRole<HTMLButtonElement>("button", { name: "+ New event" });
-    // Still focusable, so a keyboard reaches the reason; marked, not disabled.
-    expect(button.disabled).toBe(false);
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-    const described = document.getElementById(button.getAttribute("aria-describedby") ?? "");
-    expect(described?.textContent).toBe(REASON);
-    expect(screen.getByRole("status").textContent).toBe("");
-    // A click says why, and starts nothing.
-    fireEvent.click(button);
-    expect(onCreate).not.toHaveBeenCalled();
-    expect(screen.getByRole("status").textContent).toBe(REASON);
-  });
+const VIEWS: [CalendarViewMode, AgendaMode][] = [
+  ["year", "list"],
+  ["month", "list"],
+  ["week", "list"],
+  ["day", "list"],
+  ["agenda", "list"],
+  ["agenda", "runway"],
+];
 
-  it("New event starts one when a calendar can take it", () => {
-    const onCreate = vi.fn();
-    header({ onCreate, createReason: null });
-    const button = screen.getByRole("button", { name: "+ New event" });
-    expect(button.getAttribute("aria-disabled")).toBeNull();
-    expect(button.getAttribute("aria-keyshortcuts")).toBe("c");
-    fireEvent.click(button);
-    expect(onCreate).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("status")).toBeNull();
-  });
+/** A button's name: its label, or its words without the ones drawn only for the eye. */
+function nameOf(button: HTMLElement): string {
+  const words = button.cloneNode(true) as HTMLElement;
+  for (const el of words.querySelectorAll('[aria-hidden="true"]')) el.remove();
+  return button.getAttribute("aria-label") ?? words.textContent ?? "";
+}
 
-  // One primary button on screen: the editor's or quick create's Save (C1-L5).
-  it("New event is a secondary button", () => {
-    for (const createReason of [null, REASON]) {
-      header({ onCreate: vi.fn(), createReason });
-      const button = screen.getByRole("button", { name: "+ New event" });
-      expect(button.getAttribute("data-variant")).toBe("secondary");
+/** Every button's name, in the order Tab meets them; the view switcher's five as one word. */
+function bar(): string[] {
+  const switcher = screen.getByRole("group", { name: "Calendar view" });
+  const names = screen
+    .getAllByRole("button")
+    .map((b) => (switcher.contains(b) ? "(views)" : nameOf(b)));
+  return names.filter((name, i) => name !== "(views)" || names[i - 1] !== "(views)");
+}
+
+// Bobby: "text and function differs but design the same across the whole calendar tab".
+describe("CalendarHeader: one bar in every view", () => {
+  it("has the same controls in the same order, Refresh last, whatever the view", () => {
+    for (const [view, agendaMode] of VIEWS) {
+      header({ view, agendaMode, onPopOut: vi.fn() });
+      const add = view === "agenda" ? "+ New task" : "+ New event";
+      const right = ["(views)", "Options", add, "More to add", "Pop out", "Refresh"];
+      // The Runway always starts today, so it has nothing to page: everything after that is the same.
+      const left =
+        agendaMode === "runway" ? [] : ["Previous", "Today", "Next", expect.stringMatching(/2026/)];
+      expect(bar(), `${view}, ${agendaMode}`).toEqual([...left, ...right]);
       cleanup();
     }
   });
 
-  it("says why for six seconds; another click starts over and says it anew", () => {
-    vi.useFakeTimers();
-    try {
-      header({ onCreate: vi.fn(), createReason: REASON });
-      const button = screen.getByRole("button", { name: "+ New event" });
-      const status = () => screen.getByRole("status");
-      const pass = (ms: number) =>
-        act(() => {
-          vi.advanceTimersByTime(ms);
-        });
-      fireEvent.click(button);
-      const first = status().firstElementChild;
-      expect(status().textContent).toBe(REASON);
-      pass(4000);
-      fireEvent.click(button);
-      // New text for a screen reader to say, not the same text left in place.
-      expect(status().firstElementChild).not.toBeNull();
-      expect(status().firstElementChild).not.toBe(first);
-      // Six seconds from the second click, not the first.
-      pass(4000);
-      expect(status().textContent).toBe(REASON);
-      pass(2000);
-      expect(status().textContent).toBe("");
-    } finally {
-      vi.useRealTimers();
+  it("the pop-out has its Calendars button where the main window has Pop out", () => {
+    const roster = (
+      <button type="button" aria-label="Calendars 2/3">
+        Calendars 2/3
+      </button>
+    );
+    for (const [view, agendaMode] of VIEWS) {
+      header({ view, agendaMode, roster });
+      expect(bar().slice(-3)).toEqual(["More to add", "Calendars 2/3", "Refresh"]);
+      cleanup();
     }
   });
 
-  it("forgets a reason said once a calendar can take an event, so the next waits for a click", () => {
-    const onCreate = vi.fn();
-    const view = header({ onCreate, createReason: REASON });
-    fireEvent.click(screen.getByRole("button", { name: "+ New event" }));
-    expect(screen.getByRole("status").textContent).toBe(REASON);
-    view.rerender(element({ onCreate, createReason: null }));
-    view.rerender(element({ onCreate, createReason: REASON }));
-    expect(screen.getByRole("status").textContent).toBe("");
+  it("the controls that change the view sit in Options, not on the bar", () => {
+    for (const [view, agendaMode] of VIEWS) {
+      header({ view, agendaMode });
+      for (const name of ["Agenda layout", "Which events", "Time-grid hours"])
+        expect(screen.queryByRole("group", { name })).toBeNull();
+      expect(screen.queryByRole("combobox")).toBeNull();
+      expect(screen.queryByRole("checkbox")).toBeNull();
+      cleanup();
+    }
   });
 
-  it("hands quick create the New event button, to open under and give focus back to", () => {
-    const button = createRef<HTMLButtonElement>();
-    header({ onCreate: vi.fn(), createReason: null, createRef: button });
-    expect(button.current).toBe(screen.getByRole("button", { name: "+ New event" }));
+  it("the add button is the bar's one primary; the rest stay quiet", () => {
+    header({ view: "month", onPopOut: vi.fn() });
+    const primary = screen
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("data-variant") === "primary");
+    expect(primary).toEqual([screen.getByRole("button", { name: "+ New event" })]);
+    expect(screen.getByRole("button", { name: "Options" }).getAttribute("data-variant")).toBe(
+      "secondary",
+    );
   });
 
-  it("has no New event without a Google account", () => {
-    header();
-    expect(screen.queryByRole("button", { name: "+ New event" })).toBeNull();
+  // Text days and no hours: nothing for Options to change.
+  it("Terminal's Week has no Options; every other view keeps it there", () => {
+    env.system = "terminal";
+    for (const [view, agendaMode] of VIEWS) {
+      header({ view, agendaMode });
+      expect(!!screen.queryByRole("button", { name: /Options/ })).toBe(view !== "week");
+      cleanup();
+    }
   });
 });
 
-// The Agenda's two layouts (PA-2): the switch sits beside the view switcher in Agenda alone, and
-// the Runway, which always runs from today, has no paging or date label to show.
-describe("CalendarHeader: the Agenda layout", () => {
-  const layout = () => screen.queryByRole("group", { name: "Agenda layout" });
-
-  it("shows the Runway | List switch in Agenda only", () => {
-    const onAgendaModeChange = vi.fn();
-    const view = header({ view: "week", onAgendaModeChange });
-    expect(layout()).toBeNull();
-    view.rerender(element({ view: "agenda", agendaMode: "list", onAgendaModeChange }));
-    const group = layout();
-    expect(group).not.toBeNull();
-    const runway = within(group!).getByRole("button", { name: "Runway" });
-    expect(within(group!).getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe(
-      "true",
-    );
-    fireEvent.click(runway);
-    expect(onAgendaModeChange).toHaveBeenCalledWith("runway");
-  });
-
-  it("the Runway hides the paging and the date label, and says it runs from today", () => {
-    header({ view: "agenda", agendaMode: "runway", onAgendaModeChange: vi.fn() });
+// The Runway always runs from today, so it has no paging or date label to show.
+describe("CalendarHeader: the Runway's left side", () => {
+  it("hides the paging and the date label, and says it runs from today", () => {
+    header({ view: "agenda", agendaMode: "runway" });
     expect(screen.queryByRole("button", { name: "Previous" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Today" })).toBeNull();
@@ -209,71 +208,14 @@ describe("CalendarHeader: the Agenda layout", () => {
   });
 
   it("the List keeps them", () => {
-    header({ view: "agenda", agendaMode: "list", onAgendaModeChange: vi.fn() });
+    header({ view: "agenda", agendaMode: "list" });
     expect(screen.getByRole("button", { name: "Previous" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Today" })).toBeTruthy();
     expect(screen.queryByText("From today")).toBeNull();
   });
+});
 
-  it("the Runway gives the board a slot beside From today, the List none", () => {
-    const slotRef = vi.fn();
-    const view = header({
-      view: "agenda",
-      agendaMode: "runway",
-      onAgendaModeChange: vi.fn(),
-      runwaySlotRef: slotRef,
-    });
-    const lastSlot = () =>
-      slotRef.mock.calls[slotRef.mock.calls.length - 1][0] as HTMLElement | null;
-    const slot = lastSlot()!;
-    expect(slot).toBeInstanceOf(HTMLElement);
-    // Next to the label, inside the header's left group, and empty (hidden) until the board draws.
-    expect(slot.previousElementSibling?.textContent).toBe("From today");
-    expect(slot.closest('[data-help="calendar-header"]')).not.toBeNull();
-    expect(screen.getByText("From today")).toBeTruthy();
-    // Back to the List: the slot goes, and the board's ref hears null.
-    view.rerender(
-      element({
-        view: "agenda",
-        agendaMode: "list",
-        onAgendaModeChange: vi.fn(),
-        runwaySlotRef: slotRef,
-      }),
-    );
-    expect(lastSlot()).toBeNull();
-    expect(screen.queryByText("From today")).toBeNull();
-  });
-
-  it("+ Task shows where onCreateTask is given, just before + New event, and not in List", () => {
-    const onCreateTask = vi.fn();
-    const view = header({
-      view: "agenda",
-      agendaMode: "runway",
-      onAgendaModeChange: vi.fn(),
-      onCreate: vi.fn(),
-      onCreateTask,
-    });
-    const task = screen.getByRole("button", { name: "+ Task" });
-    // The Runway's help names it, as it names Hide events and + Window.
-    expect(task.getAttribute("data-help")).toBe("calendar-runway");
-    const buttons = screen.getAllByRole("button");
-    expect(buttons[buttons.indexOf(task) + 1]).toBe(
-      screen.getByRole("button", { name: "+ New event" }),
-    );
-    fireEvent.click(task);
-    expect(onCreateTask).toHaveBeenCalledOnce();
-    // CalendarView hands it over only on the Runway.
-    view.rerender(
-      element({
-        view: "agenda",
-        agendaMode: "list",
-        onAgendaModeChange: vi.fn(),
-        onCreate: vi.fn(),
-      }),
-    );
-    expect(screen.queryByRole("button", { name: "+ Task" })).toBeNull();
-  });
-
+describe("CalendarHeader: Pop out and Calendars", () => {
   it("offers Pop out where it's given, and not in the pop-out itself", () => {
     const onPopOut = vi.fn();
     const { unmount } = header({ onPopOut });
@@ -297,118 +239,6 @@ describe("CalendarHeader: the Agenda layout", () => {
       screen.getByRole("button", { name: "Refresh" }),
     );
   });
-
-  it("the Calendars slot sits just before Refresh, and only where it is given", () => {
-    header({ roster: <button type="button">Calendars 2/3</button> });
-    const buttons = screen.getAllByRole("button");
-    const at = buttons.indexOf(screen.getByRole("button", { name: "Calendars 2/3" }));
-    expect(buttons[at + 1]).toBe(screen.getByRole("button", { name: "Refresh" }));
-    cleanup();
-    header();
-    expect(screen.queryByRole("button", { name: /Calendars/ })).toBeNull();
-  });
-});
-
-// The Agenda's Hide done and the All | All-day filter (#1090): each is drawn only where CalendarView
-// hands it a handler, so which views carry them is CalendarView's test; this one is how they read.
-describe("CalendarHeader: the filters", () => {
-  const hideDone = () => screen.queryByRole("button", { name: /^(Hide|Show) done/ });
-
-  it("Hide done sits beside Runway | List in the Agenda, and flips its label with the count", () => {
-    const onToggleHideDone = vi.fn();
-    const view = header({
-      view: "agenda",
-      agendaMode: "runway",
-      onAgendaModeChange: vi.fn(),
-      onToggleHideDone,
-      hideDone: false,
-      hiddenCount: 0,
-    });
-    const button = screen.getByRole("button", { name: "Hide done" });
-    // No aria-pressed: the label flips instead, as Hide events does.
-    expect(button.getAttribute("aria-pressed")).toBeNull();
-    const layout = screen.getByRole("group", { name: "Agenda layout" });
-    expect(layout.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(button);
-    expect(onToggleHideDone).toHaveBeenCalledTimes(1);
-
-    view.rerender(
-      element({
-        view: "agenda",
-        agendaMode: "runway",
-        onAgendaModeChange: vi.fn(),
-        onToggleHideDone,
-        hideDone: true,
-        hiddenCount: 4,
-      }),
-    );
-    expect(hideDone()?.textContent).toBe("Show done (4)");
-    // Nothing hidden now: plain "Show done", with no "(0)".
-    view.rerender(
-      element({
-        view: "agenda",
-        agendaMode: "list",
-        onAgendaModeChange: vi.fn(),
-        onToggleHideDone,
-        hideDone: true,
-        hiddenCount: 0,
-      }),
-    );
-    expect(hideDone()?.textContent).toBe("Show done");
-  });
-
-  it("Hide done names what it hides in its tooltip, and is there only where it is given", () => {
-    header({ view: "agenda", agendaMode: "list", onToggleHideDone: vi.fn() });
-    expect(hideDone()?.getAttribute("title")).toMatch(
-      /tasks you've finished.*events that have ended/,
-    );
-    cleanup();
-    for (const view of ["month", "year", "week", "day"] as const) {
-      header({ view });
-      expect(hideDone()).toBeNull();
-      cleanup();
-    }
-  });
-
-  it("All | All-day is a two-option control named Which events, where it is given", () => {
-    const onEventKindsChange = vi.fn();
-    const view = header({ view: "month", eventKinds: "all", onEventKindsChange });
-    const group = screen.getByRole("group", { name: "Which events" });
-    const all = within(group).getByRole("button", { name: "All" });
-    const allDay = within(group).getByRole("button", { name: "All-day" });
-    expect(all.getAttribute("aria-pressed")).toBe("true");
-    expect(allDay.getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(allDay);
-    expect(onEventKindsChange).toHaveBeenCalledWith("all-day");
-    view.rerender(element({ view: "month", eventKinds: "all-day", onEventKindsChange }));
-    expect(
-      within(screen.getByRole("group", { name: "Which events" }))
-        .getByRole("button", { name: "All-day" })
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
-    // Not given (Week, Day, the Runway with its events hidden): not drawn.
-    view.rerender(element({ view: "week" }));
-    expect(screen.queryByRole("group", { name: "Which events" })).toBeNull();
-  });
-
-  it("both sit before the view switcher, and the header keeps Refresh last", () => {
-    header({
-      view: "agenda",
-      agendaMode: "list",
-      onAgendaModeChange: vi.fn(),
-      onToggleHideDone: vi.fn(),
-      onEventKindsChange: vi.fn(),
-    });
-    const hide = screen.getByRole("button", { name: "Hide done" });
-    const kinds = screen.getByRole("group", { name: "Which events" });
-    const views = screen.getByRole("group", { name: "Calendar view" });
-    const refresh = screen.getByRole("button", { name: "Refresh" });
-    const follows = (a: HTMLElement, b: HTMLElement) =>
-      !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(follows(hide, kinds)).toBe(true);
-    expect(follows(kinds, views)).toBe(true);
-    expect(follows(views, refresh)).toBe(true);
-  });
 });
 
 // Refresh is an icon in the header's corner (Bobby: "i instinctively click top right for refresh"),
@@ -418,7 +248,7 @@ describe("CalendarHeader: Refresh", () => {
   const SYNCED = new Date().toISOString();
 
   it("is the header's last control, named Refresh, and described by the last sync", () => {
-    header({ onCreate: vi.fn(), onPopOut: vi.fn(), lastSync: SYNCED });
+    header({ onPopOut: vi.fn(), lastSync: SYNCED });
     const buttons = screen.getAllByRole("button");
     expect(buttons[buttons.length - 1]).toBe(refresh());
     // Icon only, at every Depth: no words on it, and no native title beside the JS tooltip.
@@ -431,10 +261,9 @@ describe("CalendarHeader: Refresh", () => {
 
   it("sits in a cell of its own, first row, apart from the controls that wrap", () => {
     // jsdom has no layout, so this pins the structure that keeps the corner: Refresh's cell is
-    // pinned to row 1 and shares no wrapping container with the view switcher, + New event,
-    // Pop out or Calendars.
+    // pinned to row 1 and shares no wrapping container with the view switcher, Options, the add
+    // button, Pop out or Calendars.
     header({
-      onCreate: vi.fn(),
       onPopOut: vi.fn(),
       roster: <button type="button">Calendars 1/2</button>,
     });
@@ -593,13 +422,13 @@ describe("CalendarHeader: the keys with single-key shortcuts off", () => {
 
   it("names only the arrows on ‹ ›, and nothing on Today and + New event", () => {
     writeCharacterShortcuts(false);
-    header({ onCreate: vi.fn(), view: "month", createReason: null });
+    header({ view: "month", createReason: null });
     expect(prev().getAttribute("aria-keyshortcuts")).toBe("ArrowLeft ArrowUp");
     expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight ArrowDown");
     expect(today().hasAttribute("aria-keyshortcuts")).toBe(false);
     expect(newEvent().hasAttribute("aria-keyshortcuts")).toBe(false);
     cleanup();
-    header({ onCreate: vi.fn(), view: "week", createReason: null });
+    header({ view: "week", createReason: null });
     expect(prev().getAttribute("aria-keyshortcuts")).toBe("ArrowLeft");
     expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight");
   });
@@ -608,7 +437,7 @@ describe("CalendarHeader: the keys with single-key shortcuts off", () => {
     vi.useFakeTimers();
     try {
       writeCharacterShortcuts(false);
-      header({ onCreate: vi.fn(), view: "month", createReason: null });
+      header({ view: "month", createReason: null });
       tabbing();
       expect(tip(prev())).toBe("Previous · ← or ↑");
       expect(tip(next())).toBe("Next · → or ↓");
@@ -622,7 +451,7 @@ describe("CalendarHeader: the keys with single-key shortcuts off", () => {
   it("names the letters again when the switch is on", () => {
     vi.useFakeTimers();
     try {
-      header({ onCreate: vi.fn(), view: "week", createReason: null });
+      header({ view: "week", createReason: null });
       tabbing();
       expect(tip(prev())).toBe("Previous · ←, k or p");
       expect(tip(today())).toBe("Jump to today · t");
@@ -634,7 +463,7 @@ describe("CalendarHeader: the keys with single-key shortcuts off", () => {
   });
 
   it("follows a flip while mounted, both ways", () => {
-    header({ onCreate: vi.fn(), view: "week", createReason: null });
+    header({ view: "week", createReason: null });
     expect(today().getAttribute("aria-keyshortcuts")).toBe("t");
     expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight j n");
     act(() => writeCharacterShortcuts(false));
@@ -648,7 +477,7 @@ describe("CalendarHeader: the keys with single-key shortcuts off", () => {
   });
 
   it("follows the other window's change, which arrives as a storage event", () => {
-    header({ onCreate: vi.fn(), view: "week", createReason: null });
+    header({ view: "week", createReason: null });
     localStorage.setItem("pm:a11y:characterShortcuts", "false");
     act(
       () =>
@@ -663,7 +492,7 @@ describe("CalendarHeader: the keys with single-key shortcuts off", () => {
     vi.useFakeTimers();
     try {
       writeCharacterShortcuts(false);
-      header({ onCreate: vi.fn(), view: "week", createReason: REASON });
+      header({ view: "week", createReason: REASON });
       tabbing();
       expect(tip(newEvent())).toBe(REASON);
     } finally {

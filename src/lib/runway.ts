@@ -363,7 +363,7 @@ export interface RunwayModel {
    *  where a drag or a move comes from. */
   columnOf: ReadonlyMap<number, string>;
   /** How many done tasks and met milestones `hideDoneBefore` left out of Today and the later
-   *  columns (0 when it isn't set): what "Show done (N)" counts. */
+   *  columns (0 when it isn't set): what the number on the Options button counts. */
   hiddenDone: number;
 }
 
@@ -375,7 +375,7 @@ export interface PlaceInput {
   today: Date;
   /** Archived project names: their tasks and milestones are left off. */
   archived: ReadonlySet<string>;
-  /** Hide done (the Agenda's toggle) when set: a done task is left out of its column when it has
+  /** Hide done (Options' Show done, unticked) when set: a done task is left out of its column when it has
    *  no `completed_at` or finished before this instant, and so is every met milestone. A task
    *  finished at or after it stays, struck through, so one ticked while hiding doesn't vanish under
    *  the pointer. Only Today and later are cut: "Before today" is the folded place to look back.
@@ -394,7 +394,8 @@ export function laneTaskIds(cards: readonly RunwayCard[]): number[] {
 }
 
 /** A milestone that's reached (met, or its status done). The one test every surface asks: the
- *  boards' strike-through, the overlay's check mark, and the Agenda's Hide done. */
+ *  boards' strike-through, the overlay's check mark, and what the Agenda leaves out while Show done
+ *  is unticked. */
 export function milestoneDone(m: Milestone): boolean {
   return m.state === "met" || m.status === "done";
 }
@@ -608,9 +609,9 @@ export type TodayCard = RunwayTaskCard | RunwayMilestoneCard;
 /** The Runway's Today column alone, for the Focus tab's Today panel. It is `placeCards` itself over
  *  the default columns, so Focus and the Agenda place today's plan and deadlines, work rolled
  *  forward, late milestones, and what was ticked off today (struck through, as the Runway shows it
- *  with Hide done off) the same way. Named windows are left out: the panel is today, not the trip
+ *  with Show done ticked) the same way. Named windows are left out: the panel is today, not the trip
  *  that holds it, so a task planned over a window that is running today sits in that window's column
- *  on the Runway but in Today here, and the Runway's Hide done setting does not apply. A stack card
+ *  on the Runway but in Today here, and Options' Show done does not apply. A stack card
  *  is opened into its tasks in this column (a short list has no room for a card that opens), each
  *  keeping its rolled mark. */
 export function todayCards(input: Omit<PlaceInput, "columns" | "hideDoneBefore">): {

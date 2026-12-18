@@ -10,7 +10,6 @@
 // one the board's cards have.
 
 import { useState } from "react";
-import type { RunwayWindow } from "../../../lib/calendarPrefs";
 import {
   cardCount,
   linkedEvent,
@@ -42,16 +41,10 @@ import {
   taskCardItems,
   type RunwayMenuCtx,
 } from "../views/runwayMenu";
-import {
-  DeleteTaskAsk,
-  EventsStrip,
-  MoveMenu,
-  RunwayChrome,
-  WindowDialog,
-} from "../views/runwayParts";
+import { DeleteTaskAsk, EventsStrip, MoveMenu } from "../views/runwayParts";
 
-/** The task open in the editor from a row's edit. A new task is CalendarView's (+ Task, in the
- *  header). */
+/** The task open in the editor from a row's edit. A new task is CalendarView's (the top bar's + New
+ *  task). */
 type Editing = { task: Task } | null;
 
 interface RowCtx extends RunwayMenuCtx {
@@ -73,23 +66,12 @@ const LANES: { lane: TaskLane; label: string }[] = [
 ];
 
 export function TerminalRunway(props: RunwayProps) {
-  const {
-    events,
-    windows,
-    now,
-    colorOf,
-    onWindowsChange,
-    onOpenProject,
-    onEventClick,
-    onShowList,
-    announce,
-    chrome,
-  } = props;
-  const { today, columns, model, strips, showEvents, toggleEvents } = props.runway;
+  const { events, now, colorOf, onEditWindow, onOpenProject, onEventClick, onShowList, announce } =
+    props;
+  const { today, columns, model, strips } = props.runway;
   const { error, cycle, replan, reorder, remove } = useRunwayActions(announce);
   const [editing, setEditing] = useState<Editing>(null);
   const [deleting, setDeleting] = useState<Task | null>(null);
-  const [windowEdit, setWindowEdit] = useState<{ window: RunwayWindow | null } | null>(null);
   // Any column folds, as on the board, and each fold is remembered (one key for both systems).
   const { isFolded, toggle } = useRunwayFolds();
   const isOpenCol = (c: RunwayColumn) => !isFolded(c);
@@ -109,12 +91,6 @@ export function TerminalRunway(props: RunwayProps) {
 
   return (
     <div data-help="calendar-runway" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <RunwayChrome
-        chrome={chrome}
-        showEvents={showEvents}
-        onToggleEvents={toggleEvents}
-        onAddWindow={() => setWindowEdit({ window: null })}
-      />
       {error && (
         <div className="px-4 pt-2">
           <Callout as="p">{error}</Callout>
@@ -125,6 +101,7 @@ export function TerminalRunway(props: RunwayProps) {
           const lanes = model.lanes[c.id] ?? { foreground: [], background: [] };
           const open = isOpenCol(c);
           const count = cardCount(lanes);
+          const { windowId } = c;
           return (
             <section key={c.id} aria-label={c.label}>
               <div className="flex items-baseline gap-2">
@@ -141,16 +118,13 @@ export function TerminalRunway(props: RunwayProps) {
                   ── {c.label} ({count}) {open ? "▾" : "▸"} ──
                 </button>
                 <span className={c.today ? "text-accent-text" : "text-ink4"}>{c.sub}</span>
-                {c.windowId && (
+                {windowId && (
                   <Button
                     variant="tertiary"
                     size="xs"
                     className="font-mono"
                     aria-label={`Edit the window ${c.label}`}
-                    onClick={() => {
-                      const w = windows.find((x) => x.id === c.windowId);
-                      if (w) setWindowEdit({ window: w });
-                    }}
+                    onClick={() => onEditWindow(windowId)}
                   >
                     edit
                   </Button>
@@ -216,14 +190,6 @@ export function TerminalRunway(props: RunwayProps) {
         onClose={() => setEditing(null)}
       />
       <DeleteTaskAsk task={deleting} remove={remove} onClose={() => setDeleting(null)} />
-      <WindowDialog
-        open={windowEdit !== null}
-        window={windowEdit?.window}
-        today={today}
-        windows={windows}
-        onWindowsChange={onWindowsChange}
-        onClose={() => setWindowEdit(null)}
-      />
     </div>
   );
 }

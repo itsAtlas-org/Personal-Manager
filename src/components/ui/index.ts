@@ -20,6 +20,9 @@ export { TONE_TOKEN, TONE_TEXT_TOKEN, TONE_MIX, toneMix, toneSurface, type Tone 
 export { IconButton, type IconButtonProps, type IconButtonVariant } from "./IconButton";
 // "Copy link" beside anything that opens a page in the browser, for when it belongs in another one.
 export { CopyLinkButton, type CopyLinkButtonProps } from "./CopyLinkButton";
+// One button, one ▾ beside it with the other things it can do.
+export { SplitButton, type SplitButtonProps, type SplitButtonRow } from "./SplitButton";
+export { intoPanel, outOfPanel } from "./panelKeys";
 export { Input } from "./Input";
 export { Textarea } from "./Textarea";
 export { Select } from "./Select";
@@ -50,8 +53,8 @@ export { Toggle, type ToggleProps } from "./Toggle";
 export { Tooltip, type TooltipProps } from "./Tooltip";
 // Formatting toolbars' pictograms: the Pinboard note's and the event description's.
 export { BulletIcon, ClearFormatIcon, LinkIcon, NumberIcon } from "./FormatIcons";
-// Icon-only action buttons' pictograms: the calendar header's Refresh and Pop out, the briefing's Refresh.
-export { PopOutIcon, RefreshIcon } from "./ActionIcons";
+// Action buttons' pictograms: the calendar header's Refresh, Pop out and ▾, the briefing's Refresh.
+export { ChevronDownIcon, PopOutIcon, RefreshIcon } from "./ActionIcons";
 export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
 export { NavItem, type NavItemProps } from "./NavItem";
 export { Popover } from "./Popover";

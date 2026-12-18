@@ -274,6 +274,8 @@ describe("form-control edges use --ink4, not --border2", () => {
     "src/components/ConversationTitle.tsx",
     "src/components/DocumentFolders.tsx",
     "src/components/Sidebar.tsx",
+    "src/components/ui/SplitButton.tsx",
+    "src/components/calendar/CalendarOptions.tsx",
     "src/components/calendar/ZoneSearchList.tsx",
     "src/components/calendar/edit/CustomRecurrenceDialog.tsx",
     "src/components/calendar/edit/ReminderList.tsx",

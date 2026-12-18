@@ -6,7 +6,7 @@
 // the focus tab"): the Runway's Today column, read from the task lists. It lists today's plan, the
 // work that rolled over (with the Runway's "planned 2d ago" mark) and late milestones, leaves
 // tomorrow's alone, ticks a task through the task IPC, opens the one TaskEditor on a title or on
-// + Task, says so quietly on an empty day, and reads again on every `tasks://changed`.
+// + New task, says so quietly on an empty day, and reads again on every `tasks://changed`.
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -189,7 +189,7 @@ describe("Today's tasks on Focus", () => {
     expect(ipc.changeTaskStatus).toHaveBeenCalledWith(1, "doing");
   });
 
-  it("opens the editor on a title, and on + Task for a new one today", async () => {
+  it("opens the editor on a title, and on + New task for a new one today", async () => {
     ipc.tasks = [task({ id: 1, title: "Write the brief", do_start: WED })];
     await mount();
     fireEvent.click(screen.getByRole("button", { name: "Write the brief" }));
@@ -198,7 +198,7 @@ describe("Today's tasks on Focus", () => {
     );
     cleanup();
     await mount();
-    fireEvent.click(screen.getByRole("button", { name: "+ Task" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ New task" }));
     expect(screen.getByRole("dialog", { name: "Task editor" }).textContent).toBe(`new on ${WED}`);
   });
 
@@ -216,8 +216,8 @@ describe("Today's tasks on Focus", () => {
     await mount();
     expect(screen.getByText("Nothing planned for today.")).toBeTruthy();
     expect(screen.queryByRole("list")).toBeNull();
-    // + Task is still there: an empty day is the moment to add one.
-    expect(screen.getByRole("button", { name: "+ Task" })).toBeTruthy();
+    // + New task is still there: an empty day is the moment to add one.
+    expect(screen.getByRole("button", { name: "+ New task" })).toBeTruthy();
   });
 
   it("reads again when the task list changes anywhere", async () => {

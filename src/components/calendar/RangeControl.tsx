@@ -15,21 +15,22 @@
 // sanitizeBounds refuses: every offered slot is one it will accept, so a pick can never silently
 // no-op. See ui/Select for the matching WebKitGTK sizing note.
 //
-// The Focus tab's "Upcoming" grid renders this too, narrowed to Work/Day (`ranges`) and pointed at
-// its own bounds store — same editor, same vocabulary, independent windows.
+// Who draws what: the Focus tab's "Upcoming" grid renders the whole control, narrowed to Work/Day
+// (`ranges`) and pointed at its own bounds store. The Calendar's Options menu has the same three
+// ranges as a plain switch and the same fields (`HoursFields`) in place, since a popover inside its
+// popover would be a menu in a menu.
 
-import { sanitizeBounds, type CalendarRange, type RangeBounds } from "../../lib/calendarPrefs";
+import {
+  RANGE_CHOICES,
+  sanitizeBounds,
+  type CalendarRange,
+  type RangeBounds,
+} from "../../lib/calendarPrefs";
 import { resolveRangeBounds } from "../../lib/calendarGeom";
 import { hoursToHM, slots } from "../../lib/calendarEdit/timeSlots";
 import type { Coords } from "../../theme";
 import { cn } from "../ui";
 import { Popover, Select } from "../ui";
-
-const ITEMS: ReadonlyArray<{ value: CalendarRange; label: string; editable: boolean }> = [
-  { value: "work", label: "Work", editable: true },
-  { value: "day", label: "Day", editable: true },
-  { value: "full", label: "24h", editable: false },
-];
 
 /** The narrowest window the geometry accepts, mirroring sanitizeBounds' `endHour - startHour < 1`. */
 const MIN_WINDOW_H = 1;
@@ -57,7 +58,7 @@ export function RangeControl({
   cursor,
   ranges,
 }: Props) {
-  const items = ranges ? ITEMS.filter((it) => ranges.includes(it.value)) : ITEMS;
+  const items = ranges ? RANGE_CHOICES.filter((it) => ranges.includes(it.value)) : RANGE_CHOICES;
   return (
     <div
       className="inline-flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-ink4 p-0.5"
@@ -124,9 +125,6 @@ function RangeEditor({
   onApply: (b: RangeBounds) => void;
   onReset: () => void;
 }) {
-  // Cross-filtered so the pair can never form a window sanitizeBounds would reject.
-  const startSlots = slots(0, 23.5).filter((h) => h <= effective.endHour - MIN_WINDOW_H);
-  const endSlots = slots(0.5, 24).filter((h) => h >= effective.startHour + MIN_WINDOW_H);
   return (
     <Popover
       align="right"
@@ -147,59 +145,80 @@ function RangeEditor({
         </button>
       )}
     >
-      <div className="space-y-2">
-        <label className="flex items-center justify-between gap-3 text-xs text-ink2">
-          <span>Start</span>
-          <Select
-            compact
-            value={String(effective.startHour)}
-            onChange={(e) => {
-              const b = sanitizeBounds({
-                startHour: Number(e.target.value),
-                endHour: effective.endHour,
-              });
-              if (b) onApply(b);
-            }}
-            className="font-mono"
-          >
-            {startSlots.map((h) => (
-              <option key={h} value={h}>
-                {hoursToHM(h)}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label className="flex items-center justify-between gap-3 text-xs text-ink2">
-          <span>End</span>
-          <Select
-            compact
-            value={String(effective.endHour)}
-            onChange={(e) => {
-              const b = sanitizeBounds({
-                startHour: effective.startHour,
-                endHour: Number(e.target.value),
-              });
-              if (b) onApply(b);
-            }}
-            className="font-mono"
-          >
-            {endSlots.map((h) => (
-              <option key={h} value={h}>
-                {hoursToHM(h)}
-              </option>
-            ))}
-          </Select>
-        </label>
-        {isCustom && (
-          <button
-            type="button"
-            onClick={onReset}
-            className="text-[0.6875rem] text-accent-text hover:underline"
-          >
-            Reset to default
-          </button>
-        )}
-      </div>
+      <HoursFields effective={effective} isCustom={isCustom} onApply={onApply} onReset={onReset} />
     </Popover>
+  );
+}
+
+/** A range's first and last hour, and the way back to the default: what the ▾ here opens, and what
+ *  the Calendar's Options menu shows in place. */
+export function HoursFields({
+  effective,
+  isCustom,
+  onApply,
+  onReset,
+}: {
+  effective: RangeBounds;
+  isCustom: boolean;
+  onApply: (b: RangeBounds) => void;
+  onReset: () => void;
+}) {
+  // Cross-filtered so the pair can never form a window sanitizeBounds would reject.
+  const startSlots = slots(0, 23.5).filter((h) => h <= effective.endHour - MIN_WINDOW_H);
+  const endSlots = slots(0.5, 24).filter((h) => h >= effective.startHour + MIN_WINDOW_H);
+  return (
+    <div className="space-y-2">
+      <label className="flex items-center justify-between gap-3 text-xs text-ink2">
+        <span>Start</span>
+        <Select
+          compact
+          value={String(effective.startHour)}
+          onChange={(e) => {
+            const b = sanitizeBounds({
+              startHour: Number(e.target.value),
+              endHour: effective.endHour,
+            });
+            if (b) onApply(b);
+          }}
+          className="font-mono"
+        >
+          {startSlots.map((h) => (
+            <option key={h} value={h}>
+              {hoursToHM(h)}
+            </option>
+          ))}
+        </Select>
+      </label>
+      <label className="flex items-center justify-between gap-3 text-xs text-ink2">
+        <span>End</span>
+        <Select
+          compact
+          value={String(effective.endHour)}
+          onChange={(e) => {
+            const b = sanitizeBounds({
+              startHour: effective.startHour,
+              endHour: Number(e.target.value),
+            });
+            if (b) onApply(b);
+          }}
+          className="font-mono"
+        >
+          {endSlots.map((h) => (
+            <option key={h} value={h}>
+              {hoursToHM(h)}
+            </option>
+          ))}
+        </Select>
+      </label>
+      {isCustom && (
+        <button
+          type="button"
+          onClick={onReset}
+          className="text-[0.6875rem] text-accent-text hover:underline"
+        >
+          Reset to default
+        </button>
+      )}
+    </div>
   );
 }

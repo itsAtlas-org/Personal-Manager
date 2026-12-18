@@ -3,10 +3,12 @@
 
 import { describe, it, expect } from "vitest";
 import {
+  addRowKeys,
   calendarNavKey,
   calendarUndoKey,
   createKeyHint,
   pageKeyHint,
+  taskTip,
   todayKeyHint,
   type NavKeyEvent,
   type UndoKeyEvent,
@@ -198,23 +200,37 @@ describe("calendarNavKey with single-key shortcuts off", () => {
   });
 });
 
-describe("what Today and + New event say of their keys", () => {
+describe("what Today and the add button say of their keys", () => {
   it("names the letters while they are on", () => {
     expect(todayKeyHint()).toEqual({ tip: "Jump to today · t", shortcuts: "t" });
     expect(createKeyHint()).toEqual({
       tip: "New event · c, or Shift+C for a quick event or task",
       shortcuts: "c",
     });
+    // The rows behind the add button's arrow, as they draw the key and as they announce it.
+    expect(addRowKeys("event")).toEqual({ hint: "C", shortcuts: "c" });
+    expect(addRowKeys("quick")).toEqual({ hint: "⇧C", shortcuts: "Shift+C" });
   });
 
   it("names nothing while they are off", () => {
     expect(todayKeyHint(false)).toEqual({ tip: "Jump to today", shortcuts: undefined });
     expect(createKeyHint(false)).toEqual({ tip: "New event", shortcuts: undefined });
+    expect(addRowKeys("event", false)).toBeUndefined();
+    expect(addRowKeys("quick", false)).toBeUndefined();
+  });
+
+  // `c` makes an event in every view, the Agenda too, where the button makes a task.
+  it("+ New task says what c makes, while there is an account and the keys are on", () => {
+    expect(taskTip(true)).toBe("New task · c makes an event");
+    expect(taskTip(true, false)).toBe("New task");
+    expect(taskTip(false)).toBe("New task");
   });
 
   it("only names a key that does something", () => {
     expect(calendarNavKey(key(todayKeyHint().shortcuts!), false)).toBe("today");
     expect(calendarNavKey(key(createKeyHint().shortcuts!), false)).toBe("create");
+    expect(calendarNavKey(key(addRowKeys("event")!.shortcuts), false)).toBe("create");
+    expect(calendarNavKey(key("C", { shiftKey: true }), false)).toBe("quick-create");
   });
 });
 

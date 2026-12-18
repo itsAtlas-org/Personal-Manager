@@ -1,20 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Day/Week grid's top-left gutter corner. Two full-width rows, stacked: the calendar's "+ New
-// event" (`corner`, one line across the whole gutter), then the zone row: a short code over each hour
-// column ("GMT+5:30 · GMT"), which is ONE button. Clicking it opens the zone menu, the one home for
-// adding and removing an extra timezone (it retired #355's hover ✕: a single button can't hold
-// buttons). The codes are the offset, or a letter code like EST where the platform has one, for the
-// week on screen; the city is on hover, in the accessible name and in the menu. The local column
-// stays nearest the grid and is never removable. Widths are rem and come from one string
-// (`gutterWidth`), shared with the hour gutter and the all-day band, so they grow with the Text size
-// and can't drift. Token-driven.
-//
-// "+ New" is in the corner because the corner had room the header didn't: the header's left end now
-// starts with Today.
+// The Day/Week grid's top-left gutter corner: the zone row, a short code over each hour column
+// ("GMT+5:30 · GMT"), which is ONE button. Clicking it opens the zone menu, the one home for adding and
+// removing an extra timezone (it retired #355's hover ✕: a single button can't hold buttons); New time
+// zone… in the top bar's add button opens this same menu. The codes are the offset, or a letter code
+// like EST where the platform has one, for the week on screen; the city is on hover, in the accessible
+// name and in the menu. The local column stays nearest the grid and is never removable. Widths are rem
+// and come from one string (`gutterWidth`), shared with the hour gutter and the all-day band, so they
+// grow with the Text size and can't drift. Token-driven.
 
-import { Fragment, useMemo, type ReactNode } from "react";
+import { Fragment, useMemo } from "react";
 import { deviceTimeZone } from "../../theme";
 import { MAX_EXTRA_ZONES, gutterWidth, localColWidth, zoneColWidth } from "../../lib/calendarPrefs";
 import { cityOf, gutterZoneCode, zoneOption } from "../../lib/zoneLabel";
@@ -33,13 +29,10 @@ interface Props {
   /** When false, the zone row is not offered, for a compact embed (the Focus Upcoming grid) that has
    *  no room for extra zone columns and always runs with `zones = []`. Defaults to true. */
   allowAdd?: boolean;
-  /** Drawn in the first row, across the whole gutter: the calendar's New event. */
-  corner?: ReactNode;
 }
 
-/** The corner: "+ New", then the zone row. Width mirrors the body gutter (local + one column per
- *  extra zone). */
-export function ZoneGutter({ zones, savedZones, onChange, at, allowAdd = true, corner }: Props) {
+/** The corner. Width mirrors the body gutter (local + one column per extra zone). */
+export function ZoneGutter({ zones, savedZones, onChange, at, allowAdd = true }: Props) {
   const local = deviceTimeZone();
   // Extra zones left to right, then this computer's: the order of the columns, local nearest the grid.
   const columns = useMemo(
@@ -57,8 +50,12 @@ export function ZoneGutter({ zones, savedZones, onChange, at, allowAdd = true, c
       : "Add a time zone";
 
   return (
-    <div className="flex shrink-0 flex-col" style={{ width: gutterWidth(zones.length) }}>
-      {corner && <div className="px-0.5">{corner}</div>}
+    // At the foot of the header row, right over the hours the codes are for. The codes sit on their
+    // columns, so they take the whole width; "+ Zone" is a button on its own, with air round it.
+    <div
+      className={cn("flex shrink-0 flex-col justify-end", zones.length > 0 ? "" : "px-1 pb-1")}
+      style={{ width: gutterWidth(zones.length) }}
+    >
       {allowAdd && (
         <Popover
           align="left"
@@ -72,7 +69,8 @@ export function ZoneGutter({ zones, savedZones, onChange, at, allowAdd = true, c
               aria-expanded={open}
               title={title}
               data-help="calendar-zones"
-              // Where focus goes once the keep-home offer is answered (CalendarView).
+              // How CalendarView finds it: focus comes here once the keep-home offer is answered, and
+              // New time zone… in the top bar presses it.
               data-zone-row=""
               className={cn(
                 "flex min-h-[var(--tap-min,24px)] w-full items-stretch rounded-[var(--radius-sm)] font-mono text-[0.5625rem] uppercase leading-none tracking-tight text-ink4 transition hover:bg-surface hover:text-ink",

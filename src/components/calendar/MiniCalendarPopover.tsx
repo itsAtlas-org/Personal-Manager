@@ -6,7 +6,7 @@
 // navigational — it moves the view, it never edits an event. Reuses the Popover primitive and the
 // shared MiniMonth; no colour of its own.
 
-import { Popover } from "../ui";
+import { ChevronDownIcon, Popover } from "../ui";
 import { MonthPicker } from "./parts/MonthPicker";
 
 interface Props {
@@ -35,7 +35,9 @@ export function MiniCalendarPopover({ label, cursor, onPick }: Props) {
           title="Pick a date"
         >
           {label}
-          <span className="text-ink4">⌄</span>
+          <span className="text-ink4">
+            <ChevronDownIcon />
+          </span>
         </button>
       )}
     >

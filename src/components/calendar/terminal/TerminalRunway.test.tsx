@@ -5,8 +5,8 @@
 // The Terminal Runway (PA-2): the same columns and cards as the board, as mono text. `── Today ──`
 // rules with `fg`/`bg` sub-heads, `[ ]`/`[~]`/`[x]` ticks, accent on today alone, every column
 // folding from its rule, each column's events under it, and no pointer drag: a task moves (and
-// moves up or down its lane) from its Move… menu, a stack opens to its whole chain, and windows are
-// added and edited from the same dialog as the board's.
+// moves up or down its lane) from its Move… menu, a stack opens to its whole chain, and a named
+// window asks for the same dialog as the board's.
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -62,33 +62,24 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  for (const el of slots.splice(0)) el.remove();
   vi.clearAllMocks();
   localStorage.clear();
 });
 
-// The header's slot the Runway draws its buttons into (CalendarView holds the model and
-// the header holds the slot): a div on the body, so `screen` finds what lands in it.
-const slots: HTMLElement[] = [];
-function makeSlot(): HTMLElement {
-  const el = document.createElement("div");
-  document.body.appendChild(el);
-  slots.push(el);
-  return el;
-}
-
-/** The Runway as CalendarView mounts it: its model built outside it, and a slot to draw into. */
+/** The Runway as CalendarView mounts it: its model built outside it. */
 function Mounted({
   milestones = [],
   archived = new Set<string>(),
-  chrome,
+  windows = [],
   hideDone = false,
+  showEvents = true,
   ...props
-}: Omit<RunwayProps, "runway" | "chrome"> & {
+}: Omit<RunwayProps, "runway"> & {
   milestones?: Milestone[];
   archived?: ReadonlySet<string>;
-  chrome: HTMLElement | null;
+  windows?: RunwayWindow[];
   hideDone?: boolean;
+  showEvents?: boolean;
 }) {
   const runway = useRunwayModel({
     tasks: props.tasks,
@@ -96,14 +87,15 @@ function Mounted({
     milestones,
     events: props.events,
     archived,
-    windows: props.windows,
+    windows,
     now: props.now,
     hideDone,
     doneCutoff: OPENED,
+    showEvents,
     eventKinds: "all",
     milestoneUids: new Set(),
   });
-  return <TerminalRunway {...props} runway={runway} chrome={chrome} />;
+  return <TerminalRunway {...props} runway={runway} />;
 }
 
 const NOW = new Date(2026, 10, 4, 10, 0);
@@ -145,21 +137,19 @@ function task(over: Partial<Task> = {}): Task {
 function runway(
   over: { tasks?: Task[]; stacks?: TaskStack[]; windows?: RunwayWindow[]; hideDone?: boolean } = {},
 ) {
-  const spies = { onWindowsChange: vi.fn(), announce: vi.fn(), onOpenProject: vi.fn() };
-  const chrome = makeSlot();
+  const spies = { onEditWindow: vi.fn(), announce: vi.fn(), onOpenProject: vi.fn() };
   render(
     <Mounted
       tasks={over.tasks ?? [task()]}
       stacks={over.stacks ?? []}
       events={[]}
-      windows={over.windows ?? []}
+      windows={over.windows}
       hideDone={over.hideDone}
       now={NOW}
-      chrome={chrome}
       {...spies}
     />,
   );
-  return { ...spies, chrome };
+  return spies;
 }
 
 describe("TerminalRunway", () => {
@@ -195,39 +185,25 @@ describe("TerminalRunway", () => {
     expect(section.queryByText("Done one")).toBeNull();
   });
 
-  it("hides and shows the events from the header, as the board does", () => {
-    runway({ tasks: [] });
-    fireEvent.click(screen.getByRole("button", { name: /Hide events/ }));
-    expect(screen.getByRole("button", { name: /Show events/ })).toBeTruthy();
-  });
-
-  it("draws only Hide events and + Window in the header's slot: no count, no next up, no + Task", () => {
-    const { chrome } = runway({
+  it("has no buttons of its own for what the top bar holds, and no count or next up", () => {
+    runway({
       tasks: [
         task({ id: 1, status: "done" }),
         task({ id: 2, title: "Send the deck", effective_deadline: "2026-11-06" }),
       ],
     });
-    // The count and next up are gone (the board's own cards still say "Send the deck").
-    expect(within(chrome).queryByText(/\d+\/\d+ done/)).toBeNull();
-    expect(within(chrome).queryByText(/Next up/)).toBeNull();
-    expect(within(chrome).queryByText("Send the deck")).toBeNull();
-    expect(within(chrome).queryByRole("progressbar")).toBeNull();
-    expect(within(chrome).getByRole("button", { name: /Hide events/ })).toBeTruthy();
-    expect(within(chrome).getByRole("button", { name: /\+ Window/ })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /\+ Task/ })).toBeNull();
-    // None of it is left in the Runway itself.
-    const root = screen
-      .getByRole("region", { name: "Today" })
-      .closest<HTMLElement>('[data-help="calendar-runway"]')!;
-    expect(within(root).queryByText(/Next up/)).toBeNull();
-    expect(within(root).queryByRole("button", { name: /Hide events/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /(Hide|Show) events|window|New task/i }),
+    ).toBeNull();
+    expect(screen.queryByText(/\d+\/\d+ done/)).toBeNull();
+    expect(screen.queryByText(/Next up/)).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
-  it("says nothing about being empty in the header when nothing is planned", () => {
-    const { chrome } = runway({ tasks: [] });
-    expect(within(chrome).queryByText("Nothing planned")).toBeNull();
-    expect(within(chrome).queryByText("0/0 done")).toBeNull();
+  it("says nothing about being empty when nothing is planned", () => {
+    runway({ tasks: [] });
+    expect(screen.queryByText("Nothing planned")).toBeNull();
+    expect(screen.queryByText("0/0 done")).toBeNull();
   });
 
   it("has no pointer drag: nothing is marked to drag or drop on", () => {
@@ -263,21 +239,6 @@ describe("TerminalRunway", () => {
     fireEvent.click(stack);
     expect(screen.getByText("Book the slot")).toBeTruthy();
     expect(screen.getByText("Fill the form")).toBeTruthy();
-  });
-
-  it("adds a window from the same dialog as the board's", () => {
-    const { onWindowsChange } = runway();
-    // Terminal's buttons read `[ + Window ]`.
-    fireEvent.click(screen.getByRole("button", { name: /\+ Window/ }));
-    const dialog = screen.getByRole("dialog", { name: "New window" });
-    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Sprint" } });
-    const end = within(dialog).getByLabelText<HTMLInputElement>("Last day");
-    end.focus();
-    fireEvent.change(end, { target: { value: "06-11-2026" } });
-    fireEvent.blur(end);
-    fireEvent.click(within(dialog).getByRole("button", { name: /Add window/ }));
-    const [saved] = onWindowsChange.mock.calls[0][0] as RunwayWindow[];
-    expect(saved).toMatchObject({ label: "Sprint", start: "2026-11-04", end: "2026-11-06" });
   });
 
   it("folds any column from its rule, not only Before today", () => {
@@ -357,7 +318,6 @@ describe("TerminalRunway", () => {
       <Mounted
         tasks={[]}
         stacks={[]}
-        chrome={makeSlot()}
         milestones={[
           {
             id: 1,
@@ -376,9 +336,8 @@ describe("TerminalRunway", () => {
           },
         ]}
         events={[standup]}
-        windows={[]}
         now={NOW}
-        onWindowsChange={vi.fn()}
+        onEditWindow={vi.fn()}
         onEventClick={onEventClick}
         announce={vi.fn()}
       />,
@@ -391,6 +350,22 @@ describe("TerminalRunway", () => {
     // A milestone shows its date in its tone, not only once it's late.
     const tomorrow = within(screen.getByRole("region", { name: "Tomorrow" })).getByText("tomorrow");
     expect(tomorrow.className).toContain("text-st-look");
+    cleanup();
+
+    // With Show events off, as on the board.
+    render(
+      <Mounted
+        tasks={[]}
+        stacks={[]}
+        events={[standup]}
+        showEvents={false}
+        now={NOW}
+        onEditWindow={vi.fn()}
+        announce={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("region", { name: "Today" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Events, Today" })).toBeNull();
   });
 
   it("moves a task up its lane from the Move… menu, the Terminal's way to reorder", async () => {
@@ -445,14 +420,14 @@ describe("TerminalRunway", () => {
   });
 
   it("shows a window as its own rule, with an edit beside it", () => {
-    runway({
+    const { onEditWindow } = runway({
       tasks: [task({ do_start: "2026-11-11" })],
       windows: [{ id: "w1", label: "Trip", start: "2026-11-10", end: "2026-11-12" }],
     });
     const trip = screen.getByRole("region", { name: "Trip" });
     expect(within(trip).getByText("Draft the deck")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Edit the window Trip" }));
-    expect(screen.getByRole("dialog", { name: "Edit window" })).toBeTruthy();
+    expect(onEditWindow).toHaveBeenCalledWith("w1");
   });
 });
 

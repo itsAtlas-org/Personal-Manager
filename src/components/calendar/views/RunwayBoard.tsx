@@ -16,7 +16,6 @@
 // event only opens its details.
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import type { RunwayWindow } from "../../../lib/calendarPrefs";
 import { deadlineInfo, STACK_KIND_LABEL, TONE_CLASS } from "../../../lib/tasks";
 import {
   cardCount,
@@ -61,7 +60,7 @@ import {
   taskCardItems,
   type RunwayMenuCtx,
 } from "./runwayMenu";
-import { DeleteTaskAsk, EventsStrip, MoveMenu, RunwayChrome, WindowDialog } from "./runwayParts";
+import { DeleteTaskAsk, EventsStrip, MoveMenu } from "./runwayParts";
 import {
   useRunwayDrag,
   type RunwayDrag,
@@ -77,7 +76,8 @@ const LANES: { lane: TaskLane; label: string }[] = [
   { lane: "background", label: "Background" },
 ];
 
-/** The task open in the editor from a card's ✎. A new task is CalendarView's (+ Task, in the header). */
+/** The task open in the editor from a card's ✎. A new task is CalendarView's (the top bar's + New
+ *  task). */
 type Editing = { task: Task } | null;
 
 /** What every card needs from the board (its menu's part is `RunwayMenuCtx`). */
@@ -105,21 +105,18 @@ export function RunwayBoard(props: RunwayProps) {
     tasks,
     stacks,
     events,
-    windows,
     now,
     colorOf,
-    onWindowsChange,
+    onEditWindow,
     onOpenProject,
     onEventClick,
     onShowList,
     announce,
-    chrome,
   } = props;
-  const { today, columns, model, strips, showEvents, toggleEvents } = props.runway;
+  const { today, columns, model, strips } = props.runway;
   const { error, cycle, replan, reorder, remove } = useRunwayActions(announce);
   const [editing, setEditing] = useState<Editing>(null);
   const [deleting, setDeleting] = useState<Task | null>(null);
-  const [windowEdit, setWindowEdit] = useState<{ window: RunwayWindow | null } | null>(null);
   const { isFolded, toggle: toggleFold } = useRunwayFolds();
   const rootRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -208,12 +205,6 @@ export function RunwayBoard(props: RunwayProps) {
       data-help="calendar-runway"
       className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto", drag.dragging && "select-none")}
     >
-      <RunwayChrome
-        chrome={chrome}
-        showEvents={showEvents}
-        onToggleEvents={toggleEvents}
-        onAddWindow={() => setWindowEdit({ window: null })}
-      />
       {error && (
         <div className="px-4 pt-2">
           <Callout as="p">{error}</Callout>
@@ -223,25 +214,21 @@ export function RunwayBoard(props: RunwayProps) {
         ref={gridRef}
         className={cn("flex gap-3 p-3", narrow ? "flex-col" : "flex-wrap items-start")}
       >
-        {columns.map((c) => (
-          <ColumnView
-            key={c.id}
-            column={c}
-            lanes={model.lanes[c.id] ?? { foreground: [], background: [] }}
-            folded={isFolded(c)}
-            narrow={narrow}
-            onToggle={() => toggleFold(c)}
-            onEditWindow={
-              c.windowId
-                ? () => {
-                    const w = windows.find((x) => x.id === c.windowId);
-                    if (w) setWindowEdit({ window: w });
-                  }
-                : undefined
-            }
-            ctx={ctx}
-          />
-        ))}
+        {columns.map((c) => {
+          const { windowId } = c;
+          return (
+            <ColumnView
+              key={c.id}
+              column={c}
+              lanes={model.lanes[c.id] ?? { foreground: [], background: [] }}
+              folded={isFolded(c)}
+              narrow={narrow}
+              onToggle={() => toggleFold(c)}
+              onEditWindow={windowId ? () => onEditWindow(windowId) : undefined}
+              ctx={ctx}
+            />
+          );
+        })}
       </div>
       <ParkedShelf cards={model.parked} ctx={ctx} />
       <TaskEditor
@@ -250,14 +237,6 @@ export function RunwayBoard(props: RunwayProps) {
         onClose={() => setEditing(null)}
       />
       <DeleteTaskAsk task={deleting} remove={remove} onClose={() => setDeleting(null)} />
-      <WindowDialog
-        open={windowEdit !== null}
-        window={windowEdit?.window}
-        today={today}
-        windows={windows}
-        onWindowsChange={onWindowsChange}
-        onClose={() => setWindowEdit(null)}
-      />
     </div>
   );
 }

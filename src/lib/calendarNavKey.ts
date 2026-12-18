@@ -52,8 +52,8 @@ const PAGE_KEYS: { key: string; glyph: string; nav: "prev" | "next"; vertical?: 
 const isCharacterKey = (key: string) => key.length === 1;
 
 /** The Calendar's other single-letter shortcuts: `t` jumps to today, `c` starts a new event (and
- *  Shift+C the quick one). One table for the decision and for what the Today and + New event
- *  controls say of them. */
+ *  Shift+C the quick one). One table for the decision and for what the Today and add buttons say of
+ *  them. */
 const LETTER_KEYS = { today: "t", create: "c" } as const;
 
 /** What the Today button says of its key: the tooltip, and `aria-keyshortcuts` (none when
@@ -78,6 +78,25 @@ export function createKeyHint(characterKeys = true): {
         shortcuts: LETTER_KEYS.create,
       }
     : { tip: "New event", shortcuts: undefined };
+}
+
+/** What + New task's tooltip says. No key makes a task, and `c` still makes an event where + New task
+ *  is the button, so it says that, while there is a calendar account for `c` to work with. */
+export function taskTip(events: boolean, characterKeys = true): string {
+  return events && characterKeys ? `New task · ${LETTER_KEYS.create} makes an event` : "New task";
+}
+
+/** The same two keys as the add button's list draws them beside New event and Quick event or task,
+ *  and as `aria-keyshortcuts` names them. Nothing while the single-key shortcuts are off. */
+export function addRowKeys(
+  action: "event" | "quick",
+  characterKeys = true,
+): { hint: string; shortcuts: string } | undefined {
+  if (!characterKeys) return undefined;
+  const upper = LETTER_KEYS.create.toUpperCase();
+  return action === "event"
+    ? { hint: upper, shortcuts: LETTER_KEYS.create }
+    : { hint: `⇧${upper}`, shortcuts: `Shift+${upper}` };
 }
 
 /** What a ‹ or › button says of its keys: the glyphs for a tooltip ("←, ↑, k or p") and the key names
