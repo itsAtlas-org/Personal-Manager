@@ -507,6 +507,9 @@ function clampSlot(frame: NavMoveFrame, slot: NavSlot): NavSlot {
  *  lands above. (A drag aims at the nearer end already: its marks for the pair sit at the pair's
  *  middle.) */
 function outsideUnits(frame: NavMoveFrame, slot: NavSlot): NavSlot {
+  // Where the tab already is stays where it is, even between the pair (a placement from before this
+  // rule): a put-back is no move, and `clampSlot` gives the same slot however often it runs.
+  if (slot.pinned === frame.from.pinned && slot.index === frame.from.index) return slot;
   const list = slot.pinned ? frame.pinned : frame.rest;
   const group = list[slot.index]?.group;
   if (group === undefined || list[slot.index - 1]?.group !== group) return slot;
@@ -567,7 +570,8 @@ function placeIn(
 /** Move `id` (and its group) to `slot`. Into the pinned group pins it there; out of it unpins it, so
  *  a drag and the menu's Pin are one idea, not two orderings. A tab put in the sidebar is un-hidden
  *  (only a hand-edited value can have a shown tab hidden too). A move to where the tab already is
- *  returns `placement` itself, so the caller can tell nothing changed. */
+ *  returns `placement` itself, so the caller can tell nothing changed, unless the move joins a group
+ *  that another tab had parted. */
 export function moveEntry(
   placement: NavPlacement,
   entries: readonly NavEntryDef[],
@@ -578,7 +582,13 @@ export function moveEntry(
   const frame = navMoveFrame(entries, placement, ctx, id);
   if (!frame) return placement;
   const to = clampSlot(frame, slot);
-  if (to.pinned === frame.from.pinned && to.index === frame.from.index) return placement;
+  // Where the tab already is: no move, unless its group mates are apart (another tab dropped between
+  // Review and Teach before that was refused). Then the same place still joins them, so the drop the
+  // line showed isn't put back.
+  const unchanged = to.pinned === frame.from.pinned && to.index === frame.from.index;
+  if (unchanged && unitTogether(resolveNav(entries, placement, ctx).shown, frame.unit)) {
+    return placement;
+  }
   const ids = frame.unit.map((e) => e.id as string);
   const hidden = without(placement.hidden, ids);
   if (to.pinned) {
@@ -589,6 +599,16 @@ export function moveEntry(
   const order = placeIn(fullOrder(placement.order, entries), ids, frame.rest, to.index);
   const next: NavPlacement = { hidden, pinned: without(placement.pinned, ids) };
   return orderChangesAnything(order, entries) ? { ...next, order } : next;
+}
+
+/** Whether the tabs of `unit` that show sit side by side in the sidebar (a hidden tab between them
+ *  doesn't part them: it isn't drawn). */
+function unitTogether(shown: readonly NavEntryDef[], unit: readonly NavEntryDef[]): boolean {
+  const at = unit
+    .map((u) => shown.findIndex((e) => e.id === u.id))
+    .filter((i) => i >= 0)
+    .sort((a, b) => a - b);
+  return at.every((i, k) => k === 0 || i === at[k - 1] + 1);
 }
 
 /** The stored order with every entry it doesn't list after it, in canonical order: what the
