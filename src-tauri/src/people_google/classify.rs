@@ -25,7 +25,7 @@ use serde_json::Value;
 /// The request a verdict is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
-    /// `people.get`, `people:batchGet`, `people/me`, `contactGroups.get`.
+    /// `people.get`, `people:batchGet`, `contactGroups.get`.
     Get,
     /// `people.connections.list` (and `contactGroups.list`): a read whose sync token can expire.
     List,

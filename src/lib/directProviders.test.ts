@@ -15,6 +15,7 @@ import {
   directPickerRows,
   directReady,
   effortAfterModelChange,
+  effortCaption,
   effortCoercedLine,
   effortLabel,
   effortOptions,
@@ -149,6 +150,106 @@ describe("effort levels", () => {
     expect(effortCoercedLine("background", TERRA, "low")).toBe(
       "Effort is now Medium. GPT-6.1 Terra doesn't have Low.",
     );
+  });
+});
+
+// Bobby (3.221): Sonnet showed "Model default (High)" for Chat but "Low (PM's default)" and no
+// Model default for Background, with nothing saying why. The line under the row says it.
+describe("the effort line under a row", () => {
+  const WHAT = "Effort is how hard the model thinks.";
+
+  it("Chat on its default names the model's own level, the one in the option's brackets", () => {
+    expect(effortCaption("chat", SONNET, null)).toBe(
+      `${WHAT} Chat uses the model's own default, High, unless you pick one.`,
+    );
+    for (const model of [SONNET, OPUS, FABLE, HAIKU, FLASH, PRO]) {
+      const named = /\((.+)\)/.exec(effortOptions("chat", model)[0].label)?.[1];
+      expect(named, model.name).toBeTruthy();
+      expect(effortCaption("chat", model, null), model.name).toBe(
+        `${WHAT} Chat uses the model's own default, ${named}, unless you pick one.`,
+      );
+    }
+  });
+
+  it("OpenAI's bare Model default names no level", () => {
+    expect(effortOptions("chat", LUNA)[0].label).toBe("Model default");
+    for (const model of [SOL, LUNA, TERRA]) {
+      expect(effortCaption("chat", model, null), model.name).toBe(
+        `${WHAT} Chat uses the model's own default unless you pick one.`,
+      );
+    }
+  });
+
+  it("Background on PM's default says why Low, and which level is the model's own", () => {
+    expect(effortCaption("background", SONNET, "low")).toBe(
+      `${WHAT} Background work runs on Low to stay quick and cheap. Pick High for the model's own default.`,
+    );
+    expect(effortCaption("background", OPUS, "low")).toBe(
+      `${WHAT} Background work runs on Low to stay quick and cheap. Pick Medium for the model's own default.`,
+    );
+    // The backend stores Background's default by name; a row that somehow holds none reads the same.
+    expect(effortCaption("background", SONNET, null)).toBe(
+      effortCaption("background", SONNET, "low"),
+    );
+    expect(effortCaption("background", FLASH, "low")).toBe(
+      `${WHAT} Background work runs on Low to stay quick and cheap. Pick Medium for the model's own default.`,
+    );
+    // Flash-Lite's own default (Minimal) is below PM's, and still named.
+    expect(effortCaption("background", FLASH_LITE, "low")).toBe(
+      `${WHAT} Background work runs on Low to stay quick and cheap. Pick Minimal for the model's own default.`,
+    );
+    // OpenAI's own default isn't named anywhere, so nothing to point at; a model with no Low starts
+    // on its lowest level.
+    expect(effortCaption("background", LUNA, "low")).toBe(
+      `${WHAT} Background work runs on Low to stay quick and cheap.`,
+    );
+    expect(effortCaption("background", TERRA, "medium")).toBe(
+      `${WHAT} Background work runs on Medium to stay quick and cheap.`,
+    );
+  });
+
+  it("a level the person chose is named, for either role", () => {
+    // The model's own level, picked by name: said to be its default, which is what Model default
+    // would have meant.
+    expect(effortCaption("chat", SONNET, "high")).toBe(
+      `${WHAT} Chat uses High, your choice, which is also the model's own default.`,
+    );
+    expect(effortCaption("chat", SOL, "xhigh")).toBe(`${WHAT} Chat uses Extra high, your choice.`);
+    expect(effortCaption("background", SONNET, "medium")).toBe(
+      `${WHAT} Background work uses Medium, your choice.`,
+    );
+    expect(effortCaption("background", FLASH_LITE, "minimal")).toBe(
+      `${WHAT} Background work uses Minimal, your choice, which is also the model's own default.`,
+    );
+    expect(effortCaption("background", SONNET, "high")).toBe(
+      `${WHAT} Background work uses High, your choice, which is also the model's own default.`,
+    );
+  });
+
+  it("folds in Haiku's thinking-off line, for Background only, whatever the level", () => {
+    expect(effortCaption("background", HAIKU, "low")).toBe(
+      `${WHAT} Background work runs on Low to stay quick and cheap. Pick Medium for the model's own default. Low also switches Haiku's thinking off.`,
+    );
+    expect(effortCaption("background", HAIKU, "high")).toBe(
+      `${WHAT} Background work uses High, your choice. Low also switches Haiku's thinking off.`,
+    );
+    expect(effortCaption("chat", HAIKU, null)).not.toMatch(/thinking off/);
+    expect(effortCaption("background", SONNET, "low")).not.toMatch(/thinking off/);
+  });
+
+  it("never names one provider on another's rows, and says nothing without levels", () => {
+    for (const model of [FLASH, FLASH_LITE, PRO, SOL, LUNA, TERRA]) {
+      for (const [role, level] of [
+        ["chat", null],
+        ["chat", "high"],
+        ["background", "low"],
+        ["background", "high"],
+      ] as const) {
+        expect(effortCaption(role, model, level)).not.toMatch(/Claude|Anthropic|Haiku|Sonnet/);
+      }
+    }
+    expect(effortCaption("chat", undefined, null)).toBeNull();
+    expect(effortCaption("background", { ...SONNET, effort_levels: [] }, "low")).toBeNull();
   });
 });
 

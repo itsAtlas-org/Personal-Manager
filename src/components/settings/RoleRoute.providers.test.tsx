@@ -85,15 +85,20 @@ describe("Fable's warning", () => {
     expect(within(sonnet).queryByText(FABLE.note as string)).toBeNull();
   });
 
-  it("is tied to the row's own effort control, and an undescribed row has nothing to read", () => {
+  it("is tied to the row's own effort control, beside its effort line; a row without one reads only that line", () => {
     show([claude(FABLE), claude(SONNET), orRow("a/one")], directState({ view: anthropicView() }));
     const note = screen.getByText(FABLE.note as string);
-    expect(screen.getByLabelText(`Effort for ${FABLE.name}`).getAttribute("aria-describedby")).toBe(
-      note.id,
-    );
-    expect(
-      screen.getByLabelText(`Effort for ${SONNET.name}`).getAttribute("aria-describedby"),
-    ).toBeNull();
+    const read = (label: string) =>
+      (screen.getByLabelText(label).getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent);
+    expect(read(`Effort for ${FABLE.name}`)).toEqual([
+      note.textContent,
+      "Effort is how hard the model thinks. Chat uses the model's own default, High, unless you pick one.",
+    ]);
+    expect(read(`Effort for ${SONNET.name}`)).toEqual([
+      "Effort is how hard the model thinks. Chat uses the model's own default, High, unless you pick one.",
+    ]);
   });
 
   it("is on the same line for the Background role", () => {
@@ -106,9 +111,13 @@ describe("Fable's warning", () => {
     const view = geminiView({ models: [noted, FLASH_LITE, PRO] });
     show([geminiRow({ warning: "Preview model." }), orRow("a/one")], stateWith([view]));
     expect(screen.queryByText("Preview model.")).toBeNull();
-    expect(
-      screen.getByLabelText(`Effort for ${FLASH.name}`).getAttribute("aria-describedby"),
-    ).toBeNull();
+    // Only the effort line describes the control: no note.
+    const ids = (
+      screen.getByLabelText(`Effort for ${FLASH.name}`).getAttribute("aria-describedby") ?? ""
+    ).split(" ");
+    expect(ids.map((id) => document.getElementById(id)?.textContent)).toEqual([
+      "Effort is how hard the model thinks. Chat uses the model's own default, Medium, unless you pick one.",
+    ]);
   });
 });
 
@@ -157,13 +166,58 @@ describe("a row's effort is its model's own levels", () => {
   it("says Low also switches Haiku's thinking off, for Background on Haiku only", () => {
     const dp = directState({ view: anthropicView() });
     show([claude(HAIKU), orRow("a/one")], dp, "background");
-    expect(screen.getByText("Low also switches Haiku's thinking off.")).toBeTruthy();
+    expect(screen.getByText(/Low also switches Haiku's thinking off\.$/)).toBeTruthy();
     cleanup();
     show([claude(HAIKU), orRow("a/one")], dp, "chat");
     expect(screen.queryByText(/thinking off/)).toBeNull();
     cleanup();
     show([claude(SONNET), orRow("a/one")], dp, "background");
     expect(screen.queryByText(/thinking off/)).toBeNull();
+  });
+});
+
+// Bobby (3.221): "can this just be explained?" The line under each effort control says what the
+// choice means, from the level the row runs on, and the control reads it when focused.
+describe("the effort line under a row", () => {
+  const dp = directState({ view: anthropicView() });
+  const lineFor = (label: string) => {
+    const ids = (screen.getByLabelText(label).getAttribute("aria-describedby") ?? "").split(" ");
+    return document.getElementById(ids[ids.length - 1])?.textContent;
+  };
+
+  it("says what Chat's and Background's defaults are, and names Sonnet's own", () => {
+    show([claude(SONNET), orRow("a/one")], dp, "chat");
+    expect(lineFor(`Effort for ${SONNET.name}`)).toBe(
+      "Effort is how hard the model thinks. Chat uses the model's own default, High, unless you pick one.",
+    );
+    cleanup();
+    // The backend stores Background's default by name.
+    show([claude(SONNET, { effort: "low" }), orRow("a/one")], dp, "background");
+    expect(lineFor(`Effort for ${SONNET.name}`)).toBe(
+      "Effort is how hard the model thinks. Background work runs on Low to stay quick and cheap. Pick High for the model's own default.",
+    );
+    expect(screen.getAllByText(/^Effort is how hard/)).toHaveLength(1);
+  });
+
+  it("names a level the person chose", () => {
+    show([claude(SONNET, { effort: "max" }), orRow("a/one")], dp, "chat");
+    expect(lineFor(`Effort for ${SONNET.name}`)).toBe(
+      "Effort is how hard the model thinks. Chat uses Max, your choice.",
+    );
+    cleanup();
+    show([claude(SONNET, { effort: "medium" }), orRow("a/one")], dp, "background");
+    expect(lineFor(`Effort for ${SONNET.name}`)).toBe(
+      "Effort is how hard the model thinks. Background work uses Medium, your choice.",
+    );
+  });
+
+  it("is on a Gemini row in the same words, and on no OpenRouter row", () => {
+    show([geminiRow(), orRow("a/one")], stateWith([geminiView()]));
+    expect(lineFor(`Effort for ${FLASH.name}`)).toBe(
+      "Effort is how hard the model thinks. Chat uses the model's own default, Medium, unless you pick one.",
+    );
+    const [, openRouter] = screen.getAllByRole("listitem");
+    expect(within(openRouter).queryByText(/^Effort is how hard/)).toBeNull();
   });
 });
 

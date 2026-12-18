@@ -8,9 +8,10 @@
 //! **Writing to Google (spec 7.5, I-40).** This module is also the one home of what PM sends: the
 //! user's answers, the "In Google Contacts" switch and the waiting counts are commands here (each
 //! only queues work in the store, in [`crate::contacts_sync::answers`]), and `contacts_io`, private
-//! to this file, is the only code that sends a change to Google Contacts (consent time also reads
-//! `people/me` with a GET of its own, before a token is saved), with the dev allow-list enforced
-//! there. `scripts/check-contacts-write-fence.mjs` keeps every name of it out of the model paths.
+//! to this file, is the only code that sends a change to Google Contacts (consent time also asks
+//! Google's userinfo endpoint which account signed in, with a GET of its own, before a token is
+//! saved), with the dev allow-list enforced there. `scripts/check-contacts-write-fence.mjs` keeps
+//! every name of it out of the model paths.
 //!
 //! Every command belongs to the main window (the Undo strips and confirmations are there), and
 //! every one that signs in, signs out or forgets is the vault owner's, like every connector change.
@@ -95,12 +96,13 @@ fn require_same_store(state: &AppState, epoch: u64) -> Result<()> {
 
 /// Link a Google account for Contacts, in the mode the user chose (Copy once or Keep in sync).
 ///
-/// Asks Google for reading only (`contacts.readonly` and the address scope), through Google's own
-/// account chooser, and classifies the consent before anything is saved: the read box unticked saves
-/// nothing, and another account than `email` (when the user is reconnecting a known one) is refused.
-/// The account's address is read with `people/me` and no `sources`, which is also how a first link,
-/// which expects nobody, learns who signed in. `client_id` and `client_secret` sign in through the
-/// account's own Cloud project (an Advanced-Protection account), as Calendar's connect does.
+/// Asks Google for reading only (`contacts.readonly`, plus the address scope and `openid`), through
+/// Google's own account chooser, and classifies the consent before anything is saved: the read box
+/// unticked saves nothing, and another account than `email` (when the user is reconnecting a known
+/// one) is refused. The account's address is read from Google's OpenID Connect userinfo endpoint,
+/// which is also how a first link, which expects nobody, learns who signed
+/// in. `client_id` and `client_secret` sign in through the account's own Cloud project (an
+/// Advanced-Protection account), as Calendar's connect does.
 ///
 /// A read-only link turns sending off even when the account had it: only the sending consent
 /// ([`ask_contacts_sending_consent`]) turns it on. The people in PM and their links to Google are
@@ -150,7 +152,8 @@ pub async fn link_google_contacts(
         (None, None) => google::run_consent(&app, &scopes, "Google Contacts").await?,
     };
     let granted = token.scope.clone().unwrap_or_default();
-    // Which account signed in is read through `people/me`, so only with the read scope.
+    // Which account signed in is asked only once the read box was ticked: without it nothing is
+    // saved anyway, and the user hears about that box rather than the address.
     let signed_in_as = if google::scope_set_has(&granted, google::CONTACTS_READONLY_SCOPE) {
         Some(contacts_accounts::fetch_signed_in_address(&token).await?)
     } else {

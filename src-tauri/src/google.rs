@@ -50,8 +50,7 @@ pub const SHEETS_SCOPE: &str = "https://www.googleapis.com/auth/spreadsheets.rea
 /// ([`merges_granted_scopes`]).
 pub const DRIVE_FILE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 /// Read-only Contacts scope: every Contacts link asks for it, and People copies from Google through
-/// it (the People API's `connections.list` and `contactGroups.list`). It can't change anything. It
-/// is also the scope the account's address is read through, beside [`USERINFO_EMAIL_SCOPE`].
+/// it (the People API's `connections.list` and `contactGroups.list`). It can't change anything.
 pub const CONTACTS_READONLY_SCOPE: &str = "https://www.googleapis.com/auth/contacts.readonly";
 /// The Contacts **write** scope, whose wording on Google's screen is "see, edit, download, and
 /// permanently delete your contacts". Asked for only by the per-account "Send my PM changes to
@@ -59,10 +58,16 @@ pub const CONTACTS_READONLY_SCOPE: &str = "https://www.googleapis.com/auth/conta
 /// Holding it is not enough to send: `crate::contacts_accounts` also requires the user's own switch.
 pub const CONTACTS_SCOPE: &str = "https://www.googleapis.com/auth/contacts";
 /// The signed-in address, a non-sensitive scope. A contacts-only token has no calendar or Drive
-/// listing to learn its account from, so every Contacts consent asks for it and PM reads the address
-/// from `people/me` (the People API accepts it there), then compares it with the account the user
-/// meant before anything is saved.
+/// listing to learn its account from, so every Contacts consent asks for it, with [`OPENID_SCOPE`],
+/// and PM reads the address from Google's OpenID Connect userinfo endpoint
+/// (`crate::contacts_accounts`), then compares it with the account the user meant before anything is
+/// saved. A token's `scope` may name it this way or by its short alias, `email`; both count.
 pub const USERINFO_EMAIL_SCOPE: &str = "https://www.googleapis.com/auth/userinfo.email";
+/// OpenID Connect's own scope. With [`USERINFO_EMAIL_SCOPE`] it is the pair Google documents for its
+/// userinfo endpoint; both are sign-in scopes, not data permissions, so asking for `openid` adds no
+/// new kind of access. The People API's `people/me` is not used for this: Google is widely reported
+/// to refuse it to a token without the `profile` scope, which PM has no reason to ask for.
+pub const OPENID_SCOPE: &str = "openid";
 /// The keychain key for the Calendar service's token — passed into the per-service token
 /// helpers below (the connector-generic flow takes a key so Drive accounts get their own).
 pub const CALENDAR_TOKEN_KEY: &str = secrets::GOOGLE_TOKEN_CALENDAR;
@@ -74,15 +79,16 @@ pub fn calendar_editing_scopes() -> String {
     format!("{CALENDAR_SCOPE} {CALENDAR_EVENTS_SCOPE}")
 }
 
-/// The scope set of a Contacts link: read-only, plus the address scope. Contacts consents never ask
-/// Google to fold in earlier grants ([`merges_granted_scopes`]), so each states everything it needs.
+/// The scope set of a Contacts link: read-only, plus the address and `openid` scopes that say which
+/// account signed in. Contacts consents never ask Google to fold in earlier grants
+/// ([`merges_granted_scopes`]), so each states everything it needs.
 pub fn contacts_link_scopes() -> String {
-    format!("{CONTACTS_READONLY_SCOPE} {USERINFO_EMAIL_SCOPE}")
+    format!("{CONTACTS_READONLY_SCOPE} {USERINFO_EMAIL_SCOPE} {OPENID_SCOPE}")
 }
 
 /// The scope set of the "Send my PM changes to Google" consent: read and write, stated in full.
 pub fn contacts_sending_scopes() -> String {
-    format!("{CONTACTS_READONLY_SCOPE} {CONTACTS_SCOPE} {USERINFO_EMAIL_SCOPE}")
+    format!("{CONTACTS_READONLY_SCOPE} {CONTACTS_SCOPE} {USERINFO_EMAIL_SCOPE} {OPENID_SCOPE}")
 }
 
 /// Whether the space-separated scope set `scopes` (a token's granted `scope`, or a consent request)
@@ -502,9 +508,10 @@ pub async fn get_json_with_token(token: &Token, url: &str) -> Result<serde_json:
 }
 
 /// As [`get_json_with_token`], but hands back the status and the body text whatever the status, and
-/// never builds an error from the body. For a caller whose body can hold a person's data (the People
-/// API's): it reads what it needs out of a success and answers a failure in fixed words of its own,
-/// where [`json_or_err`] would copy the start of Google's reply into the error.
+/// never builds an error from the body. For a caller whose body can hold a person's data (the
+/// userinfo reply that names a Contacts account): it reads what it needs out of a success and
+/// answers a failure in fixed words of its own, where [`json_or_err`] would copy the start of
+/// Google's reply into the error.
 pub async fn get_raw_with_token(token: &Token, url: &str) -> Result<(u16, String)> {
     let resp = http()?
         .get(url)
@@ -1016,6 +1023,7 @@ mod tests {
             (CONTACTS_READONLY_SCOPE, false),
             (CONTACTS_SCOPE, false),
             (USERINFO_EMAIL_SCOPE, false),
+            (OPENID_SCOPE, false),
             (link.as_str(), false),
             (sending.as_str(), false),
             // A scope nobody listed, an empty request and a mixed one never merge.
@@ -1036,21 +1044,28 @@ mod tests {
         assert!(scope_set_has(&editing, CALENDAR_EVENTS_SCOPE));
     }
 
-    /// The link asks to read and to learn the address; sending asks for both again and the write
-    /// scope, stated in full, in the order the consent screen lists them.
+    /// The link asks to read and to learn the address (the address scope and `openid`, the pair
+    /// Google's userinfo endpoint answers to); sending asks for all of them again and the write
+    /// scope, stated in full.
     #[test]
     fn the_contacts_consents_state_their_whole_scope_sets() {
         assert_eq!(
             contacts_link_scopes(),
             "https://www.googleapis.com/auth/contacts.readonly \
-             https://www.googleapis.com/auth/userinfo.email"
+             https://www.googleapis.com/auth/userinfo.email \
+             openid"
         );
         assert_eq!(
             contacts_sending_scopes(),
             "https://www.googleapis.com/auth/contacts.readonly \
              https://www.googleapis.com/auth/contacts \
-             https://www.googleapis.com/auth/userinfo.email"
+             https://www.googleapis.com/auth/userinfo.email \
+             openid"
         );
+        for scopes in [contacts_link_scopes(), contacts_sending_scopes()] {
+            assert!(scope_set_has(&scopes, USERINFO_EMAIL_SCOPE), "{scopes}");
+            assert!(scope_set_has(&scopes, OPENID_SCOPE), "{scopes}");
+        }
         // The link never asks for the write scope; `contacts` is not a prefix match of the read one.
         assert!(!scope_set_has(&contacts_link_scopes(), CONTACTS_SCOPE));
         assert!(scope_set_has(&contacts_sending_scopes(), CONTACTS_SCOPE));

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { useHelp } from "../../lib/help";
 import { getTimeZoneSetting, setTimeZone, setTimeZoneMode } from "../../lib/ipc";
@@ -13,7 +13,7 @@ import {
   zoneWasText,
 } from "../../lib/timeZoneMode";
 import type { TimeZoneMode } from "../../lib/types";
-import { locationStatusText } from "../../lib/travelCheck";
+import { canCheckLocationAgain, locationStatusText } from "../../lib/travelCheck";
 import { useNowTick } from "../../lib/useNowTick";
 import { focusViewPrefsAreDefault, resetFocusViewPrefs } from "../../lib/focusPrefs";
 import {
@@ -185,12 +185,23 @@ export function GeneralSettings() {
   // it stays visible; what the switch does folds into the section's info.
   const travelLocation = userTime?.travelLocation;
   const setTravelLocationOn = userTime?.setTravelLocationOn;
+  const checkTravelLocationAgain = userTime?.checkTravelLocationAgain;
   const [locationBusy, setLocationBusy] = useState(false);
+  // "Check again" is waiting for its read: the line says so, and the button can't be pressed twice.
+  const [locationChecking, setLocationChecking] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const minute = useNowTick();
   const locationLine = travelLocation
-    ? locationStatusText(travelLocation.optedIn === true, travelLocation.state, minute)
+    ? locationChecking && travelLocation.optedIn === true
+      ? "Checking…"
+      : locationStatusText(travelLocation.optedIn === true, travelLocation.state, minute)
     : null;
+  // After a failed read PM waits an hour before trying by itself; this tries now.
+  const offerCheckAgain =
+    !!checkTravelLocationAgain &&
+    travelLocation?.optedIn === true &&
+    (locationChecking || canCheckLocationAgain(travelLocation.state?.status));
+  const locationLineId = useId();
 
   useEffect(() => {
     let cancelled = false;
@@ -775,7 +786,10 @@ export function GeneralSettings() {
             label="Notice when this computer’s time zone is wrong for where I am"
             description={
               locationLine ? (
-                <span data-testid="tz-location-status">{locationLine}</span>
+                // A live region: "Checking…" and then the new answer are announced after Check again.
+                <span id={locationLineId} role="status" data-testid="tz-location-status">
+                  {locationLine}
+                </span>
               ) : undefined
             }
           >
@@ -797,6 +811,33 @@ export function GeneralSettings() {
               />
             )}
           </SettingRow>
+        )}
+        {offerCheckAgain && checkTravelLocationAgain && (
+          // Under the line it acts on, not inside it: the line is the switch's description, and the
+          // button's name has no place in that.
+          <div className="mt-1">
+            <Button
+              variant="tertiary"
+              size="sm"
+              aria-describedby={locationLineId}
+              // Not `disabled`: a focused button that disables itself drops keyboard focus, so it
+              // stays focusable while the read runs and the press is ignored.
+              aria-disabled={locationChecking || locationBusy || undefined}
+              className="aria-disabled:cursor-not-allowed"
+              onClick={() => {
+                if (locationChecking || locationBusy) return;
+                setLocationChecking(true);
+                setLocationError(null);
+                checkTravelLocationAgain()
+                  .catch(() =>
+                    setLocationError("PM couldn’t check just now. Try again in a moment."),
+                  )
+                  .finally(() => setLocationChecking(false));
+              }}
+            >
+              Check again
+            </Button>
+          </div>
         )}
         {locationError && (
           <Callout className="mt-2" data-testid="tz-location-error">

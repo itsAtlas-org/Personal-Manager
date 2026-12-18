@@ -4,6 +4,7 @@
 import { useId } from "react";
 
 import {
+  effortCaption,
   effortOptions,
   effortToWrite,
   modelWarning,
@@ -67,6 +68,7 @@ export function RouteRow({
   actions: RowActions;
 }) {
   const noteId = useId();
+  const effortId = useId();
   const keepId = useId();
   const lastOne = count === 1;
   const name = rowName(row);
@@ -81,8 +83,10 @@ export function RouteRow({
   const look = statusNeedsLook(row.status.kind);
   const describedBy = note ? noteId : undefined;
   const effortShown = efforts.length > 0;
-  // Background on a model whose thinking Low switches off: the model's name, or null.
-  const thinkingOff = role === "background" && model?.thinking_off ? model.name : null;
+  // What the effort choice means, under the row and read when the Select is focused.
+  const effortLine = effortShown ? effortCaption(role, model, effortValue || null) : null;
+  const effortDescribedBy =
+    [describedBy, effortLine ? effortId : undefined].filter(Boolean).join(" ") || undefined;
 
   return (
     <li
@@ -127,11 +131,9 @@ export function RouteRow({
               {warning ? `. ${warning}` : ""}
             </p>
           )}
-          {thinkingOff && (
-            // Said beside the knob so it is not hidden ("Haiku" from "Claude Haiku 5.5").
-            <p className="text-xs text-ink4">
-              Low also switches {thinkingOff.replace(/^Claude /, "").split(" ")[0]}&apos;s thinking
-              off.
+          {effortLine && (
+            <p id={effortId} className="text-xs text-ink4">
+              {effortLine}
             </p>
           )}
           {row.kind === "local" && (
@@ -153,7 +155,7 @@ export function RouteRow({
               compact
               data-help="settings-role-effort"
               aria-label={effortName(name)}
-              aria-describedby={describedBy}
+              aria-describedby={effortDescribedBy}
               value={effortValue}
               onChange={(e) => actions.onEffort(effortToWrite(role, model, e.target.value))}
             >

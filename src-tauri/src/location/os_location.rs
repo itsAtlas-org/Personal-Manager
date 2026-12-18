@@ -41,9 +41,14 @@ pub(crate) enum LocationFault {
     /// as `Denied`, which would send the person to the wrong fix.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     NotInstalled,
-    /// "Your system's location service couldn't be reached or gave no answer": no usable fix
-    /// within the wait, the system's question left unanswered, or a failure with no better name.
+    /// "Your system's location service didn't answer": no service to reach, a call or the system's
+    /// question left unanswered, or a failure with no better name.
     Timeout,
+    /// "Your system's location service answered, but didn't give a position PM could use": it
+    /// accepted `Start()`, and within the wait nothing came that [`super::usable_fix`] accepted
+    /// (no position, one that couldn't be read, too coarse or too old), or the position matched
+    /// no time zone. Which of those it was is logged, never shown.
+    NoFix,
 }
 
 /// One read. Blocking: usually well under a second, as long as the person takes to answer the
@@ -103,7 +108,7 @@ mod geoclue {
     use zbus::{Connection, DBusError, Proxy};
 
     use super::LocationFault;
-    use crate::location::{usable_fix, Fix, UsableFix};
+    use crate::location::{usable_fix, Fix, Refusal, UsableFix};
 
     const SERVICE: &str = "org.freedesktop.GeoClue2";
     const MANAGER_PATH: &str = "/org/freedesktop/GeoClue2/Manager";
@@ -236,19 +241,37 @@ mod geoclue {
                 client.get_property::<OwnedObjectPath>("Location"),
             )
             .await;
-            if let Ok(path) = path {
-                if path.as_str() != "/" && seen.as_ref() != Some(&path) {
-                    if let Some(fix) = fix_at(conn, &path, wait.left(Instant::now())).await {
-                        wait.offer(usable_fix(fix, Utc::now()));
-                        seen = Some(path);
+            match path {
+                // Counted, not dropped: a wait that could never read a position must not end up
+                // reported as one that read nothing (the log says which it was).
+                Err(_) => wait.unreadable(),
+                Ok(path) if path.as_str() != "/" && seen.as_ref() != Some(&path) => {
+                    match fix_at(conn, &path, wait.left(Instant::now())).await {
+                        Some(fix) => {
+                            wait.offer(usable_fix(fix, Utc::now()));
+                            seen = Some(path);
+                        }
+                        None => wait.unreadable(),
                     }
                 }
+                // No position yet ("/"), or the one already read.
+                Ok(_) => {}
             }
             match wait.pause(Instant::now()) {
                 Some(pause) => {
                     async_io::Timer::after(pause).await;
                 }
-                None => return wait.finish(),
+                None => {
+                    let seen = wait.seen();
+                    return wait.finish().inspect_err(|fault| {
+                        eprintln!(
+                            "location: no usable position in {} s after Start(): {}; reported \
+                             as {fault:?}",
+                            WAIT_FOR_FIX.as_secs(),
+                            seen.verdict()
+                        )
+                    });
+                }
             }
         }
     }
@@ -396,7 +419,8 @@ mod geoclue {
     ///   because the fix for almost every refusal is in the system's location or privacy settings,
     ///   which that sentence points to. A reworded "no agent" would therefore read as `off`.
     /// - No answer in time (`NoReply`, the timeout PM sets), no bus, or anything else: `timeout`,
-    ///   "couldn't be reached or gave no answer".
+    ///   "didn't answer". (A service that accepted `Start()` and then gave no usable position is
+    ///   `no_fix`, decided by [`Wait::finish`], never here.)
     pub(super) fn fault_of(step: Step, failure: &Failure) -> LocationFault {
         let (name, message) = match failure {
             Failure::Named { name, message } => (name.as_str(), message.to_ascii_lowercase()),
@@ -467,10 +491,79 @@ mod geoclue {
         )
     }
 
-    /// The wait for a usable fix as pure accounting: when it began and the best fix offered.
+    /// The wait for a usable fix as pure accounting: when it began, the best fix offered, and what
+    /// it saw and turned down ([`Seen`]), for the log line of a wait that ends without one.
     pub(super) struct Wait {
         started: Instant,
         best: Option<UsableFix>,
+        seen: Seen,
+    }
+
+    /// What a wait saw and turned down: counts, an accuracy radius and an age, never a position,
+    /// so it can be logged (spec 4.3: no coordinates in logs).
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub(super) struct Seen {
+        /// Positions read whole.
+        read: u32,
+        /// Reads of the position that failed or ran out of time.
+        unreadable: u32,
+        /// The smallest accuracy radius, in metres, of the positions turned down as too coarse.
+        coarse_m: Option<f64>,
+        /// Positions turned down for an unknown accuracy.
+        unknown_accuracy: u32,
+        /// The age nearest now, in seconds, of the positions turned down for their timestamp
+        /// (negative: stamped in the future).
+        stale_s: Option<i64>,
+        /// Positions that weren't a real place.
+        off_earth: u32,
+    }
+
+    impl Seen {
+        fn note(&mut self, refusal: &Refusal) {
+            if let Some(m) = refusal.coarse_m {
+                self.coarse_m = Some(self.coarse_m.map_or(m, |best| best.min(m)));
+            }
+            if let Some(s) = refusal.stale_s {
+                if self
+                    .stale_s
+                    .is_none_or(|near| s.unsigned_abs() < near.unsigned_abs())
+                {
+                    self.stale_s = Some(s);
+                }
+            }
+            self.unknown_accuracy += u32::from(refusal.unknown_accuracy);
+            self.off_earth += u32::from(refusal.off_earth);
+        }
+
+        /// Why the wait found no usable fix, in one line for the log: nothing arrived, nothing
+        /// could be read, or what was read and why each rule turned it down. Counts, metres and
+        /// seconds only.
+        pub(super) fn verdict(&self) -> String {
+            let mut why: Vec<String> = Vec::new();
+            if let Some(m) = self.coarse_m {
+                why.push(format!("too coarse (best {m:.0} m)"));
+            }
+            match self.stale_s {
+                Some(s) if s < 0 => why.push(format!("stamped in the future (nearest {} s)", -s)),
+                Some(s) => why.push(format!("too old (nearest {s} s)")),
+                None => {}
+            }
+            if self.unknown_accuracy > 0 {
+                why.push(format!("unknown accuracy ({})", self.unknown_accuracy));
+            }
+            if self.off_earth > 0 {
+                why.push(format!("not a real place ({})", self.off_earth));
+            }
+            let head = match (self.read, self.unreadable) {
+                (0, 0) => "no position arrived".to_string(),
+                (0, _) => "no position could be read".to_string(),
+                (n, _) => format!("{n} read, none usable: {}", why.join(", ")),
+            };
+            match self.unreadable {
+                0 => head,
+                n => format!("{head}; {n} unreadable"),
+            }
+        }
     }
 
     impl Wait {
@@ -478,21 +571,37 @@ mod geoclue {
             Wait {
                 started,
                 best: None,
+                seen: Seen::default(),
             }
         }
 
-        /// A fix as [`usable_fix`] judged it. An unusable one (`None`: an unknown, zero or
-        /// over-25-km accuracy, a stale or future timestamp) changes nothing; of several usable
-        /// ones the smallest accuracy circle is kept.
-        pub(super) fn offer(&mut self, fix: Option<UsableFix>) {
-            let Some(fix) = fix else { return };
-            if self
-                .best
-                .as_ref()
-                .is_none_or(|best| fix.accuracy_m() < best.accuracy_m())
-            {
-                self.best = Some(fix);
+        /// A fix as [`usable_fix`] judged it. A refused one (an unknown, zero or over-25-km
+        /// accuracy, a stale or future timestamp, not a real place) is only noted in [`Seen`]; of
+        /// several usable ones the smallest accuracy circle is kept.
+        pub(super) fn offer(&mut self, fix: Result<UsableFix, Refusal>) {
+            self.seen.read += 1;
+            match fix {
+                Err(refusal) => self.seen.note(&refusal),
+                Ok(fix) => {
+                    if self
+                        .best
+                        .as_ref()
+                        .is_none_or(|best| fix.accuracy_m() < best.accuracy_m())
+                    {
+                        self.best = Some(fix);
+                    }
+                }
             }
+        }
+
+        /// A read of the position that failed or ran out of time.
+        pub(super) fn unreadable(&mut self) {
+            self.seen.unreadable += 1;
+        }
+
+        /// What the wait has seen so far.
+        pub(super) fn seen(&self) -> Seen {
+            self.seen
         }
 
         /// How long to sleep before the next poll, or `None` when the wait is over: a usable fix
@@ -511,9 +620,10 @@ mod geoclue {
             WAIT_FOR_FIX.saturating_sub(now.saturating_duration_since(self.started))
         }
 
-        /// The fix the wait ended with, or `timeout` when none was usable.
+        /// The fix the wait ended with, or `no_fix` when none was usable: the wait starts only
+        /// once the service accepted `Start()`, so it answered, whatever it then gave.
         pub(super) fn finish(self) -> Result<UsableFix, LocationFault> {
-            self.best.ok_or(LocationFault::Timeout)
+            self.best.ok_or(LocationFault::NoFix)
         }
     }
 
@@ -880,7 +990,7 @@ mod geoclue {
         }
 
         /// A fix in London as `usable_fix` judges it now.
-        fn judged(accuracy_m: f64, at: DateTime<Utc>) -> Option<UsableFix> {
+        fn judged(accuracy_m: f64, at: DateTime<Utc>) -> Result<UsableFix, Refusal> {
             usable_fix(Fix::new(51.5074, -0.1278, accuracy_m, at), now())
         }
 
@@ -904,7 +1014,9 @@ mod geoclue {
                 Duration::from_millis(200)
             );
             assert_eq!(wait.left(t0 + Duration::from_secs(60)), Duration::ZERO);
-            assert!(matches!(wait.finish(), Err(LocationFault::Timeout)));
+            // The service accepted `Start()` and then gave nothing: it answered, with no position.
+            assert_eq!(wait.seen().verdict(), "no position arrived");
+            assert!(matches!(wait.finish(), Err(LocationFault::NoFix)));
         }
 
         #[test]
@@ -937,7 +1049,7 @@ mod geoclue {
                     "still waiting"
                 );
             }
-            assert!(matches!(wait.finish(), Err(LocationFault::Timeout)));
+            assert!(matches!(wait.finish(), Err(LocationFault::NoFix)));
         }
 
         #[test]
@@ -946,8 +1058,69 @@ mod geoclue {
             wait.offer(judged(900.0, now()));
             wait.offer(judged(35.0, now()));
             wait.offer(judged(5_000.0, now()));
-            wait.offer(None);
+            wait.offer(judged(40.0, now() - TimeDelta::hours(1)));
+            wait.unreadable();
             assert_eq!(wait.finish().expect("a fix").accuracy_m(), 35.0);
+        }
+
+        /// What the log line says of a wait that ended without a fix: which case it was (nothing
+        /// arrived, nothing could be read, or what was read and turned down), the best radius of
+        /// the coarse ones and the age nearest now of the stale ones. Never a position.
+        #[test]
+        fn a_wait_without_a_fix_says_what_it_saw() {
+            let verdict = |offers: Vec<Result<UsableFix, Refusal>>, unreadable: u32| {
+                let mut wait = Wait::new(Instant::now());
+                for fix in offers {
+                    wait.offer(fix);
+                }
+                for _ in 0..unreadable {
+                    wait.unreadable();
+                }
+                let line = wait.seen().verdict();
+                assert!(matches!(wait.finish(), Err(LocationFault::NoFix)), "{line}");
+                assert!(!line.contains("51.5") && !line.contains("0.12"), "{line}");
+                line
+            };
+            assert_eq!(verdict(vec![], 0), "no position arrived");
+            assert_eq!(
+                verdict(vec![], 3),
+                "no position could be read; 3 unreadable"
+            );
+            // A shared source handing back an hours-old fix at once, again and again.
+            assert_eq!(
+                verdict(
+                    vec![
+                        judged(40.0, now() - TimeDelta::hours(3)),
+                        judged(40.0, now() - TimeDelta::minutes(7)),
+                    ],
+                    0
+                ),
+                "2 read, none usable: too old (nearest 420 s)"
+            );
+            // Only region-sized circles: the best of them.
+            assert_eq!(
+                verdict(vec![judged(90_000.0, now()), judged(48_000.4, now())], 0),
+                "2 read, none usable: too coarse (best 48000 m)"
+            );
+            // Every reason at once, the unreadable reads after them.
+            assert_eq!(
+                verdict(
+                    vec![
+                        judged(30_000.0, now() - TimeDelta::minutes(6)),
+                        judged(-1.0, now()),
+                        judged(35.0, now() + TimeDelta::minutes(20)),
+                        usable_fix(Fix::new(95.0, 0.0, 35.0, now()), now()),
+                    ],
+                    2
+                ),
+                "4 read, none usable: too coarse (best 30000 m), too old (nearest 360 s), \
+                 unknown accuracy (1), not a real place (1); 2 unreadable"
+            );
+            // Only a fix stamped in the future: said as such.
+            assert_eq!(
+                verdict(vec![judged(35.0, now() + TimeDelta::hours(2))], 0),
+                "1 read, none usable: stamped in the future (nearest 7200 s)"
+            );
         }
 
         #[test]
@@ -1024,6 +1197,7 @@ mod tests {
             (LocationFault::Unavailable, "unavailable"),
             (LocationFault::NotInstalled, "not_installed"),
             (LocationFault::Timeout, "timeout"),
+            (LocationFault::NoFix, "no_fix"),
         ] {
             assert_eq!(serde_json::to_value(fault).unwrap(), word);
         }

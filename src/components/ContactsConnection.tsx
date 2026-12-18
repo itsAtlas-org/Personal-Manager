@@ -212,8 +212,9 @@ export function ContactsConnection({
   const fromAction = contactsApiDisabled(error);
   const apiDisabled =
     fromAction ?? statuses.map((s) => contactsApiDisabled(s.error)).find((d) => d !== null) ?? null;
-  // Google answers the sign-in's first question ("which account is this?") before anything is saved,
-  // so a link that met the closed API linked nothing: the words must not say it did.
+  // A link learns which account signed in from Google's sign-in service, not the People API, so a
+  // closed API now shows up in the first pass, after the link. Should a link's own error ever carry
+  // it, nothing was saved: the words must not say the account is linked.
   const linkFailed = fromAction !== null && errorFrom?.startsWith("link:") === true;
   const anyBusy = busy != null;
 

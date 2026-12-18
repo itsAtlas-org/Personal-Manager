@@ -1616,11 +1616,12 @@ export type FollowOutcome =
   | { outcome: "refused" };
 
 /** Why the computer's location couldn't be read (location/os_location.rs `LocationFault`). Each has
- *  its own plain sentence in Settings (spec 4.3): `off` "Location is off for PM in your system",
- *  `denied` "Your system has no location service PM may use", `unavailable` "Not available on this
- *  system yet", `not_installed` "Location needs the installed PM, not the AppImage or a development
- *  build", `timeout` "Your system's location service couldn't be reached or gave no answer". */
-export type LocationFault = "off" | "denied" | "unavailable" | "not_installed" | "timeout";
+ *  its own plain sentence in Settings (spec 4.3, `LOCATION_FAULT_TEXT`): `off` (PM refused in the
+ *  system), `denied` (no location service PM may use), `unavailable` (not on this system yet),
+ *  `not_installed` (needs the installed PM), `timeout` (the service didn't answer), `no_fix` (it
+ *  answered, but gave no position PM could use). */
+export type LocationFault =
+  "off" | "denied" | "unavailable" | "not_installed" | "timeout" | "no_fix";
 
 /** One location read with the position gone (location/zone.rs `LocationReading`): the distinct zone
  *  names at the fix and at the edges of its accuracy circle (the fix's own zone first), and when the

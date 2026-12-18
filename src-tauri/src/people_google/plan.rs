@@ -229,18 +229,6 @@ pub fn batch_get(resources: &[&str]) -> Result<RequestPlan, PlanError> {
     ))
 }
 
-/// `people/me` for the account's address, with **no `sources`**: the profile applies, because the
-/// address is read from the account and nothing from this call is stored or merged.
-#[allow(dead_code)] // consent time asks with its own GET before the token is saved (contacts_accounts); this pins that request's shape
-pub fn me_address() -> RequestPlan {
-    plan(
-        Verb::Get,
-        Method::Get,
-        url("people/me", &[("personFields", "emailAddresses")]),
-        None,
-    )
-}
-
 // --- writing a contact ----------------------------------------------------------------------------
 
 /// `createContact` with `body` (see [`map::person_for_create`], which carries the `pm.uid`

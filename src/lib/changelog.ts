@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.221.2-alpha",
+    date: "2026-12-17",
+    highlights: [
+      "Linking Google Contacts should work now. PM was asking Google who signed in through a service that can refuse even when you've allowed everything, so the link stopped with “leave every box ticked”. It now asks Google's own sign-in service instead, and if Google still says no, the message shows the reason Google gave.",
+      "Settings › General › Time zone now says what really happened when PM checks where this computer is: either your system's location service didn't answer, or it answered without a position PM could use. A new Check again button tries again straight away instead of making you wait an hour.",
+      "In Settings › AI & Models, each model you use with your own key now explains its Effort choice in a line underneath. Chat uses the model's own default unless you pick one, and background work runs on Low to stay quick and cheap.",
+    ],
+  },
+  {
     version: "3.221.1-alpha",
     date: "2026-12-12",
     highlights: [

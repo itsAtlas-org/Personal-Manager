@@ -18,9 +18,10 @@
 //      where each is invoked exactly once, by its own wrapper.
 //   2. The frontend write wrappers are named only in ipc.ts, the People hook and tests (ESLint
 //      enforces the imports; this also sees namespace access and dynamic imports).
-//   3. `contacts_io`, the only code that sends a change to Google Contacts (consent time also reads
-//      `people/me` with a GET of its own, before a token is saved), is named only in its own module,
-//      and the wire it hands the sync (`contacts_wire`) only where the sync takes it.
+//   3. `contacts_io`, the only code that sends a change to Google Contacts (consent time also asks
+//      Google's userinfo endpoint which account signed in, with a GET of its own, before a token is
+//      saved), is named only in its own module, and the wire it hands the sync (`contacts_wire`)
+//      only where the sync takes it.
 //   4. No module on a model path, no mod's Rust and not the MCP server names any of it, sends an
 //      authorised Google request, holds the People API URL, or names the address book itself
 //      (`people::`, `commands::people`, `people_google`, `contacts_sync`).

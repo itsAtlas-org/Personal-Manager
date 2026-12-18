@@ -271,21 +271,6 @@ fn a_batch_get_names_each_contact_and_stops_at_the_limit() {
 }
 
 #[test]
-fn the_account_address_call_sends_no_sources() {
-    let p = me_address();
-    let pairs = query(&p);
-    assert_eq!(q(&pairs, "personFields"), ["emailAddresses"]);
-    assert!(
-        q(&pairs, "sources").is_empty(),
-        "the profile must apply: {pairs:?}"
-    );
-    assert!(p
-        .url
-        .starts_with("https://people.googleapis.com/v1/people/me?"));
-    assert!(p.verb == Verb::Get && p.body.is_none());
-}
-
-#[test]
 fn a_create_is_a_post_that_is_never_retried_and_carries_the_pm_id() {
     let body = crate::people_google::map::person_for_create(
         &Card {

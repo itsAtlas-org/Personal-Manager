@@ -97,7 +97,8 @@ impl UsableFix {
     }
 }
 
-/// Whether a fix can be used at all (spec 1.5), as of `now`. Refused when:
+/// Whether a fix can be used at all (spec 1.5), as of `now`: the fix, or every rule it broke
+/// ([`Refusal`]). Refused when:
 ///
 /// - the accuracy is not a finite number greater than 0 and at most [`MAX_ACCURACY_M`]: GeoClue's
 ///   "unknown" (-1), NaN, 0 and the infinities all fail;
@@ -110,16 +111,42 @@ impl UsableFix {
 /// Whether the zones around an accepted fix agree on their clocks is decided later, in TypeScript
 /// (`zonesAgree`), not here.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // the Linux reader's, until PR 4
-pub(crate) fn usable_fix(fix: Fix, now: DateTime<Utc>) -> Option<UsableFix> {
-    let accuracy_ok =
-        fix.accuracy_m.is_finite() && fix.accuracy_m > 0.0 && fix.accuracy_m <= MAX_ACCURACY_M;
+pub(crate) fn usable_fix(fix: Fix, now: DateTime<Utc>) -> Result<UsableFix, Refusal> {
+    let finite = fix.accuracy_m.is_finite() && fix.accuracy_m > 0.0;
     let age = now - fix.at;
     let fresh = age <= MAX_FIX_AGE && -age <= MAX_FIX_AGE;
     let real = fix.lat.is_finite()
         && fix.lon.is_finite()
         && (-90.0..=90.0).contains(&fix.lat)
         && (-180.0..=180.0).contains(&fix.lon);
-    (accuracy_ok && fresh && real).then_some(UsableFix(fix))
+    let refusal = Refusal {
+        coarse_m: (finite && fix.accuracy_m > MAX_ACCURACY_M).then_some(fix.accuracy_m),
+        unknown_accuracy: !finite,
+        stale_s: (!fresh).then_some(age.num_seconds()),
+        off_earth: !real,
+    };
+    if refusal == Refusal::default() {
+        Ok(UsableFix(fix))
+    } else {
+        Err(refusal)
+    }
+}
+
+/// Why [`usable_fix`] refused a fix: every rule it broke, in numbers that are not a position (an
+/// accuracy radius and an age say nothing about where the computer is), so the reader can log them
+/// when no fix is usable.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // read by the Linux reader, until PR 4
+pub(crate) struct Refusal {
+    /// The accuracy radius in metres, when it is a real one over [`MAX_ACCURACY_M`].
+    pub(crate) coarse_m: Option<f64>,
+    /// The accuracy is unknown (GeoClue's -1), zero, or not a number.
+    pub(crate) unknown_accuracy: bool,
+    /// How old the fix's own timestamp is, in whole seconds, when that is more than
+    /// [`MAX_FIX_AGE`] either way (negative: stamped in the future).
+    pub(crate) stale_s: Option<i64>,
+    /// The position is not a real place.
+    pub(crate) off_earth: bool,
 }
 
 /// One read, start to finish, as names: the system's fix ([`os_location::read`]) looked up
@@ -135,13 +162,16 @@ pub(crate) fn read_reading(
 }
 
 /// A reading with at least one zone name. One with none (a position the boundary data has no zone
-/// for, which no real place was found to hit) is no reading: the service's answer was of no use,
-/// reported as [`os_location::LocationFault::Timeout`] ("gave no answer").
+/// for, which no real place was found to hit) is no reading: the service answered, but with a
+/// position PM couldn't use, reported as [`os_location::LocationFault::NoFix`] and logged (the
+/// reason only: the position is already gone).
 fn named(
     reading: zone::LocationReading,
 ) -> Result<zone::LocationReading, os_location::LocationFault> {
     if reading.zones.is_empty() {
-        Err(os_location::LocationFault::Timeout)
+        let fault = os_location::LocationFault::NoFix;
+        eprintln!("location: the position matched no time zone; reported as {fault:?}");
+        Err(fault)
     } else {
         Ok(reading)
     }
@@ -162,13 +192,13 @@ mod tests {
     }
 
     fn usable(fix: Fix) -> bool {
-        usable_fix(fix, now()).is_some()
+        usable_fix(fix, now()).is_ok()
     }
 
     #[test]
     fn a_recent_precise_fix_is_usable() {
         let fix = usable_fix(london(35.0, now() - TimeDelta::minutes(1)), now());
-        assert_eq!(fix.map(|f| f.accuracy_m()), Some(35.0));
+        assert_eq!(fix.map(|f| f.accuracy_m()), Ok(35.0));
     }
 
     #[test]
@@ -230,6 +260,63 @@ mod tests {
     }
 
     #[test]
+    fn a_refusal_names_every_rule_broken_in_numbers_that_are_not_a_position() {
+        let at = now() - TimeDelta::seconds(10);
+        let refused = |fix: Fix| usable_fix(fix, now()).expect_err("refused");
+        assert!(usable_fix(london(35.0, at), now()).is_ok());
+        // Too coarse: its radius.
+        assert_eq!(
+            refused(london(48_000.0, at)),
+            Refusal {
+                coarse_m: Some(48_000.0),
+                ..Refusal::default()
+            }
+        );
+        // Unknown: no radius to give.
+        for accuracy in [-1.0, 0.0, f64::NAN, f64::INFINITY] {
+            let r = refused(london(accuracy, at));
+            assert!(
+                r.unknown_accuracy && r.coarse_m.is_none(),
+                "{accuracy}: {r:?}"
+            );
+        }
+        // Stale: its age in whole seconds, negative when stamped in the future.
+        assert_eq!(
+            refused(london(35.0, now() - TimeDelta::hours(3))),
+            Refusal {
+                stale_s: Some(10_800),
+                ..Refusal::default()
+            }
+        );
+        assert_eq!(
+            refused(london(35.0, now() + TimeDelta::hours(1))).stale_s,
+            Some(-3_600)
+        );
+        // Every rule broken, not just the first.
+        assert_eq!(
+            refused(london(100_000.0, now() - TimeDelta::minutes(6))),
+            Refusal {
+                coarse_m: Some(100_000.0),
+                stale_s: Some(360),
+                ..Refusal::default()
+            }
+        );
+        assert_eq!(
+            refused(Fix::new(91.0, 0.0, 35.0, at)),
+            Refusal {
+                off_earth: true,
+                ..Refusal::default()
+            }
+        );
+        // What it shows holds no position.
+        let shown = format!("{:?}", refused(london(48_000.0, at)));
+        assert!(
+            !shown.contains("51.5") && !shown.contains("0.1278"),
+            "{shown}"
+        );
+    }
+
+    #[test]
     fn debug_output_never_shows_the_position() {
         let at = now() - TimeDelta::seconds(10);
         let shown = format!("{:?}", london(35.0, at));
@@ -253,7 +340,7 @@ mod tests {
                 zones: Vec::new(),
                 at
             }),
-            Err(os_location::LocationFault::Timeout)
+            Err(os_location::LocationFault::NoFix)
         );
         let fix = usable_fix(london(35.0, at), now()).expect("usable");
         let reading = named(zone::zone_for(fix)).expect("London has a zone");

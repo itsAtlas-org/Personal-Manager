@@ -364,7 +364,11 @@ describe("effort and the Fable note", () => {
     );
     const note = screen.getByText("Anthropic keeps what you send to Fable for 30 days.");
     const select = screen.getByLabelText("Effort for Claude Fable 5.2");
-    expect(select.getAttribute("aria-describedby")).toBe(note.id);
+    // The warning first, then the line that says what the effort choice means.
+    const [first, second, ...rest] = (select.getAttribute("aria-describedby") ?? "").split(" ");
+    expect(first).toBe(note.id);
+    expect(document.getElementById(second)?.textContent).toMatch(/^Effort is how hard/);
+    expect(rest).toEqual([]);
   });
 });
 
