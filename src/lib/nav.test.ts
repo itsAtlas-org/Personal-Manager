@@ -404,6 +404,41 @@ describe("moveEntry", () => {
     ]);
   });
 
+  it("puts back a tab already between Review and Teach when it is dropped where it is", () => {
+    // Minimal: the stand-in shows only because it is pinned, so a drop below the line puts it back.
+    // It was left between the pinned pair before that was refused; the put-back must not move it.
+    const p = { hidden: [], pinned: ["review", SPARE, "teach"] };
+    expect(move(p, SPARE, rest(0), MINIMAL)).toBe(p);
+    expect(move(p, SPARE, pin(1), MINIMAL)).toBe(p);
+  });
+
+  it("joins Review and Teach when another tab had parted them, even dropped where they are", () => {
+    // A placement from before a tab couldn't land between them.
+    const split = {
+      hidden: [],
+      pinned: [],
+      order: ["focus", "chat", "calendar", "people", "documents", "review", SPARE, "teach", "mods"],
+    };
+    // Review where it is (five tabs above it): the pair lands there, above the stand-in.
+    expect(shown(move(split, "review", rest(5))).slice(4)).toEqual([
+      "documents",
+      "review",
+      "teach",
+      SPARE,
+      "mods",
+    ]);
+    // Teach where it is (six above it, the stand-in counted): the pair lands below the stand-in.
+    expect(shown(move(split, "teach", rest(6))).slice(4)).toEqual([
+      "documents",
+      SPARE,
+      "review",
+      "teach",
+      "mods",
+    ]);
+    // Together already, the same drop is still no move.
+    expect(move(NONE, "review", rest(5))).toBe(NONE);
+  });
+
   it("pins a tab dropped among the pinned ones, at that place", () => {
     expect(move(TWO_PINNED, "people", pin(1)).pinned).toEqual(["calendar", "people", "documents"]);
     expect(move(TWO_PINNED, "people", pin(2)).pinned).toEqual(["calendar", "documents", "people"]);
