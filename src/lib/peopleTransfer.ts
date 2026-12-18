@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What the vCard import and export dialogs say (spec 5.2, 5.3 and 9.2), as pure functions: the
-// preview's lines for each count and warning, the result of an import, who an export covers and
-// what it wrote. No IPC and no clock, so each is tested alone. The rules (what matches, what is
-// kept, what a file may hold) live in Rust (`people::import`, `people::export`); this file only
-// words them. Every number arrives as a count: the file's name and the people's names are the only
-// text of anyone's own, and the dialogs render them as React text.
+// What the vCard import and export dialogs say (spec 5.2, 5.3 and 9.2), as pure functions: what the
+// header's Import… offers, the preview's lines for each count and warning, the result of an import,
+// who an export covers and what it wrote. No IPC and no clock, so each is tested alone. The rules
+// (what matches, what is kept, what a file may hold) live in Rust (`people::import`,
+// `people::export`); this file only words them. Every number arrives as a count: the file's name
+// and the people's names are the only text of anyone's own, and the dialogs render them as React
+// text.
 
 import type {
   PeopleExportDone,
@@ -27,6 +28,42 @@ export const STALE_PREVIEW_START = "That file was read a while ago";
 /** The backend's refusal of an old, replaced or foreign preview, as it words it. */
 export const isStalePreview = (err: unknown): boolean =>
   typeof err === "string" && err.startsWith(STALE_PREVIEW_START);
+
+// --- the header's Import… menu ---------------------------------------------------------------------
+
+/** One way in that Import… offers. */
+export interface ImportSource {
+  key: "vcard" | "google";
+  label: string;
+  /** A quieter second line, for a choice that leaves People. */
+  hint: string | null;
+  /** "file" opens the vCard dialog (and its file picker); "settings" opens Settings at the
+   *  provider's Contacts, where an account is linked: linking needs the provider's sign-in and the
+   *  Copy once or Keep in sync choice, which live there and nowhere else. */
+  opens: "file" | "settings";
+}
+
+/** What Import… offers. Google's choice is only there when the tab can open Settings, and it says
+ *  what it does: a linked account in Keep in sync isn't imported, it syncs, so once one is linked
+ *  the choice names its settings instead of a link. Apple and Microsoft join here, one entry each,
+ *  once they have a contacts connector; until then nothing is offered for them. */
+export function importSources(state: {
+  googleLinked: boolean;
+  canOpenSettings: boolean;
+}): ImportSource[] {
+  const sources: ImportSource[] = [
+    { key: "vcard", label: "From a vCard file…", hint: null, opens: "file" },
+  ];
+  if (state.canOpenSettings) {
+    sources.push({
+      key: "google",
+      label: state.googleLinked ? "Google Contacts settings…" : "Link Google Contacts…",
+      hint: "Opens Settings",
+      opens: "settings",
+    });
+  }
+  return sources;
+}
 
 // --- the preview ------------------------------------------------------------------------------------
 

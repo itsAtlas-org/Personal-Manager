@@ -7,7 +7,8 @@ import { driveStatus, oneDriveStatus } from "../lib/ipc";
 import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
 import { Button, Collapsible, SectionInfo, SectionLabel, SegmentedControl, SettingRow } from "./ui";
 import { clearJustJoinedVault, justJoinedVault } from "../lib/joinedVault";
-import { useRememberedFold } from "../lib/foldPrefs";
+import { connectorFoldKey, useRememberedFold } from "../lib/foldPrefs";
+import { CONNECTOR_ANCHORS } from "./settings/registry";
 import { CalendarConnection } from "./CalendarConnection";
 import { CloudDriveConnection } from "./CloudDriveConnection";
 import { ContactsConnection } from "./ContactsConnection";
@@ -151,6 +152,7 @@ function GoogleProvider() {
   return (
     <ConnectorGroup
       title="Google"
+      id={CONNECTOR_ANCHORS.google}
       blurb="One sign-in powers Calendar, Contacts and Drive (Gmail later). Set it up once below; each calendar and account stays independently opt-in."
     >
       <GoogleCredentialBlock configured={configured} onChange={onClientChange} />
@@ -212,6 +214,7 @@ function MicrosoftProvider() {
   return (
     <ConnectorGroup
       title="Microsoft"
+      id={CONNECTOR_ANCHORS.microsoft}
       blurb="One sign-in powers OneDrive and Outlook Calendar (Mail later). It’s a public app registration — just a client ID, no secret."
     >
       <MicrosoftCredentialBlock configured={configured} onChange={onClientChange} />
@@ -231,6 +234,7 @@ function AppleProvider() {
   return (
     <ConnectorGroup
       title="Apple"
+      id={CONNECTOR_ANCHORS.apple}
       blurb="Apple has no desktop sign-in, so add an Apple/iCloud calendar by its public link — no account needed. iCloud Drive is coming later."
     >
       <IcsFeedSubscription provider="apple" />
@@ -328,15 +332,18 @@ function GoogleMultiAccountHelp() {
 function ConnectorGroup({
   title,
   blurb,
+  id,
   children,
 }: {
   title: string;
   blurb?: string;
+  /** The group's anchor ({@link CONNECTOR_ANCHORS}), for a deep link that lands on it. */
+  id?: string;
   children: ReactNode;
 }) {
   const { minimal } = useDepth();
-  const [open, setOpen] = useRememberedFold(`settings.connectors.${title}`, !minimal);
-  return (
+  const [open, setOpen] = useRememberedFold(connectorFoldKey(title), !minimal);
+  const group = (
     <Collapsible
       className="mt-4 rounded-[var(--radius)] border border-border p-3"
       open={open}
@@ -350,6 +357,15 @@ function ConnectorGroup({
         </SectionInfo>
       )}
     </Collapsible>
+  );
+  // A bare wrapper, the registry's anchor convention: no box of its own, so the group's margin
+  // collapses through it and the scroll lands on the group's border.
+  return id ? (
+    <div id={id} data-settings-section>
+      {group}
+    </div>
+  ) : (
+    group
   );
 }
 

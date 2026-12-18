@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.223.0-alpha",
+    date: "2026-12-17",
+    highlights: [
+      "Every row in People now has a tick box you can always see, and a box at the top of the list ticks everyone shown, so it's easy to star, label, export or bin several people at once.",
+      "Tick Starred first, next to Sort by, to keep your starred people at the top of the list. PM remembers it on this computer.",
+      "Import… in People now offers Google Contacts as well as a vCard file, and takes you straight to the right place in Settings to link your account.",
+      "Empty tick boxes and option buttons now have a clearer outline everywhere in PM, so you can see them in dark and light.",
+    ],
+  },
+  {
     version: "3.222.0-alpha",
     date: "2026-12-17",
     highlights: [

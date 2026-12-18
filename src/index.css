@@ -134,6 +134,23 @@ body {
   outline-offset: 2px;
 }
 
+/* An empty tick box or radio button keeps an edge you can see. They are drawn by the engine, in a grey
+ * of its own (1.8:1 on a dark row in WebKitGTK), under the 3:1 a control's edge needs (WCAG 1.4.11).
+ * So it gets the `--ink4` edge every other control has, as an outline on the box itself: a border or a
+ * shadow on a native box isn't drawn. Ticked, the accent fill is the edge, and a disabled one recedes.
+ * `:where()` throughout, so the focus ring above always wins. A radio group with nothing picked is
+ * `:indeterminate`, which is why only the tick box leaves that state out. */
+:where(input[type="checkbox"]:not(:checked, :indeterminate, :disabled)) {
+  border-radius: 25%;
+  outline: 1px solid var(--ink4);
+  outline-offset: -1px;
+}
+:where(input[type="radio"]:not(:checked, :disabled)) {
+  border-radius: 50%;
+  outline: 1px solid var(--ink4);
+  outline-offset: -1px;
+}
+
 /* The Markdown render surface (src/lib/markdown.tsx) — the one sanitized renderer for ingested content.
  * Every element binds to a design token (never a hex literal); there is no typography plugin.
  * `.pm-rich` is the second sanitised renderer, a Google event's formatted description

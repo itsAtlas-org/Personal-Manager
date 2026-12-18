@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The People tab's pure helpers: initials, the circle's token colour, the strip's next-30-days pick
-// (across the year turn and 29 February), the sort preference. Invented people only.
+// (across the year turn and 29 February), the sort preference and Starred first. Invented people only.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -18,10 +18,13 @@ import {
   personInitials,
   personToken,
   readPeopleSort,
+  readStarredFirst,
   secondaryLine,
+  starredFirst,
   upcomingBirthdays,
   visibleLabels,
   writePeopleSort,
+  writeStarredFirst,
 } from "./people";
 import type { LeapDay, PersonRow } from "./types";
 
@@ -238,6 +241,46 @@ describe("the sort preference", () => {
     });
     expect(readPeopleSort()).toBe("First");
     expect(() => writePeopleSort("Last")).not.toThrow();
+    get.mockRestore();
+    set.mockRestore();
+  });
+});
+
+describe("starred first", () => {
+  it("puts the starred people first and keeps the order inside each group", () => {
+    const rows = [
+      { id: 1, starred: false },
+      { id: 2, starred: true },
+      { id: 3, starred: false },
+      { id: 4, starred: true },
+      { id: 5, starred: false },
+    ];
+    expect(starredFirst(rows).map((r) => r.id)).toEqual([2, 4, 1, 3, 5]);
+    // A new list: the one it was handed is left as it was.
+    expect(rows.map((r) => r.id)).toEqual([1, 2, 3, 4, 5]);
+    expect(starredFirst([])).toEqual([]);
+  });
+
+  it("is off until ticked, and remembers either answer", () => {
+    expect(readStarredFirst()).toBe(false);
+    writeStarredFirst(true);
+    expect(localStorage.getItem("pm.people.starredFirst")).toBe("true");
+    expect(readStarredFirst()).toBe(true);
+    writeStarredFirst(false);
+    expect(readStarredFirst()).toBe(false);
+  });
+
+  it("reads anything it didn't write as off, and survives storage that throws", () => {
+    localStorage.setItem("pm.people.starredFirst", "yes");
+    expect(readStarredFirst()).toBe(false);
+    const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    expect(readStarredFirst()).toBe(false);
+    expect(() => writeStarredFirst(true)).not.toThrow();
     get.mockRestore();
     set.mockRestore();
   });

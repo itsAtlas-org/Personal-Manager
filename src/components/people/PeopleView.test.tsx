@@ -31,6 +31,9 @@ const ipc = vi.hoisted(() => ({
   renameLabel: vi.fn(),
   createPerson: vi.fn(),
   getPerson: vi.fn(),
+  contactsGoogleStatus: vi.fn(),
+  driveStatus: vi.fn(),
+  pickVcardAndPreview: vi.fn(),
   changed: null as null | (() => void),
   // The tab has two readers of the change notice (the list and the duplicate snapshot): a test's
   // `changed()` reaches all of them, as the real event does.
@@ -173,6 +176,9 @@ beforeEach(() => {
     return 1;
   });
   ipc.renameLabel.mockResolvedValue(1);
+  // No Google Contacts account, and Google sign-in not set up, unless a test says otherwise.
+  ipc.contactsGoogleStatus.mockResolvedValue([]);
+  ipc.driveStatus.mockResolvedValue({ oauth_client_configured: false, accounts: [] });
   // A stored person for whichever row is asked about: the record reads this, not the list's row.
   ipc.getPerson.mockImplementation(async (id: number) => {
     const r = (store.rows as PersonRow[]).find((x) => x.id === id)!;
@@ -209,9 +215,42 @@ afterEach(() => {
 });
 
 describe("the list", () => {
-  it("says so when nobody is here, in the spec's words minus the Google clause", async () => {
+  it("says so when nobody is here, in the spec's words, Google clause and all", async () => {
+    store.rows = [];
+    await view({ onOpenContactsSettings: vi.fn() });
+    expect(
+      screen.getByText(
+        "Nobody here yet. Add someone, import a vCard file from your phone or iCloud, or link Google Contacts in Settings.",
+      ),
+    ).toBeTruthy();
+    // Nobody to tick: no box that ticks everyone.
+    expect(screen.queryByRole("checkbox", { name: /^Select all/ })).toBeNull();
+  });
+
+  it("leaves the Google clause out where Settings can't be opened", async () => {
     store.rows = [];
     await view();
+    expect(
+      screen.getByText(
+        "Nobody here yet. Add someone, or import a vCard file from your phone or iCloud.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("leaves the Google clause out once an account is linked", async () => {
+    store.rows = [];
+    ipc.contactsGoogleStatus.mockResolvedValue([
+      {
+        email: "me@example.com",
+        mode: "live",
+        signed_in: true,
+        needs_reconnect: false,
+        sending: "off",
+        links: 0,
+        label_links: 0,
+      },
+    ]);
+    await view({ onOpenContactsSettings: vi.fn() });
     expect(
       screen.getByText(
         "Nobody here yet. Add someone, or import a vCard file from your phone or iCloud.",
@@ -228,7 +267,9 @@ describe("the list", () => {
     expect(screen.getByRole("status", { name: "Reading your people" })).toBeTruthy();
     expect(screen.getByText("Reading your people…")).toBeTruthy();
     expect(screen.queryByRole("list", { name: /^People/ })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /^Select all/ })).toBeNull();
     await act(async () => release(ALL_PEOPLE.map((p) => ({ ...p }))));
+    expect(screen.getByRole("checkbox", { name: "Select all 4" })).toBeTruthy();
     expect(screen.queryByRole("status", { name: "Reading your people" })).toBeNull();
     expect(names()).toHaveLength(4);
   });
@@ -393,6 +434,80 @@ describe("sort", () => {
   });
 });
 
+describe("Starred first", () => {
+  const box = () =>
+    screen.queryByRole("checkbox", { name: "Starred first" }) as HTMLInputElement | null;
+
+  beforeEach(() => {
+    // Ada and Dee are starred: Dee comes up beside Ada, Ben and Cal keep their order after them.
+    (store.rows as PersonRow[])[3].starred = true;
+  });
+
+  it("is off at first; ticked, it puts the starred people at the top with the sort kept in each group", async () => {
+    await view();
+    expect(box()!.checked).toBe(false);
+    expect(names()).toEqual(["Ada Example", "Ben Sample", "Cal Placeholder", "Dee Invented"]);
+    const reads = ipc.listPeople.mock.calls.length;
+    fireEvent.click(box()!);
+    expect(names()).toEqual(["Ada Example", "Dee Invented", "Ben Sample", "Cal Placeholder"]);
+    // Drawn here, not asked of the backend: no read, and the sort it asks for is unchanged.
+    expect(ipc.listPeople.mock.calls.length).toBe(reads);
+    fireEvent.click(box()!);
+    expect(names()).toEqual(["Ada Example", "Ben Sample", "Cal Placeholder", "Dee Invented"]);
+  });
+
+  it("is remembered on this device", async () => {
+    await view();
+    fireEvent.click(box()!);
+    cleanup();
+    await view();
+    expect(box()!.checked).toBe(true);
+    expect(names()).toEqual(["Ada Example", "Dee Invented", "Ben Sample", "Cal Placeholder"]);
+  });
+
+  it("is offered on All, Unlabelled and a label, and not on Starred or in Trash", async () => {
+    (store.rows as PersonRow[])[3].labels = [{ id: 1, name: "Friends" }];
+    await view();
+    fireEvent.click(box()!);
+    expect(box()).toBeTruthy();
+    await pickFilter("Friends");
+    expect(names()).toEqual(["Ada Example", "Dee Invented"]);
+    expect(box()?.checked).toBe(true);
+    await pickFilter("Unlabelled");
+    expect(box()).toBeTruthy();
+    await pickFilter("Starred");
+    expect(box()).toBeNull();
+    await pickFilter("Trash");
+    expect(box()).toBeNull();
+  });
+
+  it("waits while a search is active: the results keep their own order", async () => {
+    store.results = [BEN, { ...DEE, starred: true }];
+    await view();
+    fireEvent.click(box()!);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search people" }), {
+      target: { value: "e" },
+    });
+    await waitFor(() => expect(names()).toEqual(["Ben Sample", "Dee Invented"]));
+    expect(box()!.disabled).toBe(true);
+  });
+
+  it("Shift ranges and arrow keys walk the order drawn", async () => {
+    await view();
+    fireEvent.click(box()!);
+    // Drawn: Ada, Dee, Ben, Cal. From Dee to Ben is those two, not Ben, Cal and Dee.
+    tick("Dee Invented");
+    tick("Ben Sample", { shiftKey: true });
+    expect(
+      within(screen.getByRole("region", { name: "Selected people" })).getByText("2 selected"),
+    ).toBeTruthy();
+    const dee = within(rowOf("Dee Invented")).getByText("Dee Invented").closest("button")!;
+    dee.focus();
+    fireEvent.keyDown(dee, { key: "ArrowDown" });
+    expect(document.activeElement?.textContent).toContain("Ben Sample");
+  });
+});
+
 describe("search", () => {
   it("calls searchPeople as you type, and clearing returns to the filter's list", async () => {
     store.results = [DEE];
@@ -432,7 +547,8 @@ describe("selecting several", () => {
 
   it("makes the checkbox reachable from the keyboard: one tab stop for the list's rows", async () => {
     await view();
-    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+    // The header's boxes (Select all, Starred first) are ordinary tab stops; the rows share one.
+    const boxes = within(list()).getAllByRole("checkbox") as HTMLInputElement[];
     // Only the list's tab-stop row has its controls in the tab order; the rest are arrow-key reached.
     const stop = boxes.filter((b) => b.tabIndex === 0);
     expect(stop).toHaveLength(1);
@@ -440,27 +556,74 @@ describe("selecting several", () => {
     expect(document.activeElement).toBe(stop[0]);
   });
 
-  it("swaps the circle for the checkbox on hover and focus (the classes; the paint is live-checked), and for good once something is ticked", async () => {
-    // jsdom paints nothing, so this pins the contract the CSS runs on: the circle and the checkbox
-    // sit in one `.group` row, the circle fades on hover and focus-within, the checkbox appears.
+  it("draws every row's box beside its circle, with nothing to point at first", async () => {
+    // jsdom paints nothing, so this pins the contract the CSS runs on: the box and the circle are
+    // both in the row and neither is faded or swapped on hover or focus, ticked or not.
     await view();
-    const row = rowOf("Ada Example");
-    const circle = within(row).getByText("AE");
-    const box = within(row).getByRole("checkbox");
-    expect(row.classList.contains("group")).toBe(true);
-    expect(row.contains(circle) && row.contains(box)).toBe(true);
-    expect(circle.className).toContain("group-hover:opacity-0");
-    expect(circle.className).toContain("group-focus-within:opacity-0");
-    expect(box.className).toContain("group-hover:opacity-100");
-    expect(box.className).toContain("group-focus-within:opacity-100");
-    expect(box.className).toMatch(/(^| )opacity-0( |$)/);
+    for (const name of ["Ada Example", "Ben Sample"]) {
+      const row = rowOf(name);
+      const box = within(row).getByRole("checkbox", { name: `Select ${name}` });
+      const circle = row.querySelector("[aria-hidden]")!;
+      // The box comes first, in its own column left of the circle.
+      expect(box.compareDocumentPosition(circle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      for (const el of [box, circle, row]) expect(el.className).not.toMatch(/opacity|group/);
+    }
+    tick("Ben Sample");
+    expect(within(rowOf("Ada Example")).getByText("AE").className).not.toMatch(/opacity/);
+  });
+
+  it("ticks everyone shown from the header's box, says how many, shows some as mixed, and clears", async () => {
+    await view();
+    const all = () => screen.getByRole("checkbox", { name: "Select all 4" }) as HTMLInputElement;
+    expect(all().checked).toBe(false);
+    expect(all().indeterminate).toBe(false);
+    // A bare box says what it does when pointed at.
+    expect(all().title).toBe("Select all 4");
 
     tick("Ben Sample");
-    for (const name of ["Ada Example", "Cal Placeholder"]) {
-      const r = rowOf(name);
-      expect(within(r).getByRole("checkbox").className).toMatch(/(^| )opacity-100( |$)/);
-      expect(r.querySelector("[aria-hidden]")?.className).toMatch(/(^| )opacity-0( |$)/);
+    expect(all().checked).toBe(false);
+    expect(all().indeterminate).toBe(true);
+
+    fireEvent.click(all());
+    const bar = () => screen.queryByRole("region", { name: "Selected people" });
+    expect(within(bar()!).getByText("4 selected")).toBeTruthy();
+    expect(all().checked).toBe(true);
+    expect(all().indeterminate).toBe(false);
+    for (const name of ["Ada Example", "Ben Sample", "Cal Placeholder", "Dee Invented"]) {
+      expect(
+        (screen.getByRole("checkbox", { name: `Select ${name}` }) as HTMLInputElement).checked,
+      ).toBe(true);
     }
+
+    // Everyone ticked: the box clears them all.
+    fireEvent.click(all());
+    expect(bar()).toBeNull();
+    expect(all().checked).toBe(false);
+  });
+
+  it("ticks only who the list shows: a filter's people, or a search's results", async () => {
+    await view();
+    await pickFilter("Unlabelled");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all 3" }));
+    fireEvent.click(
+      within(screen.getByRole("region", { name: "Selected people" })).getByRole("button", {
+        name: "Star",
+      }),
+    );
+    expect(ipc.starPeople).toHaveBeenLastCalledWith([2, 3, 4], true);
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+
+    store.results = [DEE, BEN];
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search people" }), {
+      target: { value: "e" },
+    });
+    await waitFor(() => expect(names()).toEqual(["Dee Invented", "Ben Sample"]));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all 2" }));
+    const bar = within(screen.getByRole("region", { name: "Selected people" }));
+    expect(bar.getByText("2 selected")).toBeTruthy();
+    fireEvent.click(bar.getByRole("button", { name: "Move to Trash" }));
+    await act(async () => {});
+    expect(ipc.trashPeople).toHaveBeenCalledWith([4, 2]);
   });
 
   it("Shift-click ticks everyone between", async () => {
@@ -918,5 +1081,124 @@ describe("managing labels", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo: Deleted the label Friends." }));
     await act(async () => {});
     expect(ipc.labelPeople).toHaveBeenCalledWith([1], 12);
+  });
+});
+
+describe("Import…", () => {
+  const button = () => screen.getByRole("button", { name: "Import…" });
+  const menu = () => screen.queryByRole("group", { name: "Import people" });
+  const choices = () =>
+    within(menu()!)
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+  async function openMenu() {
+    fireEvent.click(button());
+    await act(async () => {});
+  }
+
+  it("opens a menu under its button: a vCard file, and no Google where Settings can't be opened", async () => {
+    await view();
+    expect(button().getAttribute("aria-haspopup")).toBe("true");
+    expect(button().getAttribute("aria-expanded")).toBe("false");
+    await openMenu();
+    expect(button().getAttribute("aria-expanded")).toBe("true");
+    expect(choices()).toEqual(["From a vCard file…"]);
+    // Nothing to ask Google about without a way to Settings.
+    expect(ipc.driveStatus).not.toHaveBeenCalled();
+  });
+
+  it("sits right after its button, so Tab reaches it, and Escape closes it", async () => {
+    await view({ onOpenContactsSettings: vi.fn() });
+    await openMenu();
+    // Inline, not portalled to the end of the page.
+    expect(button().parentElement!.contains(menu())).toBe(true);
+    expect(
+      button().compareDocumentPosition(menu()!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(menu()).toBeNull();
+  });
+
+  it("offers to link Google Contacts, and lands on the Google group while its sign-in isn't set up", async () => {
+    const open = vi.fn();
+    await view({ onOpenContactsSettings: open });
+    await openMenu();
+    expect(choices()).toEqual(["From a vCard file…", "Link Google Contacts… Opens Settings"]);
+    fireEvent.click(within(menu()!).getByRole("button", { name: /^Link Google Contacts…/ }));
+    await act(async () => {});
+    expect(open).toHaveBeenCalledWith("sec-connectors-google");
+    // A pick closes the menu.
+    expect(menu()).toBeNull();
+  });
+
+  it("lands on the Contacts block once Google sign-in is set up", async () => {
+    ipc.driveStatus.mockResolvedValue({ oauth_client_configured: true, accounts: [] });
+    const open = vi.fn();
+    await view({ onOpenContactsSettings: open });
+    await openMenu();
+    fireEvent.click(within(menu()!).getByRole("button", { name: /^Link Google Contacts…/ }));
+    await act(async () => {});
+    expect(open).toHaveBeenCalledWith("sec-connectors-contacts");
+  });
+
+  it("names Google Contacts' settings, not a link, once an account is linked", async () => {
+    ipc.contactsGoogleStatus.mockResolvedValue([
+      {
+        email: "me@example.com",
+        mode: "live",
+        signed_in: true,
+        needs_reconnect: false,
+        sending: "off",
+        links: 2,
+        label_links: 0,
+      },
+    ]);
+    ipc.driveStatus.mockResolvedValue({ oauth_client_configured: true, accounts: [] });
+    const open = vi.fn();
+    await view({ onOpenContactsSettings: open });
+    await openMenu();
+    expect(choices()).toEqual(["From a vCard file…", "Google Contacts settings… Opens Settings"]);
+    fireEvent.click(within(menu()!).getByRole("button", { name: /^Google Contacts settings…/ }));
+    await act(async () => {});
+    expect(open).toHaveBeenCalledWith("sec-connectors-contacts");
+  });
+
+  it("waits for the sign-in read when the pick beats it, rather than using an old answer", async () => {
+    let release: (s: { oauth_client_configured: boolean; accounts: [] }) => void = () => {};
+    ipc.driveStatus.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const open = vi.fn();
+    await view({ onOpenContactsSettings: open });
+    fireEvent.click(button());
+    fireEvent.click(within(menu()!).getByRole("button", { name: /^Link Google Contacts…/ }));
+    expect(open).not.toHaveBeenCalled();
+    await act(async () => release({ oauth_client_configured: true, accounts: [] }));
+    expect(open).toHaveBeenCalledWith("sec-connectors-contacts");
+  });
+
+  it("hands focus back to Import… when the vCard dialog opens, so closing it lands there", async () => {
+    // A cancelled picker closes the dialog at once.
+    ipc.pickVcardAndPreview.mockResolvedValue(null);
+    await view();
+    await openMenu();
+    fireEvent.click(within(menu()!).getByRole("button", { name: /^From a vCard file…/ }));
+    await act(async () => {});
+    expect(ipc.pickVcardAndPreview).toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(button());
+  });
+
+  it("lands on the Google group when the sign-in can't be read", async () => {
+    ipc.driveStatus.mockRejectedValue("PM couldn't read that.");
+    const open = vi.fn();
+    await view({ onOpenContactsSettings: open });
+    await openMenu();
+    fireEvent.click(within(menu()!).getByRole("button", { name: /^Link Google Contacts…/ }));
+    await act(async () => {});
+    expect(open).toHaveBeenCalledWith("sec-connectors-google");
   });
 });

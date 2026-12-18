@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The rows of the People list. Each row is its initials circle (which becomes a checkbox on hover
-// or keyboard focus, Google's pattern, and stays one while anything is selected), the name with one
-// secondary line, the label chips and a star. There is no virtualisation library: a long list is
+// The rows of the People list. Each row is a tick box (always drawn, not Google's circle that turns
+// into one on hover: a box that only shows when pointed at was a box nobody found), the initials
+// circle, the name with one secondary line, the label chips and a star. The view's header row holds
+// the box that ticks everyone shown. There is no virtualisation library: a long list is
 // kept cheap by `content-visibility: auto` on each row with a placeholder height, the way the
 // Documents table does it, so the scrollbar stays steady while off-screen rows are skipped.
 //
@@ -58,7 +59,6 @@ export function PeopleList({
   const [stop, setStop] = useState<number | null>(null);
   const tabId =
     [stop, activeId].find((id) => id !== null && rows.some((r) => r.id === id)) ?? rows[0]?.id;
-  const selecting = checked.size > 0;
 
   function onKeyDown(e: KeyboardEvent<HTMLUListElement>) {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -99,33 +99,27 @@ export function PeopleList({
             data-person-id={row.id}
             onFocus={() => setStop(row.id)}
             style={{ contentVisibility: "auto", containIntrinsicSize: ROW_PLACEHOLDER }}
-            className={`group flex items-center gap-3 border-b border-border px-4 py-2 ${
+            className={`flex items-center gap-3 border-b border-border px-4 py-2 ${
               isActive ? "bg-accent-soft" : isChecked ? "bg-surface" : "hover:bg-surface"
             }`}
           >
-            <span className="relative grid h-9 w-9 shrink-0 place-items-center">
-              {/* The circle gives way to the checkbox while the row is pointed at or focused, and
-                  for good once anything is ticked, so a selection can be extended without hovering. */}
-              <span
-                aria-hidden
-                style={{ background: personCircleBackground(row.uid) }}
-                className={`grid h-9 w-9 place-items-center rounded-full text-xs font-semibold text-ink group-focus-within:opacity-0 group-hover:opacity-0 ${
-                  selecting || isChecked ? "opacity-0" : ""
-                }`}
-              >
-                {personInitials(row.display_name)}
-              </span>
-              <input
-                type="checkbox"
-                aria-label={`Select ${row.display_name}`}
-                checked={isChecked}
-                tabIndex={tab}
-                onChange={() => {}}
-                onClick={(e) => onToggle(row, e.shiftKey)}
-                className={`absolute inset-0 m-auto h-5 w-5 cursor-pointer accent-[var(--accent)] group-focus-within:opacity-100 group-hover:opacity-100 ${
-                  selecting || isChecked ? "opacity-100" : "opacity-0"
-                }`}
-              />
+            {/* onClick, not onChange: the click carries Shift, which extends from the last row
+                touched. */}
+            <input
+              type="checkbox"
+              aria-label={`Select ${row.display_name}`}
+              checked={isChecked}
+              tabIndex={tab}
+              onChange={() => {}}
+              onClick={(e) => onToggle(row, e.shiftKey)}
+              className="h-5 w-5 shrink-0 cursor-pointer accent-[var(--accent)]"
+            />
+            <span
+              aria-hidden
+              style={{ background: personCircleBackground(row.uid) }}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-ink"
+            >
+              {personInitials(row.display_name)}
             </span>
             <button
               type="button"

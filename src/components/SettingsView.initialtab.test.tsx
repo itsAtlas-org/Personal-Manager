@@ -7,7 +7,7 @@
 // the page it opens on. With none given it opens on General, as it always did; a page that isn't on
 // the rail falls back like any other vanished tab.
 
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import app from "../App.tsx?raw";
@@ -42,7 +42,23 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
     }),
   languageOptions: () => Promise.reject(new Error("not in this test")),
   vaultStatus: () => Promise.resolve({ mode: "device" }),
+  // The Connectors page: Google sign-in set up, nothing linked, Microsoft not set up.
+  driveStatus: () => Promise.resolve({ oauth_client_configured: true, accounts: [] }),
+  oneDriveStatus: () => Promise.resolve({ oauth_client_configured: false, accounts: [] }),
+  contactsGoogleStatus: () => Promise.resolve([]),
+  contactsSyncStatus: () => Promise.resolve([]),
+  listContactsChangesToCheck: () => Promise.resolve([]),
+  onPeopleChanged: () => Promise.resolve(() => {}),
 }));
+// The Connectors page's other services stand in as their names: the Contacts block is the real one.
+vi.mock("./CalendarConnection", () => ({ CalendarConnection: () => <p>Calendar</p> }));
+vi.mock("./CloudDriveConnection", () => ({ CloudDriveConnection: () => <p>Drive</p> }));
+vi.mock("./LocalFolderConnection", () => ({ LocalFolderConnection: () => <p>Folders</p> }));
+vi.mock("./GoogleCredentialBlock", () => ({ GoogleCredentialBlock: () => <p>Google sign-in</p> }));
+vi.mock("./MicrosoftCredentialBlock", () => ({
+  MicrosoftCredentialBlock: () => <p>Microsoft sign-in</p>,
+}));
+vi.mock("./IcsFeedSubscription", () => ({ IcsFeedSubscription: () => <p>Subscriptions</p> }));
 // A role's list section as RoleRoute draws it: a labelled section whose heading takes focus on a deep link.
 vi.mock("./settings/AiModelsSettings", () => ({
   AiModelsSettings: () => (
@@ -66,6 +82,8 @@ vi.mock("../kit/theme", async (importOriginal) => ({
 }));
 
 import { SettingsView } from "./SettingsView";
+import { CONNECTOR_ANCHORS } from "./settings/registry";
+import { connectorFoldKey, writeFold } from "../lib/foldPrefs";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -134,6 +152,70 @@ describe("a deep link to a section", () => {
   });
 });
 
+// People's Import… and its signed-out notice open Settings on Google Contacts. App unfolds the
+// Google group before Settings mounts (its opener is pinned below), because a folded group keeps its
+// body mounted at height 0: the link would find the block and land on nothing visible.
+describe("a deep link into Connectors", () => {
+  beforeEach(() => localStorage.clear());
+
+  const connectors = (section?: string) =>
+    render(
+      <SettingsView
+        onClose={() => {}}
+        onboarding={false}
+        initialTab="connectors"
+        initialSection={section ?? null}
+      />,
+    );
+  async function anchor(id: string): Promise<HTMLElement> {
+    let el: HTMLElement | null = null;
+    await waitFor(() => {
+      el = document.getElementById(id);
+      expect(el).toBeTruthy();
+    });
+    return el!;
+  }
+
+  it("lands on Google's Contacts block, the group unfolded even after the person folded it", async () => {
+    writeFold(connectorFoldKey("Google"), false);
+    // What App's opener does first.
+    writeFold(connectorFoldKey("Google"), true);
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    connectors(CONNECTOR_ANCHORS.googleContacts);
+    const block = await anchor(CONNECTOR_ANCHORS.googleContacts);
+    await waitFor(() => expect(block.classList.contains("pm-locate")).toBe(true));
+    expect(scroll.mock.contexts).toContain(block);
+    expect(block.closest("[inert]")).toBeNull();
+    expect(document.getElementById(CONNECTOR_ANCHORS.google)!.contains(block)).toBe(true);
+    expect(within(block).getByText("Contacts")).toBeTruthy();
+    scroll.mockRestore();
+  });
+
+  it("would land inside a folded group without that unfold", async () => {
+    writeFold(connectorFoldKey("Google"), false);
+    connectors(CONNECTOR_ANCHORS.googleContacts);
+    const block = await anchor(CONNECTOR_ANCHORS.googleContacts);
+    expect(block.closest("[inert]")).not.toBeNull();
+  });
+
+  it("lands on the Google group itself, where a sign-in not set up yet is set up", async () => {
+    connectors(CONNECTOR_ANCHORS.google);
+    const group = await anchor(CONNECTOR_ANCHORS.google);
+    await waitFor(() => expect(group.classList.contains("pm-locate")).toBe(true));
+    expect(within(group).getAllByRole("button")[0].getAttribute("aria-expanded")).toBe("true");
+    expect(within(group).getByText("Google sign-in")).toBeTruthy();
+  });
+
+  it("has an anchor on the Microsoft and Apple groups for their contacts to come", async () => {
+    connectors();
+    for (const id of [CONNECTOR_ANCHORS.microsoft, CONNECTOR_ANCHORS.apple]) {
+      expect((await anchor(id)).textContent).toContain(
+        id.endsWith("apple") ? "Apple" : "Microsoft",
+      );
+    }
+  });
+});
+
 describe("App's way in", () => {
   it("opens Settings through one function that names the page, and gives the modal that page", () => {
     // App can't be rendered in a test, so its wiring is read from the source: the one opener sets
@@ -148,6 +230,10 @@ describe("App's way in", () => {
       /<SettingsView\s+onboarding=\{false\}\s+initialTab=\{settingsTab\}\s+initialSection=\{settingsSection\}/,
     );
     expect(app).toMatch(/onEditList=\{\(\) => openSettings\("ai", "sec-ai-route-chat"\)\}/);
+    // People's way into Google Contacts unfolds the Google group, then opens on the anchor given.
+    expect(app).toMatch(
+      /onOpenContactsSettings=\{\(anchor\) => \{[\s\S]*?writeFold\(connectorFoldKey\("Google"\), true\);\s*openSettings\("connectors", anchor\);\s*\}\}/,
+    );
   });
 
   it("never opens Settings any other way, so a deep link can't stick for the next plain open", () => {

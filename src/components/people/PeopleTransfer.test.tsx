@@ -537,15 +537,23 @@ async function view() {
 }
 const tick = (name: string) =>
   fireEvent.click(screen.getByRole("checkbox", { name: `Select ${name}` }));
+/** Import… is a menu now: its first choice is the vCard file, which opens the picker as before. */
+async function importFromFile() {
+  fireEvent.click(screen.getByRole("button", { name: "Import…" }));
+  expect(ipc.pickVcardAndPreview).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "From a vCard file…" }));
+  await act(async () => {});
+}
 
 describe("in the People tab", () => {
-  it("opens the picker from Import… in the header", async () => {
+  it("opens the picker from Import…'s vCard choice in the header", async () => {
     ipc.pickVcardAndPreview.mockResolvedValue(preview({ people: 2 }));
     await view();
-    fireEvent.click(screen.getByRole("button", { name: "Import…" }));
-    await act(async () => {});
+    await importFromFile();
     expect(ipc.pickVcardAndPreview).toHaveBeenCalledOnce();
     expect(screen.getByRole("dialog", { name: "2 people in friends.vcf" })).toBeTruthy();
+    // The menu went with the pick.
+    expect(screen.queryByRole("button", { name: "From a vCard file…" })).toBeNull();
   });
 
   it("opens Review possible duplicates after an import", async () => {
@@ -560,8 +568,7 @@ describe("in the People tab", () => {
       scanned: 3,
     });
     await view();
-    fireEvent.click(screen.getByRole("button", { name: "Import…" }));
-    await act(async () => {});
+    await importFromFile();
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
     await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Review possible duplicates" }));

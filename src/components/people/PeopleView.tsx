@@ -4,10 +4,11 @@
 // The People tab (Contacts, PR A): a header with the search box and "+ Add person", filters and the
 // list on the left, the person's record on the right. It holds the list, selecting several, Trash and
 // its Undo, the record with its editor, label management (a deleted label can be undone) and the
-// links to projects, merging, the vCard import and export dialogs, and the timeline: the entry dialog
-// (log, edit) and the question before an entry is deleted live here, beside the other dialogs. The
-// meetings owed an answer come in as a prop (App reads them once for the Focus panel, the badge and this
-// list) and "Review" hands them back to App, which owns the one meeting dialog.
+// links to projects, merging, Import… (a vCard file, or Google Contacts in Settings), the export
+// dialog, and the timeline: the entry dialog (log, edit) and the question before an entry is deleted
+// live here, beside the other dialogs. The meetings owed an answer come in as a prop (App reads them
+// once for the Focus panel, the badge and this list) and "Review" hands them back to App, which owns
+// the one meeting dialog.
 //
 // The tab router unmounts a view on every tab switch, so this holds no truth of its own: the list is
 // re-read on mount, on a filter, search or sort change, and on `people://changed` (`usePeopleData`).
@@ -25,6 +26,7 @@ import {
   deleteInteraction,
   deleteLabel,
   deletePeopleNow,
+  driveStatus,
   getPerson,
   labelPeople,
   listLabels,
@@ -44,16 +46,21 @@ import {
   idsBetween,
   labelCoverage,
   readPeopleSort,
+  readStarredFirst,
   SORT_OPTIONS,
+  starredFirst,
   upcomingBirthdays,
   writePeopleSort,
+  writeStarredFirst,
 } from "../../lib/people";
 import { mergesStillOnOffer, offerMerge, withdrawMerge } from "../../lib/mergeOffers";
 import { duplicatesButtonLabel, mergedNotice } from "../../lib/peopleMerge";
 import {
   headerExportChoices,
+  importSources,
   selectionExportChoice,
   type ExportChoice,
+  type ImportSource,
 } from "../../lib/peopleTransfer";
 import { personMenuItems, personMenuLabel } from "../../lib/personMenu";
 import type { SectionId } from "../../lib/personRecord";
@@ -70,7 +77,8 @@ import type {
   PersonSource,
   TimelineEntry,
 } from "../../lib/types";
-import { Button, Callout, ConfirmDialog, Input, Select, Skeleton } from "../ui";
+import { CONNECTOR_ANCHORS } from "../settings/registry";
+import { Button, Callout, ConfirmDialog, Input, Popover, Select, Skeleton } from "../ui";
 import { ChangesToCheck } from "./ChangesToCheck";
 import { DuplicatePeoplePanel } from "./DuplicatePeoplePanel";
 import { GoogleDeleteTick } from "./GoogleDeleteTick";
@@ -114,9 +122,10 @@ interface Props {
   onReviewMeetings?: (meetings: OwedMeeting[]) => void;
   /** The user's IANA zone, so a new entry's "today" is theirs. */
   zone?: string | null;
-  /** Open Settings at Connectors, where an account Google signed out is reconnected. Without it the
-   *  signed-out notice has no button. */
-  onOpenContactsSettings?: () => void;
+  /** Open Settings at Connectors, on the anchor named (`CONNECTOR_ANCHORS`), with its group unfolded:
+   *  where an account Google signed out is reconnected and a new one is linked. Without it the
+   *  signed-out notice has no button and Import… offers only the vCard file. */
+  onOpenContactsSettings?: (anchor: string) => void;
 }
 
 const EMPTY_WORDS: Record<string, string> = {
@@ -143,8 +152,9 @@ export function PeopleView({
   const [typed, setTyped] = useState("");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<PeopleSort>(readPeopleSort);
+  const [starsOnTop, setStarsOnTop] = useState(readStarredFirst);
   const data = usePeopleData(filter, query, sort);
-  const { rows, reload } = data;
+  const { reload } = data;
   const dupes = usePeopleDupes();
 
   const [checked, setChecked] = useState<ReadonlySet<number>>(new Set());
@@ -189,7 +199,10 @@ export function PeopleView({
   // The import dialog (it opens the file picker itself) and the export dialog (the choices of who
   // it covers, fixed when it opens so a list that moves underneath can't change what it writes).
   const [importing, setImporting] = useState(false);
+  const importButton = useRef<HTMLButtonElement>(null);
   const [exporting, setExporting] = useState<ExportChoice[] | null>(null);
+  // Whether Google sign-in is set up: the read started as Import… opens (see `readGoogleSetUp`).
+  const googleSetUp = useRef<Promise<boolean> | null>(null);
   // The entry dialog (a new one, or an edit of `entry`) and the question before one is deleted.
   const [logging, setLogging] = useState<{ person: PersonRow; entry: TimelineEntry | null } | null>(
     null,
@@ -211,6 +224,16 @@ export function PeopleView({
 
   const searching = query.trim() !== "";
   const inTrash = filter === "Trash" && !searching;
+  // Starred first is offered where it can change the order: not on Starred (everyone there is) or in
+  // Trash. A search answers in its own order, so it waits while one is active, as the sort does.
+  const canStarFirst = filter !== "Starred" && filter !== "Trash";
+  const starsFirst = starsOnTop && canStarFirst && !searching;
+  // The list in the order it is drawn, so arrow keys, Shift ranges, focus after a row goes and the
+  // reveal all walk what the person sees.
+  const rows = useMemo(
+    () => (starsFirst ? starredFirst(data.rows) : data.rows),
+    [starsFirst, data.rows],
+  );
 
   // --- search: as you type, debounced; clearing goes straight back to the filter's list -------------
   useEffect(() => {
@@ -234,6 +257,38 @@ export function PeopleView({
   function chooseSort(next: PeopleSort) {
     setSort(next);
     writePeopleSort(next);
+  }
+
+  function chooseStarredFirst(on: boolean) {
+    setStarsOnTop(on);
+    writeStarredFirst(on);
+  }
+
+  // --- Import…: a vCard file, or Google Contacts in Settings --------------------------------------------
+  /** Read as the menu opens, so the answer is there by the click: the Google choice lands on the
+   *  Contacts block when sign-in is set up (its Link button is there) and on the Google group when it
+   *  isn't (the block has no Link button until then). Unread or unreadable counts as not set up. */
+  function readGoogleSetUp() {
+    if (!onOpenContactsSettings) return;
+    googleSetUp.current = driveStatus().then(
+      (s) => s?.oauth_client_configured === true,
+      () => false,
+    );
+  }
+
+  function importFrom(source: ImportSource) {
+    if (source.opens === "file") {
+      // The picked item is gone with the menu, so hand focus back to Import… first: the dialog gives
+      // focus back to whatever held it when it opened.
+      importButton.current?.focus();
+      setImporting(true);
+      return;
+    }
+    // The read this menu-open started, so a click that beats it waits for that answer rather than
+    // guessing from an earlier one.
+    void (googleSetUp.current ?? Promise.resolve(false)).then((setUp) =>
+      onOpenContactsSettings?.(setUp ? CONNECTOR_ANCHORS.googleContacts : CONNECTOR_ANCHORS.google),
+    );
   }
 
   // --- a notice that goes by itself ------------------------------------------------------------------
@@ -679,6 +734,13 @@ export function PeopleView({
   }
 
   const selected = useMemo(() => rows.filter((r) => checked.has(r.id)), [rows, checked]);
+  const allTicked = rows.length > 0 && selected.length === rows.length;
+
+  /** The header's box: tick everyone the list shows (a filter's people, a label's, a search's at most
+   *  200, or Trash), or clear them all when they already are. The anchor stays where it was. */
+  function tickAll() {
+    setChecked(allTicked ? new Set() : new Set(rows.map((r) => r.id)));
+  }
 
   /** Who a row's action reaches: the whole selection when the row is part of one, else the row. */
   const targetsOf = (row: PersonRow): PersonRow[] =>
@@ -751,10 +813,20 @@ export function PeopleView({
     typeof filter === "object"
       ? (data.labels.find((l) => l.id === filter.Label)?.name ?? "Label")
       : filter;
+  const sources = importSources({
+    googleLinked: contacts.accounts.length > 0,
+    canOpenSettings: onOpenContactsSettings !== undefined,
+  });
+  // The "or link Google" clause follows the Import… menu: only where Settings can be opened, and not
+  // once an account is linked (an empty list then is a sync still to land, not a link still to make).
+  const offersGoogleLink =
+    sources.some((s) => s.key === "google") && contacts.loaded && contacts.accounts.length === 0;
   const emptyWords = searching
     ? `Nobody matches “${query.trim()}”.`
     : filter === "All"
-      ? "Nobody here yet. Add someone, or import a vCard file from your phone or iCloud."
+      ? offersGoogleLink
+        ? "Nobody here yet. Add someone, import a vCard file from your phone or iCloud, or link Google Contacts in Settings."
+        : "Nobody here yet. Add someone, or import a vCard file from your phone or iCloud."
       : EMPTY_WORDS[typeof filter === "object" ? "Label" : filter];
 
   return (
@@ -787,15 +859,54 @@ export function PeopleView({
           >
             + Add person
           </Button>
-          <Button
-            variant="secondary"
-            size="md"
-            className="shrink-0"
-            data-help="people-import"
-            onClick={() => setImporting(true)}
+          {/* Inline, not portalled: the panel follows the button in the tab order, so the keyboard
+              reaches it with Tab. Right-aligned, so it never runs off the window's edge. */}
+          <Popover
+            align="right"
+            ariaLabel="Import people"
+            rootClassName="shrink-0"
+            onOpenChange={(open) => {
+              if (open) readGoogleSetUp();
+            }}
+            trigger={({ open, toggle }) => (
+              <Button
+                variant="secondary"
+                size="md"
+                ref={importButton}
+                data-help="people-import"
+                aria-haspopup="true"
+                aria-expanded={open}
+                onClick={toggle}
+              >
+                Import…
+              </Button>
+            )}
           >
-            Import…
-          </Button>
+            {({ close }) => (
+              <div className="flex flex-col" data-help="people-import">
+                {sources.map((s) => (
+                  <button
+                    key={s.key}
+                    type="button"
+                    className="rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-sm text-ink2 hover:bg-surface hover:text-ink"
+                    onClick={() => {
+                      close();
+                      importFrom(s);
+                    }}
+                  >
+                    <span className="block">{s.label}</span>
+                    {/* The space keeps the two lines apart in the button's accessible name. */}
+                    {s.hint && (
+                      <>
+                        {" "}
+                        <span className="block text-xs text-ink4">{s.hint}</span>
+                      </>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </Popover>
           {/* Nothing in Trash is exported, so its view has no Export…; every other view offers
               everyone, and a label's view offers that label's people first. */}
           {!inTrash && (
@@ -862,25 +973,62 @@ export function PeopleView({
           className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col border-r border-border"
         >
           <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2">
-            <h2 className="min-w-0 truncate text-sm font-semibold text-ink">
-              {searching ? `Results for “${query.trim()}”` : filterName}
-            </h2>
-            <label className="flex shrink-0 items-center gap-2 text-xs text-ink3">
-              Sort by
-              <Select
-                compact
-                data-help="people-list"
-                value={sort}
-                disabled={searching}
-                onChange={(e) => chooseSort(e.target.value as PeopleSort)}
-              >
-                {SORT_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </Select>
-            </label>
+            <div className="flex min-w-0 items-center gap-3">
+              {/* In the rows' tick-box column. With nothing to tick it keeps its place, so the
+                  heading doesn't jump each time a filter's list loads. */}
+              {!data.loading && rows.length > 0 ? (
+                <input
+                  type="checkbox"
+                  data-help="people-list"
+                  aria-label={`Select all ${rows.length}`}
+                  title={`Select all ${rows.length}`}
+                  checked={allTicked}
+                  ref={(el) => {
+                    if (el) el.indeterminate = selected.length > 0 && !allTicked;
+                  }}
+                  onChange={tickAll}
+                  className="h-5 w-5 shrink-0 cursor-pointer accent-[var(--accent)]"
+                />
+              ) : (
+                <span aria-hidden className="h-5 w-5 shrink-0" />
+              )}
+              <h2 className="min-w-0 truncate text-sm font-semibold text-ink">
+                {searching ? `Results for “${query.trim()}”` : filterName}
+              </h2>
+            </div>
+            <div className="flex shrink-0 items-center gap-3">
+              {canStarFirst && (
+                <label
+                  data-help="people-list"
+                  className="flex items-center gap-1.5 text-xs text-ink3"
+                >
+                  <input
+                    type="checkbox"
+                    checked={starsOnTop}
+                    disabled={searching}
+                    onChange={(e) => chooseStarredFirst(e.target.checked)}
+                    className="h-4 w-4 accent-[var(--accent)]"
+                  />
+                  Starred first
+                </label>
+              )}
+              <label className="flex items-center gap-2 text-xs text-ink3">
+                Sort by
+                <Select
+                  compact
+                  data-help="people-list"
+                  value={sort}
+                  disabled={searching}
+                  onChange={(e) => chooseSort(e.target.value as PeopleSort)}
+                >
+                  {SORT_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            </div>
           </div>
 
           {inTrash && (
@@ -920,7 +1068,11 @@ export function PeopleView({
               <Callout key={s.account} tone="warning" variant="strip" size="sm" body="ink">
                 <span data-help="connectors-google-multiaccount">{signedOutNotice(s.account)}</span>{" "}
                 {onOpenContactsSettings && (
-                  <Button variant="tertiary" size="xs" onClick={onOpenContactsSettings}>
+                  <Button
+                    variant="tertiary"
+                    size="xs"
+                    onClick={() => onOpenContactsSettings(CONNECTOR_ANCHORS.googleContacts)}
+                  >
                     Open Contacts in Settings
                   </Button>
                 )}
