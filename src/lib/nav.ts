@@ -430,7 +430,8 @@ export function showEntry(
 
 /** Where a moved tab lands: in the pinned group (`pinned`) or below it, before the `index`-th tab of
  *  that group that stays. Counted with the moved tab and its group mates taken out, so a slot never
- *  counts the tab itself, and there is no slot between Review and Teach: they move as one. */
+ *  counts the tab itself, and there is no slot between Review and Teach: they move as one, and no
+ *  other tab lands between them either (`clampSlot`). */
 export interface NavSlot {
   readonly pinned: boolean;
   readonly index: number;
@@ -485,12 +486,36 @@ export function navMoveFrame(
 
 /** `slot` made one the frame can take: no pinned group means no pinning by a drop, a tab that can't
  *  leave the pinned group is put back where it was when dropped below the line (a drop that misses
- *  the group is no move, not a move to its end), and the index is held to the group's length. */
+ *  the group is no move, not a move to its end), the index is held to the group's length, and a
+ *  slot between two group mates (Review and Teach) goes past the pair. */
 function clampSlot(frame: NavMoveFrame, slot: NavSlot): NavSlot {
-  if (!frame.pinGroup) return { pinned: false, index: clampIndex(slot.index, frame.rest.length) };
+  if (!frame.pinGroup) {
+    return outsideUnits(frame, {
+      pinned: false,
+      index: clampIndex(slot.index, frame.rest.length),
+    });
+  }
   if (!slot.pinned && !frame.canUnpin) return frame.from;
   const max = (slot.pinned ? frame.pinned : frame.rest).length;
-  return { pinned: slot.pinned, index: clampIndex(slot.index, max) };
+  return outsideUnits(frame, { pinned: slot.pinned, index: clampIndex(slot.index, max) });
+}
+
+/** `slot` moved off the inside of a group whose mates sit side by side: they pin, hide and move as
+ *  one, so a tab put between them would split what is one block everywhere else (a drop could: a
+ *  live test left the Pinboard's tab between them). It goes past the pair, away from where the tab
+ *  came from, so the menu's Move down from above the pair lands below it and Move up from below
+ *  lands above. (A drag aims at the nearer end already: its marks for the pair sit at the pair's
+ *  middle.) */
+function outsideUnits(frame: NavMoveFrame, slot: NavSlot): NavSlot {
+  const list = slot.pinned ? frame.pinned : frame.rest;
+  const group = list[slot.index]?.group;
+  if (group === undefined || list[slot.index - 1]?.group !== group) return slot;
+  const { from } = frame;
+  const down = slot.pinned === from.pinned ? slot.index > from.index : from.pinned;
+  let index = slot.index;
+  if (down) while (list[index]?.group === group) index++;
+  else while (list[index - 1]?.group === group) index--;
+  return { pinned: slot.pinned, index };
 }
 
 function clampIndex(index: number, max: number): number {

@@ -10,7 +10,11 @@
 //     Windows): pointer events, with the listeners on `window` for the gesture's life;
 //   - the hold is the threshold. A release before it is a click, and the pointer straying more than
 //     a few pixels first gives the press back (it was a slip, or the start of a scroll), so a click
-//     on a tab still only ever navigates;
+//     on a tab still only ever navigates. While it runs, a bar under the held tab fills toward the
+//     pick-up (SidebarNav draws it), so the second is seen to run: the outline it replaced looked
+//     like the pick-up's own, and a hand that moved on seeing it lost the press, with nothing on
+//     screen to say so, every time (Bobby, 18 Dec: "it worked once then i cant get it to work
+//     anymore");
 //   - where the tab would land is decided by GEOMETRY, every move: the rows' `[data-nav-id]` boxes,
 //     never the element the event hit, and nothing reorders under the pointer until the drop (rows
 //     rebuilt under a moving pointer lose the gesture: the #698 lesson). A line drawn over the list
@@ -43,8 +47,11 @@ import { DRAG_THRESHOLD_PX, edgeScrollStep } from "./calendar/views/useRunwayDra
 export const NAV_HOLD_MS = 1000;
 /** When the held tab starts to show it is being held, so a deliberate hold isn't a guess. */
 export const NAV_HOLD_HINT_MS = 300;
-/** How far the pointer may stray during the hold before the press is just a press again. */
-export const NAV_SLIP_PX = 6;
+/** How far the pointer may stray during the hold before the press is just a press again. A hand
+ *  kept still for a whole second still creeps: with real input through the compositor, 8 px of
+ *  creep over the second lost the press at the 6 px this was. 10 is about what a desktop lets a
+ *  press wander before it calls it a drag. */
+export const NAV_SLIP_PX = 10;
 
 /** Presses that never pick a tab up: a control of its own on a tab's row (Chats' "+ New"). */
 const NO_DRAG = "[data-nav-nodrag]";
@@ -101,11 +108,21 @@ function geometry(
   rows: readonly Row[],
 ): { marks: number[]; boundary: number | null } | null {
   const byId = new Map(rows.map((r) => [r.id, r]));
+  const rowOf = (e: NavEntryDef) => byId.get(e.id);
+  if ([...frame.pinned, ...frame.rest].some((e) => !rowOf(e))) return null;
   const mids: number[] = [];
-  for (const e of [...frame.pinned, ...frame.rest]) {
-    const r = byId.get(e.id);
-    if (!r) return null;
-    mids.push((r.top + r.bottom) / 2);
+  for (const list of [frame.pinned, frame.rest]) {
+    let i = 0;
+    while (i < list.length) {
+      // Group mates side by side (Review and Teach) are one block to drop around, never between:
+      // every mark of the run sits at the run's middle, so a drop goes to whichever end of the pair
+      // is nearer (lib/nav's `clampSlot` keeps the same rule for every other way in).
+      let j = i + 1;
+      while (j < list.length && list[i].group !== undefined && list[j].group === list[i].group) j++;
+      const mid = ((rowOf(list[i])?.top ?? 0) + (rowOf(list[j - 1])?.bottom ?? 0)) / 2;
+      for (let k = i; k < j; k++) mids.push(mid);
+      i = j;
+    }
   }
   if (!frame.pinGroup) return { marks: mids, boundary: null };
   // Between the last row of the pinned group and the first of the rest as drawn now: the tab being
@@ -219,6 +236,8 @@ export function useNavDrag(navRef: { current: HTMLElement | null }, input: NavDr
       let name = "";
       let unitIds: string[] = [];
       let frame = 0;
+      // The held tab's name once the hold has shown (the hint), else "".
+      let hinted = "";
 
       const current = () => {
         const { entries, placement, ctx } = inputRef.current;
@@ -312,14 +331,20 @@ export function useNavDrag(navRef: { current: HTMLElement | null }, input: NavDr
       };
       const hint = setTimeout(() => {
         const f = current();
-        if (f && inputRef.current.ready) setPressing(f.unit.map((u) => u.id));
+        if (!f || !inputRef.current.ready) return;
+        hinted = f.name;
+        setPressing(f.unit.map((u) => u.id));
       }, NAV_HOLD_HINT_MS);
       const hold = setTimeout(pickUp, NAV_HOLD_MS);
 
       const onMove = (ev: PointerEvent) => {
         last = { x: ev.clientX, y: ev.clientY };
         if (phase === "holding") {
-          if (Math.hypot(last.x - start.x, last.y - start.y) > NAV_SLIP_PX) end();
+          if (Math.hypot(last.x - start.x, last.y - start.y) <= NAV_SLIP_PX) return;
+          end();
+          // Once the hold showed, the press was meant as one: say why nothing lifted. (The bar
+          // going away is what a sighted user sees.)
+          if (hinted) setSaid(`${hinted} wasn't picked up: hold it still for a second.`);
           return;
         }
         if (phase !== "dragging") return;

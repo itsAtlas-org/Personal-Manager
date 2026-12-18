@@ -400,6 +400,26 @@ body {
       background-color: transparent;
     }
   }
+  /* A held sidebar tab's bar, growing from nothing to full (`.pm-nav-hold`). */
+  @keyframes pm-nav-hold {
+    from {
+      background-size: 0% 2px;
+    }
+  }
+}
+
+/* A sidebar tab being held to pick it up (useNavDrag; SidebarNav sets the class and, on the list,
+ * --pm-nav-hold, the time left until the pick-up). A bar along the tab's foot fills over that time,
+ * so the hold is seen to run and is full as the tab lifts: without it the second ran unseen, and a
+ * hand that moved early lost the press with nothing to show why. A background image, not a ring or
+ * a border: the outline is the picked-up tab's look alone. Under reduced motion the keyframes above
+ * don't exist and the bar is simply there, full, until the pick-up. */
+.pm-nav-hold {
+  background-image: linear-gradient(var(--accent), var(--accent));
+  background-repeat: no-repeat;
+  background-position: left bottom;
+  background-size: 100% 2px;
+  animation: pm-nav-hold var(--pm-nav-hold, 0.7s) linear;
 }
 
 /* The class the sub-nav stamps on. Outside the reduced-motion guard so the RULE always exists; the

@@ -33,7 +33,7 @@ import {
 } from "../lib/nav";
 import { SidebarNav } from "./SidebarNav";
 import { ContextMenuHost } from "./ui/ContextMenuHost";
-import { NAV_HOLD_HINT_MS, NAV_HOLD_MS } from "./useNavDrag";
+import { NAV_HOLD_HINT_MS, NAV_HOLD_MS, NAV_SLIP_PX } from "./useNavDrag";
 
 afterEach(() => {
   act(() => closeContextMenu());
@@ -414,16 +414,24 @@ describe("SidebarNav: hold and drag to reorder", () => {
     expect(stored()).toBeNull();
   });
 
-  it("shows the hold registering before the pick-up, and picks the tab up at a second", () => {
+  it("shows the hold registering and running before the pick-up, and picks the tab up at a second", () => {
     renderDrag();
     press("Documents");
     const row = () => document.querySelector('[data-nav-id="documents"]')!;
     wait(NAV_HOLD_HINT_MS - 50);
-    expect(tab("Documents").className).not.toContain("ring-");
+    expect(tab("Documents").className).not.toContain("pm-nav-hold");
     wait(100);
-    expect(tab("Documents").className).toContain("ring-1");
+    // A bar that fills until the pick-up, timed to be full as the tab lifts; no outline, which is
+    // the picked-up tab's look alone (an outline here read as "picked up", and a hand that moved on
+    // seeing it lost the press).
+    expect(tab("Documents").className).toContain("pm-nav-hold");
+    expect(tab("Documents").className).not.toContain("ring-");
+    expect(document.querySelector("nav")!.style.getPropertyValue("--pm-nav-hold")).toBe(
+      `${NAV_HOLD_MS - NAV_HOLD_HINT_MS}ms`,
+    );
     expect(said()).toBe("");
     wait(NAV_HOLD_MS);
+    expect(tab("Documents").className).not.toContain("pm-nav-hold");
     expect(said()).toBe(
       "Documents picked up. Move to place it, release to drop, Escape to cancel.",
     );
@@ -435,18 +443,89 @@ describe("SidebarNav: hold and drag to reorder", () => {
     release(mid(4));
   });
 
-  it("gives the press back when the pointer strays before the second", () => {
+  it("gives the press back when the pointer strays before the second, and says why once the hold showed", () => {
     renderDrag();
     press("Documents");
     wait(500);
-    moveTo(mid(4) + 10);
+    moveTo(mid(4) + NAV_SLIP_PX + 1);
+    // The bar goes, and the live region says what the eye sees.
+    expect(tab("Documents").className).not.toContain("pm-nav-hold");
+    expect(said()).toBe("Documents wasn't picked up: hold it still for a second.");
     wait(NAV_HOLD_MS);
-    expect(said()).toBe("");
     expect(document.querySelector('[data-nav-id="documents"]')!.className).not.toContain("opacity");
     moveTo(mid(1));
     release(mid(1));
     expect(tabs()).toEqual(CANON);
     expect(stored()).toBeNull();
+    act(() => void vi.runOnlyPendingTimers());
+
+    // Before the hold has shown, a press that moves off was never meant as one: nothing to say.
+    press("Documents");
+    wait(NAV_HOLD_HINT_MS - 100);
+    moveTo(mid(4) + NAV_SLIP_PX + 1);
+    wait(NAV_HOLD_MS);
+    expect(said()).toBe("");
+    release(mid(4));
+  });
+
+  it("keeps the hold through a hand's creep short of the slip", () => {
+    renderDrag();
+    press("Documents");
+    // A hand held still for a second still wanders, here and back and on. 8 px of creep is what
+    // lost the press with real input at the 6 px the slip was.
+    for (const [dx, dy] of [
+      [2, 3],
+      [6, 6],
+      [-3, 1],
+      [0, 8],
+      [0, NAV_SLIP_PX],
+    ]) {
+      wait(150);
+      moveTo(mid(4) + dy, 20 + dx);
+    }
+    wait(NAV_HOLD_MS);
+    expect(said()).toMatch(/^Documents picked up\./);
+    moveTo(mid(0) + 20);
+    release(mid(0) + 20);
+    expect(tabs().slice(0, 3)).toEqual(["focus", "documents", "chat"]);
+  });
+
+  it("lands a tab dropped on Review and Teach at whichever end of the pair is nearer, never between", () => {
+    renderDrag();
+    // Review is row 5 (170 to 200), Teach row 6 (204 to 234): the pair's middle is 202.
+    press("Chats");
+    wait(NAV_HOLD_MS);
+    moveTo(198);
+    release(198);
+    expect(tabs()).toEqual([
+      "focus",
+      "calendar",
+      "people",
+      "documents",
+      "chat",
+      "review",
+      "teach",
+      "mods",
+    ]);
+    act(() => void vi.runOnlyPendingTimers());
+
+    press("Calendar");
+    wait(NAV_HOLD_MS);
+    moveTo(206);
+    const line = parseFloat(dropLine()!.style.top);
+    release(206);
+    expect(tabs()).toEqual([
+      "focus",
+      "people",
+      "documents",
+      "chat",
+      "review",
+      "teach",
+      "calendar",
+      "mods",
+    ]);
+    // The line showed it under Teach, not between the two.
+    expect(line).toBeGreaterThan(6 * ROW + 30 - 2);
   });
 
   it("drops a held tab where the line shows, keeps the order, and swallows the release's click", () => {

@@ -12,7 +12,7 @@
 // "+ New", a button of its own beside the tab. Holding a tab for a second picks it up to drag
 // somewhere else (`useNavDrag`), through one handler on the list the same way.
 
-import { useRef, type MouseEvent as ReactMouseEvent } from "react";
+import { useRef, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { useModRows } from "../lib/modRows";
 import {
@@ -25,7 +25,11 @@ import {
   type View,
 } from "../lib/nav";
 import { cn, NavItem, VisuallyHidden } from "./ui";
-import { useNavDrag } from "./useNavDrag";
+import { NAV_HOLD_HINT_MS, NAV_HOLD_MS, useNavDrag } from "./useNavDrag";
+
+/** How long the held tab's bar takes to fill: from the hint to the pick-up, so it is full exactly
+ *  when the tab lifts. */
+const HOLD_FILL = { "--pm-nav-hold": `${NAV_HOLD_MS - NAV_HOLD_HINT_MS}ms` } as CSSProperties;
 
 interface Props {
   view: View;
@@ -91,6 +95,7 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew }
         "relative flex flex-col gap-1 px-2 pb-2",
         drag.dragging.length > 0 && "cursor-grabbing select-none [&_*]:cursor-grabbing",
       )}
+      style={HOLD_FILL}
       onContextMenu={onMenu}
       onPointerDown={drag.onPointerDown}
     >
@@ -111,13 +116,14 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew }
                 <span className="text-xs text-ink3">mod</span>
               ) : undefined
             }
-            // Held: a faint outline from a moment in, so a deliberate hold is seen to register.
-            // Picked up: the accent's, on a dimmed row (the row stays where it is until the drop).
+            // Held: from a moment in, a bar under the tab fills until the second is up, so the hold
+            // is seen to register AND to run (index.css `pm-nav-hold`). It was a faint outline,
+            // which looked like the pick-up below; a hand that moved on seeing it slipped off the
+            // hold every time. Picked up: the accent's outline, on a dimmed row (the row stays
+            // where it is until the drop), the only look with an outline.
             className={cn(
               entry.id === "chat" && "min-w-0 flex-1",
-              lifted(entry.id)
-                ? "ring-2 ring-inset ring-accent"
-                : held(entry.id) && "ring-1 ring-inset ring-ink4",
+              lifted(entry.id) ? "ring-2 ring-inset ring-accent" : held(entry.id) && "pm-nav-hold",
             )}
           >
             {entry.label}
