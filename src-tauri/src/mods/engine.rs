@@ -46,7 +46,7 @@
 //!   and [`hidden_until_built`], which keeps a refused try off the screen. [`bind_retrying`] gives
 //!   a failed bind of the sinkhole two more tries.
 //!
-//! **The guard fails open on a URL Rust can't parse.** tauri-runtime-wry 2.12 calls the guard only
+//! **The guard fails open on a URL Rust can't parse.** tauri-runtime-wry 2.14 calls the guard only
 //! after `url.parse()`, and allows the navigation when that fails (`.unwrap_or(true)`). Some
 //! engines accept hosts the `url` crate refuses (`xn--1ug.example`, an IDNA error): WebView2 and
 //! Fedora's WebKitGTK 2.54 do, and the guard never sees them there. What stops a frame anyway, on
@@ -991,7 +991,7 @@ fn retrying<T, E: std::fmt::Display>(
 /// message pump ran: while PM waits between tries, none does. Built hidden, a refused try never
 /// shows.
 ///
-/// Nothing else changes, `maximized` included (read from tao 0.37.2): on Windows a hidden window
+/// Nothing else changes, `maximized` included (read from tao 0.38.0): on Windows a hidden window
 /// keeps its maximized flag and is maximized by the `show()` (`SW_MAXIMIZE`, which also activates
 /// it); on macOS a frameless window's frame is set to the screen's visible frame, as when it is
 /// built visible; on Linux GTK maximizes it at its first configure, when it is mapped. And `show()`
@@ -1109,7 +1109,7 @@ pub fn webview2_args_override(
 
 /// The options PM creates its WebView2 environment with ([`WINDOWS_CRASH_UPLOAD_OFF`]). When wry is
 /// handed an environment it creates none of its own, so it sets none of its options either: these
-/// are the ones wry's `create_environment` sets (wry 0.57.1, `webview2/mod.rs`), from what Tauri
+/// are the ones wry's `create_environment` sets (wry 0.58.2, `webview2/mod.rs`), from what Tauri
 /// gives it for a PM window, plus the crash option. Everything else is left at
 /// `webview2_com::CoreWebView2EnvironmentOptions::default()`, which wry starts from too, and the
 /// scroll bars at the default style, which wry sets for Tauri's default (a window that asked for
@@ -1185,7 +1185,7 @@ pub struct SharedEnvironment {
 // `AddRef`, and drops a clone, which is `Release`; COM reference counts are safe to change from any
 // thread, and PM's `EngineState` keeps one reference until the process ends, so no drop elsewhere
 // is the last. Tauri moves the same interface from a builder on any thread to the main thread the
-// same way, marking `WebviewAttributes`, which carries it, Send and Sync (tauri-runtime 2.12.2,
+// same way, marking `WebviewAttributes`, which carries it, Send and Sync (tauri-runtime 2.13.1,
 // `webview.rs`).
 #[cfg(windows)]
 unsafe impl Send for SharedEnvironment {}
@@ -1203,7 +1203,7 @@ impl SharedEnvironment {
 }
 
 /// Create PM's environment for the main window built from `config`: in the user-data folder
-/// Tauri gives every PM window (`app.path().app_local_data_dir()`, as tauri 2.12.7 sets it when a
+/// Tauri gives every PM window (`app.path().app_local_data_dir()`, as tauri 2.13.1 sets it when a
 /// window names none, `manager/webview.rs`), so localStorage and everything else WebView2 keeps
 /// there stays where it is, with [`environment_options`] for `browser_args`. Main thread only, as
 /// `setup()` is: WebView2 objects belong to the thread that created them, and wry builds every
@@ -1953,7 +1953,7 @@ pub mod webview2 {
     };
     use windows_core::{IUnknown, Interface, BOOL, HSTRING, PCWSTR};
 
-    /// The user's Windows display language, read exactly as wry 0.57.1 reads it for the
+    /// The user's Windows display language, read exactly as wry 0.58.2 reads it for the
     /// environment it creates (`webview2/mod.rs`, `create_environment`): the same two calls, the
     /// same buffer, and the same conversion of the whole buffer, its trailing NULs included, so the
     /// string WebView2 reads is the one it would have read from wry.

@@ -15,11 +15,11 @@
 //! - `frame-ancestors` is PM's own page, so nothing else can frame a mod.
 //! - An HTML, XHTML, XML or SVG file is a document only as the one-time entry the frame is loading;
 //!   any other response of those types (and of any type not listed here) goes out as an attachment,
-//!   which WebKitGTK and WebView2 turn into a download that PM's download refusal then drops. An
-//!   `<img>` still loads an SVG. WKWebView doesn't: wry's response delegate there shows any type
-//!   WebKit can display whatever its `Content-Disposition` says (read from wry 0.57.1, not measured),
-//!   so on macOS the navigation guard alone keeps a non-entry document out of a frame. It can, since
-//!   a `pmmod` URL always parses and so always reaches the guard.
+//!   which every engine turns into a download that PM's download refusal then drops. An `<img>`
+//!   still loads an SVG. On macOS that rests on wry's WKWebView response delegate, which downloads
+//!   a displayable attachment only since wry 0.57.3 (read from wry 0.58.2, not measured), and the
+//!   navigation guard keeps a non-entry document out of a frame there too. It can, since a `pmmod`
+//!   URL always parses and so always reaches the guard.
 
 /// Directives no mod can change, first in the policy.
 pub const FIXED_DIRECTIVES: &str =

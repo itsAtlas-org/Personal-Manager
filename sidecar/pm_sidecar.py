@@ -234,8 +234,10 @@ def _release_free_memory():
 _TRIM_AFTER = frozenset({"embed", "rerank", "convert", "analyze_image", "analyze_spreadsheet"})
 
 
-# The session posture both ONNX models are built with. fastembed exposes exactly these two knobs
-# (`fastembed/common/onnx_model.py`), and between them they are the whole memory story:
+# The session posture both ONNX models are built with. PM sets these two of fastembed's knobs
+# (`fastembed/common/onnx_model.py`). The figures below were measured before fastembed 0.10.0,
+# which also caps a batch by padded tokens (2048 by default, left as it is), so one pass now peaks
+# far lower.
 #
 #   threads               -> intra_op_num_threads / inter_op_num_threads. Unset, onnxruntime takes
 #                            one thread per physical core.

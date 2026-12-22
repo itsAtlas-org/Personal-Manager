@@ -1,10 +1,8 @@
 # Dependabot — keep PM's dependencies current across its three ecosystems.
 #
-# The gtk-rs / Linux-WebKit transitive stack is intentionally ignored: it compiles
-# only into Tauri's Linux WebKit backend, the affected code is never reached, and
-# these crates move as one unit with Tauri (no fix reachable until Tauri moves to
-# gtk 0.19 / glib 0.22 or gtk4).
-# Mirrors src-tauri/.cargo/audit.toml; see the 2026-06-17 DECISIONS glib entry.
+# The gtk-rs / Linux-WebKit stack is intentionally ignored: it compiles only into
+# Tauri's Linux WebKit backend, and these crates move as one unit with Tauri (PM's
+# own webkit2gtk pin follows the version wry uses).
 #
 # Grouping: each ecosystem's minor and patch updates arrive as ONE pull request a week, not one
 # per package. Every Dependabot PR runs the whole PR workflow and both bundle dry-runs, and on

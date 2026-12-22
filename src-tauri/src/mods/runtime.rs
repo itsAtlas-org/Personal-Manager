@@ -12,10 +12,10 @@
 //! and only that response is served as a document. Every other HTML, XHTML, XML or SVG response is
 //! an attachment (headers.rs), so a mod's frame can't load a second page, another mod's page, or
 //! its own page again: on WebView2, where the guard never sees frames, the token is the whole wall.
-//! On macOS the attachment is no wall at all: wry's WKWebView response delegate shows any type
-//! WebKit can display and never reads `Content-Disposition` (read from wry 0.57.1, not measured), so
-//! there the guard alone keeps a non-entry page out. It can: a `pmmod` URL always parses (its host is
-//! opaque), so the guard never fails open for one.
+//! On macOS the attachment holds too since wry 0.57.3, whose WKWebView response delegate turns one
+//! WebKit could display into a download, which PM refuses (read from wry 0.58.2, not measured). The
+//! guard keeps a non-entry page out there as well: a `pmmod` URL always parses (its host is opaque),
+//! so the guard never fails open for one.
 //!
 //! **Races, and how each ends:**
 //! - A token used twice: the first request takes it; the second gets an attachment.

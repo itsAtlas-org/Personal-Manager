@@ -281,7 +281,9 @@ describe("the real mods/atlas.map", () => {
     // change both share; this can. The bytes change when the Map's own folder, its build, or kit code
     // it bundles changes. Its own folder needs a Map version (D12, `check-mods --base`); a kit change
     // reaches users in the Map's next version (the published one is rebuilt from its recorded commit),
-    // and the change that causes it edits these, saying why.
+    // and the change that causes it edits these, saying why. The dependency batch of 22-12-2026 moved
+    // app.js once more with no source change: Vite 8.4.4 (rolldown 1.5) names, orders and prints the
+    // same code differently (hex literals among it), here and in the inlined worker.
     const sha = (f) =>
       createHash("sha256")
         .update(readFileSync(join(MAP, "dist", "app", f)))
@@ -292,11 +294,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "bd94d1cba2f2ac2494b8eb184e1a09deee1fd2cedbf2aaf0fb34d99dc3b54db0",
+      "assets/app.js": "654164f958f22dc5b679facdca449e93006afebbb61eb6c728f045cbb0e8f5f8",
       "assets/style.css": "f3d6e76e1c6d23bb8cac77b3c91996475ae7b6dd488594ca6a35a9f562d028c1",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "aa46afb4ae3518d40755377d8ee47314919140b2ae1e29efd72b2c4274fb0e8d",
+      "eaa416493de6d5ad9a8d8946335c8271993301a0c442f8a6e7f212153a68af94",
     );
   }, 60_000);
 
