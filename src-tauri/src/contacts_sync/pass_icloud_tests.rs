@@ -2533,8 +2533,8 @@ async fn a_random_story(seed: u64) {
             "SELECT value FROM person_details WHERE kind = 'email' AND person_id = (SELECT person_id {mine})"
         );
         assert_eq!(env.names(&mail), [real.mail_of(i)], "seed {seed}: P{i}");
-        for l in 0..2 {
-            assert_eq!(label(i, l), real.lists[l][i], "seed {seed}: P{i} in L{l}");
+        for (l, list) in real.lists.iter().enumerate() {
+            assert_eq!(label(i, l), list[i], "seed {seed}: P{i} in L{l}");
         }
     }
     assert!(env.n("SELECT COUNT(*) FROM people") <= FOLK as i64);
