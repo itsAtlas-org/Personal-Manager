@@ -50,6 +50,8 @@ const CONFIRM_PHRASE = "Delete PM Data";
 
 /** Where to finish revoking Microsoft access (no programmatic revoke for a public desktop client). */
 const MICROSOFT_APPS_URL = "https://account.live.com/consent/Manage";
+// Where an Apple ID's app-specific passwords are listed and deleted: Apple has no revoke call.
+const APPLE_ACCOUNT_URL = "https://account.apple.com";
 
 /** Quit the app after a wipe / uninstall. Prefer a full process exit; if that's ever denied (e.g. a
  *  missing `process:allow-exit` capability), fall back to closing the window — which is separately
@@ -111,9 +113,9 @@ const ITEMS: Item[] = [
     key: "keychain",
     label: "Saved keys & sign-ins",
     detail:
-      "The secrets in your OS keychain: your API keys, the database key, the backup passphrase, and the sign-in tokens for connected Google / Microsoft accounts. (Which accounts you connected is recorded in the database above — this removes the keys, not that list.)",
+      "The secrets in your OS keychain: your API keys, the database key, the backup passphrase, the sign-in tokens for connected Google / Microsoft accounts, and the app-specific passwords of linked Apple accounts. (Which accounts you connected is recorded in the database above — this removes the keys, not that list.)",
     consequence:
-      "Forgets every key and revokes PM's Google access, except on the account your backups go to, where PM keeps its permission so you can still restore those backups (you can remove it by hand if you like). Microsoft access is finished by hand at account.live.com. PM links to both.",
+      "Forgets every key and revokes PM's Google access, except on the account your backups go to, where PM keeps its permission so you can still restore those backups (you can remove it by hand if you like). Microsoft access is finished by hand at account.live.com, and an Apple password is deleted by hand at account.apple.com (Apple has no way to revoke it for you). PM links to each.",
     danger: true,
   },
   // This detail is only true while the webview store holds UI STATE and nothing else. It was not:
@@ -162,7 +164,9 @@ export function RemovePmData({ biometricAvailable }: Props) {
   // Access still on that the user should finish removing, as opposed to notes to read: the backups'
   // Google permission is kept on purpose, and removing it is their call, not a step to finish.
   const accessStepRequired =
-    (report?.microsoftAccounts.length ?? 0) > 0 || (report?.googleRevokeFailures ?? 0) > 0;
+    (report?.microsoftAccounts.length ?? 0) > 0 ||
+    (report?.appleAccounts.length ?? 0) > 0 ||
+    (report?.googleRevokeFailures ?? 0) > 0;
   const actionRequired =
     accessStepRequired ||
     (report?.googleKeptForBackups.length ?? 0) > 0 ||
@@ -682,6 +686,22 @@ export function RemovePmData({ biometricAvailable }: Props) {
                       account.live.com
                     </a>
                     .
+                  </p>
+                )}
+                {report.appleAccounts.length > 0 && (
+                  <p className="text-st-due">
+                    PM deleted its copy of the app-specific password for{" "}
+                    {report.appleAccounts.join(", ")}, but Apple can&apos;t be told. Delete
+                    &ldquo;PM&rdquo; under Sign-In and Security, App-Specific Passwords at{" "}
+                    <a
+                      href={APPLE_ACCOUNT_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline hover:brightness-110"
+                    >
+                      account.apple.com
+                    </a>{" "}
+                    so it stops working.
                   </p>
                 )}
               </div>

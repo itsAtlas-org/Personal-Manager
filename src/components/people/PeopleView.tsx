@@ -19,6 +19,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { openContextMenu, wantsAppMenu } from "../../lib/contextMenu";
+import { canSend } from "../../lib/contactsProvider";
 import { labelStaysWords, signedOutNotice } from "../../lib/contactsWords";
 import {
   addInteraction,
@@ -282,6 +283,11 @@ export function PeopleView({
       // focus back to whatever held it when it opened.
       importButton.current?.focus();
       setImporting(true);
+      return;
+    }
+    // Apple has no client to set up first: its Contacts block always offers a link.
+    if (source.key === "icloud") {
+      onOpenContactsSettings?.(CONNECTOR_ANCHORS.appleContacts);
       return;
     }
     // The read this menu-open started, so a click that beats it waits for that answer rather than
@@ -816,18 +822,21 @@ export function PeopleView({
       ? (data.labels.find((l) => l.id === filter.Label)?.name ?? "Label")
       : filter;
   const sources = importSources({
-    googleLinked: contacts.accounts.length > 0,
+    googleLinked: contacts.accounts.some((a) => a.provider === "google"),
+    appleLinked: contacts.accounts.some((a) => a.provider === "icloud"),
     canOpenSettings: onOpenContactsSettings !== undefined,
   });
-  // The "or link Google" clause follows the Import… menu: only where Settings can be opened, and not
-  // once an account is linked (an empty list then is a sync still to land, not a link still to make).
-  const offersGoogleLink =
-    sources.some((s) => s.key === "google") && contacts.loaded && contacts.accounts.length === 0;
+  // The "or link an account" clause follows the Import… menu: only where Settings can be opened, and
+  // not once an account is linked (an empty list then is a sync still to land, not a link to make).
+  const offersLink =
+    sources.some((s) => s.opens === "settings") &&
+    contacts.loaded &&
+    contacts.accounts.length === 0;
   const emptyWords = searching
     ? `Nobody matches “${query.trim()}”.`
     : filter === "All"
-      ? offersGoogleLink
-        ? "Nobody here yet. Add someone, import a vCard file from your phone or iCloud, or link Google Contacts in Settings."
+      ? offersLink
+        ? "Nobody here yet. Add someone, import a vCard file from your phone or iCloud, or link Google or Apple Contacts in Settings."
         : "Nobody here yet. Add someone, or import a vCard file from your phone or iCloud."
       : EMPTY_WORDS[typeof filter === "object" ? "Label" : filter];
 
@@ -1063,7 +1072,7 @@ export function PeopleView({
             </Callout>
           )}
 
-          {/* Google signed PM out of Contacts for an account: syncing waits, nothing in PM changes. */}
+          {/* A provider signed PM out of Contacts for an account: syncing waits, nothing in PM changes. */}
           {contacts.statuses
             .filter((s) => s.signed_out)
             .map((s) => (
@@ -1074,12 +1083,26 @@ export function PeopleView({
                 size="sm"
                 body="ink"
               >
-                <span data-help="connectors-google-multiaccount">{signedOutNotice(s.account)}</span>{" "}
+                <span
+                  data-help={
+                    canSend(s.provider)
+                      ? "connectors-google-multiaccount"
+                      : "settings-apple-contacts"
+                  }
+                >
+                  {signedOutNotice(s.account, s.provider)}
+                </span>{" "}
                 {onOpenContactsSettings && (
                   <Button
                     variant="tertiary"
                     size="xs"
-                    onClick={() => onOpenContactsSettings(CONNECTOR_ANCHORS.googleContacts)}
+                    onClick={() =>
+                      onOpenContactsSettings(
+                        s.provider === "icloud"
+                          ? CONNECTOR_ANCHORS.appleContacts
+                          : CONNECTOR_ANCHORS.googleContacts,
+                      )
+                    }
                   >
                     Open Contacts in Settings
                   </Button>
@@ -1288,7 +1311,7 @@ export function PeopleView({
             .filter((a) => !a.sending)
             .map((a) => (
               <p key={`${a.provider}:${a.account}`} className="mt-2 text-sm text-ink2">
-                {labelStaysWords(dropping.name, a.account)}
+                {labelStaysWords(dropping.name, a.account, a.provider)}
               </p>
             ))}
       </ConfirmDialog>

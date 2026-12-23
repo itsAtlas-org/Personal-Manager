@@ -1936,7 +1936,7 @@ fn forgetting_links_needs_a_transaction_when_called_in() {
 fn the_consts_are_the_spec_vocabulary() {
     assert_eq!(DETAIL_KINDS.len(), 12);
     assert!(DETAIL_KINDS.contains(&"former_name") && DETAIL_KINDS.contains(&"location"));
-    assert_eq!(PROVIDERS, ["vcard", "google"]);
+    assert_eq!(PROVIDERS, ["vcard", "google", "icloud"]);
     assert_eq!(SOURCE_STATES.len(), 6);
     assert_eq!(INTERACTION_KINDS, ["met", "call", "message", "note"]);
     assert_eq!(PROMPT_ANSWERS, ["logged", "skipped", "series_skipped"]);

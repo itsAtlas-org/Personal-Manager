@@ -19,7 +19,8 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 
 use super::groups::{self, NOTE_COLLIDES};
-use crate::contacts_accounts::{self, AccountsRead, Acct, AcctKey, SyncMode};
+use super::pass_icloud;
+use crate::contacts_accounts::{self, AccountsRead, Acct, AcctKey, GivenUp, SyncMode};
 use crate::error::Result;
 use crate::people::fold::fold_key;
 use crate::people::{PROVIDER_VCARD, STATE_GONE, STATE_LINKED};
@@ -53,8 +54,11 @@ pub struct AccountStatus {
     pub changes_to_check: i64,
     /// Contacts the last complete full sync could not take (no room on the person, a value PM
     /// refuses): they are in Google and not in PM. A Copy once account keeps this after its sign-in
-    /// goes, so the copy is never reported as whole when it wasn't.
+    /// goes, so the copy is never reported as whole when it wasn't. For an Apple account in sync, the
+    /// cards PM has gone on without since are counted too, and one that has read since isn't.
     pub skipped: i64,
+    /// Lists Apple never gave, so PM went on without them (never Google's).
+    pub skipped_lists: i64,
     pub offline: bool,
     pub backing_off: bool,
     pub syncing: bool,
@@ -89,8 +93,13 @@ pub fn account_statuses(
         // the full sync kept.
         let full = full_syncs.get(&this.key());
         let last_synced_at = last_synced_at.or_else(|| full.map(|f| f.at.clone()));
+        // PM gives up on a card, or gets it after all, in any pass; the full sync's note is a week old
+        // at most. The cursor has today's answer while the account has one.
+        let noted = full.map_or(GivenUp::default(), |f| f.given_up);
+        let given_up = pass_icloud::given_up(conn, this)?.unwrap_or(noted);
         out.push(AccountStatus {
-            skipped: full.map_or(0, |f| f.skipped),
+            skipped: full.map_or(0, |f| f.skipped) - noted.contacts + given_up.contacts,
+            skipped_lists: given_up.lists,
             changes_to_check: changes(conn, Some(this))?
                 .iter()
                 .map(ChangeItem::weight)

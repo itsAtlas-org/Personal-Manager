@@ -2,9 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Settings' rail carries the same quiet dot as the sidebar's Settings row when Google signed PM out
-// of Contacts for an account (spec 7.2): on the Connectors entry, never a count, gone when nothing
-// is signed out, and giving way to the Sheets nudge so the entry never carries two.
+// Settings' rail carries the same quiet dot as the sidebar's Settings row when a contacts account
+// (Google's or Apple's) signed PM out (spec 7.2): on the Connectors entry, never a count, gone when
+// nothing is signed out, and giving way to the Sheets nudge so the entry never carries two.
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -63,10 +63,10 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const dot = () => screen.queryByRole("status", { name: /signed PM out of Contacts/ });
+const dot = () => screen.queryByRole("status", { name: "A contacts account needs reconnecting" });
 
 describe("the Connectors entry's dot for Contacts", () => {
-  it("shows when Google signed PM out of Contacts for an account", async () => {
+  it("shows when a contacts account (Google's or Apple's) signed PM out", async () => {
     render(<SettingsView onClose={() => {}} onboarding={false} contactsNudge />);
     await screen.findByText("General tab");
     expect(dot()).toBeTruthy();

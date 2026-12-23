@@ -13,7 +13,7 @@
 // or what PM remembers of the links, never a person's details. The sign-in and its tokens live in the
 // backend; this component sees the account's address, its mode and what the sync last did.
 
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import {
   askContactsSendingConsent,
   forgetContactsLinks,
@@ -23,13 +23,16 @@ import {
   switchContactsToCopyOnce,
   syncContactsNow,
 } from "../lib/ipc";
+import { canSend, providerCompany } from "../lib/contactsProvider";
 import {
+  APPLE_LIVE_NEEDS_PASSWORD,
   changesWords,
   CONSENT_NOTE,
   CONTACTS_BLURB,
   FORGET_CONFIRM,
   LIVE_SIGNS_IN_AGAIN,
   MODE_WORDS,
+  modeWords,
   needsReconnect,
   notSyncingWords,
   RECONNECT_TURNED_SENDING_OFF,
@@ -93,7 +96,10 @@ export function ContactsConnection({
   // as a switch to Keep in sync, and only the switch may say so under that choice.
   const [linkingMode, setLinkingMode] = useState<ContactsMode | null>(null);
 
-  const { accounts, statuses, loaded } = contacts;
+  const { loaded } = contacts;
+  // The one read covers every provider: this block is Google's, and Apple's is its own group.
+  const accounts = contacts.accounts.filter((a) => a.provider === "google");
+  const statuses = contacts.statuses.filter((s) => s.provider === "google");
   const statusOf = (a: ContactsAccount) => statusIn(statuses, a);
 
   // Each action starts with a clean note line (the shared latch already clears the error).
@@ -385,8 +391,9 @@ export function ContactsConnection({
   );
 }
 
-/** One linked account: its address, how it is used, whether PM sends for it, its status and menu. */
-function AccountBlock({
+/** One linked account of either provider: its address, how it is used, whether PM sends for it (Google
+ *  only), its status and menu. */
+export function AccountBlock({
   account: a,
   status,
   busy,
@@ -401,12 +408,13 @@ function AccountBlock({
   onSync,
   onStop,
   onForget,
+  menuRef,
 }: {
   account: ContactsAccount;
   status: ContactsSyncStatus | undefined;
   busy: string | null;
   configured: boolean;
-  /** Google's sign-in is open because Keep in sync was chosen for this account. */
+  /** Google's sign-in is open because Keep in sync was chosen for this account (never Apple). */
   switchingToLive: boolean;
   newMode: ContactsMode;
   onSwitchMode: (mode: ContactsMode) => void;
@@ -417,6 +425,8 @@ function AccountBlock({
   onSync: () => void;
   onStop: () => void;
   onForget: () => void;
+  /** The account menu's "…" button, for a page that hands focus back to it. */
+  menuRef?: Ref<HTMLButtonElement>;
 }) {
   const anyBusy = busy != null;
   const reconnect = needsReconnect(a, status);
@@ -425,6 +435,11 @@ function AccountBlock({
   const live = a.mode === "live";
   const labelId = `contacts-send-${a.email}`;
   const sending = a.sending;
+  const apple = a.provider === "icloud";
+  const words = modeWords(a.provider);
+  const waitingFor = `Waiting for ${providerCompany(a.provider)}…`;
+  // The two providers' rows at one address must not share a radio group.
+  const radios = `contacts-mode-${apple ? "icloud-" : ""}${a.email}`;
   return (
     <div>
       <div className="flex items-center justify-between gap-2">
@@ -437,7 +452,7 @@ function AccountBlock({
               disabled={anyBusy || !configured}
               onClick={() => onLink(a.mode ?? newMode)}
             >
-              {busy === `link:${a.email}` ? "Waiting for Google…" : "Reconnect"}
+              {busy === `link:${a.email}` ? waitingFor : "Reconnect"}
             </Button>
           )}
           {live && !reconnect && (
@@ -449,6 +464,7 @@ function AccountBlock({
             ariaLabel={`Actions for ${a.email}`}
             trigger={({ open, toggle }) => (
               <Button
+                ref={menuRef}
                 variant="tertiary"
                 size="sm"
                 aria-haspopup="true"
@@ -510,7 +526,7 @@ function AccountBlock({
       {/* Status lines are never folded: a sign-out or an offline account must be seen. */}
       {line && (
         <p
-          data-help={reconnect ? "connectors-google-multiaccount" : undefined}
+          data-help={reconnect && !apple ? "connectors-google-multiaccount" : undefined}
           className={`mt-1 text-xs ${reconnect ? "text-st-due" : "text-ink3"}`}
         >
           {line}
@@ -534,27 +550,29 @@ function AccountBlock({
       {a.mode !== null && (
         <div className="mt-1.5 flex flex-col">
           <RadioChoice
-            name={`contacts-mode-${a.email}`}
+            name={radios}
             value="once"
             current={a.mode}
             onSelect={onSwitchMode}
-            label={MODE_WORDS.once.label}
-            detail={MODE_WORDS.once.detail}
+            label={words.once.label}
+            detail={words.once.detail}
             disabled={anyBusy || (reconnect && a.mode === "live")}
           />
           <RadioChoice
-            name={`contacts-mode-${a.email}`}
+            name={radios}
             value="live"
             current={a.mode}
             onSelect={onSwitchMode}
-            label={MODE_WORDS.live.label}
-            detail={MODE_WORDS.live.detail}
+            label={words.live.label}
+            detail={words.live.detail}
             // Only where the choice can be made: without Google sign-in set up it is disabled.
             note={
               a.mode === "once" && configured
                 ? switchingToLive
-                  ? "Waiting for Google…"
-                  : LIVE_SIGNS_IN_AGAIN
+                  ? waitingFor
+                  : apple
+                    ? APPLE_LIVE_NEEDS_PASSWORD
+                    : LIVE_SIGNS_IN_AGAIN
                 : undefined
             }
             disabled={anyBusy || !configured}
@@ -562,7 +580,7 @@ function AccountBlock({
         </div>
       )}
 
-      {live && a.signed_in && (
+      {live && a.signed_in && canSend(a.provider) && (
         <div className="mt-2 flex flex-col gap-1.5" data-help="settings-contacts-writing">
           <div className="flex items-center justify-between gap-3">
             <span id={labelId} className="text-sm text-ink2">

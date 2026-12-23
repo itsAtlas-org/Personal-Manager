@@ -64,15 +64,33 @@ pub const WRITE_GRANTED_KEY: &str = "contacts_write_granted";
 /// last complete full sync finished and how many contacts it could not take (no room on the person, a
 /// value PM refuses). A date and a count, never a contact. It is what lets a Copy once account, whose
 /// Contacts row goes with its sign-in at the end of the copy, still say when it was copied and that
-/// the copy left some out.
+/// the copy left some out. An Apple account's entry also has `"given_up": { "contacts", "lists" }` when
+/// PM went on without cards Apple never gave ([`GivenUp`]).
 pub const COPIED_KEY: &str = "contacts_copied";
 
 /// The last complete full sync of an account, as [`COPIED_KEY`] holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FullSync {
     pub at: String,
+    /// Contacts it could not take, those of `given_up` among them.
     #[serde(default)]
     pub skipped: i64,
+    #[serde(default, skip_serializing_if = "GivenUp::is_none")]
+    pub given_up: GivenUp,
+}
+
+/// How many cards PM went on without because Apple lists them and never gives them
+/// (`contacts_sync::pass_icloud`): people's cards, and lists. Counts only.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GivenUp {
+    pub contacts: i64,
+    pub lists: i64,
+}
+
+impl GivenUp {
+    fn is_none(&self) -> bool {
+        *self == GivenUp::default()
+    }
 }
 
 /// How an account is used, as stored.
@@ -167,8 +185,18 @@ const GOOGLE_KEYS: ProviderKeys = ProviderKeys {
     copied: COPIED_KEY,
 };
 
-/// A second provider, in tests only: the real one arrives with its own PR. It proves that nothing in
-/// the sync reads Google's keys or Google's row for a provider that isn't Google.
+/// Apple (iCloud): the keys and the id prefix are [`crate::icloud_accounts`]'s, which owns the account.
+const ICLOUD_KEYS: ProviderKeys = ProviderKeys {
+    provider: crate::icloud_accounts::PROVIDER,
+    source_prefix: crate::icloud_accounts::CONTACTS_ID_PREFIX,
+    sync: crate::icloud_accounts::SYNC_KEY,
+    writing: crate::icloud_accounts::WRITING_KEY,
+    write_granted: crate::icloud_accounts::WRITE_GRANTED_KEY,
+    copied: crate::icloud_accounts::COPIED_KEY,
+};
+
+/// A second provider, in tests only. It proves that nothing in the sync reads Google's keys or
+/// Google's row for a provider that isn't Google.
 #[cfg(test)]
 pub const SECOND_PROVIDER: &str = "second";
 #[cfg(test)]
@@ -184,6 +212,7 @@ const SECOND_KEYS: ProviderKeys = ProviderKeys {
 /// Every provider that has Contacts accounts, in the order they are listed.
 const KNOWN: &[ProviderKeys] = &[
     GOOGLE_KEYS,
+    ICLOUD_KEYS,
     #[cfg(test)]
     SECOND_KEYS,
 ];
@@ -212,7 +241,8 @@ pub fn source_id_for(acct: Acct) -> String {
     }
 }
 
-/// The `connector_sources.id` of one Google account's Contacts row.
+/// The `connector_sources.id` of one Google account's Contacts row, as the tests spell it.
+#[cfg(test)]
 pub fn source_id(email: &str) -> String {
     source_id_for(Acct::google(email))
 }
@@ -223,23 +253,22 @@ pub fn token_key(email: &str) -> String {
         .expect("google/contacts is a token-bearing pair")
 }
 
-/// Register (or refresh) the Contacts row of a Google account; resets its state to `ok`.
-pub fn upsert_source(conn: &Connection, email: &str) -> Result<()> {
-    let email = key_of(email);
+/// Register (or refresh) the Contacts row of an account of any provider; resets its state to `ok`.
+pub fn upsert_source_for(conn: &Connection, acct: Acct) -> Result<()> {
+    let email = key_of(acct.email);
     conn.execute(
         "INSERT INTO connector_sources(id, provider, service, label, account_email) \
          VALUES (?1, ?2, ?3, ?4, ?5) \
          ON CONFLICT(id) DO UPDATE SET label = excluded.label, \
              account_email = excluded.account_email, state = 'ok'",
-        params![
-            source_id(&email),
-            crate::people::PROVIDER_GOOGLE,
-            SERVICE,
-            email,
-            email
-        ],
+        params![source_id_for(acct), acct.provider, SERVICE, email, email],
     )?;
     Ok(())
+}
+
+/// Register (or refresh) the Contacts row of a Google account; resets its state to `ok`.
+pub fn upsert_source(conn: &Connection, email: &str) -> Result<()> {
+    upsert_source_for(conn, Acct::google(email))
 }
 
 /// The accounts of one provider with a Contacts row (signed in, or restored from a backup without
@@ -260,13 +289,18 @@ pub fn linked_emails(conn: &Connection) -> Result<Vec<String>> {
     linked_emails_of(conn, crate::people::PROVIDER_GOOGLE)
 }
 
-/// Remove a Google account's Contacts row. Its people and their links stay.
-pub fn remove_source(conn: &Connection, email: &str) -> Result<()> {
+/// Remove an account's Contacts row. Its people and their links stay.
+pub fn remove_source_for(conn: &Connection, acct: Acct) -> Result<()> {
     conn.execute(
         "DELETE FROM connector_sources WHERE id = ?1 AND service = ?2",
-        params![source_id(email), SERVICE],
+        params![source_id_for(acct), SERVICE],
     )?;
     Ok(())
+}
+
+/// Remove a Google account's Contacts row. Its people and their links stay.
+pub fn remove_source(conn: &Connection, email: &str) -> Result<()> {
+    remove_source_for(conn, Acct::google(email))
 }
 
 /// Whether an account has a Contacts row.
@@ -284,15 +318,18 @@ pub fn is_linked(conn: &Connection, email: &str) -> Result<bool> {
     is_linked_for(conn, Acct::google(email))
 }
 
-/// What the keychain holds for an account's Contacts token, with no network: `None` when there is no
-/// token (or PM can't read the one there), else the scopes it records. The outer `None` is what a
-/// restored store shows as "Reconnect". Google's token only: another provider's sign-in is its own
-/// module's to read, and until it is, its account reads as having none.
+/// What the keychain holds for an account's Contacts sign-in, with no network: `None` when there is
+/// none (or PM can't read the one there), else the scopes it records. The outer `None` is what a
+/// restored store shows as "Reconnect". Apple's app-specific password has no scopes, so a readable
+/// one reads as `Some(None)`; a provider PM has no sign-in reader for reads as having none.
 pub fn stored_token_scope_for(acct: Acct) -> Option<Option<String>> {
-    if acct.provider != crate::people::PROVIDER_GOOGLE {
-        return None;
+    match acct.provider {
+        crate::people::PROVIDER_GOOGLE => stored_token_scope(acct.email),
+        crate::people::PROVIDER_ICLOUD => {
+            crate::icloud_accounts::has_password(acct.email).then_some(None)
+        }
+        _ => None,
     }
-    stored_token_scope(acct.email)
 }
 
 /// What the keychain holds for a Google account's Contacts token ([`stored_token_scope_for`]).
@@ -434,13 +471,19 @@ pub fn settle_after_sign_out(
     set_writing_choice(conn, email, None)
 }
 
-/// Forget every account's choices (the Google client was cleared, so every sign-in went), the grant
-/// record with them.
+/// Forget every account's choices of one provider, the grant record with them.
+pub fn clear_all_of(conn: &Connection, provider: &str) -> Result<()> {
+    let keys = keys_of(provider)?;
+    crate::db::delete_setting(conn, keys.sync)?;
+    crate::db::delete_setting(conn, keys.writing)?;
+    crate::db::delete_setting(conn, keys.copied)?;
+    crate::db::delete_setting(conn, keys.write_granted)
+}
+
+/// Forget every Google account's choices (the Google client was cleared, so every sign-in went), the
+/// grant record with them. Another provider's accounts keep theirs: they have their own keys.
 pub fn clear_all(conn: &Connection) -> Result<()> {
-    crate::db::delete_setting(conn, SYNC_KEY)?;
-    crate::db::delete_setting(conn, WRITING_KEY)?;
-    crate::db::delete_setting(conn, COPIED_KEY)?;
-    crate::db::delete_setting(conn, WRITE_GRANTED_KEY)
+    clear_all_of(conn, crate::people::PROVIDER_GOOGLE)
 }
 
 /// Whether PM may send an account's changes, from its mode, its sending choice and the scopes its
@@ -773,7 +816,13 @@ impl AccountsRead {
         let mode = self.modes.get(key).copied();
         let scope = token.clone().flatten().flatten();
         ContactsAccount {
-            sending: sending_status(mode, self.choices.get(key).copied(), scope.as_deref()),
+            // Google's rule judges Google's scope. Apple's sending is PM's own switch and doesn't
+            // exist yet, so an Apple account reads Off, never "needs permission".
+            sending: if key.provider == crate::people::PROVIDER_GOOGLE {
+                sending_status(mode, self.choices.get(key).copied(), scope.as_deref())
+            } else {
+                SendingStatus::Off
+            },
             signed_in: matches!(token, Some(Some(_))),
             needs_reconnect: matches!(token, Some(None)),
             mode,
@@ -1305,6 +1354,7 @@ mod tests {
             Some(FullSync {
                 at: "2026-11-28T10:00:00Z".into(),
                 skipped: 2,
+                given_up: GivenUp::default(),
             }),
         )
         .unwrap();
@@ -1323,6 +1373,7 @@ mod tests {
         let at = |s: &str, skipped| FullSync {
             at: s.into(),
             skipped,
+            given_up: GivenUp::default(),
         };
         set_full_sync(
             &conn,
@@ -1504,6 +1555,7 @@ mod tests {
             Some(FullSync {
                 at: "2026-12-01T10:00:00Z".into(),
                 skipped: 2,
+                given_up: GivenUp::default(),
             }),
         )
         .unwrap();
@@ -1549,7 +1601,25 @@ mod tests {
         let unknown = source_id_for(Acct::new("nobody", "me@example.com"));
         assert_ne!(unknown, g);
         assert!(!unknown.starts_with("gcontacts:"));
-        assert_eq!(providers().collect::<Vec<_>>(), ["google", SECOND_PROVIDER]);
+        assert_eq!(
+            providers().collect::<Vec<_>>(),
+            ["google", "icloud", SECOND_PROVIDER]
+        );
+        // Apple's id and keys are its own, and never Google's.
+        let apple = source_id_for(Acct::new("icloud", "Me@Example.com"));
+        assert_eq!(apple, "icloudcontacts:me@example.com");
+        assert_ne!(apple, g);
+        assert_eq!(
+            keys_of("icloud")
+                .map(|k| (k.sync, k.writing, k.write_granted, k.copied))
+                .ok(),
+            Some((
+                "icloud_contacts_sync",
+                "icloud_contacts_writing",
+                "icloud_contacts_write_granted",
+                "icloud_contacts_copied"
+            ))
+        );
     }
 
     /// What Connectors shows keeps a provider's accounts apart: two accounts at one address are two

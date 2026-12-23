@@ -20,6 +20,7 @@ import {
   sourceWords,
   type SourceRowKind,
 } from "../../lib/contactsWords";
+import { canSend } from "../../lib/contactsProvider";
 import { sourceLine } from "../../lib/personRecord";
 import type { Person, PersonSource } from "../../lib/types";
 import { Button, ConfirmDialog, Toggle } from "../ui";
@@ -126,7 +127,7 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
           // A link on an account Contacts doesn't know (or before it has read) is drawn as the
           // plain line, never as a state PM can't vouch for.
           const acct = accountOf(s.provider, s.account);
-          const kind = s.provider === "google" && !acct ? "other" : sourceKind(s, acct);
+          const kind = s.provider !== "vcard" && !acct ? "other" : sourceKind(s, acct);
           return (
             <li key={s.id} className="flex flex-col gap-1">
               {kind === "file" || kind === "other" ? (
@@ -135,11 +136,15 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
                 <DeletedRow
                   name={null}
                   account={s.account}
+                  provider={s.provider}
                   at={s.synced_at}
                   canAddBack={contacts.isSendingFor(s.provider, s.account)}
                   busy={trashed || pending}
                   onAnswer={(a) => void act(() => writes.answerDeleted(s.id, a))}
                 />
+              ) : !canSend(s.provider) ? (
+                // PM only reads iCloud: no switch, only what is true of the link.
+                <span>{sourceWords(s, kind)}</span>
               ) : (
                 <GoogleRow
                   source={s}

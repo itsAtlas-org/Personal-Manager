@@ -38,7 +38,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-record": {
     title: "A person's record",
-    body: "Everything PM holds about this person, in sections you can fold: contact details, work and school, dates, where you met, where they are now, relations, custom fields, notes, the projects they are linked to, and where their details came from. A section with nothing in it stays hidden; Add details offers them and opens the editor there. Under their name you see when you last met. Web links open in your browser, and anything that isn't a link, like an Instagram handle or a phone number, has a Copy button. Edit opens the editor. Star and labels change right away. Sources shows where their details came from and, for each Google account, an In Google Contacts switch: switching it off stops PM sending and receiving for them, and switching it on needs an account PM is sending for.",
+    body: "Everything PM holds about this person, in sections you can fold: contact details, work and school, dates, where you met, where they are now, relations, custom fields, notes, the projects they are linked to, and where their details came from. A section with nothing in it stays hidden; Add details offers them and opens the editor there. Under their name you see when you last met. Web links open in your browser, and anything that isn't a link, like an Instagram handle or a phone number, has a Copy button. Edit opens the editor. Star and labels change right away. Sources shows where their details came from (a file, a Google account or an Apple one) and, for each Google account, an In Google Contacts switch: switching it off stops PM sending and receiving for them, and switching it on needs an account PM is sending for.",
   },
   "people-editor": {
     title: "Adding and editing a person",
@@ -58,7 +58,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-import": {
     title: "Importing people",
-    body: "Import… offers a vCard file or Google Contacts. Link Google Contacts… opens Settings to link a Google account (Google Contacts settings… once one is linked). From a vCard file… reads a .vcf file, the kind phones, iCloud, Google Contacts and most address books export. PM opens the file picker and shows what the file holds before anything is saved: how many people, how many you already have or look like people you have, and anything it skipped, like cards with no name, email or phone, and photos. People you already have keep what PM holds; only what is missing is filled in, and anyone from Trash comes back. You can put one label on everyone imported, and Review possible duplicates opens the merge review after. Files over 128 MB are refused, usually because of photos. When PM sends changes to a Google account, the preview also offers to add the new people to Google Contacts; anyone who looks like someone you have is left out and listed for review, so Google never gets a second copy.",
+    body: "Import… offers a vCard file, Google Contacts or Apple Contacts. The last two open Settings to link an account, or to change one already linked. From a vCard file… reads a .vcf file, the kind phones, iCloud, Google Contacts and most address books export. PM opens the file picker and shows what the file holds before anything is saved: how many people, how many you already have or look like people you have, and anything it skipped, like cards with no name, email or phone, and photos. People you already have keep what PM holds; only what is missing is filled in, and anyone from Trash comes back. You can put one label on everyone imported, and Review possible duplicates opens the merge review after. Files over 128 MB are refused, usually because of photos. When PM sends changes to a Google account, the preview also offers to add the new people to Google Contacts; anyone who looks like someone you have is left out and listed for review, so Google never gets a second copy.",
   },
   "people-export": {
     title: "Exporting people",
@@ -78,11 +78,19 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-changes": {
     title: "Changes to check",
-    body: "Things Google Contacts left for you to decide. When PM and Google changed the same detail differently, you choose Keep PM's, Use Google's or, for a whole item like a phone number, Keep both. When a contact was deleted in Google, the person stays in PM until you choose Keep in PM only, Move to Trash or Add back to Google. A label deleted in Google can be deleted in PM or kept only there, and a Google rename onto another label's name can keep PM's name or merge the two. Nothing is decided for you, however old, and the count beside People includes these. Add back and Keep PM's reach Google only while PM is sending for that account.",
+    body: "Things Google Contacts or iCloud Contacts left for you to decide, each saying which account it is from. When PM and the account changed the same detail differently, you choose Keep PM's, use the account's (Use Google's or Use iCloud's) or, for a whole item like a phone number, Keep both. When a contact was deleted there, the person stays in PM until you choose Keep in PM only or Move to Trash (or, for Google, Add back to Google). A label whose Google group or iPhone list was deleted can be deleted in PM or kept only there, and a rename there onto another label's name can keep PM's name or merge the two. Nothing is decided for you, however old, and the count beside People includes these. Add back and Keep PM's reach Google only while PM is sending for that account; PM never changes iCloud.",
   },
   "settings-contacts": {
     title: "Google Contacts",
     body: "Link a Google account to bring its contacts into People (Import… on the People tab brings you here). Copy once copies them now and lets go of the sign-in; Keep in sync checks Google every 15 minutes while PM is open, and when you open People or return to the window. PM keeps its own copy of everyone, so stopping never removes anyone: Stop syncing keeps each person linked to their Google contact in case you sync again, and Forget this account's links makes the next link bring everyone in as new people. Photos and a few rare fields stay in Google. If Google signs PM out, the account shows Reconnect and your people are safe. Google's People API must be turned on in your Cloud project.",
+  },
+  "settings-apple-contacts": {
+    title: "Apple (iCloud) Contacts",
+    body: "Link an Apple account to bring its contacts into People (Import… on the People tab brings you here). Copy once copies them now and deletes PM's copy of the password; Keep in sync checks iCloud every 15 minutes while PM is open, and when you open People or return to the window. PM only reads iCloud: nothing you change in PM is sent there. The lists you made on your iPhone arrive as labels in PM, and a label you rename in PM keeps its new name unless the list is renamed on the iPhone too. Stop syncing keeps each person linked to their iCloud contact, Forget this account's links makes the next link bring everyone in as new people, and Unlink this Apple account removes the account and PM's copy of the password. Apple has no way for PM to cancel a password, so delete it yourself at account.apple.com. If the account shows Reconnect, make a new app-specific password; changing your Apple Account password cancels them all.",
+  },
+  "settings-apple-link": {
+    title: "Linking an Apple account",
+    body: "Apple doesn't let other apps sign in the usual way, so PM asks for an app-specific password: one you make for PM at account.apple.com, under Sign-In and Security, App-Specific Passwords, and can delete at any time. PM asks Apple before saving anything, keeps the password only in this computer's keychain, sends it only to Apple's iCloud servers and never shows it again. Apple's passwords can't be limited, so it could also open your iCloud mail and calendars; PM only reads your contacts.",
   },
   "settings-contacts-writing": {
     title: "Send my PM changes to Google",
@@ -806,7 +814,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-connectors": {
     title: "Connectors",
-    body: "Connect external accounts so PM can find and use what's in them, grouped by provider — Google, Microsoft, Apple. A provider's sign-in is set up once at the top of its group and shared across all of that provider's services (Google: Calendar, Contacts and Drive; Microsoft: OneDrive + Outlook Calendar). Calendar subscriptions (iCal) need no sign-in and sit in their own section. Every connection is independently opt-in and removable, and nothing cascades or auto-enables. Credentials and tokens live only in your keychain.",
+    body: "Connect external accounts so PM can find and use what's in them, grouped by provider — Google, Microsoft, Apple. A provider's sign-in is set up once at the top of its group and shared across all of that provider's services (Google: Calendar, Contacts and Drive; Microsoft: OneDrive + Outlook Calendar). Apple is linked with an app-specific password, for Contacts. Calendar subscriptions (iCal) need no sign-in and sit in their own section. Every connection is independently opt-in and removable, and nothing cascades or auto-enables. Credentials and tokens live only in your keychain.",
   },
   "connectors-google-multiaccount": {
     title: "More than one Google account",
@@ -828,7 +836,7 @@ export const HELP: Record<string, HelpEntry> = {
   // bare key. Without this, subscribing an Apple calendar highlighted in help mode and said nothing.
   "connectors-ics-apple": {
     title: "Apple Calendar subscription",
-    body: "Paste your iCloud calendar's public share link. In Calendar on a Mac or iPhone, share the calendar, turn on 'Public Calendar', and copy the link — PM reads it directly, with no Apple sign-in. Read-only: PM can't change a subscription's events. The link is a secret address and lives only in your keychain.",
+    body: "Paste your iCloud calendar's public share link. In Calendar on a Mac or iPhone, share the calendar, turn on 'Public Calendar', and copy the link — PM reads it directly, with no password. Read-only: PM can't change a subscription's events. The link is a secret address and lives only in your keychain.",
   },
   // The calendar block went per-provider (`settings-calendar-google` / `-microsoft`) and the key
   // didn't follow it — so the id the UI actually asked for matched nothing, and the text below could

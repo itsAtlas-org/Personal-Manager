@@ -159,8 +159,16 @@ fn on_source(tx: &Connection, ctx: &mut Ctx<'_>, m: &Mapped, row: SourceRow) -> 
     match row.state.as_str() {
         s if s == STATE_LINKED => {
             // PM's own write coming back late (writes can take minutes to reach the feed), or a
-            // contact that did not change: its etag is the one the snapshot was made from.
-            let held = row.snapshot.as_deref().and_then(Snap::parse).is_some();
+            // contact that did not change: its etag is the one the snapshot was made from. Google's
+            // etag moves with its groups, so that is all Google needs. An Apple card's doesn't (its
+            // lists are cards of their own), so there it must also be in the lists the snapshot
+            // says: a person added to a list gets past this check on a card whose own etag is the
+            // one stored.
+            let snap = row.snapshot.as_deref().and_then(Snap::parse);
+            let held = snap.as_ref().is_some_and(|s| {
+                ctx.acct.provider == crate::people::PROVIDER_GOOGLE
+                    || same_labels(&s.card.labels, &label_names_of(ctx, m))
+            });
             if held
                 && m.etag.is_some()
                 && row.etag == m.etag
@@ -229,6 +237,26 @@ fn label_names_of(ctx: &Ctx<'_>, m: &Mapped) -> Vec<String> {
         .filter(|name| seen.insert(fold_key(name)))
         .cloned()
         .collect()
+}
+
+/// Whether two label lists name the same labels, in any order and any case.
+fn same_labels(a: &[String], b: &[String]) -> bool {
+    let keys =
+        |names: &[String]| -> HashSet<String> { names.iter().map(|n| fold_key(n)).collect() };
+    keys(a) == keys(b)
+}
+
+/// The labels a snapshot records: those the contact's groups say, and those `base` had of a list that
+/// couldn't be read. Without the last, a label would read as one PM put on once its list reads again:
+/// someone taken off it at Apple meanwhile would keep it, and someone PM took it off would get it back.
+fn agreed_labels(labels: &LabelMap, mut said: Vec<String>, base: Option<&Snap>) -> Vec<String> {
+    for name in base.iter().flat_map(|s| &s.card.labels) {
+        let key = fold_key(name);
+        if labels.unread.contains(&key) && !said.iter().any(|n| fold_key(n) == key) {
+            said.push(name.clone());
+        }
+    }
+    said
 }
 
 /// What a merge left for the outbound pass: what PM changed that Google lacks, and which of PM's
@@ -343,7 +371,8 @@ fn merge_contact_full(
     }
     reset_src_keys(tx, person_id, &outcome.keep_src_rows(), &pm.ids)?;
 
-    let snapshot = Snap::of(m, names).map(|s| s.to_json());
+    let agreed = agreed_labels(&ctx.labels, names, base_snap.as_ref());
+    let snapshot = Snap::of(m, agreed).map(|s| s.to_json());
     let conflicts = (!outcome.conflicts.is_empty())
         .then(|| serde_json::to_string(&outcome.conflicts).unwrap_or_default());
     // Only the two cases the spec names set `dirty_at`; every other Google change leaves it be.

@@ -114,7 +114,8 @@ fn held(tx: &Connection, source_id: i64) -> Result<Held> {
             snapshot,
             conflicts,
         }),
-        _ => Err(refuse("That Google link isn't in PM any more.")),
+        // Any provider's link: the words name none.
+        _ => Err(refuse("That link isn't in PM any more.")),
     }
 }
 
@@ -418,17 +419,19 @@ pub fn answer_label_deleted(
             groups::drop_notes(tx, acct, label_id, None)?;
         }
         LabelDeletedAnswer::DeleteInPm => {
-            // Another account's group for this label is alive: deleting the label here would delete
-            // that group at Google too, which isn't what this question asked.
+            // Another account's group for this label is alive, at this provider or another (a
+            // Google group and an iPhone list can share one label): deleting the label here would
+            // take it off that account's people and delete it there too, which isn't what this
+            // question asked.
             let elsewhere: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM label_sources WHERE label_id = ?1 AND provider = ?2 \
-                    AND account <> ?3 AND external_id IS NOT NULL)",
+                "SELECT EXISTS(SELECT 1 FROM label_sources WHERE label_id = ?1 \
+                    AND (provider <> ?2 OR account <> ?3) AND external_id IS NOT NULL)",
                 params![label_id, acct.provider, acct.email],
                 |r| r.get(0),
             )?;
             if elsewhere {
                 return Err(refuse(
-                    "That label is also a label in another Google account, so keep it in PM only, \
+                    "That label is also a label in another linked account, so keep it in PM only, \
                      or delete it from your labels.",
                 ));
             }

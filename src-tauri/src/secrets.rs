@@ -841,12 +841,24 @@ pub const MICROSOFT_TOKEN_ONEDRIVE_PREFIX: &str = "microsoft_oauth_token_onedriv
 /// id (shared with OneDrive — no new client setup), one token blob per connected account.
 pub const MICROSOFT_TOKEN_CALENDAR_PREFIX: &str = "microsoft_oauth_token_calendar::";
 
+// --- Apple (iCloud) app-specific password ---
+//
+// Apple has no sign-in a desktop app can use, so PM links an Apple Account with an app-specific
+// password the user makes at account.apple.com. ONE item per Apple ID (`<prefix><apple id, lowercased>`)
+// holds `{"v":1,"app_password":"…"}`, and every iCloud service of that account (Contacts now, Calendar
+// next) shares it: any app-specific password opens both, and Apple offers no narrower kind. It is
+// deleted with the account's last iCloud service. Keychain identity, so a one-way door like the others
+// (a table test pins it). There is no revoke call for it: PM deletes its copy and asks the user to
+// delete the password at Apple.
+pub const ICLOUD_APP_PASSWORD_PREFIX: &str = "icloud_app_password::";
+
 /// The per-account keychain token key (`<prefix><email>`) for a token-bearing
 /// `connector_sources` (provider, service) pair — the single owner of the mapping, which the
 /// connectors' `account_token_key` helpers and the wipe's key reconstruction all delegate to so
 /// the strings can never drift apart. These strings are keychain identity: changing one orphans
 /// every stored token (same class of one-way door as the bundle id). `None` for source kinds
-/// that hold no OAuth token (Apple subscriptions, local folders).
+/// that hold no OAuth token (Apple subscriptions, local folders). Both of an Apple ID's iCloud
+/// services return the same key.
 pub fn token_key_for(provider: &str, service: &str, email: &str) -> Option<String> {
     let prefix = match (provider, service) {
         ("google", "drive") => GOOGLE_TOKEN_DRIVE_PREFIX,
@@ -854,9 +866,25 @@ pub fn token_key_for(provider: &str, service: &str, email: &str) -> Option<Strin
         ("google", "contacts") => GOOGLE_TOKEN_CONTACTS_PREFIX,
         ("microsoft", "onedrive") => MICROSOFT_TOKEN_ONEDRIVE_PREFIX,
         ("microsoft", "calendar") => MICROSOFT_TOKEN_CALENDAR_PREFIX,
+        ("icloud", "calendar" | "contacts") => ICLOUD_APP_PASSWORD_PREFIX,
         _ => return None,
     };
     Some(format!("{prefix}{email}"))
+}
+
+/// Read an Apple app-specific password's blob by its keychain key.
+pub fn get_icloud_secret_for(key: &str) -> Result<Option<Secret>> {
+    Ok(get(key)?.map(Secret::from))
+}
+
+/// Store an Apple app-specific password's blob under its keychain key.
+pub fn set_icloud_secret_for(key: &str, value: &str) -> Result<()> {
+    set(key, value)
+}
+
+/// Forget an Apple app-specific password (unlink). Absent is success, so unlinking is idempotent.
+pub fn clear_icloud_secret_for(key: &str) -> Result<()> {
+    delete(key)
 }
 
 pub fn get_microsoft_client_id() -> Result<Option<String>> {
@@ -1091,6 +1119,10 @@ fn all_secret_keys(
     for id in vault_ids {
         keys.push(vault_key_entry(id));
     }
+    // One Apple ID's Calendar and Contacts rows name the same keychain item, so a key can come twice;
+    // the wipe deletes each once, in the order first met.
+    let mut seen = std::collections::HashSet::new();
+    keys.retain(|k| seen.insert(k.clone()));
     keys
 }
 
@@ -1174,6 +1206,38 @@ mod tests {
             None
         );
         // That the wipe takes it is pinned in wipe::tests, through the connector row.
+    }
+
+    /// An Apple ID's password is ONE keychain item for every iCloud service, under a prefix that is a
+    /// one-way door (a stored item that no longer matches is a password PM can't find).
+    #[test]
+    fn an_apple_password_has_one_key_for_both_services() {
+        assert_eq!(ICLOUD_APP_PASSWORD_PREFIX, "icloud_app_password::");
+        let contacts = token_key_for("icloud", "contacts", "ramit@example.org").unwrap();
+        assert_eq!(contacts, "icloud_app_password::ramit@example.org");
+        assert_eq!(
+            token_key_for("icloud", "calendar", "ramit@example.org"),
+            Some(contacts)
+        );
+        // Neither service of another provider, nor a service iCloud doesn't have, gets one.
+        assert_eq!(token_key_for("icloud", "drive", "ramit@example.org"), None);
+        assert_eq!(
+            token_key_for("apple", "calendar", "ramit@example.org"),
+            None
+        );
+        assert_eq!(
+            token_key_for("google", "contacts", "ramit@example.org").unwrap(),
+            "google_oauth_token_contacts::ramit@example.org"
+        );
+    }
+
+    #[test]
+    fn the_wipe_list_holds_an_apple_password_once_however_many_services_name_it() {
+        let key = token_key_for("icloud", "contacts", "ramit@example.org").unwrap();
+        let keys = all_secret_keys(&[key.clone(), key.clone()], &[], &[]);
+        assert_eq!(keys.iter().filter(|k| **k == key).count(), 1);
+        // The fixed keys keep their order, and the rest follow.
+        assert_eq!(keys.last(), Some(&key));
     }
 
     #[test]

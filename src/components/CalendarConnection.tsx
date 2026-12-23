@@ -38,8 +38,8 @@ import { GoogleOwnProjectConnect } from "./GoogleOwnProjectConnect";
  *  access is done by the user here (L-3). */
 const MICROSOFT_APPS_URL = "https://account.live.com/consent/Manage";
 
-/** The two OAuth calendar providers. Apple has no desktop OAuth, so it stays a (read-only)
- *  subscription (see {@link "./IcsFeedSubscription"}). */
+/** The two OAuth calendar providers. An Apple calendar is a (read-only) public-link subscription
+ *  (see {@link "./IcsFeedSubscription"}); the Apple account's own block is for its contacts. */
 type Provider = "google" | "microsoft";
 
 const PROVIDER_META: Record<

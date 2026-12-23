@@ -99,10 +99,14 @@ import type {
   ContactDeletedAnswer,
   ContactLabelCollisionAnswer,
   ContactLabelDeletedAnswer,
+  AppleAccount,
+  AppleRelease,
   ContactsAccount,
   ContactsMode,
+  LinkedApple,
   ContactsSyncStatus,
   ContactsWaitingChanges,
+  ForgotAppleLinks,
   LabelGoogleAccount,
   EditingStatus,
   Entity,
@@ -1610,6 +1614,46 @@ export const stopContactsSyncing = (email: string) =>
 export const forgetContactsLinks = (email: string) =>
   invoke<ForgotContactsLinks>("forget_contacts_links", { email });
 
+// Apple (iCloud) accounts. Every command is the main window's, and the ones that sign in or out are the
+// vault owner's. PM reads iCloud and sends nothing to it. The app-specific password goes in as the
+// argument of `linkIcloudAccount` / `relinkIcloudAccount` once and is never returned: no answer holds it,
+// and the page clears its field right after the call and never stores it.
+
+/** The Apple IDs PM has a row for, each with whether PM holds a password for it and whether it needs a
+ *  new one. Reads the store and the keychain; no network. */
+export const icloudAccountsStatus = () => invoke<AppleAccount[]>("icloud_accounts_status");
+
+/** Link an Apple account for Contacts, in the chosen mode. Apple is asked first; nothing is saved
+ *  unless it accepts the Apple ID and app-specific password. */
+export const linkIcloudAccount = (appleId: string, appSecret: string, mode: ContactsMode) =>
+  invoke<LinkedApple>("link_icloud_account", { appleId, appSecret, mode });
+
+/** Reconnect an Apple account that already has a Contacts row (a restored vault, a revoked password):
+ *  a new app-specific password for the same Apple ID. */
+export const relinkIcloudAccount = (appleId: string, appSecret: string) =>
+  invoke<LinkedApple>("relink_icloud_account", { appleId, appSecret });
+
+/** Stop an Apple account's Contacts: every link stays ("Not syncing"). PM's copy of the password goes
+ *  unless another iCloud service of the Apple ID uses it. */
+export const stopIcloudContacts = (appleId: string) =>
+  invoke<AppleRelease>("stop_icloud_contacts", { appleId });
+
+/** Unlink the Apple account: its rows, settings and PM's copy of the password. People and links stay. */
+export const unlinkIcloudAccount = (appleId: string) =>
+  invoke<AppleRelease>("unlink_icloud_account", { appleId });
+
+/** Forget an Apple account's links: it stops syncing first, then the links go. Nobody is deleted. */
+export const forgetIcloudContactsLinks = (appleId: string) =>
+  invoke<ForgotAppleLinks>("forget_icloud_contacts_links", { appleId });
+
+/** Switch an Apple account from Keep in sync to Copy once: PM's copy of the password goes, links stay. */
+export const switchIcloudContactsToCopyOnce = (appleId: string) =>
+  invoke<AppleRelease>("switch_icloud_contacts_to_copy_once", { appleId });
+
+/** Read one Apple account's contacts now, and answer with the sync state it left. */
+export const syncIcloudContactsNow = (appleId: string) =>
+  invoke<ContactsSyncStatus[]>("sync_icloud_contacts_now", { appleId });
+
 /** Every account's sync state: mode, last synced, signed out, changes to check, offline or backing
  *  off. Reads the store and what the sync remembers; no network. Main window only. */
 export const contactsSyncStatus = () => invoke<ContactsSyncStatus[]>("contacts_sync_status");
@@ -1652,17 +1696,19 @@ export const answerContactsDeleted = (sourceId: number, answer: ContactDeletedAn
 
 /** Answer "the label X was deleted in Google Contacts". */
 export const answerContactsLabelDeleted = (
+  provider: string,
   email: string,
   labelId: number,
   answer: ContactLabelDeletedAnswer,
-) => invoke<void>("answer_contacts_label_deleted", { email, labelId, answer });
+) => invoke<void>("answer_contacts_label_deleted", { provider, email, labelId, answer });
 
 /** Answer "{google name} is already a label in PM": keep PM's name, or merge them. */
 export const answerContactsLabelCollision = (
+  provider: string,
   email: string,
   labelId: number,
   answer: ContactLabelCollisionAnswer,
-) => invoke<void>("answer_contacts_label_collision", { email, labelId, answer });
+) => invoke<void>("answer_contacts_label_collision", { provider, email, labelId, answer });
 
 /** Switch "In Google Contacts" for one person on one account; off may also delete the contact at
  *  Google (the tick). Switching on is for an account that is sending. */

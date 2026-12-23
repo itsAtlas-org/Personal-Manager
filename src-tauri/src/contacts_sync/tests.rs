@@ -790,6 +790,32 @@ async fn a_membership_in_a_group_becomes_a_label_on_the_person() {
     assert_eq!(env.n("SELECT COUNT(*) FROM person_labels"), 0);
 }
 
+/// Google's etag moves with its groups, so a contact listed with the etag PM holds is the contact PM
+/// has: it is left alone whatever its memberships say (an Apple card is judged by its lists too, as
+/// its etag doesn't move with them; that rule is Apple's only).
+#[tokio::test]
+async fn an_unchanged_google_contact_is_left_alone_whatever_its_groups_say() {
+    let env = env();
+    let script = Script::new(vec![
+        Step::groups(Answer::Json(groups_page(
+            vec![user_group("g1", "Family")],
+            Some("gt0"),
+        ))),
+        Step::full(Answer::Json(page(
+            vec![in_groups(alex(), &["g1"])],
+            None,
+            Some("s0"),
+        ))),
+    ]);
+    env.pass(&script).await;
+    let synced = env.text("SELECT synced_at FROM person_sources");
+    let end = incremental(&env, vec![in_groups(alex(), &[])]).await;
+    assert!(end.stop.is_none());
+    assert_eq!(end.report.updated, 0);
+    assert_eq!(env.n("SELECT COUNT(*) FROM person_labels"), 1);
+    assert_eq!(env.text("SELECT synced_at FROM person_sources"), synced);
+}
+
 async fn incremental_with_groups(env: &Env, changes: Vec<Value>) {
     let script = Script::new(vec![
         Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),

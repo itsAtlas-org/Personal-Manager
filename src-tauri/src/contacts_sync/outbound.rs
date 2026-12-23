@@ -84,6 +84,11 @@ enum Item {
 /// Whether PM may send for `acct` now: Keep in sync, the choice On, and a token that holds the write
 /// scope.
 pub fn sending_on(conn: &Connection, acct: Acct, scope: Option<&str>) -> Result<bool> {
+    // The rule is Google's (its scope). Apple's sending is a switch of PM's own that doesn't exist
+    // yet, so an Apple account never sends, whatever its settings hold.
+    if acct.provider != crate::people::PROVIDER_GOOGLE {
+        return Ok(false);
+    }
     Ok(contacts_accounts::sending_status(
         contacts_accounts::sync_mode_for(conn, acct)?,
         contacts_accounts::writing_choice_for(conn, acct)?,
