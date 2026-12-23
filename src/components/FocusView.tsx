@@ -7,6 +7,7 @@ import {
   addPreference,
   calendarOverview,
   checkGoogleCalendars,
+  checkIcloudCalendars,
   listCalendarEvents,
   listProjectOverviews,
   onCalendarSynced,
@@ -188,9 +189,9 @@ export function FocusView({
   // resync pattern onFlagResolved uses. refreshSeqRef makes the later refresh() win if the immediate
   // and post-sync loads resolve out of order; aliveRef still guards setEvents.
   //
-  // The calendar step is the cheap change check (#884, F3), not a full sync: every visit to this tab
+  // The calendar step is the cheap change checks (#884, F3), not a full sync: every visit to this tab
   // used to re-download every calendar, iCal feed and calendar list. The app's 15-minute sync and its
-  // ~30 s check keep the mirror fresh, and `calendar://synced` (below) repaints when either lands.
+  // checks keep the mirror fresh, and `calendar://synced` (below) repaints when either lands.
   useEffect(() => {
     void refresh();
     void (async () => {
@@ -198,7 +199,9 @@ export function FocusView({
         const overview = await calendarOverview();
         if (aliveRef.current) setCalendars(overview.calendars);
         if (overview.accounts.length > 0) {
+          // One at a time: both take the sync's lock, and a check that finds it taken does nothing.
           await checkGoogleCalendars().catch(() => {});
+          await checkIcloudCalendars().catch(() => {});
           const evts = await listCalendarEvents();
           if (aliveRef.current) {
             setEvents(evts);

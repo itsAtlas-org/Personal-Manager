@@ -1,36 +1,53 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Settings > Connectors > Apple (iCloud): one block per Apple ID, whose Contacts part is the same
-// account block Google's contacts use (Copy once or Keep in sync, Sync now, the account menu), and
-// "Link an Apple account" with the app-specific password step. PM only reads iCloud, so there is no
-// sending switch here.
+// Settings > Connectors > Apple (iCloud): one block per Apple ID, with its Calendar part
+// (AppleCalendarPart: the calendars, ticked, quiet and kind, read-only) and its Contacts part (the
+// same account block Google's contacts use), and "Link an Apple account" with the app-specific
+// password step. PM only reads iCloud, so there is no sending or editing switch here.
 //
 // The password is typed into an uncontrolled-feeling field that is cleared the moment it is sent, and
 // nothing here keeps it: the backend saves it in the keychain and never gives it back.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
 import {
+  addIcloudContacts,
+  calendarOverview,
   chooseContactsLists,
   forgetIcloudContactsLinks,
   icloudAccountsStatus,
   linkIcloudAccount,
+  onCalendarSynced,
   pauseContactsSyncing,
   relinkIcloudAccount,
+  removeIcloudCalendars,
   stopIcloudContacts,
   switchIcloudContactsToCopyOnce,
+  syncCalendar,
   syncIcloudContactsNow,
+  turnOnIcloudCalendar,
   unlinkIcloudAccount,
 } from "../lib/ipc";
 import {
-  APPLE_CONTACTS_BLURB,
+  APPLE_BLURB,
   APPLE_PASSWORD_DELETED,
-  APPLE_UNLINK_CONFIRM,
+  appleRemoveCalendarsWords,
+  appleUnlinkConfirm,
   applePasswordDeletedFor,
   modeWords,
+  needsReconnect,
 } from "../lib/contactsWords";
-import type { AppleAccount, ContactsAccount, ContactsListsMode, ContactsMode } from "../lib/types";
+import { subscribeUntilCleanup } from "../lib/subscribe";
+import type {
+  AppleAccount,
+  CalendarOverview,
+  ContactsAccount,
+  ContactsListsMode,
+  ContactsMode,
+} from "../lib/types";
 import { useBusyRun } from "../lib/useBusyRun";
+import { AppleCalendarPart } from "./AppleCalendarPart";
+import { calendarsOf, useCalendarPicks } from "./CalendarPicks";
 import { AccountBlock } from "./ContactsConnection";
 import { ContactsRemoveDialog } from "./ContactsRemoveDialog";
 import { statusOf, useContactsState } from "./people/useContactsState";
@@ -40,12 +57,36 @@ import { Button, Callout, ConfirmDialog, Input, RadioChoice, SectionInfo, Skelet
 /** Where an Apple ID's app-specific passwords are made. */
 const APPLE_ACCOUNT_URL = "https://account.apple.com";
 
-/** Which password step is open. `new` asks for everything; the others are for an Apple ID PM knows:
- *  `reconnect` keeps the account's mode, `link` sets one (Copy again, Keep in sync, Link again). */
+/** Which step is open. `new` asks for everything; the others are for an Apple ID PM knows:
+ *  `reconnect` keeps the account's mode, `link` sets one (Copy again, Keep in sync, Link again),
+ *  `contacts` adds Contacts to an account that has none, `calendar` adds Calendar to one whose
+ *  password PM can't use. `link` and `contacts` ask for no password while the calendars keep one PM
+ *  can use, unless `ask` says Apple wouldn't take it: then `mode` is the choice already made. */
 type Step =
   | { kind: "new" }
   | { kind: "reconnect"; appleId: string }
-  | { kind: "link"; appleId: string; mode: ContactsMode };
+  | { kind: "calendar"; appleId: string }
+  | { kind: "contacts"; appleId: string; mode?: ContactsMode; ask?: boolean }
+  | { kind: "link"; appleId: string; mode: ContactsMode; ask?: boolean };
+
+/** Which of an account's parts focus goes back to. */
+type Part = "menu" | "calendar";
+
+/** What had focus, to give it back. (WebKit doesn't focus a clicked button, so the page itself is no
+ *  opener.) */
+const focused = () => {
+  const active = document.activeElement;
+  return active instanceof HTMLElement && active !== document.body ? active : null;
+};
+
+/** What a step asks for: the Contacts mode (null leaves Contacts out) and whether Calendar. */
+interface Wanted {
+  mode: ContactsMode | null;
+  calendar: boolean;
+}
+
+/** The Apple ID a step is about, if it has one yet. */
+const stepAccount = (s: Step) => (s.kind === "new" ? null : s.appleId);
 
 /** A step's identity. The mode is part of it: Copy again and then Keep in sync is a new step, not the
  *  old one with its first choice kept. */
@@ -53,8 +94,14 @@ const stepKey = (s: Step) =>
   s.kind === "new"
     ? "new"
     : s.kind === "link"
-      ? `link:${s.appleId}:${s.mode}`
-      : `reconnect:${s.appleId}`;
+      ? `link:${s.appleId}:${s.mode}:${s.ask === true}`
+      : s.kind === "contacts"
+        ? `contacts:${s.appleId}:${s.ask === true}`
+        : `${s.kind}:${s.appleId}`;
+
+/** "calendars", "contacts" or both, as the sentences about an account say it. */
+const servicesWords = ({ mode, calendar }: Wanted) =>
+  calendar ? (mode === null ? "calendars" : "calendars and contacts") : "contacts";
 
 export function AppleAccountConnection() {
   const contacts = useContactsState();
@@ -69,14 +116,21 @@ export function AppleAccountConnection() {
   // The Apple ID whose Unlink is being asked about, and the account whose Remove… is.
   const [unlinking, setUnlinking] = useState<string | null>(null);
   const [removing, setRemoving] = useState<ContactsAccount | null>(null);
+  // The Apple ID whose Remove calendars is being asked about.
+  const [removingCalendars, setRemovingCalendars] = useState<string | null>(null);
+  // The calendar accounts and their calendars, and why the last read of them failed.
+  const [overview, setOverview] = useState<CalendarOverview | null>(null);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
   // Where focus goes when the password step closes or an account's controls unmount: the control
-  // that opened the step if it is still on the page, else the "…" button of the account the step was
-  // about, else the link button.
+  // that opened the step if it is still on the page, else the part of the account the step was about
+  // (its Calendar, or the Contacts "…" button), else the account itself, else the link button.
   const opener = useRef<HTMLElement | null>(null);
-  const openedFor = useRef<string | null>(null);
+  const openedFor = useRef<{ appleId: string; part: Part } | null>(null);
   const refocus = useRef(false);
   const linkButton = useRef<HTMLButtonElement>(null);
   const menuButtons = useRef(new Map<string, HTMLButtonElement | null>());
+  const calendarParts = useRef(new Map<string, HTMLDivElement | null>());
+  const accountGroups = useRef(new Map<string, HTMLDivElement | null>());
 
   const accounts = contacts.accounts.filter((a) => a.provider === "icloud");
   // A pass that finishes a Copy once deletes the password and its row: read again when accounts move.
@@ -95,11 +149,40 @@ export function AppleAccountConnection() {
       });
   }, [allAccounts]);
 
+  // Numbers each read and each change shown ahead of the backend: an answer older than either is
+  // dropped, so it can't put a tick back.
+  const reads = useRef(0);
+  const changeOverview = useCallback((change: SetStateAction<CalendarOverview | null>) => {
+    reads.current++;
+    setOverview(change);
+  }, []);
+  const refreshCalendars = useCallback(async () => {
+    const n = ++reads.current;
+    try {
+      const fresh = await calendarOverview();
+      if (n !== reads.current) return;
+      setOverview(fresh);
+      setOverviewError(null);
+    } catch (e) {
+      if (n === reads.current) setOverviewError(String(e));
+    }
+  }, []);
+  // Read on opening, and again whenever a sync lands calendars (the app's own, or a background one).
+  useEffect(() => {
+    void refreshCalendars();
+    return subscribeUntilCleanup(() => onCalendarSynced(() => void refreshCalendars()));
+  }, [refreshCalendars]);
+
   useEffect(() => {
     // Not while an action runs: its controls are disabled, and a disabled one can't take focus.
     if (step !== null || busy !== null || !refocus.current) return;
-    const menu = openedFor.current === null ? null : menuButtons.current.get(openedFor.current);
-    const back = opener.current?.isConnected ? opener.current : (menu ?? linkButton.current);
+    const about = openedFor.current;
+    const part =
+      about && (about.part === "calendar" ? calendarParts : menuButtons).current.get(about.appleId);
+    const account = about && accountGroups.current.get(about.appleId);
+    const back = opener.current?.isConnected
+      ? opener.current
+      : (part ?? account ?? linkButton.current);
     // The link button may be waiting on a read to come back: try again at the next render.
     if (!back) return;
     refocus.current = false;
@@ -131,18 +214,144 @@ export function AppleAccountConnection() {
     contacts.reloadSettling();
   };
 
-  const submit = (appleId: string, secret: string, mode: ContactsMode) =>
+  const picks = useCalendarPicks({
+    setOverview: changeOverview,
+    refresh: refreshCalendars,
+    run,
+    setError,
+    setNote,
+    // A sync in the background can end after something else has said what it did (the password to
+    // delete at Apple, say): that stays.
+    noteSynced: (synced) =>
+      setNote((n) =>
+        n === null || n.startsWith("Synced ") || n.startsWith("Linked ") ? synced : n,
+      ),
+  });
+
+  /** What the action removed or replaced is off the page at the next read: focus goes to that part
+   *  of the account, else (`null`: the account went) the link button. */
+  const refocusFor = (appleId: string | null, part: Part = "menu") => {
+    opener.current = null;
+    openedFor.current = appleId === null ? null : { appleId, part };
+    refocus.current = true;
+  };
+
+  /** Whether PM holds a password it can use for an account with calendars: adding its contacts asks
+   *  for none. */
+  const holdsPassword = (appleId: string) => {
+    const row = apples.find((a) => a.apple_id === appleId);
+    return row?.calendar === true && row.has_password && !row.needs_reconnect;
+  };
+
+  const submit = (appleId: string, secret: string, wanted: Wanted) =>
     run(`link:${appleId}`, async () => {
-      const current = step;
-      const out =
-        current?.kind === "reconnect"
-          ? await relinkIcloudAccount(appleId, secret)
-          : await linkIcloudAccount(appleId, secret, mode);
+      const reconnecting = step?.kind === "reconnect";
+      const out = reconnecting
+        ? await relinkIcloudAccount(appleId, secret)
+        : await linkIcloudAccount(appleId, secret, wanted.mode, wanted.calendar);
       // What opened the step (Reconnect, Link again) goes at the next read, and focus with it.
       opener.current = null;
       closeStep();
-      setNote(`Linked ${out.apple.apple_id}. PM is reading its contacts now.`);
+      // A reconnect leaves paused contacts paused.
+      const reading: Wanted = reconnecting
+        ? {
+            mode: out.apple.contacts && !out.contacts?.paused_since ? "live" : null,
+            calendar: out.apple.calendar,
+          }
+        : wanted;
+      setNote(
+        reading.mode === null && !reading.calendar
+          ? `Linked ${out.apple.apple_id}. Sync is still paused for its contacts.`
+          : `Linked ${out.apple.apple_id}. PM is reading its ${servicesWords(reading)} now.`,
+      );
       after();
+      // The backend starts no calendar sync of its own: ask for one. The list of what Apple has is
+      // there already.
+      if (out.apple.calendar) {
+        await refreshCalendars();
+        void picks.syncInBackground();
+      }
+    });
+
+  /** The password PM holds won't do: open the step that asks for one. */
+  const askPassword = (next: Step, refused: boolean, from: HTMLElement | null) => {
+    // Already in this account's step: focus still goes back to what opened that one.
+    if (step !== null && stepAccount(step) === stepAccount(next)) setStep(next);
+    else openStep(next, "menu", from);
+    if (refused) setError("Apple refused the password PM has.");
+  };
+
+  // With the password PM holds, no second one is asked.
+  const turnOn = (appleId: string) => {
+    const from = focused();
+    return run(`calendar-on:${appleId}`, async () => {
+      const out = await turnOnIcloudCalendar(appleId);
+      if (out.outcome === "needs_password") {
+        askPassword({ kind: "calendar", appleId }, out.refused, from);
+        return;
+      }
+      // Only the step that asked for Calendar: one about the contacts isn't answered yet.
+      setStep((s) => (s?.kind === "calendar" && s.appleId === appleId ? null : s));
+      refocusFor(appleId, "calendar");
+      after();
+      await refreshCalendars();
+      void picks.syncInBackground();
+    });
+  };
+
+  // Contacts, with the password the calendars kept. `retry` is the step that asks for a new one.
+  const addContacts = (appleId: string, mode: ContactsMode, retry: Step) => {
+    const from = focused();
+    return run(`link:${appleId}`, async () => {
+      const out = await addIcloudContacts(appleId, mode);
+      if (out.outcome === "needs_password") {
+        askPassword(retry, out.refused, from);
+        return;
+      }
+      // Another account's step, if one is open, stays.
+      setStep((s) => (s && stepAccount(s) === appleId ? null : s));
+      refocusFor(appleId);
+      setNote(`Linked ${appleId}. PM is reading its contacts now.`);
+      after();
+    });
+  };
+
+  /** Copy again, Keep in sync or Link again. A copied account whose calendars keep the password needs
+   *  no step at all. */
+  const linkContacts = (a: ContactsAccount, mode: ContactsMode) => {
+    const appleId = a.email;
+    if (a.mode === "once" && holdsPassword(appleId))
+      void addContacts(appleId, mode, { kind: "link", appleId, mode, ask: true });
+    else openStep({ kind: "link", appleId, mode });
+  };
+
+  const syncCalendars = (appleId: string) =>
+    run(`calsync:${appleId}`, async () => {
+      try {
+        const n = await syncCalendar();
+        setNote(`Synced ${n} event${n === 1 ? "" : "s"}.`);
+      } finally {
+        // A refused password marks the account on the way out: read it either way.
+        await refreshCalendars();
+        contacts.reload();
+      }
+    });
+
+  const removeCalendars = (appleId: string) =>
+    run(`calendar-off:${appleId}`, async () => {
+      // An account with calendars only goes altogether.
+      const stays =
+        apples.some((a) => a.apple_id === appleId && a.contacts) ||
+        accounts.some((a) => a.email === appleId);
+      const out = await removeIcloudCalendars(appleId);
+      setNote(
+        out.password_deleted
+          ? applePasswordDeletedFor(appleId)
+          : `Removed ${appleId}’s calendars from PM. PM keeps the password for your contacts.`,
+      );
+      refocusFor(stays ? appleId : null, "calendar");
+      after();
+      await refreshCalendars();
     });
 
   const stop = (appleId: string) =>
@@ -169,15 +378,14 @@ export function AppleAccountConnection() {
       const out = await unlinkIcloudAccount(appleId);
       if (out.password_deleted) setNote(applePasswordDeletedFor(appleId));
       // Its block (and the button that asked) is gone: focus the link button rather than the page.
-      opener.current = null;
-      openedFor.current = null;
-      refocus.current = true;
+      refocusFor(null);
       after();
+      await refreshCalendars();
     });
 
   const switchMode = (a: ContactsAccount, mode: ContactsMode) => {
     if (mode === "live") {
-      openStep({ kind: "link", appleId: a.email, mode: "live" });
+      linkContacts(a, "live");
       return;
     }
     void run(`mode:${a.email}`, async () => {
@@ -206,14 +414,15 @@ export function AppleAccountConnection() {
       after();
     });
 
-  function openStep(next: Step) {
+  function openStep(next: Step, part: Part = "menu", from: HTMLElement | null = focused()) {
     setNote(null);
     setError(null);
-    // Kept so focus can go back to it; the step itself takes focus as it opens. (WebKit doesn't focus
-    // a clicked button, so the page itself is no opener.)
-    const active = document.activeElement;
-    opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
-    openedFor.current = next.kind === "new" ? null : next.appleId;
+    // Kept so focus can go back to it; the step itself takes focus as it opens.
+    opener.current = from;
+    openedFor.current =
+      next.kind === "new"
+        ? null
+        : { appleId: next.appleId, part: next.kind === "calendar" ? "calendar" : part };
     setStep(next);
   }
 
@@ -228,9 +437,9 @@ export function AppleAccountConnection() {
       data-settings-section
       data-help="settings-apple-contacts"
     >
-      <span className="text-sm font-medium text-ink">Contacts</span>
-      <SectionInfo title="What does Contacts do?">
-        <p>{APPLE_CONTACTS_BLURB}</p>
+      <span className="text-sm font-medium text-ink">Apple accounts</span>
+      <SectionInfo title="What can PM do with an Apple account?">
+        <p>{APPLE_BLURB}</p>
       </SectionInfo>
 
       {/* Nothing is drawn from half a read: a Copy once account would say its password is gone, or an
@@ -245,6 +454,9 @@ export function AppleAccountConnection() {
         <ul className="mt-3 divide-y divide-rule rounded-[var(--radius)] border border-border">
           {ids.map((id) => {
             const apple = apples.find((a) => a.apple_id === id);
+            // Contacts is there to show: its row, or links kept from before. A calendar-only account
+            // has neither.
+            const hasContacts = apple?.contacts === true || accounts.some((c) => c.email === id);
             // An account the contacts read hasn't caught up with yet is drawn from its row alone.
             const a: ContactsAccount = accounts.find((c) => c.email === id) ?? {
               provider: "icloud",
@@ -259,55 +471,109 @@ export function AppleAccountConnection() {
               lists: { mode: "keep", copied: null },
             };
             const status = statusOf(contacts.statuses, a);
+            const sourceId = `icloudcal:${id}`;
+            const calendarSource = overview?.accounts?.find((s) => s.id === sourceId);
             return (
               <li key={id} className="px-3 py-2">
-                <AccountBlock
-                  account={a}
-                  status={status}
-                  busy={busy}
-                  configured
-                  switchingToLive={false}
-                  newMode="once"
-                  onSwitchMode={(mode) => switchMode(a, mode)}
-                  onLink={(mode) =>
-                    openStep(
-                      a.mode !== null && (a.needs_reconnect || status?.signed_out)
-                        ? { kind: "reconnect", appleId: id }
-                        : { kind: "link", appleId: id, mode },
-                    )
-                  }
-                  onSendOn={() => {}}
-                  onAskAgain={() => {}}
-                  onSendOff={() => {}}
-                  onSync={() => syncNow(id)}
-                  onPause={(paused) => void pause(id, paused)}
-                  onLists={(mode) => void chooseLists(id, mode)}
-                  onRemove={() => setRemoving(a)}
-                  menuRef={(button) => {
-                    menuButtons.current.set(id, button);
+                {/* Named by the address, so two accounts' buttons are told apart. */}
+                <div
+                  ref={(group) => {
+                    accountGroups.current.set(id, group);
                   }}
-                />
-                {/* A finished copy deleted PM's password; Apple has to be told by hand. Only once
-                    the copy has a date and the rows were read after it, so a password PM still
-                    holds is never said to be gone. (Not twice for the account the note is about.) */}
-                {fresh &&
-                  a.mode === "once" &&
-                  !apple &&
-                  status?.last_synced_at &&
-                  note !== applePasswordDeletedFor(id) && (
-                    <p className="mt-1 text-xs text-ink4">{APPLE_PASSWORD_DELETED}</p>
+                  role="group"
+                  aria-label={id}
+                  tabIndex={-1}
+                >
+                  <span className="block truncate text-sm font-medium text-ink">{id}</span>
+                  {/* Rows that couldn't be read don't say Calendar is off. */}
+                  {read !== null && (
+                    <AppleCalendarPart
+                      apple={apple}
+                      source={calendarSource}
+                      unread={overviewError !== null}
+                      calendars={calendarsOf(overview, sourceId)}
+                      busy={busy}
+                      syncing={picks.syncing}
+                      contactsOffersReconnect={hasContacts && needsReconnect(a, status)}
+                      partRef={(part) => {
+                        calendarParts.current.set(id, part);
+                      }}
+                      onTurnOn={() => {
+                        if (apple && !apple.needs_reconnect) void turnOn(id);
+                        else openStep({ kind: "calendar", appleId: id });
+                      }}
+                      onReconnect={() => openStep({ kind: "reconnect", appleId: id }, "calendar")}
+                      onSync={() => void syncCalendars(id)}
+                      onRemove={() => setRemovingCalendars(id)}
+                      onToggle={picks.toggle}
+                      onToggleQuiet={picks.toggleQuiet}
+                      onSetKind={picks.setKind}
+                    />
                   )}
-                {apple && (
-                  <Button
-                    className="mt-1"
-                    variant="tertiary"
-                    size="xs"
-                    disabled={anyBusy}
-                    onClick={() => setUnlinking(id)}
-                  >
-                    Unlink this Apple account
-                  </Button>
-                )}
+                  <div className="mt-3 border-t border-rule pt-2">
+                    {hasContacts ? (
+                      <AccountBlock
+                        account={a}
+                        title="Contacts"
+                        passwordHeld={holdsPassword(id)}
+                        status={status}
+                        busy={busy}
+                        configured
+                        switchingToLive={false}
+                        newMode="once"
+                        onSwitchMode={(mode) => switchMode(a, mode)}
+                        onLink={(mode) => {
+                          if (a.mode !== null && (a.needs_reconnect || status?.signed_out))
+                            openStep({ kind: "reconnect", appleId: id });
+                          else linkContacts(a, mode);
+                        }}
+                        onSendOn={() => {}}
+                        onAskAgain={() => {}}
+                        onSendOff={() => {}}
+                        onSync={() => syncNow(id)}
+                        onPause={(paused) => void pause(id, paused)}
+                        onLists={(mode) => void chooseLists(id, mode)}
+                        onRemove={() => setRemoving(a)}
+                        menuRef={(button) => {
+                          menuButtons.current.set(id, button);
+                        }}
+                      />
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm text-ink2">Contacts</span>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={anyBusy}
+                          onClick={() => openStep({ kind: "contacts", appleId: id })}
+                        >
+                          Add contacts
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                  {/* A finished copy deleted PM's password; Apple has to be told by hand. Only once
+                      the copy has a date and the rows were read after it, so a password PM still
+                      holds is never said to be gone. (Not twice for the account the note is about.) */}
+                  {fresh &&
+                    a.mode === "once" &&
+                    !apple &&
+                    status?.last_synced_at &&
+                    note !== applePasswordDeletedFor(id) && (
+                      <p className="mt-1 text-xs text-ink4">{APPLE_PASSWORD_DELETED}</p>
+                    )}
+                  {apple && (
+                    <Button
+                      className="mt-1"
+                      variant="tertiary"
+                      size="xs"
+                      disabled={anyBusy}
+                      onClick={() => setUnlinking(id)}
+                    >
+                      Unlink this Apple account
+                    </Button>
+                  )}
+                </div>
               </li>
             );
           })}
@@ -318,9 +584,22 @@ export function AppleAccountConnection() {
         <PasswordStep
           key={stepKey(step)}
           step={step}
+          apple={step.kind === "new" ? undefined : apples.find((a) => a.apple_id === step.appleId)}
+          held={
+            (step.kind === "link" || step.kind === "contacts") &&
+            !step.ask &&
+            holdsPassword(step.appleId)
+          }
           busy={anyBusy}
           asking={busy?.startsWith("link:") === true}
           onSubmit={submit}
+          onAdd={(appleId, mode) => {
+            const retry: Step =
+              step.kind === "link"
+                ? { kind: "link", appleId, mode, ask: true }
+                : { kind: "contacts", appleId, mode, ask: true };
+            void addContacts(appleId, mode, retry);
+          }}
           onCancel={closeStep}
         />
       ) : (
@@ -344,6 +623,11 @@ export function AppleAccountConnection() {
           PM couldn&rsquo;t check your Apple accounts: {readError}
         </Callout>
       )}
+      {overviewError && (
+        <Callout as="p" className="mt-2">
+          PM couldn&rsquo;t read your calendars: {overviewError}
+        </Callout>
+      )}
       {error && (
         <Callout as="p" className="mt-2">
           {error}
@@ -353,6 +637,9 @@ export function AppleAccountConnection() {
       {removing && (
         <ContactsRemoveDialog
           account={removing}
+          calendarsKeepPassword={
+            apples.find((a) => a.apple_id === removing.email)?.calendar === true
+          }
           helpId="settings-apple-contacts"
           onRemove={(forgetLinks) => {
             const { email } = removing;
@@ -375,101 +662,194 @@ export function AppleAccountConnection() {
         }}
         onClose={() => setUnlinking(null)}
       >
-        {APPLE_UNLINK_CONFIRM}
+        {appleUnlinkConfirm(apples.find((a) => a.apple_id === unlinking))}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={removingCalendars !== null}
+        title="Remove these calendars from PM?"
+        confirmLabel="Remove"
+        initialFocus="cancel"
+        helpId="settings-apple-calendar"
+        onConfirm={() => {
+          const appleId = removingCalendars;
+          setRemovingCalendars(null);
+          if (appleId) void removeCalendars(appleId);
+        }}
+        onClose={() => setRemovingCalendars(null)}
+      >
+        {appleRemoveCalendarsWords(
+          removingCalendars ?? "",
+          apples.find((a) => a.apple_id === removingCalendars)?.contacts === true,
+        )}
       </ConfirmDialog>
     </div>
   );
 }
 
-/** The app-specific password step (spec 7.9). Contacts only: Calendar joins with its own tick. */
+/** The app-specific password step (spec 7.9). One password opens both, so a new account ticks what
+ *  to use it for, and adding contacts beside calendars asks for none. */
 function PasswordStep({
   step,
+  apple,
+  held,
   busy,
   asking,
   onSubmit,
+  onAdd,
   onCancel,
 }: {
   step: Step;
+  /** The row of the account the step is about, if it has one. */
+  apple: AppleAccount | undefined;
+  /** PM holds the password already: only the contacts choice is asked. */
+  held: boolean;
   /** Something on the page is running: nothing here can be sent. */
   busy: boolean;
   /** This step's own request is with Apple. */
   asking: boolean;
-  onSubmit: (appleId: string, secret: string, mode: ContactsMode) => void;
+  onSubmit: (appleId: string, secret: string, wanted: Wanted) => void;
+  onAdd: (appleId: string, mode: ContactsMode) => void;
   onCancel: () => void;
 }) {
   const fixed = step.kind === "new" ? null : step.appleId;
   const [appleId, setAppleId] = useState(fixed ?? "");
   const [secret, setSecret] = useState("");
-  const [mode, setMode] = useState<ContactsMode>(step.kind === "link" ? step.mode : "once");
+  const [mode, setMode] = useState<ContactsMode>(
+    (step.kind === "link" || step.kind === "contacts" ? step.mode : undefined) ?? "once",
+  );
+  const [useCalendar, setUseCalendar] = useState(true);
+  const [useContacts, setUseContacts] = useState(true);
   const words = modeWords("icloud");
-  const ready = appleId.trim() !== "" && secret.trim() !== "" && !busy;
+  const wanted: Wanted =
+    step.kind === "new"
+      ? { mode: useContacts ? mode : null, calendar: useCalendar }
+      : step.kind === "calendar"
+        ? { mode: null, calendar: true }
+        : step.kind === "reconnect"
+          ? { mode: apple?.contacts ? mode : null, calendar: apple?.calendar === true }
+          : { mode, calendar: false };
+  const asksMode = wanted.mode !== null && step.kind !== "reconnect";
+  const ready =
+    appleId.trim() !== "" &&
+    (held || secret.trim() !== "") &&
+    (step.kind !== "new" || useCalendar || useContacts) &&
+    !busy;
   const link = "text-accent-text underline hover:brightness-110";
+  const form = useRef<HTMLFormElement>(null);
   const idField = useRef<HTMLInputElement>(null);
   const secretField = useRef<HTMLInputElement>(null);
   // The step opens below every account, maybe off screen, and the control that opened it may be gone:
-  // focus (which scrolls it into view) goes to the first field to fill.
+  // focus (which scrolls it into view) goes to the first field to fill, or to the step where there is
+  // none.
   useEffect(() => {
-    (fixed === null ? idField : secretField).current?.focus();
-  }, [fixed]);
+    (held ? form : fixed === null ? idField : secretField).current?.focus();
+  }, [fixed, held]);
+  // Everything the account is read for, not only what this step adds.
+  const reads = servicesWords({
+    mode: wanted.mode ?? (apple?.contacts ? "live" : null),
+    calendar: wanted.calendar || apple?.calendar === true,
+  });
   const title =
     step.kind === "new"
       ? "Link an Apple account"
       : step.kind === "reconnect"
         ? "Reconnect your Apple account"
-        : `Link ${step.appleId} again`;
+        : step.kind === "calendar"
+          ? `Turn on Calendar for ${step.appleId}`
+          : step.kind === "contacts"
+            ? `Add contacts for ${step.appleId}`
+            : `Link ${step.appleId} again`;
 
   return (
     <form
+      ref={form}
+      tabIndex={-1}
+      aria-label={title}
       className="mt-3 flex flex-col gap-2 rounded-[var(--radius)] border border-border p-3"
       data-help="settings-apple-link"
       onSubmit={(e) => {
         e.preventDefault();
         if (!ready) return;
+        if (held) {
+          onAdd(appleId, mode);
+          return;
+        }
         const typed = secret;
         // Cleared as it goes: the page never keeps it.
         setSecret("");
-        onSubmit(appleId.trim(), typed, mode);
+        onSubmit(appleId.trim(), typed, wanted);
       }}
     >
       <span className="text-sm font-medium text-ink">{title}</span>
-      <p className="text-xs text-ink3">
-        Apple doesn&rsquo;t let other apps sign in the usual way, so PM uses an app-specific
-        password: a separate password Apple makes for one app, which you can delete at any time.
-      </p>
-      <ol className="list-decimal pl-5 text-xs text-ink3">
-        <li>
-          Make one at account.apple.com → Sign-In and Security → App-Specific Passwords, and call it
-          &ldquo;PM&rdquo;.{" "}
-          <a href={APPLE_ACCOUNT_URL} target="_blank" rel="noreferrer" className={link}>
-            Open Apple&rsquo;s page
-          </a>
-        </li>
-        <li>Type your Apple Account email and paste the password.</li>
-      </ol>
-      <label className="text-xs text-ink3">
-        Apple Account email
-        <Input
-          ref={idField}
-          type="email"
-          autoComplete="off"
-          spellCheck={false}
-          value={appleId}
-          readOnly={fixed !== null}
-          onChange={(e) => setAppleId(e.target.value)}
-        />
-      </label>
-      <label className="text-xs text-ink3">
-        App-specific password
-        <Input
-          ref={secretField}
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          value={secret}
-          onChange={(e) => setSecret(e.target.value)}
-        />
-      </label>
-      {step.kind !== "reconnect" && (
+      {held ? (
+        <p className="text-xs text-ink3">
+          PM uses the app-specific password it already holds for this account, so there is nothing
+          to type.
+        </p>
+      ) : (
+        <>
+          <p className="text-xs text-ink3">
+            Apple doesn&rsquo;t let other apps sign in the usual way, so PM uses an app-specific
+            password: a separate password Apple makes for one app, which you can delete at any time.
+          </p>
+          <ol className="list-decimal pl-5 text-xs text-ink3">
+            <li>
+              Make one at account.apple.com → Sign-In and Security → App-Specific Passwords, and
+              call it &ldquo;PM&rdquo;.{" "}
+              <a href={APPLE_ACCOUNT_URL} target="_blank" rel="noreferrer" className={link}>
+                Open Apple&rsquo;s page
+              </a>
+            </li>
+            <li>Type your Apple Account email and paste the password.</li>
+          </ol>
+          <label className="text-xs text-ink3">
+            Apple Account email
+            <Input
+              ref={idField}
+              type="email"
+              autoComplete="off"
+              spellCheck={false}
+              value={appleId}
+              readOnly={fixed !== null}
+              onChange={(e) => setAppleId(e.target.value)}
+            />
+          </label>
+          <label className="text-xs text-ink3">
+            App-specific password
+            <Input
+              ref={secretField}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+            />
+          </label>
+        </>
+      )}
+      {step.kind === "new" && (
+        <fieldset className="flex flex-wrap items-center gap-3 text-xs text-ink2">
+          <legend className="px-2 text-xs text-ink4">Use it for</legend>
+          {(
+            [
+              ["Calendar", useCalendar, setUseCalendar],
+              ["Contacts", useContacts, setUseContacts],
+            ] as const
+          ).map(([label, on, set]) => (
+            <label key={label} className="flex cursor-pointer items-center gap-1">
+              <input
+                type="checkbox"
+                checked={on}
+                disabled={busy}
+                onChange={(e) => set(e.target.checked)}
+                className="accent-[var(--accent)]"
+              />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {asksMode && (
         <fieldset className="flex flex-col gap-1">
           <legend className="px-2 text-xs text-ink4">How should PM use your contacts?</legend>
           {(["once", "live"] as const).map((m) => (
@@ -487,14 +867,26 @@ function PasswordStep({
         </fieldset>
       )}
       <p className="text-xs text-ink4">
-        PM keeps the password in this computer&rsquo;s keychain and sends it only to Apple&rsquo;s
-        iCloud servers. Apple&rsquo;s passwords can&rsquo;t be limited, so it could read and change
-        your iCloud mail, calendars and contacts. PM only reads your contacts. To cut PM off, delete
-        the password on the same page at account.apple.com.
+        {held ? (
+          <>PM only reads your {reads}. </>
+        ) : (
+          <>
+            PM keeps the password in this computer&rsquo;s keychain and sends it only to
+            Apple&rsquo;s iCloud servers. Apple&rsquo;s passwords can&rsquo;t be limited, so it
+            could read and change your iCloud mail, calendars and contacts. PM only reads your{" "}
+            {reads}. To cut PM off, delete the password on the same page at account.apple.com.
+          </>
+        )}
       </p>
       <div className="flex gap-2">
         <Button type="submit" disabled={!ready}>
-          {asking ? "Asking Apple…" : step.kind === "reconnect" ? "Reconnect" : "Link"}
+          {asking
+            ? "Asking Apple…"
+            : step.kind === "reconnect"
+              ? "Reconnect"
+              : held && step.kind === "contacts"
+                ? "Add contacts"
+                : "Link"}
         </Button>
         <Button type="button" variant="tertiary" disabled={busy} onClick={onCancel}>
           Cancel

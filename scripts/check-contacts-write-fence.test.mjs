@@ -43,6 +43,8 @@ function fixture(extra = {}) {
         .join(""),
     "src-tauri/src/commands/icloud.rs": `use crate::icloud_accounts;\n${icloudCommands.join("")}`,
     "src-tauri/src/icloud_accounts.rs": `const HOST: &str = "https://contacts.icloud.com/";`,
+    "src-tauri/src/calendar_icloud.rs": `pub use crate::icloud_accounts::client_for;`,
+    "src-tauri/src/calendar_icloud/tests.rs": `use crate::icloud_accounts;`,
     "src-tauri/src/dav/client.rs": `const M: &[&str] = &["PROPFIND", "REPORT", "GET"];\n// PUT and DELETE come later\n#[cfg(test)]\nmod tests { fn t() { let _ = "DELETE"; } }`,
     "src-tauri/src/commands/contacts_google.rs":
       `use crate::contacts_sync;\n${commands.join("")}` +
@@ -415,6 +417,7 @@ describe("contacts write fence", () => {
     for (const path of [
       "src-tauri/src/icloud_accounts.rs",
       "src-tauri/src/commands/icloud.rs",
+      "src-tauri/src/calendar_icloud.rs",
       "src-tauri/src/dav/items.rs",
     ]) {
       expect(problems({ [path]: `use crate::openrouter::chat;` })).toMatch(

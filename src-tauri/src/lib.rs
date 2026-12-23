@@ -87,6 +87,9 @@ mod hardware;
 // Apple (iCloud) accounts: the app-specific password's keychain item, the Contacts connector row and the
 // settings keys around it, link validation, status and unlink.
 mod icloud_accounts;
+// iCloud calendars, read-only: the calendar list, PM's copy of each calendar's event files and the
+// listing the calendar mirror is written from.
+mod calendar_icloud;
 mod ics;
 mod index_only;
 mod ingest;
@@ -2283,6 +2286,9 @@ pub fn run() {
             commands::icloud_accounts_status,
             commands::link_icloud_account,
             commands::relink_icloud_account,
+            commands::turn_on_icloud_calendar,
+            commands::add_icloud_contacts,
+            commands::remove_icloud_calendars,
             commands::stop_icloud_contacts,
             commands::unlink_icloud_account,
             commands::forget_icloud_contacts_links,
@@ -2316,6 +2322,7 @@ pub fn run() {
             commands::connect_outlook_calendar,
             commands::disconnect_outlook_calendar,
             commands::list_ics_feeds,
+            commands::list_duplicate_feeds,
             commands::add_ics_feed,
             commands::remove_ics_feed,
             commands::set_google_client,
@@ -2325,6 +2332,7 @@ pub fn run() {
             commands::dev_google_grant_report,
             commands::sync_calendar,
             commands::check_google_calendars,
+            commands::check_icloud_calendars,
             commands::list_calendar_events,
             commands::list_all_calendar_events,
             commands::load_calendar_months,

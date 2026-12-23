@@ -58,7 +58,7 @@ export const A11_NOTE =
 export function reasonText(reason: ReadOnlyReason): string {
   switch (reason) {
     case "not_google":
-      return "This event comes from a calendar PM can only read: a subscription, or an Outlook calendar.";
+      return "This event comes from a calendar PM can only read: a subscription, an Outlook calendar or an iCloud calendar.";
     case "editing_off":
       // The backend says this sentence too, and a Rust test looks for it here as one literal.
       return placedForThisWindow(

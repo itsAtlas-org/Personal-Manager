@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The XML of WebDAV and CardDAV: the request bodies PM sends and the multistatus it reads.
+//! The XML of WebDAV, CardDAV and CalDAV: the request bodies PM sends and the multistatus it reads.
 //!
 //! Requests are written by hand and every value put into one is escaped ([`escape`]). A reply is
 //! read with `quick-xml`'s namespace-aware reader, so a server's choice of prefix (`D:`, `d:`, a
@@ -21,6 +21,11 @@ use quick_xml::XmlVersion;
 
 const DAV: &str = "DAV:";
 const CARDDAV: &str = "urn:ietf:params:xml:ns:carddav";
+const CALDAV: &str = "urn:ietf:params:xml:ns:caldav";
+/// calendarserver.org's `getctag`, a calendar's version.
+const CALSERVER: &str = "http://calendarserver.org/ns/";
+/// Apple's own `calendar-color`.
+const APPLE_ICAL: &str = "http://apple.com/ns/ical/";
 
 /// The deepest nesting PM reads. A multistatus is five or six deep; a vCard is text, not elements.
 pub const MAX_DEPTH: usize = 32;
@@ -111,6 +116,38 @@ pub fn multiget_request(paths: &[String]) -> String {
     out
 }
 
+/// PROPFIND on the principal for where the calendars live, and the addresses that are you on a
+/// guest list.
+pub fn calendar_home_request() -> String {
+    format!(
+        "{PROLOG}<D:propfind xmlns:D=\"DAV:\" xmlns:C=\"{CALDAV}\"><D:prop>\
+         <C:calendar-home-set/><C:calendar-user-address-set/></D:prop></D:propfind>"
+    )
+}
+
+/// PROPFIND, Depth 1, on the calendar home: which entries are calendars, what they hold, their names,
+/// colours and versions. The change check asks the same one and reads only the versions.
+pub fn calendars_request() -> String {
+    format!(
+        "{PROLOG}<D:propfind xmlns:D=\"DAV:\" xmlns:C=\"{CALDAV}\" xmlns:CS=\"{CALSERVER}\" \
+         xmlns:A=\"{APPLE_ICAL}\"><D:prop><D:resourcetype/><D:displayname/><D:sync-token/>\
+         <CS:getctag/><C:supported-calendar-component-set/><A:calendar-color/></D:prop></D:propfind>"
+    )
+}
+
+/// The calendar-multiget REPORT for `paths`: each object's version and its text.
+pub fn calendar_multiget_request(paths: &[String]) -> String {
+    let mut out = format!(
+        "{PROLOG}<C:calendar-multiget xmlns:D=\"DAV:\" xmlns:C=\"{CALDAV}\">\
+         <D:prop><D:getetag/><C:calendar-data/></D:prop>"
+    );
+    for path in paths {
+        let _ = write!(out, "<D:href>{}</D:href>", escape(path));
+    }
+    out.push_str("</C:calendar-multiget>");
+    out
+}
+
 // --- the multistatus --------------------------------------------------------------------------------------
 
 /// What a `prop` held, for the properties PM asks about. Holds card text, so no `Debug`.
@@ -124,8 +161,21 @@ pub struct Props {
     pub address_data: Option<String>,
     pub current_user_principal: Option<String>,
     pub addressbook_home_set: Option<String>,
-    /// A `sync-token` asked for as a property of a book.
+    /// A `sync-token` asked for as a property of a book or a calendar.
     pub sync_token: Option<String>,
+    /// The entry says what it is (a `resourcetype` the server found).
+    pub has_resource_type: bool,
+    /// The entry is a calendar.
+    pub is_calendar: bool,
+    /// What a calendar holds (`VEVENT`, `VTODO`), upper-cased; empty when the server didn't say.
+    pub components: Vec<String>,
+    pub calendar_home_set: Option<String>,
+    /// The addresses that are you (`mailto:…` among other forms).
+    pub user_addresses: Vec<String>,
+    pub ctag: Option<String>,
+    pub color: Option<String>,
+    /// The calendar object, as the server sent it.
+    pub calendar_data: Option<String>,
 }
 
 /// One `response`: an entry's href, a status of its own (404 for an entry removed since a sync
@@ -163,6 +213,14 @@ enum El {
     Principal,
     HomeSet,
     AddressData,
+    Calendar,
+    CalendarHomeSet,
+    UserAddressSet,
+    ComponentSet,
+    Component,
+    Ctag,
+    Color,
+    CalendarData,
     Other,
 }
 
@@ -185,6 +243,14 @@ fn classify(ns: &ResolveResult<'_>, local: &str) -> El {
         (CARDDAV, "addressbook") => El::AddressBook,
         (CARDDAV, "addressbook-home-set") => El::HomeSet,
         (CARDDAV, "address-data") => El::AddressData,
+        (CALDAV, "calendar") => El::Calendar,
+        (CALDAV, "calendar-home-set") => El::CalendarHomeSet,
+        (CALDAV, "calendar-user-address-set") => El::UserAddressSet,
+        (CALDAV, "supported-calendar-component-set") => El::ComponentSet,
+        (CALDAV, "comp") => El::Component,
+        (CALSERVER, "getctag") => El::Ctag,
+        (APPLE_ICAL, "calendar-color") => El::Color,
+        (CALDAV, "calendar-data") => El::CalendarData,
         _ => El::Other,
     }
 }
@@ -193,7 +259,15 @@ fn classify(ns: &ResolveResult<'_>, local: &str) -> El {
 fn keeps_text(el: El) -> bool {
     matches!(
         el,
-        El::Href | El::Status | El::SyncToken | El::Etag | El::DisplayName | El::AddressData
+        El::Href
+            | El::Status
+            | El::SyncToken
+            | El::Etag
+            | El::DisplayName
+            | El::AddressData
+            | El::Ctag
+            | El::Color
+            | El::CalendarData
     )
 }
 
@@ -254,6 +328,22 @@ pub fn parse_multistatus(body: &[u8]) -> Result<Multistatus, XmlError> {
                 if el == El::AddressBook && stack.last() == Some(&El::ResourceType) {
                     propstat_props.is_address_book = true;
                 }
+                if el == El::Calendar && stack.last() == Some(&El::ResourceType) {
+                    propstat_props.is_calendar = true;
+                }
+                if el == El::ResourceType {
+                    propstat_props.has_resource_type = true;
+                }
+                // `<C:comp name="VEVENT"/>`: the component is in an attribute, not in text.
+                if el == El::Component && stack.last() == Some(&El::ComponentSet) {
+                    for attribute in start.attributes().flatten() {
+                        if attribute.key.local_name().into_inner() == "name" {
+                            propstat_props
+                                .components
+                                .push(attribute.value.to_ascii_uppercase());
+                        }
+                    }
+                }
                 match el {
                     El::Response => {
                         hrefs.clear();
@@ -284,6 +374,17 @@ pub fn parse_multistatus(body: &[u8]) -> Result<Multistatus, XmlError> {
                     }
                     (El::Href, Some(El::HomeSet)) => {
                         propstat_props.addressbook_home_set = Some(value());
+                    }
+                    (El::Href, Some(El::CalendarHomeSet)) => {
+                        propstat_props.calendar_home_set = Some(value());
+                    }
+                    (El::Href, Some(El::UserAddressSet)) => {
+                        propstat_props.user_addresses.push(value());
+                    }
+                    (El::Ctag, Some(El::Prop)) => propstat_props.ctag = Some(value()),
+                    (El::Color, Some(El::Prop)) => propstat_props.color = Some(value()),
+                    (El::CalendarData, Some(El::Prop)) => {
+                        propstat_props.calendar_data = Some(std::mem::take(&mut buf));
                     }
                     (El::Status, Some(El::Response)) => response_status = status_number(&buf),
                     (El::Status, Some(El::Propstat)) => propstat_status = status_number(&buf),
@@ -379,6 +480,18 @@ fn merge(into: &mut Props, from: Props) {
         .take()
         .or(from.addressbook_home_set);
     into.sync_token = into.sync_token.take().or(from.sync_token);
+    into.has_resource_type |= from.has_resource_type;
+    into.is_calendar |= from.is_calendar;
+    if into.components.is_empty() {
+        into.components = from.components;
+    }
+    into.calendar_home_set = into.calendar_home_set.take().or(from.calendar_home_set);
+    if into.user_addresses.is_empty() {
+        into.user_addresses = from.user_addresses;
+    }
+    into.ctag = into.ctag.take().or(from.ctag);
+    into.color = into.color.take().or(from.color);
+    into.calendar_data = into.calendar_data.take().or(from.calendar_data);
 }
 
 /// Whether an error reply (a `DAV:error`) names the precondition `name` in the DAV namespace: the way

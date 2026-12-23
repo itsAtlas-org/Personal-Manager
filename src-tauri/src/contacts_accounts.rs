@@ -367,13 +367,14 @@ pub fn is_linked(conn: &Connection, email: &str) -> Result<bool> {
 
 /// What the keychain holds for an account's Contacts sign-in, with no network: `None` when there is
 /// none (or PM can't read the one there), else the scopes it records. The outer `None` is what a
-/// restored store shows as "Reconnect". Apple's app-specific password has no scopes, so a readable
-/// one reads as `Some(None)`; a provider PM has no sign-in reader for reads as having none.
+/// restored store shows as "Reconnect". Apple's app-specific password has no scopes, so one that is
+/// there (or a keychain that wouldn't say, which is no reason to ask for another) reads as
+/// `Some(None)`; a provider PM has no sign-in reader for reads as having none.
 pub fn stored_token_scope_for(acct: Acct) -> Option<Option<String>> {
     match acct.provider {
         crate::people::PROVIDER_GOOGLE => stored_token_scope(acct.email),
         crate::people::PROVIDER_ICLOUD => {
-            crate::icloud_accounts::has_password(acct.email).then_some(None)
+            crate::icloud_accounts::may_have_password(acct.email).then_some(None)
         }
         _ => None,
     }

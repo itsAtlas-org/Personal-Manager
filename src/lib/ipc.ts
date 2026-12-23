@@ -118,6 +118,7 @@ import type {
   GoogleDisconnect,
   LinkedContacts,
   IcsFeedInfo,
+  FeedDuplicate,
   ImageData,
   Importance,
   IndexOnlyFetch,
@@ -258,6 +259,7 @@ import type {
   SeriesChoices,
   SeriesScope,
   SplitAction,
+  WithHeld,
   WriteOutcome,
 } from "./types";
 
@@ -1644,15 +1646,33 @@ export const chooseContactsLists = (
  *  new one. Reads the store and the keychain; no network. */
 export const icloudAccountsStatus = () => invoke<AppleAccount[]>("icloud_accounts_status");
 
-/** Link an Apple account for Contacts, in the chosen mode. Apple is asked first; nothing is saved
- *  unless it accepts the Apple ID and app-specific password. */
-export const linkIcloudAccount = (appleId: string, appSecret: string, mode: ContactsMode) =>
-  invoke<LinkedApple>("link_icloud_account", { appleId, appSecret, mode });
+/** Link an Apple account for Contacts (in the chosen mode), Calendar (`calendar`), or both; `mode`
+ *  null leaves Contacts out. Apple is asked first; nothing is saved unless it accepts the Apple ID and
+ *  app-specific password. */
+export const linkIcloudAccount = (
+  appleId: string,
+  appSecret: string,
+  mode: ContactsMode | null,
+  calendar = false,
+) => invoke<LinkedApple>("link_icloud_account", { appleId, appSecret, mode, calendar });
 
-/** Reconnect an Apple account that already has a Contacts row (a restored vault, a revoked password):
+/** Reconnect an Apple account that PM already has a row for (a restored vault, a revoked password):
  *  a new app-specific password for the same Apple ID. */
 export const relinkIcloudAccount = (appleId: string, appSecret: string) =>
   invoke<LinkedApple>("relink_icloud_account", { appleId, appSecret });
+
+/** Turn Calendar on for an Apple account already linked, with the password PM holds. Its calendars
+ *  are listed, ticked; follow with `syncCalendar` for their events. */
+export const turnOnIcloudCalendar = (appleId: string) =>
+  invoke<WithHeld<{ apple: AppleAccount }>>("turn_on_icloud_calendar", { appleId });
+
+/** Add Contacts, in the chosen mode, to an Apple account whose password PM already holds. */
+export const addIcloudContacts = (appleId: string, mode: ContactsMode) =>
+  invoke<WithHeld<LinkedApple>>("add_icloud_contacts", { appleId, mode });
+
+/** Remove an Apple account's calendars from PM. Nothing changes in iCloud. */
+export const removeIcloudCalendars = (appleId: string) =>
+  invoke<AppleRelease>("remove_icloud_calendars", { appleId });
 
 /** Stop an Apple account's Contacts: every link stays ("Not syncing"). PM's copy of the password goes
  *  unless another iCloud service of the Apple ID uses it. */
@@ -1773,6 +1793,10 @@ export const addIcsFeed = (label: string, url: string, provider?: "apple" | "out
 /** Remove a feed and its synced events. */
 export const removeIcsFeed = (id: string) => invoke<void>("remove_ics_feed", { id });
 
+/** The subscriptions showing the same events as a linked iCloud calendar. Reads PM's own copy; no
+ *  network, and nothing is removed. */
+export const listDuplicateFeeds = () => invoke<FeedDuplicate[]>("list_duplicate_feeds");
+
 /** Save the user's BYO Google "Desktop app" client credentials (keychain only). */
 export const setGoogleClient = (clientId: string, clientSecret: string) =>
   invoke<void>("set_google_client", { clientId, clientSecret });
@@ -1791,6 +1815,10 @@ export const syncCalendar = () => invoke<number>("sync_calendar");
  *  again: the cheap check run every ~30 s while PM is on screen. Skips (returns at once) while a
  *  sync is running, or within 10 s of the last check. */
 export const checkGoogleCalendars = () => invoke<CalendarCheck>("check_google_calendars");
+
+/** The same for iCloud calendars, every 2 minutes: one request per Apple account, and only a calendar
+ *  that moved is read again. Skips while a sync is running, or within 30 s of the last check. */
+export const checkIcloudCalendars = () => invoke<CalendarCheck>("check_icloud_calendars");
 
 /** Upcoming events in the mirror, for the focus-view agenda. Each carries `ended`: the agenda widens
  *  the strict gate to also list events that finished earlier today so the view can grey them. */

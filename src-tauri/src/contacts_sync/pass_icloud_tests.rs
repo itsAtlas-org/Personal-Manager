@@ -21,6 +21,7 @@ use super::*;
 use crate::contacts_accounts::{ListsMode, SyncMode};
 use crate::dav::client::fake::{client, reply, ScriptedHops, Seen};
 use crate::dav::client::{Client, HopReply};
+use crate::dav::unread::GIVE_UP_AFTER;
 use crate::people::{self, PersonDraft};
 
 const APPLE_ID: &str = "ramit@example.org";

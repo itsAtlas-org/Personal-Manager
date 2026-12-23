@@ -74,6 +74,27 @@ describe("CalendarsPopover", () => {
     expect((list.getByRole("checkbox", { name: "Home" }) as HTMLInputElement).checked).toBe(false);
   });
 
+  it("says whose each group is when two accounts share an address", () => {
+    render(
+      <CalendarsPopover
+        accounts={[
+          ...ACCOUNTS,
+          { id: "icloudcal:me@x.com", provider: "icloud", email: "me@x.com" } as CalendarAccount,
+        ]}
+        calendars={[
+          { ...cal("work", "Work"), provider: "google" },
+          { ...cal("fam", "Family"), provider: "icloud", source_id: "icloudcal:me@x.com" },
+        ]}
+        hidden={new Set()}
+        onToggle={vi.fn()}
+        colorOf={() => "var(--ink4)"}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Calendars 2/2" }));
+    expect(screen.getByText("me@x.com · Google")).toBeTruthy();
+    expect(screen.getByText("me@x.com · iCloud")).toBeTruthy();
+  });
+
   it("ticking calls onToggle with the id, and the list stays open for the next", () => {
     const { trigger, onToggle } = mount();
     fireEvent.click(trigger);

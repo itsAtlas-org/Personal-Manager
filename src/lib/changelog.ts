@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.228.0-alpha",
+    date: "2026-12-23",
+    highlights: [
+      "Link your Apple account and your iCloud calendars now show in PM, read-only: pick which ones, keep some quiet, and changes made on your iPhone arrive within a couple of minutes while PM is open. Already linked your account? Choose Turn on Calendar. PM never changes your iCloud calendars.",
+      "If you already follow one of those calendars by its public link, PM points it out so you can remove the double.",
+      "Some repeating events in calendars you follow by link, which used to be missing, now show.",
+    ],
+  },
+  {
     version: "3.227.0-alpha",
     date: "2026-12-23",
     highlights: [

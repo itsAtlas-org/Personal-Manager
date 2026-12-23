@@ -7,7 +7,8 @@
 //!
 //! The home is named on a host of its own (`pNN-contacts.icloud.com`); a book's URL is resolved on it,
 //! and only hosts [`href::credentials_allowed`] approves are followed.
-//! (Calendars arrive with their own discovery, on `caldav.icloud.com`.)
+//! Calendars are found the same way from `caldav.icloud.com` ([`calendar_home`]); the principal
+//! there also names the addresses that are you on a guest list.
 
 use reqwest::Url;
 
@@ -17,10 +18,55 @@ use super::{href, xml};
 /// Where iCloud Contacts discovery starts.
 pub const CONTACTS_ROOT: &str = "https://contacts.icloud.com/";
 
+/// Where iCloud Calendar discovery starts.
+pub const CALENDAR_ROOT: &str = "https://caldav.icloud.com/";
+
+/// An account's calendar home and its own addresses.
+pub struct CalendarHome {
+    /// On the host that serves it (`pNN-caldav.icloud.com`).
+    pub url: Url,
+    /// The `mailto:` addresses of `calendar-user-address-set`, lowercased, without the scheme.
+    pub addresses: Vec<String>,
+}
+
+/// Find the account's calendar home, signing in on the way.
+pub async fn calendar_home<T: Transport>(client: &Client<T>) -> Result<CalendarHome, DavError> {
+    let root = Url::parse(CALENDAR_ROOT).map_err(|_| DavError::Unreadable)?;
+    let (found, at) = propfind(client, &root, Depth::Zero, &xml::principal_request()).await?;
+    let principal = found
+        .responses
+        .into_iter()
+        .find_map(|r| r.props.current_user_principal)
+        .and_then(|h| href::resolve(&at, &h))
+        .ok_or(DavError::Unreadable)?;
+    let (found, at) = propfind(
+        client,
+        &principal,
+        Depth::Zero,
+        &xml::calendar_home_request(),
+    )
+    .await?;
+    let mut home = None;
+    let mut addresses = Vec::new();
+    for r in found.responses {
+        home = home.or(r.props.calendar_home_set);
+        addresses.extend(r.props.user_addresses.iter().filter_map(|a| {
+            let a = a.trim();
+            a.get(..7)
+                .filter(|scheme| scheme.eq_ignore_ascii_case("mailto:"))
+                .map(|_| a[7..].to_lowercase())
+        }));
+    }
+    let url = home
+        .and_then(|h| href::resolve(&at, &h))
+        .ok_or(DavError::Unreadable)?;
+    Ok(CalendarHome { url, addresses })
+}
+
 /// One PROPFIND whose 207 is the answer; any other status is an error PM can only name by number.
 /// Returns the URL that answered (after any redirect) beside it: the reply's relative hrefs are
 /// that URL's, not the one asked.
-async fn propfind<T: Transport>(
+pub(crate) async fn propfind<T: Transport>(
     client: &Client<T>,
     url: &Url,
     depth: Depth,

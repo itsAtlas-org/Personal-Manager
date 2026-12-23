@@ -33,6 +33,13 @@ export interface CalendarSourceListProps {
   hideUnselected?: boolean;
 }
 
+const PROVIDER_NAMES: Record<string, string> = {
+  google: "Google",
+  outlook: "Outlook",
+  microsoft: "Outlook",
+  icloud: "iCloud",
+};
+
 interface Group {
   key: string;
   label: string;
@@ -99,11 +106,18 @@ export function CalendarSourceList({
       if (list) list.push(c);
       else bySource.set(c.source_id, [c]);
     }
-    return [...bySource.entries()].map(([sourceId, cals]) => ({
+    const named = [...bySource.entries()].map(([sourceId, cals]) => ({
       key: sourceId,
       label: labelFor.get(sourceId) ?? "(calendar)",
       calendars: cals,
     }));
+    // A Google account and an Apple ID can be at one address: then each says whose it is.
+    const times = new Map<string, number>();
+    for (const g of named) times.set(g.label, (times.get(g.label) ?? 0) + 1);
+    return named.map((g) => {
+      const provider = PROVIDER_NAMES[g.calendars[0].provider];
+      return times.get(g.label)! > 1 && provider ? { ...g, label: `${g.label} · ${provider}` } : g;
+    });
   }, [accounts, shownCalendars]);
 
   return (

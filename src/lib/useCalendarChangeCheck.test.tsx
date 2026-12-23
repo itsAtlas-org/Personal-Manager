@@ -10,10 +10,11 @@
 
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHECK_EVERY_MS } from "./calendarPoll";
+import { CHECK_EVERY_MS, ICLOUD_CHECK_EVERY_MS } from "./calendarPoll";
 
 const ipc = vi.hoisted(() => ({
   checkGoogleCalendars: vi.fn(() => Promise.resolve({})),
+  checkIcloudCalendars: vi.fn(() => Promise.resolve({})),
 }));
 vi.mock("./ipc", () => ipc);
 
@@ -28,6 +29,7 @@ beforeEach(() => {
   visibility = "visible";
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
   ipc.checkGoogleCalendars.mockClear();
+  ipc.checkIcloudCalendars.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -36,6 +38,8 @@ afterEach(() => {
 });
 
 const advance = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+/** [`advance`], letting each check come back before the next timer. */
+const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 
 describe("useCalendarChangeCheck", () => {
   it("asks on the schedule nextCheckDelay gives, over and over", () => {
@@ -46,6 +50,43 @@ describe("useCalendarChangeCheck", () => {
     expect(ipc.checkGoogleCalendars).toHaveBeenCalledTimes(1);
     advance(CHECK_EVERY_MS);
     expect(ipc.checkGoogleCalendars).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks iCloud every two minutes, on focus and on becoming visible, never once stopped", async () => {
+    const { unmount } = renderHook(() => useCalendarChangeCheck(true));
+    await pass(ICLOUD_CHECK_EVERY_MS - 1);
+    expect(ipc.checkIcloudCalendars).not.toHaveBeenCalled();
+    await pass(1);
+    expect(ipc.checkIcloudCalendars).toHaveBeenCalledTimes(1);
+    await pass(ICLOUD_CHECK_EVERY_MS);
+    expect(ipc.checkIcloudCalendars).toHaveBeenCalledTimes(2);
+    // On focus it waits for Google's check, which holds the lock both take.
+    let done: (v: object) => void = () => {};
+    ipc.checkGoogleCalendars.mockReturnValueOnce(new Promise((r) => (done = r)));
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(ipc.checkIcloudCalendars).toHaveBeenCalledTimes(2);
+    await act(async () => done({}));
+    expect(ipc.checkIcloudCalendars).toHaveBeenCalledTimes(3);
+    visibility = "hidden";
+    await pass(ICLOUD_CHECK_EVERY_MS * 2);
+    expect(ipc.checkIcloudCalendars).toHaveBeenCalledTimes(3);
+    visibility = "visible";
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(ipc.checkIcloudCalendars).toHaveBeenCalledTimes(4);
+    unmount();
+    advance(ICLOUD_CHECK_EVERY_MS * 3);
+    expect(ipc.checkIcloudCalendars).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps a timed iCloud check until Google's is back, rather than losing it", async () => {
+    let done: (v: object) => void = () => {};
+    ipc.checkGoogleCalendars.mockReturnValueOnce(new Promise((r) => (done = r)));
+    renderHook(() => useCalendarChangeCheck(true));
+    // Google's first is still out when iCloud's is due, though its later ones came straight back.
+    await pass(ICLOUD_CHECK_EVERY_MS);
+    expect(ipc.checkIcloudCalendars).not.toHaveBeenCalled();
+    await act(async () => done({}));
+    expect(ipc.checkIcloudCalendars).toHaveBeenCalledTimes(1);
   });
 
   it("does nothing while disabled, and starts when enabled", () => {

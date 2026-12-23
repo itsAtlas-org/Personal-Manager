@@ -91,6 +91,9 @@ export const ICLOUD_COMMANDS = [
   "icloud_accounts_status",
   "link_icloud_account",
   "relink_icloud_account",
+  "turn_on_icloud_calendar",
+  "add_icloud_contacts",
+  "remove_icloud_calendars",
   "stop_icloud_contacts",
   "unlink_icloud_account",
   "forget_icloud_contacts_links",
@@ -113,6 +116,7 @@ const WRITE_PATH = (path) =>
   path === COMMANDS_RS ||
   path === ICLOUD_COMMANDS_RS ||
   path === "src-tauri/src/icloud_accounts.rs" ||
+  path === "src-tauri/src/calendar_icloud.rs" ||
   path.startsWith(DAV_DIR) ||
   path.startsWith("src-tauri/src/people_icloud/") ||
   path.startsWith("src-tauri/src/contacts_sync/") ||
@@ -176,6 +180,14 @@ export const MAY_NAME_ADDRESS_BOOK = [
   [
     "src-tauri/src/icloud_accounts.rs",
     "the Apple accounts: the app-specific password's keychain item, the Contacts row and its settings",
+  ],
+  [
+    "src-tauri/src/calendar_icloud.rs",
+    "iCloud calendars, read-only: takes the account's client and rows from icloud_accounts, no contact value",
+  ],
+  [
+    "src-tauri/src/calendar_icloud/",
+    "the calendar reader's tests and fake server, which link an account",
   ],
   ["src-tauri/src/commands/people.rs", "the address book's own commands"],
   ["src-tauri/src/commands/contacts_google.rs", "the Google Contacts commands"],

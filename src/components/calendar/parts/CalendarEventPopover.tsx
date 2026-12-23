@@ -176,6 +176,8 @@ function restOfDescription(provider: string | undefined): string {
     case "outlook":
     case "microsoft":
       return "The rest is in Outlook.";
+    case "icloud":
+      return "The rest is in iCloud.";
     default:
       return "The rest is in the calendar it comes from.";
   }

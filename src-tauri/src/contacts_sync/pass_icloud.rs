@@ -35,13 +35,11 @@
 //! - **Complete or no token.** A pass keeps its new token only when every listed card was read,
 //!   reported gone or given up on (next). Otherwise the old token stays, the next pass lists the same
 //!   changes again, and the pass ends with a sentence that says so.
-//! - **A card that never reads is given up on** (`unread` in the cursor), so it can't hold the
-//!   account up for ever. Each pass it fails in counts, at the version it failed at; after
-//!   [`GIVE_UP_AFTER`] in a row PM goes on without it, and the account's status counts it from then on
-//!   ([`given_up`]). A failure counts only when at most [`items::FEW`] cards failed and Apple gave PM
-//!   another card of the book in the same pass, so an outage never counts. The person keeps their
-//!   link (the card is still listed) and their labels, and a list's label stays on whoever carries
-//!   it. A new version, or any full listing, asks for the card again.
+//! - **A card that never reads is given up on** (`unread` in the cursor, by the rule in
+//!   [`crate::dav::unread`]), so it can't hold the account up for ever: PM goes on without it, and the
+//!   account's status counts it from then on ([`given_up`]). The person keeps their link (the card is
+//!   still listed) and their labels, and a list's label stays on whoever carries it. A new version, or
+//!   any full listing, asks for the card again.
 //! - **Absence** (a person's link `gone`, a list noted deleted) is judged once, over every book of the
 //!   account, and only when each book had a complete full listing: one book's listing says nothing
 //!   about another's cards. The full listings' tokens are kept in the same transaction, since a
@@ -70,6 +68,7 @@ use super::matching::Index;
 use super::pass::{Ctl, End, Report, Stop, Store};
 use crate::contacts_accounts::{self, Acct, GivenUp, ListsChoice};
 use crate::dav::client::{Client, DavError, Depth, Read, Transport};
+use crate::dav::unread::{self, gave_up, same_etag, unread_after, unread_of, Unread};
 use crate::dav::{discover, href, items, xml};
 use crate::error::Result;
 use crate::ingest::iso_now;
@@ -86,8 +85,6 @@ const ROUND: usize = 200;
 const APPLY_BATCH: usize = 200;
 /// The most items one listing may name: four times what PM stores.
 const LISTED_MAX: usize = 100_000;
-/// Passes in a row a card may fail to read, at one version, before PM goes on without it.
-const GIVE_UP_AFTER: u32 = 5;
 /// The cursor's format. Another version reads as no cursor, which is a first listing.
 const CURSOR_VERSION: u32 = 1;
 
@@ -152,27 +149,6 @@ struct BookCursor {
     unread: Vec<Unread>,
 }
 
-/// A card Apple lists and doesn't give.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Unread {
-    path: String,
-    /// The version that failed. A new one is counted from the start.
-    #[serde(default)]
-    etag: Option<String>,
-    /// How many passes in a row it failed in.
-    tries: u32,
-}
-
-fn unread_of<'a>(unread: &'a [Unread], path: &str) -> Option<&'a Unread> {
-    let key = href::comparable(path);
-    unread.iter().find(|u| href::comparable(&u.path) == key)
-}
-
-/// Whether PM goes on without this card.
-fn gave_up(unread: &[Unread], path: &str) -> bool {
-    unread_of(unread, path).is_some_and(|u| u.tries >= GIVE_UP_AFTER)
-}
-
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct IcloudCursor {
     #[serde(default)]
@@ -221,7 +197,7 @@ pub(super) fn given_up(conn: &Connection, acct: Acct) -> Result<Option<GivenUp>>
         return Ok(None);
     }
     let unread = cursor.books.iter().flat_map(|b| &b.unread);
-    let given_up: Vec<&Unread> = unread.filter(|u| u.tries >= GIVE_UP_AFTER).collect();
+    let given_up: Vec<&Unread> = unread.filter(|u| u.given_up()).collect();
     if given_up.is_empty() {
         return Ok(Some(GivenUp::default()));
     }
@@ -256,15 +232,6 @@ fn aged(full_at: Option<&str>, now: DateTime<Utc>) -> bool {
 }
 
 // --- what PM holds ---------------------------------------------------------------------------------------
-
-/// The versions of an item as a server may write them: the quotes and a weak mark don't matter.
-fn etag_key(etag: &str) -> &str {
-    etag.trim().trim_start_matches("W/").trim_matches('"')
-}
-
-fn same_etag(held: Option<&str>, listed: Option<&str>) -> bool {
-    matches!((held, listed), (Some(a), Some(b)) if etag_key(a) == etag_key(b))
-}
 
 /// A path as it may be written in the store: itself, and its other `%40` form.
 fn forms_of(path: &str) -> impl Iterator<Item = String> {
@@ -610,10 +577,10 @@ async fn read_cards<T: Transport>(
     Ok(out)
 }
 
-/// Whether Apple gives PM any other card of the book, asked when a pass read none of those it wanted
-/// (often one changed card, on its own): a card PM holds, and has had no trouble with, is read beside
-/// them. Without that an outage would look like the trouble of one card. Not one this listing says
-/// went: it answers 404, and a pass a list stops never tells PM it went, so the next would ask it again.
+/// Whether Apple gives PM any other card of the book, asked when a pass read none of those it wanted:
+/// a card PM holds, and has had no trouble with, is read beside them ([`unread::others`]). Not one this
+/// listing says went: it answers 404, and a pass a list stops never tells PM it went, so the next would
+/// ask it again.
 async fn gives_another<T: Transport>(
     client: &Client<T>,
     book: &Url,
@@ -625,43 +592,15 @@ async fn gives_another<T: Transport>(
     let key = |p: &String| href::comparable(p);
     let went: HashSet<String> = listing.gone.iter().map(key).collect();
     let there: HashSet<String> = listing.entries.iter().map(|e| key(&e.path)).collect();
-    let other = known.linked_in(book).into_iter().find(|p| {
-        !wanted.contains(&key(p))
-            && !went.contains(&key(p))
-            && (!listing.full || there.contains(&key(p)))
-            && unread_of(unread, p).is_none()
-    });
+    let held = known
+        .linked_in(book)
+        .into_iter()
+        .filter(|p| !went.contains(&key(p)) && (!listing.full || there.contains(&key(p))));
+    let other = unread::others(held, wanted, unread).next();
     match other {
         Some(path) => Ok(read_cards(client, book, &[path]).await?.gave()),
         None => Ok(false),
     }
-}
-
-/// A book's unread cards after a pass in which `failed` didn't read, each with the version it failed
-/// at. `counts` says the failures are the cards' own (see the module docs); when they aren't, a card
-/// keeps the count it had at that version. `not_asked` says which of the others this pass learned
-/// nothing of: they stay, and the rest were read or are gone.
-fn unread_after(
-    before: &[Unread],
-    failed: Vec<(String, Option<String>)>,
-    counts: bool,
-    not_asked: impl Fn(&str) -> bool,
-) -> Vec<Unread> {
-    let mut after: Vec<Unread> = before
-        .iter()
-        .filter(|u| not_asked(&u.path))
-        .cloned()
-        .collect();
-    for (path, etag) in failed {
-        let tries = unread_of(before, &path)
-            .filter(|u| u.etag.as_deref().map(etag_key) == etag.as_deref().map(etag_key))
-            .map_or(0, |u| u.tries)
-            + u32::from(counts);
-        if tries > 0 {
-            after.push(Unread { path, etag, tries });
-        }
-    }
-    after
 }
 
 // --- the pass --------------------------------------------------------------------------------------------
@@ -1026,7 +965,7 @@ async fn sync_book<S: Store, T: Transport>(
         // may hold its version already, and then nothing but this note asks for it again.
         let mut next = unread;
         for card in &held.unread {
-            if card.tries >= GIVE_UP_AFTER && unread_of(&next, &card.path).is_none() {
+            if card.given_up() && unread_of(&next, &card.path).is_none() {
                 next.push(card.clone());
             }
         }

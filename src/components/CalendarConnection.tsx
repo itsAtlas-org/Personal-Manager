@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   calendarOverview,
   connectGoogleCalendarAccount,
@@ -10,11 +10,9 @@ import {
   disconnectOutlookCalendar,
   enableCalendarEditing,
   setCalendarEditingPaused,
-  setCalendarSelected,
-  setCalendarQuiet,
-  setCalendarKind,
   syncCalendar,
 } from "../lib/ipc";
+import { CalendarPicks, calendarsOf, useCalendarPicks } from "./CalendarPicks";
 import type {
   Calendar,
   CalendarAccount,
@@ -28,7 +26,7 @@ import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
 import { useDevMode } from "../lib/capabilities";
 import { formatWhen } from "../lib/format";
 import { useBusyRun } from "../lib/useBusyRun";
-import { Button, Callout, ConfirmDialog, Select, Skeleton } from "./ui";
+import { Button, Callout, ConfirmDialog, Skeleton } from "./ui";
 import { DevPanel } from "./dev/DevPanel";
 import { GoogleGrantNote } from "./GoogleGrantNote";
 import { GoogleOwnProjectConnect } from "./GoogleOwnProjectConnect";
@@ -38,8 +36,8 @@ import { GoogleOwnProjectConnect } from "./GoogleOwnProjectConnect";
  *  access is done by the user here (L-3). */
 const MICROSOFT_APPS_URL = "https://account.live.com/consent/Manage";
 
-/** The two OAuth calendar providers. An Apple calendar is a (read-only) public-link subscription
- *  (see {@link "./IcsFeedSubscription"}); the Apple account's own block is for its contacts. */
+/** The two OAuth calendar providers. Apple's calendars come through the Apple account block
+ *  ({@link "./AppleCalendarPart"}), or a public link ({@link "./IcsFeedSubscription"}). */
 type Provider = "google" | "microsoft";
 
 const PROVIDER_META: Record<
@@ -143,10 +141,7 @@ export function CalendarConnection({
       ? (overview?.google_client_configured ?? false)
       : (overview?.microsoft_client_configured ?? false);
   const accounts = (overview?.accounts ?? []).filter((a) => a.provider === provider);
-  const calendarsFor = (sourceId: string) =>
-    (overview?.calendars ?? [])
-      .filter((c) => c.source_id === sourceId)
-      .sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.name.localeCompare(b.name));
+  const calendarsFor = (sourceId: string) => calendarsOf(overview, sourceId);
 
   // Post-connect: refresh the account list, kick a first sync, and report the count. Shared by the
   // normal connect and the own-project (Advanced-Protection) connect path below.
@@ -213,96 +208,13 @@ export function CalendarConnection({
       await refresh();
     });
 
-  // The sync a tick starts. It runs in the background, beside the busy latch rather than inside it,
-  // so the boxes stay usable while it does, and ticking several in a row costs one more sync, not
-  // one each. Every tick used to run a full sync of every account and hold the whole panel until it
-  // finished, which is why unticking a calendar could take so long.
-  const [syncing, setSyncing] = useState(false);
-  const syncRunning = useRef(false);
-  const syncAgain = useRef(false);
-  async function syncInBackground() {
-    if (syncRunning.current) {
-      syncAgain.current = true;
-      return;
-    }
-    syncRunning.current = true;
-    setSyncing(true);
-    try {
-      do {
-        syncAgain.current = false;
-        const n = await syncCalendar();
-        setNote(`Synced ${n} event${n === 1 ? "" : "s"}.`);
-      } while (syncAgain.current);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      syncRunning.current = false;
-      setSyncing(false);
-      await refresh();
-    }
-  }
-
-  const toggle = (cal: Calendar, on: boolean) =>
-    run("select", async () => {
-      // Optimistic flip, rolled back by a refresh if the backend rejects it.
-      setOverview((o) =>
-        o
-          ? {
-              ...o,
-              calendars: o.calendars.map((c) => (c.id === cal.id ? { ...c, selected: on } : c)),
-            }
-          : o,
-      );
-      try {
-        await setCalendarSelected(cal.id, on);
-      } catch (e) {
-        await refresh();
-        throw e;
-      }
-      // Unticking needs no sync: the backend has already taken the calendar's events out. A tick
-      // has none until a sync fetches them.
-      if (on) void syncInBackground();
-    });
-
-  // Mark a calendar quiet (or not). Unlike the sync tick this needs no re-sync — the events stay in
-  // the mirror; only the assistant paths (briefing/flags/chat/focus/milestones) filter them out.
-  const toggleQuiet = (cal: Calendar, on: boolean) =>
-    run("quiet", async () => {
-      setOverview((o) =>
-        o
-          ? {
-              ...o,
-              calendars: o.calendars.map((c) => (c.id === cal.id ? { ...c, quiet: on } : c)),
-            }
-          : o,
-      );
-      try {
-        await setCalendarQuiet(cal.id, on);
-      } catch (e) {
-        await refresh();
-        throw e;
-      }
-    });
-
-  // Type a calendar work/personal. Like Quiet this is PM's own annotation rather than upstream data,
-  // so no re-sync is needed — and it survives one, because the upsert only refreshes provider fields.
-  const setKind = (cal: Calendar, kind: EventKind | null) =>
-    run("kind", async () => {
-      setOverview((o) =>
-        o
-          ? {
-              ...o,
-              calendars: o.calendars.map((c) => (c.id === cal.id ? { ...c, kind } : c)),
-            }
-          : o,
-      );
-      try {
-        await setCalendarKind(cal.id, kind);
-      } catch (e) {
-        await refresh();
-        throw e;
-      }
-    });
+  const { syncing, toggle, toggleQuiet, setKind } = useCalendarPicks({
+    setOverview,
+    refresh,
+    run,
+    setError,
+    setNote,
+  });
 
   const sync = () =>
     run("sync", async () => {
@@ -395,8 +307,8 @@ export function CalendarConnection({
           <div className="mt-3 flex items-center justify-between gap-2">
             <p className="text-xs text-ink4">
               {overview?.last_sync
-                ? `Last synced ${formatWhen(overview.last_sync)} · ${overview.window_days} days ahead`
-                : `Not synced yet · ${overview?.window_days ?? 21} days ahead`}
+                ? `Last synced ${formatWhen(overview.last_sync)}`
+                : "Not synced yet"}
             </p>
             {accounts.length > 0 && (
               <Button size="sm" onClick={sync} disabled={busy != null || syncing}>
@@ -582,65 +494,13 @@ function AccountBlock({
           kept — nothing was removed — and the next sync picks up the rest.
         </p>
       )}
-      {calendars.length > 0 ? (
-        <>
-          <ul className="mt-1.5 max-h-44 overflow-y-auto">
-            {calendars.map((c) => (
-              <li key={c.id} className="flex items-center gap-2 py-1 text-sm text-ink">
-                <input
-                  type="checkbox"
-                  checked={c.selected}
-                  disabled={busy}
-                  onChange={(e) => onToggle(c, e.target.checked)}
-                  className="accent-[var(--accent)]"
-                />
-                <span className="truncate">{c.name}</span>
-                {c.is_primary && (
-                  <span className="font-mono text-[0.625rem] text-ink4">primary</span>
-                )}
-                {c.selected && (
-                  <span className="ml-auto flex shrink-0 items-center gap-2">
-                    <Select
-                      compact
-                      value={c.kind ?? ""}
-                      disabled={busy}
-                      aria-label={`Is ${c.name} a work or personal calendar?`}
-                      title="Whether this calendar's events count as work or personal."
-                      onChange={(e) => onSetKind(c, (e.target.value || null) as EventKind | null)}
-                      className="text-[0.625rem]"
-                    >
-                      <option value="">Untyped</option>
-                      <option value="work">Work</option>
-                      <option value="personal">Personal</option>
-                    </Select>
-                    <label
-                      className="flex cursor-pointer items-center gap-1 text-[0.625rem] text-ink4"
-                      title="Keep this calendar on the Calendar tab, but leave it out of reminders, the daily briefing, chat, and connected apps."
-                    >
-                      <input
-                        type="checkbox"
-                        checked={c.quiet}
-                        disabled={busy}
-                        onChange={(e) => onToggleQuiet(c, e.target.checked)}
-                        className="accent-[var(--accent)]"
-                      />
-                      Quiet
-                    </label>
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-          {calendars.some((c) => c.selected) && (
-            <p className="mt-1 text-[0.625rem] text-ink4">
-              &ldquo;Quiet&rdquo; keeps a calendar visible on the Calendar tab but out of reminders,
-              the daily briefing, chat, and connected apps.
-            </p>
-          )}
-        </>
-      ) : (
-        <p className="mt-1 text-xs text-ink4">No calendars found on this account.</p>
-      )}
+      <CalendarPicks
+        calendars={calendars}
+        busy={busy}
+        onToggle={onToggle}
+        onToggleQuiet={onToggleQuiet}
+        onSetKind={onSetKind}
+      />
     </div>
   );
 }

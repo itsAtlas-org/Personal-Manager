@@ -15,9 +15,12 @@ import { ConfirmDialog, RadioChoice } from "./ui";
 export function ContactsRemoveDialog({
   account: a,
   helpId,
+  calendarsKeepPassword = false,
   onRemove,
   onClose,
 }: {
+  /** The Apple ID's calendars are on, so its password stays. */
+  calendarsKeepPassword?: boolean;
   account: ContactsAccount;
   helpId: string;
   onRemove: (forgetLinks: boolean) => void;
@@ -38,7 +41,9 @@ export function ContactsRemoveDialog({
       onConfirm={() => onRemove(choice === "forget")}
       onClose={onClose}
     >
-      <p>{removeIntro(a.provider, a.email, a.mode === "live" || a.signed_in)}</p>
+      <p>
+        {removeIntro(a.provider, a.email, a.mode === "live" || a.signed_in, calendarsKeepPassword)}
+      </p>
       <fieldset className="mt-2 flex flex-col gap-1">
         <legend className="sr-only">What happens to each person&rsquo;s link?</legend>
         {canKeep && (

@@ -21,9 +21,11 @@ use crate::calendar::{self, CalendarEvent, IcsFeedInfo};
 use crate::calendar_ask::{self, AskOwner};
 use crate::calendar_editing::{self, Choice, ConsentVerdict, EditingStatus};
 use crate::calendar_fresh::{Freshness, Plan, Verdict};
+use crate::calendar_icloud;
 use crate::calendar_write::dto::ListRights;
 use crate::calendar_write::reconcile::Stamp;
 use crate::contacts_accounts;
+use crate::dav::DavError;
 use crate::error::{Error, Result};
 use crate::google;
 use crate::{briefing, drive, flags, microsoft, outlook_calendar, secrets, AppState};
@@ -36,6 +38,9 @@ use super::shared::{
     saved_project_account, wrong_account, GoogleDisconnect, GoogleUse,
 };
 use super::vaults::require_vault_owner;
+
+mod icloud_turn;
+pub(super) use icloud_turn::icloud_answers_again;
 
 /// The Pinboard's dated entries for the Calendar's `pm:pinboard` overlay: the Pinboard mod's own
 /// `mod_overlay` rows once the board has moved to it, else derived from the stored board. Never
@@ -331,14 +336,19 @@ pub fn set_calendar_kind(
 /// Mark one calendar (by its `calendars.id`) quiet, or not: keep it on the Calendar tab but exclude
 /// its events from the assistant (briefing, flags/reminders, chat agenda, focus upcoming).
 /// No re-sync needed — the events stay mirrored; only the assistant query path filters them.
+///
+/// The views are told, so a subscription's "you don't need both" goes at once: it was said of a
+/// calendar that wasn't quiet ([`calendar::feed_duplicates`]).
 #[tauri::command]
 pub fn set_calendar_quiet(
+    app: AppHandle,
     state: State<'_, AppState>,
     calendar_id: String,
     quiet: bool,
 ) -> Result<()> {
-    let conn = state.conn()?;
-    calendar::set_calendar_quiet(&conn, &calendar_id, quiet)
+    calendar::set_calendar_quiet(&*state.conn()?, &calendar_id, quiet)?;
+    tell_views(&app, Vec::new());
+    Ok(())
 }
 
 // --- Google Calendar (OAuth, per-account) ---
@@ -713,6 +723,16 @@ pub fn list_ics_feeds() -> Result<Vec<IcsFeedInfo>> {
     calendar::feed_infos()
 }
 
+/// The subscriptions that show the same events as a linked iCloud calendar, for Settings to point
+/// out ([`calendar::feed_duplicates`]). Reads the feed list and PM's own tables: no network, and
+/// nothing is removed.
+#[tauri::command]
+pub fn list_duplicate_feeds(state: State<'_, AppState>) -> Result<Vec<calendar::FeedDuplicate>> {
+    // The keychain before the guard: it can wait on an unlock prompt.
+    let feeds = calendar::icloud_feed_ids(&calendar::load_feeds()?);
+    calendar::feed_duplicates(&*state.conn()?, &feeds)
+}
+
 /// Add an iCal subscription and sync it immediately. `provider` tags it (`apple`/`outlook`/`other`,
 /// defaulting to `other` when omitted). Persists nothing until the feed fetches cleanly, so a broken
 /// URL leaves nothing behind.
@@ -758,9 +778,16 @@ pub async fn add_ics_feed(
 
 /// Remove a feed, its registry rows, and its mirrored events.
 #[tauri::command]
-pub fn remove_ics_feed(state: State<'_, AppState>, id: String) -> Result<()> {
-    let conn = state.conn()?;
-    calendar::remove_feed(&conn, &id)
+pub fn remove_ics_feed(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<()> {
+    // Only a subscription: an account's calendars go by their own command, which lets go of its
+    // password too.
+    if !id.starts_with("ics:") {
+        return Err(Error::Other("That isn't a calendar subscription.".into()));
+    }
+    calendar::remove_feed(&*state.conn()?, &id)?;
+    // Its events left the mirror: open views, the pop-out Calendar among them, re-read.
+    announce_synced(&app, vec![id]);
+    Ok(())
 }
 
 /// Store the user's BYO Google "Desktop app" client credentials (keychain only).
@@ -932,6 +959,9 @@ enum Fetch {
     Microsoft,
     /// An iCal subscription: one download of its URL from the keychain.
     Feed,
+    /// iCloud: read whole from PM's copy of the calendar, which its account's turn keeps up to date
+    /// ([`icloud_turn`]).
+    Icloud,
 }
 
 /// The one provider dispatch, exhaustive: a provider PM doesn't know is an error, never taken for a
@@ -940,6 +970,7 @@ fn fetch_of(cal: &calendar::Calendar) -> Result<Fetch> {
     match cal.provider.as_str() {
         "google" => Ok(Fetch::Google),
         "microsoft" => Ok(Fetch::Microsoft),
+        calendar_icloud::PROVIDER => Ok(Fetch::Icloud),
         p if calendar::FEED_PROVIDERS.contains(&p) => Ok(Fetch::Feed),
         _ => Err(Error::Other(
             "PM can't read this kind of calendar. Remove it in Connectors, then add it again."
@@ -948,11 +979,13 @@ fn fetch_of(cal: &calendar::Calendar) -> Result<Fetch> {
     }
 }
 
-/// Whether a calendar's events come as a whole listing at every sync, as a feed's do: it is read
-/// whole whatever band is asked, its listing says where its old rows went, and it has no history of
-/// its own to download. A provider PM doesn't know is not one (its fetch is refused, [`fetch_of`]).
+/// Whether a calendar's events come as a whole listing at every sync, as a feed's do (and iCloud's,
+/// read from PM's copy): it is read whole whatever band is asked, its listing says where its old
+/// rows went, and it has no history of its own to download. A provider PM doesn't know is not one
+/// (its fetch is refused, [`fetch_of`]).
 fn whole_listing(cal: &calendar::Calendar) -> bool {
-    calendar::FEED_PROVIDERS.contains(&cal.provider.as_str())
+    cal.provider == calendar_icloud::PROVIDER
+        || calendar::FEED_PROVIDERS.contains(&cal.provider.as_str())
 }
 
 /// A feed download's events as [`calendar::Band::of_feed_listing`] reads them.
@@ -1018,35 +1051,30 @@ async fn sync_one_calendar(
             })?;
             calendar::sync_feed(feed, band, tz).await?
         }
+        // iCloud: the months further ahead come from PM's copy alone, with no download. (A sync goes
+        // by account: `icloud_turn`.)
+        Fetch::Icloud => {
+            let state = app.state::<AppState>();
+            let conn = state.conn()?;
+            let edit = &state.calendar_edit;
+            let read = icloud_turn::mirror_copy(&conn, edit, cal, band, tz, fetch_started)?;
+            let (count, complete) = read.unwrap_or_default();
+            return Ok(SyncedOne {
+                count,
+                complete,
+                server_time,
+            });
+        }
     };
     let count = events.len();
     let state = app.state::<AppState>();
     let conn = state.conn()?;
-    // A feed asked for its whole history speaks for what's to come, and back only as far as it
-    // shows it keeps (`Band::of_feed_listing`): one that publishes a window mustn't take history
-    // with it. The events it lists by UID say where their other rows went: a series is the whole of
-    // itself at any date, and a one-off listed at another time was moved, from the start of today
-    // (`clear_unlisted_uid_rows`). Neither reaches past `band.to`: the months loaded further ahead
-    // aren't in this listing.
-    let band = if whole_listing(cal) && band.from.is_none() {
-        let now = chrono::Utc::now();
-        let band = band.of_feed_listing(
-            feed_listing(&events),
-            now,
-            crate::clock::today_in_at(tz, now),
-        );
-        if complete {
-            calendar::clear_unlisted_uid_rows(&conn, &cal.id, &events, band.day_from, band.to)?;
-        }
-        band
-    } else {
-        *band
-    };
-    write_fetched_events(
+    mirror_listing(
         &conn,
         &state.calendar_edit,
         cal,
-        &band,
+        band,
+        tz,
         events,
         complete,
         fetch_started,
@@ -1056,6 +1084,137 @@ async fn sync_one_calendar(
         complete,
         server_time,
     })
+}
+
+/// Write what a fetch of `band` listed into the mirror. The caller holds the DB lock.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mirror_listing(
+    conn: &rusqlite::Connection,
+    edit: &super::CalendarEditState,
+    cal: &calendar::Calendar,
+    band: &calendar::Band,
+    tz: chrono_tz::Tz,
+    events: Vec<CalendarEvent>,
+    complete: bool,
+    fetch_started: std::time::Instant,
+) -> Result<()> {
+    // A feed asked for its whole history speaks for what's to come, and back only as far as it
+    // shows it keeps (`Band::of_feed_listing`): one that publishes a window mustn't take history
+    // with it. The events it lists by UID say where their other rows went: a series is the whole of
+    // itself at any date, and a one-off listed at another time was moved, from the start of today
+    // (`clear_unlisted_uid_rows`). Neither reaches past `band.to`: the months loaded further ahead
+    // aren't in this listing. (iCloud says which events changed or went, so its older rows leave
+    // with its copy, `calendar_icloud::sync`.)
+    let band = if whole_listing(cal) && band.from.is_none() {
+        let now = chrono::Utc::now();
+        let band = band.of_feed_listing(
+            feed_listing(&events),
+            now,
+            crate::clock::today_in_at(tz, now),
+        );
+        if complete {
+            calendar::clear_unlisted_uid_rows(conn, &cal.id, &events, band.day_from, band.to)?;
+        }
+        band
+    } else {
+        *band
+    };
+    write_fetched_events(conn, edit, cal, &band, events, complete, fetch_started)
+}
+
+// --- iCloud (read-only) ----------------------------------------------------------------------------------
+
+/// The app's store for an iCloud pass: the DB guard for one call at a time, refused once the open
+/// vault is no longer the one the pass started in.
+struct OpenStore<'a> {
+    app: &'a AppHandle,
+    epoch: u64,
+}
+
+impl calendar_icloud::Db for OpenStore<'_> {
+    fn with<R>(&self, f: impl FnOnce(&rusqlite::Connection) -> Result<R>) -> Result<R> {
+        let state = self.app.state::<AppState>();
+        let conn = state.conn()?;
+        if state.store_epoch() != self.epoch {
+            return Err(Error::Other(
+                "The vault changed while iCloud was answering.".into(),
+            ));
+        }
+        f(&conn)
+    }
+}
+
+/// Look for changes in iCloud calendars, cheaply: one request per Apple account lists each
+/// calendar's version, and only a calendar that moved since it was last applied is read
+/// ([`icloud_turn::check_account`]). The webview calls this every two minutes while PM's window is on
+/// screen, and on focus. Like Google's check it never waits behind a sync.
+#[tauri::command]
+pub async fn check_icloud_calendars(app: AppHandle) -> Result<CalendarCheck> {
+    let state = app.state::<AppState>();
+    let Ok(_single) = state.calendar_edit.sync_lock.try_lock() else {
+        return Ok(CalendarCheck::default());
+    };
+    let mut go = false;
+    note_fresh(&app, |f| go = f.icloud.begin_check(Instant::now()));
+    if !go {
+        return Ok(CalendarCheck::default());
+    }
+    let epoch = state.store_epoch();
+    let store = OpenStore { app: &app, epoch };
+    let (accounts_before, accounts, calendars, live, tz) = {
+        let conn = state.conn()?;
+        let mut calendars = calendar::selected_calendars(&conn)?;
+        calendars.retain(|c| c.provider == calendar_icloud::PROVIDER);
+        (
+            icloud_states(&conn)?,
+            calendar::list_sources(&conn, Some(calendar_icloud::PROVIDER))?,
+            calendars,
+            calendar::live_band(&conn)?,
+            resolve_zone(&conn),
+        )
+    };
+    let band = feed_band(&live);
+    let mut report = CalendarCheck::default();
+    let mut fresh_sources: Vec<String> = Vec::new();
+    for account in accounts {
+        let mine: Vec<&calendar::Calendar> = calendars
+            .iter()
+            .filter(|c| c.source_id == account.id)
+            .collect();
+        let client = || calendar_icloud::client_for(account.email.as_deref().unwrap_or_default());
+        let edit = &state.calendar_edit;
+        let checked =
+            icloud_turn::check_account(&store, edit, epoch, &account, &mine, client, &band, tz)
+                .await;
+        if checked.asked {
+            report.checked += mine.len();
+        }
+        if checked.whole && !checked.wrote.is_empty() {
+            fresh_sources.push(account.id.clone());
+        }
+        report.fetched.extend(checked.wrote);
+    }
+    // `accounts_before` is as this check found them.
+    let moved = icloud_states(&*state.conn()?)? != accounts_before;
+    if !report.fetched.is_empty() {
+        let conn = state.conn()?;
+        // As after a sync: a calendar unticked or removed while it was read keeps none of it.
+        let active: Vec<String> = calendar::selected_calendars(&conn)?
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        calendar::prune_unselected(&conn, &active)?;
+        report.fetched.retain(|id| active.contains(id));
+        for source in &fresh_sources {
+            calendar::touch_source_synced_if_ok(&conn, source)?;
+        }
+        briefing::nudge(&state);
+    }
+    if moved && report.fetched.is_empty() {
+        tell_views(&app, Vec::new());
+    }
+    announce_synced(&app, report.fetched.clone());
+    Ok(report)
 }
 
 /// Write one calendar's fetch of `band` into the mirror, through the saves of the last ten minutes: a
@@ -1282,7 +1441,8 @@ async fn sync_history(
 /// choices and mirrored events). Best-effort per account: a failed list fetch is skipped here, and the
 /// account's state is still settled by the event-sync pass. Never holds the DB lock across a fetch
 /// (rule #4). ICS feeds carry no separate list to reconcile (one feed is one calendar). A Google
-/// account whose list came back also has its default event length read again, for new events.
+/// account whose list came back also has its default event length read again, for new events. iCloud
+/// accounts have a turn of their own ([`list_icloud_calendars`]).
 async fn reconcile_calendar_lists(app: &AppHandle) {
     let accounts: Vec<calendar::CalendarAccount> = {
         let state = app.state::<AppState>();
@@ -1344,6 +1504,28 @@ async fn reconcile_calendar_lists(app: &AppHandle) {
     }
 }
 
+/// The first half of every Apple account's turn in a full sync ([`icloud_turn::list_for_sync`]), by
+/// source id. Best-effort like the other providers' lists.
+async fn list_icloud_calendars<'a>(
+    store: &'a OpenStore<'a>,
+    edit: &'a super::CalendarEditState,
+) -> Vec<(
+    String,
+    icloud_turn::Listed<'a, OpenStore<'a>, crate::dav::client::ReqwestTransport>,
+)> {
+    use calendar_icloud::Db;
+    let accounts = store
+        .with(|conn| calendar::list_sources(conn, Some(calendar_icloud::PROVIDER)))
+        .unwrap_or_default();
+    let mut turns = Vec::new();
+    for account in accounts {
+        let client = || calendar_icloud::client_for(account.email.as_deref().unwrap_or_default());
+        let listed = icloud_turn::list_for_sync(store, edit, store.epoch, &account, client).await;
+        turns.push((account.id.clone(), listed));
+    }
+    turns
+}
+
 /// Pull events from every selected calendar (all providers + ICS subscriptions) into the mirror.
 /// Returns the total events synced. Best-effort per source and never holds the DB lock across a fetch
 /// (rule #4); a source whose every calendar failed flips to `unreachable` while the rest keep their
@@ -1362,10 +1544,15 @@ pub async fn sync_calendar(app: AppHandle) -> Result<usize> {
     // and a deleted one stops pinning the account 'unreachable' every sync (deletions honoured only on
     // a provably complete list — see `reconcile_calendar_lists`).
     reconcile_calendar_lists(&app).await;
+    let store = OpenStore {
+        app: &app,
+        epoch: state.store_epoch(),
+    };
+    let states_before = icloud_states(&*state.conn()?)?;
+    let icloud_turns = list_icloud_calendars(&store, &state.calendar_edit).await;
 
     // Phase 1 (brief lock): snapshot what to sync.
     let (calendars, feeds, live, tz) = {
-        let state = app.state::<AppState>();
         let conn = state.conn()?;
         (
             calendar::selected_calendars(&conn)?,
@@ -1396,6 +1583,8 @@ pub async fn sync_calendar(app: AppHandle) -> Result<usize> {
     // finish", exactly as Drive and the local folder already use it.
     let mut partial_sources: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut failed_sources: std::collections::HashSet<String> = std::collections::HashSet::new();
+    // iCloud accounts Apple wants a new password for (the rest of their failures pass).
+    let mut signed_out: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut last_err: Option<Error> = None;
 
     // Fetch a few calendars at a time (the fetch half holds no DB lock; each `replace_band`
@@ -1407,8 +1596,10 @@ pub async fn sync_calendar(app: AppHandle) -> Result<usize> {
     // future values — leaving the mapping closure inside the stream type trips a higher-ranked
     // `FnOnce` inference error in the generated command wrapper. The re-borrows keep each
     // `async move` block owning only references (`move` alone would swallow `app` whole).
+    // iCloud's calendars go by account, one after another, after these.
     let fetches: Vec<_> = calendars
         .iter()
+        .filter(|cal| cal.provider != calendar_icloud::PROVIDER)
         .map(|cal| {
             let (app, feed_by_id, live) = (&app, &feed_by_id, &live);
             async move {
@@ -1417,9 +1608,8 @@ pub async fn sync_calendar(app: AppHandle) -> Result<usize> {
                 } else {
                     *live
                 };
-                let r =
-                    sync_one_calendar(app, cal, feed_by_id, &band, calendar::MAX_PAGES, tz).await;
-                (cal, r)
+                let r = sync_one_calendar(app, cal, feed_by_id, &band, calendar::MAX_PAGES, tz);
+                (cal, r.await)
             }
         })
         .collect();
@@ -1459,6 +1649,59 @@ pub async fn sync_calendar(app: AppHandle) -> Result<usize> {
         }
     }
 
+    // The Apple accounts, each through the second half of its turn: every ticked calendar, moved or
+    // not, since the band the mirror holds moves too.
+    let band = feed_band(&live);
+    for (source_id, turn) in icloud_turns {
+        let mine: Vec<&calendar::Calendar> = calendars
+            .iter()
+            .filter(|c| c.source_id == source_id)
+            .collect();
+        let (turn, listing) = match turn {
+            Ok(listed) => listed,
+            Err(e) => {
+                if icloud_turn::is_signed_out(&e) {
+                    signed_out.insert(source_id.clone());
+                }
+                let e = Error::from(e);
+                eprintln!(
+                    "calendar: an iCloud account couldn't be synced ({})",
+                    failure_category(&e)
+                );
+                if !mine.is_empty() {
+                    failed_sources.insert(source_id);
+                    last_err = Some(e);
+                }
+                continue;
+            }
+        };
+        for one in turn.read(&mine, listing.as_ref(), false, &band, tz).await {
+            if one.wrote {
+                written.push(one.calendar_id);
+            }
+            match one.ended {
+                Ok(Some(read)) => {
+                    total += read.count;
+                    if read.complete && read.all_read {
+                        ok_sources.insert(source_id.clone());
+                    } else {
+                        partial_sources.insert(source_id.clone());
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    if icloud_turn::is_signed_out(&e) {
+                        signed_out.insert(source_id.clone());
+                    }
+                    let e = Error::from(e);
+                    icloud_turn::log_calendar_failure(&e);
+                    failed_sources.insert(source_id.clone());
+                    last_err = Some(e);
+                }
+            }
+        }
+    }
+
     {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
@@ -1478,7 +1721,13 @@ pub async fn sync_calendar(app: AppHandle) -> Result<usize> {
         // Incompleteness is checked next, for the same reason one rung down: a source with one
         // truncated calendar must not be stamped 'ok' just because its other calendars finished.
         for acc in calendar::list_sources(&conn, None)? {
-            if failed_sources.contains(&acc.id) {
+            if acc.provider == calendar_icloud::PROVIDER
+                && (failed_sources.contains(&acc.id) || signed_out.contains(&acc.id))
+            {
+                if let Some(state) = icloud_failed_state(&acc.state, signed_out.contains(&acc.id)) {
+                    calendar::set_source_state(&conn, &acc.id, state)?;
+                }
+            } else if failed_sources.contains(&acc.id) {
                 calendar::set_source_state(&conn, &acc.id, "unreachable")?;
             } else if partial_sources.contains(&acc.id) {
                 calendar::set_source_state(&conn, &acc.id, "error")?;
@@ -1497,6 +1746,9 @@ pub async fn sync_calendar(app: AppHandle) -> Result<usize> {
         // scheduler coalesces, and re-briefs only if the facts genuinely differ — so the ordinary
         // case, a poll that pulled nothing new, costs nothing.
         briefing::nudge(&state);
+        if written.is_empty() && icloud_states(&conn)? != states_before {
+            tell_views(&app, Vec::new());
+        }
     }
     announce_synced(&app, written);
 
@@ -1519,6 +1771,19 @@ pub async fn sync_calendar(app: AppHandle) -> Result<usize> {
         return Err(e);
     }
     Ok(total)
+}
+
+/// The state a failed sync leaves an iCloud account in. `unreachable` means Apple wants a new
+/// password (the Apple block then offers Reconnect), so only a refusal sets it, and another failure
+/// afterwards (offline, busy) doesn't take it away; only a sync that gets through does.
+fn icloud_failed_state(current: &str, signed_out: bool) -> Option<&'static str> {
+    if signed_out {
+        Some("unreachable")
+    } else if current == "unreachable" {
+        None
+    } else {
+        Some("error")
+    }
 }
 
 /// Bring each calendar's history up to date ([`sync_history`]), a few at a time, then pack what has
@@ -1604,10 +1869,16 @@ fn failure_category(e: &Error) -> String {
         Error::Http(h) => h
             .status()
             .map_or_else(|| "network".into(), |s| format!("HTTP {}", s.as_u16())),
-        // Google's refusals read "Google API request failed (403 Forbidden): <body>": keep only the
-        // three digits.
+        Error::Other(m) if m == DavError::Offline.sentence() => "no connection".into(),
+        Error::Other(m) if m == DavError::Busy(None).sentence() => "busy".into(),
+        // Google's refusals read "Google API request failed (403 Forbidden): <body>", iCloud's end
+        // "(HTTP 403)": keep only the three digits.
         Error::Other(m) => m
             .strip_prefix("Google API request failed (")
+            .or_else(|| {
+                m.strip_prefix(DavError::Status(0).sentence())
+                    .and_then(|rest| rest.strip_prefix(" (HTTP "))
+            })
             .and_then(|rest| rest.get(..3))
             .filter(|code| code.bytes().all(|b| b.is_ascii_digit()))
             .map_or_else(|| "other".into(), |code| format!("HTTP {code}")),
@@ -1650,13 +1921,29 @@ struct CalendarSynced {
     calendar_ids: Vec<String>,
 }
 
-fn announce_synced(app: &AppHandle, calendar_ids: Vec<String>) {
+/// `calendar://synced` on its own, to every window: the pop-out Calendar re-reads too (see
+/// `Host::landed` for why this isn't `emit_to("main", …)`). With no ids it says an account's state
+/// or a calendar's Quiet moved, so they are read again though no event was written.
+fn tell_views(app: &AppHandle, calendar_ids: Vec<String>) {
+    let _ = app.emit("calendar://synced", CalendarSynced { calendar_ids });
+}
+
+/// Each iCloud account's state. A refusal, or a sync that didn't finish, writes no event, so the
+/// views are told of a change here ([`tell_views`]); else Settings shows it only at its next read.
+fn icloud_states(conn: &rusqlite::Connection) -> Result<Vec<(String, String)>> {
+    Ok(
+        calendar::list_sources(conn, Some(calendar_icloud::PROVIDER))?
+            .into_iter()
+            .map(|a| (a.id, a.state))
+            .collect(),
+    )
+}
+
+pub(super) fn announce_synced(app: &AppHandle, calendar_ids: Vec<String>) {
     if calendar_ids.is_empty() {
         return;
     }
-    // To every window: the pop-out Calendar re-reads too (see `Host::landed` for why this isn't
-    // `emit_to("main", …)`).
-    let _ = app.emit("calendar://synced", CalendarSynced { calendar_ids });
+    tell_views(app, calendar_ids);
     // A task whose deadline follows an event reads that event's date and title (PA-1), so the task
     // views (project page, pinboard list, Runway) re-read too.
     crate::tasks::announce_changed(app);
@@ -2343,6 +2630,27 @@ mod tests {
             .contains("forget_write_grants(&conn, &email)?;"));
     }
 
+    /// Marking a calendar quiet tells the views, once it is saved and the guard is gone: a
+    /// subscription's "you don't need both" doesn't count a quiet calendar, so it must be asked again
+    /// at once. Not through `announce_synced`, which the mods hear: no event changed.
+    #[test]
+    fn marking_a_calendar_quiet_tells_the_views_and_not_the_mods() {
+        let source = include_str!("calendars.rs");
+        let start = source
+            .find("pub fn set_calendar_quiet(")
+            .expect("the command is there");
+        let body = &source[start..];
+        let body = &body[..body.find("\n}\n").expect("it ends")];
+        let saved = body
+            .find("calendar::set_calendar_quiet(&*state.conn()?, &calendar_id, quiet)?;")
+            .expect("saved in a statement of its own, which lets the guard go");
+        let told = body
+            .find("tell_views(&app, Vec::new());")
+            .expect("the views are told");
+        assert!(saved < told, "{body}");
+        assert!(!body.contains("announce_synced"), "{body}");
+    }
+
     /// The "older events are still downloading" line stays up while a history fetch is owed: no
     /// marker, a marker from before rows were counted, or one that counted rows and has none behind
     /// it now (an older PM wrote the window back over them). A calendar that counted none is ready.
@@ -2434,7 +2742,7 @@ mod tests {
             assert_eq!(fetch_of(&of(p)).unwrap(), Fetch::Feed, "{p}");
             assert!(whole_listing(&of(p)), "{p}");
         }
-        for p in ["icloud", "ics", "", "Google"] {
+        for p in ["iCloud", "ics", "", "Google"] {
             let refused = fetch_of(&of(p)).unwrap_err().to_string();
             assert!(refused.contains("can't read this kind of calendar"), "{p}");
             assert!(!refused.contains("stored URL"), "{p}");
@@ -2442,6 +2750,47 @@ mod tests {
         }
         assert!(!whole_listing(&of("google")));
         assert!(!whole_listing(&of("microsoft")));
+        // iCloud is fetched its own way and read whole, like a subscription.
+        assert_eq!(fetch_of(&of("icloud")).unwrap(), Fetch::Icloud);
+        assert!(whole_listing(&of("icloud")));
+    }
+
+    /// An iCloud calendar brings its history with every sync, so a setup with nothing else is never
+    /// waiting for older events.
+    #[test]
+    fn an_icloud_only_setup_has_its_history() {
+        let (_dir, conn, cal) = store();
+        let cals = [calendar::Calendar {
+            provider: "icloud".into(),
+            id: "icloudcal:ramit@example.org:home".into(),
+            source_id: "icloudcal:ramit@example.org".into(),
+            ..cal
+        }];
+        assert!(history_ready_of(&conn, &cals, "2026-11-01T00:00:00Z").unwrap());
+    }
+
+    /// Only Apple refusing the password says Reconnect, and nothing short of a sync that gets
+    /// through takes it back.
+    #[test]
+    fn only_a_refusal_marks_an_icloud_account_for_reconnect() {
+        assert_eq!(icloud_failed_state("ok", true), Some("unreachable"));
+        assert_eq!(icloud_failed_state("error", true), Some("unreachable"));
+        assert_eq!(icloud_failed_state("ok", false), Some("error"));
+        assert_eq!(icloud_failed_state("unreachable", false), None);
+    }
+
+    /// An iCloud failure is logged as a category, never as its words or anything a server sent.
+    #[test]
+    fn icloud_failures_are_logged_as_categories() {
+        for (error, want) in [
+            (DavError::Offline, "no connection"),
+            (DavError::Busy(None), "busy"),
+            (DavError::SignedOut, "sign-in needed"),
+            (DavError::Status(403), "HTTP 403"),
+            (DavError::Unreadable, "other"),
+        ] {
+            assert_eq!(failure_category(&error.into()), want, "{error:?}");
+        }
     }
 
     /// The loop guard through the overview's own check, for a Google and an Outlook calendar alike:
