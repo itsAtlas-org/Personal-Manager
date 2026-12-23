@@ -241,7 +241,7 @@ const MAX_SIDECAR_REQUEST_LINE: usize = 48 * 1024 * 1024;
 /// machine to install for nothing, in an AGPL-3.0-or-later product it is not compatible with.
 /// pi-heif is the decode-only build of the same bindings: libheif + libde265, both LGPLv3, in a
 /// wheel a third of the size.
-const OPTIONAL_OCR_PINS: &[&str] = &["rapidocr==3.10.0", "pi-heif==1.4.0"];
+const OPTIONAL_OCR_PINS: &[&str] = &["rapidocr==3.10.1", "pi-heif==1.4.0"];
 
 /// The speech engine voice input used to install, as pip names its packages, in the order the
 /// clean-up asks pip to remove them. Voice input is gone, and pip never removes a package because a
@@ -660,53 +660,6 @@ struct OptionalComponent {
     /// The folder under `runtime/models` holding the model weights only this component uses, which
     /// its removal deletes along with its packages (see [`SidecarManager::uninstall_optional`]).
     weights: Option<&'static str>,
-    /// A one-time answer to a lock that changed without changing a package (see [`LockRestamp`]).
-    restamp_from: Option<LockRestamp>,
-}
-
-/// What lets [`SidecarManager::optional_ready`] keep vouching for a component installed from an
-/// earlier version of its lock whose BYTES have since changed but whose packages have not.
-///
-/// A marker holds `pins;lock=<sha256 of the lock's bytes>`, so any edit to the lock reads as "not
-/// installed": photos skip OCR, and Storage shows the component Stale. Taking the enhanced layout
-/// out of `requirements-optional.txt` changed the OCR lock's `pm-input` header line and nothing
-/// else, which would have switched OCR off for everyone who had installed it. The marker that
-/// carries `old_lock_sha256` is rewritten to the current stamp, but only while the lock's entries
-/// (every `==` pin, every `--hash` and every `# via` line, from the first non-comment line to the
-/// end, [`lock_entries_digest`]) still hash to `entries_sha256`: the packages and their hashes
-/// are then byte for byte what that marker vouched for. `the_ocr_lock_still_holds_what_the_pre_b10_marker_vouched_for`
-/// proves it for the lock PM ships; the first lock change that touches an entry fails it, and that
-/// change removes this re-stamp (the constants, the field and the tests).
-struct LockRestamp {
-    old_lock_sha256: &'static str,
-    entries_sha256: &'static str,
-}
-
-/// The OCR lock as it was before the enhanced layout's pin left `requirements-optional.txt`: the
-/// file `a520a130` (main, 3.182.2) last changed, `git show a520a130:sidecar/requirements-ocr.lock`.
-/// Its full digest is what an OCR marker written until then carries, and its entries' digest is
-/// what the current lock must still equal.
-const PRE_B10_OCR_LOCK_SHA256: &str =
-    "bb6b81e849119596d49e06f9c16c1ad82185490f17d3f67e0d8555386f91dbe2";
-const PRE_B10_OCR_ENTRIES_SHA256: &str =
-    "e6ce1a20b47a655c4b7b1269ff49e9bd7e915526f31b51cf4349fa88e7456037";
-
-/// The digest of a lock's entries: every line from the first one that is not a comment or blank to
-/// the end, each ended by a newline, CRLF read as LF. Headers (`# pm-input`, `# pm-constraint`)
-/// come before the first entry, so they never reach it.
-fn lock_entries_digest(lock: &[u8]) -> String {
-    let text = String::from_utf8_lossy(lock).replace("\r\n", "\n");
-    let mut entries = String::new();
-    let mut started = false;
-    for line in text.lines() {
-        if !started && (line.starts_with('#') || line.trim().is_empty()) {
-            continue;
-        }
-        started = true;
-        entries.push_str(line);
-        entries.push('\n');
-    }
-    crate::ingest::hex_digest(entries.as_bytes())
 }
 
 const OPTIONAL_OCR_COMPONENT: OptionalComponent = OptionalComponent {
@@ -740,10 +693,6 @@ const OPTIONAL_OCR_COMPONENT: OptionalComponent = OptionalComponent {
     // rapidocr's three ONNX models (~31 MB), which pm_sidecar.py copies into `runtime/models/
     // rapidocr` from rapidocr's own wheel the first time OCR runs (`_rapidocr_model_dir`).
     weights: Some(OCR_WEIGHTS_DIR),
-    restamp_from: Some(LockRestamp {
-        old_lock_sha256: PRE_B10_OCR_LOCK_SHA256,
-        entries_sha256: PRE_B10_OCR_ENTRIES_SHA256,
-    }),
 };
 
 /// The photo-OCR weights' folder under `runtime/models` (pm_sidecar.py `_rapidocr_model_dir`).
@@ -2361,47 +2310,7 @@ impl SidecarManager {
         let Ok(found) = std::fs::read_to_string(&marker) else {
             return false;
         };
-        let found = found.trim();
-        found == expected || self.restamp_unchanged_packages(component, found, &expected, &marker)
-    }
-
-    /// The one-time re-stamp ([`LockRestamp`]): `found` is the stamp the component's previous lock
-    /// wrote, and the current lock still holds exactly its entries, so the marker is rewritten to
-    /// the current stamp and the component stays Ready. Anything else is not vouched for. A failed
-    /// write is logged and still Ready (the packages are what the marker said they were); the next
-    /// call finds the old stamp again and tries again.
-    fn restamp_unchanged_packages(
-        &self,
-        component: &OptionalComponent,
-        found: &str,
-        expected: &str,
-        marker: &Path,
-    ) -> bool {
-        let Some(restamp) = &component.restamp_from else {
-            return false;
-        };
-        if found
-            != format!(
-                "{};lock={}",
-                component.pins.join(";"),
-                restamp.old_lock_sha256
-            )
-        {
-            return false;
-        }
-        let Ok(lock) = std::fs::read(self.paths.optional_lock(component)) else {
-            return false;
-        };
-        if lock_entries_digest(&lock) != restamp.entries_sha256 {
-            return false;
-        }
-        if let Err(e) = std::fs::write(marker, expected) {
-            eprintln!(
-                "sidecar: couldn't update {} ({e}); it is tried again",
-                marker.display()
-            );
-        }
-        true
+        found.trim() == expected
     }
 
     /// Shared install flow for an [`OptionalComponent`]. The base venv must exist first, so this
@@ -5249,146 +5158,6 @@ pub(crate) mod tests {
                 );
             }
         }
-    }
-
-    /// The lock entries digest reads packages, hashes and `# via` lines and nothing above them: a
-    /// regenerated header leaves it alone, and any entry that moves, moves it.
-    #[test]
-    fn the_lock_entries_digest_covers_every_entry_and_no_header() {
-        let lock = "# header\n# pm-input: a\n# pm-pins: x\n\
-                    certifi==1.0 \\\n    --hash=sha256:aaa \\\n    --hash=sha256:bbb\n    # via\n    #   rapidocr\n\
-                    idna==2.0 \\\n    --hash=sha256:ccc\n";
-        let base = lock_entries_digest(lock.as_bytes());
-        assert_eq!(
-            base,
-            lock_entries_digest(lock.replace("pm-input: a", "pm-input: b").as_bytes()),
-            "a header line is not an entry"
-        );
-        assert_eq!(
-            base,
-            lock_entries_digest(lock.replace('\n', "\r\n").as_bytes()),
-            "CRLF reads as LF"
-        );
-        for changed in [
-            lock.replace("certifi==1.0", "certifi==1.1"),
-            lock.replace("sha256:bbb", "sha256:bbc"),
-            lock.replace("#   rapidocr", "#   other"),
-            lock.replace("idna==2.0 \\\n    --hash=sha256:ccc\n", ""),
-        ] {
-            assert_ne!(base, lock_entries_digest(changed.as_bytes()), "{changed}");
-        }
-    }
-
-    /// B10 took openTSNE out of `requirements-optional.txt`, which moved one header line of the OCR
-    /// lock and so its file digest, the number every installed OCR marker carries. The re-stamp that
-    /// keeps OCR switched on is valid only while the lock still holds the packages and hashes that
-    /// marker vouched for. If this fails, an entry of the OCR lock changed: a re-stamp would now
-    /// vouch for packages nobody installed, so delete `restamp_from` and its constants and tests
-    /// (an OCR marker then reads Stale once and the user reinstalls) rather than the digest. To
-    /// see what moved: `git show a520a130:sidecar/requirements-ocr.lock`.
-    #[test]
-    fn the_ocr_lock_still_holds_what_the_pre_b10_marker_vouched_for() {
-        let lock = std::fs::read(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../sidecar/requirements-ocr.lock"
-        ))
-        .expect("the OCR lock is checked in");
-        assert_eq!(
-            lock_entries_digest(&lock),
-            PRE_B10_OCR_ENTRIES_SHA256,
-            "an entry of sidecar/requirements-ocr.lock moved since a520a130; see this test's doc"
-        );
-        assert_ne!(
-            crate::ingest::hex_digest(&lock),
-            PRE_B10_OCR_LOCK_SHA256,
-            "the whole file did move (its pm-input line), which is why the re-stamp exists"
-        );
-    }
-
-    /// A manager over a copy of the real OCR lock (or `lock`), a venv that has an interpreter, and
-    /// the OCR marker holding `marker`.
-    fn ocr_marker_case(lock: &[u8], marker: &str) -> (tempfile::TempDir, SidecarManager) {
-        let dir = tempfile::tempdir().unwrap();
-        let source_dir = dir.path().join("sidecar");
-        std::fs::create_dir_all(&source_dir).unwrap();
-        std::fs::write(source_dir.join(OPTIONAL_OCR_COMPONENT.lock), lock).unwrap();
-        let paths = SidecarPaths {
-            source_dir,
-            venv_dir: dir.path().join("venv"),
-        };
-        let py = paths.venv_python();
-        std::fs::create_dir_all(py.parent().unwrap()).unwrap();
-        std::fs::write(&py, b"").unwrap();
-        std::fs::write(paths.ocr_marker(), marker).unwrap();
-        (dir, SidecarManager::new(paths))
-    }
-
-    fn real_ocr_lock() -> Vec<u8> {
-        std::fs::read(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../sidecar/requirements-ocr.lock"
-        ))
-        .unwrap()
-    }
-
-    fn pre_b10_ocr_stamp() -> String {
-        format!(
-            "{};lock={PRE_B10_OCR_LOCK_SHA256}",
-            OPTIONAL_OCR_PINS.join(";")
-        )
-    }
-
-    /// An OCR marker an older PM wrote still reads Ready after the lock's header moved, and is
-    /// rewritten to the current stamp, so photos keep their text and Storage shows no Stale row.
-    #[test]
-    fn an_ocr_marker_from_before_the_lock_header_moved_stays_ready_and_is_restamped() {
-        let (_dir, mgr) = ocr_marker_case(&real_ocr_lock(), &format!("{}\n", pre_b10_ocr_stamp()));
-        assert!(mgr.optional_ocr_ready());
-        let marker = mgr.paths.ocr_marker();
-        let now = mgr.optional_stamp(&OPTIONAL_OCR_COMPONENT).unwrap();
-        assert_eq!(std::fs::read_to_string(&marker).unwrap(), now);
-        assert_ne!(now, pre_b10_ocr_stamp());
-        // From then on it is an ordinary current marker.
-        assert!(mgr.optional_ocr_ready());
-    }
-
-    /// Any other marker that is not the current stamp stays Stale and is left as it is.
-    #[test]
-    fn every_other_stale_ocr_marker_stays_stale() {
-        let pins = OPTIONAL_OCR_PINS.join(";");
-        for stale in [
-            format!("{pins};lock=0000"),
-            // The old pins with the old lock's digest are not this component's.
-            format!("rapidocr==3.9.2;pi-heif==1.4.0;lock={PRE_B10_OCR_LOCK_SHA256}"),
-            String::new(),
-        ] {
-            let (_dir, mgr) = ocr_marker_case(&real_ocr_lock(), &stale);
-            assert!(!mgr.optional_ocr_ready(), "{stale:?}");
-            assert_eq!(
-                std::fs::read_to_string(mgr.paths.ocr_marker()).unwrap(),
-                stale
-            );
-        }
-    }
-
-    /// The re-stamp vouches only for the packages the old marker did: once the lock holds another
-    /// entry (a package or a hash moved), the old stamp is Stale.
-    #[test]
-    fn the_restamp_is_refused_once_the_lock_holds_other_packages() {
-        let lock = String::from_utf8(real_ocr_lock()).unwrap();
-        let first = lock
-            .lines()
-            .find(|l| !l.starts_with('#') && l.contains("=="))
-            .unwrap()
-            .to_string();
-        let moved = lock.replacen(&first, &first.replacen("==", "==9", 1), 1);
-        assert_ne!(moved, lock);
-        let (_dir, mgr) = ocr_marker_case(moved.as_bytes(), &pre_b10_ocr_stamp());
-        assert!(!mgr.optional_ocr_ready());
-        assert_eq!(
-            std::fs::read_to_string(mgr.paths.ocr_marker()).unwrap(),
-            pre_b10_ocr_stamp()
-        );
     }
 
     /// A stand-in for the venv's interpreter, as a shell script. `--version` answers 3.`minor`;

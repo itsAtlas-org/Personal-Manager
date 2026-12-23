@@ -21,7 +21,7 @@
 #
 # pm-lock: 1
 # pm-python-floor: 3.12
-# pm-input: sidecar/requirements.txt@sha256:43bb0720d4e11f28ec6adc10683ae870900f241b211dae475de89ee39d7b6c61
+# pm-input: sidecar/requirements.txt@sha256:7a7c3c69d75d7bbe34dc22a227e288c4649f64e221441c61658ea4445e133e5a
 # pm-override: sidecar/requirements-override.txt@sha256:ffde719623bc0dfb41c30b6bd3ca4a2d112bb8c9f23cc7bed96f1355c4cf5f24
 anyio==4.15.1 \
     --hash=sha256:6152fdbbf9a77fdec97731721bebf7c4c44f7c29b424b0065826173efc7ed101 \
@@ -407,9 +407,9 @@ et-xmlfile==2.0.0 \
     --hash=sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa \
     --hash=sha256:dab3f4764309081ce75662649be815c4c9081e88f0837825f90fd28317d4da54
     # via openpyxl
-fastembed==0.9.1 \
-    --hash=sha256:8b4b2881ea85a4d36e8f284466671437b3fed869c33cdc71d6f6c48ddff115c7 \
-    --hash=sha256:95042ac7f685bda6697861066d49f8b119fbde8b75ed5162bbb7e84e2dad0e1d
+fastembed==0.10.0 \
+    --hash=sha256:1822bb6e61bbce2acd26176450b537fef984a03260a5260c870c001aa2712987 \
+    --hash=sha256:441aac5bd639e9d2a3297890cdbbed883f38c2ec78e72491ebc89ec74f24af04
     # via -r sidecar/requirements.txt
 filelock==4.3.3 \
     --hash=sha256:91d2427a74e2a5e78a1c94fc348dc8803b5f3f64dc5d6e6bab10bad29278650f \

@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.225.0-alpha"
+version = "3.225.1-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -261,7 +261,7 @@ libc = "0.2"
 # Mods (spec §1.4): the WebKitGTK webview's proxy (pointed at PM's sinkhole) and its WebRTC and DNS
 # prefetch settings, through `with_webview` (src/mods/engine.rs). Already in Cargo.lock through tauri and
 # wry, which enable the same `v2_40` API level (MIT, already allow-listed), so no new package.
-webkit2gtk = { version = "2", features = ["v2_40"] }
+webkit2gtk = { version = "3", features = ["v2_40"] }
 # The travel check's opt-in location read (src/location/os_location.rs): GeoClue2 over the system
 # D-Bus, through zbus's async API driven by `async_io::block_on` on a blocking thread (each call with
 # its own deadline, see async-io below). Already in Cargo.lock through

@@ -55,7 +55,7 @@
 # tested only against dateutil <3; pandas 3.1.1 fixed its dateutil 3 time-zone code and dropped
 # that bound, so dateutil is an ordinary transitive dependency again and the lock pins it.
 markitdown[pdf,docx,pptx,xlsx,outlook]==0.1.9
-fastembed==0.9.1
+fastembed==0.10.0
 openpyxl==3.1.5
 pillow==13.0.0
 defusedxml==0.7.1

@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.225.1-alpha",
+    date: "2026-12-22",
+    highlights: [
+      "Under-the-hood tidying: routine updates to the building blocks underneath PM, bundled together. The framework PM's windows are built on moves to its next version, which on Linux also brings newer versions of the parts it uses to draw them. The parts of the document engine behind search and photo text recognition are updated too: searching your documents needs much less memory at its busiest, and text recognition copes better with a long line on an upside-down photo.",
+      "The next time PM needs its document engine it sets it up again, once; that takes a moment and needs the internet. Documents offers Set it up now if you'd rather do it first. Nothing changes in how you use PM.",
+    ],
+  },
+  {
     version: "3.225.0-alpha",
     date: "2026-12-17",
     highlights: [

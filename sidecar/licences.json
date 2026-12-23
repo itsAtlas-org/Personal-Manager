@@ -150,9 +150,10 @@
       }
     },
     "fastembed": {
-      "versions": ["0.9.1"],
+      "versions": ["0.10.0"],
       "licence": "Apache-2.0",
-      "stamp": "9c8e141915b72475c6683bf361c5022a",
+      "stamp": "15db9ac010f9c1a84af05492502fd61b",
+      "note": "Read 2026-12-22 in the 0.10.0 wheel (py3-none-any): its LICENSE and NOTICE are byte-identical to 0.9.1's and its metadata says `License-Expression: Apache-2.0`. Pure Python, nothing bundled.",
       "evidence": {
         "expression": "Apache-2.0",
         "license": null,
@@ -542,9 +543,10 @@
       }
     },
     "rapidocr": {
-      "versions": ["3.10.0"],
+      "versions": ["3.10.1"],
       "licence": "Apache-2.0",
-      "stamp": "6902bf00ea983c4afaa311757fc4c37e",
+      "stamp": "96ca00bf03ec804912d834403c48a909",
+      "note": "Read 2026-12-22 in the 3.10.1 wheel (py3-none-any): its LICENSE is byte-identical to 3.10.0's and its metadata says `License-Expression: Apache-2.0`. MODEL_LICENSES.md was rewritten to say every registered model is Apache-2.0; the three bundled models are byte-identical. No compiled code.",
       "evidence": {
         "expression": "Apache-2.0",
         "license": null,

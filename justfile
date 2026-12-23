@@ -192,8 +192,14 @@ deny:
 # audit broke: an override in sidecar/requirements-override.txt (fastembed's `pillow<13`, until
 # fastembed 0.9.1) is a lock pip's resolver refuses. Like the install it replaces, it reads the lines whose markers
 # match the auditing interpreter (3.12 in CI).
+#
+# Ignored (22-12-2026): CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9, medium), Pillow's ImageMath integer
+# divide or modulo crashing on INT32_MIN by -1. No release fixes it (13.0.0 is the newest), and
+# neither PM nor any package in the locks calls ImageMath. Remove this once the locks take a fixed
+# Pillow.
 pip-audit:
-    pip-audit --disable-pip -r sidecar/requirements.lock -r sidecar/requirements-ocr.lock
+    pip-audit --disable-pip -r sidecar/requirements.lock -r sidecar/requirements-ocr.lock \
+        --ignore-vuln CVE-2026-137940
 
 # JS dependency CVE audit against the npm lockfile. `moderate` (not `high`) so a moderate-rated
 # sanitizer / proto-pollution advisory in the render path can't pass green (L-7). The script runs
