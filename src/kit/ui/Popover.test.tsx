@@ -69,6 +69,35 @@ describe("Popover stacking", () => {
     expect(zClasses(panel)).toEqual(["z-[60]"]);
   });
 
+  it("is never hidden while a field in it takes focus", () => {
+    // A browser won't focus anything in a `visibility: hidden` panel, so `autoFocus` was lost while
+    // the panel was being placed. jsdom focuses it regardless: what counts is the class at that moment.
+    const seen: string[] = [];
+    const note = (e: FocusEvent) => {
+      const panel = (e.target as HTMLElement).closest("[data-popover-panel]");
+      if (panel) seen.push(panel.className);
+    };
+    document.addEventListener("focusin", note);
+    render(
+      <Popover
+        escapeClipping
+        ariaLabel="Pick"
+        trigger={({ toggle }) => (
+          <button type="button" onClick={toggle}>
+            Open
+          </button>
+        )}
+      >
+        <input autoFocus aria-label="Search" />
+      </Popover>,
+    );
+    fireEvent.click(screen.getByText("Open"));
+    document.removeEventListener("focusin", note);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toMatch(/\binvisible\b/);
+    expect(document.activeElement).toBe(screen.getByLabelText("Search"));
+  });
+
   it("leaves an anchored panel at z-30", () => {
     // The other half, and the reason the lift is conditional rather than global: an anchored panel
     // lives inside its parent's stacking context. Raising it too would let a popover in the page

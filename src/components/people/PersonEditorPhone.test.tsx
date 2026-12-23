@@ -215,8 +215,9 @@ describe("the country list", () => {
     });
     expect(within(list).getByRole("button", { name: /United States/ }).textContent).toContain("+1");
     fireEvent.click(within(list).getByRole("button", { name: /United States/ }));
-    // The list closes and the country shows.
+    // The list closes, the country shows, and the number is next.
     expect(screen.queryByRole("group", { name: "Phone 1 country" })).toBeNull();
+    expect(document.activeElement).toBe(box());
     expect(picker().textContent).toBe("US +1");
     typeNumber("Phone 1", "2125550100");
     expect(box().value).toBe("(212) 555-0100");

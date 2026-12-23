@@ -10,7 +10,7 @@
 // The row holds the country (`EditorRow.country`); Save turns the number into its international form
 // (`savedPhone`). Until the library has loaded the box is a plain one: typing is never held up.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   callingCode,
   countryOptions,
@@ -51,11 +51,12 @@ interface Props {
 
 export function PhoneField({ row, name, onChange }: Props) {
   const lib = usePhoneLib();
+  const numberRef = useRef<HTMLInputElement>(null);
   const shown = lib ? shownCountry(lib, row.value, row.country) : row.country;
   const international = row.value.trimStart().startsWith("+");
 
   return (
-    <div data-help="people-phone" className="flex min-w-0 items-start gap-2">
+    <div data-help="people-phone" className="flex min-w-0 items-stretch gap-2">
       {lib && (
         <CountryPicker
           lib={lib}
@@ -64,17 +65,20 @@ export function PhoneField({ row, name, onChange }: Props) {
           // A number that starts with "+" names its own country: the list then only tells apart the
           // countries that share its calling code (+44 is also Jersey, Guernsey and the Isle of Man).
           onlyCode={international && shown ? callingCode(lib, shown) : null}
-          onPick={(iso) =>
+          onPick={(iso) => {
             onChange({
               country: iso,
               // The number is laid out for the country just picked; with none, it stays as it is.
               value: iso ? typePhone(lib, row.value, iso, true).value : row.value,
-            })
-          }
+            });
+            // The list goes with the pick, and the number is what comes next.
+            numberRef.current?.focus();
+          }}
         />
       )}
       <div className="min-w-40 flex-1">
         <Input
+          ref={numberRef}
           aria-label={name}
           placeholder="Phone number"
           inputMode="tel"
@@ -125,10 +129,12 @@ function CountryPicker({
       withinDialog
       ariaLabel={`${name} country`}
       panelClassName="w-72"
+      rootClassName="flex"
       trigger={({ open, toggle }) => (
         <Button
           variant="secondary"
           size="sm"
+          className="min-w-[5.5rem]"
           aria-label={`${name} country: ${current ? `${current.name} +${current.code}` : "none chosen"}`}
           aria-expanded={open}
           title={current ? `${current.name} +${current.code}` : "Pick the number's country"}
@@ -158,7 +164,7 @@ function CountryPicker({
             </p>
           )}
           <ul className="m-0 max-h-56 list-none overflow-auto p-0">
-            {!onlyCode && (
+            {!onlyCode && filter.trim() === "" && (
               <li>
                 <button
                   type="button"

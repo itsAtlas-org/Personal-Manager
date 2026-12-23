@@ -120,7 +120,9 @@ export function AddressSearchSettings() {
       <p className="mt-3 text-xs text-ink3">
         {state.agreed
           ? "This computer is allowed to send searches there."
-          : "This computer hasn't been asked yet: the first Find explains what is sent, and asks."}{" "}
+          : state.on
+            ? "This computer hasn't been asked yet: the first Find explains what is sent, and asks."
+            : "Find is off. If you turn it on, the first Find explains what is sent, and asks."}{" "}
         {state.agreed && (
           <Button variant="tertiary" size="xs" onClick={() => void askAgain()}>
             Ask me again
