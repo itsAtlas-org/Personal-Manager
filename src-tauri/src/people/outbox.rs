@@ -84,16 +84,31 @@ pub fn mark_dirty(tx: &Connection, person_ids: &[i64]) -> Result<usize> {
     if person_ids.is_empty() {
         return Ok(0);
     }
+    let mut sources = Vec::new();
+    let mut stmt = tx.prepare_cached(
+        "SELECT id FROM person_sources WHERE person_id = ?1 AND provider <> ?2 AND state = ?3",
+    )?;
+    for id in person_ids {
+        for source in stmt.query_map(params![id, PROVIDER_VCARD, STATE_LINKED], |r| r.get(0))? {
+            sources.push(source?);
+        }
+    }
+    drop(stmt);
+    mark_sources(tx, &sources)
+}
+
+/// [`mark_dirty`] for these links alone.
+pub fn mark_sources(tx: &Connection, source_ids: &[i64]) -> Result<usize> {
     let stamp = super::now(tx)?;
     let mut marked = 0;
-    for id in person_ids {
+    for id in source_ids {
         marked += tx.execute(
             // Strictly forward, like `updated_at`: a change made in the same millisecond as the
             // last mark still reads as later, which the send that settles the mark relies on.
-            "UPDATE person_sources SET dirty_at = CASE WHEN dirty_at IS NULL OR ?3 > dirty_at \
-                    THEN ?3 ELSE strftime('%Y-%m-%dT%H:%M:%fZ', dirty_at, '+0.001 seconds') END \
-              WHERE person_id = ?1 AND provider <> ?2 AND state = ?4",
-            params![id, PROVIDER_VCARD, stamp, STATE_LINKED],
+            "UPDATE person_sources SET dirty_at = CASE WHEN dirty_at IS NULL OR ?2 > dirty_at \
+                    THEN ?2 ELSE strftime('%Y-%m-%dT%H:%M:%fZ', dirty_at, '+0.001 seconds') END \
+              WHERE id = ?1",
+            params![id, stamp],
         )?;
     }
     Ok(marked)
@@ -329,9 +344,15 @@ pub fn queue_label_delete(tx: &Connection, label_id: i64) -> Result<()> {
     }
     let mut all = read_ops(tx)?;
     for (acct, external_id) in groups {
+        // An account whose lists are left alone is owed no delete: keeping them in sync again brings
+        // the group back as a label, where a queued delete would take it from Google long after.
+        let owed = crate::contacts_accounts::sends_lists_for(tx, Acct::google(&acct))?;
         let ops = all.entry(acct).or_default();
         // A rename of a label that is going is moot.
         ops.retain(|o| o.label_id != Some(label_id));
+        if !owed {
+            continue;
+        }
         let op = LabelOp {
             kind: OP_DELETE.into(),
             label_id: None,
@@ -401,14 +422,6 @@ pub fn drop_account_ops(conn: &Connection, acct: Acct) -> Result<()> {
         write_ops(conn, &all)?;
     }
     Ok(())
-}
-
-/// How many deletes an account is owed for labels (the confirm before sending counts them).
-pub fn label_deletes_owed(conn: &Connection, acct: Acct) -> Result<usize> {
-    Ok(label_ops(conn, acct)?
-        .iter()
-        .filter(|o| o.kind == OP_DELETE)
-        .count())
 }
 
 // --- fields Google would not keep ---------------------------------------------------------------------

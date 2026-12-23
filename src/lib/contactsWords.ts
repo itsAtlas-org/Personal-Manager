@@ -55,12 +55,6 @@ export const CONTACTS_BLURB =
 export const CONSENT_NOTE =
   "Google will ask to let PM see, edit, download and permanently delete your contacts. PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies, job titles and schools, birthdays and other dates, relatives, labels, stars, notes and custom fields. Where you met, your timeline, projects, where they are now, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from Google Contacts”, and only deletes a Google label when you delete that label in PM.";
 
-export const STOP_CONFIRM =
-  "PM stops syncing with Google Contacts. Your people stay in PM, linked to their Google contacts in case you sync again, and Google keeps its copy, photos included.";
-
-export const FORGET_CONFIRM =
-  "PM stops syncing this account and forgets which Google contact each person is. If you link it again, every contact comes in as a new person, including people you deleted in PM. A Google delete still waiting is dropped.";
-
 export const RECONNECT_TURNED_SENDING_OFF =
   "Connecting again gave PM reading only, so sending your changes to Google is off. Turn it on again to send them.";
 
@@ -99,12 +93,6 @@ export const APPLE_LIVE_NEEDS_PASSWORD = "Needs an app-specific password again."
 export const APPLE_CONTACTS_BLURB =
   "Copy your iCloud contacts into People once, or keep them in sync. PM keeps its own copy, so you can stop syncing at any time and keep everyone. PM only reads iCloud: nothing you change in PM is sent there.";
 
-export const APPLE_STOP_CONFIRM =
-  "PM stops syncing with iCloud Contacts and deletes its copy of the password. Your people stay in PM, linked to their iCloud contacts in case you sync again, and iCloud keeps its copy, photos included.";
-
-export const APPLE_FORGET_CONFIRM =
-  "PM stops syncing this account and forgets which iCloud contact each person is. If you link it again, every contact comes in as a new person, including people you deleted in PM.";
-
 export const APPLE_UNLINK_CONFIRM =
   "PM stops syncing with iCloud and deletes its copy of the app-specific password. Your people stay in PM, linked to their iCloud contacts in case you link this account again.";
 
@@ -137,7 +125,11 @@ export const needsReconnect = (a: ContactsAccount, s?: ContactsSyncStatus) =>
 /** Whether PM is sending for the account right now: signed in, Keep in sync, switch on. The one
  *  question every tick and button that touches Google asks. */
 export const isSending = (a: ContactsAccount, s?: ContactsSyncStatus) =>
-  a.signed_in && a.mode === "live" && a.sending === "on" && !needsReconnect(a, s);
+  a.signed_in &&
+  a.mode === "live" &&
+  a.sending === "on" &&
+  !a.paused_since &&
+  !needsReconnect(a, s);
 
 /** The contacts PM could not take, and the lists it could not read, in a sentence of their own;
  *  "" for none. */
@@ -148,6 +140,25 @@ function leftOutWords(s: ContactsSyncStatus): string {
   return said.length > 0 ? `PM couldn't ${said.join(" or ")}.` : "";
 }
 
+/** What has to be turned on before PM sends for an account: nothing (`"open"`), its Sync, its sending,
+ *  or both. An account waiting only for Sync sends what waits as soon as that is on again. */
+export type SendGate = "open" | "sync" | "sending" | "both";
+
+export function sendGate(a: ContactsAccount | undefined, s?: ContactsSyncStatus): SendGate {
+  if (!a) return "sending";
+  if (isSending(a, s)) return "open";
+  if (!a.paused_since) return "sending";
+  return canSend(a.provider) && isSending({ ...a, paused_since: null }, s) ? "sync" : "both";
+}
+
+/** The start of "Turn … on to add back": what an account that isn't sending is waiting for. */
+export const turnOnWords = (gate: SendGate) =>
+  gate === "sync"
+    ? "Turn Sync on"
+    : gate === "both"
+      ? "Turn Sync and sending on"
+      : "Turn on sending";
+
 /**
  * The account's status line, never folded. `null` when there is nothing to say yet (a link with no
  * sign-in and nothing copied). The clock is `formatClock`'s, so 12-hour or 24-hour follows the
@@ -156,6 +167,7 @@ function leftOutWords(s: ContactsSyncStatus): string {
 export function statusLine(a: ContactsAccount, s?: ContactsSyncStatus): string | null {
   if (needsReconnect(a, s)) return signedOutWords(a.email, a.provider);
   if (a.mode === null) return null;
+  if (a.paused_since) return pausedWords(a.paused_since);
   const at = s?.last_synced_at ?? null;
   // What the sync left out is said beside the date: a copy that dropped contacts must not read as
   // whole, and a Copy once has no sign-in left to try them again with ("Copy again").
@@ -218,11 +230,107 @@ export function waitingWords(acct: string, w: ContactsWaitingChanges): string | 
   return `${people}${deletes}.${labelsSaid ? ` ${labelsSaid}` : ""} Send them now?`;
 }
 
+// --- Sync: On / Paused, the Lists choice and Remove… -------------------------------------------------
+
+export const SYNC_WORDS = { on: "On", paused: "Paused" } as const;
+
+export const pausedWords = (since: string) =>
+  `Paused since ${formatDateFull(since)}. Nothing is read or sent. Your people stay in PM.`;
+
+/** Beside the sending switch of a paused account, which can't be changed until Sync is on. */
+export const SENDING_WAITS = "Nothing is sent while Sync is paused.";
+
+/** Added to the "send them now?" question, by what is being turned on: Sync after a pause, or Keep
+ *  lists in sync. */
+export const NOT_NOW_WORDS = {
+  sync: "“Not now” turns Sync back on and leaves sending Paused.",
+  lists: "“Not now” keeps your lists in sync and leaves sending Paused.",
+} as const;
+
+/** Which side is which: "lists" are the account's, "labels" are PM's. */
+export const listsIntro = (provider: string) =>
+  provider === "icloud"
+    ? "Your iCloud Contacts lists and your PM labels."
+    : "Your Google Contacts lists (Google calls them labels) and your PM labels.";
+
+/** The three choices on a Keep in sync account. Only lists coming in is promised for iCloud. */
+export const listsWords = (provider: string) => {
+  const name = providerName(provider);
+  return {
+    keep: {
+      label: "Keep lists in sync",
+      detail:
+        provider === "icloud"
+          ? "Your iCloud lists show up as labels in PM, and changes to them there follow. PM doesn't send labels to iCloud."
+          : "Your Google lists show up as labels in PM, and changes to them there follow. While PM is sending, your labels go to Google too.",
+    },
+    once: {
+      label: "Copy the lists once",
+      detail: `PM brings your ${name} lists in as labels, then lists and labels stay apart.`,
+    },
+    off: {
+      label: "Leave lists alone",
+      detail: `PM doesn't read your ${name} lists or change them. Labels you already have in PM stay.`,
+    },
+  } as const;
+};
+
+/** The two choices on a Copy once contacts account. */
+export const COPY_LISTS_WORDS = {
+  keep: {
+    label: "Copy the lists with the contacts",
+    detail: "Each list comes in as a label in PM when PM copies your contacts.",
+  },
+  off: {
+    label: "Leave lists alone",
+    detail: "PM copies your contacts without their lists.",
+  },
+} as const;
+
+/** Under "Copy the lists once": when it was done, or that it is still owed. `copied` is a civil day,
+ *  read at midday so no time zone moves it. */
+export const listsCopiedWords = (copied: string | null, paused: boolean) =>
+  copied
+    ? `Lists copied on ${formatDateFull(`${copied}T12:00:00`)}`
+    : paused
+      ? "PM copies them when Sync is on."
+      : "Not copied yet.";
+
+export const removeTitle = (email: string) => `Remove ${email} from People?`;
+
+/** What both choices of Remove… do. `holdsSignIn` is false for an account PM holds no sign-in for. */
+export function removeIntro(provider: string, email: string, holdsSignIn: boolean): string {
+  const keeps = `Your people stay in PM with everything PM holds on them, and ${providerName(
+    provider,
+  )} keeps its copy, photos included.`;
+  if (!holdsSignIn) return keeps;
+  const signIn =
+    provider === "icloud"
+      ? "PM deletes its copy of the app-specific password; delete it at account.apple.com too."
+      : "Google's permission is revoked if nothing else in PM uses it.";
+  return `PM stops syncing ${email} and lets go of its sign-in. ${signIn} ${keeps}`;
+}
+
+export const REMOVE_KEEP = {
+  label: "Keep each person’s link",
+  detail:
+    "The account stays in this list as “Not syncing”. Linking it again matches everyone, and nobody comes in twice.",
+};
+
+/** `only`: the account isn't syncing, so there is no other choice for this one to add to. */
+export const removeForget = (provider: string, only = false) => ({
+  label: only ? "Forget the links" : "Forget the links too",
+  detail: `The account leaves this list. If you link it again, every contact comes in as a new person, including people you deleted in PM.${
+    provider === "icloud" ? "" : " A delete still waiting is dropped."
+  }`,
+});
+
 // --- The record's Sources rows (7.2, 7.3, 7.5, 9.1) -------------------------------------------------
 
 export type SourceRowKind =
   | "file"
   | "synced"
+  | "paused"
   | "copied"
   | "not_syncing"
   | "unsent"
@@ -257,7 +365,8 @@ export function sourceKind(s: PersonSource, a: ContactsAccount | undefined): Sou
   // account needs the sign-in to count as synced.
   if (!a || a.mode === null) return "not_syncing";
   if (a.mode === "once") return "copied";
-  return a.signed_in ? "synced" : "not_syncing";
+  if (!a.signed_in) return "not_syncing";
+  return a.paused_since ? "paused" : "synced";
 }
 
 /** The row's sentence. `time` is formatted by the caller's clock rules via {@link formatClockIso}. */
@@ -269,6 +378,8 @@ export function sourceWords(s: PersonSource, kind: SourceRowKind): string {
       return s.synced_at
         ? `In ${book} (${acct}), synced ${formatClockIso(s.synced_at)}`
         : `In ${book} (${acct})`;
+    case "paused":
+      return `Paused: in ${book} (${acct})`;
     case "copied":
       return `Copied from ${book} (${acct}) on ${formatDateFull(s.synced_at ?? s.created_at)}`;
     case "not_syncing":
@@ -402,8 +513,14 @@ export const offersKeepBoth = (c: Pick<ContactConflict, "item_key" | "attribute"
   c.item_key !== null &&
   (c.attribute === undefined || c.attribute === null);
 
-/** "Keep PM's", or "Keep PM's (in PM only)" while the account isn't sending. */
-export const keepPmWords = (sending: boolean) => (sending ? "Keep PM's" : "Keep PM's (in PM only)");
+/** "Keep PM's", with what becomes of PM's value while the account isn't sending: it goes out once a
+ *  paused Sync is on again, or it stays in PM. */
+export const keepPmWords = (gate: SendGate) =>
+  gate === "open"
+    ? "Keep PM's"
+    : gate === "sync"
+      ? "Keep PM's (sends when Sync is on)"
+      : "Keep PM's (in PM only)";
 
 export const labelDeletedWords = (name: string, provider = "google") =>
   `The label ${name} was deleted in ${contactsBookName(provider)}`;

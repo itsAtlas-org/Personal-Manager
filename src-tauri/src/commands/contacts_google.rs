@@ -25,7 +25,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use crate::calendar_editing::{Choice, ConsentVerdict};
-use crate::contacts_accounts::{self, AccountsRead, Acct, AcctKey, ContactsAccount, SyncMode};
+use crate::contacts_accounts::{
+    self, AccountsRead, Acct, AcctKey, ContactsAccount, ListsMode, SyncMode,
+};
 use crate::contacts_sync::{
     self,
     wire::{PeopleWire, WireError},
@@ -223,6 +225,8 @@ fn record_link(conn: &rusqlite::Connection, email: &str, mode: SyncMode) -> Resu
     contacts_accounts::set_sync_mode(conn, email, Some(mode))?;
     let had_sending = contacts_accounts::writing_choice(conn, email)?.is_some();
     contacts_accounts::set_writing_choice(conn, email, None)?;
+    // Signing in again asks for the account to work again, so a pause doesn't outlast it.
+    contacts_accounts::set_paused_for(conn, Acct::google(email), None)?;
     if !was_linked || mode == SyncMode::Once {
         contacts_accounts::set_full_sync(conn, email, None)?;
     }
@@ -559,6 +563,74 @@ pub async fn forget_contacts_links(
     })
 }
 
+/// Turn an account's Sync to Paused or back On, for any provider. Paused: nothing is read or sent,
+/// and the sign-in, the links and everything waiting stay. On: it is read at once, from where it
+/// stopped. `hold_sending` leaves sending Paused on the way back (changes waited, the user was asked
+/// and said "Not now").
+#[tauri::command]
+pub async fn pause_contacts_syncing(
+    window: tauri::Window,
+    app: AppHandle,
+    provider: String,
+    email: String,
+    paused: bool,
+    hold_sending: bool,
+) -> Result<ContactsAccount> {
+    require_people_main_window(&window)?;
+    require_vault_owner(&app)?;
+    let email = contacts_accounts::key_of(&email);
+    let acct = Acct::new(&provider, &email);
+    let state = app.state::<AppState>();
+    let (read, run) = {
+        let conn = state.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        let run = contacts_sync::choices::set_paused(&tx, acct, paused, hold_sending)?;
+        tx.commit()?;
+        (AccountsRead::read(&conn)?, run)
+    };
+    if run {
+        contacts_sync::start_first_sync_for(&app, acct);
+    }
+    // The duplicates report's Google sentence follows the sending switch (I-16).
+    people::announce_changed(&app);
+    read.one(acct, contacts_accounts::stored_token_scope_for)
+        .ok_or_else(|| Error::Other("PM couldn't read the account back after saving it.".into()))
+}
+
+/// Choose what an account does with its lists, for any provider: keep them in sync, copy them once,
+/// or leave them alone. A paused account takes the choice at its next pass. `hold_sending` leaves
+/// sending Paused (keeping them in sync would send label changes PM made meanwhile, the user was
+/// asked and said "Not now").
+#[tauri::command]
+pub async fn choose_contacts_lists(
+    window: tauri::Window,
+    app: AppHandle,
+    provider: String,
+    email: String,
+    mode: ListsMode,
+    hold_sending: bool,
+) -> Result<ContactsAccount> {
+    require_people_main_window(&window)?;
+    require_vault_owner(&app)?;
+    let email = contacts_accounts::key_of(&email);
+    let acct = Acct::new(&provider, &email);
+    let state = app.state::<AppState>();
+    let (read, run) = {
+        let conn = state.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        let run = contacts_sync::choices::set_lists(&tx, acct, mode, hold_sending)?;
+        tx.commit()?;
+        (AccountsRead::read(&conn)?, run)
+    };
+    if run {
+        contacts_sync::start_first_sync_for(&app, acct);
+    }
+    // As after a pause: the duplicates report follows the sending switch.
+    people::announce_changed(&app);
+    read.one(acct, contacts_accounts::stored_token_scope_for)
+        .ok_or_else(|| Error::Other("PM couldn't read the account back after saving it.".into()))
+}
+
 /// Every Contacts account's sync state: its mode, when it last synced, whether Google signed it out,
 /// how many changes wait for the user, and whether it is offline or backing off. Reads the store and
 /// what the sync remembers; no network, no keychain.
@@ -709,7 +781,9 @@ fn sending_in(
 ) -> Vec<AcctKey> {
     read.all(stored_scope)
         .into_iter()
-        .filter(|a| a.sending == contacts_accounts::SendingStatus::On)
+        // A paused account keeps its sending switch On but sends nothing until Sync is on again,
+        // and turning it on asks first with the counts.
+        .filter(|a| a.sending == contacts_accounts::SendingStatus::On && a.paused_since.is_none())
         .map(|a| AcctKey {
             provider: a.provider,
             email: a.email,
@@ -730,19 +804,24 @@ pub struct WaitingChanges {
     pub labels_deleted: usize,
 }
 
-/// The people with changes, and the contacts waiting to be deleted, for an account.
+/// The people with changes, and the contacts waiting to be deleted, for an account. `lists_kept` asks
+/// about the choice before it is made: what would wait if its lists were kept in sync from now on.
 #[tauri::command]
 pub async fn contacts_waiting_changes(
     window: tauri::Window,
     state: State<'_, AppState>,
     email: String,
+    lists_kept: bool,
 ) -> Result<WaitingChanges> {
     require_people_main_window(&window)?;
     let conn = state.conn()?;
-    let waiting = contacts_sync::outbound::waiting_counts(
-        &conn,
-        Acct::google(&contacts_accounts::key_of(&email)),
-    )?;
+    let email = contacts_accounts::key_of(&email);
+    let acct = Acct::google(&email);
+    let waiting = if lists_kept {
+        contacts_sync::choices::waiting_if_kept(&conn, acct)?
+    } else {
+        contacts_sync::outbound::waiting_counts(&conn, acct)?
+    };
     Ok(WaitingChanges {
         changes: waiting.changes,
         deletes: waiting.deletes,
@@ -1356,6 +1435,8 @@ mod tests {
         ("switch_contacts_to_copy_once", true),
         ("stop_contacts_syncing", true),
         ("forget_contacts_links", true),
+        ("pause_contacts_syncing", true),
+        ("choose_contacts_lists", true),
         // The read side: status, a pass, and what waits for the user. Nothing here signs anyone in
         // or out, so none is the owner's alone.
         ("contacts_sync_status", false),
@@ -1800,6 +1881,8 @@ mod tests {
             sending: contacts_accounts::SendingStatus::Off,
             links: 3,
             label_links: 1,
+            paused_since: None,
+            lists: Default::default(),
         };
         let json = serde_json::to_value(LinkedContacts {
             account,
@@ -1918,11 +2001,22 @@ mod tests {
             ("b-paused@example.com", SyncMode::Live, Some(Choice::Paused)),
             ("c-once@example.com", SyncMode::Once, Some(Choice::On)),
             ("d-reads@example.com", SyncMode::Live, Some(Choice::On)),
+            (
+                "e-sync-paused@example.com",
+                SyncMode::Live,
+                Some(Choice::On),
+            ),
         ] {
             contacts_accounts::upsert_source(&conn, acct).unwrap();
             contacts_accounts::set_sync_mode(&conn, acct, Some(mode)).unwrap();
             contacts_accounts::set_writing_choice(&conn, acct, choice).unwrap();
         }
+        contacts_accounts::set_paused_for(
+            &conn,
+            Acct::google("e-sync-paused@example.com"),
+            Some("2026-12-18T09:00:00Z".into()),
+        )
+        .unwrap();
         let read = AccountsRead::read(&conn).unwrap();
         let scope_of = |acct: Acct| -> Option<Option<String>> {
             Some(Some(if acct.email.starts_with('d') {

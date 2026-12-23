@@ -11,9 +11,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  chooseContactsLists,
   forgetIcloudContactsLinks,
   icloudAccountsStatus,
   linkIcloudAccount,
+  pauseContactsSyncing,
   relinkIcloudAccount,
   stopIcloudContacts,
   switchIcloudContactsToCopyOnce,
@@ -22,16 +24,15 @@ import {
 } from "../lib/ipc";
 import {
   APPLE_CONTACTS_BLURB,
-  APPLE_FORGET_CONFIRM,
   APPLE_PASSWORD_DELETED,
-  APPLE_STOP_CONFIRM,
   APPLE_UNLINK_CONFIRM,
   applePasswordDeletedFor,
   modeWords,
 } from "../lib/contactsWords";
-import type { AppleAccount, ContactsAccount, ContactsMode } from "../lib/types";
+import type { AppleAccount, ContactsAccount, ContactsListsMode, ContactsMode } from "../lib/types";
 import { useBusyRun } from "../lib/useBusyRun";
 import { AccountBlock } from "./ContactsConnection";
+import { ContactsRemoveDialog } from "./ContactsRemoveDialog";
 import { statusOf, useContactsState } from "./people/useContactsState";
 import { CONNECTOR_ANCHORS } from "./settings/registry";
 import { Button, Callout, ConfirmDialog, Input, RadioChoice, SectionInfo, Skeleton } from "./ui";
@@ -65,10 +66,9 @@ export function AppleAccountConnection() {
   const [readError, setReadError] = useState<string | null>(null);
   const [step, setStep] = useState<Step | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<{
-    what: "stop" | "forget" | "unlink";
-    appleId: string;
-  } | null>(null);
+  // The Apple ID whose Unlink is being asked about, and the account whose Remove… is.
+  const [unlinking, setUnlinking] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<ContactsAccount | null>(null);
   // Where focus goes when the password step closes or an account's controls unmount: the control
   // that opened the step if it is still on the page, else the "…" button of the account the step was
   // about, else the link button.
@@ -193,6 +193,19 @@ export function AppleAccountConnection() {
       after();
     });
 
+  // PM sends nothing to iCloud, so Sync back on has nothing to ask about.
+  const pause = (appleId: string, paused: boolean) =>
+    run(`pause:${appleId}`, async () => {
+      await pauseContactsSyncing("icloud", appleId, paused);
+      after();
+    });
+
+  const chooseLists = (appleId: string, mode: ContactsListsMode) =>
+    run(`lists:${appleId}`, async () => {
+      await chooseContactsLists("icloud", appleId, mode);
+      after();
+    });
+
   function openStep(next: Step) {
     setNote(null);
     setError(null);
@@ -242,6 +255,8 @@ export function AppleAccountConnection() {
               sending: "off",
               links: 0,
               label_links: 0,
+              paused_since: null,
+              lists: { mode: "keep", copied: null },
             };
             const status = statusOf(contacts.statuses, a);
             return (
@@ -265,8 +280,9 @@ export function AppleAccountConnection() {
                   onAskAgain={() => {}}
                   onSendOff={() => {}}
                   onSync={() => syncNow(id)}
-                  onStop={() => setConfirm({ what: "stop", appleId: id })}
-                  onForget={() => setConfirm({ what: "forget", appleId: id })}
+                  onPause={(paused) => void pause(id, paused)}
+                  onLists={(mode) => void chooseLists(id, mode)}
+                  onRemove={() => setRemoving(a)}
                   menuRef={(button) => {
                     menuButtons.current.set(id, button);
                   }}
@@ -287,7 +303,7 @@ export function AppleAccountConnection() {
                     variant="tertiary"
                     size="xs"
                     disabled={anyBusy}
-                    onClick={() => setConfirm({ what: "unlink", appleId: id })}
+                    onClick={() => setUnlinking(id)}
                   >
                     Unlink this Apple account
                   </Button>
@@ -334,40 +350,32 @@ export function AppleAccountConnection() {
         </Callout>
       )}
 
+      {removing && (
+        <ContactsRemoveDialog
+          account={removing}
+          helpId="settings-apple-contacts"
+          onRemove={(forgetLinks) => {
+            const { email } = removing;
+            setRemoving(null);
+            void (forgetLinks ? forget(email) : stop(email));
+          }}
+          onClose={() => setRemoving(null)}
+        />
+      )}
       <ConfirmDialog
-        open={confirm !== null}
-        title={
-          confirm?.what === "unlink"
-            ? "Unlink this Apple account?"
-            : confirm?.what === "forget"
-              ? "Forget this account's links?"
-              : "Stop syncing with iCloud Contacts?"
-        }
-        confirmLabel={
-          confirm?.what === "unlink"
-            ? "Unlink"
-            : confirm?.what === "forget"
-              ? "Forget links"
-              : "Stop syncing"
-        }
-        danger={confirm?.what === "forget"}
+        open={unlinking !== null}
+        title="Unlink this Apple account?"
+        confirmLabel="Unlink"
         initialFocus="cancel"
         helpId="settings-apple-contacts"
         onConfirm={() => {
-          const ask = confirm;
-          setConfirm(null);
-          if (!ask) return;
-          if (ask.what === "unlink") void unlink(ask.appleId);
-          else if (ask.what === "forget") void forget(ask.appleId);
-          else void stop(ask.appleId);
+          const appleId = unlinking;
+          setUnlinking(null);
+          if (appleId) void unlink(appleId);
         }}
-        onClose={() => setConfirm(null)}
+        onClose={() => setUnlinking(null)}
       >
-        {confirm?.what === "unlink"
-          ? APPLE_UNLINK_CONFIRM
-          : confirm?.what === "forget"
-            ? APPLE_FORGET_CONFIRM
-            : APPLE_STOP_CONFIRM}
+        {APPLE_UNLINK_CONFIRM}
       </ConfirmDialog>
     </div>
   );

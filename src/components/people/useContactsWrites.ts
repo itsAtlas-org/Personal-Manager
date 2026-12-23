@@ -32,7 +32,8 @@ import type {
 
 export interface ContactsWrites {
   /** How many changes (and deletes among them) wait to be sent for an account (E21's confirm). */
-  waiting: (email: string) => ReturnType<typeof contactsWaitingChanges>;
+  /** `listsKept`: what would wait if the account's lists were kept in sync from now on. */
+  waiting: (email: string, listsKept?: boolean) => ReturnType<typeof contactsWaitingChanges>;
   /** Keep PM's, Use Google's or Keep both for one "same field changed" question. */
   answerConflict: (
     sourceId: number,

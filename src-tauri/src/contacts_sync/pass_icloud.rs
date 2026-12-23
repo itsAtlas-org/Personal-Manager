@@ -64,10 +64,11 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use super::apply::{self, Ctx, Stats};
+use super::choices;
 use super::groups::{self, GroupEntry};
 use super::matching::Index;
 use super::pass::{Ctl, End, Report, Stop, Store};
-use crate::contacts_accounts::{self, Acct, GivenUp};
+use crate::contacts_accounts::{self, Acct, GivenUp, ListsChoice};
 use crate::dav::client::{Client, DavError, Depth, Read, Transport};
 use crate::dav::{discover, href, items, xml};
 use crate::error::Result;
@@ -234,6 +235,17 @@ pub(super) fn given_up(conn: &Connection, acct: Acct) -> Result<Option<GivenUp>>
         }
     }
     Ok(Some(out))
+}
+
+/// Drop every book's token, so the next pass lists the address book from nothing
+/// ([`super::choices`]).
+pub(super) fn forget_tokens(conn: &Connection, acct: Acct) -> Result<()> {
+    let mut cursor = load_cursor(conn, acct)?;
+    for book in &mut cursor.books {
+        book.token = None;
+        book.full_at = None;
+    }
+    store_cursor(conn, acct, &cursor)
 }
 
 /// Whether a full listing is owed: none was ever recorded, or the last is past day 7.
@@ -707,14 +719,24 @@ async fn discover_books<T: Transport>(
         .collect())
 }
 
-/// Keep the cursor, unless the account was stopped meanwhile.
+/// What the account does with its lists, as the pass found it when it began.
+struct Lists {
+    /// The choice then: a change made while the pass runs stops it ([`choices::still_wanted`]).
+    began: ListsChoice,
+    /// Whether this pass reads the lists. Left alone, their cards' versions, their names as last
+    /// seen and an owed regroup all stay as they are, so turning Keep back on finds what moved.
+    read: bool,
+}
+
+/// Keep the cursor, unless the account was stopped or paused meanwhile.
 fn keep_cursor<S: Store>(
     store: &S,
     acct: Acct<'_>,
+    lists: &Lists,
     cursor: &IcloudCursor,
 ) -> std::result::Result<(), Stop> {
     let alive = store.with(|conn| {
-        if !contacts_accounts::is_linked_for(conn, acct)? {
+        if !choices::still_wanted(conn, acct, &lists.began)? {
             return Ok(false);
         }
         store_cursor(conn, acct, cursor)?;
@@ -734,19 +756,44 @@ async fn run<S: Store, T: Transport>(
     ctl: &Ctl,
     report: &mut Report,
 ) -> std::result::Result<(), Stop> {
-    let mut cur = store.with(|c| load_cursor(c, acct))?;
+    let (mut cur, lists, paused) = store.with(|c| {
+        Ok((
+            load_cursor(c, acct)?,
+            Lists {
+                began: contacts_accounts::lists_for(c, acct)?,
+                read: contacts_accounts::reads_lists_for(c, acct)?,
+            },
+            contacts_accounts::paused_since_for(c, acct)?.is_some(),
+        ))
+    })?;
+    // Paused after the accounts that are due were listed: nothing is asked of Apple.
+    if paused {
+        return Err(Stop::Stopped);
+    }
     let mut discovered = false;
     if cur.books.is_empty() {
         cur.books = discover_books(client).await?;
         discovered = true;
-        keep_cursor(store, acct, &cur)?;
+        keep_cursor(store, acct, &lists, &cur)?;
     }
     let mut whole: Vec<(usize, BookCursor)> = Vec::new();
     let mut incomplete = false;
     let mut absence = Absence::default();
     let mut at = 0;
     while at < cur.books.len() {
-        match sync_book(store, client, acct, ctl, &mut cur, at, &mut absence, report).await {
+        match sync_book(
+            store,
+            client,
+            acct,
+            ctl,
+            &lists,
+            &mut cur,
+            at,
+            &mut absence,
+            report,
+        )
+        .await
+        {
             Ok(end) => {
                 whole.extend(end.whole.map(|book| (at, book)));
                 incomplete |= end.incomplete;
@@ -756,7 +803,7 @@ async fn run<S: Store, T: Transport>(
             Err(Fail::BookMissing) if !discovered => {
                 cur.books = discover_books(client).await?;
                 discovered = true;
-                keep_cursor(store, acct, &cur)?;
+                keep_cursor(store, acct, &lists, &cur)?;
                 whole.clear();
                 incomplete = false;
                 absence = Absence::default();
@@ -772,19 +819,19 @@ async fn run<S: Store, T: Transport>(
         cur.books[at] = book;
     }
     if report.full {
-        judge_absence(store, acct, absence, &cur, report)?;
+        judge_absence(store, acct, &lists, absence, &cur, report)?;
     } else if some_whole {
         // Another book wasn't listed in full, so who went can't be judged, and no change list from
         // these tokens would mention them again: the next pass lists every book from nothing.
         for book in &mut cur.books {
             book.token = None;
         }
-        keep_cursor(store, acct, &cur)?;
+        keep_cursor(store, acct, &lists, &cur)?;
     }
     if incomplete {
         // What was read is applied; what wasn't is listed again by the next pass, which the
         // account's status says rather than reading as a pass that had nothing to do. No date is
-        // written: this isn't a sync, or a copy, that finished.
+        // written, the account's or its lists': this isn't a sync, or a copy, that finished.
         return Err(Stop::Failed(SOME_UNREAD));
     }
     store.with(|c| {
@@ -792,6 +839,9 @@ async fn run<S: Store, T: Transport>(
             "UPDATE connector_sources SET last_synced_at = ?2, state = 'ok' WHERE id = ?1",
             params![contacts_accounts::source_id_for(acct), iso_now(c)?],
         )?;
+        if report.full {
+            choices::note_lists_copied(c, acct, &lists.began)?;
+        }
         Ok(())
     })
 }
@@ -802,6 +852,7 @@ async fn run<S: Store, T: Transport>(
 fn judge_absence<S: Store>(
     store: &S,
     acct: Acct<'_>,
+    lists: &Lists,
     absence: Absence,
     cur: &IcloudCursor,
     report: &mut Report,
@@ -815,12 +866,13 @@ fn judge_absence<S: Store>(
         seen_names: absence.seen_names,
     };
     let lists_changed = store.with(|conn| {
-        if !contacts_accounts::is_linked_for(conn, acct)? {
+        if !choices::still_wanted(conn, acct, &lists.began)? {
             return Ok(None);
         }
         let tx = conn.unchecked_transaction()?;
         ctx.now = iso_now(&tx)?;
-        let changed = groups::mark_missing_groups(&tx, acct, &absence.lists)?.changed;
+        // Lists left alone weren't listed, so none of them is judged absent.
+        let changed = lists.read && groups::mark_missing_groups(&tx, acct, &absence.lists)?.changed;
         apply::mark_absent_gone(&tx, &mut ctx)?;
         store_cursor(&tx, acct, cur)?;
         tx.commit()?;
@@ -842,6 +894,7 @@ async fn sync_book<S: Store, T: Transport>(
     client: &Client<T>,
     acct: Acct<'_>,
     ctl: &Ctl,
+    lists: &Lists,
     cur: &mut IcloudCursor,
     at: usize,
     absence: &mut Absence,
@@ -849,10 +902,10 @@ async fn sync_book<S: Store, T: Transport>(
 ) -> std::result::Result<BookEnd, Fail> {
     let held = cur.books[at].clone();
     let book = Url::parse(&held.url).map_err(|_| Fail::BookMissing)?;
-    let token = held
-        .token
-        .clone()
-        .filter(|_| !ctl.force_full && !aged(held.full_at.as_deref(), ctl.now));
+    // Copying the lists once is done by full listings of every book, so each is owed one until it has.
+    let everything =
+        ctl.force_full || lists.began.copy_owed() || aged(held.full_at.as_deref(), ctl.now);
+    let token = held.token.clone().filter(|_| !everything);
     let listing = list(client, &book, token.as_deref()).await?;
     if listing.entries.len() + listing.gone.len() > LISTED_MAX {
         return Err(Stop::Failed(TOO_BIG).into());
@@ -865,10 +918,11 @@ async fn sync_book<S: Store, T: Transport>(
         .entries
         .iter()
         .filter(|e| !known.unchanged(&e.path, e.etag.as_deref()) || gave_up(&held.unread, &e.path))
+        .filter(|e| lists.read || known.list_path(&e.path).is_none())
         .map(|e| e.path.clone())
         .collect();
     // A regroup an earlier pass owed is read whatever this listing says.
-    let owed = held.regroup;
+    let owed = lists.read && held.regroup;
     if to_read.is_empty() && listing.gone.is_empty() && !full && !owed {
         // Nothing moved: the new token is all there is to keep.
         let mut next = held.clone();
@@ -877,7 +931,7 @@ async fn sync_book<S: Store, T: Transport>(
         }
         if next != held {
             cur.books[at] = next;
-            keep_cursor(store, acct, cur)?;
+            keep_cursor(store, acct, lists, cur)?;
         }
         return Ok(BookEnd {
             whole: None,
@@ -887,7 +941,11 @@ async fn sync_book<S: Store, T: Transport>(
 
     // What to read: the changed cards, and every list of the book PM knows, whether it changed or
     // not. The lists are what say who is in what, and a changed person is judged against all of them.
-    let book_lists = known.lists_in(&book);
+    let book_lists = if lists.read {
+        known.lists_in(&book)
+    } else {
+        Vec::new()
+    };
     let mut want = to_read.clone();
     let mut wanted: HashSet<String> = want.iter().map(|p| href::comparable(p)).collect();
     for list_path in &book_lists {
@@ -948,9 +1006,13 @@ async fn sync_book<S: Store, T: Transport>(
             &held.unread,
             failed.iter().map(|p| (p.clone(), version(p))).collect(),
             gives && failed.len() <= items::FEW,
-            // A full listing names every card there is, and every unread one it names was asked for.
+            // A full listing names every card there is, and every unread one it names was asked for:
+            // all but the lists, when they are left alone.
             |path| {
                 let key = href::comparable(path);
+                if !lists.read && known.list_path(path).is_some() {
+                    return true;
+                }
                 !full
                     && !wanted.contains(&key)
                     && !listing.gone.iter().any(|g| href::comparable(g) == key)
@@ -969,11 +1031,12 @@ async fn sync_book<S: Store, T: Transport>(
             }
         }
         cur.books[at].unread = next;
-        keep_cursor(store, acct, cur)?;
+        keep_cursor(store, acct, lists, cur)?;
         return Err(Stop::Failed(LISTS_UNREADABLE).into());
     }
-    let mut entries: Vec<GroupEntry> = first
-        .lists
+    // A list PM didn't know, met while lists are left alone, was read only to see what it was.
+    let listed_lists: &[Group] = if lists.read { &first.lists } else { &[] };
+    let mut entries: Vec<GroupEntry> = listed_lists
         .iter()
         // One PM had given up on is news at any version: people came and went without it.
         .filter(|g| !known.unchanged(&g.path, g.etag.as_deref()) || gave_up(&held.unread, &g.path))
@@ -987,7 +1050,7 @@ async fn sync_book<S: Store, T: Transport>(
         .collect();
     // A list that went is news once: one already noted deleted changes nobody again.
     let mut deleted_lists: HashSet<String> = HashSet::new();
-    for path in &gone {
+    for path in gone.iter().filter(|_| lists.read) {
         if let Some(stored) = known.list_path(path) {
             if !known.noted_deleted(path) && deleted_lists.insert(stored.to_string()) {
                 entries.push(GroupEntry {
@@ -1003,7 +1066,7 @@ async fn sync_book<S: Store, T: Transport>(
     let regroup = !entries.is_empty() || owed;
     // A full listing says which lists of this book exist; the account judges absence over all books.
     if full {
-        for list in &first.lists {
+        for list in listed_lists {
             absence.lists.extend(forms_of(&list.path));
         }
         // One PM gave up on couldn't be read, which isn't gone.
@@ -1016,11 +1079,11 @@ async fn sync_book<S: Store, T: Transport>(
     // leave a membership change behind.
     cur.books[at].regroup |= regroup;
     let list_change = store.with(|conn| {
-        if !contacts_accounts::is_linked_for(conn, acct)? {
+        if !choices::still_wanted(conn, acct, &lists.began)? {
             return Ok(None);
         }
         let tx = conn.unchecked_transaction()?;
-        let changed = groups::apply_groups(&tx, acct, &entries)?.changed;
+        let changed = groups::apply_groups(&tx, acct, &entries, false)?.changed;
         if regroup && !owed {
             store_cursor(&tx, acct, cur)?;
         }
@@ -1101,7 +1164,7 @@ async fn sync_book<S: Store, T: Transport>(
     }
     for batch in people.chunks(APPLY_BATCH) {
         let alive = store.with(|conn| {
-            if !contacts_accounts::is_linked_for(conn, acct)? {
+            if !choices::still_wanted(conn, acct, &lists.began)? {
                 return Ok(false);
             }
             let tx = conn.unchecked_transaction()?;
@@ -1127,8 +1190,11 @@ async fn sync_book<S: Store, T: Transport>(
     let mut next = cur.books[at].clone();
     // A changed card that failed is listed again by the token this pass keeps. Someone who was read
     // only for the regroup isn't, so while one of them is missing it stays owed; owed for any other
-    // reason, it would read the whole book again at every try.
-    next.regroup = failed[for_regroup..].iter().any(|p| !gave_up(&unread, p));
+    // reason, it would read the whole book again at every try. A pass that left the lists alone read
+    // nobody for them: a regroup owed before it stays owed.
+    if lists.read {
+        next.regroup = failed[for_regroup..].iter().any(|p| !gave_up(&unread, p));
+    }
     next.unread = unread;
     // A complete pass keeps what the listing gave: its token, or none (a Depth 1 PROPFIND has none, and
     // the next pass lists from nothing again). An incomplete one keeps the token it began with.
@@ -1149,7 +1215,7 @@ async fn sync_book<S: Store, T: Transport>(
         });
     }
     cur.books[at] = next;
-    keep_cursor(store, acct, cur)?;
+    keep_cursor(store, acct, lists, cur)?;
     Ok(BookEnd {
         whole: None,
         incomplete,

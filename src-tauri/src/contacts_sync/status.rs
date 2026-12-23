@@ -20,11 +20,11 @@ use serde::Serialize;
 
 use super::groups::{self, NOTE_COLLIDES};
 use super::pass_icloud;
-use crate::contacts_accounts::{self, AccountsRead, Acct, AcctKey, GivenUp, SyncMode};
+use crate::contacts_accounts::{self, AccountsRead, Acct, AcctKey, GivenUp, ListsMode, SyncMode};
 use crate::error::Result;
 use crate::people::fold::fold_key;
 use crate::people::{PROVIDER_VCARD, STATE_GONE, STATE_LINKED};
-use crate::people_google::merge::Conflict;
+use crate::people_google::merge::{Conflict, LABEL_KIND};
 
 /// What the runtime knows that the store doesn't (in memory, per account).
 #[derive(Clone, Default)]
@@ -57,12 +57,15 @@ pub struct AccountStatus {
     /// goes, so the copy is never reported as whole when it wasn't. For an Apple account in sync, the
     /// cards PM has gone on without since are counted too, and one that has read since isn't.
     pub skipped: i64,
-    /// Lists Apple never gave, so PM went on without them (never Google's).
+    /// Lists Apple never gave, so PM went on without them (never Google's, and none while the account's
+    /// lists are left alone).
     pub skipped_lists: i64,
     pub offline: bool,
     pub backing_off: bool,
     pub syncing: bool,
     pub error: Option<String>,
+    /// Since when Sync is Paused (an ISO instant); `None` when it is On.
+    pub paused_since: Option<String>,
 }
 
 /// Every account Contacts knows, with its sync state. `live` says what the runtime knows of one.
@@ -88,7 +91,13 @@ pub fn account_statuses(
             )
             .map(|(at, st): (Option<String>, String)| (at, Some(st)))
             .unwrap_or((None, None));
-        let live = live(this);
+        let paused_since = contacts_accounts::paused_since_for(conn, this)?;
+        // A paused account says it is paused, not what the last pass before the pause ran into.
+        let live = if paused_since.is_some() {
+            Live::default()
+        } else {
+            live(this)
+        };
         // A finished Copy once has no row any more (it went with the sign-in): its date is the one
         // the full sync kept.
         let full = full_syncs.get(&this.key());
@@ -97,9 +106,11 @@ pub fn account_statuses(
         // at most. The cursor has today's answer while the account has one.
         let noted = full.map_or(GivenUp::default(), |f| f.given_up);
         let given_up = pass_icloud::given_up(conn, this)?.unwrap_or(noted);
+        // Lists the user told PM to leave alone aren't ones it went without.
+        let leaves_lists = contacts_accounts::lists_for(conn, this)?.mode == ListsMode::Off;
         out.push(AccountStatus {
             skipped: full.map_or(0, |f| f.skipped) - noted.contacts + given_up.contacts,
-            skipped_lists: given_up.lists,
+            skipped_lists: if leaves_lists { 0 } else { given_up.lists },
             changes_to_check: changes(conn, Some(this))?
                 .iter()
                 .map(ChangeItem::weight)
@@ -111,6 +122,7 @@ pub fn account_statuses(
             backing_off: live.backing_off,
             syncing: live.syncing,
             error: live.error,
+            paused_since,
             provider: a.provider,
             acct: a.email,
         });
@@ -232,10 +244,17 @@ pub fn changes(conn: &Connection, only: Option<Acct<'_>>) -> Result<Vec<ChangeIt
             });
             continue;
         }
-        let open: Vec<Conflict> = conflicts
+        let mut open: Vec<Conflict> = conflicts
             .as_deref()
             .and_then(|t| serde_json::from_str(t).ok())
             .unwrap_or_default();
+        // Lists left alone, or only copied: a question about a label waits, unasked, for Keep in sync
+        // like the list notes below. Neither answer could be kept: the lists and the labels are apart.
+        if open.iter().any(|c| c.field == LABEL_KIND)
+            && !contacts_accounts::sends_lists_for(conn, this.as_acct())?
+        {
+            open.retain(|c| c.field != LABEL_KIND);
+        }
         if !open.is_empty() {
             out.push(ChangeItem::Conflicts {
                 provider,
@@ -267,6 +286,10 @@ pub fn changes(conn: &Connection, only: Option<Acct<'_>>) -> Result<Vec<ChangeIt
     };
     for key in accounts {
         let acct = key.as_acct();
+        // Lists left alone, or only copied: their notes wait, unasked, for Keep in sync.
+        if !contacts_accounts::sends_lists_for(conn, acct)? {
+            continue;
+        }
         for note in groups::notes_of(conn, acct)? {
             let Ok(label_name) = conn.query_row(
                 "SELECT name FROM contact_labels WHERE id = ?1",

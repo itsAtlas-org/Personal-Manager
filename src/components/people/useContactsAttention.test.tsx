@@ -40,6 +40,7 @@ const status = (over: Partial<ContactsSyncStatus> = {}): ContactsSyncStatus => (
   backing_off: false,
   syncing: false,
   error: null,
+  paused_since: null,
   ...over,
 });
 

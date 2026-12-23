@@ -76,6 +76,8 @@ export const ACCOUNT_COMMANDS = [
   "switch_contacts_to_copy_once",
   "stop_contacts_syncing",
   "forget_contacts_links",
+  "pause_contacts_syncing",
+  "choose_contacts_lists",
   "contacts_sync_status",
   "sync_contacts_now",
   "sync_contacts_if_due",

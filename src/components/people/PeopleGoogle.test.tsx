@@ -85,8 +85,12 @@ const account = (over: Partial<ContactsAccount> = {}): ContactsAccount => ({
   sending: "on",
   links: 2,
   label_links: 0,
+  paused_since: null,
+  lists: { mode: "keep", copied: null },
   ...over,
 });
+
+const PAUSED = "2026-12-18T12:00:00Z";
 
 const source = (over: Partial<PersonSource> = {}): PersonSource => ({
   id: 7,
@@ -469,6 +473,24 @@ describe("a contact deleted in Google", () => {
     ).toBe(true);
     expect(sources().getByText("Turn on sending to add back")).toBeTruthy();
   });
+
+  it.each([
+    ["on", "Turn Sync on"],
+    ["off", "Turn Sync and sending on"],
+    ["paused", "Turn Sync and sending on"],
+  ] as const)("names all that a paused account with sending %s waits for", async (sending, on) => {
+    const accounts = [account({ sending, paused_since: PAUSED })];
+    await record(gone(), contactsOf({ accounts, sending: [], isSendingFor: () => false }));
+    expect(sources().getByText(`${on} to add back`)).toBeTruthy();
+    cleanup();
+    await record(
+      person({ sources: [source({ state: "local_only" })] }),
+      contactsOf({ accounts, sending: [], isSendingFor: () => false }),
+    );
+    expect(sources().getByRole("switch").getAttribute("title")).toBe(
+      `${on} for ${ME} to switch this on.`,
+    );
+  });
 });
 
 const conflictChange = (over: Partial<Extract<ContactChange, { kind: "conflicts" }>> = {}) =>
@@ -553,6 +575,18 @@ describe("Changes to check on a record", () => {
     );
     expect(screen.getAllByRole("button", { name: "Keep PM's (in PM only)" }).length).toBe(2);
     expect(screen.queryByRole("button", { name: "Keep PM's" })).toBeNull();
+  });
+
+  // It is marked for sending all the same, so it goes once Sync is on again.
+  it("says Keep PM's is sent later while only Sync is paused", async () => {
+    const accounts = [account({ sending: "on", paused_since: PAUSED })];
+    await record(
+      person({ sources: [source()] }),
+      contactsOf({ accounts, changes: [conflictChange()] }),
+    );
+    expect(
+      screen.getAllByRole("button", { name: "Keep PM's (sends when Sync is on)" }).length,
+    ).toBe(2);
   });
 
   it("leaves other people's conflicts, and a deleted contact, to their own places", async () => {
@@ -777,6 +811,7 @@ describe("Changes to check on the People tab", () => {
         backing_off: false,
         syncing: false,
         error: null,
+        paused_since: null,
       } satisfies ContactsSyncStatus,
     ];
     store.rows = [row()];
@@ -811,6 +846,7 @@ describe("Changes to check on the People tab", () => {
         backing_off: false,
         syncing: false,
         error: null,
+        paused_since: null,
       } satisfies ContactsSyncStatus,
     ];
     store.rows = [row()];
@@ -965,7 +1001,7 @@ describe("Changes to check keeps its focus and status lines to the answer that e
   });
   const list = (changes: ContactChange[]) => (
     <ThemeProvider>
-      <ChangesToCheck changes={changes} isSendingFor={() => true} showPerson onAnswered={vi.fn()} />
+      <ChangesToCheck changes={changes} gateFor={() => "open"} showPerson onAnswered={vi.fn()} />
     </ThemeProvider>
   );
 

@@ -1,8 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! One account's pass over Google's contacts (spec 7.3): the contact groups first (so a membership
-//! reads as a label), then the people, full or incremental.
+//! One account's pass over Google's contacts (spec 7.3). Its order is the same for every pass, whatever
+//! came before it:
+//!
+//! 1. **The labels PM deleted are deleted at Google** ([`outbound::run_group_deletes`]). Read first, a
+//!    group still standing would come back as the label the user has just deleted.
+//! 2. **The contact groups are read**, so a membership reads as a label, and a group Google deleted is
+//!    known to be gone.
+//! 3. **PM's other changes are sent** ([`outbound::run`]). Each contact is merged with what Google has
+//!    now: by an older reading of the groups, a contact out of a deleted group would read as one the
+//!    user took off that label at Google. They still go before the people are listed, or an older copy
+//!    of a contact would be read back over a change waiting to be sent.
+//! 4. **The people are listed**, full or incremental.
 //!
 //! Generic over where the store is ([`Store`]) and where Google is ([`PeopleWire`]), so every rule is
 //! tested with a scripted Google and a throwaway store. Three rules shape it:
@@ -19,9 +29,8 @@
 //!   nobody twice. Only a *complete* full listing marks absent contacts `gone`, and that never
 //!   deletes a person.
 //!
-//! The outbound pass (PM's changes to Google) runs **before the read** in each pass: its place is
-//! the marked line in [`run`]. Nothing a response body says reaches an error here: every [`Stop`]
-//! is fixed words, except the API-disabled one, which carries only Google's enable link.
+//! Nothing a response body says reaches an error here: every [`Stop`] is fixed words, except the
+//! API-disabled one, which carries only Google's enable link.
 
 use std::collections::HashSet;
 
@@ -30,12 +39,13 @@ use rusqlite::{params, Connection};
 use serde_json::Value;
 
 use super::apply::{self, Ctx, Stats};
+use super::choices;
 use super::cursor::{self, Cursor, FullReason};
-use super::groups::{self, GroupEntry, LabelMap};
+use super::groups::{self, GroupEntry, GroupStats};
 use super::matching::Index;
 use super::outbound;
 use super::wire::{PeopleWire, Reply, WireError};
-use crate::contacts_accounts::{self, Acct};
+use crate::contacts_accounts::{self, Acct, ListsChoice};
 use crate::error::Result;
 use crate::ingest::iso_now;
 use crate::people_google::classify::Verdict;
@@ -164,23 +174,36 @@ async fn run<S: Store, W: PeopleWire>(
     ctl: &Ctl,
     report: &mut Report,
 ) -> std::result::Result<(), Stop> {
-    let mut cur = store.with(|c| cursor::load(c, acct))?;
+    let (mut cur, lists, reads_lists, paused) = store.with(|c| {
+        Ok((
+            cursor::load(c, acct)?,
+            contacts_accounts::lists_for(c, acct)?,
+            contacts_accounts::reads_lists_for(c, acct)?,
+            contacts_accounts::paused_since_for(c, acct)?.is_some(),
+        ))
+    })?;
+    // Paused after the accounts that are due were listed: nothing is asked of Google.
+    if paused {
+        return Err(Stop::Stopped);
+    }
 
-    // The outbound pass (PM's changes to Google) runs here, before the read: a change made while a
-    // read was pending would otherwise be read back over before it was sent.
-    outbound::run(store, wire, acct, ctl, report).await?;
-
-    let groups_changed = sync_groups(store, wire, acct, &mut cur).await?;
-    report.changed |= groups_changed;
-    let mut labels = store.with(|c| groups::label_map(c, acct))?;
+    // The order is the module's rule (see its docs): group deletes, groups, the other sends, people.
+    outbound::run_group_deletes(store, wire, acct, ctl, &lists, report).await?;
+    if reads_lists {
+        report.changed |= sync_groups(store, wire, acct, ctl, &lists, &mut cur)
+            .await?
+            .changed;
+    }
+    outbound::run(store, wire, acct, ctl, &lists, report).await?;
 
     // A create sent 15 minutes ago that no listing has shown: one full listing, at most one an
     // hour, to find the contact by its `pm.uid` (spec 7.5).
     let lost = !ctl.force_full
         && cur.lost_listing_allowed(ctl.now)
         && store.with(|c| outbound::lost_create_due(c, acct, ctl.now))?;
+    // Copying the lists once is done by a full listing, so one is owed until it has finished.
     let reason = cur
-        .full_reason(ctl.now, ctl.force_full)
+        .full_reason(ctl.now, ctl.force_full || lists.copy_owed())
         .or(lost.then_some(FullReason::LostCreate));
     let mut ran_full = false;
     if let Some(reason) = reason {
@@ -192,7 +215,7 @@ async fn run<S: Store, W: PeopleWire>(
             cur.lost_full_at = Some(ctl.now.to_rfc3339());
         }
         if !wait {
-            match list_people(store, wire, acct, &mut cur, true, ctl, &mut labels, report).await? {
+            match list_people(store, wire, acct, &lists, &mut cur, true, ctl, report).await? {
                 Listed::Done => ran_full = true,
                 Listed::Busy => {
                     if optional && cur.token_usable(ctl.now) {
@@ -201,21 +224,20 @@ async fn run<S: Store, W: PeopleWire>(
                         return Err(Stop::Busy);
                     }
                 }
-                Listed::Expired => return Err(Stop::Failed(REFUSED)),
+                Listed::NeedsFull => return Err(Stop::Failed(REFUSED)),
             }
         }
     }
     if !ran_full {
-        match list_people(store, wire, acct, &mut cur, false, ctl, &mut labels, report).await? {
+        match list_people(store, wire, acct, &lists, &mut cur, false, ctl, report).await? {
             Listed::Done => {}
-            // Google says the token expired: a full sync that diffs, never one that re-creates.
-            Listed::Expired => {
-                match list_people(store, wire, acct, &mut cur, true, ctl, &mut labels, report)
-                    .await?
-                {
+            // The token won't do (Google says it expired): a full sync that diffs, never one that
+            // re-creates.
+            Listed::NeedsFull => {
+                match list_people(store, wire, acct, &lists, &mut cur, true, ctl, report).await? {
                     Listed::Done => {}
                     Listed::Busy => return Err(Stop::Busy),
-                    Listed::Expired => return Err(Stop::Failed(REFUSED)),
+                    Listed::NeedsFull => return Err(Stop::Failed(REFUSED)),
                 }
             }
             Listed::Busy => return Err(Stop::Busy),
@@ -226,9 +248,11 @@ async fn run<S: Store, W: PeopleWire>(
             "UPDATE connector_sources SET last_synced_at = ?2, state = 'ok' WHERE id = ?1",
             params![contacts_accounts::source_id_for(acct), iso_now(c)?],
         )?;
+        if report.full {
+            choices::note_lists_copied(c, acct, &lists)?;
+        }
         Ok(())
-    })?;
-    Ok(())
+    })
 }
 
 // --- answers --------------------------------------------------------------------------------------------
@@ -258,13 +282,17 @@ async fn send<W: PeopleWire>(wire: &W, plan: &RequestPlan) -> std::result::Resul
 // --- the contact groups ---------------------------------------------------------------------------------
 
 /// List the account's contact groups and apply them as labels. A full listing (no token yet, or an
-/// expired one) also notes the linked groups it didn't list as deleted in Google.
+/// expired one) also notes the linked groups it didn't list as deleted in Google. When everyone has to
+/// be listed again for what it found ([`GroupStats::relist`]), the people's token goes with the
+/// groups' changes, so a pass that stops here still owes that listing.
 async fn sync_groups<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
     acct: Acct<'_>,
+    ctl: &Ctl,
+    lists: &ListsChoice,
     cur: &mut Cursor,
-) -> std::result::Result<bool, Stop> {
+) -> std::result::Result<GroupStats, Stop> {
     let mut full = cur.groups_token.is_none();
     loop {
         let mut entries: Vec<GroupEntry> = Vec::new();
@@ -324,27 +352,30 @@ async fn sync_groups<S: Store, W: PeopleWire>(
         if !complete {
             return Err(Stop::Failed(TOO_BIG));
         }
-        let mut changed = false;
         let mut next = cur.clone();
         next.groups_token = next_token;
-        let alive = store.with(|conn| {
-            if !contacts_accounts::is_linked_for(conn, acct)? {
-                return Ok(false);
+        let read = store.with(|conn| {
+            if !choices::still_wanted(conn, acct, lists)? {
+                return Ok(None);
             }
             let tx = conn.unchecked_transaction()?;
-            changed |= groups::apply_groups(&tx, acct, &entries)?.changed;
+            // A group delete PM owes goes out only while lists are kept: copied once, the list comes in.
+            let sending = contacts_accounts::sends_lists_for(&tx, acct)?
+                && outbound::sending_on(&tx, acct, ctl.scope.as_deref())?;
+            let mut read = groups::apply_groups(&tx, acct, &entries, sending)?;
             if full {
-                changed |= groups::mark_missing_groups(&tx, acct, &listed)?.changed;
+                read.changed |= groups::mark_missing_groups(&tx, acct, &listed)?.changed;
+            }
+            if read.relist {
+                next.token = None;
             }
             cursor::store(&tx, acct, &next)?;
             tx.commit()?;
-            Ok(true)
+            Ok(Some(read))
         })?;
-        if !alive {
-            return Err(Stop::Stopped);
-        }
+        let read = read.ok_or(Stop::Stopped)?;
         *cur = next;
-        return Ok(changed);
+        return Ok(read);
     }
 }
 
@@ -353,8 +384,8 @@ async fn sync_groups<S: Store, W: PeopleWire>(
 /// How a people listing ended.
 enum Listed {
     Done,
-    /// The incremental token has expired.
-    Expired,
+    /// The changes since the token won't do: it has expired, or everyone has to be listed again.
+    NeedsFull,
     /// The first page of a full sync was rate limited.
     Busy,
 }
@@ -409,10 +440,10 @@ async fn list_people<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
     acct: Acct<'_>,
+    lists: &ListsChoice,
     cur: &mut Cursor,
     full: bool,
     ctl: &Ctl,
-    labels: &mut LabelMap,
     report: &mut Report,
 ) -> std::result::Result<Listed, Stop> {
     let sync_token = if full { None } else { cur.token.clone() };
@@ -420,12 +451,13 @@ async fn list_people<S: Store, W: PeopleWire>(
     let mut ctx = Ctx {
         acct,
         now: String::new(),
-        labels: labels.clone(),
+        labels: store.with(|c| groups::label_map(c, acct))?,
         stats: Stats::default(),
         seen: HashSet::new(),
         seen_names: HashSet::new(),
     };
-    let mut skipped_fetch = false;
+    // Something this listing should have applied wasn't: it stores no token, so the next one lists it.
+    let mut incomplete = false;
     // The groups are read again when a contact names a group PM has no label for yet (made after the
     // last reading), and not again for a group already asked about: one Google doesn't show must not
     // cost a reading on every page.
@@ -436,7 +468,7 @@ async fn list_people<S: Store, W: PeopleWire>(
         let reply = send(wire, &request).await?;
         match reply.verdict {
             Verdict::Ok => {}
-            Verdict::ExpiredSyncToken if !full => return Ok(Listed::Expired),
+            Verdict::ExpiredSyncToken if !full => return Ok(Listed::NeedsFull),
             Verdict::RateLimited if full && page_no == 0 => return Ok(Listed::Busy),
             _ => return Err(stop_for(&reply)),
         }
@@ -472,7 +504,7 @@ async fn list_people<S: Store, W: PeopleWire>(
                     // Present in Google but not read: never taken for absent, never merged cut.
                     ctx.seen_names.insert(m.resource_name.clone());
                     ctx.stats.skipped += 1;
-                    skipped_fetch |= matches!(outcome, Whole::Later);
+                    incomplete |= matches!(outcome, Whole::Later);
                 }
             }
         }
@@ -485,18 +517,25 @@ async fn list_people<S: Store, W: PeopleWire>(
             .filter(|g| !ctx.labels.names.contains_key(*g) && !asked_about.contains(*g))
             .cloned()
             .collect();
-        if !unknown.is_empty() {
+        if !unknown.is_empty() && !ctx.labels.off {
             asked_about.extend(unknown);
-            report.changed |= sync_groups(store, wire, acct, cur).await?;
-            *labels = store.with(|c| groups::label_map(c, acct))?;
-            ctx.labels = labels.clone();
+            let read = sync_groups(store, wire, acct, ctl, lists, cur).await?;
+            report.changed |= read.changed;
+            if read.relist {
+                // Someone this listing won't name (or named on an earlier page) may be in the group
+                // that has just got its label.
+                if !full {
+                    return Ok(Listed::NeedsFull);
+                }
+                incomplete = true;
+            }
         }
 
         let last = next_page.is_none();
         // Google says the listing is whole when its last page carries the next sync token. The token
         // is kept only then, and only when every contact in it was read.
         let whole = last && next_sync.is_some();
-        let token_to_store = if whole && !skipped_fetch {
+        let token_to_store = if whole && !incomplete {
             next_sync.clone()
         } else {
             None
@@ -511,12 +550,15 @@ async fn list_people<S: Store, W: PeopleWire>(
             }
         }
         let alive = store.with(|conn| {
-            // Stopped (or its links forgotten) while Google was answering: bring nobody in.
-            if !contacts_accounts::is_linked_for(conn, acct)? {
+            // Stopped, paused (or its links forgotten) while Google was answering: bring nobody in.
+            if !choices::still_wanted(conn, acct, lists)? {
                 return Ok(false);
             }
             let tx = conn.unchecked_transaction()?;
             ctx.now = iso_now(&tx)?;
+            // Read with the page: the groups may just have been read again, and a label the user
+            // renamed or deleted while Google was answering must not come back by its old name.
+            ctx.labels = groups::label_map(&tx, acct)?;
             let mut idx = Index::default();
             for m in &mapped {
                 apply::apply_entry(&tx, &mut ctx, &mut idx, m)?;

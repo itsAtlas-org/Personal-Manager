@@ -1792,6 +1792,8 @@ pub fn rename_label_in(tx: &Connection, label_id: i64, name: &str) -> Result<()>
     // Google's group is owed the new name (sent when the account is sending); the name it has now
     // is remembered, so a listing that only moved the group's etag can't undo the rename.
     outbox::queue_label_rename(tx, label_id, &was)?;
+    // The agreed copy of each contact's lists names labels, so it is renamed with this one.
+    crate::contacts_sync::groups::rename_agreed(tx, None, &was, &name)?;
     Ok(())
 }
 
@@ -1814,12 +1816,23 @@ pub fn delete_label(conn: &Connection, label_id: i64) -> Result<usize> {
 pub fn delete_label_in(tx: &Connection, label_id: i64) -> Result<usize> {
     require_transaction(tx)?;
     let carriers = carriers_of(tx, label_id)?;
+    let key: Option<String> = tx
+        .query_row(
+            "SELECT name_key FROM contact_labels WHERE id = ?1",
+            params![label_id],
+            |r| r.get(0),
+        )
+        .optional()?;
     // Before the row goes: its links to Google's groups go with it, and the group is owed a delete.
     outbox::queue_label_delete(tx, label_id)?;
     tx.execute(
         "DELETE FROM contact_labels WHERE id = ?1",
         params![label_id],
     )?;
+    // The agreed copy of each contact's lists names labels, so this one goes from it too.
+    if let Some(key) = key {
+        crate::contacts_sync::groups::forget_agreed(tx, None, &[key].into())?;
+    }
     touch_people(tx, &carriers)?;
     Ok(carriers.len())
 }

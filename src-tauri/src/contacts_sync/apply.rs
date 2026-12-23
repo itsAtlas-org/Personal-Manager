@@ -32,7 +32,9 @@ use crate::people::{
     self, partial_date, LeapDay, DETAILS_MAX, LABELS_PER_PERSON_MAX, STATE_GONE, STATE_LINKED,
 };
 use crate::people_google::map::{Mapped, Snap, MAPPED_KINDS};
-use crate::people_google::merge::{merge, Apply, Conflict, Outcome, Send, Side, Single};
+use crate::people_google::merge::{
+    merge, Apply, Conflict, Outcome, Send, Side, Single, LABEL_KIND,
+};
 
 /// Why a contact is skipped when the person has no room for one more detail or label. Fixed words.
 const NO_ROOM: &str = "That person has no room for more.";
@@ -167,6 +169,7 @@ fn on_source(tx: &Connection, ctx: &mut Ctx<'_>, m: &Mapped, row: SourceRow) -> 
             let snap = row.snapshot.as_deref().and_then(Snap::parse);
             let held = snap.as_ref().is_some_and(|s| {
                 ctx.acct.provider == crate::people::PROVIDER_GOOGLE
+                    || ctx.labels.off
                     || same_labels(&s.card.labels, &label_names_of(ctx, m))
             });
             if held
@@ -230,6 +233,9 @@ pub(super) fn load_pm(conn: &Connection, person_id: i64) -> Result<PmSide> {
 /// The label names a contact's groups mean in this account (those PM has no label for are left
 /// out: the group pass runs first, so a group the sync doesn't know is one it can't name).
 fn label_names_of(ctx: &Ctx<'_>, m: &Mapped) -> Vec<String> {
+    if ctx.labels.off {
+        return Vec::new();
+    }
     let mut seen = HashSet::new();
     m.groups
         .iter()
@@ -237,6 +243,32 @@ fn label_names_of(ctx: &Ctx<'_>, m: &Mapped) -> Vec<String> {
         .filter(|name| seen.insert(fold_key(name)))
         .cloned()
         .collect()
+}
+
+/// The version to keep on a link whose agreed copy says `agreed` of the contact's lists. A kept version
+/// means PM took the contact in whole, its lists included, so an unchanged one is skipped from then
+/// on: a Google contact in a list the agreed copy doesn't have, or out of one it does (the lists are
+/// left alone, or a group has no label in PM), keeps none, and is merged again whenever it is listed.
+/// That way no account can start reading its lists again and miss a membership that moved meanwhile,
+/// whatever made it start. An Apple card's version says nothing of its lists ([`on_source`] compares
+/// them itself), so it is always kept.
+pub(super) fn version_to_keep(
+    acct: Acct,
+    labels: &LabelMap,
+    m: &Mapped,
+    agreed: &[String],
+) -> Option<String> {
+    if acct.provider == crate::people::PROVIDER_GOOGLE {
+        let named: Option<Vec<String>> = m
+            .groups
+            .iter()
+            .map(|g| labels.names.get(g).cloned())
+            .collect();
+        if !named.is_some_and(|names| same_labels(&names, agreed)) {
+            return None;
+        }
+    }
+    m.etag.clone()
 }
 
 /// Whether two label lists name the same labels, in any order and any case.
@@ -335,24 +367,49 @@ fn merge_contact_full(
         }
     }
     let followed = people::display_follows_parts(tx, person_id)?;
-    let outcome = {
-        let base = base_snap.as_ref().map(|s| Side {
-            card: &s.card,
-            starred: s.starred,
-            src_keys: &[],
-        });
+    let mut outcome = {
+        // Lists left alone: labels are on no side of the merge, so none is applied, sent or asked
+        // about, and an open question about one waits as it is.
+        let unlisted = |card: &Card| {
+            let mut card = card.clone();
+            if ctx.labels.off {
+                card.labels.clear();
+            }
+            card
+        };
+        let base_card = base_snap.as_ref().map(|s| unlisted(&s.card));
+        let pm_card = unlisted(&pm.card);
+        let google_card = unlisted(&google);
+        let base = base_snap
+            .as_ref()
+            .zip(base_card.as_ref())
+            .map(|(s, card)| Side {
+                card,
+                starred: s.starred,
+                src_keys: &[],
+            });
         let pm_side = Side {
-            card: &pm.card,
+            card: &pm_card,
             starred: pm.starred,
             src_keys: &pm.src_keys,
         };
         let google_side = Side {
-            card: &google,
+            card: &google_card,
             starred: m.starred,
             src_keys: &[],
         };
-        merge(base.as_ref(), &pm_side, &google_side, &open, &ctx.now)
+        let asked: Vec<Conflict> = open
+            .iter()
+            .filter(|c| !(ctx.labels.off && c.field == LABEL_KIND))
+            .cloned()
+            .collect();
+        merge(base.as_ref(), &pm_side, &google_side, &asked, &ctx.now)
     };
+    if ctx.labels.off {
+        outcome
+            .conflicts
+            .extend(open.iter().filter(|c| c.field == LABEL_KIND).cloned());
+    }
 
     let changed = write_outcome(tx, person_id, &pm, &outcome)?;
     let renamed = unstructured_rename(&google, base_snap.as_ref(), &pm.card);
@@ -371,7 +428,12 @@ fn merge_contact_full(
     }
     reset_src_keys(tx, person_id, &outcome.keep_src_rows(), &pm.ids)?;
 
-    let agreed = agreed_labels(&ctx.labels, names, base_snap.as_ref());
+    let agreed = if ctx.labels.off {
+        base_snap.map(|s| s.card.labels).unwrap_or_default()
+    } else {
+        agreed_labels(&ctx.labels, names, base_snap.as_ref())
+    };
+    let version = version_to_keep(ctx.acct, &ctx.labels, m, &agreed);
     let snapshot = Snap::of(m, agreed).map(|s| s.to_json());
     let conflicts = (!outcome.conflicts.is_empty())
         .then(|| serde_json::to_string(&outcome.conflicts).unwrap_or_default());
@@ -388,7 +450,7 @@ fn merge_contact_full(
                 params![
                     r.id,
                     m.resource_name,
-                    m.etag,
+                    version,
                     snapshot,
                     conflicts,
                     STATE_LINKED,
@@ -407,7 +469,7 @@ fn merge_contact_full(
                     ctx.acct.provider,
                     ctx.acct.email,
                     m.resource_name,
-                    m.etag,
+                    version,
                     snapshot,
                     conflicts,
                     STATE_LINKED,
@@ -453,18 +515,42 @@ pub fn reset_src_keys_after_send(tx: &Connection, person_id: i64, keep: &[i64]) 
     reset_src_keys(tx, person_id, &keep_at, &ids)
 }
 
-/// The snapshot (JSON) of a contact as Google answered it: its card, its star, and the labels its
-/// groups are in this account. `None` for a contact with no card.
-pub fn snapshot_json(labels: &LabelMap, m: &Mapped) -> Option<String> {
+/// The snapshot of a contact as Google answered it: its card, its star, and the labels its groups are
+/// in this account. With the lists left alone the labels are the ones `prior`, the snapshot it
+/// replaces, held. `None` for a contact with no card.
+fn snapshot_of(labels: &LabelMap, m: &Mapped, prior: Option<&str>) -> Option<Snap> {
     let mut seen = HashSet::new();
-    let names: Vec<String> = m
-        .groups
-        .iter()
-        .filter_map(|g| labels.names.get(g))
-        .filter(|name| seen.insert(fold_key(name)))
-        .cloned()
-        .collect();
-    Snap::of(m, names).map(|s| s.to_json())
+    let names: Vec<String> = if labels.off {
+        prior
+            .and_then(Snap::parse)
+            .map(|s| s.card.labels)
+            .unwrap_or_default()
+    } else {
+        m.groups
+            .iter()
+            .filter_map(|g| labels.names.get(g))
+            .filter(|name| seen.insert(fold_key(name)))
+            .cloned()
+            .collect()
+    };
+    Snap::of(m, names)
+}
+
+/// What a link keeps of Google's answer to a write: the version ([`version_to_keep`]) and the
+/// snapshot (JSON), which replaces `prior`.
+pub fn reply_kept(
+    acct: Acct,
+    labels: &LabelMap,
+    m: &Mapped,
+    prior: Option<&str>,
+) -> (Option<String>, Option<String>) {
+    match snapshot_of(labels, m, prior) {
+        Some(snap) => (
+            version_to_keep(acct, labels, m, &snap.card.labels),
+            Some(snap.to_json()),
+        ),
+        None => (m.etag.clone(), None),
+    }
 }
 
 /// The fields PM holds that Google's answer `m` lacks, once `m` is the base: what a write Google
@@ -477,7 +563,7 @@ pub fn unkept_fields(
     labels: &LabelMap,
     now: &str,
 ) -> Result<Vec<String>> {
-    let Some(snap) = snapshot_json(labels, m).as_deref().and_then(Snap::parse) else {
+    let Some(snap) = snapshot_of(labels, m, None) else {
         return Ok(Vec::new());
     };
     let pm = load_pm(tx, person_id)?;
@@ -513,6 +599,7 @@ fn create_person(tx: &Connection, ctx: &mut Ctx<'_>, m: &Mapped) -> Result<Effec
         add_label(tx, id, name)?;
     }
     reset_src_keys(tx, id, &[], &[])?;
+    let version = version_to_keep(ctx.acct, &ctx.labels, m, &names);
     let snapshot = Snap::of(m, names).map(|s| s.to_json());
     tx.execute(
         "INSERT INTO person_sources(person_id, provider, account, external_id, etag, snapshot, \
@@ -522,7 +609,7 @@ fn create_person(tx: &Connection, ctx: &mut Ctx<'_>, m: &Mapped) -> Result<Effec
             ctx.acct.provider,
             ctx.acct.email,
             m.resource_name,
-            m.etag,
+            version,
             snapshot,
             STATE_LINKED,
             ctx.now

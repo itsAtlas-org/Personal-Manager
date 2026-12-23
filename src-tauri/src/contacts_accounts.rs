@@ -68,6 +68,45 @@ pub const WRITE_GRANTED_KEY: &str = "contacts_write_granted";
 /// PM went on without cards Apple never gave ([`GivenUp`]).
 pub const COPIED_KEY: &str = "contacts_copied";
 
+/// `settings` key: `{ "<lowercased email>": "<ISO instant>" }`, the Keep in sync accounts whose Sync
+/// is Paused, and since when. A key of its own, not a third value of [`SYNC_KEY`]: a map holding a
+/// value an older PM doesn't know reads there as empty, which would show every account as Not syncing.
+pub const PAUSED_KEY: &str = "contacts_sync_paused";
+/// `settings` key: `{ "<lowercased email>": { "mode": "keep"|"once"|"off", "copied": date|null } }`,
+/// what an account does with its lists. An account that isn't listed keeps them in sync.
+pub const LISTS_KEY: &str = "contacts_lists";
+
+/// What an account does with its lists (Google's contact groups, iCloud's group cards), which are
+/// PM's labels.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ListsMode {
+    /// Lists and labels stay in step, both ways where PM sends.
+    #[default]
+    Keep,
+    /// The lists are brought in once, then left alone.
+    Once,
+    /// The account's lists and PM's labels stay apart.
+    Off,
+}
+
+/// An account's Lists choice, as [`LISTS_KEY`] holds it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListsChoice {
+    pub mode: ListsMode,
+    /// The day (`YYYY-MM-DD`) a `once` copy of the lists finished; `None` while it is owed.
+    #[serde(default)]
+    pub copied: Option<String>,
+}
+
+impl ListsChoice {
+    /// The lists were asked for once and that copy hasn't finished. Only a complete full listing
+    /// finishes it, so every pass lists everything until one has.
+    pub fn copy_owed(&self) -> bool {
+        self.mode == ListsMode::Once && self.copied.is_none()
+    }
+}
+
 /// The last complete full sync of an account, as [`COPIED_KEY`] holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FullSync {
@@ -163,7 +202,7 @@ impl From<Acct<'_>> for AcctKey {
     }
 }
 
-/// What differs between providers' Contacts accounts: the connector row's id prefix and the four
+/// What differs between providers' Contacts accounts: the connector row's id prefix and the six
 /// `settings` keys (each a map by address, or for the grant a list). Google's are the constants
 /// above and never change; a provider's keys are its own, so an address that two providers share
 /// never meets itself in a map.
@@ -174,6 +213,8 @@ struct ProviderKeys {
     writing: &'static str,
     write_granted: &'static str,
     copied: &'static str,
+    paused: &'static str,
+    lists: &'static str,
 }
 
 const GOOGLE_KEYS: ProviderKeys = ProviderKeys {
@@ -183,6 +224,8 @@ const GOOGLE_KEYS: ProviderKeys = ProviderKeys {
     writing: WRITING_KEY,
     write_granted: WRITE_GRANTED_KEY,
     copied: COPIED_KEY,
+    paused: PAUSED_KEY,
+    lists: LISTS_KEY,
 };
 
 /// Apple (iCloud): the keys and the id prefix are [`crate::icloud_accounts`]'s, which owns the account.
@@ -193,6 +236,8 @@ const ICLOUD_KEYS: ProviderKeys = ProviderKeys {
     writing: crate::icloud_accounts::WRITING_KEY,
     write_granted: crate::icloud_accounts::WRITE_GRANTED_KEY,
     copied: crate::icloud_accounts::COPIED_KEY,
+    paused: crate::icloud_accounts::PAUSED_KEY,
+    lists: crate::icloud_accounts::LISTS_KEY,
 };
 
 /// A second provider, in tests only. It proves that nothing in the sync reads Google's keys or
@@ -207,6 +252,8 @@ const SECOND_KEYS: ProviderKeys = ProviderKeys {
     writing: "second_contacts_writing",
     write_granted: "second_contacts_write_granted",
     copied: "second_contacts_copied",
+    paused: "second_contacts_sync_paused",
+    lists: "second_contacts_lists",
 };
 
 /// Every provider that has Contacts accounts, in the order they are listed.
@@ -457,17 +504,72 @@ pub fn forget_write_grant(conn: &Connection, email: &str) -> Result<()> {
     forget_write_grant_for(conn, Acct::google(email))
 }
 
+/// Since when the account's Sync is Paused; `None` when it isn't.
+pub fn paused_since_for(conn: &Connection, acct: Acct) -> Result<Option<String>> {
+    let all: BTreeMap<String, String> =
+        calendar_editing::read_account_map(conn, keys_of(acct.provider)?.paused)?;
+    Ok(all.get(&key_of(acct.email)).cloned())
+}
+
+/// Store (or with `None`, clear) the instant one account's Sync was paused.
+pub fn set_paused_for(conn: &Connection, acct: Acct, since: Option<String>) -> Result<()> {
+    calendar_editing::write_account_entry(conn, keys_of(acct.provider)?.paused, acct.email, since)
+}
+
+/// One account's Lists choice; no entry is Keep.
+pub fn lists_for(conn: &Connection, acct: Acct) -> Result<ListsChoice> {
+    let all: BTreeMap<String, ListsChoice> =
+        calendar_editing::read_account_map(conn, keys_of(acct.provider)?.lists)?;
+    Ok(all.get(&key_of(acct.email)).cloned().unwrap_or_default())
+}
+
+/// Store (or with `None`, clear: Keep) one account's Lists choice. The one writer of it, so nothing
+/// can put an account's lists back in sync (the choice, Remove…, an unlink, a wipe) and leave out the
+/// label changes PM made while they weren't: their people are marked for sending here.
+pub fn set_lists_for(conn: &Connection, acct: Acct, choice: Option<ListsChoice>) -> Result<()> {
+    let kept = sends_lists_for(conn, acct)?;
+    calendar_editing::write_account_entry(conn, keys_of(acct.provider)?.lists, acct.email, choice)?;
+    if !kept && sends_lists_for(conn, acct)? {
+        crate::contacts_sync::choices::mark_label_differences(conn, acct)?;
+    }
+    Ok(())
+}
+
+/// Whether a pass reads the account's lists and applies them to PM's labels: always under Keep, and
+/// under Copy the lists once until the copy has finished. A Copy once *contacts* account reads
+/// everything each time it copies, so its lists come with the contacts unless left alone.
+pub fn reads_lists_for(conn: &Connection, acct: Acct) -> Result<bool> {
+    let lists = lists_for(conn, acct)?;
+    Ok(match lists.mode {
+        ListsMode::Keep => true,
+        ListsMode::Off => false,
+        ListsMode::Once => {
+            lists.copied.is_none() || sync_mode_for(conn, acct)? == Some(SyncMode::Once)
+        }
+    })
+}
+
+/// Whether PM may change the account's lists and a contact's memberships of them: Keep only.
+pub fn sends_lists_for(conn: &Connection, acct: Acct) -> Result<bool> {
+    Ok(lists_for(conn, acct)?.mode == ListsMode::Keep)
+}
+
 /// The settings that follow a Google account's sign-in being forgotten: its mode becomes `leave_mode`
 /// (Copy once keeps `Once`, Stop syncing passes `None`) and its sending choice is removed, so sending
-/// reads Off. The grant stays recorded in [`WRITE_GRANTED_KEY`]: Google's side is unchanged until a
-/// revoke. People changed meanwhile keep their `dirty_at`, so turning sending on later asks before
-/// sending.
+/// reads Off. A pause goes with the sign-in; the Lists choice goes only on Stop syncing, because Copy
+/// again still applies it to a Copy once account. The grant stays recorded in [`WRITE_GRANTED_KEY`]:
+/// Google's side is unchanged until a revoke. People changed meanwhile keep their `dirty_at`, so
+/// turning sending on later asks before sending.
 pub fn settle_after_sign_out(
     conn: &Connection,
     email: &str,
     leave_mode: Option<SyncMode>,
 ) -> Result<()> {
     set_sync_mode(conn, email, leave_mode)?;
+    set_paused_for(conn, Acct::google(email), None)?;
+    if leave_mode.is_none() {
+        set_lists_for(conn, Acct::google(email), None)?;
+    }
     set_writing_choice(conn, email, None)
 }
 
@@ -477,6 +579,14 @@ pub fn clear_all_of(conn: &Connection, provider: &str) -> Result<()> {
     crate::db::delete_setting(conn, keys.sync)?;
     crate::db::delete_setting(conn, keys.writing)?;
     crate::db::delete_setting(conn, keys.copied)?;
+    crate::db::delete_setting(conn, keys.paused)?;
+    // One by one through the writer: the links outlive this, and so does what they owe.
+    let lists: BTreeMap<String, ListsChoice> =
+        calendar_editing::read_account_map(conn, keys.lists)?;
+    for email in lists.keys() {
+        set_lists_for(conn, Acct::new(provider, email), None)?;
+    }
+    crate::db::delete_setting(conn, keys.lists)?;
     crate::db::delete_setting(conn, keys.write_granted)
 }
 
@@ -722,6 +832,10 @@ pub struct ContactsAccount {
     pub links: i64,
     /// Rows of `label_sources` for the account.
     pub label_links: i64,
+    /// Since when Sync is Paused (an ISO instant); `None` when it is On.
+    pub paused_since: Option<String>,
+    /// What the account does with its lists.
+    pub lists: ListsChoice,
 }
 
 /// The store's half of the accounts Contacts shows: those with a row, a mode, or links kept. Read
@@ -735,6 +849,8 @@ pub struct AccountsRead {
     choices: BTreeMap<AcctKey, Choice>,
     person_links: BTreeMap<AcctKey, i64>,
     label_links: BTreeMap<AcctKey, i64>,
+    paused: BTreeMap<AcctKey, String>,
+    lists: BTreeMap<AcctKey, ListsChoice>,
 }
 
 /// One provider's settings map, re-keyed by (provider, address).
@@ -760,6 +876,8 @@ impl AccountsRead {
             choices: BTreeMap::new(),
             person_links: link_counts(conn, PERSON_LINKS_SQL)?,
             label_links: link_counts(conn, LABEL_LINKS_SQL)?,
+            paused: BTreeMap::new(),
+            lists: BTreeMap::new(),
         };
         for provider in providers() {
             for email in linked_emails_of(conn, provider)? {
@@ -769,6 +887,15 @@ impl AccountsRead {
                 .extend(keyed(provider, sync_modes_of(conn, provider)?));
             read.choices
                 .extend(keyed(provider, writing_choices_of(conn, provider)?));
+            let keys = keys_of(provider)?;
+            read.paused.extend(keyed(
+                provider,
+                calendar_editing::read_account_map(conn, keys.paused)?,
+            ));
+            read.lists.extend(keyed(
+                provider,
+                calendar_editing::read_account_map(conn, keys.lists)?,
+            ));
         }
         Ok(read)
     }
@@ -828,6 +955,8 @@ impl AccountsRead {
             mode,
             links: self.person_links.get(key).copied().unwrap_or(0),
             label_links: self.label_links.get(key).copied().unwrap_or(0),
+            paused_since: self.paused.get(key).cloned(),
+            lists: self.lists.get(key).cloned().unwrap_or_default(),
             provider: key.provider.clone(),
             email: key.email.clone(),
         }

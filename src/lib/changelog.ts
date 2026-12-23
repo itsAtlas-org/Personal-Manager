@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.227.0-alpha",
+    date: "2026-12-23",
+    highlights: [
+      "A contacts account you keep in sync, Google or Apple, now has a Sync switch: pause it for a while and turn it back on later, without signing in again.",
+      "You can choose what happens to each account's lists: keep following them as labels, copy them once, or leave them alone.",
+      "Stop syncing and Forget this account's links are now one Remove… choice in the account's menu, which asks which you mean.",
+      "Deleting a list in Google Contacts no longer takes its label off people in PM who had changes waiting to be sent.",
+    ],
+  },
+  {
     version: "3.226.0-alpha",
     date: "2026-12-23",
     highlights: [

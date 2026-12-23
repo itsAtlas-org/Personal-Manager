@@ -249,6 +249,8 @@ describe("the list", () => {
         sending: "off",
         links: 0,
         label_links: 0,
+        paused_since: null,
+        lists: { mode: "keep", copied: null },
       },
     ]);
     await view({ onOpenContactsSettings: vi.fn() });
@@ -1166,6 +1168,8 @@ describe("Import…", () => {
         sending: "off",
         links: 2,
         label_links: 0,
+        paused_since: null,
+        lists: { mode: "keep", copied: null },
       },
     ]);
     ipc.driveStatus.mockResolvedValue({ oauth_client_configured: true, accounts: [] });

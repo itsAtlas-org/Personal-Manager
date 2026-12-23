@@ -34,6 +34,7 @@ use crate::db;
 use crate::error::Result;
 use crate::people::fold::fold_key;
 use crate::people::{self, outbox, touch_people};
+use crate::people_google::map::Snap;
 
 /// `settings` key holding the group notes (see the module docs).
 pub const NOTES_KEY: &str = "contacts_label_notes";
@@ -69,6 +70,10 @@ pub struct GroupEntry {
 #[derive(Default)]
 pub struct GroupStats {
     pub changed: bool,
+    /// A group got its label just now, and PM holds contacts it hasn't read against every one of
+    /// their groups (their links keep no version). One of them may be in this one, and no change list
+    /// will name it: every contact has to be listed again.
+    pub relist: bool,
 }
 
 /// A group of a listing page, or `None` for an entry PM can't read.
@@ -195,6 +200,9 @@ pub struct LabelMap {
     /// Those of `held` whose list is there and couldn't be read (an Apple list PM goes on without). It
     /// may read again, so a snapshot keeps what it last said of them ([`super::apply`]).
     pub unread: HashSet<String>,
+    /// This account's lists aren't being read (left alone, or already copied once): a contact's
+    /// memberships change no label, and the agreed copy of them stays as it was.
+    pub off: bool,
 }
 
 /// The account's [`LabelMap`].
@@ -239,6 +247,7 @@ pub fn label_map(conn: &Connection, acct: Acct) -> Result<LabelMap> {
         names,
         held,
         unread: HashSet::new(),
+        off: !crate::contacts_accounts::reads_lists_for(conn, acct)?,
     })
 }
 
@@ -361,10 +370,29 @@ fn set_link(conn: &Connection, acct: Acct, label_id: i64, entry: &GroupEntry) ->
 }
 
 /// Apply a page of groups, in the caller's transaction. Never deletes a label and never touches a
-/// person's labels but through a rename, which only moves their `updated_at`.
-pub fn apply_groups(tx: &Connection, acct: Acct, entries: &[GroupEntry]) -> Result<GroupStats> {
+/// person's labels but through a rename, which only moves their `updated_at`. While PM is `sending`
+/// the account's list changes, a group whose label the user deleted isn't a label again: its delete is
+/// tried at every pass, and Google has only refused it so far. With sending off it comes back, which
+/// the user was told when they deleted it; so it does when the lists are copied once.
+pub fn apply_groups(
+    tx: &Connection,
+    acct: Acct,
+    entries: &[GroupEntry],
+    sending: bool,
+) -> Result<GroupStats> {
     people::require_transaction(tx)?;
     let mut stats = GroupStats::default();
+    let going: HashSet<String> = if sending {
+        outbox::label_ops(tx, acct)?
+            .into_iter()
+            .filter(|o| o.kind == outbox::OP_DELETE)
+            .map(|o| o.external_id)
+            .collect()
+    } else {
+        HashSet::new()
+    };
+    // The folded names of the labels given a group here.
+    let mut given: HashSet<String> = HashSet::new();
     for entry in entries {
         // A system group, or one PM can't name: never a label. A deleted entry names only its
         // resource name, so it is judged by whether PM had it linked.
@@ -382,15 +410,34 @@ pub fn apply_groups(tx: &Connection, acct: Acct, entries: &[GroupEntry]) -> Resu
             }
             continue;
         }
-        if !entry.user_group || entry.name.trim().is_empty() {
+        if !entry.user_group || entry.name.trim().is_empty() || going.contains(&entry.resource_name)
+        {
             continue;
         }
-        stats.changed |= apply_group(tx, acct, entry)?;
+        stats.changed |= apply_group(tx, acct, entry, &mut given)?;
+    }
+    if !given.is_empty() {
+        // What was agreed under one of these names was agreed of a group the label no longer had (or
+        // of a label PM deleted, whose group is back). Kept, it would read as PM having taken
+        // everyone out of this one.
+        forget_agreed(tx, Some(acct), &given)?;
+        stats.relist = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM person_sources WHERE provider = ?1 AND account = ?2 \
+                AND state = ?3 AND external_id IS NOT NULL AND etag IS NULL)",
+            params![acct.provider, acct.email, people::STATE_LINKED],
+            |r| r.get(0),
+        )?;
     }
     Ok(stats)
 }
 
-fn apply_group(tx: &Connection, acct: Acct, entry: &GroupEntry) -> Result<bool> {
+/// Apply one group. `given` collects the label's name when the group is new to it.
+fn apply_group(
+    tx: &Connection,
+    acct: Acct,
+    entry: &GroupEntry,
+    given: &mut HashSet<String>,
+) -> Result<bool> {
     let name = crate::people::fold::clean_text(&entry.name);
     let key = fold_key(&name);
     if key.is_empty() {
@@ -483,6 +530,7 @@ fn apply_group(tx: &Connection, acct: Acct, entry: &GroupEntry) -> Result<bool> 
                 if was_deleted {
                     set_link(tx, acct, label_id, entry)?;
                     drop_notes(tx, acct, label_id, None)?;
+                    given.insert(key);
                     Ok(true)
                 } else {
                     Ok(false)
@@ -490,6 +538,7 @@ fn apply_group(tx: &Connection, acct: Acct, entry: &GroupEntry) -> Result<bool> 
             }
             None => {
                 set_link(tx, acct, label_id, entry)?;
+                given.insert(key);
                 Ok(true)
             }
         },
@@ -499,6 +548,7 @@ fn apply_group(tx: &Connection, acct: Acct, entry: &GroupEntry) -> Result<bool> 
                 return Ok(false);
             };
             set_link(tx, acct, label_id, entry)?;
+            given.insert(key);
             Ok(true)
         }
     }
@@ -507,16 +557,103 @@ fn apply_group(tx: &Connection, acct: Acct, entry: &GroupEntry) -> Result<bool> 
 /// Rename a label in place and move the `updated_at` of everyone who carries it. Not
 /// `people::rename_label_in`: that is PM's own write and will mark carriers for sending.
 fn rename_label(tx: &Connection, label_id: i64, name: &str, key: &str) -> Result<()> {
+    let was: String = tx.query_row(
+        "SELECT name FROM contact_labels WHERE id = ?1",
+        params![label_id],
+        |r| r.get(0),
+    )?;
     tx.execute(
         "UPDATE contact_labels SET name = ?2, name_key = ?3 WHERE id = ?1",
         params![label_id, name, key],
     )?;
+    rename_agreed(tx, None, &was, name)?;
     let mut stmt = tx.prepare("SELECT person_id FROM person_labels WHERE label_id = ?1")?;
     let carriers = stmt
         .query_map(params![label_id], |r| r.get::<_, i64>(0))?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     drop(stmt);
     touch_people(tx, &carriers)
+}
+
+/// Carry a label's new name into the agreed copy of every contact's lists (on one account, or all).
+/// That copy holds names, so an old one left there reads at the next merge as the label taken off and
+/// another put on: someone taken out of the list at the provider since would be put back by PM, not
+/// taken out in it.
+pub(crate) fn rename_agreed(
+    tx: &Connection,
+    only: Option<Acct>,
+    was: &str,
+    name: &str,
+) -> Result<()> {
+    let old = fold_key(was);
+    for (id, mut snap) in agreed_copies(tx, only)? {
+        if !snap
+            .card
+            .labels
+            .iter()
+            .any(|l| l != name && fold_key(l) == old)
+        {
+            continue;
+        }
+        let mut seen = HashSet::new();
+        snap.card.labels = std::mem::take(&mut snap.card.labels)
+            .into_iter()
+            .map(|l| {
+                if fold_key(&l) == old {
+                    name.to_string()
+                } else {
+                    l
+                }
+            })
+            .filter(|l| seen.insert(fold_key(l)))
+            .collect();
+        tx.execute(
+            "UPDATE person_sources SET snapshot = ?2 WHERE id = ?1",
+            params![id, snap.to_json()],
+        )?;
+    }
+    Ok(())
+}
+
+/// Take labels (by folded name) out of the agreed copy of every contact's lists, on one account or
+/// all: the label went from PM, or its group is another one now. An agreed name says "both sides had
+/// this", so one left behind when the name comes back reads as one side having taken everyone out.
+/// The links it was taken from keep no version either: their contact may still be in the group, and
+/// has to be read again should that group be a label once more.
+pub(crate) fn forget_agreed(
+    tx: &Connection,
+    only: Option<Acct>,
+    keys: &HashSet<String>,
+) -> Result<()> {
+    for (id, mut snap) in agreed_copies(tx, only)? {
+        let before = snap.card.labels.len();
+        snap.card.labels.retain(|l| !keys.contains(&fold_key(l)));
+        if snap.card.labels.len() != before {
+            tx.execute(
+                "UPDATE person_sources SET snapshot = ?2, etag = NULL WHERE id = ?1",
+                params![id, snap.to_json()],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Every link's agreed copy, on one account or all.
+fn agreed_copies(conn: &Connection, only: Option<Acct>) -> Result<Vec<(i64, Snap)>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, snapshot FROM person_sources WHERE snapshot IS NOT NULL \
+            AND (?1 IS NULL OR (provider = ?1 AND account = ?2))",
+    )?;
+    let rows = stmt
+        .query_map(
+            params![only.map(|a| a.provider), only.map(|a| a.email)],
+            |r| Ok((r.get(0)?, r.get::<_, String>(1)?)),
+        )?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(id, text)| Some((id, Snap::parse(&text)?)))
+        .collect())
 }
 
 /// A complete listing of every group: a linked label whose group was not in it is deleted at the

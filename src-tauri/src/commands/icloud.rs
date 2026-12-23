@@ -571,6 +571,8 @@ mod tests {
                 sending: crate::calendar_editing::EditingStatus::Off,
                 links: 0,
                 label_links: 0,
+                paused_since: None,
+                lists: Default::default(),
             },
         })
         .unwrap();
@@ -585,8 +587,10 @@ mod tests {
                 "email",
                 "label_links",
                 "links",
+                "lists",
                 "mode",
                 "needs_reconnect",
+                "paused_since",
                 "provider",
                 "sending",
                 "signed_in"

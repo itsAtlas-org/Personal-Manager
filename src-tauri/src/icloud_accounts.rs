@@ -13,8 +13,9 @@
 //! at Apple too.
 //!
 //! The Contacts service is a `connector_sources` row `icloudcontacts:<apple id>` (provider `icloud`,
-//! service `contacts`) and four settings keys in [`crate::contacts_accounts`]'s shape (a map by the
-//! lowercased Apple ID): [`SYNC_KEY`], [`WRITING_KEY`], [`WRITE_GRANTED_KEY`] and [`COPIED_KEY`]. The
+//! service `contacts`) and six settings keys in [`crate::contacts_accounts`]'s shape (a map by the
+//! lowercased Apple ID): [`SYNC_KEY`], [`WRITING_KEY`], [`WRITE_GRANTED_KEY`], [`COPIED_KEY`],
+//! [`PAUSED_KEY`] and [`LISTS_KEY`]. The
 //! Apple ID is the key everywhere, so an Apple ID that is also a Google address never meets Google's
 //! entry for it. Reading is all there is for now: PM sends nothing to iCloud, so the writing keys are
 //! only here for the account to be complete. (The Calendar service, its rows and its `icloudcal:` ids,
@@ -54,6 +55,10 @@ pub const WRITE_GRANTED_KEY: &str = "icloud_contacts_write_granted";
 /// `settings` key: `{ "<apple id>": { "at": ISO instant, "skipped": n } }`, when the account's last
 /// complete full sync finished and how many cards it could not take.
 pub const COPIED_KEY: &str = "icloud_contacts_copied";
+/// Since when each paused account's Sync has been Paused ([`contacts_accounts::PAUSED_KEY`]'s shape).
+pub const PAUSED_KEY: &str = "icloud_contacts_sync_paused";
+/// Each account's Lists choice ([`contacts_accounts::LISTS_KEY`]'s shape).
+pub const LISTS_KEY: &str = "icloud_contacts_lists";
 
 /// The version of the blob in the keychain item.
 const PASSWORD_BLOB_VERSION: u8 = 1;
@@ -249,6 +254,7 @@ pub fn record_link(conn: &Connection, apple_id: &str, mode: SyncMode) -> Result<
     contacts_accounts::upsert_source_for(conn, this)?;
     contacts_accounts::set_sync_mode_for(conn, this, Some(mode))?;
     contacts_accounts::set_writing_choice_for(conn, this, None)?;
+    contacts_accounts::set_paused_for(conn, this, None)?;
     if !was_linked || mode == SyncMode::Once {
         contacts_accounts::set_full_sync_for(conn, this, None)?;
     }
@@ -264,6 +270,8 @@ pub fn mark_reconnected(conn: &Connection, apple_id: &str) -> Result<bool> {
           WHERE provider = ?1 AND account_email = ?2",
         params![PROVIDER, contacts_accounts::key_of(apple_id)],
     )?;
+    // Typing a new password asks for the account to work again, so a pause doesn't outlast it.
+    contacts_accounts::set_paused_for(conn, acct(apple_id), None)?;
     Ok(changed > 0)
 }
 
@@ -286,6 +294,8 @@ pub fn settle_contacts_stopped(conn: &Connection, apple_id: &str) -> Result<()> 
     let this = acct(apple_id);
     contacts_accounts::remove_source_for(conn, this)?;
     contacts_accounts::set_sync_mode_for(conn, this, None)?;
+    contacts_accounts::set_paused_for(conn, this, None)?;
+    contacts_accounts::set_lists_for(conn, this, None)?;
     contacts_accounts::set_writing_choice_for(conn, this, None)
 }
 
@@ -355,6 +365,7 @@ pub fn settle_copy_finished(conn: &Connection, apple_id: &str) -> Result<()> {
     let this = acct(apple_id);
     contacts_accounts::remove_source_for(conn, this)?;
     contacts_accounts::set_sync_mode_for(conn, this, Some(SyncMode::Once))?;
+    contacts_accounts::set_paused_for(conn, this, None)?;
     contacts_accounts::set_writing_choice_for(conn, this, None)
 }
 
@@ -368,6 +379,8 @@ pub fn settle_unlinked(conn: &Connection, apple_id: &str) -> Result<()> {
     )?;
     let this = acct(apple_id);
     contacts_accounts::set_sync_mode_for(conn, this, None)?;
+    contacts_accounts::set_paused_for(conn, this, None)?;
+    contacts_accounts::set_lists_for(conn, this, None)?;
     contacts_accounts::set_writing_choice_for(conn, this, None)
 }
 
