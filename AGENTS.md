@@ -489,6 +489,60 @@ folder on purpose. Release builds ignore both and are unaffected.
 The DB layer has a self-contained test (`src-tauri/src/db/mod.rs`) that proves
 encryption + vectors + keyword search without a keychain or GUI — keep it green.
 
+## Working in a cloud session
+
+A Claude Code cloud session runs in a fresh container with a clone of the pushed branch, not on the
+maintainer's computer. Nothing from that computer comes with it: no local notes, no uncommitted
+work, and no `docs/` folder, which is git-ignored. So the spec and decision log this file points
+to at the top are not there. Work from the issue you were given, [`mods/README.md`](mods/README.md)
+for mods, this file, [INVARIANTS.md](INVARIANTS.md), [SYNC-SET.md](SYNC-SET.md) and
+[CONTRIBUTING.md](CONTRIBUTING.md). A path under `docs/` that an issue cites is the maintainer's
+local note: the issue says what it needs from it. When the work settles a decision, write it in the
+pull request under a "For the decision log" heading, and the maintainer copies it into `docs/`.
+
+**What the start script does.** `.claude/hooks/session-start.sh` runs at each session start (and
+does nothing anywhere else). It puts Node 24 first on `PATH` (the machine's default is 22), sets the
+commit identity to the no-reply address, installs `just` at a pinned version and checksum, and runs
+`npm ci` when the lockfile has changed. It says at the start of the session what it could not do,
+and which tools the machine lacks (`cargo`, `ruff`, `gitleaks`).
+
+**Checks.** Run as much of the gate as the machine allows before opening a pull request:
+`just check-fast`, `just frontend-test`, `just build-frontend`, and for mod work `just build-mods`
+and `just mods --base origin/main`. For a change to Rust, install the Linux packages CI uses (the
+session runs as root):
+`apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev libssl-dev libdbus-1-dev libayatana-appindicator3-dev`,
+then run `just clippy`, `just cargo-check` and `just rust-test`. CI runs the whole gate on every pull
+request; name in its body each check you could not run here, and never call one green that did not
+finish.
+
+**Versions.** Every pull request bumps the version (CONTRIBUTING.md, section 7; a pull request that
+touches only a mod's folder bumps that mod's own version instead). Before the first push, read
+main's version and the version on every open pull request's branch
+(`gh api "repos/itsAtlas-org/Personal-Manager/contents/package.json?ref=<branch>"`), and take the
+next one above all of them. Work on the maintainer's computer can hold numbers no pull request shows
+yet: whichever pull request merges second moves up. Bring a moved `main` in with a merge, not a
+rebase, so nothing needs a force-push.
+
+**GitHub.** The cloud's proxy passes GitHub's REST API only (`gh api`), so `gh pr create`, `gh issue`
+and `gh project` fail. Open a pull request with
+`gh api repos/itsAtlas-org/Personal-Manager/pulls -f title=… -f head=<branch> -f base=main -F body=@<file>`,
+then assign it to `BBYU26` and give it an existing label through
+`repos/itsAtlas-org/Personal-Manager/issues/<number>/assignees` and `/labels`. Never merge it: the
+maintainer reviews and merges. Its body says `Closes #N` for the issue it finishes (`Part of #N` on
+the earlier pull requests of a longer piece of work). Issues and their comments work through the same
+API. The roadmap board cannot be reached and nothing needs it: it mirrors the issues, and a merged
+pull request with `Closes` moves its card. Mod work is filed as issues; the Mods epic, #1044, lists
+them.
+
+**Seeing a mod (not a rule, how it can work).** A cloud session cannot see a mod the way PM shows it:
+PM draws it in a sealed frame on its own web engine (WebKitGTK on Linux), with the person's real data,
+and the browser on the cloud machine is neither. Tests and a build prove the code, not how the page
+looks and feels. So when work on a mod is ready, the maintainer can fetch the branch on his own
+computer, start a development build, run `just build-mods`, and load `mods/<id>/dist` through
+Settings > Developer > "Load a test mod", to see how it looks and works before it merges or is
+published. Make that easy: say in the pull request what to look at, what to try, and anything you
+could not check.
+
 ## Conventions
 
 - Match the surrounding style; keep comments purposeful (the *why*, not the *what*).
