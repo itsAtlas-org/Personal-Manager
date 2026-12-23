@@ -486,6 +486,74 @@ pub fn build(conn: &Connection, scope: &ExportScope, timeline: bool) -> Result<E
     })
 }
 
+// --- the table ------------------------------------------------------------------------------------------------------
+
+/// One person as a row of "Copy as table": the few things a spreadsheet gets. The page lays the
+/// table out and puts it on the clipboard. Never notes, never the timeline.
+#[derive(Clone, Serialize)]
+pub struct TableRow {
+    pub name: String,
+    pub phones: Vec<String>,
+    pub emails: Vec<String>,
+    /// The current jobs' organisations and titles.
+    pub companies: Vec<String>,
+    pub titles: Vec<String>,
+    pub addresses: Vec<String>,
+    /// `YYYY-MM-DD` or `--MM-DD`.
+    pub birthday: Option<String>,
+    pub labels: Vec<String>,
+}
+
+impl std::fmt::Debug for TableRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TableRow").finish_non_exhaustive()
+    }
+}
+
+/// The rows for these people, in the order asked for (the list's order). Anyone in Trash, or gone
+/// since the list was read, is left out.
+pub fn table_rows(conn: &Connection, ids: &[i64]) -> Result<Vec<TableRow>> {
+    let present: std::collections::HashSet<i64> = scope_ids(conn, &ExportScope::Ids(ids.to_vec()))?
+        .into_iter()
+        .collect();
+    let mut rows = Vec::with_capacity(present.len());
+    for id in ids.iter().filter(|id| present.contains(id)) {
+        let person = get_person_core(conn, *id)?;
+        let of = |kind: &str| -> Vec<String> {
+            person
+                .details
+                .iter()
+                .filter(|d| d.kind == kind && !d.value.is_empty())
+                .map(|d| d.value.clone())
+                .collect()
+        };
+        let jobs = || {
+            person
+                .details
+                .iter()
+                .filter(|d| d.kind == "work" && d.is_current)
+        };
+        rows.push(TableRow {
+            name: person.display_name.clone(),
+            phones: of("phone"),
+            emails: of("email"),
+            companies: jobs()
+                .map(|d| d.value.clone())
+                .filter(|v| !v.is_empty())
+                .collect(),
+            titles: jobs()
+                .filter_map(|d| d.parts.as_ref()?.get("title")?.as_str())
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+                .collect(),
+            addresses: of("address"),
+            birthday: person.born_on.clone(),
+            labels: person.labels.iter().map(|l| l.name.clone()).collect(),
+        });
+    }
+    Ok(rows)
+}
+
 // --- writing --------------------------------------------------------------------------------------------------------
 
 /// `stem.ext` in `dir`, or the first `stem-N.ext` that doesn't replace a file already there. It

@@ -97,7 +97,7 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   collide and a rename never loses anyone: names, emails, phones, addresses, socials, work and
   school, a birthday (a 29 February one asks which day to mark in other years), where you met,
   and the projects they belong to. Import a vCard file from your phone or iCloud, export one any
-  time, merge duplicates (with Undo), and keep a timeline of when you met. After a meeting with
+  time or copy people as a table into a spreadsheet, merge duplicates (with Undo), and keep a timeline of when you met. After a meeting with
   guests PM asks who you met, and remembers. Deleting someone keeps them in a 30-day Trash.
   Link a Google account to copy its contacts in once, or keep them in sync: PM keeps its own
   copy, sends your changes back only after a separate switch, deletes a Google contact only when

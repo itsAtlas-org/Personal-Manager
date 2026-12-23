@@ -1985,3 +1985,47 @@ fn the_consts_are_the_spec_vocabulary() {
     assert_eq!(INTERACTION_KINDS, ["met", "call", "message", "note"]);
     assert_eq!(PROMPT_ANSWERS, ["logged", "skipped", "series_skipped"]);
 }
+
+#[test]
+fn table_rows_follow_the_order_asked_for_and_leave_out_trash() {
+    let (_dir, conn) = store();
+    let mut d = draft("Ada", "Example");
+    d.born_on = Some("--04-15".into());
+    d.details = vec![
+        detail("phone", "+44 20 7946 0000"),
+        detail("phone", "+1 555 0100"),
+        detail("email", "ada@example.org"),
+        detail("address", "1 Example Street\nExampleton"),
+        DetailDraft {
+            parts: Some(json!({ "title": "Engineer" })),
+            is_current: true,
+            ..detail("work", "Example Ltd")
+        },
+        DetailDraft {
+            parts: Some(json!({ "title": "Intern" })),
+            is_current: false,
+            ..detail("work", "Old Sample Co")
+        },
+    ];
+    let ada = create_person(&conn, &d).unwrap();
+    let ben = person(&conn, "Ben", "Sample");
+    let gone = person(&conn, "Cal", "Placeholder");
+    let friends = create_label(&conn, "Friends").unwrap();
+    label_people(&conn, &[ada], friends).unwrap();
+    trash_people(&conn, &[gone], &[]).unwrap();
+
+    let rows = crate::people::export::table_rows(&conn, &[ben, gone, 9999, ada]).unwrap();
+    assert_eq!(
+        rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["Ben Sample", "Ada Example"]
+    );
+    let a = &rows[1];
+    assert_eq!(a.phones, ["+44 20 7946 0000", "+1 555 0100"]);
+    assert_eq!(a.emails, ["ada@example.org"]);
+    assert_eq!(a.addresses, ["1 Example Street\nExampleton"]);
+    // A job that ended isn't their company now.
+    assert_eq!(a.companies, ["Example Ltd"]);
+    assert_eq!(a.titles, ["Engineer"]);
+    assert_eq!(a.birthday.as_deref(), Some("--04-15"));
+    assert_eq!(a.labels, ["Friends"]);
+}

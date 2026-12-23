@@ -2258,6 +2258,7 @@ pub fn run() {
             commands::commit_vcard_import,
             commands::discard_vcard_preview,
             commands::export_people,
+            commands::people_table_rows,
             commands::search_people,
             commands::people_guest_matches,
             commands::search_places,

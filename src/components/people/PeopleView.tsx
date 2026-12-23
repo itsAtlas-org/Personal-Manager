@@ -59,6 +59,7 @@ import { duplicatesButtonLabel, mergedNotice } from "../../lib/peopleMerge";
 import {
   headerExportChoices,
   importSources,
+  peopleCount,
   selectionExportChoice,
   type ExportChoice,
   type ImportSource,
@@ -86,6 +87,7 @@ import { GoogleDeleteTick } from "./GoogleDeleteTick";
 import { EntryDialog } from "./EntryDialog";
 import { OwedList } from "./OwedList";
 import { PersonTimeline } from "./PersonTimeline";
+import { ExportMenu } from "./ExportMenu";
 import { ExportPeopleDialog } from "./ExportPeopleDialog";
 import { ImportVcardDialog } from "./ImportVcardDialog";
 import { LabelNameDialog, LabelPicker } from "./LabelPicker";
@@ -709,6 +711,17 @@ export function PeopleView({
     setDeletingEntry(null);
   }
 
+  // --- Copy as table -----------------------------------------------------------------------------------------
+  function copiedTable(people: number) {
+    setProblem(null);
+    setNote(`Copied ${peopleCount(people)} as a table.`);
+  }
+
+  function tableNotCopied() {
+    setNote(null);
+    setProblem("PM couldn't copy the table. Nothing was copied.");
+  }
+
   // --- selecting ---------------------------------------------------------------------------------------------
   function extendTo(id: number, from: number | null) {
     const span = idsBetween(rows, from, id);
@@ -840,6 +853,34 @@ export function PeopleView({
         : "Nobody here yet. Add someone, or import a vCard file from your phone or iCloud."
       : EMPTY_WORDS[typeof filter === "object" ? "Label" : filter];
 
+  // What just happened, or went wrong. Above the list; above the duplicate review while that stands
+  // in the panes' place, since the header's buttons stay usable there.
+  const notices = (
+    <>
+      {note && (
+        <Callout tone="info" variant="strip" size="sm" body="ink" live>
+          {note}
+        </Callout>
+      )}
+      {(problem || (data.failed && !data.loading)) && (
+        <Callout tone="danger" variant="strip" size="sm">
+          <span>{problem ?? "PM couldn't read your people just now."}</span>{" "}
+          {problem ? (
+            // A failed write isn't repeated for you: the list is already re-read, so the
+            // message only needs to go away.
+            <Button variant="tertiary" size="xs" onClick={() => setProblem(null)}>
+              Dismiss
+            </Button>
+          ) : (
+            <Button variant="tertiary" size="xs" onClick={reload}>
+              Try again
+            </Button>
+          )}
+        </Callout>
+      )}
+    </>
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-3">
@@ -921,12 +962,20 @@ export function PeopleView({
           {/* Nothing in Trash is exported, so its view has no Export…; every other view offers
               everyone, and a label's view offers that label's people first. */}
           {!inTrash && (
-            <Button
-              variant="secondary"
+            <ExportMenu
               size="md"
-              className="shrink-0"
-              data-help="people-export"
-              onClick={() =>
+              // Those ticked, else what the list shows now. A list still loading or failed isn't
+              // "what it shows".
+              ids={
+                selected.length > 0
+                  ? selected.map((r) => r.id)
+                  : data.settled && !data.failed
+                    ? rows.map((r) => r.id)
+                    : []
+              }
+              unready={data.failed ? "failed" : data.settled ? undefined : "reading"}
+              ticked={selected.length > 0}
+              onVcard={() =>
                 setExporting(
                   headerExportChoices(
                     filter,
@@ -939,9 +988,9 @@ export function PeopleView({
                   ),
                 )
               }
-            >
-              Export…
-            </Button>
+              onCopied={copiedTable}
+              onFailed={tableNotCopied}
+            />
           )}
           {dupesButton && (
             <Button
@@ -958,6 +1007,7 @@ export function PeopleView({
         </div>
       </header>
 
+      {showDupes && notices}
       {showDupes && (
         <DuplicatePeoplePanel
           report={dupes.report}
@@ -1050,27 +1100,7 @@ export function PeopleView({
               People in Trash are deleted for good after 30 days.
             </p>
           )}
-          {note && (
-            <Callout tone="info" variant="strip" size="sm" body="ink" live>
-              {note}
-            </Callout>
-          )}
-          {(problem || (data.failed && !data.loading)) && (
-            <Callout tone="danger" variant="strip" size="sm">
-              <span>{problem ?? "PM couldn't read your people just now."}</span>{" "}
-              {problem ? (
-                // A failed write isn't repeated for you: the list is already re-read, so the
-                // message only needs to go away.
-                <Button variant="tertiary" size="xs" onClick={() => setProblem(null)}>
-                  Dismiss
-                </Button>
-              ) : (
-                <Button variant="tertiary" size="xs" onClick={reload}>
-                  Try again
-                </Button>
-              )}
-            </Callout>
-          )}
+          {!showDupes && notices}
 
           {/* A provider signed PM out of Contacts for an account: syncing waits, nothing in PM changes. */}
           {contacts.statuses
@@ -1176,14 +1206,14 @@ export function PeopleView({
                       Merge…
                     </Button>
                   )}
-                  <Button
-                    variant="secondary"
+                  <ExportMenu
                     size="xs"
-                    data-help="people-export"
-                    onClick={() => setExporting([selectionExportChoice(selected.map((r) => r.id))])}
-                  >
-                    Export…
-                  </Button>
+                    ids={selected.map((r) => r.id)}
+                    ticked
+                    onVcard={() => setExporting([selectionExportChoice(selected.map((r) => r.id))])}
+                    onCopied={copiedTable}
+                    onFailed={tableNotCopied}
+                  />
                   <Button variant="danger" size="xs" onClick={() => void askTrash(selected)}>
                     Move to Trash
                   </Button>

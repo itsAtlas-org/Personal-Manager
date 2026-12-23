@@ -74,7 +74,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-export": {
     title: "Exporting people",
-    body: "Export writes people to a vCard file (.vcf) you can open in any address book or phone. Use it from the header for everyone, from a label for that label's people, or from the selection bar for the people you ticked. PM asks where to save the file; it never writes anywhere else. Tick Include the timeline to also get a spreadsheet file, people-timeline.csv, with one row for each person and each time you met. People in Trash are left out. A file exported from PM and imported again adds nobody twice.",
+    body: "Export writes people to a vCard file (.vcf) you can open in any address book or phone. Use it from the header for everyone, from a label for that label's people, or from the selection bar for the people you ticked. PM asks where to save the file; it never writes anywhere else. Tick Include the timeline to also get a spreadsheet file, people-timeline.csv, with one row for each person and each time you met. People in Trash are left out. A file exported from PM and imported again adds nobody twice. Copy as table, in the same menu, writes no file: it puts the people you ticked, or else the ones the list shows, on your clipboard as a table to paste into a spreadsheet, a document or a Pinboard note.",
   },
   "people-timeline": {
     title: "A person's timeline",

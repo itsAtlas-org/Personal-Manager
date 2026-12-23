@@ -33,7 +33,7 @@ use crate::calendar::Attendee;
 use crate::error::{Error, Result};
 use crate::people::address_format::{self, PlaceMatch};
 use crate::people::dupes::DupesReport;
-use crate::people::export::{ExportDone, ExportScope};
+use crate::people::export::{ExportDone, ExportScope, TableRow};
 use crate::people::import::{ImportOptions, ImportPreview, ImportResult};
 use crate::people::meet::{EventGuests, MeetingAnswer, MeetingAnswered, OwedMeeting, PersonRef};
 use crate::people::merge::{MergeChoices, MergeDone, MergePreview};
@@ -719,6 +719,20 @@ pub async fn export_people(
     Ok(Some(done))
 }
 
+/// The rows for "Copy as table": these people, in this order, for the page to put on the
+/// clipboard. The user's own copy of their own address book, like the export: nothing is written,
+/// sent or logged. Async, so reading thousands of people doesn't hold the window.
+#[tauri::command]
+pub async fn people_table_rows(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    ids: Vec<i64>,
+) -> Result<Vec<TableRow>> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    people::export::table_rows(&conn, &ids)
+}
+
 // --- the timeline (main window) ------------------------------------------------------------------------------
 
 /// One page of a person's timeline, newest first. `before` is the previous page's `next`.
@@ -900,6 +914,7 @@ mod tests {
         ("commit_vcard_import", Tier::Main),
         ("discard_vcard_preview", Tier::Main),
         ("export_people", Tier::Main),
+        ("people_table_rows", Tier::Main),
         ("list_timeline", Tier::Main),
         ("add_interaction", Tier::Main),
         ("update_interaction", Tier::Main),
@@ -925,6 +940,7 @@ mod tests {
         "pick_vcard_and_preview",
         "discard_vcard_preview",
         "export_people",
+        "people_table_rows",
         "list_timeline",
     ];
 

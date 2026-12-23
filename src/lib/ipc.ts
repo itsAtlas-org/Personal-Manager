@@ -185,6 +185,7 @@ import type {
   MergeDone,
   PeopleExportDone,
   PeopleExportScope,
+  PeopleTableRow,
   PeopleFilter,
   PeopleImportOptions,
   PeopleImportPreview,
@@ -1557,6 +1558,10 @@ export const discardVcardPreview = (previewId: string) =>
  *  backend opens the save dialog. Resolves to `null` when it is cancelled. */
 export const exportPeople = (scope: PeopleExportScope, timeline: boolean) =>
   invoke<PeopleExportDone | null>("export_people", { scope, timeline });
+
+/** These people's rows for "Copy as table", in the order asked for. */
+export const peopleTableRows = (ids: number[]) =>
+  invoke<PeopleTableRow[]>("people_table_rows", { ids });
 
 /** Fire after any people write, from any surface. The People tab debounces its refetch. */
 export const onPeopleChanged = (handler: () => void): Promise<UnlistenFn> =>

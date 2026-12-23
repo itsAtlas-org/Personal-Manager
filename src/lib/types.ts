@@ -4708,6 +4708,19 @@ export interface PeopleImportResult {
   google_review?: number;
 }
 
+/** One person as "Copy as table" gets them (`people::export::TableRow`). */
+export interface PeopleTableRow {
+  name: string;
+  phones: string[];
+  emails: string[];
+  companies: string[];
+  titles: string[];
+  addresses: string[];
+  /** `YYYY-MM-DD`, or `--MM-DD` when the year is unknown. */
+  birthday: string | null;
+  labels: string[];
+}
+
 /** Who an export covers (`people::export::ExportScope`). */
 export type PeopleExportScope = "All" | { Label: number } | { Ids: number[] };
 
