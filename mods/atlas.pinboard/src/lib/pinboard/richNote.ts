@@ -19,6 +19,7 @@
 
 import { Schema, type Mark, type Node as PMNode } from "prosemirror-model";
 import { tableNodes } from "prosemirror-tables";
+import { CELL_BOX_RE } from "./cellMarkers";
 import { fenceBlocks } from "./noteFences";
 import { inlineSpans, type InlineSpan } from "./livePreview";
 import { canOpenLink } from "./links";
@@ -95,6 +96,27 @@ export const noteSchema = new Schema({
     table_cell: tables.table_cell,
     table_header: tables.table_header,
     text: { group: "inline" },
+    // The tickable box at the start of a table cell (see cellMarkers). `state` is the character
+    // between its brackets and `gap` the space after it, so a cell comes back byte for byte.
+    cell_box: {
+      group: "inline",
+      inline: true,
+      atom: true,
+      selectable: false,
+      marks: "",
+      attrs: { state: { default: " " }, gap: { default: "" } },
+      leafText: (n) => `[${n.attrs.state as string}] `,
+      toDOM: (n) => ["span", { "data-cell-box": n.attrs.state as string }],
+      parseDOM: [
+        {
+          tag: "span[data-cell-box]",
+          getAttrs: (el) => {
+            const state = el.getAttribute("data-cell-box");
+            return { state: state === "x" || state === "X" ? state : " " };
+          },
+        },
+      ],
+    },
   },
   marks: {
     link: {
@@ -202,6 +224,16 @@ function inlineNodes(text: string): PMNode[] {
   return nodes;
 }
 
+/** A table cell's content: its box, when it starts with one, then its text. */
+function cellNodes(text: string): PMNode[] {
+  const box = CELL_BOX_RE.exec(text);
+  if (!box) return inlineNodes(text);
+  return [
+    S.nodes.cell_box.create({ state: box[1], gap: box[2] }),
+    ...inlineNodes(text.slice(box[0].length)),
+  ];
+}
+
 const para = (text: string, prefix: string | null = null) =>
   S.nodes.paragraph.create({ prefix }, inlineNodes(text));
 
@@ -291,7 +323,7 @@ export function parseNote(text: string): PMNode {
               Array.from({ length: cols }, (_, c) =>
                 (r === 0 ? S.nodes.table_header : S.nodes.table_cell).create(
                   null,
-                  inlineNodes(unescapeCell(row[c] ?? "")),
+                  cellNodes(unescapeCell(row[c] ?? "")),
                 ),
               ),
             ),
@@ -402,6 +434,12 @@ function expelSpaces(node: PMNode): { text: string; marks: readonly Mark[] }[] {
 
 /** A block's inline content as Markdown. */
 export function inlineText(node: PMNode): string {
+  const box = node.firstChild;
+  if (box?.type === S.nodes.cell_box) {
+    const rest = inlineText(node.cut(box.nodeSize));
+    const gap = (box.attrs.gap as string) || (rest && !/^\s/.test(rest) ? " " : "");
+    return `[${box.attrs.state as string}]${gap}${rest}`;
+  }
   let out = "";
   const active: Mark[] = [];
   for (const { text, marks } of expelSpaces(node)) {

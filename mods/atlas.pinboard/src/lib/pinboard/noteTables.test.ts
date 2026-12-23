@@ -11,7 +11,7 @@ import {
   tableLineMask,
   unescapeCell,
 } from "./noteTables";
-import { toRenderMarkdown } from "./notesMarkdown";
+import { applyLineMarker, toRenderMarkdown } from "./notesMarkdown";
 
 const GRID_2x3 = ["|     |     |", "| --- | --- |", "|     |     |", "|     |     |"].join("\n");
 
@@ -182,5 +182,54 @@ describe("tables through toRenderMarkdown", () => {
   it("leaves a lone pipe line as prose", () => {
     expect(tableLineMask(["| just a line"])).toEqual([false]);
     expect(toRenderMarkdown("| just a line")).toBe("| just a line  ");
+  });
+});
+
+describe("list buttons in the Markdown editor, in a table", () => {
+  const note = "intro\n| a   | b   |\n| --- | --- |\n| c   | d   |";
+  const caret = note.indexOf("d");
+
+  it("marks the cell with the cursor and leaves the table whole", () => {
+    const on = applyLineMarker(note, caret, caret, "checkbox");
+    expect(on.text).toBe("intro\n| a   | b     |\n| --- | ----- |\n| c   | [ ] d |");
+    expect(on.text.slice(0, on.selStart).endsWith("[ ] d")).toBe(true);
+    expect(applyLineMarker(on.text, on.selStart, on.selEnd, "checkbox").text).toBe(note);
+    expect(applyLineMarker(on.text, on.selStart, on.selEnd, "bullet").text).toContain("| • d |");
+    expect(applyLineMarker(note, caret, caret, "number").text).toContain("| 1. d |");
+  });
+
+  it("changes nothing where the cell isn't clear, or for a heading or quote", () => {
+    const delim = note.indexOf("---");
+    const cases = [
+      [caret, delim],
+      [delim, delim],
+      [note.indexOf("c"), caret],
+      [0, caret],
+    ];
+    for (const [a, b] of cases) {
+      const [from, to] = a < b ? [a, b] : [b, a];
+      expect(applyLineMarker(note, from, to, "bullet").text).toBe(note);
+    }
+    expect(applyLineMarker(note, caret, caret, "heading").text).toBe(note);
+    expect(applyLineMarker(note, caret, caret, "quote").text).toBe(note);
+  });
+});
+
+describe("a cell's own leading number, in the Markdown editor", () => {
+  const press = (cell: string, kind: "bullet" | "number" | "checkbox") => {
+    const note = `| h |\n| --- |\n| ${cell} |`;
+    const at = note.length - 2;
+    return applyLineMarker(note, at, at, kind).text.split("\n")[2].slice(2, -2).trimEnd();
+  };
+
+  it("stays unless it is 1., and a link or bold label is never a marker", () => {
+    expect(press("2024. Budget", "checkbox")).toBe("[ ] 2024. Budget");
+    expect(press("2. x", "number")).toBe("1. 2. x");
+    expect(press("1. x", "number")).toBe("x");
+    expect(press("1. x", "bullet")).toBe("• x");
+    expect(press("[1. Intro](https://example.org)", "checkbox")).toBe(
+      "[ ] [1. Intro](https://example.org)",
+    );
+    expect(press("**1. Intro**", "number")).toBe("1. **1. Intro**");
   });
 });

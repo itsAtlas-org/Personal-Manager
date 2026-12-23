@@ -18,6 +18,7 @@
 // then the pipe rows under it. A lone line that happens to start with "|" is prose. Fenced code is
 // skipped, for the reason notesMarkdown's fenceMask gives: inside a fence a line means only itself.
 
+import { cellMarker, cellMarkerText, countsFromOne, type CellMarkerKind } from "./cellMarkers";
 import { fenceMask } from "./noteFences";
 import type { TextEdit } from "./notesMarkdown";
 
@@ -312,6 +313,31 @@ export function tableEnter(value: string, caret: number): TextEdit | null {
   }
   rows.splice(row + 1, 0, Array(cols).fill(""));
   return rewrite(lines, table, rows, row + 1, 0, false);
+}
+
+/** A list button in the Markdown editor with the caret in a table: that one cell's marker on or off
+ *  (see cellMarkers). Null when it isn't clear which cell is meant (the selection spans two, or the
+ *  delimiter row), so the caller leaves the table as it is. */
+export function markCell(
+  value: string,
+  selStart: number,
+  selEnd: number,
+  kind: CellMarkerKind,
+): TextEdit | null {
+  const at = locate(value, selStart);
+  const end = locate(value, selEnd);
+  if (!at || !end || at.row !== end.row || at.col !== end.col) return null;
+  const line = lineAt(value, selStart).line;
+  if (line !== lineAt(value, selEnd).line || line === at.table.start + 1) return null;
+  const { lines, table, row, col, cols } = at;
+  const rows = table.rows.map((r) => padRow(r, cols));
+  const cell = rows[row][col];
+  const marker = cellMarker(cell, countsFromOne([cell]));
+  const rest = cell.slice(marker?.length ?? 0);
+  rows[row][col] = marker?.kind === kind ? rest : cellMarkerText(kind) + rest;
+  const edit = rewrite(lines, table, rows, row, col, false);
+  const caret = edit.selStart + rows[row][col].length;
+  return { text: edit.text, selStart: caret, selEnd: caret };
 }
 
 /** Where cell (`row`, `col`) of the note's `tableIndex`-th table starts in the source — row 0 is the

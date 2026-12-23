@@ -30,8 +30,9 @@
 // round bullets still came out as "-" the transform would read its own output back as dash points.
 
 import { DASH_MARKER } from "../markdownDashLists";
+import { CELL_BOX_RE } from "./cellMarkers";
 import { fenceMask } from "./noteFences";
-import { tableLineMask } from "./noteTables";
+import { findTables, markCell, tableLineMask, unescapeCell } from "./noteTables";
 
 /** One marker match on a single line: the leading indent, the marker token (no trailing space),
  *  and the content after it. */
@@ -358,25 +359,36 @@ export interface ChecklistLine {
 }
 
 /**
- * The note's checklist, in line order: every line that renders as a tickable box — both dialects,
- * fenced code skipped — exactly what {@link countTasks} counts, so "N checklist items" names the boxes
- * the user can see. Each title has its inline marks (`**`, `*`, `~~`, `` ` ``) stripped, since a task
- * title is plain text, and its spaces collapsed and trimmed. A box with nothing after it is not a task
- * and is left out. Nesting is not kept: an indented item becomes a task like any other.
+ * The note's checklist, in order: every box the user can see — the lines {@link countTasks} counts
+ * (both dialects, fenced code skipped) and the boxes in table cells, row by row. Each title has its
+ * inline marks (`**`, `*`, `~~`, `` ` ``) stripped, since a task title is plain text, and its spaces
+ * collapsed and trimmed. A box with nothing after it is not a task and is left out. Nesting is not
+ * kept: an indented item becomes a task like any other.
  */
 export function checklistItems(raw: string): ChecklistLine[] {
   const lines = raw.split("\n");
   const code = fenceMask(lines);
   const out: ChecklistLine[] = [];
-  lines.forEach((line, i) => {
-    if (code[i]) return;
-    const m = NOTE_TASK_RE.exec(line) ?? GFM_TASK_RE.exec(line);
-    if (!m) return;
-    const title = m[4]
+  const add = (mark: string, text: string) => {
+    const title = text
       .replace(/\*\*|~~|`|\*/g, "")
       .replace(/\s+/g, " ")
       .trim();
-    if (title) out.push({ title, checked: m[2].toLowerCase() === "x" });
+    if (title) out.push({ title, checked: mark.toLowerCase() === "x" });
+  };
+  // Each table row's cells, by the line the row is on.
+  const cells = new Map<number, string[]>();
+  for (const t of findTables(lines))
+    t.rows.forEach((row, r) => cells.set(r === 0 ? t.start : t.start + 1 + r, row));
+  lines.forEach((line, i) => {
+    if (code[i]) return;
+    for (const cell of cells.get(i) ?? []) {
+      const text = unescapeCell(cell);
+      const box = CELL_BOX_RE.exec(text);
+      if (box) add(box[1], text.slice(box[0].length));
+    }
+    const m = NOTE_TASK_RE.exec(line) ?? GFM_TASK_RE.exec(line);
+    if (m) add(m[2], m[4]);
   });
   return out;
 }
@@ -458,6 +470,18 @@ export function applyLineMarker(
   kind: LineMarkerKind,
 ): TextEdit {
   const { blockStart, blockEnd, lines, collapsed } = selectedLines(value, selStart, selEnd);
+
+  // A marker written before a table row's "|" would break the table. In one, a list button works on
+  // the cell with the cursor, and otherwise the note is left as it is.
+  const table = tableLineMask(value.split("\n"));
+  const first = value.slice(0, blockStart).split("\n").length - 1;
+  if (lines.some((_, i) => table[first + i])) {
+    const cell =
+      kind === "bullet" || kind === "number" || kind === "checkbox"
+        ? markCell(value, selStart, selEnd, kind)
+        : null;
+    return cell ?? { text: value, selStart, selEnd };
+  }
 
   const nonBlank = lines.filter((l) => l.trim() !== "");
   const allMarked = nonBlank.length > 0 && nonBlank.every((l) => markerLen(l, kind) > 0);
