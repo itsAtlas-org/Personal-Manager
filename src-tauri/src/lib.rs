@@ -2265,6 +2265,8 @@ pub fn run() {
             commands::switch_contacts_to_copy_once,
             commands::stop_contacts_syncing,
             commands::forget_contacts_links,
+            commands::pause_contacts_syncing,
+            commands::choose_contacts_lists,
             commands::contacts_sync_status,
             commands::sync_contacts_now,
             commands::sync_contacts_if_due,

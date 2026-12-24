@@ -1420,6 +1420,17 @@ export type ContactsMode = "once" | "live";
  *  permission to change contacts. Sending belongs to Keep in sync: any other mode reads `off`. */
 export type ContactsSending = "off" | "on" | "paused" | "needs_consent";
 
+/** What an account does with its lists (Google's contact groups, iCloud's lists), which are PM's
+ *  labels: keep them in step, copy them once, or leave them alone. */
+export type ContactsListsMode = "keep" | "once" | "off";
+
+/** An account's Lists choice (`contacts_accounts::ListsChoice`). */
+export interface ContactsLists {
+  mode: ContactsListsMode;
+  /** The day (`YYYY-MM-DD`) a `"once"` copy finished; `null` while it is owed, and otherwise. */
+  copied: string | null;
+}
+
 /** One account Contacts knows (`contacts_accounts::ContactsAccount`). */
 export interface ContactsAccount {
   /** The provider's word (`google`): with the address, the account's identity, since two providers
@@ -1438,6 +1449,9 @@ export interface ContactsAccount {
   links: number;
   /** Links to Google labels. */
   label_links: number;
+  /** Since when Sync is Paused (an ISO instant); `null` when it is On. */
+  paused_since: string | null;
+  lists: ContactsLists;
 }
 
 /** What linking an account did. */
@@ -1517,6 +1531,8 @@ export interface ContactsSyncStatus {
   syncing: boolean;
   /** The People API isn't turned on: the sentence that says where to turn it on. */
   error: string | null;
+  /** Since when Sync is Paused (an ISO instant); `null` when it is On. */
+  paused_since: string | null;
 }
 
 /** One question both sides answered differently (`people_google::merge::Conflict`). `field` is a

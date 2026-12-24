@@ -102,6 +102,7 @@ import type {
   AppleAccount,
   AppleRelease,
   ContactsAccount,
+  ContactsListsMode,
   ContactsMode,
   LinkedApple,
   ContactsSyncStatus,
@@ -1614,6 +1615,26 @@ export const stopContactsSyncing = (email: string) =>
 export const forgetContactsLinks = (email: string) =>
   invoke<ForgotContactsLinks>("forget_contacts_links", { email });
 
+/** Turn an account's Sync to Paused or back On, for either provider. Paused: nothing is read or
+ *  sent, and everything stays. On: read at once. `holdSending` leaves sending Paused on the way back
+ *  (changes waited and the user said "Not now"). */
+export const pauseContactsSyncing = (
+  provider: string,
+  email: string,
+  paused: boolean,
+  holdSending = false,
+) => invoke<ContactsAccount>("pause_contacts_syncing", { provider, email, paused, holdSending });
+
+/** What an account does with its lists, for either provider. Choosing `"once"` again copies them
+ *  again. A Copy once contacts account takes `"keep"` (copy the lists too) or `"off"`. `holdSending`
+ *  leaves sending Paused (`"keep"` would send label changes, and the user said "Not now"). */
+export const chooseContactsLists = (
+  provider: string,
+  email: string,
+  mode: ContactsListsMode,
+  holdSending = false,
+) => invoke<ContactsAccount>("choose_contacts_lists", { provider, email, mode, holdSending });
+
 // Apple (iCloud) accounts. Every command is the main window's, and the ones that sign in or out are the
 // vault owner's. PM reads iCloud and sends nothing to it. The app-specific password goes in as the
 // argument of `linkIcloudAccount` / `relinkIcloudAccount` once and is never returned: no answer holds it,
@@ -1678,9 +1699,10 @@ export const listContactsChangesToCheck = () =>
 // fence). Main window only.
 
 /** How many changes (and deletes among them) wait to be sent for an account: turning sending on
- *  with any waiting asks first, and the confirm counts the deletes. */
-export const contactsWaitingChanges = (email: string) =>
-  invoke<ContactsWaitingChanges>("contacts_waiting_changes", { email });
+ *  with any waiting asks first, and the confirm counts the deletes. `listsKept` asks what would wait
+ *  if the account's lists were kept in sync from now on, before that is chosen. */
+export const contactsWaitingChanges = (email: string, listsKept = false) =>
+  invoke<ContactsWaitingChanges>("contacts_waiting_changes", { email, listsKept });
 
 /** Answer a "same field changed" question: Keep PM's, Use Google's, or Keep both. */
 export const answerContactsConflict = (

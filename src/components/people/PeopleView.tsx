@@ -97,7 +97,7 @@ import { PersonEditor } from "./PersonEditor";
 import { PersonRecord } from "./PersonRecord";
 import { SelectionBar } from "./SelectionBar";
 import { UndoStrip, useUndoNotices, useUndoShortcut } from "./UndoStrip";
-import { sendingAddresses, useContactsState } from "./useContactsState";
+import { gateOf, sendingAddresses, useContactsState } from "./useContactsState";
 import { useContactsWrites } from "./useContactsWrites";
 import { usePeopleData } from "./usePeopleData";
 import { usePeopleDupes } from "./usePeopleDupes";
@@ -1111,7 +1111,7 @@ export function PeopleView({
             ))}
           <ChangesToCheck
             changes={contacts.changes}
-            isSendingFor={contacts.isSendingFor}
+            gateFor={(provider, acct) => gateOf(contacts, provider, acct)}
             showPerson
             onAnswered={() => {
               contacts.reload();

@@ -22,6 +22,8 @@ const ipc = vi.hoisted(() => ({
   forgetIcloudContactsLinks: vi.fn(),
   switchIcloudContactsToCopyOnce: vi.fn(),
   syncIcloudContactsNow: vi.fn(),
+  pauseContactsSyncing: vi.fn(),
+  chooseContactsLists: vi.fn(),
 }));
 // What a pass that changed someone tells the page.
 const people = vi.hoisted(() => ({ changed: () => {} }));
@@ -63,6 +65,8 @@ const account = (over: Partial<ContactsAccount> = {}): ContactsAccount => ({
   sending: "off",
   links: 2,
   label_links: 0,
+  paused_since: null,
+  lists: { mode: "keep", copied: null },
   ...over,
 });
 
@@ -87,6 +91,7 @@ const status = (over: Partial<ContactsSyncStatus> = {}): ContactsSyncStatus => (
   backing_off: false,
   syncing: false,
   error: null,
+  paused_since: null,
   ...over,
 });
 
@@ -128,6 +133,8 @@ beforeEach(() => {
     forgotten: { people: 2, labels: 0 },
   });
   ipc.syncIcloudContactsNow.mockResolvedValue([]);
+  ipc.pauseContactsSyncing.mockResolvedValue(account());
+  ipc.chooseContactsLists.mockResolvedValue(account());
 });
 afterEach(cleanup);
 
@@ -203,7 +210,7 @@ describe("linking an Apple account", () => {
 describe("a linked Apple account", () => {
   it("shows its mode and Sync now, and no sending switch", async () => {
     await show([apple()], [account()], [status()]);
-    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByRole("switch", { name: /Send my PM changes/ })).toBeNull();
     expect((screen.getByRole("radio", { name: /Keep in sync/ }) as HTMLInputElement).checked).toBe(
       true,
     );
@@ -317,13 +324,19 @@ describe("a linked Apple account", () => {
   it("stops, forgets and unlinks each after a question", async () => {
     await show([apple()], [account()], [status()]);
     await press(`Actions for ${ID}`);
-    await press("Stop syncing");
-    await press("Stop syncing", screen.getByRole("dialog"));
+    await press("Remove…");
+    // Calendars aren't read yet, so the password simply goes.
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "PM deletes its copy of the app-specific password; delete it at account.apple.com too.",
+    );
+    await press("Remove", screen.getByRole("dialog"));
     expect(ipc.stopIcloudContacts).toHaveBeenCalledWith(ID);
 
     await press(`Actions for ${ID}`);
-    await press("Forget this account’s links");
-    await press("Forget links", screen.getByRole("dialog"));
+    await press("Remove…");
+    fireEvent.click(screen.getByRole("radio", { name: /Forget the links too/ }));
+    expect(screen.getByRole("dialog").textContent).not.toContain("delete still waiting");
+    await press("Remove", screen.getByRole("dialog"));
     expect(ipc.forgetIcloudContactsLinks).toHaveBeenCalledWith(ID);
     expect(screen.getByText(/PM forgot 2 links to iCloud contacts/)).toBeTruthy();
 
@@ -398,8 +411,8 @@ describe("a linked Apple account", () => {
     // An action fails too; then a read works, which answers for the read's error and no other.
     ipc.stopIcloudContacts.mockRejectedValue("PM couldn't open the keychain.");
     await press(`Actions for ${ID}`);
-    await press("Stop syncing");
-    await press("Stop syncing", screen.getByRole("dialog"));
+    await press("Remove…");
+    await press("Remove", screen.getByRole("dialog"));
     ipc.icloudAccountsStatus.mockResolvedValue([apple()]);
     ipc.contactsGoogleStatus.mockResolvedValue([account()]);
     people.changed();
@@ -421,5 +434,30 @@ describe("a linked Apple account", () => {
     await show([], [account({ provider: "google", email: "me@example.com" })]);
     expect(screen.queryByText("me@example.com")).toBeNull();
     expect(screen.getByRole("button", { name: "Link an Apple account" })).toBeTruthy();
+  });
+});
+
+describe("an Apple account's Sync switch and Lists choice", () => {
+  it("pauses and resumes under its own provider, asking nothing", async () => {
+    await show([apple()], [account()], [status()]);
+    fireEvent.click(screen.getByRole("switch", { name: "Sync" }));
+    await act(async () => {});
+    expect(ipc.pauseContactsSyncing).toHaveBeenCalledWith("icloud", ID, true);
+    cleanup();
+    await show([apple()], [account({ paused_since: "2026-12-18T12:00:00Z" })], [status()]);
+    fireEvent.click(screen.getByRole("switch", { name: "Sync" }));
+    await act(async () => {});
+    expect(ipc.pauseContactsSyncing).toHaveBeenLastCalledWith("icloud", ID, false);
+  });
+
+  // PM sends nothing to iCloud yet, so no choice may say labels go there.
+  it("promises only that iCloud's lists come in", async () => {
+    await show([apple()], [account()], [status()]);
+    const group = screen.getByRole("group", { name: "Lists" });
+    expect(group.textContent).toContain("PM doesn't send labels to iCloud.");
+    expect(group.textContent).not.toContain("go to");
+    fireEvent.click(within(group).getByRole("radio", { name: /Copy the lists once/ }));
+    await act(async () => {});
+    expect(ipc.chooseContactsLists).toHaveBeenCalledWith("icloud", ID, "once");
   });
 });

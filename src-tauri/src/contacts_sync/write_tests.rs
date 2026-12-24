@@ -58,17 +58,29 @@ fn ctl_at(now: DateTime<Utc>) -> Ctl {
     }
 }
 
-/// The groups and contacts a pass reads after it has written: nothing new.
-fn tail() -> Vec<Step> {
-    vec![
-        Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
-        Step::since("s0", Answer::Json(page(vec![], None, Some("s0")))),
-    ]
+/// The groups a pass reads before it sends: nothing new.
+fn no_new_groups() -> Step {
+    Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0"))))
 }
 
-fn then(mut steps: Vec<Step>) -> Vec<Step> {
-    steps.extend(tail());
+/// A pass that ends at its last send: the groups, then `sends`.
+fn cut_at(sends: Vec<Step>) -> Vec<Step> {
+    std::iter::once(no_new_groups()).chain(sends).collect()
+}
+
+/// A whole pass: the groups, `sends`, then the contacts, nothing new in either.
+fn then(sends: Vec<Step>) -> Vec<Step> {
+    let mut steps = cut_at(sends);
+    steps.push(Step::since(
+        "s0",
+        Answer::Json(page(vec![], None, Some("s0"))),
+    ));
     steps
+}
+
+/// A pass with nothing to send and nothing new to read.
+fn tail() -> Vec<Step> {
+    then(vec![])
 }
 
 impl Env {
@@ -1004,7 +1016,8 @@ async fn an_unsent_create_goes_out_once_and_a_lost_answer_is_not_resent() {
     let id = new_person(&env, "Nia");
     let source = waiting_create(&env, id);
     // The request goes and no answer comes back.
-    let (end, script) = env.pass(vec![Step::create(Answer::Lost)], Utc::now()).await;
+    let lost = cut_at(vec![Step::create(Answer::Lost)]);
+    let (end, script) = env.pass(lost, Utc::now()).await;
     assert_eq!(end.stop, Some(Stop::Offline));
     script.finished();
     let row = |col: &str| {
@@ -1033,7 +1046,8 @@ async fn a_create_refused_before_it_applied_stays_waiting() {
         429,
         error_body(429, "RESOURCE_EXHAUSTED", "rateLimitExceeded"),
     );
-    let (end, script) = env.pass(vec![Step::create(busy)], Utc::now()).await;
+    let refused = cut_at(vec![Step::create(busy)]);
+    let (end, script) = env.pass(refused, Utc::now()).await;
     assert_eq!(end.stop, Some(Stop::Busy));
     script.finished();
     assert_eq!(
@@ -1048,7 +1062,8 @@ async fn a_listing_taken_too_soon_after_a_create_does_not_count_as_having_looked
     env.seed(vec![]).await;
     let id = new_person(&env, "Nia");
     waiting_create(&env, id);
-    let (end, script) = env.pass(vec![Step::create(Answer::Lost)], Utc::now()).await;
+    let lost = cut_at(vec![Step::create(Answer::Lost)]);
+    let (end, script) = env.pass(lost, Utc::now()).await;
     assert_eq!(end.stop, Some(Stop::Offline));
     script.finished();
     let sent: DateTime<Utc> = DateTime::parse_from_rfc3339(
@@ -1082,7 +1097,8 @@ async fn a_lost_create_triggers_one_full_listing_after_fifteen_minutes() {
     let id = new_person(&env, "Nia");
     waiting_create(&env, id);
     let ident = ident_of(&env, id);
-    let (end, script) = env.pass(vec![Step::create(Answer::Lost)], Utc::now()).await;
+    let lost = cut_at(vec![Step::create(Answer::Lost)]);
+    let (end, script) = env.pass(lost, Utc::now()).await;
     assert_eq!(end.stop, Some(Stop::Offline));
     script.finished();
 
@@ -1124,9 +1140,10 @@ async fn a_lost_create_triggers_one_full_listing_after_fifteen_minutes() {
 async fn a_contact_created_in_the_pass_is_not_marked_gone_by_that_passs_full_listing() {
     let env = env();
     env.seed(vec![]).await;
-    let lost = new_person(&env, "Nia");
-    waiting_create(&env, lost);
-    let (end, script) = env.pass(vec![Step::create(Answer::Lost)], Utc::now()).await;
+    let nia = new_person(&env, "Nia");
+    waiting_create(&env, nia);
+    let lost = cut_at(vec![Step::create(Answer::Lost)]);
+    let (end, script) = env.pass(lost, Utc::now()).await;
     assert_eq!(end.stop, Some(Stop::Offline));
     script.finished();
 
@@ -1138,8 +1155,8 @@ async fn a_contact_created_in_the_pass_is_not_marked_gone_by_that_passs_full_lis
     let (end, script) = env
         .pass(
             vec![
+                no_new_groups(),
                 Step::create(Answer::Json(created(8, "Bo", &ident))),
-                Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
                 Step::full(Answer::Json(page(vec![], None, Some("s1")))),
             ],
             at,
@@ -1164,7 +1181,8 @@ async fn a_retry_that_creates_two_contacts_makes_one_new_person() {
     let id = new_person(&env, "Nia");
     let source = waiting_create(&env, id);
     let ident = ident_of(&env, id);
-    let (end, script) = env.pass(vec![Step::create(Answer::Lost)], Utc::now()).await;
+    let lost = cut_at(vec![Step::create(Answer::Lost)]);
+    let (end, script) = env.pass(lost, Utc::now()).await;
     assert_eq!(end.stop, Some(Stop::Offline));
     script.finished();
 
@@ -1195,8 +1213,8 @@ async fn a_retry_that_creates_two_contacts_makes_one_new_person() {
     let (end, script) = env
         .pass(
             vec![
+                no_new_groups(),
                 Step::create(Answer::Json(created(8, "Nia", &ident))),
-                Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
                 Step::since("s1", Answer::Json(page(vec![], None, Some("s1")))),
             ],
             at + Duration::minutes(1),
@@ -1338,7 +1356,8 @@ async fn switching_off_a_pending_create_never_relinks_a_late_contact() {
         let _ = source;
         waiting_create(&env, id)
     };
-    let (end, script) = env.pass(vec![Step::create(Answer::Lost)], Utc::now()).await;
+    let lost = cut_at(vec![Step::create(Answer::Lost)]);
+    let (end, script) = env.pass(lost, Utc::now()).await;
     assert_eq!(end.stop, Some(Stop::Offline));
     script.finished();
     env.tx(|tx| answers::switch_person(tx, id, ACCOUNT, false, false));
@@ -1505,7 +1524,8 @@ async fn a_lost_create_after_a_confirmed_delete_still_links() {
     env.run(|c| people::restore_people(c, &[id]).unwrap());
     env.tx(|tx| answers::switch_person(tx, id, ACCOUNT, true, false));
     let ident = ident_of(&env, id);
-    let (end, script) = env.pass(vec![Step::create(Answer::Lost)], Utc::now()).await;
+    let lost = cut_at(vec![Step::create(Answer::Lost)]);
+    let (end, script) = env.pass(lost, Utc::now()).await;
     assert_eq!(end.stop, Some(Stop::Offline));
     script.finished();
     // The new contact turns up carrying the uid the old tombstone also holds: the person is alive,
@@ -1710,14 +1730,13 @@ async fn a_label_rename_goes_through_group_update_and_a_delete_never_deletes_peo
                           "groupType": "USER_CONTACT_GROUP" });
     let (end, script) = env
         .pass(
-            vec![
-                Step::group_rename("contactGroups/77", Answer::Json(renamed))
-                    .body("/contactGroup/name", json!("Bouldering"))
-                    .body("/contactGroup/etag", json!("ge-77-Climbing"))
-                    .body("/updateGroupFields", json!("name")),
-                Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
-                Step::since("s0", Answer::Json(page(vec![], None, Some("s0")))),
-            ],
+            then(vec![Step::group_rename(
+                "contactGroups/77",
+                Answer::Json(renamed),
+            )
+            .body("/contactGroup/name", json!("Bouldering"))
+            .body("/contactGroup/etag", json!("ge-77-Climbing"))
+            .body("/updateGroupFields", json!("name"))]),
             Utc::now(),
         )
         .await;
@@ -1728,18 +1747,14 @@ async fn a_label_rename_goes_through_group_update_and_a_delete_never_deletes_peo
         Some("ge77b")
     );
 
-    // Deleting the label: `deleteContacts=false`, always.
+    // Deleting the label: `deleteContacts=false`, always, and before the groups are read.
     env.run(|c| people::delete_label(c, label).unwrap());
-    let (end, script) = env
-        .pass(
-            vec![
-                Step::group_delete("contactGroups/77", Answer::Json(json!({}))),
-                Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
-                Step::since("s0", Answer::Json(page(vec![], None, Some("s0")))),
-            ],
-            Utc::now(),
-        )
-        .await;
+    let mut steps = vec![Step::group_delete(
+        "contactGroups/77",
+        Answer::Json(json!({})),
+    )];
+    steps.extend(tail());
+    let (end, script) = env.pass(steps, Utc::now()).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert!(env
@@ -1757,10 +1772,9 @@ async fn deleting_a_label_with_sending_off_names_the_account() {
     assert_eq!((named[0].acct.as_str(), named[0].sending), (ACCT, false));
     env.run(|c| people::delete_label(c, label).unwrap());
     assert_eq!(env.n("SELECT COUNT(*) FROM contact_labels"), 0);
-    assert_eq!(
-        env.run(|c| outbox::label_deletes_owed(c, ACCOUNT).unwrap()),
-        1
-    );
+    let owed = env.run(|c| outbox::label_ops(c, ACCOUNT).unwrap());
+    assert_eq!(owed.len(), 1);
+    assert_eq!(owed[0].kind, outbox::OP_DELETE);
     // With sending on, the account reads as sending.
     let env2 = self::env();
     let label2 = linked_label(&env2, "Climbing", "77").await;
@@ -1997,24 +2011,38 @@ async fn a_create_sent_without_a_label_whose_group_was_refused_still_owes_the_la
 }
 
 #[tokio::test]
-async fn a_rename_that_meets_a_stale_group_etag_survives_the_group_read_and_goes_next_pass() {
+async fn a_rename_that_meets_a_stale_group_etag_survives_and_goes_next_pass() {
     let env = env();
     let label = linked_label(&env, "Climbing", "77").await;
     env.run(|c| people::rename_label(c, label, "Bouldering").unwrap());
-    // Google moved the group's etag (not its name) meanwhile.
+    // Google moves the group's etag (not its name) between the groups being read and the rename.
+    let stale = Answer::Status(
+        400,
+        error_body(400, "FAILED_PRECONDITION", "failedPrecondition"),
+    );
+    let (end, script) = env
+        .pass(
+            then(vec![Step::group_rename("contactGroups/77", stale)
+                .body("/contactGroup/etag", json!("ge-77-Climbing"))]),
+            Utc::now(),
+        )
+        .await;
+    assert_eq!(end.stop, None);
+    script.finished();
+    assert_eq!(end.report.send_failed, 1);
+
+    // The next pass reads the etag, and sends the rename with it.
     let moved = json!({ "resourceName": "contactGroups/77", "etag": "ge77x", "name": "Climbing",
                         "groupType": "USER_CONTACT_GROUP" });
+    let renamed = json!({ "resourceName": "contactGroups/77", "etag": "ge77y", "name": "Bouldering",
+                          "groupType": "USER_CONTACT_GROUP" });
     let (end, script) = env
         .pass(
             vec![
-                Step::group_rename(
-                    "contactGroups/77",
-                    Answer::Status(
-                        400,
-                        error_body(400, "FAILED_PRECONDITION", "failedPrecondition"),
-                    ),
-                ),
                 Step::groups_since("gt0", Answer::Json(groups_page(vec![moved], Some("gt0")))),
+                Step::group_rename("contactGroups/77", Answer::Json(renamed))
+                    .body("/contactGroup/etag", json!("ge77x"))
+                    .body("/contactGroup/name", json!("Bouldering")),
                 Step::since("s0", Answer::Json(page(vec![], None, Some("s0")))),
             ],
             Utc::now(),
@@ -2027,28 +2055,6 @@ async fn a_rename_that_meets_a_stale_group_etag_survives_the_group_read_and_goes
         Some("Bouldering"),
         "the group read didn't undo PM's rename"
     );
-    assert_eq!(env.run(|c| outbox::label_ops(c, ACCOUNT).unwrap()).len(), 1);
-    assert_eq!(
-        env.text("SELECT etag FROM label_sources").as_deref(),
-        Some("ge77x")
-    );
-
-    // The next pass sends it with the etag just read.
-    let renamed = json!({ "resourceName": "contactGroups/77", "etag": "ge77y", "name": "Bouldering",
-                          "groupType": "USER_CONTACT_GROUP" });
-    let (end, script) = env
-        .pass(
-            then(vec![Step::group_rename(
-                "contactGroups/77",
-                Answer::Json(renamed),
-            )
-            .body("/contactGroup/etag", json!("ge77x"))
-            .body("/contactGroup/name", json!("Bouldering"))]),
-            Utc::now(),
-        )
-        .await;
-    assert_eq!(end.stop, None);
-    script.finished();
     assert!(env
         .run(|c| outbox::label_ops(c, ACCOUNT).unwrap())
         .is_empty());
@@ -2359,4 +2365,126 @@ async fn label_changes_are_counted_apart_from_people_and_contacts() {
         (0, 0, 1, 1),
         "a label is not a person or a contact the confirm counts"
     );
+}
+
+// --- lists left alone ----------------------------------------------------------------------------------
+
+/// Put the account's lists on Leave alone, as the choice stores it, without the reread.
+fn leave_lists_alone(env: &Env) {
+    env.run(|c| {
+        contacts_accounts::set_lists_for(
+            c,
+            ACCOUNT,
+            Some(contacts_accounts::ListsChoice {
+                mode: contacts_accounts::ListsMode::Off,
+                copied: None,
+            }),
+        )
+        .unwrap()
+    });
+}
+
+#[tokio::test]
+async fn an_update_with_lists_left_alone_sends_no_memberships() {
+    let env = env();
+    env.seed(vec![alex()]).await;
+    let id = env.person("people/c1");
+    leave_lists_alone(&env);
+    env.run(|c| {
+        let chess = people::create_label(c, "Chess").unwrap();
+        people::label_people(c, &[id], chess).unwrap();
+    });
+    env.edit(id, new_email);
+    let after = changed(alex(), 2, |p| {
+        p["emailAddresses"][0]["value"] = json!("alex.new@example.com")
+    });
+    let script = Script::new(vec![
+        Step::get("people/c1", Answer::Json(alex())),
+        Step::update("people/c1", "emailAddresses", Answer::Json(after))
+            .body_without("/memberships"),
+        // No group is made and none is listed.
+        Step::since("s0", Answer::Json(page(vec![], None, Some("s0")))),
+    ]);
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
+    assert_eq!(end.stop, None);
+    script.finished();
+    assert!(!env.dirty("people/c1"));
+}
+
+/// The memberships of a request's body, in order.
+fn members_of(body: &Value) -> Vec<String> {
+    let members = body["memberships"].as_array().cloned().unwrap_or_default();
+    members
+        .iter()
+        .filter_map(|m| m.pointer("/contactGroupMembership/contactGroupResourceName"))
+        .filter_map(|name| Some(name.as_str()?.to_string()))
+        .collect()
+}
+
+/// A new contact under Leave alone goes into none of the user's lists: only where Google keeps every
+/// contact it shows, and the star when it has one.
+#[tokio::test]
+async fn a_create_with_lists_left_alone_goes_into_no_list() {
+    for (starred, members) in [
+        (false, vec!["contactGroups/myContacts"]),
+        (
+            true,
+            vec!["contactGroups/myContacts", "contactGroups/starred"],
+        ),
+    ] {
+        let env = env();
+        env.seed(vec![]).await;
+        leave_lists_alone(&env);
+        let id = new_person(&env, "Cy");
+        env.run(|c| {
+            let chess = people::create_label(c, "Chess").unwrap();
+            people::label_people(c, &[id], chess).unwrap();
+            people::star_people(c, &[id], starred).unwrap();
+        });
+        env.tx(|c| answers::add_people(c, &[id], ACCOUNT));
+        let script = Script::new(vec![
+            Step::create(Answer::Json(created(9, "Cy", &ident_of(&env, id)))),
+            Step::since("s0", Answer::Json(page(vec![], None, Some("s0")))),
+        ]);
+        let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
+        assert_eq!(end.stop, None);
+        script.finished();
+        assert_eq!(members_of(script.sent()[0].body.as_ref().unwrap()), members);
+    }
+}
+
+/// Starring someone under Leave alone writes the whole membership array, as Google wants it: every
+/// list Google has them in stays, though PM reads none of them.
+#[tokio::test]
+async fn a_star_sent_with_lists_left_alone_keeps_every_list_google_has() {
+    let env = env();
+    linked_label_with(&env, "Climbing", "77", vec![in_groups(alex(), &["77"])]).await;
+    leave_lists_alone(&env);
+    // Google puts them in another list meanwhile.
+    let there = in_groups(alex(), &["myContacts", "77", "88"]);
+    let id = env.person("people/c1");
+    env.run(|c| people::star_people(c, &[id], true).unwrap());
+    let starred = changed(
+        in_groups(alex(), &["myContacts", "77", "88", "starred"]),
+        2,
+        |_| {},
+    );
+    let script = Script::new(vec![
+        Step::get("people/c1", Answer::Json(there)),
+        Step::update("people/c1", "memberships", Answer::Json(starred)),
+        Step::since("s0", Answer::Json(page(vec![], None, Some("s0")))),
+    ]);
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
+    assert_eq!(end.stop, None);
+    script.finished();
+    assert_eq!(
+        members_of(script.sent()[1].body.as_ref().unwrap()),
+        [
+            "contactGroups/myContacts",
+            "contactGroups/77",
+            "contactGroups/88",
+            "contactGroups/starred"
+        ]
+    );
+    assert!(!env.dirty("people/c1"));
 }

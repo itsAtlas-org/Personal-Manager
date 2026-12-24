@@ -18,7 +18,7 @@ use super::super::pass::{Ctl, End, Stop};
 use super::super::test_support::{store, TestStore};
 use super::super::{due_accounts, groups, settle_turn, AccountRun, Due};
 use super::*;
-use crate::contacts_accounts::SyncMode;
+use crate::contacts_accounts::{ListsMode, SyncMode};
 use crate::dav::client::fake::{client, reply, ScriptedHops, Seen};
 use crate::dav::client::{Client, HopReply};
 use crate::people::{self, PersonDraft};
@@ -1454,6 +1454,7 @@ async fn a_label_alive_at_another_provider_is_never_deleted_by_an_answer() {
                 user_group: false,
                 deleted: true,
             }],
+            false,
         )
         .unwrap();
         tx.commit().unwrap();
@@ -2461,8 +2462,9 @@ impl Real {
 
 /// People and lists change at Apple while it won't give this card or that list, or nothing at all, refuses
 /// tokens and multigets, and the vault is switched at any moment. All along, nobody loses the label of a
-/// list they never left; and once Apple is well, PM agrees with it, owes nothing and goes quiet.
-async fn a_random_story(seed: u64) {
+/// list they never left; and once Apple is well, PM agrees with it, owes nothing and goes quiet. With
+/// `choosing`, the user also leaves the lists alone, copies them once and keeps them in sync, at will.
+async fn a_random_story(seed: u64, choosing: bool) {
     let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let env = env();
     let apple = Apple::default();
@@ -2480,7 +2482,7 @@ async fn a_random_story(seed: u64) {
     for _ in 0..40 {
         let i = r.below(FOLK);
         let l = r.below(2);
-        match r.below(12) {
+        match r.below(if choosing { 15 } else { 12 }) {
             0 | 1 => real.put(&apple, i),
             2 if real.there[i] => {
                 real.there[i] = false;
@@ -2492,6 +2494,9 @@ async fn a_random_story(seed: u64) {
             8 => apple.with(|b| b.broken = vec![".vcf".to_string()]),
             9 => apple.with(|b| b.broken.clear()),
             10 => apple.with(|b| b.broken_status = [None, Some(503)][l]),
+            12 => choose_lists(&env, ListsMode::Off),
+            13 => choose_lists(&env, ListsMode::Once),
+            14 => choose_lists(&env, ListsMode::Keep),
             _ => apple.with(|b| {
                 b.token_refusal = [None, Some(403)][l];
                 b.multiget_400 = i == 0;
@@ -2519,6 +2524,7 @@ async fn a_random_story(seed: u64) {
         b.token_refusal = None;
         b.multiget_400 = false;
     });
+    choose_lists(&env, ListsMode::Keep);
     age_links(&env);
     assert!(noted_pass(&env, &apple, true).await.stop.is_none());
     for i in 0..FOLK {
@@ -2550,7 +2556,17 @@ async fn a_random_story(seed: u64) {
 #[tokio::test]
 async fn whatever_goes_wrong_pm_ends_up_agreeing_with_apple() {
     for seed in 1..=12 {
-        a_random_story(seed).await;
+        a_random_story(seed, false).await;
+    }
+}
+
+#[tokio::test]
+async fn whatever_the_user_chooses_for_the_lists_pm_ends_up_agreeing_with_apple() {
+    // `PM_SIM_SEEDS=1000 cargo test ...` looks further than the suite's second or two.
+    let more = std::env::var("PM_SIM_SEEDS").ok();
+    let seeds = more.map_or(10, |n| n.parse().unwrap());
+    for seed in 1..=seeds {
+        a_random_story(seed, true).await;
     }
 }
 
@@ -2562,4 +2578,265 @@ fn nothing_here_names_a_write() {
     for verb in ["Write::", "\"PUT\"", "\"DELETE\"", "\"PROPPATCH\""] {
         assert!(!shipped.contains(verb), "{verb}");
     }
+}
+
+// --- the Sync switch and the Lists choice --------------------------------------------------------------
+
+fn choose_lists(env: &Env, mode: ListsMode) {
+    env.store.read(|c| {
+        let tx = c.unchecked_transaction().unwrap();
+        super::super::choices::set_lists(&tx, ACCOUNT, mode, false).unwrap();
+        tx.commit().unwrap();
+    });
+}
+
+fn list_versions(env: &Env) -> Vec<String> {
+    env.names("SELECT etag FROM label_sources")
+}
+
+#[tokio::test]
+async fn lists_left_alone_are_not_marked_read_and_keep_finds_what_moved() {
+    let env = env();
+    let apple = usual();
+    apple.put("cy", &person(CY, "Cy", "cy@example.org"));
+    assert!(env.pass(&apple).await.stop.is_none());
+    choose_lists(&env, ListsMode::Off);
+    let seen = list_versions(&env);
+    // Renamed and re-membered while left alone: the list is not even asked for.
+    apple.put("book", &list("list-1", "Reading Group", &[RAMIT, CY]));
+    apple.clear_log();
+    let end = env.pass(&apple).await;
+    assert!(end.stop.is_none());
+    assert!(!multigets(&apple.log()).concat().contains(&path_of("book")));
+    assert_eq!(env.labels_of("Dee Example"), ["Book Club"]);
+    assert!(env.labels_of("Cy Example").is_empty());
+    assert_eq!(list_versions(&env), seen);
+    assert!(!env.cursor().books[0].regroup);
+    // Kept in sync again: the rename and both membership changes land, and nothing is doubled.
+    choose_lists(&env, ListsMode::Keep);
+    let end = env.pass(&apple).await;
+    assert!(end.stop.is_none());
+    assert_eq!(env.labels_of("Ramit Example"), ["Reading Group"]);
+    assert_eq!(env.labels_of("Cy Example"), ["Reading Group"]);
+    assert!(env.labels_of("Dee Example").is_empty());
+    assert_eq!(env.n("SELECT COUNT(*) FROM contact_labels"), 1);
+    assert_eq!(env.n("SELECT COUNT(*) FROM people"), 3);
+}
+
+#[tokio::test]
+async fn a_list_that_goes_while_left_alone_is_noted_only_once_kept_again() {
+    let env = env();
+    let apple = usual();
+    assert!(env.pass(&apple).await.stop.is_none());
+    choose_lists(&env, ListsMode::Off);
+    apple.remove("book");
+    assert!(env.pass_full(&apple).await.stop.is_none());
+    assert!(env
+        .store
+        .read(|c| groups::notes_of(c, ACCOUNT).unwrap())
+        .is_empty());
+    choose_lists(&env, ListsMode::Keep);
+    assert!(env.pass(&apple).await.stop.is_none());
+    let notes = env.store.read(|c| groups::notes_of(c, ACCOUNT).unwrap());
+    assert_eq!(notes.len(), 1);
+    assert_eq!(env.labels_of("Dee Example"), ["Book Club"]);
+}
+
+#[tokio::test]
+async fn apple_lists_copied_once_are_dated_and_then_left_alone() {
+    let env = env();
+    let apple = usual();
+    choose_lists(&env, ListsMode::Once);
+    assert!(env.pass(&apple).await.stop.is_none());
+    assert_eq!(env.labels_of("Dee Example"), ["Book Club"]);
+    let choice = env
+        .store
+        .read(|c| contacts_accounts::lists_for(c, ACCOUNT).unwrap());
+    assert!(choice.copied.is_some());
+    apple.put("book", &list("list-1", "Book Club", &[RAMIT]));
+    apple.clear_log();
+    assert!(env.pass(&apple).await.stop.is_none());
+    assert_eq!(env.labels_of("Dee Example"), ["Book Club"]);
+    assert!(!multigets(&apple.log()).concat().contains(&path_of("book")));
+}
+
+/// Someone who couldn't be read when their list changed is owed a reading for it, and only a pass that
+/// reads the lists can settle that: one that leaves them alone, though it reads the person, does not.
+#[tokio::test]
+async fn a_regroup_owed_before_the_lists_were_left_alone_stays_owed() {
+    let env = env();
+    let apple = usual();
+    apple.put("cy", &person(CY, "Cy", "cy@example.org"));
+    assert!(env.pass(&apple).await.stop.is_none());
+    apple.put("book", &list("list-1", "Book Club", &[RAMIT, CY]));
+    apple.with(|b| b.broken = vec!["/cy.vcf".to_string()]);
+    assert!(left_unread(&env.pass(&apple).await));
+    assert!(env.cursor().books[0].regroup);
+    choose_lists(&env, ListsMode::Off);
+    apple.with(|b| b.broken.clear());
+    apple.put("cy", &person(CY, "Cy", "cy.new@example.org"));
+    assert!(env.pass(&apple).await.stop.is_none());
+    assert!(env.cursor().books[0].regroup, "Cy was not read for a list");
+    assert!(env.labels_of("Cy Example").is_empty());
+    choose_lists(&env, ListsMode::Keep);
+    assert!(env.pass(&apple).await.stop.is_none());
+    assert_eq!(env.labels_of("Cy Example"), ["Book Club"]);
+    assert!(!env.cursor().books[0].regroup);
+}
+
+/// A list PM went on without isn't said to be missing once the user has said to leave the lists alone,
+/// and is again when they are kept in sync.
+#[tokio::test]
+async fn a_list_pm_went_on_without_is_not_missed_while_lists_are_left_alone() {
+    let env = env();
+    let apple = usual();
+    assert!(noted_pass(&env, &apple, false).await.stop.is_none());
+    apple.with(|b| b.broken = vec!["/book.vcf".to_string()]);
+    apple.put("dee", &person(DEE, "Dee", "dee.new@example.org"));
+    for _ in 1..GIVE_UP_AFTER {
+        assert!(noted_pass(&env, &apple, false).await.stop.is_some());
+    }
+    assert!(noted_pass(&env, &apple, false).await.stop.is_none());
+    assert_eq!(left_out(&env), (0, 1));
+    choose_lists(&env, ListsMode::Off);
+    assert!(noted_pass(&env, &apple, true).await.stop.is_none());
+    assert_eq!(left_out(&env), (0, 0));
+    choose_lists(&env, ListsMode::Keep);
+    assert!(noted_pass(&env, &apple, true).await.stop.is_none());
+    assert_eq!(left_out(&env), (0, 1));
+    assert_eq!(env.labels_of("Dee Example"), ["Book Club"], "still theirs");
+}
+
+/// A label deleted while the lists were left alone (or already copied) comes back with everyone in it,
+/// and nobody reads as someone PM took off the list: sending to iCloud would empty it.
+#[tokio::test]
+async fn a_label_deleted_while_apples_lists_are_left_alone_comes_back_with_its_people() {
+    for (apart, back) in [
+        (ListsMode::Off, ListsMode::Keep),
+        (ListsMode::Once, ListsMode::Once),
+    ] {
+        let env = env();
+        let apple = usual();
+        assert!(env.pass(&apple).await.stop.is_none());
+        choose_lists(&env, apart);
+        assert!(env.pass(&apple).await.stop.is_none());
+        let label = label_id(&env, "Book Club");
+        env.store.read(|c| people::delete_label(c, label).unwrap());
+        assert!(env.pass(&apple).await.stop.is_none());
+        choose_lists(&env, back);
+        assert!(env.pass(&apple).await.stop.is_none());
+        for name in ["Ramit Example", "Dee Example"] {
+            assert_eq!(env.labels_of(name), ["Book Club"]);
+        }
+        let waiting = env
+            .store
+            .read(|c| super::super::outbound::waiting_counts(c, ACCOUNT).unwrap());
+        assert_eq!(waiting, super::super::outbound::Waiting::default());
+    }
+}
+
+/// Whatever makes an Apple account read its lists again finds what moved while they were left alone:
+/// Remove… with the links kept and a new sign-in, or a switch to Copy once.
+#[tokio::test]
+async fn what_moved_on_apple_is_found_whatever_starts_reading_its_lists_again() {
+    for (apart, mode) in [
+        (ListsMode::Off, SyncMode::Live),
+        (ListsMode::Once, SyncMode::Once),
+    ] {
+        let env = env();
+        let apple = usual();
+        apple.put("cy", &person(CY, "Cy", "cy@example.org"));
+        assert!(env.pass(&apple).await.stop.is_none());
+        choose_lists(&env, apart);
+        assert!(env.pass(&apple).await.stop.is_none());
+        apple.put("book", &list("list-1", "Book Club", &[RAMIT, CY]));
+        assert!(env.pass(&apple).await.stop.is_none());
+        assert_eq!(env.labels_of("Dee Example"), ["Book Club"], "left alone");
+        env.store.read(|c| {
+            if mode == SyncMode::Live {
+                crate::icloud_accounts::settle_contacts_stopped(c, APPLE_ID).unwrap();
+            }
+            crate::icloud_accounts::record_link(c, APPLE_ID, mode).unwrap();
+        });
+        let end = if mode == SyncMode::Once {
+            env.pass_full(&apple).await
+        } else {
+            env.pass(&apple).await
+        };
+        assert!(end.stop.is_none());
+        assert_eq!(env.labels_of("Cy Example"), ["Book Club"]);
+        assert!(env.labels_of("Dee Example").is_empty());
+    }
+}
+
+/// Copying the lists of two books once is over with the first pass that finishes, wherever the one
+/// before it was cut off.
+#[tokio::test]
+async fn copying_two_books_lists_once_ends_with_the_next_whole_pass() {
+    for after in 0.. {
+        let env = env();
+        let apple = usual();
+        apple.with(|b| b.second_book = true);
+        apple.put_work("wendy", &person(WENDY, "Wendy", "wendy@example.org"));
+        assert!(env.pass(&apple).await.stop.is_none());
+        choose_lists(&env, ListsMode::Once);
+        env.store.switch_after(after);
+        let done = env.pass(&apple).await.stop.is_none();
+        env.store.switch_back();
+        if !done {
+            assert!(env.pass(&apple).await.stop.is_none());
+        }
+        let lists = env
+            .store
+            .read(|c| contacts_accounts::lists_for(c, ACCOUNT).unwrap());
+        assert!(lists.copied.is_some(), "cut off after {after} calls");
+        if done {
+            assert!(after > 5, "the pass was cut off at each of its calls");
+            break;
+        }
+    }
+    // One book's token is good and the other's isn't: both are listed whole all the same.
+    let env = env();
+    let apple = usual();
+    apple.with(|b| b.second_book = true);
+    apple.put_work("wendy", &person(WENDY, "Wendy", "wendy@example.org"));
+    assert!(env.pass(&apple).await.stop.is_none());
+    let tokens = env.cursor();
+    choose_lists(&env, ListsMode::Once);
+    let mut cur = env.cursor();
+    cur.books[0] = tokens.books[0].clone();
+    env.store.read(|c| store_cursor(c, ACCOUNT, &cur).unwrap());
+    assert!(env.pass(&apple).await.stop.is_none());
+    let lists = env
+        .store
+        .read(|c| contacts_accounts::lists_for(c, ACCOUNT).unwrap());
+    assert!(lists.copied.is_some());
+}
+
+#[tokio::test]
+async fn a_paused_apple_account_asks_apple_nothing_and_resumes_from_its_token() {
+    let env = env();
+    let apple = usual();
+    assert!(env.pass(&apple).await.stop.is_none());
+    let pause = |paused| {
+        env.store.read(|c| {
+            let tx = c.unchecked_transaction().unwrap();
+            super::super::choices::set_paused(&tx, ACCOUNT, paused, false).unwrap();
+            tx.commit().unwrap();
+        });
+    };
+    pause(true);
+    apple.clear_log();
+    let end = env.pass(&apple).await;
+    assert!(matches!(end.stop, Some(Stop::Stopped)));
+    assert!(apple.log().is_empty());
+    pause(false);
+    assert!(env.pass(&apple).await.stop.is_none());
+    assert_eq!(apple.log(), [Req::Sync(Some("t3".into()))]);
+    // A token iCloud no longer takes falls back to listing everything, and doubles nobody.
+    pause(true);
+    pause(false);
+    apple.with(|b| b.token_refusal = Some(403));
+    assert!(env.pass(&apple).await.stop.is_none());
+    assert_eq!(env.n("SELECT COUNT(*) FROM people"), 2);
 }

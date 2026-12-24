@@ -24,6 +24,8 @@ import {
   labelCollidesWords,
   labelDeletedWords,
   offersKeepBoth,
+  turnOnWords,
+  type SendGate,
 } from "../../lib/contactsWords";
 import { canSend, contactsBookName, providerName } from "../../lib/contactsProvider";
 import { formatDateFull } from "../../lib/format";
@@ -44,8 +46,9 @@ const REFOCUS_WINDOW_MS = 5000;
 interface Props {
   /** What waits: the whole list on the People tab, one person's on their record. */
   changes: readonly ContactChange[];
-  /** Whether PM is sending for an account (Keep PM's reads "in PM only" and Add back is off if not). */
-  isSendingFor: (provider: string, acct: string) => boolean;
+  /** What an account waits for before PM sends for it: Keep PM's says when its value goes, or that it
+   *  stays in PM, and Add back is off until it is `"open"`. */
+  gateFor: (provider: string, acct: string) => SendGate;
   /** Name the person on each row: the People tab does, a record does not. */
   showPerson: boolean;
   /** An answer went through: the owner reads the state again. */
@@ -58,7 +61,7 @@ interface Props {
 
 export function ChangesToCheck({
   changes,
-  isSendingFor,
+  gateFor,
   showPerson,
   onAnswered,
   onProblem,
@@ -148,7 +151,7 @@ export function ChangesToCheck({
                       key={conflictKey(k)}
                       conflict={k}
                       provider={c.provider}
-                      sending={isSendingFor(c.provider, c.account)}
+                      gate={gateFor(c.provider, c.account)}
                       busy={busy}
                       onAnswer={(a) =>
                         void answer(() =>
@@ -170,7 +173,7 @@ export function ChangesToCheck({
                 account={c.account}
                 provider={c.provider}
                 at={c.deleted_at}
-                canAddBack={isSendingFor(c.provider, c.account)}
+                gate={gateFor(c.provider, c.account)}
                 busy={busy}
                 onAnswer={(a) => void answer(() => writes.answerDeleted(c.source_id, a))}
               />
@@ -299,13 +302,13 @@ function rowKey(c: ContactChange): string {
 function ConflictRow({
   conflict,
   provider,
-  sending,
+  gate,
   busy,
   onAnswer,
 }: {
   conflict: ContactConflict;
   provider: string;
-  sending: boolean;
+  gate: SendGate;
   busy: boolean;
   onAnswer: (a: ContactConflictAnswer) => void;
 }) {
@@ -314,7 +317,7 @@ function ConflictRow({
       <p className="break-words">{conflictLine(conflict, provider)}</p>
       <div role="group" aria-label={fieldWords(conflict)} className="flex flex-wrap gap-2">
         <Button variant="secondary" size="xs" disabled={busy} onClick={() => onAnswer("keep_pm")}>
-          {keepPmWords(sending)}
+          {keepPmWords(gate)}
         </Button>
         <Button
           variant="secondary"
@@ -345,7 +348,7 @@ export function DeletedRow({
   account,
   provider,
   at,
-  canAddBack,
+  gate,
   busy,
   onAnswer,
 }: {
@@ -353,7 +356,8 @@ export function DeletedRow({
   account: string;
   provider: string;
   at: string | null;
-  canAddBack: boolean;
+  /** What to turn on before they can be added back. */
+  gate: SendGate;
   busy: boolean;
   onAnswer: (a: ContactDeletedAnswer) => void;
 }) {
@@ -392,12 +396,14 @@ export function DeletedRow({
             <Button
               variant="secondary"
               size="xs"
-              disabled={busy || !canAddBack}
+              disabled={busy || gate !== "open"}
               onClick={() => onAnswer("add_back")}
             >
               Add back to Google
             </Button>
-            {!canAddBack && <span className="text-xs text-ink3">Turn on sending to add back</span>}
+            {gate !== "open" && (
+              <span className="text-xs text-ink3">{`${turnOnWords(gate)} to add back`}</span>
+            )}
           </>
         )}
       </div>

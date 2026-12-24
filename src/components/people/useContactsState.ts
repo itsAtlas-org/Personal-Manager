@@ -14,7 +14,7 @@ import {
   listContactsChangesToCheck,
   onPeopleChanged,
 } from "../../lib/ipc";
-import { isSending } from "../../lib/contactsWords";
+import { isSending, sendGate } from "../../lib/contactsWords";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
 import type { ContactChange, ContactsAccount, ContactsSyncStatus, Person } from "../../lib/types";
 
@@ -66,6 +66,17 @@ export const statusOf = (
   statuses: readonly ContactsSyncStatus[],
   a: { provider: string; email: string },
 ) => statuses.find((s) => s.provider === a.provider && s.account === a.email);
+
+/** What an account waits for before PM sends for it, by its address. */
+export const gateOf = (
+  contacts: Pick<ContactsState, "accounts" | "statuses">,
+  provider: string,
+  email: string,
+) =>
+  sendGate(
+    contacts.accounts.find((a) => a.provider === provider && a.email === email),
+    statusOf(contacts.statuses, { provider, email }),
+  );
 
 /** No Google Contacts at all: what a screen that was handed nothing draws with. */
 export const NO_CONTACTS: ContactsState = {

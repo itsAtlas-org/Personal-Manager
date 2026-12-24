@@ -18,6 +18,8 @@ import {
   didntKeepWords,
   sourceKind,
   sourceWords,
+  turnOnWords,
+  type SendGate,
   type SourceRowKind,
 } from "../../lib/contactsWords";
 import { canSend } from "../../lib/contactsProvider";
@@ -26,7 +28,7 @@ import type { Person, PersonSource } from "../../lib/types";
 import { Button, ConfirmDialog, Toggle } from "../ui";
 import { DeletedRow } from "./ChangesToCheck";
 import { GoogleDeleteTick } from "./GoogleDeleteTick";
-import { sendingAddresses, type ContactsState } from "./useContactsState";
+import { gateOf, sendingAddresses, type ContactsState } from "./useContactsState";
 import { useContactsWrites } from "./useContactsWrites";
 
 interface Props {
@@ -138,7 +140,7 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
                   account={s.account}
                   provider={s.provider}
                   at={s.synced_at}
-                  canAddBack={contacts.isSendingFor(s.provider, s.account)}
+                  gate={gateOf(contacts, s.provider, s.account)}
                   busy={trashed || pending}
                   onAnswer={(a) => void act(() => writes.answerDeleted(s.id, a))}
                 />
@@ -151,7 +153,7 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
                   kind={kind}
                   trashed={trashed}
                   pending={pending}
-                  canSwitchOn={contacts.isSendingFor(s.provider, s.account)}
+                  gate={gateOf(contacts, s.provider, s.account)}
                   onSwitchOn={() => switchOn(s.account)}
                   onSwitchOff={() => {
                     setTick(false);
@@ -219,7 +221,7 @@ function GoogleRow({
   kind,
   trashed,
   pending,
-  canSwitchOn,
+  gate,
   onSwitchOn,
   onSwitchOff,
   onRetry,
@@ -229,7 +231,8 @@ function GoogleRow({
   trashed: boolean;
   /** Another answer is on its way: every control waits for it. */
   pending: boolean;
-  canSwitchOn: boolean;
+  /** What to turn on before the switch can go on. */
+  gate: SendGate;
   onSwitchOn: () => void;
   onSwitchOff: () => void;
   onRetry: () => void;
@@ -240,10 +243,11 @@ function GoogleRow({
   // No switch: a copy (nothing syncs), a link whose account isn't signed in, and a create that was
   // sent and isn't found yet (its switch waits, disabled, until it links or Retry is offered; then
   // switching it off gives the create up).
-  const staysOn = kind === "synced" || kind === "unsent";
+  const staysOn = kind === "synced" || kind === "paused" || kind === "unsent";
   const off =
     kind === "waiting_delete" ||
     (kind === "not_syncing" && (source.state === "local_only" || source.state === "ignored"));
+  const cantGoOn = off && gate !== "open";
   const checking = kind === "checking";
   const canGiveUp = checking && source.retry === true;
   const hasSwitch = staysOn || off || checking;
@@ -264,12 +268,12 @@ function GoogleRow({
         <Toggle
           checked={staysOn || checking}
           ariaLabel={label}
-          disabled={trashed || pending || (checking && !canGiveUp) || (off && !canSwitchOn)}
+          disabled={trashed || pending || (checking && !canGiveUp) || cantGoOn}
           title={
             checking && !canGiveUp
               ? "Checking whether Google has it."
-              : off && !canSwitchOn
-                ? `Turn on sending for ${acct} to switch this on.`
+              : cantGoOn
+                ? `${turnOnWords(gate)} for ${acct} to switch this on.`
                 : undefined
           }
           onChange={() => (staysOn || checking ? onSwitchOff() : onSwitchOn())}

@@ -2,18 +2,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Syncing with Google Contacts (Contacts PR B, spec 7.3 to 7.6): the scheduler, one pass per
-//! account (PM's changes sent first, then Google's read), matching Google's contacts to PM's people,
-//! applying them with the three-way merge, and the status the screens read.
+//! account (Google's lists read, PM's changes sent, then Google's people read), matching Google's
+//! contacts to PM's people, applying them with the three-way merge, and the status the screens read.
 //!
 //! - [`wire`]: where requests go ([`wire::PeopleWire`]): Google in the app, a script in the tests.
 //! - [`cursor`]: where an account's sync has got to, and when a full sync is owed.
-//! - [`pass`]: one Google account's pass, groups then people, full or incremental.
+//! - [`pass`]: one Google account's pass, groups then people, full or incremental, and the order the
+//!   sends and the reads go in.
 //! - [`pass_icloud`]: one Apple (iCloud) account's pass, lists then people, reading only: the same
 //!   matching and merge, over CardDAV instead of the People API.
-//! - [`outbound`]: the sending half, run before the read in each pass and only for an account whose
-//!   sending is On (I-40: the one sender is private to `commands/contacts_google.rs`).
+//! - [`outbound`]: the sending half, run before the people are read in each pass and only for an
+//!   account whose sending is On (I-40: the one sender is private to `commands/contacts_google.rs`).
 //! - [`matching`] and [`apply`]: finding the person for a contact, and writing what the merge decided.
 //! - [`groups`]: Google's contact groups as PM's labels.
+//! - [`choices`]: an account's Sync switch (On / Paused) and Lists choice.
 //! - [`answers`]: what the user's answers in "Changes to check" do to the links.
 //! - [`status`]: what the screens read.
 //!
@@ -33,6 +35,7 @@
 
 pub mod answers;
 pub mod apply;
+pub mod choices;
 pub mod cursor;
 pub mod groups;
 pub mod matching;
@@ -42,6 +45,8 @@ pub mod pass_icloud;
 pub mod status;
 pub mod wire;
 
+#[cfg(test)]
+mod both_sides_tests;
 #[cfg(test)]
 mod fake;
 #[cfg(test)]
@@ -316,7 +321,8 @@ pub struct Due {
 /// The accounts a pass reads, of every provider: those signed in (a Contacts row, in a state that
 /// isn't paused) with a mode. Keep in sync accounts are read on their cadence; a Copy once account that still has its
 /// sign-in is owed its one copy. An account Google signed out, one with no row (Stop syncing, Forget,
-/// a finished copy) and one with no mode are not read at all, so nothing is re-imported.
+/// a finished copy) and one with no mode are not read at all, so nothing is re-imported. Nor is one
+/// whose Sync is Paused: no tick, People opening or Sync now reads it or sends for it.
 pub fn due_accounts(conn: &Connection, only: Option<Acct<'_>>) -> Result<Vec<Due>> {
     let only = only.map(|a| a.key());
     let mut due = Vec::new();
@@ -333,6 +339,9 @@ pub fn due_accounts(conn: &Connection, only: Option<Acct<'_>>) -> Result<Vec<Due
         for email in emails {
             let acct = Acct::new(provider, &email).key();
             if only.as_ref().is_some_and(|o| *o != acct) {
+                continue;
+            }
+            if contacts_accounts::paused_since_for(conn, acct.as_acct())?.is_some() {
                 continue;
             }
             if let Some(&mode) = modes.get(&acct.email) {

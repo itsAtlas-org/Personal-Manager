@@ -17,6 +17,8 @@ import {
   googleOfferCount,
   isSending,
   keepPmWords,
+  sendGate,
+  turnOnWords,
   needsReconnect,
   offersKeepBoth,
   sourceKind,
@@ -39,6 +41,8 @@ function account(over: Partial<ContactsAccount> = {}): ContactsAccount {
     sending: "off",
     links: 3,
     label_links: 0,
+    paused_since: null,
+    lists: { mode: "keep", copied: null },
     ...over,
   };
 }
@@ -57,6 +61,7 @@ function status(over: Partial<ContactsSyncStatus> = {}): ContactsSyncStatus {
     backing_off: false,
     syncing: false,
     error: null,
+    paused_since: null,
     ...over,
   };
 }
@@ -363,8 +368,10 @@ describe("changes to check", () => {
     expect(offersKeepBoth({ item_key: "k" })).toBe(true);
     expect(offersKeepBoth({ item_key: "k", attribute: "label" })).toBe(false);
     expect(offersKeepBoth({})).toBe(false);
-    expect(keepPmWords(true)).toBe("Keep PM's");
-    expect(keepPmWords(false)).toBe("Keep PM's (in PM only)");
+    expect(keepPmWords("open")).toBe("Keep PM's");
+    expect(keepPmWords("sync")).toBe("Keep PM's (sends when Sync is on)");
+    expect(keepPmWords("sending")).toBe("Keep PM's (in PM only)");
+    expect(keepPmWords("both")).toBe("Keep PM's (in PM only)");
   });
 });
 
@@ -372,5 +379,40 @@ describe("the import tick", () => {
   it("counts the new people with no look-alike", () => {
     expect(googleOfferCount({ people: 10, already: 3, look_alike: 2 })).toBe(5);
     expect(googleOfferCount({ people: 2, already: 2, look_alike: 1 })).toBe(0);
+  });
+});
+
+describe("a paused account", () => {
+  const paused = () => account({ sending: "on", paused_since: "2026-12-18T12:00:00Z" });
+
+  it("isn't counted as sending, and its link reads Paused", () => {
+    expect(isSending(account({ sending: "on" }))).toBe(true);
+    expect(isSending(paused())).toBe(false);
+    const source = {
+      provider: "google",
+      account: paused().email,
+      state: "linked",
+    } as PersonSource;
+    expect(sourceKind(source, paused())).toBe("paused");
+    expect(sourceWords(source, "paused")).toBe(`Paused: in Google Contacts (${paused().email})`);
+  });
+
+  it("waits for Sync alone only when Sync is all that is off", () => {
+    expect(sendGate(account({ sending: "on" }))).toBe("open");
+    expect(sendGate(paused())).toBe("sync");
+    // Turning Sync on would do nothing for these: sending is off (or Paused) as well.
+    for (const sending of ["off", "paused", "needs_consent"] as const) {
+      expect(sendGate({ ...paused(), sending })).toBe("both");
+      expect(sendGate(account({ sending }))).toBe("sending");
+    }
+    expect(sendGate(paused(), status({ signed_out: true }))).toBe("both");
+    expect(sendGate(account({ provider: "icloud", sending: "off" }))).toBe("sending");
+    // An account Contacts doesn't know.
+    expect(sendGate(undefined)).toBe("sending");
+    expect((["sync", "sending", "both"] as const).map(turnOnWords)).toEqual([
+      "Turn Sync on",
+      "Turn on sending",
+      "Turn Sync and sending on",
+    ]);
   });
 });

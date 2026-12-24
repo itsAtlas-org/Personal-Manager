@@ -23,7 +23,7 @@ use serde_json::Value;
 
 use super::apply;
 use super::groups::{self, NOTE_COLLIDES, NOTE_DELETED};
-use crate::contacts_accounts::Acct;
+use crate::contacts_accounts::{self, Acct};
 use crate::error::{Error, Result};
 use crate::ingest::iso_now;
 use crate::people::card::CardDetail;
@@ -444,14 +444,24 @@ pub fn answer_label_deleted(
                 rows
             };
             groups::drop_notes(tx, acct, label_id, None)?;
+            let key = fold_key(&label_name(tx, label_id)?);
             tx.execute(
                 "DELETE FROM contact_labels WHERE id = ?1",
                 params![label_id],
             )?;
+            groups::forget_agreed(tx, None, &[key].into())?;
             people::touch_people(tx, &carriers)?;
         }
     }
     Ok(())
+}
+
+fn label_name(conn: &Connection, label_id: i64) -> Result<String> {
+    Ok(conn.query_row(
+        "SELECT name FROM contact_labels WHERE id = ?1",
+        params![label_id],
+        |r| r.get(0),
+    )?)
 }
 
 /// How the user answers "{google name} is already a label in PM".
@@ -515,7 +525,9 @@ pub fn answer_label_collision(
                 }
             }
             // Every account's link of the merged label moves to the kept one, or goes if the kept
-            // one already has a link there.
+            // one already has a link there. What was agreed under the merged name follows its link:
+            // left as it was, someone taken out of the group at Google since would be put back.
+            let (merged_name, kept_name) = (label_name(tx, label_id)?, label_name(tx, kept)?);
             let links: Vec<(String, String)> = {
                 let mut stmt =
                     tx.prepare("SELECT provider, account FROM label_sources WHERE label_id = ?1")?;
@@ -525,12 +537,15 @@ pub fn answer_label_collision(
                 rows
             };
             for (link_provider, link_acct) in links {
-                if groups::link_row(tx, Acct::new(&link_provider, &link_acct), kept)?.is_some() {
+                let linked = Acct::new(&link_provider, &link_acct);
+                if groups::link_row(tx, linked, kept)?.is_some() {
                     tx.execute(
                         "DELETE FROM label_sources WHERE label_id = ?1 AND provider = ?2 AND account = ?3",
                         params![label_id, link_provider, link_acct],
                     )?;
+                    groups::forget_agreed(tx, Some(linked), &[fold_key(&merged_name)].into())?;
                 } else {
+                    groups::rename_agreed(tx, Some(linked), &merged_name, &kept_name)?;
                     tx.execute(
                         "UPDATE label_sources SET label_id = ?4 \
                           WHERE label_id = ?1 AND provider = ?2 AND account = ?3",
@@ -584,14 +599,19 @@ pub fn label_accounts(
             Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    Ok(accts
-        .into_iter()
-        .map(|(provider, acct)| LabelAccount {
+    let mut out = Vec::new();
+    for (provider, acct) in accts {
+        // An account whose lists are left alone is not touched by what PM does to the label.
+        if !contacts_accounts::sends_lists_for(conn, Acct::new(&provider, &acct))? {
+            continue;
+        }
+        out.push(LabelAccount {
             sending: sending_of(Acct::new(&provider, &acct)),
             provider,
             acct,
-        })
-        .collect())
+        });
+    }
+    Ok(out)
 }
 
 // --- the switch and the waiting creates ---------------------------------------------------------------

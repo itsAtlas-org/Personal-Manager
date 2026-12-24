@@ -48,7 +48,7 @@ import { ChangesToCheck } from "./ChangesToCheck";
 import { LabelPicker } from "./LabelPicker";
 import { PersonProjects } from "./PersonProjects";
 import { SourcesSection } from "./SourcesSection";
-import { NO_CONTACTS, sourcesWorthShowing, type ContactsState } from "./useContactsState";
+import { gateOf, NO_CONTACTS, sourcesWorthShowing, type ContactsState } from "./useContactsState";
 
 interface Props {
   /** The list's row for them: the header until their full record arrives. */
@@ -254,7 +254,7 @@ export function PersonRecord({
             changes={contacts.changes.filter(
               (c) => c.kind === "conflicts" && c.person_id === person.id,
             )}
-            isSendingFor={contacts.isSendingFor}
+            gateFor={(provider, acct) => gateOf(contacts, provider, acct)}
             showPerson={false}
             onAnswered={() => {
               contacts.reload();

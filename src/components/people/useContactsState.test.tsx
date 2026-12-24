@@ -35,6 +35,8 @@ const account = (over: Partial<ContactsAccount> = {}): ContactsAccount => ({
   sending: "on",
   links: 1,
   label_links: 0,
+  paused_since: null,
+  lists: { mode: "keep", copied: null },
   ...over,
 });
 
@@ -51,6 +53,7 @@ const status = (over: Partial<ContactsSyncStatus> = {}): ContactsSyncStatus => (
   backing_off: false,
   syncing: false,
   error: null,
+  paused_since: null,
   ...over,
 });
 
