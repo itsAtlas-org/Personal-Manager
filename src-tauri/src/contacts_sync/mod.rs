@@ -1,23 +1,26 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Syncing with Google Contacts (Contacts PR B, spec 7.3 to 7.6): the scheduler, one pass per
-//! account (Google's lists read, PM's changes sent, then Google's people read), matching Google's
+//! Syncing with Google Contacts and iCloud Contacts (Contacts PR B, spec 7.3 to 7.6): the scheduler,
+//! one pass per account (its lists read, PM's changes sent, then its people read), matching its
 //! contacts to PM's people, applying them with the three-way merge, and the status the screens read.
 //!
 //! - [`wire`]: where requests go ([`wire::PeopleWire`]): Google in the app, a script in the tests.
 //! - [`cursor`]: where an account's sync has got to, and when a full sync is owed.
 //! - [`pass`]: one Google account's pass, groups then people, full or incremental, and the order the
 //!   sends and the reads go in.
-//! - [`pass_icloud`]: one Apple (iCloud) account's pass, lists then people, reading only: the same
-//!   matching and merge, over CardDAV instead of the People API.
+//! - [`pass_icloud`]: one Apple (iCloud) account's pass, lists then people: the same matching and
+//!   merge, over CardDAV instead of the People API.
 //! - [`outbound`]: the sending half, run before the people are read in each pass and only for an
 //!   account whose sending is On (I-40: the one sender is private to `commands/contacts_google.rs`).
+//! - [`outbound_icloud`]: the same for an Apple account, through `icloud_io`, its one sender.
 //! - [`matching`] and [`apply`]: finding the person for a contact, and writing what the merge decided.
 //! - [`groups`]: Google's contact groups as PM's labels.
 //! - [`choices`]: an account's Sync switch (On / Paused) and Lists choice.
 //! - [`answers`]: what the user's answers in "Changes to check" do to the links.
+//! - [`label_undo`]: a label deleted in PM, and its Undo.
 //! - [`status`]: what the screens read.
+//! - [`stored_where`]: which of PM, Google and iCloud each thing of a person is in.
 //!
 //! **When it runs.** A 60-second tick (spawned beside the other schedulers in `setup()`) syncs every
 //! Keep in sync account that is due: every 15 minutes while PM is open. The People tab opening and the
@@ -30,19 +33,24 @@
 //! the Testing-mode 7-day sign-out) pauses that account and changes nothing in PM; reconnecting
 //! resumes it. The People API being off shows the actionable sentence.
 //!
-//! **What it never does.** It never deletes a person, never marks a person for sending, and never
-//! puts a token, an address, a contact value or a response body into an error or a log.
+//! **What it never does.** It never deletes a person, never marks for sending the link a change came by
+//! (only the person's other links, which have it to hear), and never puts a token, an address, a
+//! contact value or a response body into an error or a log.
 
 pub mod answers;
 pub mod apply;
 pub mod choices;
 pub mod cursor;
 pub mod groups;
+mod icloud_io;
+pub mod label_undo;
 pub mod matching;
 pub mod outbound;
+mod outbound_icloud;
 pub mod pass;
 pub mod pass_icloud;
 pub mod status;
+pub mod stored_where;
 pub mod wire;
 
 #[cfg(test)]

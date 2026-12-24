@@ -1341,6 +1341,42 @@ fn a_merge_preview_counts_a_person_with_one_link_and_a_person_with_none() {
     assert_eq!(merge::preview(&conn, b, a, &on).unwrap().google_links, 1);
 }
 
+/// iCloud contacts are counted apart, so the sentence names whose contacts would be updated: the merge's
+/// and the "Nothing differs" group's.
+#[test]
+fn icloud_links_are_counted_apart_from_googles() {
+    let (_d, conn) = store();
+    let a = person(&conn, "Sam", "Reed");
+    let b = person(&conn, "Sam", "Reed");
+    google_link(
+        &conn,
+        Some(a),
+        "me@example.com",
+        Some("people/c1"),
+        "linked",
+    );
+    add_source(&conn, b, "icloud", Some("/book/sam.vcf"), "linked", None);
+    conn.execute(
+        "UPDATE person_sources SET account = 'me@example.com' WHERE provider = 'icloud'",
+        [],
+    )
+    .unwrap();
+    // One address at both providers, each its own account.
+    let apple = Acct::new("icloud", "me@example.com").key();
+    let both = [Acct::google("me@example.com").key(), apple.clone()];
+    let counted = |sending: &[AcctKey]| {
+        let merge = merge::preview(&conn, a, b, sending).unwrap();
+        let report = dupes::scan(&dupes::load_sending(&conn, sending).unwrap());
+        (
+            (merge.google_links, merge.icloud_links),
+            (report.google_links, report.icloud_links),
+        )
+    };
+    assert_eq!(counted(&both), ((1, 1), (1, 1)));
+    assert_eq!(counted(&[apple]), ((0, 1), (0, 1)));
+    assert_eq!(counted(&both[..1]), ((1, 0), (1, 0)));
+}
+
 /// A create on `acct` for `person_id`: waiting to be sent (`dirty_at` set) or already sent.
 fn create_on(conn: &Connection, person_id: i64, acct: &str, sent: bool) -> i64 {
     google_link(conn, Some(person_id), acct, None, "pending_create");

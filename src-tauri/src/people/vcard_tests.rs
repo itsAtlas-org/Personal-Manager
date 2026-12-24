@@ -6,7 +6,10 @@
 //! style numbers and made-up names. The parser takes bytes, so nothing here touches a disk.
 
 use super::card::{Card, CardDetail};
-use super::vcard::{parse_vcf, parse_vcf_capped, Caps, VcfParse, Warning};
+use super::vcard::{
+    address_parts_edited, address_value, parse_vcf, parse_vcf_capped, Caps, VcfParse, Warning,
+};
+use serde_json::json;
 
 fn crlf(lines: &[&str]) -> Vec<u8> {
     let mut out = lines.join("\r\n");
@@ -595,4 +598,74 @@ fn no_value_reaches_a_warning_or_a_debug_print() {
     // An unknown property is listed by its name, never by its value.
     assert!(p.ignored.keys().all(|k| !k.contains(sentinel)));
     assert_eq!(p.ignored.get("X-NOTE"), Some(&1));
+}
+
+#[test]
+fn an_address_edited_as_one_text_keeps_the_parts_that_were_not() {
+    let parts = json!({ "street": "1 Example Road", "city": "Leeds", "postal_code": "LS1 4AB",
+                        "country": "UK" });
+    let parts = parts.as_object().unwrap();
+    let was = address_value(parts);
+    let edited = |from: &str, to: &str| {
+        assert!(was.contains(from), "{from}");
+        address_parts_edited(parts, &was, &was.replacen(from, to, 1))
+    };
+    let one = |from: &str, to: &str, key: &str, value: &str| {
+        let mut want = parts.clone();
+        match value {
+            "" => want.remove(key),
+            v => want.insert(key.into(), v.into()),
+        };
+        assert_eq!(edited(from, to), Some(want), "{from} to {to}");
+    };
+    one("Leeds", "York", "city", "York");
+    one("LS1 4AB", "LS2 4AB", "postal_code", "LS2 4AB");
+    one("Road", "Street", "street", "1 Example Street");
+    one("Road", "Road\nFlat 2", "street", "1 Example Road\nFlat 2");
+    one("\nUK", "\nFrance", "country", "France");
+    one("\nUK", "", "country", "");
+    one("Leeds\n", "", "city", "");
+    // Two parts at once, or a line nobody can place: the text stands alone.
+    assert_eq!(edited("Leeds\nLS1 4AB", "York\nYO1 1AA"), None);
+    assert_eq!(edited("UK", "UK\nEurope"), None);
+    assert_eq!(address_parts_edited(parts, &was, &was), None);
+    assert_eq!(address_parts_edited(parts, &was, "5 New Street"), None);
+    // A text the parts never made says nothing of them.
+    assert_eq!(
+        address_parts_edited(parts, "Somewhere\nUK", "Somewhere\nFrance"),
+        None
+    );
+    // Two parts that read alike: which went is anybody's guess.
+    let twice = json!({ "city": "York", "region": "York" });
+    let twice = twice.as_object().unwrap();
+    assert_eq!(address_parts_edited(twice, "York York", "York"), None);
+    // One part is all there is to say what the text was: it stands alone.
+    let lone = json!({ "city": "York" });
+    let lone = lone.as_object().unwrap();
+    assert_eq!(address_parts_edited(lone, "York", "5 New Street"), None);
+}
+
+/// Whatever order its country writes an address in, the one part that changed is found, and a part the
+/// country leaves out of the text is kept.
+#[test]
+fn an_edited_address_is_read_back_in_its_countrys_order() {
+    let of = |country: &str| {
+        let parts = json!({ "street": "Example 1", "city": "Town", "region": "Shire",
+                            "postal_code": "12345", "country": country });
+        parts.as_object().unwrap().clone()
+    };
+    for country in ["Germany", "UK", "USA", "Australia", "Japan", "Nowhere", ""] {
+        let parts = of(country);
+        let was = address_value(&parts);
+        for (key, from, to) in [
+            ("street", "Example 1", "Example 2"),
+            ("city", "Town", "Ville"),
+            ("postal_code", "12345", "54321"),
+        ] {
+            let after = address_parts_edited(&parts, &was, &was.replacen(from, to, 1));
+            let mut want = parts.clone();
+            want.insert(key.into(), to.into());
+            assert_eq!(after, Some(want), "{country}: {key}");
+        }
+    }
 }

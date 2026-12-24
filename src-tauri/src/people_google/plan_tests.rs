@@ -827,6 +827,46 @@ fn clearing_every_name_part_clears_the_name_and_keeps_a_free_form_one() {
     assert!(body["names"][0].get("displayName").is_none());
 }
 
+/// Someone PM has one text for a name for is given the new one where Google still says one PM had for them,
+/// whole, whether or not Google has made parts of it. A name PM never called them is left alone, and so is
+/// one that is PM's already.
+#[test]
+fn one_text_for_a_name_goes_only_over_one_pm_had_for_them() {
+    let sent = |names: Value, former: &[&str], typed: bool| {
+        let mut f = fresh();
+        f["names"] = names;
+        let name = OneName {
+            now: "Bo the plumber".into(),
+            former: former.iter().map(|n| n.to_string()).collect(),
+            typed,
+        };
+        let input = UpdateInput {
+            resource: "people/c1234567890",
+            fresh: &f,
+            send: &[],
+            groups: &groups(),
+        };
+        let plan = update_contact_as(&input, Some(&name)).unwrap()?;
+        assert!(plan.url.contains("updatePersonFields=names&"));
+        Some(plan.body.unwrap()["names"].clone())
+    };
+    let text = |t: &str| json!([{ "unstructuredName": t, "displayName": t }]);
+    let new = json!([{ "unstructuredName": "Bo the plumber" }]);
+    let was = &["The plumber"];
+    assert!(sent(text("the Plumber"), was, true) == Some(new.clone()));
+    let parts = json!([{ "givenName": "The", "familyName": "plumber", "phoneticGivenName": "Th",
+                         "unstructuredName": "The plumber", "displayName": "The plumber" }]);
+    let kept = json!([{ "phoneticGivenName": "Th", "unstructuredName": "Bo the plumber" }]);
+    assert!(sent(parts, was, true) == Some(kept));
+    // Somebody else's idea of a name, PM's own already, and nobody renamed.
+    assert!(sent(text("Bob"), was, true).is_none());
+    assert!(sent(text("Bo the plumber"), was, true).is_none());
+    assert!(sent(text("The plumber"), &[], true).is_none());
+    // A contact with no name gets one that was typed, not a company PM shows in place of one.
+    assert!(sent(json!([]), was, true) == Some(new));
+    assert!(sent(json!([]), was, false).is_none());
+}
+
 #[test]
 fn a_note_longer_than_pm_keeps_is_not_overwritten_with_its_cut_copy() {
     let mut f = fresh();

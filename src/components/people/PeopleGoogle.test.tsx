@@ -38,9 +38,13 @@ const ipc = vi.hoisted(() => ({
   contactsSyncStatus: vi.fn(),
   listContactsChangesToCheck: vi.fn(),
   switchPersonInGoogle: vi.fn(),
+  switchPersonInIcloud: vi.fn(),
+  answerContactsChangedListDelete: vi.fn(),
+  answerContactsUnwritableList: vi.fn(),
   retryGoogleCreate: vi.fn(),
   answerContactsConflict: vi.fn(),
   answerContactsDeleted: vi.fn(),
+  answerContactsChangedDelete: vi.fn(),
   answerContactsLabelDeleted: vi.fn(),
   answerContactsLabelCollision: vi.fn(),
   googleAccountsOfLabel: vi.fn(),
@@ -103,6 +107,10 @@ const source = (over: Partial<PersonSource> = {}): PersonSource => ({
   open_conflicts: 0,
   ...over,
 });
+
+/** What a screen reader says of a control after its name. */
+const describedBy = (el: HTMLElement) =>
+  document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent;
 
 const row = (over: Partial<PersonRow> = {}): PersonRow => ({
   id: 1,
@@ -221,6 +229,7 @@ beforeEach(() => {
   ipc.switchPersonInGoogle.mockResolvedValue(undefined);
   ipc.answerContactsConflict.mockResolvedValue(undefined);
   ipc.answerContactsDeleted.mockResolvedValue(undefined);
+  ipc.answerContactsChangedDelete.mockResolvedValue(undefined);
   ipc.retryGoogleCreate.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
@@ -243,7 +252,47 @@ describe("the record's Sources rows", () => {
     expect(ipc.switchPersonInGoogle).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Switch off" }));
     await act(async () => {});
-    expect(ipc.switchPersonInGoogle).toHaveBeenCalledWith(1, ME, false, false);
+    expect(ipc.switchPersonInGoogle).toHaveBeenCalledWith(1, ME, 7, false, false);
+  });
+
+  // Two people merged into one can have two contacts on one account: each switch is one contact's.
+  it("switches the contact whose row was used, and says what it leaves", async () => {
+    for (const provider of ["google", "icloud"] as const) {
+      const place = provider === "icloud" ? "iCloud" : "Google";
+      const write = provider === "icloud" ? ipc.switchPersonInIcloud : ipc.switchPersonInGoogle;
+      const two = [source({ id: 7, provider }), source({ id: 8, provider })];
+      await record(
+        person({ sources: two }),
+        contactsOf({ accounts: [account({ provider }), account({ provider, email: OTHER })] }),
+      );
+      fireEvent.click(
+        sources().getByRole("switch", { name: `In ${place} Contacts (${ME}), 2 of 2` }),
+      );
+      const dialog = screen.getByRole("dialog");
+      expect(dialog.textContent).toContain(
+        `PM stops sending and receiving changes for this contact on ${ME}. They have another contact there, and its switch stays on.`,
+      );
+      fireEvent.click(
+        within(dialog).getByRole("checkbox", {
+          name: new RegExp(`Also delete this contact from ${place} Contacts`),
+        }),
+      );
+      fireEvent.click(within(dialog).getByRole("button", { name: "Switch off" }));
+      await act(async () => {});
+      expect(write).toHaveBeenCalledWith(1, ME, 8, false, true);
+      cleanup();
+      // Back on, it is the one that was switched off.
+      await record(
+        person({ sources: [two[0], { ...two[1], state: "local_only" }] }),
+        contactsOf({ accounts: [account({ provider })] }),
+      );
+      fireEvent.click(
+        sources().getByRole("switch", { name: `In ${place} Contacts (${ME}), 2 of 2` }),
+      );
+      await act(async () => {});
+      expect(write).toHaveBeenLastCalledWith(1, ME, 8, true, false);
+      cleanup();
+    }
   });
 
   it("can also delete the contact at Google when the box is ticked", async () => {
@@ -253,7 +302,7 @@ describe("the record's Sources rows", () => {
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /Also delete them/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Switch off" }));
     await act(async () => {});
-    expect(ipc.switchPersonInGoogle).toHaveBeenCalledWith(1, ME, false, true);
+    expect(ipc.switchPersonInGoogle).toHaveBeenCalledWith(1, ME, 7, false, true);
   });
 
   it("offers no delete box for an account that is not sending", async () => {
@@ -275,13 +324,41 @@ describe("the record's Sources rows", () => {
     expect(within(dialog).getByText(/Nothing has been sent to Google for them yet\./)).toBeTruthy();
     expect(within(dialog).queryByText(/Google keeps its copy/)).toBeNull();
     cleanup();
-    // One that was sent (Google may have it) keeps the old sentence.
+    // One that was sent may be there, and PM can't say.
     await record(
       person({ sources: [source({ state: "pending_create", dirty: false, retry: true })] }),
       contactsOf(),
     );
     fireEvent.click(sources().getByRole("switch", { name: `In Google Contacts (${ME})` }));
-    expect(within(screen.getByRole("dialog")).getByText(/Google keeps its copy/)).toBeTruthy();
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "PM hasn't heard whether Google has them. If it does, it keeps its copy.",
+    );
+  });
+
+  // iCloud's create never offers Retry, and nothing looks for the card while PM isn't sending: without
+  // a switch of its own that row could never be let go.
+  it("can give up an iCloud create nobody has answered, sending or not", async () => {
+    for (const sending of ["on", "off"] as const) {
+      const unheard = source({ provider: "icloud", state: "pending_create", dirty: false });
+      await record(
+        person({ sources: [unheard] }),
+        contactsOf({ accounts: [account({ provider: "icloud", sending })] }),
+      );
+      expect(sources().getByText("Checking whether iCloud has it.")).toBeTruthy();
+      const sw = sources().getByRole<HTMLButtonElement>("switch", {
+        name: `In iCloud Contacts (${ME})`,
+      });
+      expect(sw.disabled).toBe(false);
+      fireEvent.click(sw);
+      const dialog = screen.getByRole("dialog");
+      expect(dialog.textContent).toContain("PM hasn't heard whether iCloud has them.");
+      expect(within(dialog).queryByRole("checkbox")).toBeNull();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Switch off" }));
+      await act(async () => {});
+      expect(ipc.switchPersonInIcloud).toHaveBeenCalledWith(1, ME, 7, false, false);
+      cleanup();
+      vi.clearAllMocks();
+    }
   });
 
   it("keeps the switch-off question open when another answer is still on its way", async () => {
@@ -304,12 +381,12 @@ describe("the record's Sources rows", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Switch off" }));
     await act(async () => {});
     // Nothing was switched off, and the question is still there to answer again.
-    expect(ipc.switchPersonInGoogle).not.toHaveBeenCalledWith(1, ME, false, false);
+    expect(ipc.switchPersonInGoogle).not.toHaveBeenCalledWith(1, ME, 7, false, false);
     expect(screen.queryByRole("dialog")).not.toBeNull();
     await act(async () => finish());
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Switch off" }));
     await act(async () => {});
-    expect(ipc.switchPersonInGoogle).toHaveBeenCalledWith(1, ME, false, false);
+    expect(ipc.switchPersonInGoogle).toHaveBeenCalledWith(1, ME, 7, false, false);
   });
 
   it("words a copy once with its date and gives it no switch", async () => {
@@ -330,7 +407,7 @@ describe("the record's Sources rows", () => {
     expect(sources().getByText(`Not syncing (${ME})`)).toBeTruthy();
     fireEvent.click(sources().getByRole("switch", { name: `In Google Contacts (${ME})` }));
     await act(async () => {});
-    expect(ipc.switchPersonInGoogle).toHaveBeenCalledWith(1, ME, true, false);
+    expect(ipc.switchPersonInGoogle).toHaveBeenCalledWith(1, ME, 7, true, false);
     cleanup();
     vi.clearAllMocks();
     await record(p, contactsOf({ accounts: [account({ sending: "off" })] }));
@@ -346,7 +423,37 @@ describe("the record's Sources rows", () => {
     expect(sources().getByText(`Not in Google Contacts (${OTHER})`)).toBeTruthy();
     fireEvent.click(sources().getByRole("switch", { name: `In Google Contacts (${OTHER})` }));
     await act(async () => {});
-    expect(ipc.switchPersonInGoogle).toHaveBeenCalledWith(1, OTHER, true, false);
+    expect(ipc.switchPersonInGoogle).toHaveBeenCalledWith(1, OTHER, null, true, false);
+  });
+
+  it("says they aren't in an account PM doesn't send to, and what its switch waits for", async () => {
+    const waits = [
+      [account({ provider: "icloud", sending: "off" }), `Turn on sending for ${ME}`],
+      [account({ paused_since: PAUSED }), `Turn Sync on for ${ME}`],
+      [account({ email: OTHER, needs_reconnect: true }), `Reconnect ${OTHER}`],
+    ] as const;
+    await record(
+      person(),
+      contactsOf({
+        accounts: [
+          ...waits.map(([a]) => a),
+          // Copied once, or not syncing any more: PM can't say who is in it.
+          account({ email: "copied@example.org", mode: "once", sending: "off" }),
+          account({ email: "stopped@example.org", mode: null, sending: "off" }),
+        ],
+      }),
+    );
+    expect(sources().getAllByRole("switch")).toHaveLength(3);
+    for (const [a, why] of waits) {
+      const book = a.provider === "icloud" ? "iCloud Contacts" : "Google Contacts";
+      expect(sources().getByText(`Not in ${book} (${a.email})`)).toBeTruthy();
+      const sw = sources().getByRole<HTMLButtonElement>("switch", {
+        name: `In ${book} (${a.email})`,
+      });
+      expect(sw.disabled).toBe(true);
+      const said = document.getElementById(sw.getAttribute("aria-describedby") ?? "");
+      expect(said?.textContent).toBe(`${why} to switch this on.`);
+    }
   });
 
   it("draws no Google rows at all when no account is linked", async () => {
@@ -398,7 +505,7 @@ describe("the record's Sources rows", () => {
     expect(within(dialog).queryByText(/tick the box/)).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Switch off" }));
     await act(async () => {});
-    expect(ipc.switchPersonInGoogle).toHaveBeenCalledWith(1, ME, false, false);
+    expect(ipc.switchPersonInGoogle).toHaveBeenCalledWith(1, ME, 9, false, false);
   });
 
   it("sends one answer for a double click on a Sources row", async () => {
@@ -518,7 +625,7 @@ describe("Changes to check on a record", () => {
   it("lists the person's conflicts and answers each by its own field", async () => {
     await record(person({ sources: [source()] }), contactsOf({ changes: [conflictChange()] }));
     const section = within(screen.getByRole("region", { name: "Changes to check (2)" }));
-    expect(section.getByText("Notes: in PM Likes tea, in Google Likes coffee")).toBeTruthy();
+    expect(section.getByText("Notes: in PM “Likes tea”, in Google “Likes coffee”")).toBeTruthy();
     expect(
       section.getByText("Email: in PM ada@example.com, in Google ada@example.org"),
     ).toBeTruthy();
@@ -540,7 +647,7 @@ describe("Changes to check on a record", () => {
     );
   });
 
-  it("words an Apple account's row and question as iCloud's, with nothing to send", async () => {
+  it("words an Apple account's row and question as iCloud's, with its own switch", async () => {
     const icloud = account({ provider: "icloud", sending: "off" });
     await record(
       person({ sources: [source({ provider: "icloud" })] }),
@@ -553,19 +660,93 @@ describe("Changes to check on a record", () => {
       screen.getByText(`In iCloud Contacts (${ME}), synced ${formatClockIso(AT)}`),
     ).toBeTruthy();
     expect(screen.getByText(`iCloud Contacts (${ME})`)).toBeTruthy();
-    expect(screen.getByText("Notes: in PM Likes tea, in iCloud Likes coffee")).toBeTruthy();
+    expect(screen.getByText("Notes: in PM “Likes tea”, in iCloud “Likes coffee”")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Use iCloud's" }).length).toBe(2);
-    expect(screen.queryByRole("switch", { name: /In (Google|iCloud) Contacts/ })).toBeNull();
+    expect(screen.getByRole("switch", { name: `In iCloud Contacts (${ME})` })).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: /In Google Contacts/ })).toBeNull();
   });
 
-  it("offers no way back to iCloud for a contact deleted there", async () => {
-    await record(
-      person({ sources: [source({ provider: "icloud", state: "gone" })] }),
-      contactsOf({ accounts: [account({ provider: "icloud", sending: "off" })] }),
+  it("switches an iCloud link off and on, and can delete the contact there", async () => {
+    const sending = contactsOf({ accounts: [account({ provider: "icloud" })] });
+    await record(person({ sources: [source({ provider: "icloud" })] }), sending);
+    fireEvent.click(sources().getByRole("switch", { name: `In iCloud Contacts (${ME})` }));
+    const dialog = screen.getByRole("dialog", {
+      name: "Switch off iCloud Contacts for Ada Example?",
+    });
+    expect(dialog.textContent).toContain("iCloud keeps its copy unless you tick the box below.");
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: /Also delete them from iCloud Contacts/ }),
     );
+    expect(dialog.textContent).toContain("iCloud has no Trash for contacts.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Switch off" }));
+    await act(async () => {});
+    expect(ipc.switchPersonInIcloud).toHaveBeenCalledWith(1, ME, 7, false, true);
+    expect(ipc.switchPersonInGoogle).not.toHaveBeenCalled();
+  });
+
+  it("offers a row for each provider PM sends for, the same address apart", async () => {
+    const both = contactsOf({ accounts: [account(), account({ provider: "icloud" })] });
+    await record(person({ sources: [source()] }), both);
+    expect(sources().getByText(`Not in iCloud Contacts (${ME})`)).toBeTruthy();
+    expect(sources().queryByText(`Not in Google Contacts (${ME})`)).toBeNull();
+    fireEvent.click(sources().getByRole("switch", { name: `In iCloud Contacts (${ME})` }));
+    await act(async () => {});
+    expect(ipc.switchPersonInIcloud).toHaveBeenCalledWith(1, ME, null, true, false);
+  });
+
+  it("asks about a changed delete on the person's own record too", async () => {
+    await record(
+      person({
+        sources: [source({ provider: "icloud", state: "pending_delete", open_conflicts: 1 })],
+      }),
+      contactsOf({
+        accounts: [account({ provider: "icloud" })],
+        changes: [
+          {
+            kind: "delete_changed",
+            provider: "icloud",
+            account: ME,
+            source_id: 7,
+            person_id: 1,
+            person_name: "Ada Example",
+            in_trash: false,
+            found_at: AT,
+            unreadable: false,
+          },
+        ],
+      }),
+    );
+    // Sources says the same as the question: it isn't on its way.
+    expect(
+      screen.getByText("Not deleted in iCloud: waiting for your answer in Changes to check."),
+    ).toBeTruthy();
+    const keep = screen.getByRole("button", { name: "Keep it in iCloud" });
+    expect(describedBy(keep)).toBe(
+      "If you keep it, PM stops syncing them with iCloud. You can switch them on again from their record.",
+    );
+    fireEvent.click(keep);
+    await act(async () => {});
+    expect(ipc.answerContactsChangedDelete).toHaveBeenCalledWith(7, "keep_there");
+    cleanup();
+    // One nobody asks about is on its way.
+    await record(
+      person({ sources: [source({ provider: "icloud", state: "pending_delete" })] }),
+      contactsOf({ accounts: [account({ provider: "icloud" })] }),
+    );
+    expect(screen.getByText("Waiting to delete in iCloud.")).toBeTruthy();
+  });
+
+  it("offers the way back to iCloud only while PM is sending there", async () => {
+    const gone = person({ sources: [source({ provider: "icloud", state: "gone" })] });
+    await record(gone, contactsOf({ accounts: [account({ provider: "icloud", sending: "off" })] }));
     expect(screen.getByText(/This contact was deleted in iCloud Contacts/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Keep in PM only" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Add back/ })).toBeNull();
+    const back = screen.getByRole("button", { name: "Add back to iCloud" });
+    expect((back as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    await record(gone, contactsOf({ accounts: [account({ provider: "icloud" })] }));
+    fireEvent.click(screen.getByRole("button", { name: "Add back to iCloud" }));
+    await act(async () => {});
+    expect(ipc.answerContactsDeleted).toHaveBeenCalledWith(7, "add_back");
   });
 
   it("says Keep PM's is in PM only while the account is not sending", async () => {
@@ -657,12 +838,17 @@ describe("Changes to check on the People tab", () => {
         label_name: "Work",
         google_name: "Colleagues",
         can_merge: true,
+        also_deletes: [],
       },
     ];
     await tab();
     const section = within(screen.getByRole("region", { name: "Changes to check (5)" }));
     expect(section.getByText("The label Climbing was deleted in Google Contacts")).toBeTruthy();
-    expect(section.getByText("Colleagues is already a label in PM")).toBeTruthy();
+    expect(
+      section.getByText(
+        "Work is now called Colleagues in Google Contacts, and PM already has a label Colleagues.",
+      ),
+    ).toBeTruthy();
     fireEvent.click(section.getByRole("button", { name: "Keep it in PM only" }));
     await act(async () => {});
     expect(ipc.answerContactsLabelDeleted).toHaveBeenCalledWith("google", ME, 4, "keep_in_pm_only");
@@ -692,6 +878,87 @@ describe("Changes to check on the People tab", () => {
     expect(ipc.answerContactsDeleted).toHaveBeenCalledWith(3, "move_to_trash");
   });
 
+  // The person is in Trash, or gone from PM for good: the question is about their contact, which
+  // changed at its provider after PM was asked to delete it there.
+  it("asks before deleting a contact that changed since, at either provider", async () => {
+    store.accounts = [account(), account({ provider: "icloud", sending: "on" })];
+    const asked = (provider: string, source_id: number, person_name: string | null) => ({
+      kind: "delete_changed",
+      provider,
+      account: ME,
+      source_id,
+      person_id: person_name ? 9 : null,
+      person_name,
+      in_trash: person_name !== null,
+      found_at: AT,
+    });
+    store.changes = [asked("google", 6, "Cy Sample"), asked("icloud", 7, null)];
+    await tab();
+    const section = within(screen.getByRole("region", { name: "Changes to check (2)" }));
+    const changed = /to go, but it has changed there since\. PM hasn't deleted it\./;
+    expect(section.getAllByText(changed)).toHaveLength(2);
+    expect(section.getByText(/their contact in Google Contacts/)).toBeTruthy();
+    expect(section.getByText(/their contact in iCloud Contacts/)).toBeTruthy();
+    const google = within(section.getByRole("group", { name: "Changed in Google: Cy Sample" }));
+    // In Trash nobody has a switch, so the way back starts with a restore; someone gone has none.
+    expect(describedBy(google.getByRole("button", { name: "Keep it in Google" }))).toBe(
+      "If you keep it, PM stops syncing them with Google. You can switch them on again from their record once you restore them.",
+    );
+    fireEvent.click(google.getByRole("button", { name: "Delete it from Google anyway" }));
+    await act(async () => {});
+    expect(ipc.answerContactsChangedDelete).toHaveBeenCalledWith(6, "delete_anyway");
+    const apple = within(
+      section.getByRole("group", { name: "Changed in iCloud: Someone you deleted from PM" }),
+    );
+    const keep = apple.getByRole("button", { name: "Keep it in iCloud" });
+    expect(keep.getAttribute("aria-describedby")).toBeNull();
+    fireEvent.click(keep);
+    await act(async () => {});
+    expect(ipc.answerContactsChangedDelete).toHaveBeenLastCalledWith(7, "keep_there");
+  });
+
+  it("says PM won't delete a contact it can't read, and offers only to keep it", async () => {
+    store.accounts = [account({ provider: "icloud", sending: "on" })];
+    store.changes = [
+      {
+        kind: "delete_changed",
+        provider: "icloud",
+        account: ME,
+        source_id: 6,
+        person_id: 9,
+        person_name: "Cy Sample",
+        found_at: AT,
+        unreadable: true,
+      },
+    ];
+    await tab();
+    expect(screen.getByText(/PM can't read it any more\. PM won't delete it/)).toBeTruthy();
+    const answers = within(screen.getByRole("group", { name: "Changed in iCloud: Cy Sample" }));
+    expect(answers.getAllByRole("button").map((b) => b.textContent)).toEqual(["Keep it in iCloud"]);
+  });
+
+  it("can keep a changed contact while the account isn't sending, but not delete it", async () => {
+    store.accounts = [account({ sending: "paused" })];
+    store.changes = [
+      {
+        kind: "delete_changed",
+        provider: "google",
+        account: ME,
+        source_id: 6,
+        person_id: 9,
+        person_name: "Cy Sample",
+        found_at: AT,
+      },
+    ];
+    await tab();
+    const anyway = screen.getByRole("button", { name: "Delete it from Google anyway" });
+    expect((anyway as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Turn on sending to delete it")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep it in Google" }));
+    await act(async () => {});
+    expect(ipc.answerContactsChangedDelete).toHaveBeenCalledWith(6, "keep_there");
+  });
+
   it("offers Merge them only when the label with that name has no link on the account", async () => {
     store.accounts = [account()];
     store.changes = [
@@ -703,12 +970,119 @@ describe("Changes to check on the People tab", () => {
         label_name: "Work",
         google_name: "Colleagues",
         can_merge: false,
+        also_deletes: [],
       },
     ];
     await tab();
     const section = within(screen.getByRole("region", { name: "Changes to check (1)" }));
     expect(section.getByRole("button", { name: "Keep PM's name" })).toBeTruthy();
     expect(section.queryByRole("button", { name: "Merge them" })).toBeNull();
+  });
+
+  it("asks about an iCloud list that changed after its label was deleted", async () => {
+    store.accounts = [account({ provider: "icloud" })];
+    store.changes = [
+      {
+        kind: "list_delete_changed",
+        provider: "icloud",
+        account: ME,
+        list: "/book/list-1.vcf",
+        label_name: "Climbing",
+        found_at: AT,
+      },
+    ];
+    await tab();
+    const section = within(screen.getByRole("region", { name: "Changes to check (1)" }));
+    expect(
+      section.getByText(/You deleted the label Climbing in PM, but its list in iCloud Contacts/),
+    ).toBeTruthy();
+    expect(describedBy(section.getByRole("button", { name: "Keep it in iCloud" }))).toBe(
+      "If you keep it, it comes back in PM as a label, as it is in iCloud.",
+    );
+    // The path names the list to the backend, never to the reader.
+    expect(document.body.textContent).not.toContain("list-1.vcf");
+    const answers = within(section.getByRole("group", { name: "Changed in iCloud: Climbing" }));
+    fireEvent.click(answers.getByRole("button", { name: "Delete it from iCloud anyway" }));
+    await act(async () => {});
+    expect(ipc.answerContactsChangedListDelete).toHaveBeenCalledWith(
+      "icloud",
+      ME,
+      "/book/list-1.vcf",
+      "delete_anyway",
+    );
+    fireEvent.click(answers.getByRole("button", { name: "Keep it in iCloud" }));
+    await act(async () => {});
+    expect(ipc.answerContactsChangedListDelete).toHaveBeenLastCalledWith(
+      "icloud",
+      ME,
+      "/book/list-1.vcf",
+      "keep_there",
+    );
+  });
+
+  it("says once that PM can't change a list, and takes OK for an answer", async () => {
+    store.accounts = [account({ provider: "icloud" })];
+    store.changes = [
+      {
+        kind: "list_unwritable",
+        provider: "icloud",
+        account: ME,
+        label_id: 4,
+        label_name: "Climbing",
+      },
+    ];
+    await tab();
+    const section = within(screen.getByRole("region", { name: "Changes to check (1)" }));
+    expect(section.getByText(/PM can't change the list Climbing in iCloud Contacts/)).toBeTruthy();
+    fireEvent.click(section.getByRole("button", { name: "OK" }));
+    await act(async () => {});
+    expect(ipc.answerContactsUnwritableList).toHaveBeenCalledWith("icloud", ME, 4);
+  });
+
+  it("says once that PM can't read a contact, and takes OK for an answer", async () => {
+    store.accounts = [account({ provider: "icloud" })];
+    store.changes = [
+      {
+        kind: "conflicts",
+        provider: "icloud",
+        account: ME,
+        source_id: 9,
+        person_id: 1,
+        person_name: "Ramit Example",
+        conflicts: [{ field: "contact", pm: null, google: null, seen_at: "", unwritable: true }],
+      },
+    ];
+    await tab();
+    const section = within(screen.getByRole("region", { name: "Changes to check (1)" }));
+    expect(section.getByText(/PM can't read it any more/)).toBeTruthy();
+    expect(section.getAllByRole("button").map((b) => b.textContent)).toEqual(["OK"]);
+    fireEvent.click(section.getByRole("button", { name: "OK" }));
+    await act(async () => {});
+    expect(ipc.answerContactsConflict).toHaveBeenCalledWith(
+      9,
+      { field: "contact", item_key: undefined, attribute: undefined },
+      "keep_pm",
+    );
+  });
+
+  it("says where merging two labels also deletes a list", async () => {
+    store.accounts = [account(), account({ provider: "icloud", sending: "off" })];
+    store.changes = [
+      {
+        kind: "label_collides",
+        provider: "google",
+        account: ME,
+        label_id: 5,
+        label_name: "Work",
+        google_name: "Colleagues",
+        can_merge: true,
+        also_deletes: [{ provider: "icloud", account: ME }],
+      },
+    ];
+    await tab();
+    expect(describedBy(screen.getByRole("button", { name: "Merge them" }))).toBe(
+      `“Merge them” also deletes the spare list in iCloud Contacts (${ME}) once PM is sending there; until then it can come back as a label.`,
+    );
   });
 
   // An iPhone list's notes are answered for the Apple account, never Google's at the same address, and
@@ -731,12 +1105,13 @@ describe("Changes to check on the People tab", () => {
         label_name: "Work",
         google_name: "Colleagues",
         can_merge: true,
+        also_deletes: [],
       },
     ];
     await tab();
     const section = within(screen.getByRole("region", { name: "Changes to check (2)" }));
     expect(section.getByText("The label Climbing was deleted in iCloud Contacts")).toBeTruthy();
-    expect(section.getByText(`(iCloud Contacts, ${ME})`)).toBeTruthy();
+    expect(section.getByText(/^Work is now called Colleagues in iCloud Contacts/)).toBeTruthy();
     fireEvent.click(section.getByRole("button", { name: "Delete the label in PM" }));
     await act(async () => {});
     expect(ipc.answerContactsLabelDeleted).toHaveBeenLastCalledWith(
@@ -866,7 +1241,9 @@ describe("Changes to check on the People tab", () => {
 describe("Move to Trash and Google (P2)", () => {
   async function tab(accounts: ContactsAccount[], linked: PersonSource[]) {
     store.accounts = accounts;
-    store.rows = [row({ link_states: linked.length > 0 ? { google: "linked" } : {} })];
+    store.rows = [
+      row({ link_states: Object.fromEntries(linked.map((s) => [s.provider, s.state])) }),
+    ];
     ipc.getPerson.mockResolvedValue(person({ sources: linked }));
     render(
       <ThemeProvider>
@@ -920,9 +1297,98 @@ describe("Move to Trash and Google (P2)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(ipc.trashPeople).toHaveBeenCalledWith([1]);
   });
+
+  it("gives each account its own tick, and deletes only where it is ticked", async () => {
+    const apple = account({ provider: "icloud" });
+    await tab([account(), apple], [source({ id: 7 }), source({ id: 8, provider: "icloud" })]);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain(
+      "Unless you tick a box below, their Google and iCloud contacts are left alone.",
+    );
+    const ticks = within(dialog).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(ticks.map((t) => t.checked)).toEqual([false, false]);
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: /Also delete them from iCloud Contacts/ }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move to Trash" }));
+    await act(async () => {});
+    expect(ipc.trashPeople).toHaveBeenCalledWith([1], [8]);
+  });
+
+  it("asks for a person who is only in iCloud", async () => {
+    await tab([account({ provider: "icloud" })], [source({ id: 8, provider: "icloud" })]);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain(
+      "Unless you tick the box below, their iCloud contacts are left alone.",
+    );
+    expect(within(dialog).queryByRole("checkbox", { name: /Google/ })).toBeNull();
+  });
 });
 
 describe("deleting a label that is a Google group", () => {
+  /** The question about deleting Friends, over a page with these accounts linked. */
+  async function dropFriends() {
+    store.rows = [row({ labels: [{ id: 3, name: "Friends" }] })];
+    ipc.listLabels.mockResolvedValue([
+      { id: 3, uid: "l3".padEnd(32, "0"), name: "Friends", people: 1 },
+    ]);
+    render(
+      <ThemeProvider>
+        <PeopleView />
+        <ContextMenuHost />
+      </ThemeProvider>,
+    );
+    await act(async () => {});
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Label options for Friends" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+    return within(screen.getByRole("dialog", { name: "Delete the label Friends?" }));
+  }
+
+  // The backend names only accounts that keep lists in sync, so one that doesn't is never mentioned.
+  it("names what goes from each account that is sending, and how far Undo reaches", async () => {
+    store.accounts = [
+      account(),
+      account({ provider: "icloud" }),
+      account({ email: OTHER, paused_since: AT }),
+    ];
+    ipc.googleAccountsOfLabel.mockResolvedValue([
+      { provider: "google", account: ME, sending: true },
+      { provider: "google", account: OTHER, sending: true },
+      { provider: "icloud", account: ME, sending: true },
+    ]);
+    const dialog = await dropFriends();
+    const confirm = () => dialog.getByRole<HTMLButtonElement>("button", { name: "Delete label" });
+    expect(confirm().disabled).toBe(true); // Nobody says yes before the accounts are named.
+    await act(async () => {});
+    expect(confirm().disabled).toBe(false);
+    for (const words of [
+      `PM also deletes the label Friends in Google Contacts (${ME}).`,
+      `PM also deletes the label Friends in Google Contacts (${OTHER}) once Sync is on again.`,
+      `PM also deletes the list Friends in iCloud Contacts (${ME}).`,
+      "Where PM hasn't deleted it yet when you undo, it stays as it was. Where it has, PM makes a new one, with only the people it syncs there.",
+    ]) {
+      expect(dialog.getByText(words)).toBeTruthy();
+    }
+  });
+
+  it("claims nothing for a label no account keeps in sync, and says when PM couldn't look", async () => {
+    store.accounts = [account()];
+    ipc.googleAccountsOfLabel.mockResolvedValue([]);
+    const dialog = await dropFriends();
+    await act(async () => {});
+    expect(dialog.queryByText(/PM also deletes|makes a new one|couldn't check/)).toBeNull();
+    cleanup();
+
+    ipc.googleAccountsOfLabel.mockRejectedValue("The keychain is locked.");
+    const failed = await dropFriends();
+    await act(async () => {});
+    expect(failed.getByText(/^PM couldn't check which accounts have this label\./)).toBeTruthy();
+    expect(failed.getByRole<HTMLButtonElement>("button", { name: "Delete label" }).disabled).toBe(
+      false,
+    );
+  });
+
   it("says the label stays at an account that is not sending, and only that account", async () => {
     store.accounts = [account()];
     store.rows = [row({ labels: [{ id: 3, name: "Friends" }] })];
@@ -949,15 +1415,14 @@ describe("deleting a label that is a Google group", () => {
     );
     expect(
       within(dialog).getByText(
-        `Friends stays in Google Contacts for ${OTHER}, and will come back as a label on the next sync unless you turn sending on.`,
+        `Its label stays in Google Contacts for ${OTHER}, and will come back as a label on the next sync unless you turn sending on.`,
       ),
     ).toBeTruthy();
     expect(within(dialog).queryByText(new RegExp(`for ${ME}`))).toBeNull();
   });
 
-  // PM never sends to iCloud, so there is no sending to turn on, and an unchanged list comes back
-  // only when PM next reads every contact there.
-  it("says an iPhone list stays in iCloud with no word of sending", async () => {
+  // An unchanged iCloud list comes back only when PM next reads every contact there.
+  it("says an iPhone list stays in iCloud until sending is on", async () => {
     store.accounts = [account({ provider: "icloud", sending: "off" })];
     store.rows = [row({ labels: [{ id: 3, name: "Friends" }] })];
     ipc.listLabels.mockResolvedValue([
@@ -982,10 +1447,9 @@ describe("deleting a label that is a Google group", () => {
     );
     expect(
       within(dialog).getByText(
-        `Friends stays in iCloud Contacts for ${ME}, because PM doesn't change it there, and it can come back as a label the next time PM reads all of its contacts.`,
+        `Its list stays in iCloud Contacts for ${ME}, and can come back as a label the next time PM reads all of its contacts unless you turn sending on.`,
       ),
     ).toBeTruthy();
-    expect(within(dialog).queryByText(/sending/)).toBeNull();
   });
 });
 

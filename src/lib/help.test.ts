@@ -464,8 +464,20 @@ describe("the travel check help", () => {
 // Google Contacts (Contacts PR B, spec 10): the three new entries, and the People entries the new
 // ticks and rows made longer. Each fits on the card, and none says it is the whole story.
 describe("the Google Contacts help", () => {
-  const NEW = ["settings-contacts", "settings-contacts-writing", "people-changes"];
-  const TOUCHED = [...NEW, "people-import", "people-trash", "people-editor", "people-record"];
+  const NEW = [
+    "settings-contacts",
+    "settings-contacts-writing",
+    "settings-apple-writing",
+    "people-changes",
+  ];
+  const TOUCHED = [
+    ...NEW,
+    "people-import",
+    "people-trash",
+    "people-editor",
+    "people-record",
+    "people-labels",
+  ];
 
   it("has an entry, with a title, for each new id", () => {
     for (const id of NEW) {
@@ -497,6 +509,8 @@ describe("the Google Contacts help", () => {
   });
 
   it("says the delete tick starts off, so Google keeps its copy", () => {
-    expect(HELP["people-trash"].body).toMatch(/starts unticked, so Google keeps its copy/);
+    expect(HELP["people-trash"].body).toMatch(
+      /starts unticked, so Google or iCloud keeps its copy/,
+    );
   });
 });

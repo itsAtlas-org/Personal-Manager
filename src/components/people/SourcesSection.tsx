@@ -2,33 +2,40 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The record's Sources section (spec 7.2, 7.3, 7.5, 9.1): where the person's details came from, and
-// for each Google account one row with its "In Google Contacts" switch. The row says what is true
-// of that link now: in sync (with a switch), copied once (no switch), not syncing, waiting to send,
-// waiting to delete, checking whether Google has a contact PM created (with Retry once a complete
-// listing missed it), or deleted in Google (with its three answers). A write Google would not keep
-// is named under the row, by field and never by value.
+// for each Google or iCloud account one row with its "In Google Contacts" (or iCloud Contacts)
+// switch. The row says what is true of that link now: in sync (with a switch), copied once (no
+// switch), not syncing, waiting to send, waiting to delete, checking whether the provider has a
+// contact PM created (with Retry once a complete listing missed it), or deleted there (with its
+// answers). A write Google would not keep is named under the row, by field and never by value.
 //
 // Switching a row ON is offered only for an account signed in with sending on. Switching OFF always
-// asks: PM stops sending and receiving for them, and a tick can also delete the contact at Google
-// (P2). Neither sends anything itself: each queues a change that the outbound pass sends when the
-// account is sending. A person in Trash has no switches: Restore comes first.
+// asks: PM stops sending and receiving for them, and a tick can also delete the contact there (P2).
+// Neither sends anything itself: each queues a change that the outbound pass sends when the account
+// is sending. A person in Trash has no switches: Restore comes first. Two people merged into one can
+// have two contacts on one account: each has a row, and its switch is that contact's alone.
+//
+// An account kept in sync that the person isn't in has a row too, whether or not PM is sending to it:
+// with sending off the switch waits, and the row says for what.
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
+  cantGoOnWords,
+  checkingWords,
   didntKeepWords,
+  needsReconnect,
   sourceKind,
   sourceWords,
-  turnOnWords,
+  switchOffWords,
   type SendGate,
   type SourceRowKind,
 } from "../../lib/contactsWords";
-import { canSend } from "../../lib/contactsProvider";
+import { contactsBookName } from "../../lib/contactsProvider";
 import { sourceLine } from "../../lib/personRecord";
 import type { Person, PersonSource } from "../../lib/types";
 import { Button, ConfirmDialog, Toggle } from "../ui";
 import { DeletedRow } from "./ChangesToCheck";
-import { GoogleDeleteTick } from "./GoogleDeleteTick";
-import { gateOf, sendingAddresses, type ContactsState } from "./useContactsState";
+import { DeleteThereTick } from "./DeleteThereTick";
+import { gateOf, keptInSync, statusOf, type ContactsState } from "./useContactsState";
 import { useContactsWrites } from "./useContactsWrites";
 
 interface Props {
@@ -72,11 +79,24 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
   const accountOf = (provider: string, acct: string) =>
     contacts.accounts.find((a) => a.provider === provider && a.email === acct);
   const rows = visible(person.sources);
-  // A sending account the person has no link on: the row that turns Google on for them (P1).
-  const linked = new Set(rows.filter((s) => s.provider === "google").map((s) => s.account));
+  // An account the person has no link on: the row that turns it on for them (P1).
+  const linked = new Set(rows.map((s) => `${s.provider}:${s.account}`));
   const offers = trashed
     ? []
-    : sendingAddresses(contacts, "google").filter((acct) => !linked.has(acct));
+    : keptInSync(contacts).filter((a) => !linked.has(`${a.provider}:${a.email}`));
+  /** The person's contacts on one account whose switch is on. */
+  const onAt = (s: PersonSource) =>
+    rows.filter(
+      (r) =>
+        r.provider === s.provider &&
+        r.account === s.account &&
+        (r.state === "linked" || r.state === "pending_create"),
+    );
+  /** ", 1 of 2" for a switch that shares its account with another: they would read the same. */
+  const which = (s: PersonSource) => {
+    const there = rows.filter((r) => r.provider === s.provider && r.account === s.account);
+    return there.length > 1 ? `, ${there.indexOf(s) + 1} of ${there.length}` : "";
+  };
 
   /** After a row's own write, focus must not drop to the page if its control went with it. Resolves
    *  to whether the write was attempted: another answer in flight means it was not. */
@@ -93,24 +113,25 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
     return true;
   }
 
-  // The delete tick is for a link that exists in Google and an account that is sending.
+  // The delete tick is for a link that exists at the provider and an account that is sending.
   const offersDelete =
     switching !== null &&
     switching.state === "linked" &&
     contacts.isSendingFor(switching.provider, switching.account);
 
-  // A create still waiting to be sent: there is no copy in Google to keep (spec 7.5).
-  const unsent = switching !== null && switching.state === "pending_create" && switching.dirty;
+  const others = switching ? onAt(switching).filter((s) => s.id !== switching.id).length : 0;
 
-  const switchOn = (acct: string) =>
-    void act(() => writes.switchPerson(person.id, acct, true, false));
+  const switchOn = (provider: string, acct: string, link: number | null) =>
+    void act(() => writes.switchPerson(provider, person.id, acct, link, true, false));
 
   async function confirmOff() {
     if (!switching) return;
     const s = switching;
     const withTick = tick && s.state === "linked" && contacts.isSendingFor(s.provider, s.account);
     setBusy(true);
-    const ran = await act(() => writes.switchPerson(person.id, s.account, false, withTick));
+    const ran = await act(() =>
+      writes.switchPerson(s.provider, person.id, s.account, s.id, false, withTick),
+    );
     setBusy(false);
     // An answer already in flight means nothing was switched off: the question stays open.
     if (!ran) return;
@@ -144,17 +165,15 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
                   busy={trashed || pending}
                   onAnswer={(a) => void act(() => writes.answerDeleted(s.id, a))}
                 />
-              ) : !canSend(s.provider) ? (
-                // PM only reads iCloud: no switch, only what is true of the link.
-                <span>{sourceWords(s, kind)}</span>
               ) : (
-                <GoogleRow
+                <AccountRow
                   source={s}
                   kind={kind}
                   trashed={trashed}
                   pending={pending}
                   gate={gateOf(contacts, s.provider, s.account)}
-                  onSwitchOn={() => switchOn(s.account)}
+                  which={which(s)}
+                  onSwitchOn={() => switchOn(s.provider, s.account, s.id)}
                   onSwitchOff={() => {
                     setTick(false);
                     setSwitching(s);
@@ -168,21 +187,21 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
             </li>
           );
         })}
-        {offers.map((acct) => (
-          <li key={`offer:${acct}`} className="flex items-center justify-between gap-3">
-            <span>{`Not in Google Contacts (${acct})`}</span>
-            <Toggle
-              checked={false}
-              ariaLabel={`In Google Contacts (${acct})`}
-              disabled={pending}
-              onChange={() => switchOn(acct)}
-            />
-          </li>
+        {offers.map((a) => (
+          <OfferRow
+            key={`offer:${a.provider}:${a.email}`}
+            provider={a.provider}
+            account={a.email}
+            pending={pending}
+            gate={gateOf(contacts, a.provider, a.email)}
+            reconnect={needsReconnect(a, statusOf(contacts.statuses, a))}
+            onSwitchOn={() => switchOn(a.provider, a.email, null)}
+          />
         ))}
       </ul>
       <ConfirmDialog
         open={switching !== null}
-        title={`Switch off Google Contacts for ${person.display_name}?`}
+        title={`Switch off ${contactsBookName(switching?.provider ?? "google")} for ${person.display_name}?`}
         confirmLabel="Switch off"
         busy={busy}
         initialFocus="cancel"
@@ -193,22 +212,15 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
           setTick(false);
         }}
       >
-        <p>
-          PM stops sending and receiving changes for them
-          {switching ? ` on ${switching.account}` : ""}.{" "}
-          {offersDelete
-            ? "Google keeps its copy unless you tick the box below."
-            : unsent
-              ? "Nothing has been sent to Google for them yet."
-              : "Google keeps its copy."}{" "}
-          You can switch it on again later.
-        </p>
+        <p>{switching && switchOffWords(switching, others, offersDelete)}</p>
         {switching && offersDelete && (
-          <GoogleDeleteTick
+          <DeleteThereTick
+            provider={switching.provider}
+            one={others > 0}
+            account={switching.account}
             checked={tick}
             onChange={setTick}
             disabled={busy}
-            accounts={[switching.account]}
           />
         )}
       </ConfirmDialog>
@@ -216,12 +228,54 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
   );
 }
 
-function GoogleRow({
+/** An account the person isn't in. While PM isn't sending to it nobody can be added, so the switch waits
+ *  and the row says for what. */
+function OfferRow({
+  provider,
+  account,
+  pending,
+  gate,
+  reconnect,
+  onSwitchOn,
+}: {
+  provider: string;
+  account: string;
+  pending: boolean;
+  gate: SendGate;
+  /** The account needs its sign-in again, which comes before anything else. */
+  reconnect: boolean;
+  onSwitchOn: () => void;
+}) {
+  const why = useId();
+  const waits = gate !== "open";
+  return (
+    <li className="flex items-center justify-between gap-3">
+      <span className="min-w-0 break-words">
+        {`Not in ${contactsBookName(provider)} (${account})`}
+        {waits && (
+          <span id={why} className="block text-xs text-ink3">
+            {cantGoOnWords(gate, account, reconnect)}
+          </span>
+        )}
+      </span>
+      <Toggle
+        checked={false}
+        ariaLabel={`In ${contactsBookName(provider)} (${account})`}
+        aria-describedby={waits ? why : undefined}
+        disabled={pending || waits}
+        onChange={onSwitchOn}
+      />
+    </li>
+  );
+}
+
+function AccountRow({
   source,
   kind,
   trashed,
   pending,
   gate,
+  which,
   onSwitchOn,
   onSwitchOff,
   onRetry,
@@ -233,23 +287,26 @@ function GoogleRow({
   pending: boolean;
   /** What to turn on before the switch can go on. */
   gate: SendGate;
+  /** Told apart from their other contact on the account, for a screen reader; "" for the only one. */
+  which: string;
   onSwitchOn: () => void;
   onSwitchOff: () => void;
   onRetry: () => void;
 }) {
   const acct = source.account;
-  const label = `In Google Contacts (${acct})`;
+  const label = `In ${contactsBookName(source.provider)} (${acct})${which}`;
   // On: a live link and one waiting to be created. Off: a switched-off link and a delete not yet sent.
-  // No switch: a copy (nothing syncs), a link whose account isn't signed in, and a create that was
-  // sent and isn't found yet (its switch waits, disabled, until it links or Retry is offered; then
-  // switching it off gives the create up).
+  // No switch: a copy (nothing syncs) and a link whose account isn't signed in. A Google create that was
+  // sent and isn't found yet has one that waits, disabled, until it links or Retry is offered; switching
+  // it off then gives the create up. iCloud's never offers Retry (the next pass looks for the card by its
+  // name), and nothing looks while PM isn't sending, so that one can be given up at any time.
   const staysOn = kind === "synced" || kind === "paused" || kind === "unsent";
   const off =
     kind === "waiting_delete" ||
     (kind === "not_syncing" && (source.state === "local_only" || source.state === "ignored"));
   const cantGoOn = off && gate !== "open";
   const checking = kind === "checking";
-  const canGiveUp = checking && source.retry === true;
+  const canGiveUp = checking && (source.retry === true || source.provider === "icloud");
   const hasSwitch = staysOn || off || checking;
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -271,9 +328,9 @@ function GoogleRow({
           disabled={trashed || pending || (checking && !canGiveUp) || cantGoOn}
           title={
             checking && !canGiveUp
-              ? "Checking whether Google has it."
+              ? checkingWords(source.provider)
               : cantGoOn
-                ? `${turnOnWords(gate)} for ${acct} to switch this on.`
+                ? cantGoOnWords(gate, acct)
                 : undefined
           }
           onChange={() => (staysOn || checking ? onSwitchOff() : onSwitchOn())}

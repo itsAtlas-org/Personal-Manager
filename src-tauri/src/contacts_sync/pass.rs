@@ -4,8 +4,9 @@
 //! One account's pass over Google's contacts (spec 7.3). Its order is the same for every pass, whatever
 //! came before it:
 //!
-//! 1. **The labels PM deleted are deleted at Google** ([`outbound::run_group_deletes`]). Read first, a
-//!    group still standing would come back as the label the user has just deleted.
+//! 1. **What the user deleted is deleted at Google** ([`outbound::run_deletes`]): the contacts they
+//!    asked for, then the groups of the labels. Read first, a group still standing would come back as
+//!    the label the user has just deleted.
 //! 2. **The contact groups are read**, so a membership reads as a label, and a group Google deleted is
 //!    known to be gone.
 //! 3. **PM's other changes are sent** ([`outbound::run`]). Each contact is merged with what Google has
@@ -48,6 +49,7 @@ use super::wire::{PeopleWire, Reply, WireError};
 use crate::contacts_accounts::{self, Acct, ListsChoice};
 use crate::error::Result;
 use crate::ingest::iso_now;
+use crate::people::outbox;
 use crate::people_google::classify::Verdict;
 use crate::people_google::map::{read_person, Mapped};
 use crate::people_google::plan::{self, list_params_hash, RequestPlan};
@@ -79,8 +81,9 @@ pub enum Stop {
     Failed(&'static str),
 }
 
-/// What a store failure is called: the cause (a constraint, a full disk) is never put in words.
-pub const DB_FAILED: &str = "PM couldn't save what Google sent.";
+/// What a store failure is called, whichever provider's pass ran into it: the cause (a constraint, a full
+/// disk) is never put in words.
+pub const DB_FAILED: &str = "PM couldn't save what it read from your contacts.";
 pub(super) const UNREADABLE: &str = "Google sent something PM couldn't read.";
 pub(super) const REFUSED: &str = "Google refused the request.";
 pub(super) const SERVER: &str = "Google had a problem answering.";
@@ -187,8 +190,8 @@ async fn run<S: Store, W: PeopleWire>(
         return Err(Stop::Stopped);
     }
 
-    // The order is the module's rule (see its docs): group deletes, groups, the other sends, people.
-    outbound::run_group_deletes(store, wire, acct, ctl, &lists, report).await?;
+    // The order is the module's rule (see its docs): deletes, groups, the other sends, people.
+    outbound::run_deletes(store, wire, acct, ctl, &lists, report).await?;
     if reads_lists {
         report.changed |= sync_groups(store, wire, acct, ctl, &lists, &mut cur)
             .await?
@@ -363,6 +366,7 @@ async fn sync_groups<S: Store, W: PeopleWire>(
             let sending = contacts_accounts::sends_lists_for(&tx, acct)?
                 && outbound::sending_on(&tx, acct, ctl.scope.as_deref())?;
             let mut read = groups::apply_groups(&tx, acct, &entries, sending)?;
+            outbox::give_up_on_groups_asked(&tx, acct, ctl.now)?;
             if full {
                 read.changed |= groups::mark_missing_groups(&tx, acct, &listed)?.changed;
             }

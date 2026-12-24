@@ -94,6 +94,7 @@ import type {
   DriveStatus,
   DriveSyncState,
   ContactChange,
+  ContactChangedDeleteAnswer,
   ContactConflictAnswer,
   ContactConflictRef,
   ContactDeletedAnswer,
@@ -211,6 +212,7 @@ import type {
   ProtonCliStatus,
   ProtonConnStatus,
   SignInPage,
+  StoredWhere,
   ReviewDecision,
   RetagEvent,
   RetagScope,
@@ -1391,8 +1393,13 @@ export const createLabel = (name: string) => invoke<number>("create_label", { na
 export const renameLabel = (labelId: number, name: string) =>
   invoke<void>("rename_label", { labelId, name });
 
-/** Delete a label; nobody is deleted with it. Resolves to how many people had it. */
-export const deleteLabel = (labelId: number) => invoke<number>("delete_label", { labelId });
+/** Delete a label; nobody is deleted with it. Resolves to the token its Undo takes (none if it had gone
+ *  already). */
+export const deleteLabel = (labelId: number) => invoke<string | null>("delete_label", { labelId });
+
+/** Put a label just deleted back on the people who had it. Its list or Google label is kept where PM
+ *  hadn't deleted it yet. */
+export const undoDeleteLabel = (token: string) => invoke<void>("undo_delete_label", { token });
 
 /** Put a label on people. Resolves to how many gained it. */
 export const labelPeople = (ids: number[], labelId: number) =>
@@ -1684,7 +1691,8 @@ export const chooseContactsLists = (
 ) => invoke<ContactsAccount>("choose_contacts_lists", { provider, email, mode, holdSending });
 
 // Apple (iCloud) accounts. Every command is the main window's, and the ones that sign in or out are the
-// vault owner's. PM reads iCloud and sends nothing to it. The app-specific password goes in as the
+// vault owner's. PM sends nothing to iCloud until its sending is turned on for the account
+// (`switchIcloudContactsSending`). The app-specific password goes in as the
 // argument of `linkIcloudAccount` / `relinkIcloudAccount` once and is never returned: no answer holds it,
 // and the page clears its field right after the call and never stores it.
 
@@ -1737,6 +1745,11 @@ export const forgetIcloudContactsLinks = (appleId: string) =>
 export const switchIcloudContactsToCopyOnce = (appleId: string) =>
   invoke<AppleRelease>("switch_icloud_contacts_to_copy_once", { appleId });
 
+/** Turn sending PM's changes to an account's iCloud contacts on, or off again. PM's own switch: Apple is
+ *  asked nothing. Ask `contactsWaitingChanges` first, and the user when anything waits. */
+export const switchIcloudContactsSending = (appleId: string, on: boolean) =>
+  invoke<ContactsAccount>("switch_icloud_contacts_sending", { appleId, on });
+
 /** Read one Apple account's contacts now, and answer with the sync state it left. */
 export const syncIcloudContactsNow = (appleId: string) =>
   invoke<ContactsSyncStatus[]>("sync_icloud_contacts_now", { appleId });
@@ -1759,16 +1772,22 @@ export const syncContactsIfDue = () => invoke<void>("sync_contacts_if_due");
 export const listContactsChangesToCheck = () =>
   invoke<ContactChange[]>("list_contacts_changes_to_check");
 
-// What PM sends to Google Contacts, and the user's answers about it (I-40). Each only queues work in
-// the store: the outbound pass sends it when the account is sending. These wrappers are importable
+/** Which of PM, Google and iCloud each thing of a person is in, by what PM and each account last agreed
+ *  on. Without a person, only the linked accounts and what each has no place for. Reads the store and
+ *  hands over no contact value; no network. Main window only. */
+export const contactsStoredWhere = (personId: number | null) =>
+  invoke<StoredWhere>("contacts_stored_where", { personId });
+
+// What PM sends to Google and iCloud Contacts, and the user's answers about it (I-40). Each only queues
+// work in the store: the outbound pass sends it when the account is sending. These wrappers are importable
 // from one hook only (`useContactsWrites.ts`; ESLint's CONTACTS_WRITES and the contacts write
 // fence). Main window only.
 
 /** How many changes (and deletes among them) wait to be sent for an account: turning sending on
  *  with any waiting asks first, and the confirm counts the deletes. `listsKept` asks what would wait
- *  if the account's lists were kept in sync from now on, before that is chosen. */
-export const contactsWaitingChanges = (email: string, listsKept = false) =>
-  invoke<ContactsWaitingChanges>("contacts_waiting_changes", { email, listsKept });
+ *  if the account's lists were kept in sync from now on, before that is chosen. For either provider. */
+export const contactsWaitingChanges = (provider: string, email: string, listsKept = false) =>
+  invoke<ContactsWaitingChanges>("contacts_waiting_changes", { provider, email, listsKept });
 
 /** Answer a "same field changed" question: Keep PM's, Use Google's, or Keep both. */
 export const answerContactsConflict = (
@@ -1781,6 +1800,26 @@ export const answerContactsConflict = (
  *  back to Google (an account that is sending). */
 export const answerContactsDeleted = (sourceId: number, answer: ContactDeletedAnswer) =>
   invoke<void>("answer_contacts_deleted", { sourceId, answer });
+
+/** Answer "this contact changed after you deleted them in PM", for either provider: delete it there
+ *  anyway (an account that is sending; PM reads it once more first), or keep it there. */
+export const answerContactsChangedDelete = (sourceId: number, answer: ContactChangedDeleteAnswer) =>
+  invoke<void>("answer_contacts_changed_delete", { sourceId, answer });
+
+/** Answer "this list changed after you deleted its label in PM", for an iCloud list (`list`, as the
+ *  question names it): delete it there anyway (an account that is sending; PM reads it once more
+ *  first), or keep it, when it comes back as a label. */
+export const answerContactsChangedListDelete = (
+  provider: string,
+  email: string,
+  list: string,
+  answer: ContactChangedDeleteAnswer,
+) => invoke<void>("answer_contacts_changed_list_delete", { provider, email, list, answer });
+
+/** The user has read that PM can't change this label's iCloud list (`list_unwritable`): what they
+ *  change about the label stays in PM, and they aren't told again. */
+export const answerContactsUnwritableList = (provider: string, email: string, labelId: number) =>
+  invoke<void>("answer_contacts_unwritable_list", { provider, email, labelId });
 
 /** Answer "the label X was deleted in Google Contacts". */
 export const answerContactsLabelDeleted = (
@@ -1799,17 +1838,32 @@ export const answerContactsLabelCollision = (
 ) => invoke<void>("answer_contacts_label_collision", { provider, email, labelId, answer });
 
 /** Switch "In Google Contacts" for one person on one account; off may also delete the contact at
- *  Google (the tick). Switching on is for an account that is sending. */
+ *  Google (the tick). `sourceId` is the link whose row was used, since a person can have two contacts
+ *  there; null where they have none. Switching on is for an account that is sending. */
 export const switchPersonInGoogle = (
   personId: number,
   email: string,
+  sourceId: number | null,
   on: boolean,
   deleteInGoogle: boolean,
-) => invoke<void>("switch_person_in_google", { personId, email, on, deleteInGoogle });
+) => invoke<void>("switch_person_in_google", { personId, email, sourceId, on, deleteInGoogle });
 
 /** Add people to Google Contacts ("Also add to Google"): a waiting create each. Returns how many. */
 export const addPeopleToGoogle = (ids: number[], email: string) =>
   invoke<number>("add_people_to_google", { ids, email });
+
+/** {@link switchPersonInGoogle} for an iCloud account: "In iCloud Contacts". */
+export const switchPersonInIcloud = (
+  personId: number,
+  email: string,
+  sourceId: number | null,
+  on: boolean,
+  deleteInIcloud: boolean,
+) => invoke<void>("switch_person_in_icloud", { personId, email, sourceId, on, deleteInIcloud });
+
+/** {@link addPeopleToGoogle} for an iCloud account. */
+export const addPeopleToIcloud = (ids: number[], email: string) =>
+  invoke<number>("add_people_to_icloud", { ids, email });
 
 /** Send a create again, once, after Google never showed it (Retry). */
 export const retryGoogleCreate = (sourceId: number) =>

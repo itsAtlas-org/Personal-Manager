@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Settings > Connectors > Apple (iCloud): the password step (cleared as it is sent, never kept), one
-// block per Apple ID with the account menu working for Apple, no sending switch, and unlinking. Every
-// command is a stub: no real account, no network.
+// block per Apple ID with the account menu working for Apple, its sending switch and the questions
+// asked before anything is sent, and unlinking. Every command is a stub: no real account, no network.
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +14,7 @@ import type {
   CalendarAccount,
   ContactsAccount,
   ContactsSyncStatus,
+  ContactsWaitingChanges,
 } from "../lib/types";
 
 const ipc = vi.hoisted(() => ({
@@ -30,6 +31,8 @@ const ipc = vi.hoisted(() => ({
   syncIcloudContactsNow: vi.fn(),
   pauseContactsSyncing: vi.fn(),
   chooseContactsLists: vi.fn(),
+  contactsWaitingChanges: vi.fn(),
+  switchIcloudContactsSending: vi.fn(),
   calendarOverview: vi.fn(),
   turnOnIcloudCalendar: vi.fn(),
   addIcloudContacts: vi.fn(),
@@ -69,7 +72,9 @@ import {
   APPLE_UNLINK_CONFIRM,
   applePasswordDeletedFor,
   appleUnlinkConfirm,
+  consentNote,
   modeWords,
+  turnOnSendingWords,
 } from "../lib/contactsWords";
 import { HELP } from "../lib/help";
 import { ThemeProvider } from "../theme";
@@ -118,6 +123,15 @@ const status = (over: Partial<ContactsSyncStatus> = {}): ContactsSyncStatus => (
   ...over,
 });
 
+const waiting = (over: Partial<ContactsWaitingChanges> = {}): ContactsWaitingChanges => ({
+  changes: 0,
+  deletes: 0,
+  labels_renamed: 0,
+  labels_deleted: 0,
+  lists_new: 0,
+  ...over,
+});
+
 async function show(
   rows: AppleAccount[],
   accounts: ContactsAccount[],
@@ -158,6 +172,8 @@ beforeEach(() => {
   ipc.syncIcloudContactsNow.mockResolvedValue([]);
   ipc.pauseContactsSyncing.mockResolvedValue(account());
   ipc.chooseContactsLists.mockResolvedValue(account());
+  ipc.contactsWaitingChanges.mockResolvedValue(waiting());
+  ipc.switchIcloudContactsSending.mockResolvedValue(account({ sending: "on" }));
   ipc.calendarOverview.mockResolvedValue({ accounts: [], calendars: [] });
   ipc.turnOnIcloudCalendar.mockResolvedValue({ outcome: "on", apple: apple({ calendar: true }) });
   ipc.addIcloudContacts.mockResolvedValue({
@@ -246,9 +262,11 @@ describe("linking an Apple account", () => {
 });
 
 describe("a linked Apple account", () => {
-  it("shows its mode and Sync now, and no sending switch", async () => {
+  it("shows its mode, Sync now and its sending switch, off to begin with", async () => {
     await show([apple()], [account()], [status()]);
-    expect(screen.queryByRole("switch", { name: /Send my PM changes/ })).toBeNull();
+    const sending = screen.getByRole("switch", { name: "Send my PM changes to iCloud" });
+    expect(sending.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText(consentNote("icloud"))).toBeTruthy();
     expect((screen.getByRole("radio", { name: /Keep in sync/ }) as HTMLInputElement).checked).toBe(
       true,
     );
@@ -373,7 +391,7 @@ describe("a linked Apple account", () => {
     await press(`Actions for ${ID}`);
     await press("Remove…");
     fireEvent.click(screen.getByRole("radio", { name: /Forget the links too/ }));
-    expect(screen.getByRole("dialog").textContent).not.toContain("delete still waiting");
+    expect(screen.getByRole("dialog").textContent).toContain("A delete still waiting is dropped.");
     await press("Remove", screen.getByRole("dialog"));
     expect(ipc.forgetIcloudContactsLinks).toHaveBeenCalledWith(ID);
     expect(screen.getByText(/PM forgot 2 links to iCloud contacts/)).toBeTruthy();
@@ -485,18 +503,167 @@ describe("an Apple account's Sync switch and Lists choice", () => {
     await show([apple()], [account({ paused_since: "2026-12-18T12:00:00Z" })], [status()]);
     fireEvent.click(screen.getByRole("switch", { name: "Sync" }));
     await act(async () => {});
-    expect(ipc.pauseContactsSyncing).toHaveBeenLastCalledWith("icloud", ID, false);
+    expect(ipc.pauseContactsSyncing).toHaveBeenLastCalledWith("icloud", ID, false, false);
+    expect(ipc.contactsWaitingChanges).not.toHaveBeenCalled();
   });
 
-  // PM sends nothing to iCloud yet, so no choice may say labels go there.
-  it("promises only that iCloud's lists come in", async () => {
+  it("says labels go to iCloud while PM is sending, as Google's do", async () => {
     await show([apple()], [account()], [status()]);
     const group = screen.getByRole("group", { name: "Lists" });
-    expect(group.textContent).toContain("PM doesn't send labels to iCloud.");
-    expect(group.textContent).not.toContain("go to");
+    expect(group.textContent).toContain("While PM is sending, your labels go to iCloud too.");
     fireEvent.click(within(group).getByRole("radio", { name: /Copy the lists once/ }));
     await act(async () => {});
-    expect(ipc.chooseContactsLists).toHaveBeenCalledWith("icloud", ID, "once");
+    expect(ipc.chooseContactsLists).toHaveBeenCalledWith("icloud", ID, "once", false);
+  });
+});
+
+describe("an Apple account's sending switch", () => {
+  const sendSwitch = () => screen.getByRole("switch", { name: "Send my PM changes to iCloud" });
+  const flip = async () => {
+    fireEvent.click(sendSwitch());
+    await act(async () => {});
+  };
+
+  it("asks the first time even with nothing waiting, since Apple asks nothing itself", async () => {
+    await show([apple()], [account()], [status()]);
+    await flip();
+    expect(ipc.contactsWaitingChanges).toHaveBeenCalledWith("icloud", ID);
+    const dialog = screen.getByRole("dialog", { name: "Send your changes to iCloud?" });
+    expect(dialog.textContent).toContain(turnOnSendingWords(ID));
+    expect(ipc.switchIcloudContactsSending).not.toHaveBeenCalled();
+    await press("Turn on", dialog);
+    expect(ipc.switchIcloudContactsSending).toHaveBeenCalledWith(ID, true);
+    expect(screen.getByText(`PM sends your changes to ${ID} now.`)).toBeTruthy();
+  });
+
+  it("says how many changes wait and how many new lists would be made", async () => {
+    ipc.contactsWaitingChanges.mockResolvedValue(waiting({ changes: 4, lists_new: 2 }));
+    await show([apple()], [account()], [status()]);
+    await flip();
+    const dialog = screen.getByRole("dialog", { name: "Send your waiting changes?" });
+    expect(dialog.textContent).toContain(
+      `4 people have changes PM hasn't sent to ${ID} yet. PM will also make 2 new lists in iCloud. Send them now?`,
+    );
+    await press("Cancel", dialog);
+    expect(ipc.switchIcloudContactsSending).not.toHaveBeenCalled();
+    await flip();
+    await press("Send them now", screen.getByRole("dialog"));
+    expect(ipc.switchIcloudContactsSending).toHaveBeenCalledWith(ID, true);
+  });
+
+  it("goes straight back on after being turned off, unless something waits", async () => {
+    await show([apple()], [account({ sending: "paused" })], [status()]);
+    await flip();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(ipc.switchIcloudContactsSending).toHaveBeenCalledWith(ID, true);
+  });
+
+  it("turns off at once", async () => {
+    await show([apple()], [account({ sending: "on" })], [status()]);
+    expect(sendSwitch().getAttribute("aria-checked")).toBe("true");
+    await flip();
+    expect(ipc.switchIcloudContactsSending).toHaveBeenCalledWith(ID, false);
+    expect(ipc.contactsWaitingChanges).not.toHaveBeenCalled();
+  });
+
+  it("isn't turned on when PM can't count what waits", async () => {
+    ipc.contactsWaitingChanges.mockRejectedValue("The database is busy.");
+    await show([apple()], [account()], [status()]);
+    await flip();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("The database is busy.")).toBeTruthy();
+    expect(ipc.switchIcloudContactsSending).not.toHaveBeenCalled();
+  });
+
+  it("is not offered for a copy, and waits while Sync is paused", async () => {
+    await show([apple()], [account({ mode: "once" })], [status({ mode: "once" })]);
+    expect(screen.queryByRole("switch", { name: /Send my PM changes/ })).toBeNull();
+    cleanup();
+    await show([apple()], [account({ paused_since: "2026-12-18T12:00:00Z" })], [status()]);
+    expect((sendSwitch() as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Nothing is sent while Sync is paused.")).toBeTruthy();
+  });
+
+  it("asks before Sync back on sends what waited, and Not now leaves sending Paused", async () => {
+    ipc.contactsWaitingChanges.mockResolvedValue(waiting({ changes: 2 }));
+    const paused = account({ sending: "on", paused_since: "2026-12-18T12:00:00Z" });
+    await show([apple()], [paused], [status()]);
+    fireEvent.click(screen.getByRole("switch", { name: "Sync" }));
+    await act(async () => {});
+    expect(ipc.contactsWaitingChanges).toHaveBeenCalledWith("icloud", ID, false);
+    expect(ipc.pauseContactsSyncing).not.toHaveBeenCalled();
+    await press("Not now", screen.getByRole("dialog"));
+    expect(ipc.pauseContactsSyncing).toHaveBeenCalledWith("icloud", ID, false, true);
+  });
+
+  it("asks before lists kept in sync again send what changed meanwhile", async () => {
+    ipc.contactsWaitingChanges.mockResolvedValue(waiting({ changes: 1, lists_new: 1 }));
+    const off = account({ sending: "on", lists: { mode: "off", copied: null } });
+    await show([apple()], [off], [status()]);
+    fireEvent.click(screen.getByRole("radio", { name: /Keep lists in sync/ }));
+    await act(async () => {});
+    expect(ipc.contactsWaitingChanges).toHaveBeenCalledWith("icloud", ID, true);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("PM will also make 1 new list in iCloud.");
+    await press("Send them now", dialog);
+    expect(ipc.chooseContactsLists).toHaveBeenCalledWith("icloud", ID, "keep", false);
+  });
+
+  // A question gives focus back to what it was asked from, and the work it started has begun by then:
+  // a control that goes `disabled` in that moment would let the focus fall to the page.
+  it("leaves focus on the control a question was asked from while its work runs", async () => {
+    const since = "2026-12-18T12:00:00Z";
+    const off = { mode: "off" as const, copied: null };
+    for (const { over, waits, control, answer, work } of [
+      {
+        over: {},
+        waits: 0,
+        control: () => sendSwitch(),
+        answer: "Turn on",
+        work: ipc.switchIcloudContactsSending,
+      },
+      {
+        over: {},
+        waits: 2,
+        control: () => sendSwitch(),
+        answer: "Send them now",
+        work: ipc.switchIcloudContactsSending,
+      },
+      ...["Send them now", "Not now"].flatMap((answer) => [
+        {
+          over: { sending: "on" as const, paused_since: since },
+          waits: 2,
+          control: () => screen.getByRole("switch", { name: "Sync" }),
+          answer,
+          work: ipc.pauseContactsSyncing,
+        },
+        {
+          over: { sending: "on" as const, lists: off },
+          waits: 2,
+          control: () => screen.getByRole("radio", { name: /Keep lists in sync/ }),
+          answer,
+          work: ipc.chooseContactsLists,
+        },
+      ]),
+    ]) {
+      let done = () => {};
+      work.mockReset();
+      work.mockReturnValue(new Promise<void>((resolve) => (done = resolve)));
+      ipc.contactsWaitingChanges.mockResolvedValue(waiting({ changes: waits }));
+      await show([apple()], [account(over)], [status()]);
+      control().focus();
+      fireEvent.click(control());
+      await act(async () => {});
+      await press(answer, screen.getByRole("dialog"));
+      expect(document.activeElement, answer).toBe(control());
+      expect(control().getAttribute("aria-disabled"), answer).toBe("true");
+      fireEvent.click(control()); // Nothing more is asked for meanwhile.
+      expect(work).toHaveBeenCalledTimes(1);
+      await act(async () => done());
+      expect(control().getAttribute("aria-disabled"), answer).toBeNull();
+      expect(document.activeElement, answer).toBe(control());
+      cleanup();
+    }
   });
 });
 
@@ -891,7 +1058,9 @@ describe("contacts beside calendars that keep the password", () => {
     expect(screen.queryByLabelText("App-specific password")).toBeNull();
     const step = screen.getByRole("form", { name: `Add contacts for ${ID}` });
     expect(document.activeElement).toBe(step);
-    expect(step.textContent).toContain("PM only reads your calendars and contacts.");
+    expect(step.textContent).toContain(
+      "PM only reads your calendars, and changes your contacts only after you turn on sending.",
+    );
     ipc.icloudAccountsStatus.mockResolvedValue([apple({ calendar: true })]);
     ipc.contactsGoogleStatus.mockResolvedValue([account({ mode: "once" })]);
     await press("Add contacts", step);

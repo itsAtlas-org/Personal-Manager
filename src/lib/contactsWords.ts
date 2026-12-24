@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What the Google Contacts screens say (spec 9.1 and 9.4), as pure functions so the Settings card,
-// the record and the People tab say the same thing in the same words, and so each sentence can be
-// tested without drawing a screen. Nothing here reads a store or the clock: callers pass in what the
-// backend told them.
+// What the contacts screens say for Google and iCloud (spec 9.1 and 9.4), as pure functions so the
+// Settings card, the record and the People tab say the same thing in the same words, and so each
+// sentence can be tested without drawing a screen. Nothing here reads a store or the clock: callers
+// pass in what the backend told them.
 //
 // Contact values (a person's name, the two sides of a conflict) pass through as text only. They are
 // never logged and never put in an error: the screens render them as React text.
 
 import { formatClockIso, formatDateFull } from "./format";
-import { canSend, contactsBookName, providerCompany, providerName } from "./contactsProvider";
+import { contactsBookName, providerCompany, providerName, providerNames } from "./contactsProvider";
 import { formatPartial } from "./partialDate";
 import type {
   ContactChange,
@@ -53,12 +53,38 @@ export const CONTACTS_BLURB =
 
 /** Beside the sending switch, always showing. */
 export const CONSENT_NOTE =
-  "Google will ask to let PM see, edit, download and permanently delete your contacts. PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies, job titles and schools, birthdays and other dates, relatives, labels, stars, notes and custom fields. Where you met, your timeline, projects, where they are now, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from Google Contacts”, and only deletes a Google label when you delete that label in PM.";
+  "Google will ask to let PM see, edit, download and permanently delete your contacts. PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies, job titles and schools, birthdays and other dates, relatives, labels, stars, notes and custom fields. Where you met, your timeline, projects, where they are now, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from Google Contacts”, and only deletes a Google label when you delete that label in PM or merge it with another.";
+
+/** The same for an Apple account. Its note also says what iCloud has no box for: those are never
+ *  written there as something else. */
+export const APPLE_CONSENT_NOTE =
+  "PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies and job titles, birthdays and other dates, relatives, notes and, while you keep lists in sync, labels. iCloud has no box for stars, schools, former names or custom fields, so those stay in PM, as do a second company or nickname, a job that has ended, when a job began, and a date with no day. Where you met, your timeline, projects, where they are now, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from iCloud Contacts”, and only deletes an iCloud list when you delete that label in PM or merge it with another.";
+
+/** The note beside the sending switch, for a provider. */
+export const consentNote = (provider: string) =>
+  provider === "icloud" ? APPLE_CONSENT_NOTE : CONSENT_NOTE;
+
+/** The sending switch's name. */
+export const sendSwitchWords = (provider: string) =>
+  `Send my PM changes to ${providerName(provider)}`;
+
+/** What Apple's switch asks when nothing waits. Google's own consent screen is its question; Apple
+ *  asks nothing, so PM does, the first time. */
+export const turnOnSendingWords = (acct: string) =>
+  `From now on PM sends what you change in PM to iCloud Contacts for ${acct}. Nothing is waiting to go.`;
 
 export const RECONNECT_TURNED_SENDING_OFF =
   "Connecting again gave PM reading only, so sending your changes to Google is off. Turn it on again to send them.";
 
-export const DELETE_TICK = "Also delete them from Google Contacts";
+/** `one`: they have another contact on that account, which the tick leaves alone. */
+export const deleteTickWords = (provider: string, one = false) =>
+  `Also delete ${one ? "this contact" : "them"} from ${contactsBookName(provider)}`;
+
+/** Under the delete tick: what the provider does with a contact once it is deleted there. */
+export const deletedThereWords = (provider: string) =>
+  provider === "icloud"
+    ? "iCloud has no Trash for contacts."
+    : "Google keeps a deleted contact in its own Trash for 30 days.";
 
 /** What each sending state reads as next to the switch. */
 export const SENDING_WORDS: Record<ContactsSending, string> = {
@@ -91,7 +117,7 @@ export const modeWords = (provider: string) =>
 export const APPLE_LIVE_NEEDS_PASSWORD = "Needs an app-specific password again.";
 
 export const APPLE_BLURB =
-  "Show your iCloud calendars in PM, and copy your iCloud contacts into People once or keep them in sync. PM keeps its own copy of your contacts, so you can stop syncing at any time and keep everyone. PM only reads iCloud: nothing you change in PM is sent there.";
+  "Show your iCloud calendars in PM, and copy your iCloud contacts into People once or keep them in sync. PM keeps its own copy of your contacts, so you can stop syncing at any time and keep everyone. Your calendars are read-only. PM only sends your contact changes to iCloud after you turn on “Send my PM changes to iCloud”.";
 
 export const APPLE_UNLINK_CONFIRM =
   "PM stops syncing with iCloud and deletes its copy of the app-specific password. Your people stay in PM, linked to their iCloud contacts in case you link this account again.";
@@ -164,7 +190,7 @@ export function sendGate(a: ContactsAccount | undefined, s?: ContactsSyncStatus)
   if (!a) return "sending";
   if (isSending(a, s)) return "open";
   if (!a.paused_since) return "sending";
-  return canSend(a.provider) && isSending({ ...a, paused_since: null }, s) ? "sync" : "both";
+  return isSending({ ...a, paused_since: null }, s) ? "sync" : "both";
 }
 
 /** The start of "Turn … on to add back": what an account that isn't sending is waiting for. */
@@ -213,11 +239,19 @@ export const notSyncingWords = (a: ContactsAccount) =>
 /**
  * Turning sending on with changes waiting asks first (E21, I-16): the account and the counts. The
  * people clause is spec 9.4's; the delete clause shows only when some wait; labels renamed or
- * deleted in PM are not people or contacts, so they are said apart. `null` when nothing waits.
+ * deleted in PM are not people or contacts, so they are said apart, and so are the lists that would
+ * be made at Apple. `null` when nothing waits.
  */
-export function waitingWords(acct: string, w: ContactsWaitingChanges): string | null {
+export function waitingWords(
+  acct: string,
+  w: ContactsWaitingChanges,
+  provider = "google",
+): string | null {
+  const place = providerName(provider);
+  const lists = `${w.lists_new} new ${w.lists_new === 1 ? "list" : "lists"} in ${place}`;
+  const listsSaid = w.lists_new > 0 ? ` PM will also make ${lists}.` : "";
   if (w.changes === 0 && w.deletes === 0 && w.labels_renamed === 0 && w.labels_deleted === 0) {
-    return null;
+    return w.lists_new > 0 ? `PM will make ${lists} for ${acct}. Send them now?` : null;
   }
   const labels: string[] = [];
   if (w.labels_renamed > 0) {
@@ -227,23 +261,26 @@ export function waitingWords(acct: string, w: ContactsWaitingChanges): string | 
     labels.push(`${w.labels_deleted} ${w.labels_deleted === 1 ? "label" : "labels"} deleted`);
   }
   const labelsSaid =
-    labels.length > 0 ? `Labels waiting to change in Google: ${labels.join(" and ")}.` : "";
+    labels.length > 0 ? `Labels waiting to change in ${place}: ${labels.join(" and ")}.` : "";
   if (w.changes === 0 && w.deletes === 0) {
-    return `${labels.join(" and ")} in PM, not sent to ${acct} yet. Send them now?`;
+    return `${labels.join(" and ")} in PM, not sent to ${acct} yet.${listsSaid} Send them now?`;
   }
-  const contacts = `${w.deletes} ${w.deletes === 1 ? "contact" : "contacts"} you asked PM to delete from Google`;
+  const contacts = `${w.deletes} ${w.deletes === 1 ? "contact" : "contacts"} you asked PM to delete from ${place}`;
   // Only deletes wait (a count of people is separate from them): no "0 people have changes".
   if (w.changes === 0) {
     return `${contacts} ${w.deletes === 1 ? "hasn't" : "haven't"} been sent to ${acct} yet.${
       labelsSaid ? ` ${labelsSaid}` : ""
-    } Send them now?`;
+    }${listsSaid} Send them now?`;
   }
   const people =
     w.changes === 1
       ? `1 person has changes PM hasn't sent to ${acct} yet`
       : `${w.changes} people have changes PM hasn't sent to ${acct} yet`;
-  const deletes = w.deletes > 0 ? `, and ${contacts}` : "";
-  return `${people}${deletes}.${labelsSaid ? ` ${labelsSaid}` : ""} Send them now?`;
+  const deletes =
+    w.deletes > 0
+      ? `. You also asked PM to delete ${w.deletes} ${w.deletes === 1 ? "contact" : "contacts"} from ${place}`
+      : "";
+  return `${people}${deletes}.${labelsSaid ? ` ${labelsSaid}` : ""}${listsSaid} Send them now?`;
 }
 
 // --- Sync: On / Paused, the Lists choice and Remove… -------------------------------------------------
@@ -263,22 +300,20 @@ export const NOT_NOW_WORDS = {
   lists: "“Not now” keeps your lists in sync and leaves sending Paused.",
 } as const;
 
-/** Which side is which: "lists" are the account's, "labels" are PM's. */
+/** Which side is which: "lists" are the account's, "labels" are PM's. (Google's call theirs labels
+ *  too.) */
 export const listsIntro = (provider: string) =>
   provider === "icloud"
     ? "Your iCloud Contacts lists and your PM labels."
     : "Your Google Contacts lists (Google calls them labels) and your PM labels.";
 
-/** The three choices on a Keep in sync account. Only lists coming in is promised for iCloud. */
+/** The three choices on a Keep in sync account. */
 export const listsWords = (provider: string) => {
   const name = providerName(provider);
   return {
     keep: {
       label: "Keep lists in sync",
-      detail:
-        provider === "icloud"
-          ? "Your iCloud lists show up as labels in PM, and changes to them there follow. PM doesn't send labels to iCloud."
-          : "Your Google lists show up as labels in PM, and changes to them there follow. While PM is sending, your labels go to Google too.",
+      detail: `Your ${name} lists show up as labels in PM, and changes to them there follow. While PM is sending, your labels go to ${name} too.`,
     },
     once: {
       label: "Copy the lists once",
@@ -341,11 +376,10 @@ export const REMOVE_KEEP = {
 };
 
 /** `only`: the account isn't syncing, so there is no other choice for this one to add to. */
-export const removeForget = (provider: string, only = false) => ({
+export const removeForget = (only = false) => ({
   label: only ? "Forget the links" : "Forget the links too",
-  detail: `The account leaves this list. If you link it again, every contact comes in as a new person, including people you deleted in PM.${
-    provider === "icloud" ? "" : " A delete still waiting is dropped."
-  }`,
+  detail:
+    "The account leaves this list. If you link it again, every contact comes in as a new person, including people you deleted in PM. A delete still waiting is dropped.",
 });
 
 // --- The record's Sources rows (7.2, 7.3, 7.5, 9.1) -------------------------------------------------
@@ -392,6 +426,42 @@ export function sourceKind(s: PersonSource, a: ContactsAccount | undefined): Sou
   return a.paused_since ? "paused" : "synced";
 }
 
+/** Why a person's switch can't go on: what the account waits for, or that it needs its sign-in again. */
+export const cantGoOnWords = (gate: SendGate, acct: string, reconnect = false) =>
+  reconnect
+    ? `Reconnect ${acct} to switch this on.`
+    : `${turnOnWords(gate)} for ${acct} to switch this on.`;
+
+/** What the switch asks before it goes off. `others`: how many more contacts they have on the account
+ *  with their own switch on, since each switch is one contact's. */
+export function switchOffWords(
+  s: Pick<PersonSource, "provider" | "account" | "state" | "dirty">,
+  others: number,
+  offersDelete: boolean,
+): string {
+  const place = providerName(s.provider);
+  const stops =
+    others === 0
+      ? `PM stops sending and receiving changes for them on ${s.account}.`
+      : `PM stops sending and receiving changes for this contact on ${s.account}. They have ${
+          others === 1
+            ? "another contact there, and its switch stays"
+            : `${others} more there, and their switches stay`
+        } on.`;
+  const copy = offersDelete
+    ? `${place} keeps its copy unless you tick the box below.`
+    : s.state !== "pending_create"
+      ? `${place} keeps its copy.`
+      : s.dirty
+        ? `Nothing has been sent to ${place} for them yet.`
+        : `PM hasn't heard whether ${place} has them. If it does, it keeps its copy.`;
+  return `${stops} ${copy} You can switch it on again later.`;
+}
+
+/** A create PM sent and hasn't heard about. */
+export const checkingWords = (provider: string) =>
+  `Checking whether ${providerName(provider)} has it.`;
+
 /** The row's sentence. `time` is formatted by the caller's clock rules via {@link formatClockIso}. */
 export function sourceWords(s: PersonSource, kind: SourceRowKind): string {
   const acct = s.account;
@@ -410,11 +480,14 @@ export function sourceWords(s: PersonSource, kind: SourceRowKind): string {
         ? `Not syncing with iCloud (${acct})`
         : `Not syncing (${acct})`;
     case "unsent":
-      return "Waiting to send to Google.";
+      return `Waiting to send to ${providerName(s.provider)}.`;
     case "checking":
-      return "Checking whether Google has it.";
+      return checkingWords(s.provider);
     case "waiting_delete":
-      return "Waiting to delete in Google.";
+      // Its one open question is whether it may go at all.
+      return s.open_conflicts > 0
+        ? `Not deleted in ${providerName(s.provider)}: waiting for your answer in Changes to check.`
+        : `Waiting to delete in ${providerName(s.provider)}.`;
     case "gone":
       return `This contact was deleted in ${book}${
         s.synced_at ? ` on ${formatDateFull(s.synced_at)}` : ""
@@ -456,6 +529,7 @@ const FIELD_WORDS: Record<string, string> = {
   relation: "Relation",
   custom: "Custom field",
   label: "Label",
+  contact: "Contact",
 };
 
 /** What one attribute of an item is called in a conflict row: every name `people_google/merge.rs`
@@ -522,63 +596,140 @@ export function conflictValue(c: Pick<ContactConflict, "field" | "attribute">, v
   return "something else";
 }
 
+/** Not a field, but the whole contact: PM has a change for one it can't read any more. Nothing to choose,
+ *  only to be read once. */
+export const isUnreadable = (c: Pick<ContactConflict, "field">) => c.field === "contact";
+
+/** Values that need no quotes to be told from the sentence round them. */
+const PLAIN_VALUES = new Set(["phone", "email", "url"]);
+
+/** One side in a sentence: someone's own words in quotes, so it shows where they end. */
+function conflictSide(c: Pick<ContactConflict, "field" | "attribute">, v: unknown): string {
+  const said = conflictValue(c, v);
+  const raw = v !== null && typeof v === "object" ? (v as { value?: unknown }).value : v;
+  return said !== raw || (PLAIN_VALUES.has(c.field) && !c.attribute) ? said : `“${said}”`;
+}
+
 /** "Birthday: in PM 15 April, in Google 16 April". `google` is the provider's side, whichever it is. */
 export const conflictLine = (c: ContactConflict, provider = "google") =>
-  `${fieldWords(c)}: in PM ${conflictValue(c, c.pm)}, in ${providerName(provider)} ${conflictValue(c, c.google)}`;
+  isUnreadable(c)
+    ? `Their contact in ${contactsBookName(provider)} has changed and PM can't read it any more. What you change here stays in PM until it can.`
+    : `${fieldWords(c)}: in PM ${conflictSide(c, c.pm)}, in ${providerName(provider)} ${conflictSide(c, c.google)}` +
+      (c.unwritable
+        ? `. PM can't write its own to ${providerName(provider)} without losing something there.`
+        : "");
 
 /** A stable key for a conflict: its own field, item and attribute. */
 export const conflictKey = (c: Pick<ContactConflict, "field" | "item_key" | "attribute">) =>
   `${c.field}|${c.item_key ?? ""}|${c.attribute ?? ""}`;
 
 /** Keep both is for a whole item both sides changed, never one attribute or a single field. */
-export const offersKeepBoth = (c: Pick<ContactConflict, "item_key" | "attribute">) =>
+export const offersKeepBoth = (c: Pick<ContactConflict, "item_key" | "attribute" | "unwritable">) =>
+  !c.unwritable &&
   c.item_key !== undefined &&
   c.item_key !== null &&
   (c.attribute === undefined || c.attribute === null);
 
 /** "Keep PM's", with what becomes of PM's value while the account isn't sending: it goes out once a
  *  paused Sync is on again, or it stays in PM. */
-export const keepPmWords = (gate: SendGate) =>
-  gate === "open"
+export const keepPmWords = (gate: SendGate, unwritable = false) =>
+  gate === "open" && !unwritable
     ? "Keep PM's"
-    : gate === "sync"
+    : gate === "sync" && !unwritable
       ? "Keep PM's (sends when Sync is on)"
       : "Keep PM's (in PM only)";
+
+/** A contact PM was asked to delete, which has changed at its provider since: PM asks instead. The person
+ *  may still be in PM (switched off, with their contact to go). `unreadable`: into one PM can't read. */
+export const deleteChangedWords = (provider: string, unreadable = false) =>
+  unreadable
+    ? `You asked for their contact in ${contactsBookName(provider)} to go, but it has changed there since and PM can't read it any more. PM won't delete it. You can delete it there yourself.`
+    : `You asked for their contact in ${contactsBookName(provider)} to go, but it has changed there since. PM hasn't deleted it.`;
+
+/** What keeping it there does to someone PM still has: their link is switched off, not forgotten. In
+ *  Trash (which is where the question mostly comes from) they have no switch until they are restored. */
+export const keepThereWords = (provider: string, inTrash: boolean) =>
+  `If you keep it, PM stops syncing them with ${providerName(provider)}. You can switch them on again from their record${
+    inTrash ? " once you restore them" : ""
+  }.`;
+
+/** Whose contact it is once the person has been deleted from PM for good. */
+export const GONE_FROM_PM = "Someone you deleted from PM";
+
+/** A label deleted in PM, whose iCloud list has changed since. */
+export const listDeleteChangedWords = (name: string, provider = "icloud") =>
+  `You deleted the label ${name} in PM, but its list in ${contactsBookName(provider)} has changed since. PM hasn't deleted it.`;
+
+/** What keeping that list does. */
+export const keepListWords = (provider = "icloud") =>
+  `If you keep it, it comes back in PM as a label, as it is in ${providerName(provider)}.`;
+
+/** A label whose iCloud list PM can't write without losing something of it. */
+export const listUnwritableWords = (name: string, provider = "icloud") =>
+  `PM can't change the list ${name} in ${contactsBookName(provider)} without losing something of it, so what you do to that label stays in PM.`;
+
+/** Beside "Merge them", where an account has a list for each of the two labels: the spare one is
+ *  deleted there too. */
+export const mergeDeletesWords = (provider: string, acct: string, gate: SendGate) =>
+  `“Merge them” also deletes the spare ${provider === "icloud" ? "list" : "label"} in ${contactsBookName(provider)} (${acct})${
+    gate === "open" ? "." : " once PM is sending there; until then it can come back as a label."
+  }`;
 
 export const labelDeletedWords = (name: string, provider = "google") =>
   `The label ${name} was deleted in ${contactsBookName(provider)}`;
 
-export const labelCollidesWords = (googleName: string) => `${googleName} is already a label in PM`;
+/** A label renamed at its provider to a name another label in PM has. */
+export const labelCollidesWords = (label: string, theirName: string, provider: string) =>
+  `${label} is now called ${theirName} in ${contactsBookName(provider)}, and PM already has a label ${theirName}.`;
 
-/** The label-delete confirm's note for an account that is not sending (spec 7.5, Labels). */
-export const labelStaysWords = (label: string, acct: string, provider = "google") =>
-  canSend(provider)
-    ? `${label} stays in ${contactsBookName(provider)} for ${acct}, and will come back as a label on the next sync unless you turn sending on.`
-    : // PM never changes this account, and an unchanged list is read again only when PM reads the
-      // whole address book (a Copy again, or Keep in sync's weekly full read), not at every sync.
-      `${label} stays in ${contactsBookName(provider)} for ${acct}, because PM doesn't change it there, and it can come back as a label the next time PM reads all of its contacts.`;
+/** What the account's lists are called there: Google has labels too. */
+const listWord = (provider: string) => (provider === "icloud" ? "list" : "label");
 
-// --- The import's Google tick (P1, spec 9.2) --------------------------------------------------------
+/** The label-delete confirm's note for an account that is sending: what goes there with the label.
+ *  `waits`: its Sync is paused, and what is owed goes once it is on. */
+export const labelGoesWords = (label: string, acct: string, provider: string, waits = false) =>
+  `PM also deletes the ${listWord(provider)} ${label} in ${contactsBookName(provider)} (${acct})${
+    waits ? " once Sync is on again" : ""
+  }.`;
 
-/** The most people in a file the tick would add: new ones with no look-alike in PM. The import also
+/** Under those notes: how far Undo reaches. A list deleted there can't be had back, only made again. */
+export const labelUndoWords = (accounts: number) =>
+  accounts === 1
+    ? "If PM hasn't deleted it there when you undo, it stays as it was. If it has, PM makes a new one, with only the people it syncs there."
+    : "Where PM hasn't deleted it yet when you undo, it stays as it was. Where it has, PM makes a new one, with only the people it syncs there.";
+
+/** In place of both when PM couldn't read which accounts have the label. */
+export const LABEL_ACCOUNTS_UNKNOWN =
+  "PM couldn't check which accounts have this label. If you keep lists in sync with one PM sends to, PM deletes it there too.";
+
+/** The label-delete confirm's note for an account that is not sending (spec 7.5, Labels). An
+ *  unchanged iCloud list is read again only when PM reads the whole address book (a Copy again, or
+ *  Keep in sync's weekly full read), not at every sync. */
+export const labelStaysWords = (acct: string, provider = "google") =>
+  `Its ${listWord(provider)} stays in ${contactsBookName(provider)} for ${acct}, and ${
+    provider === "icloud"
+      ? "can come back as a label the next time PM reads all of its contacts"
+      : "will come back as a label on the next sync"
+  } unless you turn sending on.`;
+
+// --- The import's ticks (P1, spec 9.2) --------------------------------------------------------------
+
+/** The most people in a file a tick would add: new ones with no look-alike in PM. The import also
  *  holds back pairs inside the file and same-name pairs, so the result's count is the exact one and
  *  can be lower; the screen says so, and draws no tick when this is 0. */
-export const googleOfferCount = (p: {
-  people: number;
-  already: number;
-  look_alike: number;
-}): number => Math.max(0, p.people - p.already - p.look_alike);
+export const offerCount = (p: { people: number; already: number; look_alike: number }): number =>
+  Math.max(0, p.people - p.already - p.look_alike);
 
 /** "Also add these 12 people to Google Contacts (you@example.com)". */
-export const googleTickWords = (n: number, acct: string) =>
-  `Also add ${n === 1 ? "this 1 person" : `these ${n} people`} to Google Contacts (${acct})`;
+export const offerTickWords = (n: number, acct: string, provider = "google") =>
+  `Also add ${n === 1 ? "this 1 person" : `these ${n} people`} to ${contactsBookName(provider)} (${acct})`;
 
 /** "Review before adding to Google: 3 people". */
-export const googleReviewWords = (k: number) =>
-  `Review before adding to Google: ${k} ${k === 1 ? "person" : "people"}`;
+export const offerReviewWords = (k: number, providers: readonly string[] = ["google"]) =>
+  `Review before adding to ${providerNames(providers)}: ${k} ${k === 1 ? "person" : "people"}`;
 
-/** What the result says the tick did. */
-export const googleAddedWords = (n: number, acct: string) =>
+/** What the result says a tick did. */
+export const offerAddedWords = (n: number, acct: string, provider = "google") =>
   n === 0
-    ? `Nobody was added to Google Contacts (${acct}).`
-    : `Added ${n} ${n === 1 ? "person" : "people"} to Google Contacts (${acct}). PM sends them at its next send.`;
+    ? `Nobody was added to ${contactsBookName(provider)} (${acct}).`
+    : `Added ${n} ${n === 1 ? "person" : "people"} to ${contactsBookName(provider)} (${acct}). PM sends them at its next send.`;

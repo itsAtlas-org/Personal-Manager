@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What the People tab, the record and the dialogs know about Google Contacts: the linked accounts
-// (and whether each is sending), each account's sync state and the "Changes to check" list. All
+// What the People tab, the record and the dialogs know about Google and iCloud Contacts: the linked
+// accounts (and whether each is sending), each account's sync state and the "Changes to check" list. All
 // three reads are the store's and the sync's own memory: no network. The People tab can unmount, so
 // this reads on mount and again on `people://changed` (every answer, every sync pass and every write
 // announces it). A failed read keeps what was there; a reply older than the newest request is dropped.
@@ -48,13 +48,18 @@ export interface ContactsState {
   reloadSettling: () => void;
 }
 
-/** Whether a record has anything to put under Sources: a link of any kind, or an account PM is
- *  sending for (where the person could be switched on, which a person in Trash cannot be). */
+/** The accounts PM keeps in sync, sending or not: a person is in each of them, or isn't. (One copied once
+ *  or no longer syncing holds nobody PM could speak for.) */
+export const keptInSync = (contacts: Pick<ContactsState, "accounts">) =>
+  contacts.accounts.filter((a) => a.mode === "live");
+
+/** Whether a record has anything to put under Sources: a link of any kind, or an account the person
+ *  could be in (nobody in Trash is added to one). */
 export const sourcesWorthShowing = (
   person: Pick<Person, "sources">,
   contacts: ContactsState,
   trashed: boolean,
-) => person.sources.length > 0 || (!trashed && contacts.sending.length > 0);
+) => person.sources.length > 0 || (!trashed && keptInSync(contacts).length > 0);
 
 /** The addresses of one provider's accounts that PM is sending for, for a screen that offers one
  *  provider's accounts. */

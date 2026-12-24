@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Apple (iCloud) accounts: link one with an app-specific password, reconnect it, turn its Calendar
-//! on, remove its calendars, stop its Contacts, unlink it, read its state and ask for a read now. Thin commands over [`crate::icloud_accounts`],
-//! which owns the rules, and [`crate::dav`], which talks to Apple.
+//! on, remove its calendars, turn sending its contacts on or off, stop its Contacts, unlink it, read
+//! its state and ask for a read now. Thin commands over [`crate::icloud_accounts`], which owns the
+//! rules, and [`crate::dav`], which talks to Apple. None of them sends a contact: the sync does, once
+//! sending is on (INVARIANTS.md I-40).
 //!
 //! **The password crosses the webview once**, as the argument of the link and reconnect commands
 //! (`app_secret`, so CodeQL's clear-text heuristics stay quiet), and is never returned: every answer
@@ -567,6 +569,34 @@ pub async fn unlink_icloud_account(
     Ok(left)
 }
 
+/// Turn sending PM's changes to an account's iCloud contacts on, or off again (what waits then waits).
+/// A switch of PM's own, off until it is turned on: Apple is asked nothing, since its password could
+/// change contacts all along. The page asks first when changes are waiting (I-16). What is owed goes
+/// with the account's next pass, within a minute or so. Returns the account as it stands.
+#[tauri::command]
+pub async fn switch_icloud_contacts_sending(
+    window: tauri::Window,
+    app: AppHandle,
+    apple_id: String,
+    on: bool,
+) -> Result<ContactsAccount> {
+    require_people_main_window(&window)?;
+    require_vault_owner(&app)?;
+    let state = app.state::<AppState>();
+    let read = {
+        let conn = state.conn()?;
+        icloud_accounts::choose_sending(&conn, &apple_id, on)?;
+        AccountsRead::read(&conn)?
+    };
+    // The duplicates report counts contacts against the accounts that send, so it reads again (I-16).
+    crate::people::announce_changed(&app);
+    read.one(
+        icloud_accounts::acct(&apple_id),
+        contacts_accounts::stored_token_scope_for,
+    )
+    .ok_or_else(|| Error::Other("PM couldn't read the account back after saving it.".into()))
+}
+
 /// Read one Apple account's contacts now, and answer with the sync state it left. A pass already
 /// running is not started twice: the answer is the state as it stands.
 #[tauri::command]
@@ -604,6 +634,7 @@ mod tests {
         ("unlink_icloud_account", true),
         ("forget_icloud_contacts_links", true),
         ("switch_icloud_contacts_to_copy_once", true),
+        ("switch_icloud_contacts_sending", true),
         ("sync_icloud_contacts_now", false),
     ];
 

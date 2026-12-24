@@ -14,5 +14,11 @@ export const contactsBookName = (provider: string) => `${providerName(provider)}
 /** Who signs PM out, and who answers a sign-in: "Google" or "Apple". */
 export const providerCompany = (provider: string) => (provider === "icloud" ? "Apple" : "Google");
 
-/** Only Google has a sending switch: Apple is read only in PM. */
-export const canSend = (provider: string) => provider === "google";
+/** The providers PM keeps contacts with, in the order a screen offers them. */
+export const CONTACT_PROVIDERS = ["google", "icloud"] as const;
+
+export type ContactProvider = (typeof CONTACT_PROVIDERS)[number];
+
+/** "Google", "iCloud" or "Google and iCloud", for a sentence about more than one. */
+export const providerNames = (providers: readonly string[]) =>
+  [...new Set(providers)].map(providerName).join(" and ");

@@ -11,8 +11,8 @@
 // and `--bg` are the same literal, so the OFF knob was drawn in the page background — 1.00:1
 // against the page and 1.04:1 against its own track, on the default slate + dark + mono install.
 
-import { render, cleanup } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { render, cleanup, fireEvent } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Toggle } from "./Toggle";
 
 afterEach(cleanup);
@@ -75,6 +75,22 @@ describe("Toggle", () => {
     // states on different device-pixel boundaries at a fractional DPR.
     expect(onTrack.className).toContain("shadow-[inset_0_0_0_1px_var(--ink4)]");
     expect(onTrack.className).not.toContain("var(--accent)]");
+  });
+
+  it("keeps the focus while busy, and a press does nothing", () => {
+    const onChange = vi.fn();
+    const switchIt = (busy: boolean) => (
+      <Toggle checked={false} onChange={onChange} ariaLabel="Sync" busy={busy} />
+    );
+    const { getByRole, rerender } = render(switchIt(false));
+    const btn = getByRole("switch", { name: "Sync" });
+    btn.focus();
+    rerender(switchIt(true));
+    expect(document.activeElement).toBe(btn);
+    expect(btn.getAttribute("aria-disabled")).toBe("true");
+    expect(btn.className).toContain("opacity-50");
+    fireEvent.click(btn);
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("keeps its own disabled alpha — it is the switch's only inert cue", () => {

@@ -14,6 +14,7 @@ import type { PeopleImportPreview, PeopleImportResult } from "../../lib/types";
 const ipc = vi.hoisted(() => ({
   createPerson: vi.fn(),
   addPeopleToGoogle: vi.fn(),
+  addPeopleToIcloud: vi.fn(),
   pickVcardAndPreview: vi.fn(),
   commitVcardImport: vi.fn(),
   discardVcardPreview: vi.fn(),
@@ -68,6 +69,7 @@ beforeEach(async () => {
   await hydrateStoredPrefs();
   ipc.createPerson.mockResolvedValue(42);
   ipc.addPeopleToGoogle.mockResolvedValue(1);
+  ipc.addPeopleToIcloud.mockResolvedValue(1);
   ipc.discardVcardPreview.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
@@ -174,6 +176,33 @@ describe("the Add person dialog's Google tick", () => {
     expect(JSON.stringify({ ...localStorage })).not.toContain(ME);
   });
 
+  // An account can stop sending while the dialog is open: its tick must not promise what won't go.
+  it("lets go of an account picked in it once that one stops sending", async () => {
+    const dialog = (google: string[], apple: string[]) => (
+      <ThemeProvider>
+        <PersonEditor
+          person={null}
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+          googleAccounts={google}
+          icloudAccounts={apple}
+        />
+      </ThemeProvider>
+    );
+    const { rerender } = render(dialog([ME, OTHER], [ME, OTHER]));
+    await act(async () => {});
+    fireEvent.change(screen.getByLabelText("Given name"), { target: { value: "Cal" } });
+    for (const name of ["Google account for this person", "iCloud account for this person"]) {
+      fireEvent.change(screen.getByRole("combobox", { name }), { target: { value: OTHER } });
+    }
+    rerender(dialog([ME], []));
+    expect(screen.getByRole("checkbox", { name: "In Google Contacts" })).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "In iCloud Contacts" })).toBeNull();
+    await save();
+    expect(ipc.addPeopleToGoogle).toHaveBeenCalledWith([42], ME);
+    expect(ipc.addPeopleToIcloud).not.toHaveBeenCalled();
+  });
+
   it("adopts the account a pre-release build left in localStorage, and removes that copy", async () => {
     localStorage.setItem("pm.contacts.lastAccount", OTHER);
     __resetStoredPrefs();
@@ -228,7 +257,11 @@ const result = (over: Partial<PeopleImportResult> = {}): PeopleImportResult => (
   ...over,
 });
 
-async function importing(accounts: string[], over: Partial<PeopleImportPreview> = {}) {
+async function importing(
+  accounts: string[],
+  over: Partial<PeopleImportPreview> = {},
+  apple: string[] = [],
+) {
   ipc.pickVcardAndPreview.mockResolvedValue(preview(over));
   ipc.commitVcardImport.mockResolvedValue(result());
   render(
@@ -238,11 +271,104 @@ async function importing(accounts: string[], over: Partial<PeopleImportPreview> 
         onClose={vi.fn()}
         onReview={vi.fn()}
         googleAccounts={accounts}
+        icloudAccounts={apple}
+        labelProviders={[
+          ...(accounts.length > 0 ? ["google"] : []),
+          ...(apple.length > 0 ? ["icloud"] : []),
+        ]}
       />
     </ThemeProvider>,
   );
   await act(async () => {});
 }
+
+const APPLE = "ramit@example.org";
+
+describe("the iCloud ticks", () => {
+  async function addBoth() {
+    const onSaved = vi.fn();
+    render(
+      <ThemeProvider>
+        <PersonEditor
+          person={null}
+          onClose={vi.fn()}
+          onSaved={onSaved}
+          googleAccounts={[ME]}
+          icloudAccounts={[APPLE]}
+        />
+      </ThemeProvider>,
+    );
+    await act(async () => {});
+    fireEvent.change(screen.getByLabelText("Given name"), { target: { value: "Cal" } });
+    return onSaved;
+  }
+  const tick = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+
+  it("adds a new person to each account that is ticked", async () => {
+    await addBoth();
+    expect(tick("In iCloud Contacts").checked).toBe(true);
+    await save();
+    expect(ipc.addPeopleToGoogle).toHaveBeenCalledWith([42], ME);
+    expect(ipc.addPeopleToIcloud).toHaveBeenCalledWith([42], APPLE);
+    expect(JSON.parse(store.get("contacts_ui") ?? "{}")).toEqual({
+      lastAccount: ME,
+      lastIcloudAccount: APPLE,
+    });
+    expect(JSON.stringify({ ...localStorage })).not.toContain(APPLE);
+  });
+
+  it("remembers each tick apart, and says only what stays unsent", async () => {
+    await addBoth();
+    fireEvent.click(tick("In iCloud Contacts"));
+    expect(screen.getByText("Nothing about them is sent to iCloud.")).toBeTruthy();
+    fireEvent.click(tick("In Google Contacts"));
+    expect(
+      screen.getByText("They stay in PM only: nothing about them is sent to iCloud."),
+    ).toBeTruthy();
+    fireEvent.click(tick("In Google Contacts"));
+    await save();
+    expect(ipc.addPeopleToIcloud).not.toHaveBeenCalled();
+    cleanup();
+    await addBoth();
+    expect(tick("In Google Contacts").checked).toBe(true);
+    expect(tick("In iCloud Contacts").checked).toBe(false);
+  });
+
+  it("names the address book that could not be asked", async () => {
+    ipc.addPeopleToIcloud.mockRejectedValue("nope");
+    const onSaved = await addBoth();
+    await save();
+    expect(onSaved).toHaveBeenCalledWith(
+      42,
+      true,
+      "The person was added, but PM couldn't add them to iCloud Contacts. Switch it on from their record.",
+    );
+  });
+
+  it("offers an import's new people to iCloud beside Google, each unticked", async () => {
+    await importing([ME], {}, [APPLE]);
+    const apple = tick(`Also add these 3 people to iCloud Contacts (${APPLE})`);
+    expect(apple.checked).toBe(false);
+    expect(tick(`Also add these 3 people to Google Contacts (${ME})`).checked).toBe(false);
+    expect(screen.getByText(/Review before adding to Google and iCloud: 3 people/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Label everyone imported:" }));
+    expect(
+      screen.getByText(
+        "A label on synced people also appears in Google Contacts and iCloud Contacts.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(apple);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Label everyone imported:" }));
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await act(async () => {});
+    expect(ipc.addPeopleToIcloud).toHaveBeenCalledWith([11, 12, 13], APPLE);
+    expect(ipc.addPeopleToGoogle).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(new RegExp(`Added 1 person to iCloud Contacts \\(${APPLE}\\)`)),
+    ).toBeTruthy();
+    expect(screen.getByText("Review before adding to iCloud: 3 people")).toBeTruthy();
+  });
+});
 
 describe("the import's Google tick", () => {
   it("offers to add only people with no look-alike, and lists the others for review", async () => {
@@ -315,6 +441,39 @@ describe("the import's Google tick", () => {
     await act(async () => {});
     const done = screen.getByRole("dialog", { name: "Import finished" });
     expect(within(done).getByText(/PM couldn't add them to Google Contacts/)).toBeTruthy();
+  });
+
+  // A tick is a yes for the account it named, not for whichever takes its place.
+  it("lets go of a ticked account that stops sending, and ticks no other for it", async () => {
+    ipc.pickVcardAndPreview.mockResolvedValue(preview());
+    ipc.commitVcardImport.mockResolvedValue(result());
+    const dialog = (accounts: string[]) => (
+      <ThemeProvider>
+        <ImportVcardDialog
+          labels={[]}
+          onClose={vi.fn()}
+          onReview={vi.fn()}
+          googleAccounts={accounts}
+        />
+      </ThemeProvider>
+    );
+    const { rerender } = render(dialog([ME, OTHER]));
+    await act(async () => {});
+    const tick = () =>
+      screen.getByRole<HTMLInputElement>("checkbox", { name: /Also add these 3 people/ });
+    fireEvent.click(tick());
+    fireEvent.change(screen.getByRole("combobox", { name: "Google account for these people" }), {
+      target: { value: OTHER },
+    });
+    expect(tick().checked).toBe(true);
+    rerender(dialog([ME]));
+    expect(tick().closest("label")?.textContent).toContain(ME);
+    expect(tick().checked).toBe(false);
+    rerender(dialog([]));
+    expect(screen.queryByRole("checkbox", { name: /Also add/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await act(async () => {});
+    expect(ipc.addPeopleToGoogle).not.toHaveBeenCalled();
   });
 
   it("names the account choice when there are two", async () => {

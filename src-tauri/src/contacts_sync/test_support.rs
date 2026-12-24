@@ -151,6 +151,17 @@ impl Store for TestStore {
     }
 }
 
+/// A store shared with the scripted provider, so something can happen in PM while a request is out.
+impl Store for std::sync::Arc<TestStore> {
+    fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> std::result::Result<T, Stop> {
+        (**self).with(f)
+    }
+
+    fn held_people(&self) -> Vec<i64> {
+        (**self).held_people()
+    }
+}
+
 /// A Google contact: resource name `people/c<n>`, the CONTACT source's id `<n>` and etag `e<n>-<v>`.
 pub fn contact(n: u32, given: &str, family: &str, email: &str) -> Value {
     json!({

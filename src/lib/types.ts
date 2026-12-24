@@ -1544,7 +1544,8 @@ export interface ContactsSyncStatus {
 }
 
 /** One question both sides answered differently (`people_google::merge::Conflict`). `field` is a
- *  name part, `"birthday"`, `"notes"`, `"starred"`, a detail kind or `"label"`. */
+ *  name part, `"birthday"`, `"notes"`, `"starred"`, a detail kind or `"label"`; or `"contact"`, which
+ *  asks nothing: PM can't read the contact it has a change for (`people::unreadable`). */
 export interface ContactConflict {
   field: string;
   item_key?: string;
@@ -1552,6 +1553,8 @@ export interface ContactConflict {
   pm: unknown;
   google: unknown;
   seen_at: string;
+  /** PM's change can't be written there without losing something: keeping PM's keeps it in PM. */
+  unwritable?: boolean;
 }
 
 /** One thing waiting for the user (`contacts_sync::status::ChangeItem`). */
@@ -1576,6 +1579,44 @@ export type ContactChange =
       deleted_at: string | null;
     }
   | {
+      /** The user deleted this person in PM and ticked deleting their contact too, and the contact has
+       *  changed at the provider since: nothing was deleted there. */
+      kind: "delete_changed";
+      provider: string;
+      account: string;
+      source_id: number;
+      person_id: number | null;
+      /** `null` once the person has been deleted for good: PM no longer knows who it was. */
+      person_name: string | null;
+      /** They are in Trash, where their switches wait for a restore. */
+      in_trash: boolean;
+      /** When PM found it changed (an ISO instant). */
+      found_at: string;
+      /** PM can't read what it says now, so it won't delete it: keeping it there is the one answer. */
+      unreadable: boolean;
+    }
+  | {
+      /** The user deleted this label in PM, and the iCloud list it was has changed since: nothing was
+       *  deleted there. */
+      kind: "list_delete_changed";
+      provider: string;
+      account: string;
+      /** The list, as its answer names it. Not for showing. */
+      list: string;
+      label_name: string;
+      /** When PM found it changed (an ISO instant). */
+      found_at: string;
+    }
+  | {
+      /** PM can't change this label's iCloud list without losing something of it, so what the user did
+       *  to the label stays in PM. There is nothing to choose: once seen, it isn't said again. */
+      kind: "list_unwritable";
+      provider: string;
+      account: string;
+      label_id: number;
+      label_name: string;
+    }
+  | {
       kind: "label_deleted";
       provider: string;
       account: string;
@@ -1591,6 +1632,8 @@ export type ContactChange =
       google_name: string;
       /** Whether "Merge them" is offered: the label with that name has no link on the account. */
       can_merge: boolean;
+      /** The accounts where merging also deletes a list: they have one for each of the two labels. */
+      also_deletes: { provider: string; account: string }[];
     };
 
 /** What waits to be sent for an account (`commands::contacts_google::WaitingChanges`): the
@@ -1601,6 +1644,8 @@ export interface ContactsWaitingChanges {
   deletes: number;
   labels_renamed: number;
   labels_deleted: number;
+  /** New lists PM would make at Apple. */
+  lists_new: number;
 }
 
 /** Which question an answer is for: the entry's own `field`, `item_key` and `attribute`. */
@@ -1612,6 +1657,7 @@ export interface ContactConflictRef {
 
 export type ContactConflictAnswer = "keep_pm" | "use_google" | "keep_both";
 export type ContactDeletedAnswer = "keep_in_pm_only" | "move_to_trash" | "add_back";
+export type ContactChangedDeleteAnswer = "delete_anyway" | "keep_there";
 export type ContactLabelDeletedAnswer = "delete_in_pm" | "keep_in_pm_only";
 export type ContactLabelCollisionAnswer = "keep_pm_name" | "merge_them";
 
@@ -4334,6 +4380,56 @@ export interface Person {
   projects: string[];
 }
 
+/** An account kept in sync, and what it has no box for (`contacts_sync::stored_where::Account`). */
+export interface StoredAccount {
+  provider: string;
+  account: string;
+  /** PM is sending to it now. */
+  sends: boolean;
+  /** Kinds of detail, `met` (where and when you met) and `work_dates` (when a job began and ended). */
+  no_box: string[];
+}
+
+/** An account that has a copy of the person (`stored_where::Place`). */
+export interface StoredPlace {
+  provider: string;
+  account: string;
+  /** PM is reading it: signed in, and not paused. */
+  current: boolean;
+  /** Its lists and PM's labels are kept in sync. */
+  labels: boolean;
+}
+
+/** How a thing stands in one place (`stored_where::At`). */
+export interface StoredAt {
+  state: "same" | "partly" | "waiting" | "unheard" | "asked" | "not_there" | "apart";
+  /** The place has something different for the same thing. */
+  other: boolean;
+  lacks: ("dates" | "label" | "parts")[];
+}
+
+export type StoredField =
+  "name" | "shown_name" | "birthday" | "notes" | "star" | "detail" | "label";
+
+/** A thing that isn't the same in every place (`stored_where::Thing`). */
+export interface StoredThing {
+  field: StoredField;
+  /** The detail's or the label's id; null for the others. */
+  id: number | null;
+  /** One for each of `places`, in their order. */
+  at: StoredAt[];
+}
+
+/** Which of PM, Google and iCloud each thing of a person is in (`stored_where::Stored`). No values. */
+export interface StoredWhere {
+  /** Every linked account, whether or not the person is in it. */
+  accounts: StoredAccount[];
+  places: StoredPlace[];
+  /** There is, or may be, a copy that is none of `places`. */
+  elsewhere: boolean;
+  things: StoredThing[];
+}
+
 /** One row of the People list (`people::PersonRow`). */
 export interface PersonRow {
   id: number;
@@ -4606,6 +4702,8 @@ export interface DupesReport {
   /** The Google contacts a merge of the whole "Nothing differs" group would update: their links on an
    *  account whose sending is on right now, each person once. Counted in Rust. */
   google_links: number;
+  /** The same of iCloud contacts. */
+  icloud_links: number;
 }
 
 /** What a merge would do, counted from the rows (`people::merge::PeopleMergePreview`). Counts are of the
@@ -4620,6 +4718,8 @@ export interface PeopleMergePreview {
   /** The Google contacts the merge would update: links of either person on an account whose sending
    *  is on right now. Counted in Rust. */
   google_links: number;
+  /** The same of iCloud contacts. */
+  icloud_links: number;
   differs: MergeDiffers;
   lossless: boolean;
 }

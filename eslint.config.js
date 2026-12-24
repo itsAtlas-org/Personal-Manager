@@ -60,8 +60,8 @@ const CALENDAR_WRITES = {
   message: "Calendar edits go only through src/components/calendar/edit/useEventWrites.ts (#884).",
 };
 
-// What PM sends to Google Contacts (I-40) is the same shape: its wrappers have one importer, the
-// People hook, so every screen that answers a Google question or switches a person goes through it
+// What PM sends to Google and iCloud Contacts (I-40) is the same shape: its wrappers have one importer,
+// the People hook, so every screen that answers a question about them or switches a person goes through it
 // and nothing else (chat, briefing, a mod) can. `scripts/check-contacts-write-fence.mjs` compares
 // this list with the wrappers `ipc.ts` declares.
 const CONTACTS_WRITES = {
@@ -70,15 +70,20 @@ const CONTACTS_WRITES = {
     "contactsWaitingChanges",
     "answerContactsConflict",
     "answerContactsDeleted",
+    "answerContactsChangedDelete",
+    "answerContactsChangedListDelete",
+    "answerContactsUnwritableList",
     "answerContactsLabelDeleted",
     "answerContactsLabelCollision",
     "switchPersonInGoogle",
+    "switchPersonInIcloud",
     "addPeopleToGoogle",
+    "addPeopleToIcloud",
     "retryGoogleCreate",
     "googleAccountsOfLabel",
   ],
   message:
-    "Contacts changes for Google go only through src/components/people/useContactsWrites.ts.",
+    "Contacts changes for Google and iCloud go only through src/components/people/useContactsWrites.ts.",
 };
 
 // Nothing in the page parses HTML or writes an HTML string into it (C19, #884; INVARIANTS.md I-23).

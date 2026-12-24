@@ -9,8 +9,9 @@
 //! 3. the CONTACT source id held in the stored snapshots (a map built here, no column);
 //! 4. `clientData` `pm.uid`, resolved through the folded uids to a survivor, with the two exceptions
 //!    of the spec: a person who already has a `linked` source on this account under another resource
-//!    name does not link (that contact is a new person, left to the duplicate review), and a
-//!    `local_only` source with no external id only has its id filled;
+//!    name does not link (that contact is a new person, left to the duplicate review) unless a create PM
+//!    sent for them is still unanswered, and a `local_only` source with no external id only has its id
+//!    filled;
 //! 5. otherwise a new person.
 //!
 //! A tombstone (`ignored` or `pending_delete`) is found by 1 to 3 like any link, and by `pm.uid` when
@@ -191,7 +192,11 @@ fn contact_id_of(snapshot: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-fn source_by_name(conn: &Connection, acct: Acct, name: &str) -> Result<Option<SourceRow>> {
+pub(super) fn source_by_name(
+    conn: &Connection,
+    acct: Acct,
+    name: &str,
+) -> Result<Option<SourceRow>> {
     Ok(conn
         .query_row(
             &format!(
@@ -320,11 +325,8 @@ pub fn find(conn: &Connection, acct: Acct, m: &Mapped, idx: &mut Index) -> Resul
         return Ok(Match::New);
     };
     let links = links_of(conn, acct, person)?;
-    // A person already linked to another contact of this account: this one is a new person, a Google
-    // duplicate for the duplicate review (the resource name matched above would have found it).
-    if links.iter().any(|l| l.state == STATE_LINKED) {
-        return Ok(Match::New);
-    }
+    // First, a create PM sent and never heard about: this is what became of it, whatever other contact
+    // the person has here by now (they were merged with someone who has one).
     if let Some(l) = links
         .iter()
         .find(|l| l.state == STATE_LOCAL_ONLY && l.external_id.is_none())
@@ -336,6 +338,11 @@ pub fn find(conn: &Connection, acct: Acct, m: &Mapped, idx: &mut Index) -> Resul
         .find(|l| l.state == STATE_PENDING_CREATE && l.external_id.is_none())
     {
         return Ok(Match::LinkPending(l.clone()));
+    }
+    // A person already linked to another contact of this account: this one is a new person, a Google
+    // duplicate for the duplicate review (the resource name matched above would have found it).
+    if links.iter().any(|l| l.state == STATE_LINKED) {
+        return Ok(Match::New);
     }
     Ok(Match::AddTo(person))
 }

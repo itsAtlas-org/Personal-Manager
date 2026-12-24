@@ -25,6 +25,11 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+/** The DAV client as it must be: one function that writes, and the two verbs it sends. */
+const DAV_CLIENT = `const M: &[&str] = &["PROPFIND", "REPORT", "GET", "PUT", "DELETE"];\npub async fn write_to_icloud() {}\n`;
+/** The sync, which takes Google's wire and keeps iCloud's sender to itself. */
+const SYNC_MOD = `mod icloud_io;\nfn wire() { crate::commands::contacts_wire(); }`;
+
 /** A tree that passes: the write module, its registration, the wrappers, the hook, and enough
  *  model-path modules for the floor. `extra` adds or replaces files (`null` removes one). */
 function fixture(extra = {}) {
@@ -45,13 +50,16 @@ function fixture(extra = {}) {
     "src-tauri/src/icloud_accounts.rs": `const HOST: &str = "https://contacts.icloud.com/";`,
     "src-tauri/src/calendar_icloud.rs": `pub use crate::icloud_accounts::client_for;`,
     "src-tauri/src/calendar_icloud/tests.rs": `use crate::icloud_accounts;`,
-    "src-tauri/src/dav/client.rs": `const M: &[&str] = &["PROPFIND", "REPORT", "GET"];\n// PUT and DELETE come later\n#[cfg(test)]\nmod tests { fn t() { let _ = "DELETE"; } }`,
+    "src-tauri/src/dav/client.rs": DAV_CLIENT,
+    "src-tauri/src/dav/items.rs": `const M: &str = "GET";\n// never PUT\n#[cfg(test)]\nmod tests { fn t() { let _ = "DELETE"; } }`,
+    "src-tauri/src/contacts_sync/icloud_io.rs": `fn write(c: Client) { c.write_to_icloud(w, at); }`,
+    "src-tauri/src/contacts_sync/outbound_icloud.rs": `use super::icloud_io::Sender;`,
     "src-tauri/src/commands/contacts_google.rs":
       `use crate::contacts_sync;\n${commands.join("")}` +
       `pub(crate) fn contacts_wire() {}\n` +
       `mod contacts_io { fn send() { crate::google::authorized_send_with(); } }\n` +
       `#[cfg(test)]\nmod tests { fn t() { let _ = "people.googleapis.com"; } }\n`,
-    "src-tauri/src/contacts_sync/mod.rs": `fn wire() { crate::commands::contacts_wire(); }`,
+    "src-tauri/src/contacts_sync/mod.rs": SYNC_MOD,
     "src-tauri/src/people_google/plan.rs": `const API: &str = "https://people.googleapis.com/v1";\nenum Verb { Post }`,
     "src-tauri/src/people_icloud/map.rs": `use crate::people::card::CardDetail;`,
     "src-tauri/src/contacts_accounts.rs": `const ME_URL: &str = "https://people.googleapis.com/v1/people/me";`,
@@ -426,25 +434,78 @@ describe("contacts write fence", () => {
     }
   });
 
-  it("keeps the DAV client read only", () => {
-    for (const body of [
+  it("lets the DAV client change a card in one function, by PUT and DELETE alone", () => {
+    const writes = [
       `fn f() { client.request("PUT", url); }`,
       `const M: &str = "DELETE";`,
       `fn f(c: C) { c.put(u); }`,
       `fn f(c: C) { c.delete(u); }`,
       `let m = Method::POST;`,
       `const M: &str = "PROPPATCH";`,
-    ]) {
-      expect(problems({ "src-tauri/src/dav/client.rs": body })).toMatch(
+    ];
+    // The rest of the DAV code only reads.
+    for (const body of writes) {
+      expect(problems({ "src-tauri/src/dav/items.rs": body })).toMatch(
+        /dav\/items\.rs:1 is the DAV client and names a method that changes things/,
+      );
+    }
+    // The client's own file names the two verbs and no other way to change something.
+    for (const body of writes.slice(2)) {
+      expect(problems({ "src-tauri/src/dav/client.rs": `${body}\n${DAV_CLIENT}` })).toMatch(
         /dav\/client\.rs:1 is the DAV client and names a method that changes things/,
       );
     }
-    // Reads, comments and test code are fine.
+    // Never over whatever is there.
     expect(
       problems({
-        "src-tauri/src/dav/client.rs": `// PUT later\nconst M: &str = "PROPFIND";\n#[cfg(test)]\nmod tests { fn t() { let _ = "PUT"; } }`,
+        "src-tauri/src/dav/client.rs": `${DAV_CLIENT}fn f() -> H { ("If-Match", "*".into()) }`,
+      }),
+    ).toMatch(/dav\/client\.rs:3 sends `If-Match: \*`/);
+  });
+
+  it("keeps the iCloud write function to the one sender, and the sender to the outbound pass", () => {
+    const send = `fn f(c: Client) { c.write_to_icloud(w, at); }`;
+    for (const path of [
+      "src-tauri/src/contacts_sync/pass_icloud.rs",
+      "src-tauri/src/contacts_sync/outbound_icloud.rs",
+      "src-tauri/src/commands/icloud.rs",
+      "src-tauri/src/dav/items.rs",
+      "src-tauri/src/new_helper.rs",
+    ]) {
+      expect(problems({ [path]: send }), path).toMatch(
+        /names `write_to_icloud`; changes to iCloud Contacts go only through/,
+      );
+    }
+    for (const path of [
+      "src-tauri/src/contacts_sync/pass_icloud.rs",
+      "src-tauri/src/commands/people.rs",
+    ]) {
+      expect(problems({ [path]: `use crate::contacts_sync::icloud_io::Sender;` }), path).toMatch(
+        /names `icloud_io`, the iCloud contacts sender; only/,
+      );
+    }
+    const briefing = `use crate::openrouter::complete;\nuse crate::contacts_sync::icloud_io;`;
+    expect(problems({ "src-tauri/src/briefing.rs": briefing })).toMatch(
+      /briefing\.rs:2 is on a model path .* names the iCloud contacts sender/,
+    );
+    // A test may write to its fake, and a comment may say who does.
+    expect(
+      problems({
+        "src-tauri/src/contacts_sync/pass_icloud.rs": `// sent by icloud_io\n#[cfg(test)]\nmod tests { ${send} }`,
       }),
     ).toBe("");
+  });
+
+  it("fails when the iCloud write path is no longer where the fence looks for it", () => {
+    expect(
+      problems({ "src-tauri/src/dav/client.rs": `const M: &[&str] = &["PUT"];\nfn put_card() {}` }),
+    ).toMatch(/dav\/client\.rs no longer defines `write_to_icloud`/);
+    expect(problems({ "src-tauri/src/contacts_sync/icloud_io.rs": null })).toMatch(
+      /icloud_io\.rs no longer sends through `write_to_icloud`/,
+    );
+    expect(
+      problems({ "src-tauri/src/contacts_sync/mod.rs": SYNC_MOD.replace("mod", "pub mod") }),
+    ).toMatch(/contacts_sync\/mod\.rs no longer keeps `mod icloud_io` to itself/);
   });
 
   it("fails when the Apple commands drift from the fence's list, or aren't registered", () => {

@@ -177,7 +177,7 @@ function FindOnMap({ person, d, run }: Omit<Props, "trashed">) {
           </div>
           <p className="text-ink4">
             Pin it keeps the address as it is. Use this address writes it the way that country does.
-            Like any other change, it is sent to Google if you have turned that on.
+            Like any other change, it is sent to Google or iCloud if you have turned that on.
           </p>
         </div>
       )}

@@ -79,19 +79,18 @@ pub fn clean_text(text: &str) -> String {
 /// pasted "Mon<tab>10am" keeps its words apart), and nothing else changes.
 pub fn clean_multiline(text: &str) -> String {
     let unified = text.replace("\r\n", "\n").replace('\r', "\n");
-    let cleaned: String = unified
-        .chars()
-        .filter_map(|c| {
-            if c == '\t' {
-                Some(' ')
-            } else if c == '\n' || !(c.is_control() || is_spoofing(c)) {
-                Some(c)
-            } else {
-                None
-            }
-        })
-        .collect();
+    let cleaned: String = unified.chars().filter_map(multiline_char).collect();
     cleaned.trim().to_string()
+}
+
+/// What [`clean_multiline`] keeps of one character (of a text whose line ends are already `\n`): the
+/// character, a space for a tab, or nothing.
+pub fn multiline_char(c: char) -> Option<char> {
+    if c == '\t' {
+        Some(' ')
+    } else {
+        (c == '\n' || !(c.is_control() || is_spoofing(c))).then_some(c)
+    }
 }
 
 /// First code point of each block of ten decimal digits (Unicode `Nd`) that NFKD does not already

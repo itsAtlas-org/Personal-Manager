@@ -30,7 +30,7 @@ use crate::people::NOTES_MAX;
 use super::classify::Method;
 use super::map::{
     born_array, finish_name, key_of_item, new_item, notes_array, set_attr, slots,
-    MY_CONTACTS_GROUP, READ_MASK, SOURCES, STARRED_GROUP,
+    MY_CONTACTS_GROUP, NAME_PARTS, READ_MASK, SOURCES, STARRED_GROUP,
 };
 use super::merge::{Send, Single};
 
@@ -293,9 +293,58 @@ pub struct UpdateInput<'a> {
     pub groups: &'a BTreeMap<String, String>,
 }
 
-/// Google's fresh arrays with PM's changes applied, as an `updateContact` request. `Ok(None)` when
-/// nothing would change (what PM wants is already what Google holds).
+/// PM's name for someone it has no name parts for. The merge compares the parts alone, so a rename of
+/// them is in no [`Send`]: it is owed for as long as Google calls them something PM did before.
+pub struct OneName {
+    pub now: String,
+    /// What PM called them before they were renamed in it ([`crate::people::outbox::former_names`]).
+    pub former: Vec<String>,
+    /// Somebody typed it, rather than PM taking a detail of theirs for one.
+    pub typed: bool,
+}
+
+impl OneName {
+    /// Whether it takes the place of `theirs`, the whole of the name Google has for them (empty: none).
+    /// A name PM never called them is Google's own, and is left alone however different it is.
+    pub fn replaces(&self, theirs: &str) -> bool {
+        if self.now.is_empty() || self.now == theirs {
+            return false;
+        }
+        if theirs.is_empty() {
+            return self.typed && !self.former.is_empty();
+        }
+        let key = fold_key(theirs);
+        self.former.iter().any(|name| fold_key(name) == key)
+    }
+
+    /// [`Self::replaces`] the name of a contact as Google has it now.
+    pub fn is_owed(&self, fresh: &Value) -> bool {
+        self.replaces(whole_name(fresh))
+    }
+}
+
+/// The whole of a contact's name as one text. Google gives it beside the parts too, and may have made
+/// parts of a text PM sent it.
+fn whole_name(person: &Value) -> &str {
+    let text = |key: &str| person.pointer(&format!("/names/0/{key}"))?.as_str();
+    text("unstructuredName")
+        .or_else(|| text("displayName"))
+        .unwrap_or("")
+}
+
+/// [`update_contact_as`] for someone PM has the name parts of.
+#[cfg(test)]
 pub fn update_contact(input: &UpdateInput<'_>) -> Result<Option<RequestPlan>, PlanError> {
+    update_contact_as(input, None)
+}
+
+/// Google's fresh arrays with PM's changes applied, and PM's one name for them where that is owed, as an
+/// `updateContact` request. `Ok(None)` when nothing would change (what PM wants is already what Google
+/// holds).
+pub fn update_contact_as(
+    input: &UpdateInput<'_>,
+    name: Option<&OneName>,
+) -> Result<Option<RequestPlan>, PlanError> {
     let resource = contact(input.resource)?;
     let etag = contact_etag(input.fresh).ok_or(PlanError::MissingEtag)?;
     let mut work = input.fresh.clone();
@@ -392,7 +441,8 @@ pub fn update_contact(input: &UpdateInput<'_>) -> Result<Option<RequestPlan>, Pl
         }
     }
 
-    if !name_sets.is_empty() {
+    let one_name = name.filter(|n| n.is_owed(input.fresh));
+    if !name_sets.is_empty() || one_name.is_some() {
         let before = work.get("names").cloned();
         let existing = work
             .get("names")
@@ -423,7 +473,13 @@ pub fn update_contact(input: &UpdateInput<'_>) -> Result<Option<RequestPlan>, Pl
         }
         // The same ending as a create's name (`write_name`): output-only keys go, and a free-form
         // name goes only once a part is set. With nothing left the name is cleared, not sent empty.
-        finish_name(&mut o, None);
+        // A whole new name takes the place of any parts Google made of the one before it.
+        if one_name.is_some() {
+            for part in NAME_PARTS {
+                o.remove(part);
+            }
+        }
+        finish_name(&mut o, one_name.map(|n| n.now.as_str()));
         work["names"] = if o.is_empty() {
             json!([])
         } else {

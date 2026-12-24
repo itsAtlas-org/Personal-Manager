@@ -32,10 +32,16 @@ import {
 } from "../../lib/peopleTransfer";
 import { chooseAccount, readLastAccount, writeLastAccount } from "../../lib/contactsPrefs";
 import {
-  googleAddedWords,
-  googleOfferCount,
-  googleReviewWords,
-  googleTickWords,
+  CONTACT_PROVIDERS,
+  contactsBookName,
+  providerName,
+  type ContactProvider,
+} from "../../lib/contactsProvider";
+import {
+  offerAddedWords,
+  offerCount,
+  offerReviewWords,
+  offerTickWords,
 } from "../../lib/contactsWords";
 import type { PeopleImportPreview, PeopleImportResult, PersonLabel } from "../../lib/types";
 import { Button, Callout, Dialog, Input, Select } from "../ui";
@@ -44,15 +50,19 @@ import { useContactsWrites } from "./useContactsWrites";
 /** The "A new label…" choice in the label picker. */
 const NEW_LABEL = "new";
 
-/** What the Google tick did after the import: the account and how many were added, or that it
+/** What one tick did after the import: the account and how many were added, or `null` when it
  *  couldn't be done (the import itself stands). */
-type GoogleOutcome = { account: string; added: number } | { account: string; failed: true };
+interface Outcome {
+  provider: ContactProvider;
+  account: string;
+  added: number | null;
+}
 
 type Step =
   | { kind: "picking" }
   | { kind: "failed"; words: string }
   | { kind: "preview"; preview: PeopleImportPreview }
-  | { kind: "done"; result: PeopleImportResult; google: GoogleOutcome | null };
+  | { kind: "done"; result: PeopleImportResult; outcomes: Outcome[] };
 
 interface Props {
   /** Every label there is, for the "Label everyone imported" choice. */
@@ -64,16 +74,38 @@ interface Props {
   /** The Google accounts PM is sending for. With none, the "Also add to Google" tick isn't drawn and
    *  an import only fills PM (P1). */
   googleAccounts?: readonly string[];
+  /** The same of the Apple accounts, which get a tick of their own. */
+  icloudAccounts?: readonly string[];
+  /** The providers where a label on a synced person goes too: an account there is sending and keeps
+   *  its lists in sync. */
+  labelProviders?: readonly string[];
 }
 
-export function ImportVcardDialog({ labels, onClose, onReview, googleAccounts = [] }: Props) {
+export function ImportVcardDialog({
+  labels,
+  onClose,
+  onReview,
+  googleAccounts = [],
+  icloudAccounts = [],
+  labelProviders = [],
+}: Props) {
   const writes = useContactsWrites();
   const [step, setStep] = useState<Step>({ kind: "picking" });
-  // P1: off until the user ticks it (an import's people start with no Google row); the account
-  // defaults to the last one used.
-  const [toGoogle, setToGoogle] = useState(false);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const account = chosen ?? chooseAccount(googleAccounts, readLastAccount());
+  // P1: off until the user ticks it (an import's people start with no contacts row); the account
+  // defaults to the last one used. A tick is for the account it named: should that one stop sending
+  // while the dialog is open, another in its place starts unticked.
+  const [ticked, setTicked] = useState<Partial<Record<ContactProvider, string | null>>>({});
+  const [chosen, setChosen] = useState<Partial<Record<ContactProvider, string>>>({});
+  const sendingAt = { google: googleAccounts, icloud: icloudAccounts };
+  const offers = CONTACT_PROVIDERS.flatMap((provider) => {
+    const accounts = sendingAt[provider];
+    const account = chooseAccount(accounts, readLastAccount(provider), chosen[provider]);
+    if (account === null) return [];
+    return [{ provider, accounts, account, on: ticked[provider] === account }];
+  });
+  const labelBooks = CONTACT_PROVIDERS.filter((p) => labelProviders.includes(p))
+    .map(contactsBookName)
+    .join(" and ");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [labelling, setLabelling] = useState(false);
@@ -156,19 +188,21 @@ export function ImportVcardDialog({ labels, onClose, onReview, googleAccounts = 
       const result = await commitVcardImport(preview.preview_id, { label: labelName() });
       // Imported: the backend let the parse go itself.
       held.current = null;
-      // Only people the import created with no look-alike go to Google; the rest are listed for
-      // review. A failure here never undoes the import: it is said beside the result.
-      let google: GoogleOutcome | null = null;
-      if (toGoogle && account !== null) {
-        writeLastAccount(account);
+      // Only people the import created with no look-alike go to Google or iCloud; the rest are
+      // listed for review. A failure here never undoes the import: it is said beside the result.
+      const outcomes: Outcome[] = [];
+      for (const { provider, account, on } of offers) {
+        if (!on) continue;
+        writeLastAccount(provider, account);
+        let added: number | null = null;
         try {
-          const added = await writes.addPeople(result.google_ids ?? [], account);
-          google = { account, added };
+          added = await writes.addPeople(provider, result.google_ids ?? [], account);
         } catch {
-          google = { account, failed: true };
+          // Said in the result.
         }
+        outcomes.push({ provider, account, added });
       }
-      setStep({ kind: "done", result, google });
+      setStep({ kind: "done", result, outcomes });
     } catch (err) {
       if (isStalePreview(err)) {
         // The backend no longer holds it.
@@ -327,55 +361,68 @@ export function ImportVcardDialog({ labels, onClose, onReview, googleAccounts = 
                 : "PM makes this label."}
             </p>
           )}
-          {/* Said with the label option itself, not the Google tick: a label also reaches people who
-              are already synced, whether or not anyone in this file is offered to Google. */}
-          {labelling && googleAccounts.length > 0 && (
+          {/* Said with the label option itself, not a tick: a label also reaches people who are
+              already synced, whether or not anyone in this file is offered to be added. */}
+          {labelling && labelBooks !== "" && (
             <p className="mt-1 text-xs text-ink3">
-              A label on synced people also appears in Google Contacts.
+              A label on synced people also appears in {labelBooks}.
             </p>
           )}
-          {googleAccounts.length > 0 && account !== null && googleOfferCount(step.preview) > 0 && (
+          {offers.length > 0 && offerCount(step.preview) > 0 && (
             <div className="mt-3 flex flex-col gap-1" data-help="people-import">
-              <div className="flex flex-wrap items-center gap-2">
-                <label
-                  className="flex items-center gap-2 text-sm text-ink2"
-                  htmlFor={`${base}-google`}
-                >
-                  <input
-                    id={`${base}-google`}
-                    type="checkbox"
-                    className="accent-[var(--accent)]"
-                    checked={toGoogle}
-                    disabled={busy}
-                    onChange={(e) => setToGoogle(e.target.checked)}
-                  />
-                  {googleTickWords(googleOfferCount(step.preview), account)}
-                </label>
-                {googleAccounts.length > 1 && (
-                  <Select
-                    compact
-                    aria-label="Google account for these people"
-                    value={account}
-                    disabled={busy || !toGoogle}
-                    onChange={(e) => setChosen(e.target.value)}
+              {offers.map(({ provider, accounts, account, on }) => (
+                <div key={provider} className="flex flex-wrap items-center gap-2">
+                  <label
+                    className="flex items-center gap-2 text-sm text-ink2"
+                    htmlFor={`${base}-${provider}`}
                   >
-                    {googleAccounts.map((a) => (
-                      <option key={a} value={a}>
-                        {a}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </div>
+                    <input
+                      id={`${base}-${provider}`}
+                      type="checkbox"
+                      className="accent-[var(--accent)]"
+                      checked={on}
+                      disabled={busy}
+                      onChange={(e) =>
+                        setTicked((t) => ({ ...t, [provider]: e.target.checked ? account : null }))
+                      }
+                    />
+                    {offerTickWords(offerCount(step.preview), account, provider)}
+                  </label>
+                  {accounts.length > 1 && (
+                    <Select
+                      compact
+                      aria-label={`${providerName(provider)} account for these people`}
+                      value={account}
+                      disabled={busy || !on}
+                      onChange={(e) => {
+                        // (Only offered while it is ticked, and the tick goes with the choice.)
+                        const to = e.target.value;
+                        setChosen((c) => ({ ...c, [provider]: to }));
+                        setTicked((t) => ({ ...t, [provider]: to }));
+                      }}
+                    >
+                      {accounts.map((a) => (
+                        <option key={a} value={a}>
+                          {a}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </div>
+              ))}
               <p className="text-xs text-ink3">
                 That is the most PM adds. Anyone who turns out to match someone you have, by email,
                 phone or name, is held back, and the result says how many.
               </p>
               {step.preview.look_alike > 0 && (
                 <p className="text-xs text-ink3">
-                  {googleReviewWords(step.preview.look_alike)}. People who look like someone you
-                  have are not added: merge them or mark them as different people first, then switch
-                  on their Google row.
+                  {offerReviewWords(
+                    step.preview.look_alike,
+                    offers.map((o) => o.provider),
+                  )}
+                  . People who look like someone you have are not added: merge them or mark them as
+                  different people first, then switch on their{" "}
+                  {offers.map((o) => providerName(o.provider)).join(" or ")} row.
                 </p>
               )}
             </div>
@@ -383,7 +430,7 @@ export function ImportVcardDialog({ labels, onClose, onReview, googleAccounts = 
         </>
       )}
 
-      {step.kind === "done" && <ImportResultView result={step.result} google={step.google} />}
+      {step.kind === "done" && <ImportResultView result={step.result} outcomes={step.outcomes} />}
 
       {problem && (
         <Callout tone="danger" size="sm" className="mt-3">
@@ -396,10 +443,10 @@ export function ImportVcardDialog({ labels, onClose, onReview, googleAccounts = 
 
 function ImportResultView({
   result,
-  google,
+  outcomes,
 }: {
   result: PeopleImportResult;
-  google: GoogleOutcome | null;
+  outcomes: readonly Outcome[];
 }) {
   const back = restoredLine(result.restored);
   const kept = result.kept;
@@ -409,15 +456,20 @@ function ImportResultView({
         {importedLine(result)}
       </p>
       {back && <p>{back}</p>}
-      {google && (
-        <p>
-          {"failed" in google
-            ? `PM couldn't add them to Google Contacts (${google.account}). Nothing was changed there: switch it on from each person's record.`
-            : googleAddedWords(google.added, google.account)}
+      {outcomes.map(({ provider, account, added }) => (
+        <p key={provider}>
+          {added === null
+            ? `PM couldn't add them to ${contactsBookName(provider)} (${account}). Nothing was changed there: switch it on from each person's record.`
+            : offerAddedWords(added, account, provider)}
         </p>
-      )}
-      {google && (result.google_review ?? 0) > 0 && (
-        <p>{googleReviewWords(result.google_review ?? 0)}</p>
+      ))}
+      {outcomes.length > 0 && (result.google_review ?? 0) > 0 && (
+        <p>
+          {offerReviewWords(
+            result.google_review ?? 0,
+            outcomes.map((o) => o.provider),
+          )}
+        </p>
       )}
       {kept.length > 0 && (
         <div>

@@ -15,34 +15,29 @@
 
 import { useState, type Ref } from "react";
 import {
-  askContactsSendingConsent,
-  chooseContactsLists,
   forgetContactsLinks,
   linkGoogleContacts,
-  pauseContactsSending,
-  pauseContactsSyncing,
   stopContactsSyncing,
   switchContactsToCopyOnce,
   syncContactsNow,
 } from "../lib/ipc";
-import { canSend, providerCompany } from "../lib/contactsProvider";
+import { providerCompany } from "../lib/contactsProvider";
 import {
   APPLE_LIVE_NEEDS_PASSWORD,
   changesWords,
-  CONSENT_NOTE,
+  consentNote,
   CONTACTS_BLURB,
   LIVE_SIGNS_IN_AGAIN,
   MODE_WORDS,
   modeWords,
   needsReconnect,
-  NOT_NOW_WORDS,
   notSyncingWords,
   RECONNECT_TURNED_SENDING_OFF,
   SENDING_WAITS,
   SENDING_WORDS,
+  sendSwitchWords,
   statusLine,
   SYNC_WORDS,
-  waitingWords,
 } from "../lib/contactsWords";
 import { contactsApiDisabled } from "../lib/contactsApiDisabled";
 import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
@@ -55,37 +50,11 @@ import type {
 import { useBusyRun } from "../lib/useBusyRun";
 import { ContactsListsChoice } from "./ContactsListsChoice";
 import { ContactsRemoveDialog } from "./ContactsRemoveDialog";
-import {
-  Button,
-  Callout,
-  ConfirmDialog,
-  Dialog,
-  Popover,
-  RadioChoice,
-  SectionInfo,
-  Skeleton,
-  Toggle,
-} from "./ui";
+import { Button, Callout, Popover, RadioChoice, SectionInfo, Skeleton, Toggle } from "./ui";
 import { GoogleGrantNote } from "./GoogleGrantNote";
 import { statusOf as statusIn, useContactsState } from "./people/useContactsState";
-import { useContactsWrites } from "./people/useContactsWrites";
+import { useContactsAsks } from "./useContactsAsks";
 import { CONNECTOR_ANCHORS } from "./settings/registry";
-
-/** What the "send them now?" question holds while it is open. */
-interface WaitingAsk {
-  email: string;
-  words: string;
-  /** Turning it back on after a pause needs no sign-in; the first time asks Google. */
-  paused: boolean;
-}
-
-/** The same question where "Not now" is an answer of its own: what is being turned on goes on either
- *  way, and sending waits. */
-interface ResumeAsk {
-  email: string;
-  words: string;
-  what: keyof typeof NOT_NOW_WORDS;
-}
 
 export function ContactsConnection({
   configured,
@@ -100,16 +69,11 @@ export function ContactsConnection({
   onGrantOutcome?: (outcome: GoogleGrantOutcome | null) => void;
 }) {
   const contacts = useContactsState(refreshSignal);
-  const writes = useContactsWrites();
   const { busy, error, setError, run: runBusy } = useBusyRun();
   const [note, setNote] = useState<string | null>(null);
   // The mode a NEW link is made in. Copy once first: it leaves no standing access.
   const [newMode, setNewMode] = useState<ContactsMode>("once");
   const [removing, setRemoving] = useState<ContactsAccount | null>(null);
-  const [asking, setAsking] = useState<WaitingAsk | null>(null);
-  // Sync being turned back on, or lists kept in sync again, with changes that would then be sent: the
-  // account and the question.
-  const [resuming, setResuming] = useState<ResumeAsk | null>(null);
   // Which action the shown error came from: a link that failed linked nothing, an error from any
   // other action or from an account's last pass belongs to an account that is linked.
   const [errorFrom, setErrorFrom] = useState<string | null>(null);
@@ -195,93 +159,14 @@ export function ContactsConnection({
       contacts.reloadSettling();
     });
 
-  const pause = (email: string) =>
-    run(`pause:${email}`, async () => {
-      await pauseContactsSyncing("google", email, true);
-      contacts.reload();
-    });
-
-  const resume = (email: string, holdSending: boolean) =>
-    run(`pause:${email}`, async () => {
-      await pauseContactsSyncing("google", email, false, holdSending);
-      contacts.reloadSettling();
-    });
-
-  const chooseLists = (email: string, mode: ContactsListsMode, holdSending = false) =>
-    run(`lists:${email}`, async () => {
-      await chooseContactsLists("google", email, mode, holdSending);
-      contacts.reloadSettling();
-    });
-
-  const goOn = (what: ResumeAsk["what"], email: string, holdSending: boolean) =>
-    what === "sync" ? resume(email, holdSending) : chooseLists(email, "keep", holdSending);
-
-  /** Sync turned back on, or lists kept in sync again: with sending on and changes that would go, it
-   *  asks first. */
-  async function askThenGoOn(what: ResumeAsk["what"], a: ContactsAccount) {
-    setNote(null);
-    let words: string | null = null;
-    if (a.sending === "on") {
-      try {
-        words = waitingWords(a.email, await writes.waiting(a.email, what === "lists"));
-      } catch (e) {
-        setError(String(e));
-        return;
-      }
-    }
-    if (words === null) {
-      void goOn(what, a.email, false);
-      return;
-    }
-    setResuming({ email: a.email, words, what });
-  }
-
-  /** Keeping lists in sync again sends the label changes made meanwhile. (Not from a paused account:
-   *  turning its Sync on asks about everything that waits by then.) */
-  const listsChosen = (a: ContactsAccount, mode: ContactsListsMode) =>
-    mode === "keep" && a.mode === "live" && !a.paused_since
-      ? askThenGoOn("lists", a)
-      : chooseLists(a.email, mode);
-
-  // Turning sending on: Google's consent the first time (or when it must be asked again), PM's alone
-  // after a pause. Leaving the "edit" box unticked keeps the account read-only, and that is said.
-  const sendOn = (email: string, paused: boolean) =>
-    run(`sending:${email}`, async () => {
-      if (paused) {
-        await pauseContactsSending(email, false);
-      } else {
-        const out = await askContactsSendingConsent(email);
-        setNote(
-          out.sending === "on"
-            ? `PM sends your changes to ${email} now.`
-            : `Google didn't give PM permission to change contacts (that box was left unticked), so ${email} stays read-only.`,
-        );
-      }
-      contacts.reload();
-    });
-
-  const sendOff = (email: string) =>
-    run(`sending:${email}`, async () => {
-      await pauseContactsSending(email, true);
-      contacts.reload();
-    });
-
-  /** The switch was turned on: with changes waiting it asks first, naming the account and counts. */
-  async function turnOn(email: string, paused: boolean) {
-    setNote(null);
-    let words: string | null;
-    try {
-      words = waitingWords(email, await writes.waiting(email));
-    } catch (e) {
-      setError(String(e));
-      return;
-    }
-    if (words === null) {
-      void sendOn(email, paused);
-      return;
-    }
-    setAsking({ email, words, paused });
-  }
+  const asks = useContactsAsks({
+    provider: "google",
+    run,
+    setNote,
+    setError,
+    reload: contacts.reload,
+    reloadSettling: contacts.reloadSettling,
+  });
 
   // The People API switched off in the user's Cloud project shows up in an action's error or in an
   // account's last pass; either way the answer is the same enable link.
@@ -328,12 +213,12 @@ export function ContactsConnection({
                   mode === "once" ? switchToCopyOnce(a.email) : link(mode, a.email)
                 }
                 onLink={(mode) => link(mode, a.email)}
-                onSendOn={() => void turnOn(a.email, a.sending === "paused")}
-                onAskAgain={() => void turnOn(a.email, false)}
-                onSendOff={() => sendOff(a.email)}
+                onSendOn={() => asks.turnOn(a, a.sending === "paused")}
+                onAskAgain={() => asks.turnOn(a, false)}
+                onSendOff={() => asks.sendOff(a.email)}
                 onSync={() => syncNow(a.email)}
-                onPause={(paused) => void (paused ? pause(a.email) : askThenGoOn("sync", a))}
-                onLists={(mode) => void listsChosen(a, mode)}
+                onPause={(paused) => asks.setPaused(a, paused)}
+                onLists={(mode) => asks.listsChosen(a, mode)}
                 onRemove={() => setRemoving(a)}
                 newMode={newMode}
               />
@@ -423,64 +308,13 @@ export function ContactsConnection({
           onClose={() => setRemoving(null)}
         />
       )}
-      {/* Not now is an answer of its own (Sync on or lists kept, sending Paused); Escape leaves it all
-          as it was. */}
-      <Dialog
-        open={resuming !== null}
-        title="Send your waiting changes?"
-        widthClassName="max-w-md"
-        helpId="settings-contacts-writing"
-        onClose={() => setResuming(null)}
-        footer={
-          <>
-            <Button
-              variant="tertiary"
-              data-autofocus
-              onClick={() => {
-                const ask = resuming;
-                setResuming(null);
-                if (ask) void goOn(ask.what, ask.email, true);
-              }}
-            >
-              Not now
-            </Button>
-            <Button
-              onClick={() => {
-                const ask = resuming;
-                setResuming(null);
-                if (ask) void goOn(ask.what, ask.email, false);
-              }}
-            >
-              Send them now
-            </Button>
-          </>
-        }
-      >
-        <p className="mt-2 text-sm leading-relaxed text-ink3">
-          {resuming && `${resuming.words} ${NOT_NOW_WORDS[resuming.what]}`}
-        </p>
-      </Dialog>
-      <ConfirmDialog
-        open={asking !== null}
-        title="Send your waiting changes?"
-        confirmLabel="Send them now"
-        initialFocus="cancel"
-        helpId="settings-contacts-writing"
-        onConfirm={() => {
-          const ask = asking;
-          setAsking(null);
-          if (ask) void sendOn(ask.email, ask.paused);
-        }}
-        onClose={() => setAsking(null)}
-      >
-        {asking?.words}
-      </ConfirmDialog>
+      {asks.dialogs}
     </div>
   );
 }
 
 /** One linked account of either provider: its address, its status, the Sync switch, how it is used,
- *  its lists, whether PM sends for it (Google only) and its menu. */
+ *  its lists, whether PM sends for it and its menu. */
 export function AccountBlock({
   account: a,
   status,
@@ -531,7 +365,7 @@ export function AccountBlock({
   const line = statusLine(a, status);
   const changes = status?.changes_to_check ?? 0;
   const live = a.mode === "live";
-  const labelId = `contacts-send-${a.email}`;
+  const labelId = `contacts-send-${a.provider}-${a.email}`;
   const sending = a.sending;
   const apple = a.provider === "icloud";
   const words = modeWords(a.provider);
@@ -646,7 +480,10 @@ export function AccountBlock({
             <Toggle
               checked={!paused}
               aria-labelledby={syncId}
-              disabled={anyBusy || reconnect}
+              // Not `disabled` while busy, here and at the other switch and choices: a question that
+              // was answered gives focus back to them as the work begins.
+              busy={anyBusy}
+              disabled={reconnect}
               onChange={(next) => onPause(!next)}
             />
           </span>
@@ -662,7 +499,8 @@ export function AccountBlock({
             onSelect={onSwitchMode}
             label={words.once.label}
             detail={words.once.detail}
-            disabled={anyBusy || (reconnect && a.mode === "live")}
+            busy={anyBusy}
+            disabled={reconnect && a.mode === "live"}
           />
           <RadioChoice
             name={radios}
@@ -683,25 +521,30 @@ export function AccountBlock({
                     : LIVE_SIGNS_IN_AGAIN
                 : undefined
             }
-            disabled={anyBusy || !configured}
+            busy={anyBusy}
+            disabled={!configured}
           />
         </div>
       )}
 
       {a.mode !== null && <ContactsListsChoice account={a} busy={anyBusy} onChoose={onLists} />}
 
-      {live && a.signed_in && canSend(a.provider) && (
-        <div className="mt-2 flex flex-col gap-1.5" data-help="settings-contacts-writing">
+      {live && a.signed_in && (
+        <div
+          className="mt-2 flex flex-col gap-1.5"
+          data-help={apple ? "settings-apple-writing" : "settings-contacts-writing"}
+        >
           <div className="flex items-center justify-between gap-3">
             <span id={labelId} className="text-sm text-ink2">
-              Send my PM changes to Google
+              {sendSwitchWords(a.provider)}
             </span>
             <span className="flex shrink-0 items-center gap-2">
               <span className="text-xs text-ink3">{SENDING_WORDS[sending]}</span>
               <Toggle
                 checked={sending === "on" || sending === "needs_consent"}
                 aria-labelledby={labelId}
-                disabled={anyBusy || reconnect || paused}
+                busy={anyBusy}
+                disabled={reconnect || paused}
                 onChange={(next) => (next ? onSendOn() : onSendOff())}
               />
             </span>
@@ -709,13 +552,21 @@ export function AccountBlock({
           {paused && <p className="text-xs text-ink3">{SENDING_WAITS}</p>}
           {sending === "needs_consent" && !paused && (
             <div>
-              <Button size="sm" variant="secondary" disabled={anyBusy} onClick={onAskAgain}>
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-disabled={anyBusy || undefined}
+                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                onClick={() => {
+                  if (!anyBusy) onAskAgain();
+                }}
+              >
                 {busy === `sending:${a.email}` ? "Waiting for Google…" : "Ask Google again…"}
               </Button>
             </div>
           )}
           {/* Beside the switch, never folded: it is what turning it on lets PM do. */}
-          <p className="text-xs text-ink4">{CONSENT_NOTE}</p>
+          <p className="text-xs text-ink4">{consentNote(a.provider)}</p>
         </div>
       )}
     </div>

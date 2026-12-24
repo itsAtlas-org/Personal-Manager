@@ -80,7 +80,7 @@ fn unfold(text: &str) -> Vec<String> {
 }
 
 /// A value with its vCard escapes undone (`\n`, `\,`, `\;`, `\\`).
-fn unescape(value: &str) -> String {
+pub(super) fn unescape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     let mut chars = value.chars();
     while let Some(c) = chars.next() {
@@ -113,7 +113,7 @@ pub fn is_group_card(text: &str) -> bool {
 
 /// What a member line names: the `UID` after `urn:uuid:`, lowercased. A line that isn't a `urn:uuid:`
 /// is read as the bare `UID`, which is what vCard 4's `MEMBER` allows.
-fn member_uid(value: &str) -> Option<String> {
+pub(super) fn member_uid(value: &str) -> Option<String> {
     let value = value.trim();
     let uid = match value.get(..9) {
         Some(head) if head.eq_ignore_ascii_case("urn:uuid:") => &value[9..],

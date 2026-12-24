@@ -15,7 +15,10 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use super::{require_transaction, PROVIDER_VCARD, STATE_IGNORED, STATE_PENDING_DELETE};
+use super::{
+    deletes, require_transaction, unreadable, PROVIDER_ICLOUD, PROVIDER_VCARD, STATE_IGNORED,
+    STATE_LINKED, STATE_PENDING_DELETE,
+};
 use crate::contacts_accounts::{self, Acct};
 use crate::error::Result;
 
@@ -153,9 +156,11 @@ pub fn tombstone_snapshot(old: Option<&str>, idents: &[String]) -> String {
 /// Retire the sources of people about to be deleted (spec 2.2 step 2). Every file source is
 /// deleted; every account source of any provider, a pending create included, becomes a tombstone:
 /// `state` is
-/// `ignored` (a `pending_delete` keeps its state, so the delete is still sent), `etag`, `conflicts`
-/// and `dirty_at` are cleared, and the snapshot is replaced by [`tombstone_snapshot`]. The link row
-/// keeps its provider, account, external id and dates, which are ids and not personal data.
+/// `ignored` (a `pending_delete` keeps its state, so the delete is still sent, and with it the version
+/// PM agreed on and any question about the delete, which it is checked against: [`super::deletes`]),
+/// `etag`, `conflicts` and `dirty_at` are cleared, and the snapshot is replaced by
+/// [`tombstone_snapshot`]. The link row keeps its provider, account, external id and dates, which are
+/// ids and not personal data.
 ///
 /// Must run in the caller's transaction, before the people rows go (the FK then nulls `person_id`
 /// on the tombstones). A person with no sources, or an unknown id, is a no-op.
@@ -170,33 +175,38 @@ pub fn retire(tx: &Connection, person_ids: &[i64]) -> Result<()> {
             params![person_id, PROVIDER_VCARD],
         )?;
         let mut stmt = tx.prepare(
-            "SELECT id, state, snapshot FROM person_sources \
+            "SELECT id, state, snapshot, etag, conflicts FROM person_sources \
               WHERE person_id = ?1 AND provider <> ?2",
         )?;
+        type Row = (i64, String, Option<String>, Option<String>, Option<String>);
         let rows = stmt
             .query_map(params![person_id, PROVIDER_VCARD], |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, Option<String>>(2)?,
-                ))
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
             })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+            .collect::<std::result::Result<Vec<Row>, _>>()?;
         drop(stmt);
-        for (source_id, state, snapshot) in rows {
-            let next_state = if state == STATE_PENDING_DELETE {
-                state
+        for (source_id, state, snapshot, etag, conflicts) in rows {
+            // What was noted beside the link holds the person's values and names.
+            super::outbox::clear_pm_only(tx, source_id)?;
+            let (next_state, version, question) = if state == STATE_PENDING_DELETE {
+                (
+                    STATE_PENDING_DELETE,
+                    deletes::agreed_version(etag.as_deref(), snapshot.as_deref()),
+                    deletes::only_the_question(conflicts.as_deref()),
+                )
             } else {
-                STATE_IGNORED.to_string()
+                (STATE_IGNORED, None, None)
             };
             tx.execute(
                 "UPDATE person_sources \
-                    SET state = ?2, etag = NULL, conflicts = NULL, dirty_at = NULL, snapshot = ?3 \
+                    SET state = ?2, etag = ?4, conflicts = ?5, dirty_at = NULL, snapshot = ?3 \
                   WHERE id = ?1",
                 params![
                     source_id,
                     next_state,
-                    tombstone_snapshot(snapshot.as_deref(), &idents)
+                    tombstone_snapshot(snapshot.as_deref(), &idents),
+                    version,
+                    question
                 ],
             )?;
         }
@@ -237,6 +247,7 @@ pub fn forget_account_links_in(tx: &Connection, acct: Acct) -> Result<ForgottenL
         super::outbox::clear_pm_only(tx, id)?;
     }
     super::outbox::drop_account_ops(tx, acct)?;
+    crate::contacts_sync::groups::forget_account(tx, acct)?;
     let people = tx.execute(
         "DELETE FROM person_sources WHERE provider = ?1 AND account = ?2",
         params![acct.provider, acct.email],
@@ -262,6 +273,13 @@ pub fn sources_of(conn: &Connection, person_id: i64) -> Result<Vec<SourceInfo>> 
     let mut rows = stmt
         .query_map(params![person_id], |r| {
             let conflicts: Option<String> = r.get(7)?;
+            // Of a link waiting to be deleted, only the question about that is open.
+            let open_conflicts = if r.get::<_, String>(3)? == STATE_PENDING_DELETE {
+                usize::from(deletes::asked(conflicts.as_deref()).is_some())
+            } else {
+                let seen = unreadable::is_answered(conflicts.as_deref());
+                parse_ident_list_len(conflicts.as_deref()) - usize::from(seen)
+            };
             Ok(SourceInfo {
                 id: r.get(0)?,
                 provider: r.get(1)?,
@@ -270,7 +288,7 @@ pub fn sources_of(conn: &Connection, person_id: i64) -> Result<Vec<SourceInfo>> 
                 synced_at: r.get(4)?,
                 created_at: r.get(5)?,
                 dirty: r.get(6)?,
-                open_conflicts: parse_ident_list_len(conflicts.as_deref()),
+                open_conflicts,
                 retry: false,
                 didnt_keep: Vec::new(),
             })
@@ -353,6 +371,23 @@ fn retry_offered_for(
         }
         _ => false,
     })
+}
+
+/// A link PM had stopped reading (switched off, or waiting to be deleted) is live again. What changed
+/// at the provider meanwhile was passed over, and no later change list will name it: the link is marked,
+/// so the next send reads the contact and merges it. An Apple link lets go of its version too, which has
+/// the next pass read the card and the lists it is in, whether or not anything is sent
+/// (`contacts_sync::pass_icloud`).
+pub fn live_again(tx: &Connection, source_id: i64) -> Result<()> {
+    require_transaction(tx)?;
+    unreadable::forget(tx, source_id)?;
+    tx.execute(
+        "UPDATE person_sources SET state = ?2, dirty_at = ?3, \
+                etag = CASE WHEN provider = ?4 THEN NULL ELSE etag END \
+          WHERE id = ?1",
+        params![source_id, STATE_LINKED, super::now(tx)?, PROVIDER_ICLOUD],
+    )?;
+    Ok(())
 }
 
 /// A source whose delete Google confirmed (or that Google no longer has): it becomes a stripped

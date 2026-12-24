@@ -17,6 +17,7 @@ import { lastMetLine } from "../../lib/personRecord";
 import { entryWhen, entryWith, kindNoun, kindWord } from "../../lib/timeline";
 import type { Person, TimelineEntry, TimelinePage } from "../../lib/types";
 import { Button, Collapsible } from "../ui";
+import { OwnNote } from "./StoredNotes";
 
 interface Props {
   person: Person;
@@ -146,6 +147,7 @@ export function PersonTimeline({ person, trashed, today, rev, onLog, onEdit, onD
               })}
             </ul>
           )}
+          {entries.length > 0 && <OwnNote />}
 
           {failed && (
             <p role="alert" className="text-xs text-st-due">

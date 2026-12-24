@@ -950,9 +950,9 @@ mod time_zone_tests {
 /// than joining `project_ui`: `useSidebarSplit` rewrites that blob whole on every divider drag, so a
 /// co-tenant would be silently deleted.
 ///
-/// `contacts_ui` is the fourth for the same reason: it holds the Google account the last new person
-/// was sent to, an email address (the Contacts sync's add-to-Google tick holds none and stays in
-/// `localStorage`).
+/// `contacts_ui` is the fourth for the same reason: it holds the Google and iCloud accounts the last
+/// new person was sent to, email addresses (the add-to-Google and add-to-iCloud ticks hold none and
+/// stay in `localStorage`).
 ///
 /// `dev_mode` is no longer one of them: developer mode is per device and decides whether unsigned
 /// mods may install and run, so the page can't write it (`mods::devmode`, the `dev_mode_state` and

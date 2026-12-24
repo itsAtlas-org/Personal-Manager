@@ -684,6 +684,21 @@ pub async fn list_contacts_changes_to_check(
     contacts_sync::status::changes(&conn, None)
 }
 
+/// Which of PM, Google and iCloud each thing of a person is in, by what PM and each account last agreed
+/// on; with no person, only the linked accounts and what each has no place for. Reads the store: no
+/// network, and no contact value in the answer.
+#[tauri::command]
+pub async fn contacts_stored_where(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    person_id: Option<i64>,
+) -> Result<contacts_sync::stored_where::Stored> {
+    require_people_main_window(&window)?;
+    let sending = sending_accounts(&state)?;
+    let conn = state.conn()?;
+    contacts_sync::stored_where::stored_where(&conn, person_id, &sending)
+}
+
 /// The sync status of every account, read under one short guard.
 pub(super) fn read_sync_status(
     app: &AppHandle,
@@ -699,13 +714,8 @@ pub(super) fn read_sync_status(
 
 // --- what PM sends, and what the user decides about it ----------------------------------------------------
 
-/// Whether an account's sending is on now, checked before a command queues something for Google. The
-/// keychain is asked first and the guard taken after.
-fn require_sending(state: &AppState, email: &str) -> Result<()> {
-    require_sending_for(state, Acct::google(&contacts_accounts::key_of(email)))
-}
-
-/// [`require_sending`] for an account of any provider.
+/// Whether an account's sending is on now, checked before a command queues something for its
+/// provider. The keychain is asked first and the guard taken after.
 fn require_sending_for(state: &AppState, acct: Acct<'_>) -> Result<()> {
     let scope = contacts_accounts::stored_token_scope_for(acct).flatten();
     let conn = state.conn()?;
@@ -715,12 +725,15 @@ fn require_sending_for(state: &AppState, acct: Acct<'_>) -> Result<()> {
 /// The refusal itself, apart from the keychain and the guard so it can be tested on its own.
 fn sending_gate(conn: &rusqlite::Connection, acct: Acct<'_>, scope: Option<&str>) -> Result<()> {
     if contacts_sync::outbound::sending_on(conn, acct, scope)? {
-        Ok(())
-    } else {
-        Err(Error::Other(
-            "Turn on sending to Google for that account first.".into(),
-        ))
+        return Ok(());
     }
+    let place = match acct.provider {
+        people::PROVIDER_ICLOUD => "iCloud",
+        _ => "Google",
+    };
+    Err(Error::Other(format!(
+        "Turn on sending to {place} for that account first."
+    )))
 }
 
 /// The accounts that hold these account sources (a vCard file's card has none), each once, in the
@@ -782,8 +795,13 @@ fn sending_in(
     read.all(stored_scope)
         .into_iter()
         // A paused account keeps its sending switch On but sends nothing until Sync is on again,
-        // and turning it on asks first with the counts.
-        .filter(|a| a.sending == contacts_accounts::SendingStatus::On && a.paused_since.is_none())
+        // and turning it on asks first with the counts. Nor does an Apple account with no password
+        // (a restored vault), whose switch is PM's own.
+        .filter(|a| {
+            a.sending == contacts_accounts::SendingStatus::On
+                && a.paused_since.is_none()
+                && a.signed_in
+        })
         .map(|a| AcctKey {
             provider: a.provider,
             email: a.email,
@@ -798,25 +816,29 @@ fn sending_in(
 pub struct WaitingChanges {
     pub changes: usize,
     pub deletes: usize,
-    /// Labels renamed or deleted in PM that Google hasn't been told about: counted apart, since
+    /// Labels renamed or deleted in PM that the account hasn't been told about: counted apart, since
     /// they are not people or contacts.
     pub labels_renamed: usize,
     pub labels_deleted: usize,
+    /// New lists that would be made at Apple ([`contacts_sync::choices::lists_to_make`]).
+    pub lists_new: usize,
 }
 
-/// The people with changes, and the contacts waiting to be deleted, for an account. `lists_kept` asks
-/// about the choice before it is made: what would wait if its lists were kept in sync from now on.
+/// The people with changes, and the contacts waiting to be deleted, for an account of any provider.
+/// `lists_kept` asks about the choice before it is made: what would wait if its lists were kept in sync
+/// from now on.
 #[tauri::command]
 pub async fn contacts_waiting_changes(
     window: tauri::Window,
     state: State<'_, AppState>,
+    provider: String,
     email: String,
     lists_kept: bool,
 ) -> Result<WaitingChanges> {
     require_people_main_window(&window)?;
     let conn = state.conn()?;
     let email = contacts_accounts::key_of(&email);
-    let acct = Acct::google(&email);
+    let acct = Acct::new(&provider, &email);
     let waiting = if lists_kept {
         contacts_sync::choices::waiting_if_kept(&conn, acct)?
     } else {
@@ -827,6 +849,7 @@ pub async fn contacts_waiting_changes(
         deletes: waiting.deletes,
         labels_renamed: waiting.labels_renamed,
         labels_deleted: waiting.labels_deleted,
+        lists_new: contacts_sync::choices::lists_to_make(&conn, acct, lists_kept)?,
     })
 }
 
@@ -875,6 +898,84 @@ pub async fn answer_contacts_deleted(
         let conn = state.conn()?;
         let tx = conn.unchecked_transaction()?;
         contacts_sync::answers::answer_deleted(&tx, source_id, answer)?;
+        tx.commit()?;
+    }
+    people::announce_changed(&app);
+    Ok(())
+}
+
+/// Answer "this contact changed after you deleted them in PM", for either provider: delete it there
+/// anyway (only for an account that is sending; PM reads it once more first), or keep it there and stop
+/// syncing it.
+#[tauri::command]
+pub async fn answer_contacts_changed_delete(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source_id: i64,
+    answer: contacts_sync::answers::ChangedDeleteAnswer,
+) -> Result<()> {
+    require_people_main_window(&window)?;
+    if answer == contacts_sync::answers::ChangedDeleteAnswer::DeleteAnyway {
+        require_sending_for_sources(&state, &[source_id])?;
+    }
+    {
+        let conn = state.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        contacts_sync::answers::answer_changed_delete(&tx, source_id, answer)?;
+        tx.commit()?;
+    }
+    people::announce_changed(&app);
+    Ok(())
+}
+
+/// Answer "this list changed after you deleted its label in PM", for an iCloud list (by the path the
+/// question names it by): delete it there anyway (only for an account that is sending; PM reads it once
+/// more first), or keep it, when it comes back as a label.
+#[tauri::command]
+pub async fn answer_contacts_changed_list_delete(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    provider: String,
+    email: String,
+    list: String,
+    answer: contacts_sync::answers::ChangedDeleteAnswer,
+) -> Result<()> {
+    require_people_main_window(&window)?;
+    let email = contacts_accounts::key_of(&email);
+    let acct = Acct::new(&provider, &email);
+    if answer == contacts_sync::answers::ChangedDeleteAnswer::DeleteAnyway {
+        require_sending_for(&state, acct)?;
+    }
+    {
+        let conn = state.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        contacts_sync::answers::answer_changed_list_delete(&tx, acct, &list, answer)?;
+        tx.commit()?;
+    }
+    people::announce_changed(&app);
+    Ok(())
+}
+
+/// The user has read that PM can't change the iCloud list of this label: what they change about it stays in
+/// PM, and they aren't told again.
+#[tauri::command]
+pub async fn answer_contacts_unwritable_list(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    provider: String,
+    email: String,
+    label_id: i64,
+) -> Result<()> {
+    require_people_main_window(&window)?;
+    {
+        let conn = state.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        let email = contacts_accounts::key_of(&email);
+        let acct = Acct::new(&provider, &email);
+        contacts_sync::answers::answer_unwritable_list(&tx, acct, label_id)?;
         tx.commit()?;
     }
     people::announce_changed(&app);
@@ -935,8 +1036,11 @@ pub async fn answer_contacts_label_collision(
     Ok(())
 }
 
-/// Switch "In Google Contacts" on or off for one person on one account. Switching on is offered only
-/// for an account that is sending; off may carry the tick that deletes the contact at Google too.
+/// Switch "In Google Contacts" on or off for one person on one account. `source_id` is the link whose
+/// row was used (they can have two contacts there), or none where they have no link. Switching on is
+/// offered only for an account that is sending; off may carry the tick that deletes the contact at
+/// Google too.
+#[allow(clippy::too_many_arguments)] // a command's inputs, named on the wire
 #[tauri::command]
 pub async fn switch_person_in_google(
     window: tauri::Window,
@@ -944,28 +1048,70 @@ pub async fn switch_person_in_google(
     state: State<'_, AppState>,
     person_id: i64,
     email: String,
+    source_id: Option<i64>,
     on: bool,
     delete_in_google: bool,
 ) -> Result<()> {
     require_people_main_window(&window)?;
-    // Switching on, and the tick that also deletes the contact at Google, are offered only where PM
-    // is sending.
-    if on || delete_in_google {
-        require_sending(&state, &email)?;
+    let email = contacts_accounts::key_of(&email);
+    let acct = Acct::google(&email);
+    switch_at(
+        &app,
+        &state,
+        (person_id, source_id),
+        acct,
+        on,
+        delete_in_google,
+    )
+}
+
+/// Switch "In iCloud Contacts" on or off for one person on one Apple account: Google's switch, for the
+/// other provider.
+#[allow(clippy::too_many_arguments)] // a command's inputs, named on the wire
+#[tauri::command]
+pub async fn switch_person_in_icloud(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    person_id: i64,
+    email: String,
+    source_id: Option<i64>,
+    on: bool,
+    delete_in_icloud: bool,
+) -> Result<()> {
+    require_people_main_window(&window)?;
+    let email = contacts_accounts::key_of(&email);
+    let acct = Acct::new(people::PROVIDER_ICLOUD, &email);
+    switch_at(
+        &app,
+        &state,
+        (person_id, source_id),
+        acct,
+        on,
+        delete_in_icloud,
+    )
+}
+
+/// The switch itself, for an account of either provider: a person's, and the link it is of. Switching
+/// on, and the tick that also deletes the contact there, are offered only where PM is sending.
+fn switch_at(
+    app: &AppHandle,
+    state: &AppState,
+    (person_id, source_id): (i64, Option<i64>),
+    acct: Acct<'_>,
+    on: bool,
+    delete_there: bool,
+) -> Result<()> {
+    if on || delete_there {
+        require_sending_for(state, acct)?;
     }
     {
         let conn = state.conn()?;
         let tx = conn.unchecked_transaction()?;
-        contacts_sync::answers::switch_person(
-            &tx,
-            person_id,
-            Acct::google(&contacts_accounts::key_of(&email)),
-            on,
-            delete_in_google,
-        )?;
+        contacts_sync::answers::switch_link(&tx, person_id, acct, source_id, on, delete_there)?;
         tx.commit()?;
     }
-    people::announce_changed(&app);
+    people::announce_changed(app);
     Ok(())
 }
 
@@ -980,19 +1126,36 @@ pub async fn add_people_to_google(
     email: String,
 ) -> Result<usize> {
     require_people_main_window(&window)?;
-    require_sending(&state, &email)?;
+    let email = contacts_accounts::key_of(&email);
+    add_at(&app, &state, &ids, Acct::google(&email))
+}
+
+/// Add people to iCloud Contacts ("Also add to iCloud"), as [`add_people_to_google`] does for Google.
+#[tauri::command]
+pub async fn add_people_to_icloud(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<i64>,
+    email: String,
+) -> Result<usize> {
+    require_people_main_window(&window)?;
+    let email = contacts_accounts::key_of(&email);
+    let acct = Acct::new(people::PROVIDER_ICLOUD, &email);
+    add_at(&app, &state, &ids, acct)
+}
+
+/// A waiting create for each, on an account of either provider that is sending.
+fn add_at(app: &AppHandle, state: &AppState, ids: &[i64], acct: Acct<'_>) -> Result<usize> {
+    require_sending_for(state, acct)?;
     let added = {
         let conn = state.conn()?;
         let tx = conn.unchecked_transaction()?;
-        let added = contacts_sync::answers::add_people(
-            &tx,
-            &ids,
-            Acct::google(&contacts_accounts::key_of(&email)),
-        )?;
+        let added = contacts_sync::answers::add_people(&tx, ids, acct)?;
         tx.commit()?;
         added
     };
-    people::announce_changed(&app);
+    people::announce_changed(app);
     Ok(added)
 }
 
@@ -1067,10 +1230,10 @@ pub(crate) fn contacts_wire(
     app: &AppHandle,
     acct: Acct<'_>,
 ) -> std::result::Result<impl PeopleWire, WireError> {
-    // This sender speaks Google's API. An Apple account is read over CardDAV by its own pass
-    // (`contacts_sync::pass_icloud`, through the DAV client), which never asks for this wire, and
-    // nothing sends to iCloud yet; any other provider's turn has no wire and is skipped like an
-    // account that can't be reached.
+    // This sender speaks Google's API. An Apple account is read and written over CardDAV by its own
+    // pass (`contacts_sync::pass_icloud`, whose one sender is `contacts_sync::icloud_io`), which never
+    // asks for this wire; any other provider's turn has no wire and is skipped like an account that
+    // can't be reached.
     if acct.provider != crate::people::PROVIDER_GOOGLE {
         return Err(WireError::Failed);
     }
@@ -1443,15 +1606,21 @@ mod tests {
         ("sync_contacts_now", false),
         ("sync_contacts_if_due", false),
         ("list_contacts_changes_to_check", false),
+        ("contacts_stored_where", false),
         // The write side: what waits to be sent, the user's answers, and the switch. Each only
         // queues work in the store (the outbound pass sends it), so none is the owner's alone.
         ("contacts_waiting_changes", false),
         ("answer_contacts_conflict", false),
         ("answer_contacts_deleted", false),
+        ("answer_contacts_changed_delete", false),
+        ("answer_contacts_changed_list_delete", false),
+        ("answer_contacts_unwritable_list", false),
         ("answer_contacts_label_deleted", false),
         ("answer_contacts_label_collision", false),
         ("switch_person_in_google", false),
+        ("switch_person_in_icloud", false),
         ("add_people_to_google", false),
+        ("add_people_to_icloud", false),
         ("retry_google_create", false),
         ("google_accounts_of_label", false),
     ];
@@ -1948,6 +2117,33 @@ mod tests {
         assert!(gate(Some(&write)).is_err(), "copy once never sends");
     }
 
+    /// Apple's sending is PM's own switch, with no scope to hold: the mode and the choice decide it, and
+    /// a refusal names the account's own provider, whatever a Google account at the address does.
+    #[test]
+    fn an_apple_accounts_gate_is_its_mode_and_its_switch() {
+        let (_dir, conn) = super::super::shared::temp_db();
+        let apple = Acct::new(people::PROVIDER_ICLOUD, "me@example.com");
+        let google = Acct::google("me@example.com");
+        for acct in [apple, google] {
+            contacts_accounts::upsert_source_for(&conn, acct).unwrap();
+            contacts_accounts::set_sync_mode_for(&conn, acct, Some(SyncMode::Live)).unwrap();
+        }
+        let refusal = |acct| sending_gate(&conn, acct, None).err().map(|e| e.to_string());
+        let said = |place: &str| {
+            Some(format!(
+                "Turn on sending to {place} for that account first."
+            ))
+        };
+        assert_eq!(refusal(apple), said("iCloud"), "off until it is turned on");
+        contacts_accounts::set_writing_choice_for(&conn, apple, Some(Choice::On)).unwrap();
+        assert_eq!((refusal(apple), refusal(google)), (None, said("Google")));
+        contacts_accounts::set_writing_choice_for(&conn, apple, Some(Choice::Paused)).unwrap();
+        assert_eq!(refusal(apple), said("iCloud"));
+        contacts_accounts::set_writing_choice_for(&conn, apple, Some(Choice::On)).unwrap();
+        contacts_accounts::set_sync_mode_for(&conn, apple, Some(SyncMode::Once)).unwrap();
+        assert_eq!(refusal(apple), said("iCloud"), "copy once never sends");
+    }
+
     /// A Trash that asks for deletes at Google is judged by the account of each source it names.
     #[test]
     fn a_google_delete_is_judged_by_the_account_of_each_source() {
@@ -2034,8 +2230,9 @@ mod tests {
         assert!(sending_in(&AccountsRead::read(&bare).unwrap(), scope_of).is_empty());
     }
 
-    /// The commands that carry the Google delete tick (and the switch on) ask the gate before they
-    /// queue anything; checked as text, since a command needs a window and the keychain to run.
+    /// The commands that carry the delete tick (and the switch on) ask the gate before they queue
+    /// anything, each for its own provider's account; checked as text, since a command needs a window
+    /// and the keychain to run.
     #[test]
     fn switching_and_the_delete_tick_ask_the_sending_gate_before_queueing() {
         let found = commands();
@@ -2047,15 +2244,47 @@ mod tests {
                 .1
                 .clone()
         };
-        let switch = body("switch_person_in_google");
+        for (name, account, asked) in [
+            (
+                "switch_person_in_google",
+                "Acct::google(&email)",
+                "(person_id, source_id),\n        acct,\n        on,\n        delete_in_google,",
+            ),
+            (
+                "switch_person_in_icloud",
+                "Acct::new(people::PROVIDER_ICLOUD, &email)",
+                "(person_id, source_id),\n        acct,\n        on,\n        delete_in_icloud,",
+            ),
+            (
+                "add_people_to_google",
+                "Acct::google(&email)",
+                "add_at(&app, &state, &ids, ",
+            ),
+            (
+                "add_people_to_icloud",
+                "Acct::new(people::PROVIDER_ICLOUD, &email)",
+                "add_at(&app, &state, &ids, acct)",
+            ),
+        ] {
+            let body = body(name);
+            assert!(body.contains("contacts_accounts::key_of(&email)"), "{name}");
+            assert!(body.contains(account), "{name}: {account}");
+            assert!(body.contains(asked), "{name}: {asked}");
+        }
+        let source = include_str!("contacts_google.rs");
+        let helper = |name: &str| {
+            let from = source.split(&format!("\nfn {name}(")).nth(1).unwrap();
+            from.split("\n}\n").next().unwrap().to_owned()
+        };
+        let switch = helper("switch_at");
         let gate = switch
-            .find("require_sending(&state, &email)?")
+            .find("require_sending_for(state, acct)?")
             .expect("gated");
-        assert!(switch.contains("on || delete_in_google"));
-        assert!(gate < switch.find("answers::switch_person").unwrap());
-        let add = body("add_people_to_google");
+        assert!(switch.contains("on || delete_there"));
+        assert!(gate < switch.find("answers::switch_link").unwrap());
+        let add = helper("add_at");
         assert!(
-            add.find("require_sending(&state, &email)?").unwrap()
+            add.find("require_sending_for(state, acct)?").unwrap()
                 < add.find("answers::add_people").unwrap()
         );
     }

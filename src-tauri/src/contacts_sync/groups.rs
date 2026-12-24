@@ -21,7 +21,11 @@
 //! links or answering "Keep it in PM only" retires it without anyone clearing the entry.
 //!
 //! Nothing here goes through the PM writes that will mark a person for sending (a label rename, a
-//! label on a person): the sync's own apply path never marks anyone dirty.
+//! label on a person). The one thing it owes anybody is the other provider's list of a label a rename
+//! came for from the first ([`outbox::queue_label_rename_elsewhere`]).
+//!
+//! What PM itself sends of an iCloud list is known here too, so its own write is never read back as
+//! somebody's change ([`hear`], [`never_made`]); the sending is `outbound_icloud`'s.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -30,11 +34,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::contacts_accounts::Acct;
+use crate::dav::unread::same_etag;
 use crate::db;
 use crate::error::Result;
 use crate::people::fold::fold_key;
 use crate::people::{self, outbox, touch_people};
 use crate::people_google::map::Snap;
+use crate::people_icloud::map::{self as card_map, Group};
 
 /// `settings` key holding the group notes (see the module docs).
 pub const NOTES_KEY: &str = "contacts_label_notes";
@@ -45,16 +51,28 @@ const USER_GROUP: &str = "USER_CONTACT_GROUP";
 /// What a note says.
 pub const NOTE_DELETED: &str = "deleted";
 pub const NOTE_COLLIDES: &str = "collides";
+/// PM can't change the label's iCloud list without losing something of it (a card in a version of the
+/// format PM doesn't write, or that isn't text): what PM owes it stays in PM.
+pub const NOTE_UNWRITABLE: &str = "unwritable";
+
+/// `settings` key holding, per Apple account, the lists that are no label's: a second one of a name that
+/// is a label's list already. A label made under that name later becomes the one there is.
+const SPARE_KEY: &str = "icloud_spare_lists";
 
 /// One thing about a label the user should look at.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LabelNote {
     pub label_id: i64,
-    /// [`NOTE_DELETED`] or [`NOTE_COLLIDES`].
+    /// [`NOTE_DELETED`], [`NOTE_COLLIDES`] or [`NOTE_UNWRITABLE`].
     pub kind: String,
-    /// For a collision, the name Google gave the group.
+    /// For a collision, the name Google gave the group; for a list PM can't change, the version it was
+    /// found so at: another one is tried again.
     #[serde(default)]
     pub name: String,
+    /// The user has seen it, and nothing is to be asked again. (Only a list PM can't change keeps its note
+    /// once answered: it still says what not to try.)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub answered: bool,
 }
 
 /// One entry of a `contactGroups.list` page.
@@ -148,7 +166,7 @@ pub fn notes_of(conn: &Connection, acct: Acct) -> Result<Vec<LabelNote>> {
     Ok(mine)
 }
 
-fn put_note(conn: &Connection, acct: Acct, note: LabelNote) -> Result<bool> {
+pub(super) fn put_note(conn: &Connection, acct: Acct, note: LabelNote) -> Result<bool> {
     let mut all = read_all_notes(conn)?;
     let mine = all.entry(notes_key(acct)).or_default();
     if let Some(at) = mine
@@ -203,6 +221,30 @@ pub struct LabelMap {
     /// This account's lists aren't being read (left alone, or already copied once): a contact's
     /// memberships change no label, and the agreed copy of them stays as it was.
     pub off: bool,
+}
+
+/// The folded names of the labels whose group was renamed onto another label's name, while the user
+/// hasn't said what to do.
+pub(super) fn colliding(conn: &Connection, acct: Acct) -> Result<HashSet<String>> {
+    let mut stmt = conn.prepare_cached("SELECT name_key FROM contact_labels WHERE id = ?1")?;
+    let mut keys = HashSet::new();
+    for note in notes_of(conn, acct)? {
+        if note.kind == NOTE_COLLIDES {
+            let key: Option<String> = stmt
+                .query_row(params![note.label_id], |r| r.get(0))
+                .optional()?;
+            keys.extend(key);
+        }
+    }
+    Ok(keys)
+}
+
+/// The names (folded) the account has given lists that are other labels' names, while the user hasn't said
+/// what to do. The label of such a name gets no list of its own meanwhile: there would be two.
+pub(super) fn names_asked_about(conn: &Connection, acct: Acct) -> Result<HashSet<String>> {
+    let notes = notes_of(conn, acct)?.into_iter();
+    let asked = notes.filter(|n| n.kind == NOTE_COLLIDES);
+    Ok(asked.map(|n| fold_key(&n.name)).collect())
 }
 
 /// The account's [`LabelMap`].
@@ -264,26 +306,65 @@ fn names_by_last_seen(acct: Acct) -> bool {
 }
 
 /// What `label_sources.etag` holds for a group whose version moves with its members.
-#[derive(Serialize, Deserialize)]
-struct SeenVersion {
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(super) struct SeenVersion {
+    /// `None` for a list PM has made and not read yet.
     #[serde(default)]
-    etag: Option<String>,
+    pub(super) etag: Option<String>,
     /// The group's name (cleaned, not folded) when PM last read it.
     #[serde(default)]
-    seen: Option<String>,
+    pub(super) seen: Option<String>,
+    /// PM's last write of it, until PM knows whether it arrived.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) sent: Option<SentList>,
+}
+
+/// What a write of an iCloud list says, noted before it goes: without it, a write whose answer never
+/// came would read as somebody's change at Apple, and undo what PM's user did since ([`hear`]).
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(super) struct SentList {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) name: Option<String>,
+    /// The links (`person_sources.id`) put on the list.
+    #[serde(default)]
+    pub(super) on: Vec<i64>,
+    #[serde(default)]
+    pub(super) off: Vec<i64>,
+}
+
+impl SeenVersion {
+    pub(super) fn parse(stored: Option<&str>) -> Option<SeenVersion> {
+        serde_json::from_str(stored?).ok()
+    }
+
+    /// PM sent this list to be made, and hasn't heard whether it was.
+    pub(super) fn is_unheard(&self) -> bool {
+        self.etag.is_none() && self.sent.is_some()
+    }
+
+    pub(super) fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
 }
 
 /// The value `label_sources.etag` stores for a group read as `etag` with the name `name`: the etag
-/// itself for Google, the etag and the name for a provider whose version moves with its members.
-fn stored_version(acct: Acct, etag: Option<&str>, name: &str) -> Option<String> {
+/// itself for Google, the etag and the name (and what `was` there says PM sent) for a provider whose
+/// version moves with its members.
+fn stored_version(
+    acct: Acct,
+    etag: Option<&str>,
+    name: &str,
+    was: Option<SeenVersion>,
+) -> Option<String> {
     if !names_by_last_seen(acct) {
         return etag.map(str::to_string);
     }
-    serde_json::to_string(&SeenVersion {
+    let now = SeenVersion {
         etag: etag.map(str::to_string),
         seen: Some(name.to_string()),
-    })
-    .ok()
+        sent: was.and_then(|v| v.sent),
+    };
+    Some(now.to_json())
 }
 
 /// A stored `label_sources.etag` read back: the group's version and, for a provider whose version
@@ -294,19 +375,18 @@ pub fn read_version(acct: Acct, stored: Option<&str>) -> (Option<String>, Option
         return (None, None);
     };
     if names_by_last_seen(acct) {
-        if let Ok(v) = serde_json::from_str::<SeenVersion>(stored) {
+        if let Some(v) = SeenVersion::parse(Some(stored)) {
             return (v.etag, v.seen);
         }
     }
     (Some(stored.to_string()), None)
 }
 
-/// A linked label: its id, its folded name, its name, the version of the group as last read, and
-/// the name the group had then (for a provider whose version moves with its members).
-type Linked = (i64, String, String, Option<String>, Option<String>);
+/// A linked label: its id, its folded name, its name, and the version of the group as stored.
+type Linked = (i64, String, String, Option<String>);
 
 fn linked_label(conn: &Connection, acct: Acct, external: &str) -> Result<Option<Linked>> {
-    let row: Option<(i64, String, String, Option<String>)> = conn
+    Ok(conn
         .query_row(
             "SELECT l.id, l.name_key, l.name, s.etag FROM label_sources s \
                JOIN contact_labels l ON l.id = s.label_id \
@@ -314,11 +394,18 @@ fn linked_label(conn: &Connection, acct: Acct, external: &str) -> Result<Option<
             params![acct.provider, acct.email, external],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
-        .optional()?;
-    Ok(row.map(|(id, key, name, stored)| {
-        let (etag, seen) = read_version(acct, stored.as_deref());
-        (id, key, name, etag, seen)
-    }))
+        .optional()?)
+}
+
+/// What a label is called now, or `None` once it is gone.
+pub(super) fn label_name(conn: &Connection, label_id: i64) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT name FROM contact_labels WHERE id = ?1",
+            params![label_id],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 pub(super) fn label_by_key(conn: &Connection, key: &str) -> Result<Option<i64>> {
@@ -348,6 +435,15 @@ pub(super) fn link_row(
         .optional()?)
 }
 
+/// The label's group on this account, when there is one: not for a label kept in PM only, nor for one whose
+/// group the account deleted while the user is still to say what becomes of it.
+pub(super) fn live_group(conn: &Connection, acct: Acct, label_id: i64) -> Result<Option<String>> {
+    let gone = notes_of(conn, acct)?
+        .iter()
+        .any(|n| n.label_id == label_id && n.kind == NOTE_DELETED);
+    Ok(link_row(conn, acct, label_id)?.flatten().filter(|_| !gone))
+}
+
 fn set_link(conn: &Connection, acct: Acct, label_id: i64, entry: &GroupEntry) -> Result<()> {
     let name = crate::people::fold::clean_text(&entry.name);
     conn.execute(
@@ -360,12 +456,14 @@ fn set_link(conn: &Connection, acct: Acct, label_id: i64, entry: &GroupEntry) ->
             acct.provider,
             acct.email,
             entry.resource_name,
-            stored_version(acct, entry.etag.as_deref(), &name)
+            stored_version(acct, entry.etag.as_deref(), &name, None)
         ],
     )?;
     // The group is here, so a delete PM owed it for this group no longer stands (a label PM deleted
     // while not sending comes back on the next sync, which the confirm said it would).
     outbox::drop_label_ops(conn, acct, &entry.resource_name, Some(outbox::OP_DELETE))?;
+    // Nor is it one to be made again: it has turned up.
+    outbox::drop_label_ops(conn, acct, &entry.resource_name, Some(outbox::OP_MAKE))?;
     Ok(())
 }
 
@@ -385,7 +483,7 @@ pub fn apply_groups(
     let going: HashSet<String> = if sending {
         outbox::label_ops(tx, acct)?
             .into_iter()
-            .filter(|o| o.kind == outbox::OP_DELETE)
+            .filter(|o| o.kind == outbox::OP_DELETE && !o.is_kept())
             .map(|o| o.external_id)
             .collect()
     } else {
@@ -398,15 +496,7 @@ pub fn apply_groups(
         // resource name, so it is judged by whether PM had it linked.
         if entry.deleted {
             if let Some((label_id, ..)) = linked_label(tx, acct, &entry.resource_name)? {
-                stats.changed |= put_note(
-                    tx,
-                    acct,
-                    LabelNote {
-                        label_id,
-                        kind: NOTE_DELETED.into(),
-                        name: String::new(),
-                    },
-                )?;
+                stats.changed |= note_deleted(tx, acct, label_id)?;
             }
             continue;
         }
@@ -415,6 +505,17 @@ pub fn apply_groups(
             continue;
         }
         stats.changed |= apply_group(tx, acct, entry, &mut given)?;
+        if acct.provider == crate::people::PROVIDER_ICLOUD {
+            let is_labels = linked_label(tx, acct, &entry.resource_name)?.is_some();
+            let key = fold_key(&crate::people::fold::clean_text(&entry.name));
+            change_spares(tx, acct, |lists| {
+                if is_labels {
+                    lists.remove(&entry.resource_name);
+                } else {
+                    lists.insert(entry.resource_name.clone(), key);
+                }
+            })?;
+        }
     }
     if !given.is_empty() {
         // What was agreed under one of these names was agreed of a group the label no longer had (or
@@ -444,15 +545,24 @@ fn apply_group(
         return Ok(false);
     }
     let mut changed = false;
-    if let Some((label_id, current_key, current_name, stored_etag, seen)) =
+    if let Some((label_id, current_key, current_name, stored)) =
         linked_label(tx, acct, &entry.resource_name)?
     {
+        let (stored_etag, seen) = read_version(acct, stored.as_deref());
+        let was = SeenVersion::parse(stored.as_deref()).filter(|_| names_by_last_seen(acct));
         // Known. A group that is back (or never was gone) clears its "deleted" note.
         changed |= drop_notes(tx, acct, label_id, Some(NOTE_DELETED))?;
         // Google's etag is unchanged: the group is what PM last read, so a name PM has given the
         // label since (which is PM's to send) is not Google's to undo.
         if entry.etag.is_some() && entry.etag == stored_etag {
             return Ok(changed);
+        }
+        // The name is one PM gave the list itself, by a write it never heard about: nobody renamed it
+        // at the provider, and a name PM has given the label since is still to be sent.
+        let ours = was.as_ref().and_then(|v| v.sent.as_ref()?.name.as_ref()) == Some(&name)
+            || outbox::is_rename_sent(tx, acct, &entry.resource_name, &name)?;
+        if ours {
+            settle_rename(tx, acct, &entry.resource_name, &current_name, &name)?;
         }
         tx.execute(
             "UPDATE label_sources SET etag = ?4 \
@@ -461,7 +571,7 @@ fn apply_group(
                 acct.provider,
                 acct.email,
                 label_id,
-                stored_version(acct, entry.etag.as_deref(), &name)
+                stored_version(acct, entry.etag.as_deref(), &name, was)
             ],
         )?;
         // A list whose version moves with its members was renamed at the provider only when its name
@@ -473,7 +583,7 @@ fn apply_group(
                 .iter()
                 .any(|n| n.label_id == label_id && n.kind == NOTE_COLLIDES))
         };
-        if seen.as_deref() == Some(name.as_str()) && !waiting()? {
+        if (ours || seen.as_deref() == Some(name.as_str())) && !waiting()? {
             return Ok(changed);
         }
         // A rename PM owes this group, and the group still has the name it had when PM queued it:
@@ -483,13 +593,15 @@ fn apply_group(
         if outbox::pending_rename_from(tx, acct, &entry.resource_name)?
             .is_some_and(|from| fold_key(&from) == key)
         {
+            // Nor did a rename PM never heard about arrive: one of those names later is somebody's own.
+            outbox::forget_rename_sent(tx, acct, &entry.resource_name, None)?;
             return Ok(changed);
         }
         if key == current_key {
             // Only the case or the accents of the name changed: the same label, written as Google
             // writes it now.
             if name != current_name {
-                rename_label(tx, label_id, &name, &key)?;
+                rename_label(tx, acct, label_id, &name, &key)?;
                 // Google's name stands: a rename PM owed it is moot.
                 outbox::drop_label_ops(tx, acct, &entry.resource_name, Some(outbox::OP_RENAME))?;
                 changed = true;
@@ -506,17 +618,40 @@ fn apply_group(
                         label_id,
                         kind: NOTE_COLLIDES.into(),
                         name,
+                        ..LabelNote::default()
                     },
                 )?),
             _ => {
-                rename_label(tx, label_id, &name, &key)?;
+                rename_label(tx, acct, label_id, &name, &key)?;
                 outbox::drop_label_ops(tx, acct, &entry.resource_name, Some(outbox::OP_RENAME))?;
                 drop_notes(tx, acct, label_id, Some(NOTE_COLLIDES))?;
                 Ok(true)
             }
         };
     }
-    // Not linked yet: adopt the PM label of that folded name, else make one.
+    // Not linked yet. One PM asked for and never heard about is the label's it was asked for, by whatever
+    // name that goes now; and owed that name. Deleted since, that label takes the group with it, as it does
+    // when the answer comes; unless another has the name by now, which the group is then.
+    if let Some(label_id) = outbox::group_asked_for(tx, acct, &key)? {
+        outbox::forget_group_asked(tx, acct, label_id)?;
+        let called = label_name(tx, label_id)?;
+        if called.is_none()
+            && label_by_key(tx, &key)?.is_none()
+            && crate::contacts_accounts::sends_lists_for(tx, acct)?
+        {
+            outbox::queue_group_delete(tx, acct, &entry.resource_name)?;
+            return Ok(true);
+        }
+        if let (Some(called), None) = (called, link_row(tx, acct, label_id)?) {
+            set_link(tx, acct, label_id, entry)?;
+            given.insert(fold_key(&called));
+            if called != name {
+                outbox::queue_label_rename_for(tx, label_id, acct, &name)?;
+            }
+            return Ok(true);
+        }
+    }
+    // Adopt the PM label of that folded name, else make one.
     match label_by_key(tx, &key)? {
         Some(label_id) => match link_row(tx, acct, label_id)? {
             // "Keep it in PM only" stays what the user chose.
@@ -554,9 +689,320 @@ fn apply_group(
     }
 }
 
-/// Rename a label in place and move the `updated_at` of everyone who carries it. Not
-/// `people::rename_label_in`: that is PM's own write and will mark carriers for sending.
-fn rename_label(tx: &Connection, label_id: i64, name: &str, key: &str) -> Result<()> {
+// --- what PM sent of a list ---------------------------------------------------------------------------
+
+/// The list has the name `sent`, which PM gave it. A rename still owed is done with if that is the
+/// label's name now, and otherwise is one from `sent`.
+pub(super) fn settle_rename(
+    tx: &Connection,
+    acct: Acct,
+    external: &str,
+    label: &str,
+    sent: &str,
+) -> Result<()> {
+    outbox::change_ops(tx, acct, |ops| {
+        let is_it = |o: &outbox::LabelOp| o.kind == outbox::OP_RENAME && o.external_id == external;
+        ops.retain(|o| !is_it(o) || label != sent);
+        for op in ops.iter_mut().filter(|o| is_it(o)) {
+            op.from = Some(sent.to_string());
+            op.sent.clear();
+        }
+    })
+}
+
+/// Say on a link's agreed copy whether its contact is on the list of this label.
+pub(super) fn agree_on(tx: &Connection, link: i64, label: &str, on: bool) -> Result<()> {
+    let text: Option<Option<String>> = tx
+        .query_row(
+            "SELECT snapshot FROM person_sources WHERE id = ?1",
+            params![link],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(mut snap) = text.flatten().as_deref().and_then(Snap::parse) else {
+        return Ok(());
+    };
+    let key = fold_key(label);
+    snap.card.labels.retain(|l| fold_key(l) != key);
+    if on {
+        snap.card.labels.push(label.to_string());
+    }
+    tx.execute(
+        "UPDATE person_sources SET snapshot = ?2 WHERE id = ?1",
+        params![link, snap.to_json()],
+    )?;
+    Ok(())
+}
+
+/// The label's group isn't there any more: the user says what becomes of the label. Says whether that is
+/// news. Nothing PM sent of it is on its way any more either: a list deleted before PM had heard that it
+/// was made is one that was made, never one to make again ([`never_made`]).
+pub(super) fn note_deleted(conn: &Connection, acct: Acct, label_id: i64) -> Result<bool> {
+    if names_by_last_seen(acct) {
+        let stored: Option<Option<String>> = conn
+            .query_row(
+                "SELECT etag FROM label_sources \
+                  WHERE provider = ?1 AND account = ?2 AND label_id = ?3",
+                params![acct.provider, acct.email, label_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let version = SeenVersion::parse(stored.flatten().as_deref());
+        if let Some(version) = version.filter(|v| v.sent.is_some()) {
+            let version = SeenVersion {
+                sent: None,
+                ..version
+            };
+            conn.execute(
+                "UPDATE label_sources SET etag = ?4 \
+                  WHERE provider = ?1 AND account = ?2 AND label_id = ?3",
+                params![acct.provider, acct.email, label_id, version.to_json()],
+            )?;
+        }
+    }
+    drop_notes(conn, acct, label_id, Some(NOTE_UNWRITABLE))?;
+    let note = LabelNote {
+        label_id,
+        kind: NOTE_DELETED.into(),
+        ..LabelNote::default()
+    };
+    put_note(conn, acct, note)
+}
+
+// --- a list PM can't change ----------------------------------------------------------------------------
+
+/// PM can't change this label's list as it is at `version`. Asked about once: a later version that is no
+/// better says nothing new to someone who has answered.
+pub(super) fn note_unwritable(
+    conn: &Connection,
+    acct: Acct,
+    label_id: i64,
+    version: &str,
+) -> Result<bool> {
+    let was = unwritable_notes(conn, acct)?;
+    let answered = was.iter().any(|n| n.label_id == label_id && n.answered);
+    put_note(
+        conn,
+        acct,
+        LabelNote {
+            label_id,
+            kind: NOTE_UNWRITABLE.into(),
+            name: version.to_string(),
+            answered,
+        },
+    )
+}
+
+pub(super) fn unwritable_notes(conn: &Connection, acct: Acct) -> Result<Vec<LabelNote>> {
+    let mut notes = notes_of(conn, acct)?;
+    notes.retain(|n| n.kind == NOTE_UNWRITABLE);
+    Ok(notes)
+}
+
+/// The labels whose list is still at the version PM couldn't change: nothing is owed to those lists.
+pub(super) fn unwritable(conn: &Connection, acct: Acct) -> Result<HashSet<i64>> {
+    let mut labels = HashSet::new();
+    for note in unwritable_notes(conn, acct)? {
+        let stored: Option<String> = conn.query_row(
+            "SELECT etag FROM label_sources WHERE label_id = ?1 AND provider = ?2 AND account = ?3",
+            params![note.label_id, acct.provider, acct.email],
+            |r| r.get(0),
+        )?;
+        let (version, _) = read_version(acct, stored.as_deref());
+        if same_etag(version.as_deref(), Some(&note.name)) {
+            labels.insert(note.label_id);
+        }
+    }
+    Ok(labels)
+}
+
+/// The user has seen that PM can't change the label's list: `false` when there was nothing to answer.
+pub(super) fn answer_unwritable(conn: &Connection, acct: Acct, label_id: i64) -> Result<bool> {
+    let mut notes = unwritable_notes(conn, acct)?.into_iter();
+    let note = notes.find(|n| n.label_id == label_id && !n.answered);
+    match note {
+        Some(note) => put_note(
+            conn,
+            acct,
+            LabelNote {
+                answered: true,
+                ..note
+            },
+        ),
+        None => Ok(false),
+    }
+}
+
+// --- the lists that are no label's ----------------------------------------------------------------------
+
+/// A list by its path, and its folded name.
+type Spares = BTreeMap<String, String>;
+
+fn read_spares(conn: &Connection) -> Result<BTreeMap<String, Spares>> {
+    Ok(db::get_setting(conn, SPARE_KEY)?
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default())
+}
+
+/// Change what is noted of the account's spare lists. Says whether anything did.
+fn change_spares(conn: &Connection, acct: Acct, f: impl FnOnce(&mut Spares)) -> Result<()> {
+    let mut all = read_spares(conn)?;
+    let was = all.clone();
+    f(all.entry(notes_key(acct)).or_default());
+    all.retain(|_, lists| !lists.is_empty());
+    if all == was {
+        return Ok(());
+    }
+    if all.is_empty() {
+        db::delete_setting(conn, SPARE_KEY)
+    } else {
+        db::set_setting(
+            conn,
+            SPARE_KEY,
+            &serde_json::to_string(&all).unwrap_or_default(),
+        )
+    }
+}
+
+/// The folded names of the lists there that are no label's ([`adopt_spare`]).
+pub(super) fn spare_names(conn: &Connection, acct: Acct) -> Result<HashSet<String>> {
+    let spares = read_spares(conn)?
+        .remove(&notes_key(acct))
+        .unwrap_or_default();
+    Ok(spares.into_values().collect())
+}
+
+/// Forget what is noted of an account whose links are forgotten: its spare lists, and the questions about
+/// its labels. Linked again, a label would be asked about for a list it had before.
+pub(crate) fn forget_account(conn: &Connection, acct: Acct) -> Result<()> {
+    let mut notes = read_all_notes(conn)?;
+    if notes.remove(&notes_key(acct)).is_some() {
+        write_all_notes(conn, &notes)?;
+    }
+    change_spares(conn, acct, BTreeMap::clear)
+}
+
+/// Give a label with no list the spare one of its name, if there is one in the book `in_book` knows: the
+/// label becomes it as it would have, had it been there when the list was first read. Its card is then
+/// looked for at the next pass whatever the listing says, and says who is on it; should it have gone,
+/// it is as if it had never been ([`never_made`]).
+pub(super) fn adopt_spare(
+    tx: &Connection,
+    acct: Acct,
+    label_id: i64,
+    key: &str,
+    in_book: impl Fn(&str) -> bool,
+) -> Result<bool> {
+    let spares = read_spares(tx)?
+        .remove(&notes_key(acct))
+        .unwrap_or_default();
+    let mut found = spares
+        .into_iter()
+        .filter(|(path, name)| name == key && in_book(path));
+    let Some((path, _)) = found.next() else {
+        return Ok(false);
+    };
+    change_spares(tx, acct, |lists| {
+        lists.remove(&path);
+    })?;
+    let version = SeenVersion {
+        sent: Some(SentList::default()),
+        ..SeenVersion::default()
+    };
+    tx.execute(
+        "INSERT INTO label_sources(label_id, provider, account, external_id, etag) \
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![label_id, acct.provider, acct.email, path, version.to_json()],
+    )?;
+    Ok(true)
+}
+
+/// PM has read this list: what it had sent of it, and never heard about, either arrived or didn't. Who
+/// the list has on it (or off it) as PM sent them is agreed on, so an edit made in PM since is still an
+/// edit; of the rest nothing arrived, and it is owed as before.
+pub(super) fn hear(tx: &Connection, acct: Acct, list: &Group) -> Result<()> {
+    let Some((_, _, label, stored)) = linked_label(tx, acct, &list.path)? else {
+        return Ok(());
+    };
+    let Some(mut version) = SeenVersion::parse(stored.as_deref()) else {
+        return Ok(());
+    };
+    let Some(sent) = version.sent.take() else {
+        return Ok(());
+    };
+    let there = std::slice::from_ref(list);
+    for (links, on) in [(&sent.on, true), (&sent.off, false)] {
+        for &link in links {
+            let ident = card_ident(tx, link)?;
+            if !card_map::in_lists(ident.as_deref(), there).is_empty() == on {
+                agree_on(tx, link, &label, on)?;
+            }
+        }
+    }
+    store_version(tx, acct, &list.path, &version)
+}
+
+/// The `UID` of the card a link is of, as its agreed copy has it.
+pub(super) fn card_ident(conn: &Connection, link: i64) -> Result<Option<String>> {
+    let text: Option<Option<String>> = conn
+        .query_row(
+            "SELECT snapshot FROM person_sources WHERE id = ?1",
+            params![link],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(text
+        .flatten()
+        .and_then(|t| Snap::parse(&t))
+        .and_then(|s| s.card.ident))
+}
+
+pub(super) fn store_version(
+    tx: &Connection,
+    acct: Acct,
+    external: &str,
+    version: &SeenVersion,
+) -> Result<()> {
+    tx.execute(
+        "UPDATE label_sources SET etag = ?4 \
+          WHERE provider = ?1 AND account = ?2 AND external_id = ?3",
+        params![acct.provider, acct.email, external, version.to_json()],
+    )?;
+    Ok(())
+}
+
+/// A list PM sent to be made isn't there, so it never was: the label has no list on this account, and
+/// is given one the next time it is owed one, by the same path if PM named this one itself (and it isn't a
+/// spare one of somebody's that has gone).
+pub(super) fn never_made(tx: &Connection, acct: Acct, external: &str) -> Result<()> {
+    let Some((label_id, .., stored)) = linked_label(tx, acct, external)? else {
+        return Ok(());
+    };
+    let version = SeenVersion::parse(stored.as_deref()).filter(|v| v.is_unheard());
+    let Some(sent) = version.and_then(|v| v.sent) else {
+        return Ok(());
+    };
+    tx.execute(
+        "DELETE FROM label_sources WHERE provider = ?1 AND account = ?2 AND external_id = ?3",
+        params![acct.provider, acct.email, external],
+    )?;
+    outbox::drop_label_ops(tx, acct, external, None)?;
+    if sent.name.is_some() {
+        outbox::note_list_not_made(tx, acct, label_id, external)?;
+    }
+    Ok(())
+}
+
+/// Rename a label in place, as `renamed_in` renamed its group, and move the `updated_at` of everyone who
+/// carries it. Not `people::rename_label_in`: that is PM's own write, which every account hears of.
+/// Another provider's list of the same label is owed the name.
+fn rename_label(
+    tx: &Connection,
+    renamed_in: Acct,
+    label_id: i64,
+    name: &str,
+    key: &str,
+) -> Result<()> {
     let was: String = tx.query_row(
         "SELECT name FROM contact_labels WHERE id = ?1",
         params![label_id],
@@ -566,6 +1012,7 @@ fn rename_label(tx: &Connection, label_id: i64, name: &str, key: &str) -> Result
         "UPDATE contact_labels SET name = ?2, name_key = ?3 WHERE id = ?1",
         params![label_id, name, key],
     )?;
+    outbox::queue_label_rename_elsewhere(tx, label_id, renamed_in, &was)?;
     rename_agreed(tx, None, &was, name)?;
     let mut stmt = tx.prepare("SELECT person_id FROM person_labels WHERE label_id = ?1")?;
     let carriers = stmt
@@ -666,26 +1113,23 @@ pub fn mark_missing_groups(
     people::require_transaction(tx)?;
     let mut stats = GroupStats::default();
     let mut stmt = tx.prepare(
-        "SELECT label_id, external_id FROM label_sources \
+        "SELECT label_id, external_id, etag FROM label_sources \
           WHERE provider = ?1 AND account = ?2 AND external_id IS NOT NULL",
     )?;
+    type Row = (i64, String, Option<String>);
     let linked = stmt
         .query_map(params![acct.provider, acct.email], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
         })?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
+        .collect::<std::result::Result<Vec<Row>, _>>()?;
     drop(stmt);
-    for (label_id, external) in linked {
-        if !listed.contains(&external) {
-            stats.changed |= put_note(
-                tx,
-                acct,
-                LabelNote {
-                    label_id,
-                    kind: NOTE_DELETED.into(),
-                    name: String::new(),
-                },
-            )?;
+    // One PM has just sent to be made, and hasn't heard of, is not one somebody deleted.
+    let unheard = |stored: &Option<String>| {
+        SeenVersion::parse(stored.as_deref()).is_some_and(|v| v.is_unheard())
+    };
+    for (label_id, external, stored) in linked {
+        if !listed.contains(&external) && !unheard(&stored) {
+            stats.changed |= note_deleted(tx, acct, label_id)?;
         }
     }
     Ok(stats)

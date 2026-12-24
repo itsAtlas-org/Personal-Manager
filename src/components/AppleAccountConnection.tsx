@@ -3,8 +3,8 @@
 
 // Settings > Connectors > Apple (iCloud): one block per Apple ID, with its Calendar part
 // (AppleCalendarPart: the calendars, ticked, quiet and kind, read-only) and its Contacts part (the
-// same account block Google's contacts use), and "Link an Apple account" with the app-specific
-// password step. PM only reads iCloud, so there is no sending or editing switch here.
+// same account block Google's contacts use, its sending switch included), and "Link an Apple account"
+// with the app-specific password step. The calendars have no editing switch: PM only reads them.
 //
 // The password is typed into an uncontrolled-feeling field that is cleared the moment it is sent, and
 // nothing here keeps it: the backend saves it in the keychain and never gives it back.
@@ -13,12 +13,10 @@ import { useCallback, useEffect, useRef, useState, type SetStateAction } from "r
 import {
   addIcloudContacts,
   calendarOverview,
-  chooseContactsLists,
   forgetIcloudContactsLinks,
   icloudAccountsStatus,
   linkIcloudAccount,
   onCalendarSynced,
-  pauseContactsSyncing,
   relinkIcloudAccount,
   removeIcloudCalendars,
   stopIcloudContacts,
@@ -38,19 +36,14 @@ import {
   needsReconnect,
 } from "../lib/contactsWords";
 import { subscribeUntilCleanup } from "../lib/subscribe";
-import type {
-  AppleAccount,
-  CalendarOverview,
-  ContactsAccount,
-  ContactsListsMode,
-  ContactsMode,
-} from "../lib/types";
+import type { AppleAccount, CalendarOverview, ContactsAccount, ContactsMode } from "../lib/types";
 import { useBusyRun } from "../lib/useBusyRun";
 import { AppleCalendarPart } from "./AppleCalendarPart";
 import { calendarsOf, useCalendarPicks } from "./CalendarPicks";
 import { AccountBlock } from "./ContactsConnection";
 import { ContactsRemoveDialog } from "./ContactsRemoveDialog";
 import { statusOf, useContactsState } from "./people/useContactsState";
+import { useContactsAsks } from "./useContactsAsks";
 import { CONNECTOR_ANCHORS } from "./settings/registry";
 import { Button, Callout, ConfirmDialog, Input, RadioChoice, SectionInfo, Skeleton } from "./ui";
 
@@ -102,6 +95,13 @@ const stepKey = (s: Step) =>
 /** "calendars", "contacts" or both, as the sentences about an account say it. */
 const servicesWords = ({ mode, calendar }: Wanted) =>
   calendar ? (mode === null ? "calendars" : "calendars and contacts") : "contacts";
+
+/** What PM will do with them: calendars it only reads; contacts it changes only once sending is on. */
+const usesWords = ({ mode, calendar }: Wanted) => {
+  const contacts = "changes your contacts only after you turn on sending.";
+  if (mode === null) return "PM only reads your calendars.";
+  return calendar ? `PM only reads your calendars, and ${contacts}` : `PM ${contacts}`;
+};
 
 export function AppleAccountConnection() {
   const contacts = useContactsState();
@@ -401,18 +401,14 @@ export function AppleAccountConnection() {
       after();
     });
 
-  // PM sends nothing to iCloud, so Sync back on has nothing to ask about.
-  const pause = (appleId: string, paused: boolean) =>
-    run(`pause:${appleId}`, async () => {
-      await pauseContactsSyncing("icloud", appleId, paused);
-      after();
-    });
-
-  const chooseLists = (appleId: string, mode: ContactsListsMode) =>
-    run(`lists:${appleId}`, async () => {
-      await chooseContactsLists("icloud", appleId, mode);
-      after();
-    });
+  const asks = useContactsAsks({
+    provider: "icloud",
+    run,
+    setNote,
+    setError,
+    reload: contacts.reload,
+    reloadSettling: after,
+  });
 
   function openStep(next: Step, part: Part = "menu", from: HTMLElement | null = focused()) {
     setNote(null);
@@ -527,12 +523,12 @@ export function AppleAccountConnection() {
                             openStep({ kind: "reconnect", appleId: id });
                           else linkContacts(a, mode);
                         }}
-                        onSendOn={() => {}}
-                        onAskAgain={() => {}}
-                        onSendOff={() => {}}
+                        onSendOn={() => asks.turnOn(a, a.sending === "paused")}
+                        onAskAgain={() => asks.turnOn(a, false)}
+                        onSendOff={() => asks.sendOff(a.email)}
                         onSync={() => syncNow(id)}
-                        onPause={(paused) => void pause(id, paused)}
-                        onLists={(mode) => void chooseLists(id, mode)}
+                        onPause={(paused) => asks.setPaused(a, paused)}
+                        onLists={(mode) => asks.listsChosen(a, mode)}
                         onRemove={() => setRemoving(a)}
                         menuRef={(button) => {
                           menuButtons.current.set(id, button);
@@ -653,6 +649,7 @@ export function AppleAccountConnection() {
           onClose={() => setRemoving(null)}
         />
       )}
+      {asks.dialogs}
       <ConfirmDialog
         open={unlinking !== null}
         title="Unlink this Apple account?"
@@ -748,8 +745,8 @@ function PasswordStep({
   useEffect(() => {
     (held ? form : fixed === null ? idField : secretField).current?.focus();
   }, [fixed, held]);
-  // Everything the account is read for, not only what this step adds.
-  const reads = servicesWords({
+  // Everything the account is used for, not only what this step adds.
+  const uses = usesWords({
     mode: wanted.mode ?? (apple?.contacts ? "live" : null),
     calendar: wanted.calendar || apple?.calendar === true,
   });
@@ -872,13 +869,13 @@ function PasswordStep({
       )}
       <p className="text-xs text-ink4">
         {held ? (
-          <>PM only reads your {reads}. </>
+          uses
         ) : (
           <>
             PM keeps the password in this computer&rsquo;s keychain and sends it only to
             Apple&rsquo;s iCloud servers. Apple&rsquo;s passwords can&rsquo;t be limited, so it
-            could read and change your iCloud mail, calendars and contacts. PM only reads your{" "}
-            {reads}. To cut PM off, delete the password on the same page at account.apple.com.
+            could read and change your iCloud mail, calendars and contacts. {uses} To cut PM off,
+            delete the password on the same page at account.apple.com.
           </>
         )}
       </p>

@@ -19,8 +19,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { openContextMenu, wantsAppMenu } from "../../lib/contextMenu";
-import { canSend } from "../../lib/contactsProvider";
-import { labelStaysWords, signedOutNotice } from "../../lib/contactsWords";
+import { providerNames } from "../../lib/contactsProvider";
+import {
+  LABEL_ACCOUNTS_UNKNOWN,
+  labelGoesWords,
+  labelStaysWords,
+  labelUndoWords,
+  signedOutNotice,
+} from "../../lib/contactsWords";
 import {
   addInteraction,
   createLabel,
@@ -30,13 +36,12 @@ import {
   driveStatus,
   getPerson,
   labelPeople,
-  listLabels,
-  listPeople,
   mergeIdenticalPairs,
   renameLabel,
   restorePeople,
   starPeople,
   trashPeople,
+  undoDeleteLabel,
   undoMergePeople,
   unlabelPeople,
   updateInteraction,
@@ -83,7 +88,7 @@ import { CONNECTOR_ANCHORS } from "../settings/registry";
 import { Button, Callout, ConfirmDialog, Input, Popover, Select, Skeleton } from "../ui";
 import { ChangesToCheck } from "./ChangesToCheck";
 import { DuplicatePeoplePanel } from "./DuplicatePeoplePanel";
-import { GoogleDeleteTick } from "./GoogleDeleteTick";
+import { DeleteThereTick } from "./DeleteThereTick";
 import { EntryDialog } from "./EntryDialog";
 import { OwedList } from "./OwedList";
 import { PersonTimeline } from "./PersonTimeline";
@@ -111,6 +116,13 @@ const NOTE_MS = 6_000;
 /** How long a merge's Undo stays on offer (spec 4.3); the backend keeps the before-image a little
  *  longer, so a click in the last second still lands. */
 const MERGE_UNDO_MS = 30_000;
+
+/** One account's tick in the Trash question. */
+const accountKey = (s: PersonSource) => `${s.provider}:${s.account}`;
+
+/** The help beside a "signed out" notice. */
+const signedOutHelp = (provider: string) =>
+  provider === "icloud" ? "settings-apple-contacts" : "connectors-google-multiaccount";
 
 interface Props {
   /** A person to show, once: the `uid` and a nonce so the same person can be asked for again. */
@@ -183,16 +195,18 @@ export function PeopleView({
   const [renaming, setRenaming] = useState<PersonLabel | null>(null);
   const [dropping, setDropping] = useState<PersonLabel | null>(null);
   const [dropBusy, setDropBusy] = useState(false);
-  // The Google accounts the label being deleted is a group in. The delete asks Google to delete the
-  // group only for an account that is sending; for the others the confirm says the label stays there.
-  const [dropAccounts, setDropAccounts] = useState<LabelGoogleAccount[]>([]);
-  // P2: the Trash question, with its tick. Only drawn when someone in it is linked to Google on a
-  // sending account.
+  // The accounts the label being deleted is a group or list in and that keep theirs in sync. It goes from
+  // one that is sending and stays in the others, and the confirm says which. `null` while PM is reading
+  // them (the button waits, so nobody confirms before they are named), "unknown" when it couldn't.
+  const [dropAccounts, setDropAccounts] = useState<LabelGoogleAccount[] | "unknown" | null>(null);
+  // P2: the Trash question, with a tick for each account. Only drawn when someone in it is linked to
+  // Google or iCloud on a sending account.
   const [trashing, setTrashing] = useState<{
     targets: PersonRow[];
     sources: PersonSource[];
   } | null>(null);
-  const [trashTick, setTrashTick] = useState(false);
+  // The accounts ticked (`provider:address`): none to begin with.
+  const [trashTicked, setTrashTicked] = useState<ReadonlySet<string>>(new Set());
   const [editor, setEditor] = useState<{ person: Person | null; section?: SectionId } | null>(null);
   // The duplicate review replaces the two panes while it is open; a merge dialog is two ids (the
   // older one stays); "Merge with…" first asks who the other person is.
@@ -431,12 +445,12 @@ export function PeopleView({
     );
   }
 
-  /** Trash asks first only when it could also delete something at Google: someone in it has a linked
-   *  Google contact on an account PM is sending for. Everyone else goes straight to Trash with its
+  /** Trash asks first only when it could also delete something at Google or iCloud: someone in it has
+   *  a linked contact on an account PM is sending for. Everyone else goes straight to Trash with its
    *  Undo, as before. A person who can't be read counts as having no such link, so nothing is
    *  ever offered, let alone sent, on a guess. */
   async function askTrash(targets: readonly PersonRow[]) {
-    const linked = targets.filter((r) => r.link_states.google !== undefined);
+    const linked = targets.filter((r) => Object.keys(r.link_states).length > 0);
     if (contacts.sending.length === 0 || linked.length === 0) {
       void toTrash(targets);
       return;
@@ -446,10 +460,7 @@ export function PeopleView({
       const people = await Promise.all(linked.map((r) => getPerson(r.id)));
       sources = people.flatMap((p) =>
         (p?.sources ?? []).filter(
-          (s) =>
-            s.provider === "google" &&
-            s.state === "linked" &&
-            contacts.isSendingFor(s.provider, s.account),
+          (s) => s.state === "linked" && contacts.isSendingFor(s.provider, s.account),
         ),
       );
     } catch {
@@ -459,7 +470,7 @@ export function PeopleView({
       void toTrash(targets);
       return;
     }
-    setTrashTick(false);
+    setTrashTicked(new Set());
     setTrashing({ targets: [...targets], sources });
   }
 
@@ -516,58 +527,44 @@ export function PeopleView({
     }
   }
 
-  // Which Google accounts a label about to be deleted lives in, read as the question opens. A failed
-  // read says nothing extra: the delete is the same either way (it never deletes contacts).
+  // Which accounts a label about to be deleted lives in, read as the question opens.
   const droppingId = dropping?.id ?? null;
   useEffect(() => {
-    setDropAccounts([]);
+    setDropAccounts(null);
     if (droppingId === null) return;
     let live = true;
     writes
       .labelAccounts(droppingId)
-      .then((list) => live && Array.isArray(list) && setDropAccounts(list))
-      .catch(() => {});
+      .then((list) => live && setDropAccounts(Array.isArray(list) ? list : "unknown"))
+      .catch(() => live && setDropAccounts("unknown"));
     return () => {
       live = false;
     };
   }, [droppingId, writes]);
 
-  /** Delete a label after the person said yes. Who carried it is read first, Trash included (the
-   *  list hides those people), so Undo can put it back on the same people. Undo re-creates the label
-   *  with its name and labels them again: the label's id changes. A Google group is linked to a label
-   *  by its id (`label_sources`), and deleting the label queued the group's delete in the label
-   *  outbox, so the re-created label starts with no link: the next sync adopts a group of the same
-   *  name or makes a new one. */
+  const droppedFrom = Array.isArray(dropAccounts) ? dropAccounts : [];
+  const goesFrom = droppedFrom.filter((a) => a.sending).length;
+
+  /** Delete a label after the person said yes. The backend holds what it was (who carried it, Trash
+   *  included, and its Google group or iCloud list) for Undo, which puts it back as it was, and calls off
+   *  the group's delete where that hasn't gone yet (`contacts_sync/label_undo.rs`). */
   async function confirmDeleteLabel() {
     if (!dropping) return;
     const label = dropping;
     setDropBusy(true);
     setProblem(null);
     try {
-      const [live, trashed] = await Promise.all([
-        listPeople({ Label: label.id }, null, "First"),
-        listPeople("Trash", null, "First"),
-      ]);
-      const ids = [...live, ...trashed.filter((r) => r.labels.some((l) => l.id === label.id))].map(
-        (r) => r.id,
-      );
-      await deleteLabel(label.id);
+      const token = await deleteLabel(label.id);
       // The filter it was showing is gone with it.
       if (typeof filter === "object" && filter.Label === label.id) chooseFilter("All");
-      undo.push(`Deleted the label ${label.name}.`, async () => {
+      const deleted = `Deleted the label ${label.name}.`;
+      if (!token) {
+        setNote(deleted);
+        return;
+      }
+      undo.push(deleted, async () => {
         try {
-          let id: number;
-          try {
-            id = await createLabel(label.name);
-          } catch (err) {
-            // The name was made again meanwhile: put them on that one rather than refuse.
-            const again = (await listLabels()).find(
-              (l) => foldName(l.name) === foldName(label.name),
-            );
-            if (!again) throw err;
-            id = again.id;
-          }
-          if (ids.length > 0) await labelPeople(ids, id);
+          await undoDeleteLabel(token);
         } catch (err) {
           setProblem(errorWords(err));
         } finally {
@@ -828,6 +825,10 @@ export function PeopleView({
   );
   const active = rows.find((r) => r.id === activeId) ?? null;
   // Only when there is something to look at: a background result nobody can see is not a result.
+  // The accounts the Trash question has a tick for, each once, Google's first.
+  const trashAccounts = [
+    ...new Map((trashing?.sources ?? []).map((s) => [accountKey(s), s])).values(),
+  ].sort((a, b) => accountKey(a).localeCompare(accountKey(b)));
   const dupesButton = duplicatesButtonLabel(dupes.report);
   const showDupes = dupesOpen && (dupesButton !== null || dupes.report !== null);
   const filterName =
@@ -1113,13 +1114,7 @@ export function PeopleView({
                 size="sm"
                 body="ink"
               >
-                <span
-                  data-help={
-                    canSend(s.provider)
-                      ? "connectors-google-multiaccount"
-                      : "settings-apple-contacts"
-                  }
-                >
+                <span data-help={signedOutHelp(s.provider)}>
                   {signedOutNotice(s.account, s.provider)}
                 </span>{" "}
                 {onOpenContactsSettings && (
@@ -1325,6 +1320,7 @@ export function PeopleView({
         confirmLabel="Delete label"
         danger
         busy={dropBusy}
+        confirmDisabled={dropAccounts === null}
         initialFocus="cancel"
         helpId="people-labels"
         onConfirm={() => void confirmDeleteLabel()}
@@ -1332,18 +1328,29 @@ export function PeopleView({
       >
         <p className="mt-2 text-sm text-ink2">
           Nobody is deleted with it: the{" "}
-          {dropping?.people === 1 ? "1 person" : `${dropping?.people ?? 0} people`} who have it stay
+          {dropping?.people === 1
+            ? "1 person who has it stays"
+            : `${dropping?.people ?? 0} people who have it stay`}
           in PM, and you can undo this right after.
         </p>
-        {/* An account that isn't sending can't have the group deleted: the label stays there. */}
+        {/* It goes from an account that is sending; from one that isn't it can't, so it stays there. */}
         {dropping &&
-          dropAccounts
-            .filter((a) => !a.sending)
-            .map((a) => (
-              <p key={`${a.provider}:${a.account}`} className="mt-2 text-sm text-ink2">
-                {labelStaysWords(dropping.name, a.account, a.provider)}
-              </p>
-            ))}
+          droppedFrom.map((a) => (
+            <p key={`${a.provider}:${a.account}`} className="mt-2 text-sm text-ink2">
+              {a.sending
+                ? labelGoesWords(
+                    dropping.name,
+                    a.account,
+                    a.provider,
+                    gateOf(contacts, a.provider, a.account) === "sync",
+                  )
+                : labelStaysWords(a.account, a.provider)}
+            </p>
+          ))}
+        {goesFrom > 0 && <p className="mt-2 text-sm text-ink2">{labelUndoWords(goesFrom)}</p>}
+        {dropAccounts === "unknown" && (
+          <p className="mt-2 text-sm text-ink2">{LABEL_ACCOUNTS_UNKNOWN}</p>
+        )}
       </ConfirmDialog>
       {picking && (
         <MergeWithDialog
@@ -1367,6 +1374,10 @@ export function PeopleView({
         <ImportVcardDialog
           labels={data.labels}
           googleAccounts={sendingAddresses(contacts, "google")}
+          icloudAccounts={sendingAddresses(contacts, "icloud")}
+          labelProviders={contacts.accounts
+            .filter((a) => a.lists.mode === "keep" && contacts.isSendingFor(a.provider, a.email))
+            .map((a) => a.provider)}
           onClose={() => setImporting(false)}
           onReview={() => {
             // The import has announced its change; read the snapshot now rather than wait for it.
@@ -1417,6 +1428,7 @@ export function PeopleView({
           person={editor.person}
           section={editor.section}
           googleAccounts={sendingAddresses(contacts, "google")}
+          icloudAccounts={sendingAddresses(contacts, "icloud")}
           zone={zone}
           onClose={() => setEditor(null)}
           onSaved={saved}
@@ -1438,19 +1450,36 @@ export function PeopleView({
         onConfirm={() => {
           const t = trashing;
           setTrashing(null);
-          if (t) void toTrash(t.targets, trashTick ? t.sources.map((s) => s.id) : []);
+          if (!t) return;
+          const ticked = t.sources.filter((s) => trashTicked.has(accountKey(s)));
+          void toTrash(
+            t.targets,
+            ticked.map((s) => s.id),
+          );
         }}
         onClose={() => setTrashing(null)}
       >
         <p>
-          They wait in Trash for 30 days, and you can undo this right after. Unless you tick the box
-          below, their Google contacts are left alone.
+          They wait in Trash for 30 days, and you can undo this right after. Unless you tick{" "}
+          {trashAccounts.length > 1 ? "a box" : "the box"} below, their{" "}
+          {providerNames(trashAccounts.map((s) => s.provider))} contacts are left alone.
         </p>
-        <GoogleDeleteTick
-          checked={trashTick}
-          onChange={setTrashTick}
-          accounts={[...new Set((trashing?.sources ?? []).map((s) => s.account))]}
-        />
+        {trashAccounts.map((s) => (
+          <DeleteThereTick
+            key={accountKey(s)}
+            provider={s.provider}
+            account={s.account}
+            checked={trashTicked.has(accountKey(s))}
+            onChange={(on) =>
+              setTrashTicked((now) => {
+                const next = new Set(now);
+                if (on) next.add(accountKey(s));
+                else next.delete(accountKey(s));
+                return next;
+              })
+            }
+          />
+        ))}
       </ConfirmDialog>
       <ConfirmDialog
         open={deleting !== null}

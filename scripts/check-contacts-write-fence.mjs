@@ -29,10 +29,13 @@
 //   6. No other module both holds a People API URL and can send something other than a read.
 //   7. Deny by default: only the modules on MAY_NAME_ADDRESS_BOOK name the address book at all,
 //      so a module that builds a model's context without calling a gateway can't slip past rule 4.
-//   8. Apple (iCloud) is read only: the DAV client (`dav/`) names no method that changes anything.
-//      Rules 4, 5 and 7 cover it too: the DAV client, the iCloud host, the Apple account code and
-//      the Apple commands are as off-limits to a model path, a mod and the MCP server as Google's
-//      (INVARIANTS.md I-40, I-42).
+//   8. Writing to iCloud Contacts has one path too: the DAV client (`dav/client.rs`) has one function
+//      that changes anything (`write_to_icloud`: PUT and DELETE, never over "whatever is there"), and
+//      only the iCloud contacts sender (`contacts_sync/icloud_io.rs`) may name it. The sender is
+//      private to the sync, and only the outbound pass takes it. Nothing else in `dav/` names a method
+//      that changes anything. Rules 4, 5 and 7 cover it as well: the DAV client, the sender, the iCloud
+//      host, the Apple account code and the Apple commands are as off-limits to a model path, a mod and
+//      the MCP server as Google's (INVARIANTS.md I-40, I-42).
 // And the gate checks its own lists against the code, so a new or renamed write command can't
 // quietly fall outside it: the commands contacts_google.rs defines, the wrappers ipc.ts declares and
 // the names eslint.config.js restricts must all be the ones listed here.
@@ -55,10 +58,15 @@ export const WRITE_COMMANDS = [
   ["contacts_waiting_changes", "contactsWaitingChanges"],
   ["answer_contacts_conflict", "answerContactsConflict"],
   ["answer_contacts_deleted", "answerContactsDeleted"],
+  ["answer_contacts_changed_delete", "answerContactsChangedDelete"],
+  ["answer_contacts_changed_list_delete", "answerContactsChangedListDelete"],
+  ["answer_contacts_unwritable_list", "answerContactsUnwritableList"],
   ["answer_contacts_label_deleted", "answerContactsLabelDeleted"],
   ["answer_contacts_label_collision", "answerContactsLabelCollision"],
   ["switch_person_in_google", "switchPersonInGoogle"],
+  ["switch_person_in_icloud", "switchPersonInIcloud"],
   ["add_people_to_google", "addPeopleToGoogle"],
+  ["add_people_to_icloud", "addPeopleToIcloud"],
   ["retry_google_create", "retryGoogleCreate"],
   ["google_accounts_of_label", "googleAccountsOfLabel"],
 ];
@@ -82,11 +90,13 @@ export const ACCOUNT_COMMANDS = [
   "sync_contacts_now",
   "sync_contacts_if_due",
   "list_contacts_changes_to_check",
+  "contacts_stored_where",
 ];
 
-/** The Apple (iCloud) account commands (`commands/icloud.rs`): link, reconnect, stop, unlink, status and
- *  a read now. PM only reads iCloud, so none writes anything to it; they are listed so a new command in
- *  the module has to be sorted in here, and kept off every model path like the rest. */
+/** The Apple (iCloud) account commands (`commands/icloud.rs`): link, reconnect, the sending switch, stop,
+ *  unlink, status and a read now. None writes a contact (the sync does, once the switch is on); they are
+ *  listed so a new command in the module has to be sorted in here, and kept off every model path like
+ *  the rest. */
 export const ICLOUD_COMMANDS = [
   "icloud_accounts_status",
   "link_icloud_account",
@@ -98,13 +108,23 @@ export const ICLOUD_COMMANDS = [
   "unlink_icloud_account",
   "forget_icloud_contacts_links",
   "switch_icloud_contacts_to_copy_once",
+  "switch_icloud_contacts_sending",
   "sync_icloud_contacts_now",
 ];
 
 const COMMANDS_RS = "src-tauri/src/commands/contacts_google.rs";
 const ICLOUD_COMMANDS_RS = "src-tauri/src/commands/icloud.rs";
-/** The DAV client for Apple (iCloud): PROPFIND, REPORT and GET, nothing else (rule 8). */
+/** The DAV client for Apple (iCloud), and the one file of it that names PUT and DELETE (rule 8). */
 const DAV_DIR = "src-tauri/src/dav/";
+const DAV_CLIENT = "src-tauri/src/dav/client.rs";
+/** The iCloud contacts sender, and who may take it: the sync that declares it and its outbound pass. */
+const ICLOUD_SENDER = "src-tauri/src/contacts_sync/icloud_io.rs";
+const ICLOUD_SENDER_TAKEN_BY = [
+  "src-tauri/src/contacts_sync/mod.rs",
+  "src-tauri/src/contacts_sync/outbound_icloud.rs",
+];
+/** The DAV client's one function that changes anything. */
+const ICLOUD_WRITE = /\bwrite_to_icloud\b/;
 const LIB_RS = "src-tauri/src/lib.rs";
 const IPC_TS = "src/lib/ipc.ts";
 const ESLINT_CONFIG = "eslint.config.js";
@@ -159,6 +179,7 @@ const ADDRESS_BOOK = [
   [/\bpeople_google\b/, "the Google Contacts core"],
   [/\bpeople_icloud\b/, "the Apple Contacts core"],
   [/\bicloud_accounts\b/, "the Apple (iCloud) accounts"],
+  [/\bicloud_io\b/, "the iCloud contacts sender"],
   [/\bpeople::/, "the address book (E13)"],
   [/\bcommands::people\b/, "the address book's commands (E13)"],
 ];
@@ -224,6 +245,11 @@ const CAN_WRITE =
 /** A WebDAV or HTTP method that changes something, as a string literal or a reqwest call. */
 const DAV_WRITE_METHOD =
   /"(?:PUT|DELETE|POST|PATCH|PROPPATCH|MKCOL|MKCALENDAR|MOVE|COPY|LOCK|UNLOCK)"|\.(?:put|delete|post|patch)\(|Method::(?:PUT|DELETE|POST|PATCH)\b/;
+/** The same, less the two verbs the client's one write function sends. */
+const DAV_OTHER_WRITE_METHOD =
+  /"(?:POST|PATCH|PROPPATCH|MKCOL|MKCALENDAR|MOVE|COPY|LOCK|UNLOCK)"|\.(?:put|delete|post|patch)\(|Method::(?:PUT|DELETE|POST|PATCH)\b/;
+/** A write over whatever is there: `If-Match: *`, which iCloud has backwards. */
+const DAV_ANY_VERSION = /if-match"\s*,\s*"\*/i;
 
 /** A People API request plan in hand (it carries its own URL), and sending an authorised request. */
 const PLAN_USE = /\bpeople_google\b/;
@@ -530,21 +556,58 @@ export function scan(root) {
     }
   }
 
-  // 8. PM only reads iCloud: the DAV client names no method that changes anything. Sending arrives
-  //    as a separately named function that this rule, and the fence's lists, learn on purpose.
-  for (const [path, text] of rust) {
-    if (!path.startsWith(DAV_DIR)) continue;
-    const code = shipped(text)
+  // 8. Writing to iCloud has one path: the DAV client's one write function, named by the one sender,
+  //    taken by the one pass. What ships is read, comments aside.
+  const codeOf = (text) =>
+    shipped(text)
       .split("\n")
       .map((line) => (line.trimStart().startsWith("//") ? "" : line))
       .join("\n");
-    const at = where(path, code, DAV_WRITE_METHOD);
-    if (at) {
-      problems.push(
-        `${at} is the DAV client and names a method that changes things; it reads only ` +
-          `(PROPFIND, REPORT, GET)`,
-      );
+  for (const [path, text] of rust) {
+    const code = codeOf(text);
+    if (path.startsWith(DAV_DIR)) {
+      const client = path === DAV_CLIENT;
+      const at = where(path, code, client ? DAV_OTHER_WRITE_METHOD : DAV_WRITE_METHOD);
+      if (at) {
+        problems.push(
+          `${at} is the DAV client and names a method that changes things; only ` +
+            `\`write_to_icloud\` in ${DAV_CLIENT} may, and only PUT and DELETE`,
+        );
+      }
+      const any = where(path, code, DAV_ANY_VERSION);
+      if (any) {
+        problems.push(`${any} sends \`If-Match: *\`, a write over whatever is there`);
+      }
     }
+    if (path !== DAV_CLIENT && path !== ICLOUD_SENDER) {
+      const at = where(path, code, ICLOUD_WRITE);
+      if (at) {
+        problems.push(
+          `${at} names \`write_to_icloud\`; changes to iCloud Contacts go only through ` +
+            `${ICLOUD_SENDER}`,
+        );
+      }
+    }
+    if (path !== ICLOUD_SENDER && !ICLOUD_SENDER_TAKEN_BY.includes(path)) {
+      const at = where(path, code, /\bicloud_io\b/);
+      if (at) {
+        problems.push(
+          `${at} names \`icloud_io\`, the iCloud contacts sender; only ` +
+            `${ICLOUD_SENDER_TAKEN_BY.join(" and ")} may`,
+        );
+      }
+    }
+  }
+  //    And the function is still where this rule looks for it.
+  const holds = (path, re) => re.test(codeOf(new Map(rust).get(path) ?? ""));
+  if (!holds(DAV_CLIENT, /\bfn write_to_icloud\b/)) {
+    problems.push(`${DAV_CLIENT} no longer defines \`write_to_icloud\``);
+  }
+  if (!holds(ICLOUD_SENDER, ICLOUD_WRITE)) {
+    problems.push(`${ICLOUD_SENDER} no longer sends through \`write_to_icloud\``);
+  }
+  if (!holds(ICLOUD_SENDER_TAKEN_BY[0], /^mod icloud_io;/m)) {
+    problems.push(`${ICLOUD_SENDER_TAKEN_BY[0]} no longer keeps \`mod icloud_io\` to itself`);
   }
   const ipc = sources.get(IPC_TS) ?? "";
   for (const [command, wrapper] of WRITE_COMMANDS) {

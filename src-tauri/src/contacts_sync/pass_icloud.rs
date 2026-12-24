@@ -2,18 +2,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! One Apple (iCloud) account's pass over its address book: what changed since last time, its lists
-//! first (so a membership reads as a label), then its people. Reading only: PM sends nothing to
-//! iCloud (INVARIANTS.md I-40, I-42).
+//! first (so a membership reads as a label), then what PM has to send ([`super::outbound_icloud`],
+//! while the account's sending is on), then its people. This file only reads (INVARIANTS.md I-40, I-42).
 //!
 //! The rules it keeps, and why:
 //!
+//! - **The order is Google's** ([`super::pass`]): the lists are read, PM's changes go, and only then is
+//!   anyone's card applied. The list of what changed is asked for first, though, so that PM knows the
+//!   book is where it was: a card that answers 404 in a book that has moved is not a card that has
+//!   gone. While PM sends, the changed cards of people it knows are read after the sends. Read
+//!   before, such a card would be applied over the change just made to it. A list whose label was
+//!   deleted in PM goes before the lists are read, or it would come back as the label.
 //! - **A sync-collection per book, its token in the row's cursor** (RFC 6578). Only versions come
 //!   back, so only the cards whose version PM doesn't hold are read. A token iCloud refuses (403, 409,
 //!   412, 507, a `valid-sync-token` error, or a 400 or 410 to a token) is dropped and the book is listed
 //!   from nothing, which is also what a first link and a Copy once do; a list that can't be had even so
 //!   is a Depth 1 PROPFIND of versions, which carries no token. A full listing is owed after 7 days
 //!   whatever the token says. Either way a listing reads **only the cards whose version differs from
-//!   the link PM holds**.
+//!   the link PM holds**; and a link that holds none is read whether a listing names its card or not
+//!   (the person was switched off, or waiting to be deleted, and what changed then was passed over).
 //! - **Lists are cards of their own** (`X-ADDRESSBOOKSERVER-KIND:group`, members by `UID`), so a
 //!   person's lists aren't on the person's card, and an etag that hasn't moved says nothing about
 //!   them. Every pass that has work to do therefore reads every list PM already knows beside what
@@ -63,8 +70,10 @@ use serde::{Deserialize, Serialize};
 
 use super::apply::{self, Ctx, Stats};
 use super::choices;
-use super::groups::{self, GroupEntry};
+use super::groups::{self, GroupEntry, SeenVersion};
 use super::matching::Index;
+use super::outbound;
+use super::outbound_icloud::{self, Sends};
 use super::pass::{Ctl, End, Report, Stop, Store};
 use crate::contacts_accounts::{self, Acct, GivenUp, ListsChoice};
 use crate::dav::client::{Client, DavError, Depth, Read, Transport};
@@ -73,7 +82,7 @@ use crate::dav::{discover, href, items, xml};
 use crate::error::Result;
 use crate::ingest::iso_now;
 use crate::people::fold::fold_key;
-use crate::people::{STATE_GONE, STATE_LINKED};
+use crate::people::{outbox, STATE_GONE, STATE_LINKED};
 use crate::people_google::map::Mapped;
 use crate::people_icloud::map::{self as card_map, Group};
 
@@ -100,7 +109,7 @@ pub(super) const SOME_UNREAD: &str =
     "Apple didn't send every contact PM asked for, so PM will try again soon.";
 
 /// What a DAV failure ends the pass as.
-fn stop_of(e: DavError) -> Stop {
+pub(super) fn stop_of(e: DavError) -> Stop {
     match e {
         DavError::Offline => Stop::Offline,
         DavError::SignedOut => Stop::SignedOut,
@@ -189,6 +198,12 @@ fn store_cursor(conn: &Connection, acct: Acct, cursor: &IcloudCursor) -> Result<
     Ok(())
 }
 
+/// Whether the card at `path` is one the last pass asked for and couldn't read.
+pub(super) fn is_unread(conn: &Connection, acct: Acct, path: &str) -> Result<bool> {
+    let books = load_cursor(conn, acct)?.books;
+    Ok(books.iter().any(|b| unread_of(&b.unread, path).is_some()))
+}
+
 /// What PM is going on without in this account, as its cursor has it now. `None` for an account with no
 /// cursor of this kind: a finished Copy once's went with its row.
 pub(super) fn given_up(conn: &Connection, acct: Acct) -> Result<Option<GivenUp>> {
@@ -247,6 +262,8 @@ struct KnownList {
     /// Its label carries a "deleted" note the user hasn't answered: the list went, and isn't asked
     /// for again until a listing names it.
     noted_deleted: bool,
+    /// PM sent it to be made and hasn't heard whether it was.
+    unheard: bool,
 }
 
 /// The links and lists PM holds for the account, by the path each is the card of.
@@ -305,10 +322,12 @@ impl Known {
             .into_iter()
             .map(|(path, stored, label_id)| {
                 let (etag, _) = groups::read_version(acct, stored.as_deref());
+                let version = SeenVersion::parse(stored.as_deref());
                 let list = KnownList {
                     path,
                     etag,
                     noted_deleted: deleted.contains(&label_id),
+                    unheard: version.is_some_and(|v| v.is_unheard()),
                 };
                 (href::comparable(&list.path), list)
             })
@@ -352,6 +371,13 @@ impl Known {
             .is_some_and(|l| l.noted_deleted)
     }
 
+    /// Whether this path is a list's that PM sent to be made and hasn't heard of.
+    fn unheard(&self, path: &str) -> bool {
+        self.lists
+            .get(&href::comparable(path))
+            .is_some_and(|l| l.unheard)
+    }
+
     /// The lists of this book PM reads at every pass: every one it holds a link for that isn't noted
     /// deleted. Another book's lists are that book's to read.
     fn lists_in(&self, book: &Url) -> Vec<String> {
@@ -367,6 +393,15 @@ impl Known {
     /// The people of this book with a live link.
     fn linked_in(&self, book: &Url) -> Vec<String> {
         items::items_in(book, &self.linked)
+    }
+
+    /// Whether PM linked to this path's card, or took in another version of it, since `before`.
+    fn met_since(&self, before: &Known, path: &str) -> bool {
+        let linked = |known: &Known| {
+            let mut paths = known.linked.iter();
+            paths.any(|p| href::comparable(p) == href::comparable(path))
+        };
+        linked(self) && (!linked(before) || self.version_of(path) != before.version_of(path))
     }
 
     /// The path as PM stored it, when it is a person's.
@@ -853,16 +888,73 @@ async fn sync_book<S: Store, T: Transport>(
     let known = store.with(|c| Known::read(c, acct))?;
 
     // The cards whose version isn't the one PM holds, and those PM gave up on, whatever theirs is.
-    let to_read: Vec<String> = listing
+    let mut to_read: Vec<String> = listing
         .entries
         .iter()
         .filter(|e| !known.unchanged(&e.path, e.etag.as_deref()) || gave_up(&held.unread, &e.path))
         .filter(|e| lists.read || known.list_path(&e.path).is_none())
         .map(|e| e.path.clone())
         .collect();
+    // And those of links PM holds no version for (one that is live again after PM had stopped reading
+    // it), which a change list doesn't name.
+    if !full {
+        let named: HashSet<String> = listing
+            .entries
+            .iter()
+            .map(|e| &e.path)
+            .chain(&listing.gone)
+            .map(|p| href::comparable(p))
+            .collect();
+        let unnamed = known.linked_in(&book).into_iter().filter(|p| {
+            known.version_of(p) == Some(None)
+                && !named.contains(&href::comparable(p))
+                && !gave_up(&held.unread, p)
+        });
+        to_read.extend(unnamed);
+    }
+    // And the lists PM is looking for, whatever a listing says of them.
+    let looked_for = if lists.read {
+        store.with(|c| outbound_icloud::lists::to_look_for(c, acct))?
+    } else {
+        HashSet::new()
+    };
+    let looked_for: Vec<String> = items::items_in(&book, &Vec::from_iter(looked_for));
+    let in_hand: HashSet<String> = to_read
+        .iter()
+        .chain(&listing.gone)
+        .map(|p| href::comparable(p))
+        .collect();
+    let missing =
+        |p: &&String| !in_hand.contains(&href::comparable(p)) && !gave_up(&held.unread, p);
+    to_read.extend(looked_for.iter().filter(missing).cloned());
     // A regroup an earlier pass owed is read whatever this listing says.
     let owed = lists.read && held.regroup;
+    // Whether PM sends in this turn: decided once, since it decides what is read before and after.
+    let sending = store.with(|c| outbound_icloud::owes(c, acct, ctl))?;
+    let books = cur.books.iter().map(|b| Url::parse(&b.url));
+    let books: Vec<Url> = books
+        .collect::<std::result::Result<_, _>>()
+        .map_err(|_| Fail::BookMissing)?;
+    let sends = Sends {
+        store,
+        client,
+        acct,
+        ctl,
+        began: &lists.began,
+        books: &books,
+        at,
+    };
+    // Before any list is read: one still standing would come back as the label the user deleted.
+    if sending {
+        sends.delete_lists(report).await?;
+    }
     if to_read.is_empty() && listing.gone.is_empty() && !full && !owed {
+        if sending {
+            let mut nobody_is_read_next = Vec::new();
+            sends
+                .run(&[], &mut nobody_is_read_next, &held.unread, report)
+                .await?;
+        }
         // Nothing moved: the new token is all there is to keep.
         let mut next = held.clone();
         if listing.token.is_some() {
@@ -885,14 +977,18 @@ async fn sync_book<S: Store, T: Transport>(
     } else {
         Vec::new()
     };
-    let mut want = to_read.clone();
+    // While PM sends, the changed cards of people it knows wait until it has: each send reads its own
+    // card, and one read before it would be applied over what was sent.
+    let (later, mut want): (Vec<String>, Vec<String>) = to_read
+        .into_iter()
+        .partition(|p| sending && known.person_path(p).is_some());
     let mut wanted: HashSet<String> = want.iter().map(|p| href::comparable(p)).collect();
     for list_path in &book_lists {
         if wanted.insert(href::comparable(list_path)) {
             want.push(list_path.clone());
         }
     }
-    let first = read_cards(client, &book, &want).await?;
+    let mut first = read_cards(client, &book, &want).await?;
 
     // The lists, as entries: those whose version moved, and those that went.
     let mut gone: Vec<String> = listing.gone.clone();
@@ -931,35 +1027,38 @@ async fn sync_book<S: Store, T: Transport>(
         .iter()
         .map(|e| (href::comparable(&e.path), e.etag.clone()))
         .collect();
-    let unread_now = |failed: &[String], gives: bool, wanted: &HashSet<String>| {
-        // The version listed now; for a card the listing doesn't name (one read for its lists), the
-        // one it failed at before or the one PM holds.
-        let version = |path: &String| match listed.get(&href::comparable(path)) {
-            Some(etag) => etag.clone(),
-            None => match unread_of(&held.unread, path) {
-                Some(u) => u.etag.clone(),
-                None => known.version_of(path).flatten().map(str::to_string),
-            },
+    let unread_now =
+        |failed: &[String], gives: bool, wanted: &HashSet<String>, later: &[String]| {
+            // The version listed now; for a card the listing doesn't name (one read for its lists), the
+            // one it failed at before or the one PM holds.
+            let version = |path: &String| match listed.get(&href::comparable(path)) {
+                Some(etag) => etag.clone(),
+                None => match unread_of(&held.unread, path) {
+                    Some(u) => u.etag.clone(),
+                    None => known.version_of(path).flatten().map(str::to_string),
+                },
+            };
+            unread_after(
+                &held.unread,
+                failed.iter().map(|p| (p.clone(), version(p))).collect(),
+                gives && failed.len() <= items::FEW,
+                // A full listing names every card there is, and every unread one it names was asked for:
+                // all but the lists, when they are left alone, and those still to be read (`later`).
+                |path| {
+                    let key = href::comparable(path);
+                    if !lists.read && known.list_path(path).is_some()
+                        || later.iter().any(|p| href::comparable(p) == key)
+                    {
+                        return true;
+                    }
+                    !full
+                        && !wanted.contains(&key)
+                        && !listing.gone.iter().any(|g| href::comparable(g) == key)
+                },
+            )
         };
-        unread_after(
-            &held.unread,
-            failed.iter().map(|p| (p.clone(), version(p))).collect(),
-            gives && failed.len() <= items::FEW,
-            // A full listing names every card there is, and every unread one it names was asked for:
-            // all but the lists, when they are left alone.
-            |path| {
-                let key = href::comparable(path);
-                if !lists.read && known.list_path(path).is_some() {
-                    return true;
-                }
-                !full
-                    && !wanted.contains(&key)
-                    && !listing.gone.iter().any(|g| href::comparable(g) == key)
-            },
-        )
-    };
     // A list that is still being tried stops the pass here, once its failure is counted.
-    let unread = unread_now(&failed, gives, &wanted);
+    let unread = unread_now(&failed, gives, &wanted, &later);
     if lost_lists.iter().any(|p| !gave_up(&unread, p)) {
         // Nothing read here is applied, so a card PM had given up on is owed though it read now: PM
         // may hold its version already, and then nothing but this note asks for it again.
@@ -987,11 +1086,15 @@ async fn sync_book<S: Store, T: Transport>(
             deleted: false,
         })
         .collect();
-    // A list that went is news once: one already noted deleted changes nobody again.
+    // A list that went is news once: one already noted deleted changes nobody again. One PM sent to be
+    // made, that isn't there and that no listing has ever named, never was.
     let mut deleted_lists: HashSet<String> = HashSet::new();
-    for path in gone.iter().filter(|_| lists.read) {
+    let mut never_made: Vec<String> = Vec::new();
+    for (i, path) in gone.iter().enumerate().filter(|_| lists.read) {
         if let Some(stored) = known.list_path(path) {
-            if !known.noted_deleted(path) && deleted_lists.insert(stored.to_string()) {
+            if known.unheard(path) && i >= listing.gone.len() {
+                never_made.push(stored.to_string());
+            } else if !known.noted_deleted(path) && deleted_lists.insert(stored.to_string()) {
                 entries.push(GroupEntry {
                     resource_name: stored.to_string(),
                     name: String::new(),
@@ -1022,7 +1125,24 @@ async fn sync_book<S: Store, T: Transport>(
             return Ok(None);
         }
         let tx = conn.unchecked_transaction()?;
-        let changed = groups::apply_groups(&tx, acct, &entries, false)?.changed;
+        let sends_lists = contacts_accounts::sends_lists_for(&tx, acct)?
+            && outbound::sending_on(&tx, acct, ctl.scope.as_deref())?;
+        let changed = groups::apply_groups(&tx, acct, &entries, sends_lists)?.changed;
+        // What PM had sent of a list, and never heard about, is settled by what the list says.
+        for list in listed_lists {
+            groups::hear(&tx, acct, list)?;
+        }
+        for path in &never_made {
+            groups::never_made(&tx, acct, path)?;
+        }
+        // A list the user kept when asked has been read: it is a label again, or it isn't there. (Only
+        // those: a label deleted while its list was being looked for still owes the delete.)
+        outbox::change_ops(&tx, acct, |ops| {
+            let read = |path: &str| {
+                settled.contains(&href::comparable(path)) && looked_for.iter().any(|p| p == path)
+            };
+            ops.retain(|o| !(o.is_kept() && read(&o.external_id)));
+        })?;
         if regroup && !owed {
             store_cursor(&tx, acct, cur)?;
         }
@@ -1033,15 +1153,34 @@ async fn sync_book<S: Store, T: Transport>(
         return Err(Stop::Stopped.into());
     };
     report.changed |= lists_changed;
-    let mut labels = store.with(|c| groups::label_map(c, acct))?;
-    // Nobody's membership of a list PM gave up on is known, so its label stays on whoever carries it.
-    for path in &lost_lists {
-        let name = known.list_path(path).and_then(|p| labels.names.get(p));
-        if let Some(key) = name.map(|n| fold_key(n)) {
-            labels.held.insert(key.clone());
-            labels.unread.insert(key);
+
+    // PM's own changes, once the lists are what Apple has and before anyone's card is. `first.lists` comes
+    // back as PM left them, which is what the people are read against.
+    if sending {
+        sends.run(&gone, &mut first.lists, &unread, report).await?;
+        // A card PM has met since the listing is there, whatever the listing said.
+        let now = store.with(|c| Known::read(c, acct))?;
+        gone.retain(|path| !now.met_since(&known, path));
+        if full && lists.read {
+            for list in &first.lists {
+                absence.lists.extend(forms_of(&list.path));
+            }
         }
     }
+    // What the lists are called in PM, asked in the transaction each batch is applied in: a label the user
+    // renamed or deleted while the cards were being read must not come back by its old name.
+    let labels_now = |conn: &Connection| -> Result<groups::LabelMap> {
+        let mut labels = groups::label_map(conn, acct)?;
+        // Nobody's membership of a list PM gave up on is known, so its label stays on whoever carries it.
+        for path in &lost_lists {
+            let name = known.list_path(path).and_then(|p| labels.names.get(p));
+            if let Some(key) = name.map(|n| fold_key(n)) {
+                labels.held.insert(key.clone());
+                labels.unread.insert(key);
+            }
+        }
+        Ok(labels)
+    };
 
     // The people: the changed cards, and (when a list changed, or a regroup is owed) everyone of the
     // book PM holds a link for, so that who is in the list is read off their card again.
@@ -1050,6 +1189,21 @@ async fn sync_book<S: Store, T: Transport>(
     // still trying one says so instead of counting it). A list is in one of the two counts and is no
     // contact: it is counted apart (`given_up`).
     let mut not_taken = (first.unreadable + first.failed.len()).saturating_sub(lost_lists.len());
+    if !later.is_empty() {
+        let more = read_cards(client, &book, &later).await?;
+        wanted.extend(later.iter().map(|p| href::comparable(p)));
+        gives |= more.gave();
+        if !gives && !more.failed.is_empty() {
+            gives = gives_another(client, &book, &known, &listing, &wanted, &held.unread).await?;
+            if !gives && more.busy {
+                return Err(Stop::Busy.into());
+            }
+        }
+        gone.extend(more.gone);
+        not_taken += more.unreadable + more.failed.len();
+        failed.extend(more.failed);
+        people.extend(more.people);
+    }
     // What `failed` gains after these is people read for the regroup alone.
     let for_regroup = failed.len();
     if regroup {
@@ -1068,7 +1222,7 @@ async fn sync_book<S: Store, T: Transport>(
         failed.extend(more.failed);
         people.extend(more.people);
     }
-    let unread = unread_now(&failed, gives, &wanted);
+    let unread = unread_now(&failed, gives, &wanted, &[]);
     let incomplete = failed.iter().any(|p| !gave_up(&unread, p));
     for person in &mut people {
         person.groups = card_map::in_lists(person.ident.as_deref(), &first.lists);
@@ -1089,7 +1243,7 @@ async fn sync_book<S: Store, T: Transport>(
     let mut ctx = Ctx {
         acct,
         now: String::new(),
-        labels,
+        labels: groups::LabelMap::default(),
         stats: Stats::default(),
         seen: HashSet::new(),
         seen_names: HashSet::new(),
@@ -1108,6 +1262,7 @@ async fn sync_book<S: Store, T: Transport>(
             }
             let tx = conn.unchecked_transaction()?;
             ctx.now = iso_now(&tx)?;
+            ctx.labels = labels_now(&tx)?;
             let mut idx = Index::default();
             for m in batch {
                 apply::apply_entry(&tx, &mut ctx, &mut idx, m)?;

@@ -12,12 +12,21 @@ import {
   changesWords,
   conflictLine,
   conflictValue,
+  consentNote,
   didntKeepWords,
   fieldWords,
-  googleOfferCount,
   isSending,
   keepPmWords,
+  labelGoesWords,
+  labelStaysWords,
+  labelUndoWords,
+  mergeDeletesWords,
+  offerAddedWords,
+  offerCount,
+  offerReviewWords,
+  offerTickWords,
   sendGate,
+  sendSwitchWords,
   turnOnWords,
   needsReconnect,
   offersKeepBoth,
@@ -26,6 +35,7 @@ import {
   statusLine,
   waitingWords,
 } from "./contactsWords";
+import { HELP } from "./help";
 import type { ContactChange, ContactsAccount, ContactsSyncStatus, PersonSource } from "./types";
 
 const ME = "me@example.com";
@@ -180,15 +190,15 @@ describe("status lines", () => {
 
 describe("the question before sending turns on (E21)", () => {
   it("names the account, the people and the deletes, and leaves the delete clause out at zero", () => {
-    const none = { changes: 12, deletes: 0, labels_renamed: 0, labels_deleted: 0 };
+    const none = { changes: 12, deletes: 0, labels_renamed: 0, labels_deleted: 0, lists_new: 0 };
     expect(waitingWords(ME, none)).toBe(
       `12 people have changes PM hasn't sent to ${ME} yet. Send them now?`,
     );
     expect(waitingWords(ME, { ...none, deletes: 2 })).toBe(
-      `12 people have changes PM hasn't sent to ${ME} yet, and 2 contacts you asked PM to delete from Google. Send them now?`,
+      `12 people have changes PM hasn't sent to ${ME} yet. You also asked PM to delete 2 contacts from Google. Send them now?`,
     );
     expect(waitingWords(ME, { ...none, changes: 1, deletes: 1 })).toBe(
-      `1 person has changes PM hasn't sent to ${ME} yet, and 1 contact you asked PM to delete from Google. Send them now?`,
+      `1 person has changes PM hasn't sent to ${ME} yet. You also asked PM to delete 1 contact from Google. Send them now?`,
     );
     // Only deletes wait: the people count is not zero people with changes.
     expect(waitingWords(ME, { ...none, changes: 0, deletes: 2 })).toBe(
@@ -200,17 +210,32 @@ describe("the question before sending turns on (E21)", () => {
   });
 
   it("asks nothing when nothing waits, and says label changes apart from people", () => {
-    expect(waitingWords(ME, { changes: 0, deletes: 0, labels_renamed: 0, labels_deleted: 0 })).toBe(
-      null,
-    );
-    const words = waitingWords(ME, {
-      changes: 0,
-      deletes: 0,
-      labels_renamed: 1,
-      labels_deleted: 2,
-    });
+    const nothing = { changes: 0, deletes: 0, labels_renamed: 0, labels_deleted: 0, lists_new: 0 };
+    expect(waitingWords(ME, nothing)).toBe(null);
+    const words = waitingWords(ME, { ...nothing, labels_renamed: 1, labels_deleted: 2 });
     expect(words).toBe(
       `1 label renamed and 2 labels deleted in PM, not sent to ${ME} yet. Send them now?`,
+    );
+  });
+
+  it("names iCloud for an Apple account, and says how many new lists would be made", () => {
+    const nothing = { changes: 0, deletes: 0, labels_renamed: 0, labels_deleted: 0, lists_new: 0 };
+    const words = (over: Partial<typeof nothing>) =>
+      waitingWords(ME, { ...nothing, ...over }, "icloud");
+    expect(words({ changes: 3, lists_new: 2 })).toBe(
+      `3 people have changes PM hasn't sent to ${ME} yet. PM will also make 2 new lists in iCloud. Send them now?`,
+    );
+    expect(words({ changes: 1, deletes: 1, labels_renamed: 1, lists_new: 1 })).toBe(
+      `1 person has changes PM hasn't sent to ${ME} yet. You also asked PM to delete 1 contact from iCloud. Labels waiting to change in iCloud: 1 label renamed. PM will also make 1 new list in iCloud. Send them now?`,
+    );
+    expect(words({ deletes: 2, lists_new: 1 })).toBe(
+      `2 contacts you asked PM to delete from iCloud haven't been sent to ${ME} yet. PM will also make 1 new list in iCloud. Send them now?`,
+    );
+    expect(words({ labels_deleted: 1, lists_new: 1 })).toBe(
+      `1 label deleted in PM, not sent to ${ME} yet. PM will also make 1 new list in iCloud. Send them now?`,
+    );
+    expect(words({ lists_new: 2 })).toBe(
+      `PM will make 2 new lists in iCloud for ${ME}. Send them now?`,
     );
   });
 
@@ -253,6 +278,13 @@ describe("a person's Google rows", () => {
     expect(sourceWords(source(), "gone")).toBe(
       `This contact was deleted in Google Contacts on ${fullDate(AT)}. PM keeps them until you decide.`,
     );
+  });
+
+  it("names iCloud on an Apple row that is waiting", () => {
+    const apple: PersonSource = { ...source(), provider: "icloud" };
+    expect(sourceWords(apple, "unsent")).toBe("Waiting to send to iCloud.");
+    expect(sourceWords(apple, "checking")).toBe("Checking whether iCloud has it.");
+    expect(sourceWords(apple, "waiting_delete")).toBe("Waiting to delete in iCloud.");
   });
 });
 
@@ -300,6 +332,7 @@ describe("changes to check", () => {
         label_name: "A",
         google_name: "B",
         can_merge: true,
+        also_deletes: [],
       },
     ];
     expect(changeCount(items)).toBe(5);
@@ -308,7 +341,7 @@ describe("changes to check", () => {
   it("words a conflict as in PM, in Google, with the field named plainly", () => {
     expect(
       conflictLine(conflict({ field: "notes", pm: "Likes tea", google: "Likes coffee" })),
-    ).toBe("Notes: in PM Likes tea, in Google Likes coffee");
+    ).toBe("Notes: in PM “Likes tea”, in Google “Likes coffee”");
     expect(fieldWords({ field: "email", attribute: "label" })).toBe("Email label");
     expect(conflictValue({ field: "starred" }, null)).toBe("not starred");
     expect(conflictValue({ field: "notes" }, null)).toBe("nothing");
@@ -358,7 +391,7 @@ describe("changes to check", () => {
       conflictLine(
         conflict({ field: "work", attribute: "parts.title", pm: "Engineer", google: "Manager" }),
       ),
-    ).toBe("Work job title: in PM Engineer, in Google Manager");
+    ).toBe("Work job title: in PM “Engineer”, in Google “Manager”");
     // A job's dates read as dates, an empty side as nothing.
     expect(conflictValue({ field: "work", attribute: "from" }, "2020-03")).toBe("03-2020");
     expect(conflictValue({ field: "work", attribute: "to" }, "")).toBe("nothing");
@@ -373,12 +406,112 @@ describe("changes to check", () => {
     expect(keepPmWords("sending")).toBe("Keep PM's (in PM only)");
     expect(keepPmWords("both")).toBe("Keep PM's (in PM only)");
   });
+
+  it("says a change that can't be written stays in PM, whatever the account is doing", () => {
+    expect(keepPmWords("open", true)).toBe("Keep PM's (in PM only)");
+    expect(offersKeepBoth({ item_key: "k", unwritable: true })).toBe(false);
+    expect(
+      conflictLine(
+        { field: "notes", pm: "Short", google: "Long", seen_at: "", unwritable: true },
+        "icloud",
+      ),
+    ).toBe(
+      "Notes: in PM “Short”, in iCloud “Long”. PM can't write its own to iCloud without losing something there.",
+    );
+  });
+
+  it("says that PM can't read a contact it has a change for", () => {
+    const c = { field: "contact", pm: null, google: null, seen_at: "", unwritable: true };
+    expect(conflictLine(c, "icloud")).toBe(
+      "Their contact in iCloud Contacts has changed and PM can't read it any more. What you change here stays in PM until it can.",
+    );
+    expect(offersKeepBoth(c)).toBe(false);
+  });
 });
 
 describe("the import tick", () => {
   it("counts the new people with no look-alike", () => {
-    expect(googleOfferCount({ people: 10, already: 3, look_alike: 2 })).toBe(5);
-    expect(googleOfferCount({ people: 2, already: 2, look_alike: 1 })).toBe(0);
+    expect(offerCount({ people: 10, already: 3, look_alike: 2 })).toBe(5);
+    expect(offerCount({ people: 2, already: 2, look_alike: 1 })).toBe(0);
+  });
+
+  it("names whose address book each sentence is about", () => {
+    expect(offerTickWords(3, ME, "icloud")).toBe(
+      `Also add these 3 people to iCloud Contacts (${ME})`,
+    );
+    expect(offerReviewWords(2, ["google", "icloud"])).toBe(
+      "Review before adding to Google and iCloud: 2 people",
+    );
+    expect(offerAddedWords(1, ME, "icloud")).toBe(
+      `Added 1 person to iCloud Contacts (${ME}). PM sends them at its next send.`,
+    );
+  });
+});
+
+describe("what sending to iCloud says", () => {
+  it("says what iCloud has no box for stays in PM, and writes it nowhere else", () => {
+    expect(consentNote("icloud")).toContain(
+      "iCloud has no box for stars, schools, former names or custom fields, so those stay in PM",
+    );
+    // Everything `people_icloud::patch::holds` and `has_place` turn away.
+    expect(consentNote("icloud")).toContain(
+      "as do a second company or nickname, a job that has ended, when a job began, and a date with no day.",
+    );
+    expect(consentNote("icloud")).not.toContain("Google");
+    expect(consentNote("google")).toContain("Google Contacts");
+    expect(sendSwitchWords("icloud")).toBe("Send my PM changes to iCloud");
+    expect(sendSwitchWords("google")).toBe("Send my PM changes to Google");
+  });
+
+  it("says both ways a list or a Google label is deleted: with its label, and by a merge", () => {
+    expect(consentNote("icloud")).toMatch(
+      /only deletes an iCloud list when you delete that label in PM or merge it with another\.$/,
+    );
+    expect(consentNote("google")).toMatch(
+      /only deletes a Google label when you delete that label in PM or merge it with another\.$/,
+    );
+    for (const id of ["settings-apple-writing", "settings-contacts-writing"]) {
+      expect(HELP[id].body).toContain("only when you delete that label or merge it with another");
+    }
+  });
+
+  it("says what goes with a deleted label, and no more of Undo than PM can keep", () => {
+    expect(labelGoesWords("Tea", ME, "icloud")).toBe(
+      `PM also deletes the list Tea in iCloud Contacts (${ME}).`,
+    );
+    expect(labelGoesWords("Tea", ME, "google", true)).toBe(
+      `PM also deletes the label Tea in Google Contacts (${ME}) once Sync is on again.`,
+    );
+    expect(labelUndoWords(1)).toBe(
+      "If PM hasn't deleted it there when you undo, it stays as it was. If it has, PM makes a new one, with only the people it syncs there.",
+    );
+  });
+
+  it("says where a deleted label stays while the account isn't sending", () => {
+    expect(labelStaysWords(ME, "google")).toBe(
+      `Its label stays in Google Contacts for ${ME}, and will come back as a label on the next sync unless you turn sending on.`,
+    );
+    expect(labelStaysWords(ME, "icloud")).toBe(
+      `Its list stays in iCloud Contacts for ${ME}, and can come back as a label the next time PM reads all of its contacts unless you turn sending on.`,
+    );
+  });
+
+  it("says what a merge of two labels deletes, and when", () => {
+    expect(mergeDeletesWords("icloud", ME, "open")).toBe(
+      `“Merge them” also deletes the spare list in iCloud Contacts (${ME}).`,
+    );
+    expect(mergeDeletesWords("google", ME, "sending")).toBe(
+      `“Merge them” also deletes the spare label in Google Contacts (${ME}) once PM is sending there; until then it can come back as a label.`,
+    );
+  });
+
+  it("lets Sync alone be turned on for a paused Apple account that sends", () => {
+    const paused = account({
+      provider: "icloud",
+      sending: "on",
+      paused_since: "2026-12-18T12:00:00Z",
+    });
+    expect(sendGate(paused)).toBe("sync");
   });
 });
 

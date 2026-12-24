@@ -34,15 +34,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::fold::fold_key;
-use super::partial_date;
 use super::sources::parse_ident_list;
 use super::{
-    empty_to_none, in_tx, new_ident, no_such_person, now, refuse, rekey_person,
+    empty_to_none, in_tx, new_ident, no_such_person, note_former_name, now, refuse, rekey_person,
     require_transaction, touch_people, LeapDay, DETAILS_MAX, LABELS_PER_PERSON_MAX, NOTES_MAX,
-    PROVIDER_VCARD, STATE_GONE, STATE_LINKED, STATE_LOCAL_ONLY, STATE_PENDING_CREATE,
-    STATE_PENDING_DELETE,
+    PROVIDER_VCARD, STATE_PENDING_CREATE,
 };
-use crate::contacts_accounts::AcctKey;
+use super::{pairs, partial_date};
+use crate::contacts_accounts::{Acct, AcctKey};
 use crate::error::{Error, Result};
 
 /// How long the server keeps a merge's before-image: the strip offers Undo for 30 seconds, and a
@@ -495,6 +494,8 @@ pub struct MergePreview {
     /// How many of those Google contacts the merge would have updated: links on an account whose
     /// sending is On right now (I-16: the dialog says so before a send is queued).
     pub google_links: usize,
+    /// The same of its iCloud contacts, apart so the sentence names whose they are.
+    pub icloud_links: usize,
     pub differs: Differs,
     /// A merge loses nothing at all (the "Nothing differs" test).
     pub lossless: bool,
@@ -557,7 +558,16 @@ pub fn preview(
             into,
             from,
         )?,
-        google_links: super::outbox::links_to_update(conn, &[into, from], sending)?,
+        google_links: super::outbox::links_to_update(
+            conn,
+            &[into, from],
+            &super::outbox::of_provider(sending, super::PROVIDER_GOOGLE),
+        )?,
+        icloud_links: super::outbox::links_to_update(
+            conn,
+            &[into, from],
+            &super::outbox::of_provider(sending, super::PROVIDER_ICLOUD),
+        )?,
         differs: differences(&a, &b),
         lossless: nothing_differs(&a, &b),
     })
@@ -912,7 +922,11 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
     )?;
 
     // Details: each of the folded person's either moves (after the survivor's own rows of its
-    // kind) or is dropped as a duplicate after handing over what fills a blank.
+    // kind) or is dropped as a duplicate after handing over what fills a blank, and which item it is
+    // of each link that comes over with them.
+    for person in [into, from] {
+        pairs::name_links(tx, person)?;
+    }
     let stamp = now(tx)?;
     let mut touched_kinds: Vec<String> = Vec::new();
     for (d, fate) in plan.from.details.iter().zip(&plan.details.fates) {
@@ -947,6 +961,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
                         ],
                     )?;
                 }
+                pairs::hand_over(tx, from, d.id, into, plan.into.details[*i].id)?;
                 tx.execute("DELETE FROM person_details WHERE id = ?1", params![d.id])?;
             }
         }
@@ -1087,6 +1102,9 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
     tx.execute("DELETE FROM people WHERE id = ?1", params![from])?;
     rekey_person(tx, into)?;
     touch_people(tx, &[into])?;
+    for was in [&plan.into.display_name, &plan.from.display_name] {
+        note_former_name(tx, into, was, None)?;
+    }
     // The survivor now holds what the folded person had, and every Google link moved to them: each
     // linked contact is owed the merged record (sent after the merge's Undo strip has gone).
     super::outbox::mark_dirty(tx, &[into])?;
@@ -1121,9 +1139,11 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
 /// After the sources moved: one person must never send two creates for one account, nor a create
 /// beside a contact they already have there (that would make a second real contact). A
 /// create not yet sent (`dirty_at` set) is dropped when the person has a linked, local-only, gone
-/// or waiting-to-delete source on the account, or a create already sent there; of several unsent
-/// creates the lowest id stays. A create already sent is never dropped, so a lost answer can still
-/// be found by its `pm.uid`. Returns the dropped rows so Undo can put them back.
+/// or waiting-to-delete source on the account, or a create already sent there
+/// ([`super::outbox::has_contact_on`]); of several unsent creates the lowest id stays. A create already
+/// sent is never dropped, so a lost answer can still be found (at Google by its `pm.uid`, at Apple by the
+/// name it was sent under); should it have to be sent again, that is asked once more
+/// ([`super::outbox::drop_covered_create`]). Returns the dropped rows so Undo can put them back.
 fn drop_redundant_creates(tx: &Connection, person: i64) -> Result<Vec<RowImage>> {
     let accounts: Vec<(String, String)> = {
         let mut stmt = tx.prepare(
@@ -1139,22 +1159,7 @@ fn drop_redundant_creates(tx: &Connection, person: i64) -> Result<Vec<RowImage>>
     };
     let mut dropped = Vec::new();
     for (provider, acct) in accounts {
-        let covered: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM person_sources WHERE person_id = ?1 AND provider = ?2 \
-                AND account = ?3 AND (state IN (?4, ?5, ?6, ?7) \
-                     OR (state = ?8 AND dirty_at IS NULL)))",
-            params![
-                person,
-                provider,
-                acct,
-                STATE_LINKED,
-                STATE_LOCAL_ONLY,
-                STATE_GONE,
-                STATE_PENDING_DELETE,
-                STATE_PENDING_CREATE
-            ],
-            |r| r.get(0),
-        )?;
+        let covered = super::outbox::has_contact_on(tx, person, Acct::new(&provider, &acct), None)?;
         let waiting = ids_of(
             tx,
             "SELECT id FROM person_sources WHERE person_id = ?1 AND provider = ?2 \

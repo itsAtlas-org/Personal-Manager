@@ -1,10 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! PM's own DAV client, for Apple (iCloud). Reads only: PROPFIND, REPORT and GET. There is no
-//! PROPPATCH, MKCOL, MOVE or POST, and the writes (PUT, DELETE) arrive with sending, as a separately
-//! named function only the iCloud contacts sender may call.
+//! PM's own DAV client, for Apple (iCloud). It reads with PROPFIND, REPORT and GET ([`Client::read`])
+//! and changes one card with PUT or DELETE ([`Client::write_to_icloud`]). There is no PROPPATCH, MKCOL,
+//! MOVE or POST.
 //!
+//! - **One write function, with one caller.** [`Client::write_to_icloud`] is named apart from the reads so
+//!   the contacts write fence can hold it to the iCloud contacts sender (`contacts_sync/icloud_io.rs`,
+//!   INVARIANTS.md I-40). Every write carries a condition, and there are three ([`Write`]): a new
+//!   card only where nothing is, and a change or a delete only of the version PM has just read. No
+//!   write can say "whatever is there" ([`Version`] can't hold `*`, which iCloud has backwards).
 //! - **One transport, one hop loop.** Each account has its own `reqwest::Client` with redirects
 //!   switched off, and [`Client::read`] follows at most [`MAX_REDIRECTS`] itself. reqwest's own
 //!   redirect handling strips the credentials on a change of host, which is wrong for iCloud (it
@@ -107,6 +112,85 @@ impl Read {
             Read::Report { items: true, .. } => ITEMS_CAP,
             _ => LISTING_CAP,
         }
+    }
+}
+
+/// The version of a card a write is for: the ETag of the read it is based on, exactly as Apple sent it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Version(String);
+
+impl Version {
+    /// `None` for what can't name one version: nothing, a weak ETag (`If-Match` never matches one),
+    /// `*` or a list (either would match a version PM didn't read), or text no header can hold.
+    pub fn of(etag: &str) -> Option<Version> {
+        let etag = etag.trim();
+        let bare = match etag.strip_prefix('"') {
+            Some(rest) => rest.strip_suffix('"')?,
+            None => etag,
+        };
+        let one = !bare.is_empty()
+            && !bare.contains('"')
+            && bare.bytes().all(|b| (0x21..=0x7e).contains(&b))
+            && (bare.len() != etag.len() || !(bare.contains([',', '*']) || bare.starts_with("W/")));
+        one.then(|| Version(etag.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// The three changes PM makes to an address book, each with the condition it goes out under.
+#[derive(Clone, Copy)]
+pub enum Write<'a> {
+    /// A new card, only where nothing is (`If-None-Match: *`). iCloud answers 403 when a card is there.
+    Create { card: &'a str },
+    /// One card's text, only over this version (`If-Match`; 412 when it has moved).
+    Change { over: &'a Version, card: &'a str },
+    /// One card, only of this version. **iCloud ignores the condition on a contact** and deletes
+    /// whatever is there, so the caller has just read the card and found it to be this version.
+    Delete { version: &'a Version },
+}
+
+impl Write<'_> {
+    fn method(self) -> &'static str {
+        match self {
+            Write::Create { .. } | Write::Change { .. } => "PUT",
+            Write::Delete { .. } => "DELETE",
+        }
+    }
+
+    fn condition(self) -> (&'static str, String) {
+        match self {
+            Write::Create { .. } => ("if-none-match", "*".to_string()),
+            Write::Change { over: v, .. } | Write::Delete { version: v } => {
+                ("if-match", v.0.clone())
+            }
+        }
+    }
+}
+
+impl<'a> Write<'a> {
+    fn card(self) -> Option<&'a str> {
+        match self {
+            Write::Create { card } | Write::Change { card, .. } => Some(card),
+            Write::Delete { .. } => None,
+        }
+    }
+}
+
+/// What Apple answered a write: its status, and the new version when it named one. Never the body,
+/// which nothing needs and which could hold a contact's values.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Written {
+    pub status: u16,
+    pub version: Option<Version>,
+}
+
+impl Written {
+    /// A 2xx: Apple has the change.
+    pub fn accepted(&self) -> bool {
+        (200..300).contains(&self.status)
     }
 }
 
@@ -374,15 +458,70 @@ impl<T: Transport> Client<T> {
         body: Option<&str>,
         one_card: bool,
     ) -> Result<Answer, DavError> {
-        let _one_at_a_time = self.gate.lock().await;
-        let mut url = url.clone();
-        let mut headers: Vec<(&'static str, String)> = vec![("user-agent", USER_AGENT.to_string())];
+        let mut headers: Vec<(&'static str, String)> = Vec::new();
         if body.is_some() {
             headers.push(("content-type", "application/xml; charset=utf-8".to_string()));
         }
         if let Some(depth) = read.depth() {
             headers.push(("depth", depth.word().to_string()));
         }
+        let (reply, url) = self
+            .go(
+                Request {
+                    method: read.method(),
+                    headers,
+                    body,
+                    max_body: read.cap(),
+                    redirects: &[301, 302, 307, 308],
+                    one_card,
+                },
+                url,
+            )
+            .await?;
+        Ok(answer_of(reply, url))
+    }
+
+    /// Change the one card at `url` (INVARIANTS.md I-40: only the iCloud contacts sender calls this).
+    /// Every status but a refused password and a 429 comes back as the answer, for the caller to judge
+    /// by what it asked. [`DavError::Offline`] says no answer came, **not that nothing changed**: the
+    /// caller reads the card again before it believes either. Only a redirect that says to repeat the
+    /// request as it is (307, 308) is followed.
+    pub async fn write_to_icloud(&self, write: Write<'_>, url: &Url) -> Result<Written, DavError> {
+        let (name, value) = write.condition();
+        let mut headers = vec![(name, value)];
+        let card = write.card();
+        if card.is_some() {
+            headers.push(("content-type", "text/vcard; charset=utf-8".to_string()));
+        }
+        let (reply, _) = self
+            .go(
+                Request {
+                    method: write.method(),
+                    headers,
+                    body: card,
+                    max_body: LISTING_CAP,
+                    redirects: &[307, 308],
+                    one_card: true,
+                },
+                url,
+            )
+            .await?;
+        if matches!(reply.status, 301 | 302) {
+            return Err(DavError::BadRedirect);
+        }
+        Ok(Written {
+            status: reply.status,
+            version: reply.header("etag").and_then(Version::of),
+        })
+    }
+
+    /// Send `request`, following its redirects on the hosts the password may go to, and say who
+    /// answered.
+    async fn go(&self, request: Request<'_>, url: &Url) -> Result<(HopReply, Url), DavError> {
+        let _one_at_a_time = self.gate.lock().await;
+        let mut url = url.clone();
+        let mut headers = vec![("user-agent", USER_AGENT.to_string())];
+        headers.extend(request.headers);
         let Auth::AppPassword(password) = &self.auth;
         let mut redirects = 0;
         loop {
@@ -392,18 +531,18 @@ impl<T: Transport> Client<T> {
                 return Err(DavError::HostRefused);
             }
             let hop = Hop {
-                method: read.method(),
+                method: request.method,
                 url: &url,
                 headers: &headers,
-                body: body.map(str::as_bytes),
+                body: request.body.map(str::as_bytes),
                 credentials: Some((&self.user, password)),
-                max_body: read.cap(),
+                max_body: request.max_body,
             };
             let reply = tokio::time::timeout(REQUEST_TIMEOUT, self.transport.send(&hop))
                 .await
                 .map_err(|_| DavError::Offline)??;
             match reply.status {
-                301 | 302 | 307 | 308 => {
+                status if request.redirects.contains(&status) => {
                     redirects += 1;
                     if redirects > MAX_REDIRECTS {
                         return Err(DavError::BadRedirect);
@@ -418,15 +557,27 @@ impl<T: Transport> Client<T> {
                         .waited
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner()) = wait;
-                    if one_card && reply.status != 429 {
-                        return Ok(answer_of(reply, url));
+                    if request.one_card && reply.status != 429 {
+                        return Ok((reply, url));
                     }
                     return Err(DavError::Busy(wait));
                 }
-                _ => return Ok(answer_of(reply, url)),
+                _ => return Ok((reply, url)),
             }
         }
     }
+}
+
+/// What [`Client::go`] sends.
+struct Request<'a> {
+    method: &'static str,
+    headers: Vec<(&'static str, String)>,
+    body: Option<&'a str>,
+    max_body: usize,
+    /// The redirects this request may follow. Any other comes back as the reply.
+    redirects: &'static [u16],
+    /// A 503 or 504 may be this one card's own trouble: it comes back as the reply.
+    one_card: bool,
 }
 
 /// A Retry-After in seconds, capped. A date form isn't read (the ladder's own back-off applies). The
@@ -706,6 +857,118 @@ mod tests {
             none.read(Read::Get, &url(ROOT), None).await.err(),
             Some(DavError::BadRedirect)
         );
+    }
+
+    fn version(etag: &str) -> Version {
+        Version::of(etag).unwrap()
+    }
+
+    #[test]
+    fn a_version_is_one_strong_etag_and_never_a_wildcard_or_a_list() {
+        for good in ["\"abc\"", "abc", "\"C=12@U=34-56\"", " \"a,b\" ", "\"*\""] {
+            assert_eq!(version(good).as_str(), good.trim(), "{good}");
+        }
+        for bad in [
+            "",
+            "  ",
+            "\"\"",
+            "*",
+            "W/\"abc\"",
+            "\"a\", \"b\"",
+            "a,b",
+            "\"a",
+            "a\"b",
+            "\"a b\"",
+            "\"a\nb\"",
+            "\"é\"",
+        ] {
+            assert!(Version::of(bad).is_none(), "{bad:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn each_write_goes_out_under_its_own_condition() {
+        let c = client(ScriptedHops::new(|seen| {
+            Ok(match seen.method {
+                "PUT" => reply(201, &[("ETag", "\"v2\"")], "whatever Apple says"),
+                _ => reply(204, &[], ""),
+            })
+        }));
+        let card = url("https://p12-contacts.icloud.com/1/carddavhome/card/a.vcf");
+        let v1 = version("\"v1\"");
+        let made = c
+            .write_to_icloud(Write::Create { card: "NEW" }, &card)
+            .await;
+        let made = made.unwrap();
+        assert!(made.accepted() && made.version == Some(version("\"v2\"")));
+        let change = Write::Change {
+            over: &v1,
+            card: "CHANGED",
+        };
+        assert!(c.write_to_icloud(change, &card).await.unwrap().accepted());
+        let gone = c
+            .write_to_icloud(Write::Delete { version: &v1 }, &card)
+            .await;
+        assert!(gone.unwrap().accepted());
+
+        let seen = c.transport.seen();
+        let of = |i: usize| {
+            let s = &seen[i];
+            let conditions = (s.header("if-match"), s.header("if-none-match"));
+            (s.method, conditions, s.body.as_deref())
+        };
+        assert_eq!(of(0), ("PUT", (None, Some("*")), Some("NEW")));
+        assert_eq!(of(1), ("PUT", (Some("\"v1\""), None), Some("CHANGED")));
+        assert_eq!(of(2), ("DELETE", (Some("\"v1\""), None), None));
+        assert_eq!(
+            seen[1].header("content-type"),
+            Some("text/vcard; charset=utf-8")
+        );
+        assert_eq!(seen[2].header("content-type"), None);
+        assert!(seen
+            .iter()
+            .all(|s| s.credentials && s.header("depth").is_none()));
+    }
+
+    #[tokio::test]
+    async fn a_write_hands_every_status_back_and_only_repeats_itself_when_told_to() {
+        let card = url("https://contacts.icloud.com/1/a.vcf");
+        let v1 = version("v1");
+        let delete = Write::Delete { version: &v1 };
+        for status in [403, 404, 412, 500, 503, 504, 507] {
+            let c = client(ScriptedHops::new(move |_| Ok(reply(status, &[], "words"))));
+            let answer = c.write_to_icloud(delete, &card).await.unwrap();
+            assert_eq!((answer.status, answer.accepted()), (status, false));
+        }
+        for (status, want) in [(401, DavError::SignedOut), (429, DavError::Busy(None))] {
+            let c = client(ScriptedHops::new(move |_| Ok(reply(status, &[], ""))));
+            assert_eq!(c.write_to_icloud(delete, &card).await.err(), Some(want));
+        }
+        // 307 and 308 repeat the request as it is; 301 and 302 don't promise to, so PM stops.
+        for (status, hops) in [(307, 2), (308, 2), (301, 1), (302, 1)] {
+            let c = client(ScriptedHops::new(move |seen| {
+                Ok(if seen.url.contains("p9-") {
+                    reply(204, &[], "")
+                } else {
+                    let there = "https://p9-contacts.icloud.com/1/a.vcf";
+                    reply(status, &[("Location", there)], "")
+                })
+            }));
+            let answer = c.write_to_icloud(delete, &card).await;
+            assert_eq!(answer.is_ok(), hops == 2, "{status}");
+            let seen = c.transport.seen();
+            assert_eq!(seen.len(), hops);
+            assert!(seen.iter().all(|s| s.header("if-match") == Some("v1")));
+        }
+        // Never to a host the password may not go to, whoever names it.
+        let c = client(ScriptedHops::new(|_| {
+            Ok(reply(307, &[("Location", "https://example.org/a.vcf")], ""))
+        }));
+        assert_eq!(
+            c.write_to_icloud(delete, &card).await.err(),
+            Some(DavError::HostRefused)
+        );
+        assert_eq!(c.transport.seen().len(), 1);
     }
 
     #[tokio::test]

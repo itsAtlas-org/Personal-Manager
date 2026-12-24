@@ -1120,6 +1120,15 @@ fn stripping_a_tombstone_twice_keeps_its_source_id() {
         "linked",
         Some(&json!({"metadata": {"sources": [{"type": "CONTACT", "id": "src9"}]}}).to_string()),
     );
+    add_source(&conn, id, "icloud", Some("/card/1.vcf"), "linked", None);
+    super::outbox::add_former_name(&conn, id, "Twice Before", None).unwrap();
+    let held = || {
+        count(
+            &conn,
+            "SELECT COUNT(*) FROM settings WHERE value LIKE '%Twice%'",
+        )
+    };
+    assert_eq!(held(), 1);
     let tx = conn.unchecked_transaction().unwrap();
     retire(&tx, &[id]).unwrap();
     // A merge folds another uid in between (or a crash retries): the second pass unions.
@@ -1132,8 +1141,10 @@ fn stripping_a_tombstone_twice_keeps_its_source_id() {
     retire(&tx, &[id]).unwrap();
     retire(&tx, &[id]).unwrap();
     tx.commit().unwrap();
-    let snap: Value =
-        serde_json::from_str(&text(&conn, "SELECT snapshot FROM person_sources")).unwrap();
+    // A name noted beside a link doesn't outlive the person.
+    assert_eq!(held(), 0);
+    let google = "SELECT snapshot FROM person_sources WHERE provider = 'google'";
+    let snap: Value = serde_json::from_str(&text(&conn, google)).unwrap();
     assert_eq!(snap["source_id"], "src9");
     assert_eq!(snap["pm_uids"], json!([first_ident, folded]));
     // The pure function agrees, and a retire outside a transaction is refused.
@@ -2028,4 +2039,62 @@ fn table_rows_follow_the_order_asked_for_and_leave_out_trash() {
     assert_eq!(a.titles, ["Engineer"]);
     assert_eq!(a.birthday.as_deref(), Some("--04-15"));
     assert_eq!(a.labels, ["Friends"]);
+}
+
+/// The page edits an address as one text and drops the parts it was read from: correcting one word
+/// must not lose the city, region, postcode and country the accounts hold.
+#[test]
+fn correcting_a_word_of_an_address_keeps_its_parts() {
+    let (_d, conn) = store();
+    let mut d = draft("Sam", "Reed");
+    let mut address = detail("address", "");
+    address.value = "1 Example Raod\nLeeds\nLS1 4AB\nUK".into();
+    address.parts = Some(json!({ "street": "1 Example Raod", "city": "Leeds",
+                                 "postal_code": "LS1 4AB", "country": "UK" }));
+    d.details = vec![address.clone()];
+    let id = create_person(&conn, &d).unwrap();
+    let saved = |value: &str| {
+        let p = get_person(&conn, id).unwrap();
+        let mut edit = d.clone();
+        edit.display_name.clone_from(&p.display_name);
+        edit.details = vec![detail("address", value)];
+        edit.details[0].id = Some(p.details[0].id);
+        update_person(&conn, id, &edit, &p.updated_at).unwrap();
+        let held = get_person(&conn, id).unwrap().details.remove(0);
+        (held.value, held.parts)
+    };
+    let of = |street: &str, country: &str| {
+        Some(
+            json!({ "street": street, "city": "Leeds", "postal_code": "LS1 4AB",
+                     "country": country }),
+        )
+    };
+    let text = "1 Example Road\nLeeds\nLS1 4AB\nUK";
+    assert_eq!(saved(text), (text.into(), of("1 Example Road", "UK")));
+    // Stored before countries had an order of their own, its text still reads the old way. One word of it
+    // changed is still one part, and it is written its country's way from now on.
+    conn.execute(
+        "UPDATE person_details SET value = '1 Example Road' || char(10) || 'Leeds LS1 4AB' \
+              || char(10) || 'UK'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        saved("2 Example Road\nLeeds LS1 4AB\nUK"),
+        (
+            "2 Example Road\nLeeds\nLS1 4AB\nUK".into(),
+            of("2 Example Road", "UK")
+        )
+    );
+    // Another country, typed over the first, writes them in another order.
+    assert_eq!(
+        saved("2 Example Road\nLeeds\nLS1 4AB\nGermany"),
+        (
+            "2 Example Road\nLS1 4AB Leeds\nGermany".into(),
+            of("2 Example Road", "Germany")
+        )
+    );
+    // Words of somebody's own stand alone.
+    let own = "2 New Street, York";
+    assert_eq!(saved(own), (own.into(), None));
 }

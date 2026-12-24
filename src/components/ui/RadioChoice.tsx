@@ -25,6 +25,9 @@ export interface RadioChoiceProps<T extends string> {
   /** A further quiet line under `detail` — e.g. what this choice would do with the current setup. */
   note?: ReactNode;
   disabled: boolean;
+  /** A choice is on its way: the row says it's unavailable (`aria-disabled`) and choosing it does
+   *  nothing, but it isn't `disabled`, which would drop the focus of the one just chosen. */
+  busy?: boolean;
 }
 
 export function RadioChoice<T extends string>({
@@ -36,6 +39,7 @@ export function RadioChoice<T extends string>({
   detail,
   note,
   disabled,
+  busy,
 }: RadioChoiceProps<T>) {
   const id = `${name}-${value}`;
   return (
@@ -48,9 +52,12 @@ export function RadioChoice<T extends string>({
         type="radio"
         name={name}
         checked={current === value}
-        onChange={() => onSelect(value)}
+        onChange={() => {
+          if (!busy) onSelect(value);
+        }}
         disabled={disabled}
-        className="mt-0.5 shrink-0"
+        aria-disabled={busy || undefined}
+        className="mt-0.5 shrink-0 aria-disabled:opacity-50"
       />
       <span className="text-sm leading-snug">
         <span className="text-ink2">{label}</span>

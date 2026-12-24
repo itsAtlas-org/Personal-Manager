@@ -475,11 +475,12 @@ and sends through `google_io`. AI editing (Stage 4) is a deliberate design of
 its own, with the user approving each change before it is sent, and it changes this entry and the
 fence on purpose rather than routing around them.
 
-**Apple (iCloud) calendars are read-only.** `calendar_icloud.rs` asks through `dav::Client`, which
-has PROPFIND, REPORT and GET and no write verb, so there is nothing for the fence to guard yet: an
-iCloud row's `edit_block` is the read-only one, and the change-check command writes only PM's mirror
-and its own copy of the event files. Writing to iCloud would be a new write path that changes this
-entry and the fence on purpose.
+**Apple (iCloud) calendars are read-only.** `calendar_icloud.rs` asks through `dav::Client` with
+PROPFIND, REPORT and GET only: the client's one function that writes is for the contacts sender, and
+the contacts write fence lets no other file name it (I-40). An iCloud calendar row's `edit_block` is
+the read-only one, and the change-check command writes only PM's mirror and its own copy of the event
+files. Writing to an iCloud calendar would be a new write path that changes this entry and the fence
+on purpose.
 
 ### I-23 · Nothing in the page parses HTML or writes an HTML string into it — **Enforced**
 
@@ -1140,14 +1141,9 @@ build offers the section only on an operating system whose live test passed
 
 ### I-40 · Contact writes to a linked account have one path per provider, and nothing on a model path reaches it — **Enforced**
 
-**Per provider.** The paragraphs below are Google's. Apple (iCloud) Contacts are linked the same way and
-guarded by the same fence, and today PM only reads them: `dav/` has no write verb at all (PROPFIND,
-REPORT and GET), so there is no Apple write path yet. When one arrives it is a separately named
-function that only the iCloud contacts sender may call, with the same rule as Google's: the fence
-names it, nothing on a model path or in a mod reaches it, and a dev build refuses it outside
-`PM_CONTACTS_WRITE_ALLOW`. Until then the fence already keeps `dav::`, the `icloud.com` host,
-`people_icloud`, `icloud_accounts` and the Apple commands off every model path, mod and the MCP
-server, and holds the Apple files to the address-book allow-list. The app-specific password is I-42's.
+**Per provider, one path each.** Google's is the next paragraph, Apple's the one after it, and what they
+share follows: both are off until the user turns sending on for the account, both send only what the
+outbound pass finds marked, and one fence holds them.
 
 PM changes the user's real Google Contacts (Contacts PR B: updates, creates, deletes and label
 changes under their own sign-in) through one path. `contacts_io::Sender`, private to
@@ -1162,12 +1158,38 @@ every change unless `PM_CONTACTS_WRITE_ALLOW` names one Google label, and then o
 (and groups it names) may change; that check is at the sender, so no caller can skip it. What is
 sent is built by the pure `people_google::plan` from a fresh read of the contact (R1), a change
 Google made meanwhile is a conflict and never overwritten (R2), and PM's copy of Google's contact is
-written only from Google's reply (R3). The webview's wrappers (answers, the switch, what waits) only
-queue work in the store, are imported only by `useContactsWrites.ts`, and nothing is sent until the
-outbound pass finds the account's sending On. No module that calls a model, no mod's Rust and not
-the MCP server names any of it, sends an authorised Google request, holds the People API URL, or
-names the address book (`people::`, `commands::people`: E13); and no other module holds that URL
-beside anything that could send more than a read. `scripts/check-contacts-write-fence.mjs`
+written only from Google's reply (R3).
+
+PM changes the user's real iCloud Contacts (updates, creates and deletes, and its lists while the
+account keeps them in sync) by writing whole cards, so the path is narrower still. The DAV client has one function that changes
+anything, `dav::Client::write_to_icloud` (PUT and DELETE; there is no other verb), and only
+`contacts_sync/icloud_io.rs`, private to the sync, may name it; only `contacts_sync/outbound_icloud.rs`
+takes that sender. Every write is conditional: a new card only where nothing is, a change or a delete
+only of the version just read, and never `If-Match: *`. A card is changed on the text Apple has just
+sent (`people_icloud::patch`), line by line: every line PM doesn't model goes back byte for byte, and
+after each change the text is read back and must say what it said plus that change, or the change is
+undone and the user is asked. No answer, or a server error, is never taken for "nothing happened": the
+card is read before PM believes either. An iCloud list is a card that names its members, sent by
+`contacts_sync/outbound_icloud/lists.rs` through the same sender and changed by the same rule
+(`people_icloud::lists`): its name, and the lines of the people PM's user put on it or took off it.
+Every other member stays, whether PM knows them or not. A dev build refuses every change unless
+`PM_CONTACTS_WRITE_ALLOW` names a list of that Apple account, and then only that list, people in it and
+new people who carry its label may change, checked at the sender. The app-specific password is I-42's.
+
+**No contact is deleted on an old promise, at either provider.** A delete needs the user's tick, then a
+fresh read whose version is the one PM last agreed with (or the one the user has since said to delete
+anyway), and only then goes. Any other version sends nothing and asks (`people::deletes::judge`, the one
+check both passes make), and a contact PM can no longer read as anybody is never deleted at all. iCloud deletes a contact whatever condition the request carries, so the read is
+what protects it. The iCloud list of a label deleted in PM goes by the same rule
+(`people::outbox::ListCheck`).
+
+The webview's wrappers (answers, the switch, what waits) only queue work in the store, are imported
+only by `useContactsWrites.ts`, and nothing is sent until the outbound pass finds the account's sending
+On. No module that calls a model, no mod's Rust and not the MCP server names any of it, sends an
+authorised Google request, holds the People API URL or the `icloud.com` host, names the DAV client, the
+Apple account code (`icloud_accounts`, `people_icloud`) or the Apple commands, or names the address book
+(`people::`, `commands::people`: E13); and no other module holds Google's URL beside anything that could
+send more than a read. `scripts/check-contacts-write-fence.mjs`
 (`just contacts-write-fence`) and an `eslint.config.js` import rule fail the build when any of that
 slips, and the fence checks its own lists of commands and wrappers against contacts_google.rs,
 ipc.ts and the ESLint rule. It also denies by default: only the modules on its
@@ -1185,9 +1207,10 @@ deletes real Google contacts is not something a user can take back.
 
 **Co-signers.** A new write is a command in `contacts_google.rs` with a wrapper in `ipc.ts`, added to
 the fence's `WRITE_COMMANDS` and the ESLint rule (the fence fails until it is), and a new kind of
-request goes through `contacts_io` and a plan in `people_google::plan`. A PM write to a field Google
-holds marks the person's Google link for sending (`people::outbox`), and the sync's own apply path
-never does. Anything on a model path, in a mod or on the MCP server that wants contacts is a
+request goes through `contacts_io` and a plan in `people_google::plan`, or for Apple through
+`icloud_io::Sender` and `people_icloud`. A PM write to a field a provider holds marks the person's links
+for sending (`people::outbox`). The sync's own apply path never marks the link it applies: it marks only
+the person's other links, so a change from one account goes on to the other. Anything on a model path, in a mod or on the MCP server that wants contacts is a
 deliberate design of its own that changes this entry and the fence on purpose rather than routing
 around them.
 

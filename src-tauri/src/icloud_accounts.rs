@@ -17,8 +17,9 @@
 //! lowercased Apple ID): [`SYNC_KEY`], [`WRITING_KEY`], [`WRITE_GRANTED_KEY`], [`COPIED_KEY`],
 //! [`PAUSED_KEY`] and [`LISTS_KEY`]. The
 //! Apple ID is the key everywhere, so an Apple ID that is also a Google address never meets Google's
-//! entry for it. Reading is all there is for now: PM sends nothing to iCloud, so the writing keys are
-//! only here for the account to be complete.
+//! entry for it. Sending PM's changes is a switch of PM's own for Contacts, off until the user turns it
+//! on ([`choose_sending`]): Apple has no permission to ask for, since the password opens all of it.
+//! Calendars are only read.
 //!
 //! The Calendar service is a `connector_sources` row `icloudcal:<apple id>` (service `calendar`) with
 //! its calendars in the same `calendars` table as every provider's, read-only, and its calendar home
@@ -39,6 +40,7 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
 use crate::calendar::{self, SERVICE as CALENDAR};
+use crate::calendar_editing::Choice;
 use crate::calendar_icloud;
 use crate::contacts_accounts::{self, Acct, SyncMode, SERVICE as CONTACTS};
 use crate::dav::{self, DavError};
@@ -57,7 +59,7 @@ pub const CALENDAR_ID_PREFIX: &str = "icloudcal:";
 
 /// `settings` key: `{ "<apple id>": "once" | "live" }`. An account that isn't listed is not synced.
 pub const SYNC_KEY: &str = "icloud_contacts_sync";
-/// `settings` key: `{ "<apple id>": "on" | "paused" }`. Sending is PM's own switch, not built yet.
+/// `settings` key: `{ "<apple id>": "on" | "paused" }`. An account that isn't listed has sending off.
 pub const WRITING_KEY: &str = "icloud_contacts_writing";
 /// `settings` key: the Apple IDs that ever allowed PM to change their contacts, as a JSON list.
 pub const WRITE_GRANTED_KEY: &str = "icloud_contacts_write_granted";
@@ -354,11 +356,11 @@ pub fn settle_calendar_removed(conn: &Connection, apple_id: &str) -> Result<()> 
 // --- the Contacts row and its settings ------------------------------------------------------------------
 
 /// What linking writes to the store, in the caller's one guard: the account's row (reset to `ok`) and
-/// mode, its sending choice gone (nothing sends yet) and, when the last copy could no longer describe
-/// the account, that note gone too: a new link's own state is what the status should read, and not the
-/// date and skipped count of a copy made under an earlier one. Same rule as Google's: an account with
-/// no row before this link (new, or let go of) or Copy once, whose pass is always a full one and writes
-/// the note again.
+/// mode, its sending choice gone (a link asks for reading, as Google's does) and, when the last copy
+/// could no longer describe the account, that note gone too: a new link's own state is what the status
+/// should read, and not the date and skipped count of a copy made under an earlier one. Same rule as
+/// Google's: an account with no row before this link (new, or let go of) or Copy once, whose pass is
+/// always a full one and writes the note again.
 pub fn record_link(conn: &Connection, apple_id: &str, mode: SyncMode) -> Result<()> {
     let this = acct(apple_id);
     let was_linked = contacts_accounts::is_linked_for(conn, this)?;
@@ -370,6 +372,29 @@ pub fn record_link(conn: &Connection, apple_id: &str, mode: SyncMode) -> Result<
         contacts_accounts::set_full_sync_for(conn, this, None)?;
     }
     Ok(())
+}
+
+/// Turn sending PM's changes to the account on, or off again. Only a Keep in sync account sends. Off is
+/// `paused`, not no choice, so the account still says that the user once turned it on.
+pub fn choose_sending(conn: &Connection, apple_id: &str, on: bool) -> Result<()> {
+    let this = acct(apple_id);
+    if !contacts_accounts::is_linked_for(conn, this)?
+        || contacts_accounts::sync_mode_for(conn, this)? != Some(SyncMode::Live)
+    {
+        return Err(Error::Other(
+            "Sending your changes to iCloud works with Keep in sync. Link this Apple account with \
+             Keep in sync first."
+                .into(),
+        ));
+    }
+    if on {
+        contacts_accounts::set_writing_choice_for(conn, this, Some(Choice::On))?;
+        contacts_accounts::mark_write_granted_for(conn, this)
+    } else if contacts_accounts::writing_choice_for(conn, this)?.is_some() {
+        contacts_accounts::set_writing_choice_for(conn, this, Some(Choice::Paused))
+    } else {
+        Ok(())
+    }
 }
 
 /// Reconnect after a refused or lost password: the account's rows are `ok` again. Returns whether
@@ -598,7 +623,6 @@ impl AppleRead {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::calendar_editing::Choice;
     use crate::contacts_accounts::FullSync;
     use crate::dav::client::fake::{client, reply, ScriptedHops};
 
@@ -804,6 +828,27 @@ mod tests {
         assert!(contacts_accounts::full_syncs_of(&conn, PROVIDER)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn sending_is_a_switch_of_pms_own_for_an_account_kept_in_sync() {
+        let (_dir, conn) = store();
+        let this = acct(ID);
+        let choice = || contacts_accounts::writing_choice_for(&conn, this).unwrap();
+        let refused = choose_sending(&conn, ID, true).unwrap_err().to_string();
+        assert!(refused.contains("Keep in sync"), "{refused}");
+        record_link(&conn, ID, SyncMode::Once).unwrap();
+        assert!(choose_sending(&conn, ID, true).is_err());
+        record_link(&conn, ID, SyncMode::Live).unwrap();
+        // Off until it is turned on, and turning off what never was on chooses nothing.
+        choose_sending(&conn, ID, false).unwrap();
+        assert_eq!(choice(), None);
+        choose_sending(&conn, " Ramit@Example.org ", true).unwrap();
+        assert_eq!(choice(), Some(Choice::On));
+        choose_sending(&conn, ID, false).unwrap();
+        assert_eq!(choice(), Some(Choice::Paused));
+        // A Google account at the same address is not switched with it.
+        assert_eq!(contacts_accounts::writing_choice(&conn, ID).unwrap(), None);
     }
 
     #[test]
@@ -1030,21 +1075,28 @@ mod tests {
     }
 
     #[test]
-    fn contacts_accounts_sees_an_apple_account_and_reads_its_sending_as_off() {
+    fn contacts_accounts_sees_an_apple_account_and_reads_its_sending_from_the_switch() {
+        use crate::calendar_editing::EditingStatus;
         let (_dir, conn) = store();
         record_link(&conn, ID, SyncMode::Live).unwrap();
-        // A stale choice (a store written by something newer) never turns an Apple account's sending on.
-        contacts_accounts::set_writing_choice_for(&conn, acct(ID), Some(Choice::On)).unwrap();
-        let read = contacts_accounts::AccountsRead::read(&conn).unwrap();
-        let one = read.one(acct(ID), |_| Some(None)).unwrap();
+        let read = || {
+            let read = contacts_accounts::AccountsRead::read(&conn).unwrap();
+            // The password holds no scope, and none is asked for.
+            read.one(acct(ID), |_| Some(None)).unwrap()
+        };
+        let one = read();
         assert_eq!(one.provider, "icloud");
         assert_eq!(one.mode, Some(SyncMode::Live));
         assert!(one.signed_in && !one.needs_reconnect);
-        assert_eq!(one.sending, crate::calendar_editing::EditingStatus::Off);
+        assert_eq!(one.sending, EditingStatus::Off);
+        choose_sending(&conn, ID, true).unwrap();
+        assert_eq!(read().sending, EditingStatus::On);
+        choose_sending(&conn, ID, false).unwrap();
+        assert_eq!(read().sending, EditingStatus::Paused);
         // No password in the keychain is Reconnect, as for a restored vault.
+        let read = contacts_accounts::AccountsRead::read(&conn).unwrap();
         let none = read.one(acct(ID), |_| None).unwrap();
         assert!(!none.signed_in && none.needs_reconnect);
-        assert!(!crate::contacts_sync::outbound::sending_on(&conn, acct(ID), None).unwrap());
     }
 
     #[test]

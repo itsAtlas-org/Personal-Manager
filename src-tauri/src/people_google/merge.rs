@@ -8,9 +8,9 @@
 //! Pure: no DB, no network, and no clock (`now` comes in).
 //!
 //! - **Single values** (each name part, the birthday, notes, the star) compare as values.
-//! - **Lists** (every detail kind, and the labels) pair items by (kind, `value_key`) as a multiset in
-//!   order of appearance. A PM row with a non-empty `src_key` pairs by that instead, so a value PM
-//!   edited still pairs with the item it came from. A pair is compared attribute by attribute (the
+//! - **Lists** (every detail kind, and the labels) pair items by (kind, `value_key`) as a multiset, those
+//!   most alike first and then in order of appearance. A PM row with a non-empty `src_key` pairs by that
+//!   instead, so a value PM edited still pairs with the item it came from. A pair is compared attribute by attribute (the
 //!   value, the label, each key of `parts`, the dates and the current flag of a job or school, and
 //!   whether it is the primary one). Position is never compared, only primary or not.
 //! - **Outcomes.** The other side changed, PM didn't: [`Apply`] it to PM. PM changed, the other side
@@ -106,6 +106,186 @@ impl Single {
             Single::Starred => starred.then(|| "1".to_string()),
         }
     }
+
+    /// Put a value on a card, which has no star.
+    fn set(self, card: &mut Card, value: Option<String>) {
+        let text = match self {
+            Single::GivenName => &mut card.given_name,
+            Single::MiddleName => &mut card.middle_name,
+            Single::FamilyName => &mut card.family_name,
+            Single::NamePrefix => &mut card.name_prefix,
+            Single::NameSuffix => &mut card.name_suffix,
+            Single::Notes => &mut card.notes,
+            Single::BornOn => {
+                card.born_on = value;
+                return;
+            }
+            Single::Starred => return,
+        };
+        *text = value.unwrap_or_default();
+    }
+}
+
+/// The base to merge against when PM's last write went unanswered. `sent` is what the contact says if
+/// it arrived, `agreed` what the two agreed on before it, `now` what the contact says, `pm` what PM does.
+///
+/// It is judged field by field (a kind of detail is one field), because the contact may have changed at
+/// the provider since as well:
+///
+/// - **What says there what PM sent is agreed on.** Against the older copy it would read as a change
+///   somebody made there: a question about PM's own words once PM edits the field again, and PM's
+///   edit undone without a word when it goes back to what the field said before.
+/// - **What says something else again** can't be told apart from a write that never arrived, and both
+///   sides may have spoken: the older copy stays the base, so a difference is a question. Where PM
+///   has gone back to that copy it would read as PM having nothing to say, so there what was sent is
+///   the base.
+///
+/// With it come the items of the agreed copy that are, in this base, the ones PM sent in their place: PM's
+/// rows are still paired with what they were, and are the caller's to pair anew.
+pub fn base_after(agreed: &Card, sent: &Card, now: &Card, pm: &Card) -> (Card, Vec<Renamed>) {
+    let mut base = agreed.clone();
+    let mut renamed = Vec::new();
+    if now.display_name == sent.display_name {
+        base.display_name.clone_from(&sent.display_name);
+    }
+    for f in Single::ALL.into_iter().filter(|f| *f != Single::Starred) {
+        let of = |card: &Card| f.get(card, false);
+        let (was, put, there) = (of(agreed), of(sent), of(now));
+        if there == put || (there != was && of(pm) == was) {
+            f.set(&mut base, put);
+        }
+    }
+    let kinds: BTreeSet<&str> = [agreed, sent]
+        .iter()
+        .flat_map(|c| c.details.iter().map(|d| d.kind.as_str()))
+        .collect();
+    let of = |card: &Card, kind: &str| -> Vec<CardDetail> {
+        let details = card.details.iter().filter(|d| d.kind == kind);
+        details.cloned().collect()
+    };
+    base.details.clear();
+    for kind in kinds {
+        let (was, put, there, mine) = (
+            of(agreed, kind),
+            of(sent, kind),
+            of(now, kind),
+            of(pm, kind),
+        );
+        let (new, old) = (less(&put, &was), less(&was, &put));
+        let arrived = match (new.is_empty(), old.is_empty()) {
+            // At most their order was changed, and which comes first is part of what they say.
+            (true, true) => there == put,
+            _ => less(&new, &there).is_empty() && !old.iter().any(|d| there.contains(d)),
+        };
+        let key = |d: &CardDetail| value_key(kind, &d.value, d.parts.as_ref());
+        // One item changed into another: the only case where which became which is plain.
+        let edited = match (&old[..], &new[..]) {
+            ([was], [put]) if key(was) != key(put) => Some(Renamed {
+                kind: kind.to_string(),
+                was: key(was),
+                now: key(put),
+            }),
+            _ => None,
+        };
+        if arrived {
+            base.details.extend(put);
+            renamed.extend(edited);
+            continue;
+        }
+        // Something PM took out, or changed, and has again.
+        let back = |d: &CardDetail| {
+            old.contains(d) && !there.contains(d) && mine.iter().any(|m| key(m) == key(d))
+        };
+        if edited.is_some() && back(&old[0]) {
+            base.details.push(new[0].clone());
+            renamed.extend(edited);
+        }
+        base.details.extend(was.into_iter().filter(|d| !back(d)));
+    }
+    (base, renamed)
+}
+
+/// An item PM sent without hearing back that isn't there, and the one that is instead ([`changed_unheard`]).
+pub struct Instead {
+    pub kind: String,
+    /// The key of PM's item, as it was sent.
+    pub key: String,
+    pub theirs: CardDetail,
+}
+
+impl Instead {
+    /// The question about it. `pm` is what PM's item says now, if PM still has it.
+    pub fn question(&self, pm: Option<&CardDetail>, now: &str) -> Conflict {
+        Conflict {
+            field: self.kind.clone(),
+            item_key: Some(self.key.clone()),
+            attribute: None,
+            pm: pm.map_or(Value::Null, item_json),
+            google: item_json(&self.theirs),
+            seen_at: now.to_string(),
+            unwritable: false,
+        }
+    }
+}
+
+/// The items PM's unanswered write (`sent`) added that the contact has with their value edited. `agreed`,
+/// `now` and `pm` are as for [`base_after`]. Nothing was ever agreed about such an item, so the merge would
+/// take it for two, one added on each side; and nobody can tell an edit made there from an older item that
+/// is back. Both sides have spoken, as with a single value: the caller asks.
+pub fn changed_unheard(agreed: &Card, sent: &Card, now: &Card, pm: &Card) -> Vec<Instead> {
+    let mut out = Vec::new();
+    for kind in MAPPED_KINDS {
+        let of = |card: &'_ Card| -> Vec<(String, CardDetail)> {
+            let details = card.details.iter();
+            let details = details.filter(|d| d.kind == *kind && !is_as_written(d));
+            details
+                .map(|d| (value_key(kind, &d.value, d.parts.as_ref()), d.clone()))
+                .collect()
+        };
+        let (was, put, there, mine) = (of(agreed), of(sent), of(now), of(pm));
+        let has = |items: &[(String, CardDetail)], key: &str| items.iter().any(|(k, _)| k == key);
+        // An agreed item that has gone from either could be what the new one was, and the agreed copy
+        // tells what became of it.
+        if !was.iter().all(|(k, _)| has(&put, k) && has(&there, k)) {
+            continue;
+        }
+        let lost: Vec<_> = put.iter().filter(|(k, _)| !has(&there, k)).collect();
+        let new = there
+            .iter()
+            .filter(|(k, _)| !has(&put, k) && !has(&mine, k));
+        let new: Vec<&CardDetail> = new.map(|(_, d)| d).collect();
+        let was_sent: Vec<&CardDetail> = lost.iter().map(|(_, d)| d).collect();
+        let edits = edits_of(kind, &was_sent, &new);
+        for ((key, _), at) in lost.iter().zip(edits) {
+            out.extend(at.map(|at| Instead {
+                kind: kind.to_string(),
+                key: key.clone(),
+                theirs: new[at].clone(),
+            }));
+        }
+    }
+    out
+}
+
+/// An item of the agreed copy, by its key, that is now the item with another ([`base_after`]).
+pub struct Renamed {
+    pub kind: String,
+    pub was: String,
+    pub now: String,
+}
+
+/// `a` without the items of `b`, each taken away once.
+fn less(a: &[CardDetail], b: &[CardDetail]) -> Vec<CardDetail> {
+    let mut b: Vec<&CardDetail> = b.iter().collect();
+    let mut left = a.to_vec();
+    left.retain(|d| match b.iter().position(|x| *x == d) {
+        Some(at) => {
+            b.swap_remove(at);
+            false
+        }
+        None => true,
+    });
+    left
 }
 
 /// One question the merge could not answer: both sides changed a field or an item differently.
@@ -122,6 +302,27 @@ pub struct Conflict {
     pub pm: Value,
     pub google: Value,
     pub seen_at: String,
+    /// Not two edits, but a change of PM's that can't be written without losing something at the
+    /// provider: kept in PM, it stays there ([`crate::people::outbox::kept_in_pm`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unwritable: bool,
+}
+
+impl Conflict {
+    /// Whether two questions are about the same change to the same thing: PM's side and the
+    /// provider's both say what they did.
+    pub fn same_question(&self, other: &Conflict) -> bool {
+        // Nothing and an empty text are one answer: a single field is written either way.
+        let said = |v: &Value| match v.as_str() {
+            Some("") => Value::Null,
+            _ => v.clone(),
+        };
+        self.field == other.field
+            && self.item_key == other.item_key
+            && self.attribute == other.attribute
+            && said(&self.pm) == said(&other.pm)
+            && said(&self.google) == said(&other.google)
+    }
 }
 
 /// A change to make to PM's person.
@@ -206,15 +407,17 @@ pub struct Outcome {
 
 impl Outcome {
     /// The PM rows whose `src_key` must stay as it is after this merge: those held by an open item
-    /// conflict, and those with a send still pending (an edit not yet written to Google, or an
-    /// add). Resetting a pending edit's `src_key` to its new value would stop it pairing with the
-    /// Google item it came from, and the next merge would send a removal plus an addition, which
-    /// drops every attribute of the Google item PM does not model. Every other row's `src_key`
-    /// becomes its current `value_key` after the agreement. Sorted, without repeats.
+    /// conflict, and those with an edit not yet written to Google. Resetting a pending edit's `src_key`
+    /// to its new value would stop it pairing with the Google item it came from, and the next merge
+    /// would send a removal plus an addition, which drops every attribute of the Google item PM does not
+    /// model. Every other row's `src_key` becomes its current `value_key` after the agreement. So does
+    /// that of a row still to be added, which is no item of Google's: an older `src_key` left on it for as
+    /// long as it isn't sent (for good, for what a provider has no place for) would one day pair it with
+    /// another item that has come to say what it once did. Sorted, without repeats.
     pub fn keep_src_rows(&self) -> Vec<usize> {
         let mut rows: BTreeSet<usize> = self.frozen_rows.iter().copied().collect();
         for s in &self.send {
-            if let Send::EditItem { row, .. } | Send::AddItem { row, .. } = s {
+            if let Send::EditItem { row, .. } = s {
                 rows.insert(*row);
             }
         }
@@ -327,7 +530,8 @@ fn attrs_of(kind: &str, it: &Item) -> BTreeMap<String, String> {
     attrs_for(kind, &it.d, it.primary)
 }
 
-fn attrs_for(kind: &str, d: &CardDetail, primary: bool) -> BTreeMap<String, String> {
+/// [`attrs_of`] a detail on its own: what the merge compares two of them by.
+pub(crate) fn attrs_for(kind: &str, d: &CardDetail, primary: bool) -> BTreeMap<String, String> {
     let mut m = BTreeMap::new();
     if kind == LABEL_KIND {
         return m;
@@ -382,10 +586,28 @@ fn attrs_for(kind: &str, d: &CardDetail, primary: bool) -> BTreeMap<String, Stri
 /// twin of a lost one rather than something unrelated that happens to be new.
 fn value_edit_of(kind: &str, a: &CardDetail, b: &CardDetail) -> bool {
     let (ma, mb) = (attrs_for(kind, a, false), attrs_for(kind, b, false));
+    // An address is its parts: they are its value.
+    let is_value = |k: &str| k == "value" || (kind == "address" && k.starts_with("parts."));
     ma.keys()
         .chain(mb.keys())
-        .filter(|k| *k != "value" && *k != "primary")
+        .filter(|k| !is_value(k) && *k != "primary")
         .all(|k| attr_text(&ma, k) == attr_text(&mb, k))
+}
+
+/// Which of `new` each of `lost` is with its value edited: the only one like it, where no other of `lost` is
+/// like that one too. Of two numbers with one label, which became which would be a guess.
+fn edits_of(kind: &str, lost: &[&CardDetail], new: &[&CardDetail]) -> Vec<Option<usize>> {
+    // A label has no attributes to tell it by: it is always one removed and one added.
+    if kind == LABEL_KIND {
+        return vec![None; lost.len()];
+    }
+    let edit = |old: &&CardDetail| {
+        let mut like = (0..new.len()).filter(|&at| value_edit_of(kind, old, new[at]));
+        let at = like.next().xor(like.next())?;
+        let rivals = lost.iter().filter(|l| value_edit_of(kind, l, new[at]));
+        (rivals.count() == 1).then_some(at)
+    };
+    lost.iter().map(edit).collect()
 }
 
 fn attr_text(m: &BTreeMap<String, String>, attr: &str) -> String {
@@ -402,6 +624,43 @@ fn edited(kind: &str, a: &Item, b: &Item) -> bool {
         .chain(mb.keys())
         .filter(|k| *k != "primary")
         .any(|k| attr_text(&ma, k) != attr_text(&mb, k))
+}
+
+/// How much alike two items must be to be taken for one: the closest first, so that of two with the same
+/// key (one number under two labels) each is taken for itself, wherever the other side has put it.
+const CLOSEST_FIRST: [fn(&str, &Item, &Item) -> bool; 3] = [
+    |kind, a, b| !edited(kind, a, b),
+    |_, a, b| fold_key(&a.d.label) == fold_key(&b.d.label),
+    |_, _, _| true,
+];
+
+/// Which of `side`'s items (but those in `skip`) each of the base's is: by the key it is paired by,
+/// then, for one paired by a `src_key` the base has no item for, by its own. In order of appearance
+/// among those as much alike.
+fn pair_with_base(
+    kind: &str,
+    b: &[Item],
+    side: &[Item],
+    skip: &HashSet<usize>,
+) -> Vec<Option<usize>> {
+    let mut of_base: Vec<Option<usize>> = vec![None; b.len()];
+    let mut left: Vec<usize> = (0..side.len()).filter(|i| !skip.contains(i)).collect();
+    for by_own_key in [false, true] {
+        for alike in CLOSEST_FIRST {
+            left.retain(|&i| {
+                let it = &side[i];
+                let key = if by_own_key { &it.key } else { it.pair_key() };
+                let hit = (0..b.len()).find(|&bi| {
+                    of_base[bi].is_none() && b[bi].key == *key && alike(kind, &b[bi], it)
+                });
+                if let Some(bi) = hit {
+                    of_base[bi] = Some(i);
+                }
+                hit.is_none()
+            });
+        }
+    }
+    of_base
 }
 
 /// Copy one attribute from `src` onto `dst`.
@@ -614,6 +873,7 @@ fn merge_single(
             pm: text_value(&p),
             google: text_value(&g),
             seen_at: ctx.now.to_string(),
+            unwritable: false,
         });
     }
 }
@@ -666,64 +926,52 @@ fn merge_kind(ctx: &mut Ctx<'_>, kind: &str, b: &[Item], p: &[Item], g: &[Item])
         }
     }
 
-    // 2. Pair each side's items with the base's, in order of appearance.
-    let mut taken_p = vec![false; b.len()];
-    let mut taken_g = vec![false; b.len()];
-    let mut p_of_base: Vec<Option<usize>> = vec![None; b.len()];
-    let mut g_of_base: Vec<Option<usize>> = vec![None; b.len()];
-    let mut p_paired = vec![false; p.len()];
-    let mut g_paired = vec![false; g.len()];
-    for (i, it) in p.iter().enumerate() {
-        if skip_p.contains(&i) {
-            continue;
-        }
-        let hit = b
-            .iter()
-            .enumerate()
-            .position(|(bi, x)| !taken_p[bi] && x.key == it.pair_key())
-            .or_else(|| {
-                (!it.src.is_empty())
-                    .then(|| {
-                        b.iter()
-                            .enumerate()
-                            .position(|(bi, x)| !taken_p[bi] && x.key == it.key)
-                    })
-                    .flatten()
-            });
-        if let Some(bi) = hit {
-            taken_p[bi] = true;
-            p_of_base[bi] = Some(i);
-            p_paired[i] = true;
-        }
-    }
-    for (i, it) in g.iter().enumerate() {
-        if skip_g.contains(&i) {
-            continue;
-        }
-        if let Some(bi) = b
-            .iter()
-            .enumerate()
-            .position(|(bi, x)| !taken_g[bi] && x.key == it.key)
-        {
-            taken_g[bi] = true;
-            g_of_base[bi] = Some(i);
-            g_paired[i] = true;
-        }
-    }
+    // 2. Pair each side's items with the base's.
+    let p_of_base = pair_with_base(kind, b, p, &skip_p);
+    let g_of_base = pair_with_base(kind, b, g, &skip_g);
 
     // 3. Items on both sides that the base never had: the same new item agrees.
-    let p_new: Vec<usize> = (0..p.len())
-        .filter(|i| !p_paired[*i] && !skip_p.contains(i))
-        .collect();
-    let mut g_new: Vec<usize> = (0..g.len())
-        .filter(|i| !g_paired[*i] && !skip_g.contains(i))
-        .collect();
-    let mut p_lonely: Vec<usize> = Vec::new();
+    let new = |side: &[Item], paired: &[Option<usize>], skip: &HashSet<usize>| -> Vec<usize> {
+        let new = (0..side.len()).filter(|i| !paired.contains(&Some(*i)) && !skip.contains(i));
+        new.collect()
+    };
+    let mut p_lonely = new(p, &p_of_base, &skip_p);
+    let mut g_new = new(g, &g_of_base, &skip_g);
     let mut agreed: Vec<(usize, usize)> = Vec::new();
-    for pi in p_new {
-        match g_new.iter().position(|gi| g[*gi].key == p[pi].key) {
-            Some(at) => agreed.push((pi, g_new.remove(at))),
-            None => p_lonely.push(pi),
+    for alike in CLOSEST_FIRST {
+        p_lonely.retain(|&pi| {
+            let same = |gi: &usize| g[*gi].key == p[pi].key && alike(kind, &p[pi], &g[*gi]);
+            let hit = g_new.iter().position(same);
+            agreed.extend(hit.map(|at| (pi, g_new.remove(at))));
+            hit.is_none()
+        });
+    }
+
+    // Google's replacement for an item it lost is offered only when it is plainly one ([`edits_of`]):
+    // the new Google items PM has no match for are, one for one, the lost items with their value edited.
+    // Any item Google lost while PM still has it could be the one a new item replaces, edited or not,
+    // so all of them count. Anything else stays in `g_new` and reaches PM as an ordinary addition, so an
+    // unrelated new Google item is never held in a conflict (and, after "Keep PM's", never read as
+    // something PM removed and sent back as a deletion).
+    let mut replaced: Vec<Option<usize>> = vec![None; b.len()];
+    {
+        let of_pm = |gi: usize| p.iter().any(|x| x.key == g[gi].key);
+        let new: Vec<usize> = g_new.iter().copied().filter(|gi| !of_pm(*gi)).collect();
+        let same_there = |pi: usize| g_new.iter().any(|gi| g[*gi].key == p[pi].key);
+        let gone = |bi: &usize| g_of_base[*bi].is_none();
+        let lost: Vec<usize> = (0..b.len())
+            .filter(|bi| gone(bi) && p_of_base[*bi].is_some_and(|pi| !same_there(pi)))
+            .collect();
+        // Of several, one could also be what became of an item PM has no longer, or is asking about.
+        let certain =
+            lost.len() < 2 || !(0..b.len()).any(|bi| gone(&bi) && p_of_base[bi].is_none());
+        let was: Vec<&CardDetail> = lost.iter().map(|&bi| &b[bi].d).collect();
+        let is: Vec<&CardDetail> = new.iter().map(|&gi| &g[gi].d).collect();
+        let edits = edits_of(kind, &was, &is);
+        if certain && lost.len() == new.len() && edits.iter().all(Option::is_some) {
+            for (bi, at) in lost.iter().zip(edits) {
+                replaced[*bi] = at.map(|at| new[at]);
+            }
         }
     }
 
@@ -754,34 +1002,8 @@ fn merge_kind(ctx: &mut Ctx<'_>, kind: &str, b: &[Item], p: &[Item], g: &[Item])
                         &skip_attr,
                     );
                 } else {
-                    // Google's replacement is offered only when it is plainly one: it is the only
-                    // new Google item left that PM has no match for, and it is the lost item with
-                    // its value edited. Anything else stays in `g_new` and reaches PM as an
-                    // ordinary addition, so an unrelated new Google item is never held in a
-                    // conflict (and, after "Keep PM's", never read as something PM removed and
-                    // sent back as a deletion).
-                    let unmatched: Vec<usize> = g_new
-                        .iter()
-                        .copied()
-                        .filter(|gi| !p.iter().any(|x| x.key == g[*gi].key))
-                        .collect();
-                    // Any other base item Google lost while PM still has it could be the one the
-                    // new Google item replaces, edited or not, so the new item is not offered.
-                    let rivals = (0..b.len())
-                        .filter(|j| *j != bi && g_of_base[*j].is_none() && p_of_base[*j].is_some())
-                        .count();
-                    let replacement = match unmatched.as_slice() {
-                        // A label has no attributes to carry over: it is always remove + add.
-                        [only]
-                            if kind != LABEL_KIND
-                                && rivals == 0
-                                && value_edit_of(kind, &bitem.d, &g[*only].d) =>
-                        {
-                            g_new.retain(|gi| gi != only);
-                            Some(*only)
-                        }
-                        _ => None,
-                    };
+                    let replacement = replaced[bi];
+                    g_new.retain(|gi| Some(*gi) != replacement);
                     if !edited(kind, &p[pi], bitem) {
                         // PM left it alone. Google edited its key (an address's street, an
                         // e-mail's text): that is the same row edited, so PM's row (its dates and
@@ -810,6 +1032,7 @@ fn merge_kind(ctx: &mut Ctx<'_>, kind: &str, b: &[Item], p: &[Item], g: &[Item])
                         pm: item_json(&p[pi].d),
                         google: replacement.map_or(Value::Null, |gi| item_json(&g[gi].d)),
                         seen_at: ctx.now.to_string(),
+                        unwritable: false,
                     });
                 }
             }
@@ -827,6 +1050,7 @@ fn merge_kind(ctx: &mut Ctx<'_>, kind: &str, b: &[Item], p: &[Item], g: &[Item])
                         pm: Value::Null,
                         google: item_json(&g[gi].d),
                         seen_at: ctx.now.to_string(),
+                        unwritable: false,
                     });
                 }
             }
@@ -932,6 +1156,7 @@ fn merge_attrs(
                 pm: json!(pv),
                 google: json!(gv),
                 seen_at: ctx.now.to_string(),
+                unwritable: false,
             });
         }
     }

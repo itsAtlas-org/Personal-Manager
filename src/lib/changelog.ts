@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.232.0-alpha",
+    date: "2026-12-24",
+    highlights: [
+      "PM can now send your changes to iCloud Contacts. Turn it on for an Apple account in Settings, and your edits, new people, deletes and lists follow. If something changed on your iPhone meanwhile, PM asks instead of writing over it.",
+      "A person's record now says where things are kept: anything that isn't in all of PM, Google and iCloud says so beside it, and the editor tells you before you save when an account has no place for something.",
+      "Google Contacts syncing is steadier when a connection drops halfway: no more second copies of a label or a contact after a rename, a merge, or switching someone off and on again.",
+      "Correct one word of a street, here or in Google, and it stays one edit of the same address. If both sides changed the street, PM asks you once which to keep.",
+    ],
+  },
+  {
     version: "3.231.2-alpha",
     date: "2026-12-24",
     highlights: [

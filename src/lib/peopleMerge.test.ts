@@ -14,7 +14,7 @@ import {
   incompleteLine,
   mergeBody,
   mergeExtrasLine,
-  mergeGoogleLine,
+  mergeUpdatesLine,
   mergedNotice,
   nothingDiffersLine,
   reasonLabels,
@@ -53,6 +53,7 @@ function report(over: Partial<DupesReport> = {}): DupesReport {
     cut_short: false,
     scanned: 0,
     google_links: 0,
+    icloud_links: 0,
     ...over,
   };
 }
@@ -165,14 +166,28 @@ describe("the dialog's words", () => {
     projects: 0,
     sources: 1,
     google_links: 0,
+    icloud_links: 0,
     lossless: false,
   };
   it("says which Google contacts a merge will update, by how many there are", () => {
-    const words = (n: number) => mergeGoogleLine({ ...p, google_links: n, differs: NO_DIFF });
+    const words = (n: number) => mergeUpdatesLine({ ...p, google_links: n, differs: NO_DIFF });
     expect(words(0)).toBeNull();
     expect(words(1)).toBe("Its Google contact will be updated to match.");
     expect(words(2)).toBe("Both Google contacts will be updated to match.");
     expect(words(4)).toBe("4 Google contacts will be updated to match.");
+  });
+
+  it("names iCloud contacts as iCloud's, and both where both are updated", () => {
+    const words = (google_links: number, icloud_links: number) =>
+      mergeUpdatesLine({ ...p, google_links, icloud_links, differs: NO_DIFF });
+    expect(words(0, 1)).toBe("Its iCloud contact will be updated to match.");
+    expect(words(0, 2)).toBe("Both iCloud contacts will be updated to match.");
+    expect(words(0, 3)).toBe("3 iCloud contacts will be updated to match.");
+    expect(words(1, 1)).toBe("Its Google and iCloud contacts will be updated to match.");
+    expect(words(2, 1)).toBe("2 Google contacts and 1 iCloud contact will be updated to match.");
+    expect(nothingDiffersLine(2, 0, 0, 2)).toBe(
+      "2 pairs merge with nothing lost. 0 are left for you. 2 iCloud contacts will be updated to match.",
+    );
   });
 
   it("says what moves and asks only where they differ", () => {

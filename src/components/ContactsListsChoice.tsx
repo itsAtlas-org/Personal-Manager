@@ -50,7 +50,9 @@ export function ContactsListsChoice({
             onSelect={onChoose}
             label={said.label}
             detail={said.detail}
-            disabled={busy}
+            disabled={false}
+            // Not `disabled`: the question about waiting changes gives focus back to the choice.
+            busy={busy}
           />
         );
       })}
@@ -69,7 +71,7 @@ export function ContactsListsChoice({
               if (!cantCopy) onChoose("once");
             }}
           >
-            Copy again
+            {copied ? "Copy again" : "Copy now"}
           </Button>
         </div>
       )}

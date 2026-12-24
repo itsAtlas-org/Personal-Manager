@@ -5,10 +5,14 @@
 //! the stored snapshot, the person now and Google's new copy, and then what it decided written
 //! together with the new snapshot, etag, conflicts and `synced_at`.
 //!
-//! - **Google changes apply to PM without setting `dirty_at`**: this path writes the person's rows
-//!   itself and never goes through the PM writes that mark a source for sending. The two cases that
-//!   do set it are the two the spec names: a `gone` contact that shows up again, and a contact found
-//!   again by its `pm.uid` while PM has changes of its own that Google lacks.
+//! - **Google changes apply to PM without setting `dirty_at`** on the link they came by: this path writes
+//!   the person's rows itself and never goes through the PM writes that mark a source for sending. The
+//!   two cases that do set it are the two the spec names: a `gone` contact that shows up again, and a
+//!   contact found again by its `pm.uid` while PM has changes of its own that Google lacks.
+//! - **They go on to the person's other links** ([`outbox::mark_elsewhere`]): someone in Google and in
+//!   iCloud has the iCloud link marked by a change that came from Google, and the other way round; so
+//!   has someone with two contacts on one account (two people merged in PM). Each link is merged against
+//!   what it alone last agreed, so a field changed in both places is one question per link.
 //! - **A Google delete never deletes a person.** A `linked` source becomes `gone`; the record keeps
 //!   everything and the item joins "Changes to check".
 //! - **Trashed people still receive changes.**
@@ -29,11 +33,13 @@ use crate::ingest::iso_now;
 use crate::people::card::{Card, CardDetail};
 use crate::people::fold::{fold_key, value_key};
 use crate::people::{
-    self, partial_date, LeapDay, DETAILS_MAX, LABELS_PER_PERSON_MAX, STATE_GONE, STATE_LINKED,
+    self, deletes, outbox, pairs, partial_date, sources, unreadable, LeapDay, DETAILS_MAX,
+    LABELS_PER_PERSON_MAX, STATE_GONE, STATE_LINKED, STATE_PENDING_DELETE,
 };
-use crate::people_google::map::{Mapped, Snap, MAPPED_KINDS};
+use crate::people_google::map::{Mapped, Snap};
 use crate::people_google::merge::{
-    merge, Apply, Conflict, Outcome, Send, Side, Single, LABEL_KIND,
+    base_after, changed_unheard, merge, Apply, Conflict, Instead, Outcome, Renamed, Send, Side,
+    Single, LABEL_KIND,
 };
 
 /// Why a contact is skipped when the person has no room for one more detail or label. Fixed words.
@@ -144,14 +150,20 @@ fn apply_one(tx: &Connection, ctx: &mut Ctx<'_>, idx: &mut Index, m: &Mapped) ->
 /// What a link found by name, previous name or source id means for this entry.
 fn on_source(tx: &Connection, ctx: &mut Ctx<'_>, m: &Mapped, row: SourceRow) -> Result<Effect> {
     if m.deleted {
-        // Only a live link turns `gone`: an entry for a pending delete, a tombstone, a link switched
-        // off or one already gone is the echo of something PM did (or knows), and changes nothing.
+        // Only a live link turns `gone`: an entry for a tombstone, a link switched off or one already
+        // gone is the echo of something PM did (or knows), and changes nothing. Nor does one for a
+        // pending delete, which finds out for itself, unless it is waiting for an answer.
         if row.state == STATE_LINKED {
             tx.execute(
                 "UPDATE person_sources SET state = ?2, dirty_at = NULL, synced_at = ?3 WHERE id = ?1",
                 params![row.id, STATE_GONE, ctx.now],
             )?;
             return Ok(Effect::Gone);
+        }
+        // There is nothing left to ask about.
+        if row.state == STATE_PENDING_DELETE && deletes::asked(row.conflicts.as_deref()).is_some() {
+            sources::confirm_delete(tx, row.id, &ctx.now)?;
+            return Ok(Effect::Updated);
         }
         return Ok(Effect::Nothing);
     }
@@ -196,8 +208,8 @@ enum Mode {
 
 // --- the merge --------------------------------------------------------------------------------------
 
-/// PM's side of one merge: the person as a card, their star, and the row id and `src_key` of each
-/// detail, in the card's order.
+/// PM's side of one merge: the person as a card, their star, and the row id of each detail and the
+/// item of the link's it is ([`pairs`]), in the card's order.
 pub(super) struct PmSide {
     pub(super) card: Card,
     pub(super) starred: bool,
@@ -205,18 +217,56 @@ pub(super) struct PmSide {
     pub(super) src_keys: Vec<String>,
 }
 
-pub(super) fn load_pm(conn: &Connection, person_id: i64) -> Result<PmSide> {
-    let person = people::get_person_core(conn, person_id)?;
-    let mut keys: HashMap<i64, String> = HashMap::new();
-    let mut stmt = conn.prepare(
-        "SELECT id, src_key FROM person_details WHERE person_id = ?1 AND src_key IS NOT NULL",
-    )?;
-    for row in stmt.query_map(params![person_id], |r| {
-        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
-    })? {
-        let (id, key) = row?;
-        keys.insert(id, key);
+impl PmSide {
+    /// The row that was one item of the link's is another now, unless some row is that one already.
+    fn pair_anew(
+        &mut self,
+        tx: &Connection,
+        person_id: i64,
+        link: i64,
+        item: &Renamed,
+    ) -> Result<()> {
+        let row_of = |key: &str| {
+            let mut kinds = self.card.details.iter().zip(&self.src_keys);
+            kinds.position(|(d, src)| d.kind == item.kind && src == key)
+        };
+        if let (Some(at), None) = (row_of(&item.was), row_of(&item.now)) {
+            self.src_keys[at].clone_from(&item.now);
+            pairs::set(tx, person_id, self.ids[at], link, Some(&item.now))?;
+        }
+        Ok(())
     }
+
+    /// The row of an item PM sent, by its place: paired with it from now on, so a question about the item
+    /// finds the row whatever the user makes of it. `None`: PM doesn't have it any more.
+    fn pair_sent(
+        &mut self,
+        tx: &Connection,
+        person_id: i64,
+        link: i64,
+        item: &Instead,
+    ) -> Result<Option<usize>> {
+        let of_kind = |d: &CardDetail| d.kind == item.kind;
+        let mut rows = self.card.details.iter().zip(&self.src_keys);
+        let paired = rows.position(|(d, src)| of_kind(d) && *src == item.key);
+        let says_it = |d: &CardDetail| value_key(&d.kind, &d.value, d.parts.as_ref()) == item.key;
+        let mut rows = self.card.details.iter();
+        let at = paired.or_else(|| rows.position(|d| of_kind(d) && says_it(d)));
+        if let Some(at) = at.filter(|at| Some(*at) != paired) {
+            self.src_keys[at].clone_from(&item.key);
+            pairs::set(tx, person_id, self.ids[at], link, Some(&item.key))?;
+        }
+        Ok(at)
+    }
+}
+
+/// The person as they are to one of their links (`None`: a link that isn't made yet).
+pub(super) fn load_pm(conn: &Connection, person_id: i64, link: Option<i64>) -> Result<PmSide> {
+    let person = people::get_person_core(conn, person_id)?;
+    let keys = match link {
+        Some(link) => pairs::keys_of(conn, person_id, link)?,
+        None => HashMap::new(),
+    };
     let ids: Vec<i64> = person.details.iter().map(|d| d.id).collect();
     let src_keys = ids
         .iter()
@@ -291,17 +341,32 @@ fn agreed_labels(labels: &LabelMap, mut said: Vec<String>, base: Option<&Snap>) 
     said
 }
 
-/// What a merge left for the outbound pass: what PM changed that Google lacks, and which of PM's
-/// rows are still paired by their `src_key` with a Google item (an edit not written yet, an open
-/// conflict).
+/// What a merge left for the outbound pass: what PM changed that Google lacks. The rows those changes
+/// are about, and those of an open conflict, are still paired ([`pairs`]) with the item they were.
 #[derive(Default)]
 pub struct Merged {
     /// What PM changed and Google lacks (frozen fields left out).
     pub send: Vec<Send>,
-    /// PM's rows (ids) whose `src_key` must stay: held by an open conflict, or with a send pending.
-    pub keep_ids: Vec<i64>,
-    /// PM's rows (ids) held by an open item conflict only.
-    pub frozen_ids: Vec<i64>,
+    /// PM's rows (ids), as the sends number them.
+    rows: Vec<i64>,
+}
+
+impl Merged {
+    /// The rows these changes of [`Self::send`] are about, each with the key of the item it is once they
+    /// have been made.
+    pub fn items_of(&self, made: &[Send]) -> Vec<(i64, String)> {
+        let items = made.iter().filter_map(|s| match s {
+            Send::EditItem { row, to, .. } => Some((row, to)),
+            Send::AddItem { row, detail, .. } => Some((row, detail)),
+            _ => None,
+        });
+        items
+            .filter_map(|(row, d)| {
+                let key = value_key(&d.kind, &d.value, d.parts.as_ref());
+                Some((*self.rows.get(*row)?, key))
+            })
+            .collect()
+    }
 }
 
 fn merge_contact(
@@ -343,17 +408,50 @@ fn merge_contact_full(
     };
     let names = label_names_of(ctx, m);
 
-    let base_snap = row
+    let mut base_snap = row
         .as_ref()
         .and_then(|r| r.snapshot.as_deref())
         .and_then(Snap::parse);
-    let open: Vec<Conflict> = row
+    let mut open: Vec<Conflict> = row
         .as_ref()
         .and_then(|r| r.conflicts.as_deref())
         .and_then(|t| serde_json::from_str(t).ok())
         .unwrap_or_default();
+    // PM can read it again: what waited for that goes now, and the page stops saying otherwise.
+    let read_again = open.iter().any(unreadable::is_it);
+    open.retain(|c| !unreadable::is_it(c));
 
-    let pm = load_pm(tx, person_id)?;
+    let mut pm = load_pm(tx, person_id, row.as_ref().map(|r| r.id))?;
+    if let Some(row) = &row {
+        let sent = base_snap.as_mut().and_then(|snap| snap.sent.take());
+        let nothing = Card::default();
+        let agreed = base_snap.as_ref().map_or(&nothing, |snap| &snap.card);
+        // Of a create PM noted nothing of (Google's), or that was turned away for a card already there, the
+        // most that is known is what PM says now.
+        let put = sent
+            .as_ref()
+            .or_else(|| (*agreed == nothing).then_some(&pm.card));
+        let changed = put.map_or(Vec::new(), |put| {
+            changed_unheard(agreed, put, &card, &pm.card)
+        });
+        if let (Some(snap), Some(sent)) = (&mut base_snap, sent) {
+            // PM's last write had no answer PM could keep: what the contact says now tells what arrived.
+            let (base, renamed) = base_after(&snap.card, &sent, &card, &pm.card);
+            snap.card = base;
+            for item in renamed {
+                pm.pair_anew(tx, person_id, row.id, &item)?;
+            }
+        }
+        for item in changed {
+            let at = pm.pair_sent(tx, person_id, row.id, &item)?;
+            let mine = at.map(|at| &pm.card.details[at]);
+            let question = item.question(mine, &ctx.now);
+            let asked = |c: &Conflict| c.field == question.field && c.item_key == question.item_key;
+            if !open.iter().any(asked) {
+                open.push(question);
+            }
+        }
+    }
     // A label whose group Google deleted no longer appears in any membership, which the merge would
     // read as "Google took it off everyone". It waits for the user's answer (Changes to check) with
     // PM's labelling untouched, so on Google's side of the merge it stays as PM has it. The
@@ -411,9 +509,19 @@ fn merge_contact_full(
             .extend(open.iter().filter(|c| c.field == LABEL_KIND).cloned());
     }
 
+    let link = row.as_ref().map(|r| r.id);
     let changed = write_outcome(tx, person_id, &pm, &outcome)?;
-    let renamed = unstructured_rename(&google, base_snap.as_ref(), &pm.card);
-    if changed || renamed.is_some() {
+    let renamed = match unstructured_rename(&google, base_snap.as_ref(), &pm.card) {
+        // Their name was in parts and is one text there now: PM, which followed the parts, is left with
+        // none and would call them by an email or a number.
+        None if followed && !no_parts(&pm.card) && !google.display_name.is_empty() => {
+            let now = people::get_person_core(tx, person_id)?;
+            no_parts(&Card::from_person(&now)).then(|| google.display_name.clone())
+        }
+        renamed => renamed,
+    };
+    let changed = changed || renamed.is_some();
+    if changed {
         if let Some(display) = renamed {
             tx.execute(
                 "UPDATE people SET display_name = ?2 WHERE id = ?1",
@@ -425,8 +533,10 @@ fn merge_contact_full(
         // After the display name moved, not before: the sort and search keys are built from it.
         people::rekey_person(tx, person_id)?;
         people::touch_people(tx, &[person_id])?;
+        // What came by this link goes on to the person's others.
+        people::note_former_name(tx, person_id, &pm.card.display_name, link)?;
+        outbox::mark_elsewhere(tx, person_id, ctx.acct, link)?;
     }
-    reset_src_keys(tx, person_id, &outcome.keep_src_rows(), &pm.ids)?;
 
     let agreed = if ctx.labels.off {
         base_snap.map(|s| s.card.labels).unwrap_or_default()
@@ -440,7 +550,7 @@ fn merge_contact_full(
     // Only the two cases the spec names set `dirty_at`; every other Google change leaves it be.
     let owes_send = mode == Mode::Reappeared
         || (row.as_ref().is_none_or(|r| r.state != STATE_LINKED) && !outcome.send.is_empty());
-    match row {
+    let link = match row {
         Some(r) => {
             tx.execute(
                 "UPDATE person_sources SET external_id = ?2, etag = ?3, snapshot = ?4, \
@@ -458,6 +568,7 @@ fn merge_contact_full(
                     owes_send
                 ],
             )?;
+            r.id
         }
         None => {
             tx.execute(
@@ -477,42 +588,25 @@ fn merge_contact_full(
                     ctx.now
                 ],
             )?;
-            ctx.seen.insert(tx.last_insert_rowid());
+            let made = tx.last_insert_rowid();
+            ctx.seen.insert(made);
+            made
         }
-    }
-    let ids_of = |rows: Vec<usize>| -> Vec<i64> {
-        rows.into_iter()
-            .filter_map(|i| pm.ids.get(i).copied())
-            .collect()
     };
+    // Everything but what is still to be sent, or asked about, is agreed on here.
+    let keep = outcome.keep_src_rows().into_iter();
+    let keep: Vec<i64> = keep.filter_map(|i| pm.ids.get(i).copied()).collect();
+    pairs::agree(tx, person_id, link, &keep)?;
     let merged = Merged {
-        keep_ids: ids_of(outcome.keep_src_rows()),
-        frozen_ids: ids_of(outcome.frozen_rows.clone()),
+        rows: pm.ids,
         send: outcome.send,
     };
-    let effect = if changed || !outcome.conflicts.is_empty() {
+    let effect = if changed || read_again || !outcome.conflicts.is_empty() {
         Effect::Updated
     } else {
         Effect::Nothing
     };
     Ok((effect, merged))
-}
-
-/// After a write Google accepted, every row's `src_key` is its current `value_key` again, except
-/// the rows in `keep` (an open conflict, or a change still waiting to be sent).
-pub fn reset_src_keys_after_send(tx: &Connection, person_id: i64, keep: &[i64]) -> Result<()> {
-    let ids: Vec<i64> = {
-        let mut stmt = tx.prepare("SELECT id FROM person_details WHERE person_id = ?1")?;
-        let rows = stmt
-            .query_map(params![person_id], |r| r.get(0))?
-            .collect::<std::result::Result<Vec<i64>, _>>()?;
-        rows
-    };
-    let keep_at: Vec<usize> = keep
-        .iter()
-        .filter_map(|k| ids.iter().position(|i| i == k))
-        .collect();
-    reset_src_keys(tx, person_id, &keep_at, &ids)
 }
 
 /// The snapshot of a contact as Google answered it: its card, its star, and the labels its groups are
@@ -559,6 +653,7 @@ pub fn reply_kept(
 pub fn unkept_fields(
     tx: &Connection,
     person_id: i64,
+    link: i64,
     m: &Mapped,
     labels: &LabelMap,
     now: &str,
@@ -566,7 +661,7 @@ pub fn unkept_fields(
     let Some(snap) = snapshot_of(labels, m, None) else {
         return Ok(Vec::new());
     };
-    let pm = load_pm(tx, person_id)?;
+    let pm = load_pm(tx, person_id, Some(link))?;
     let base = Side {
         card: &snap.card,
         starred: snap.starred,
@@ -598,7 +693,6 @@ fn create_person(tx: &Connection, ctx: &mut Ctx<'_>, m: &Mapped) -> Result<Effec
     for name in &names {
         add_label(tx, id, name)?;
     }
-    reset_src_keys(tx, id, &[], &[])?;
     let version = version_to_keep(ctx.acct, &ctx.labels, m, &names);
     let snapshot = Snap::of(m, names).map(|s| s.to_json());
     tx.execute(
@@ -615,7 +709,9 @@ fn create_person(tx: &Connection, ctx: &mut Ctx<'_>, m: &Mapped) -> Result<Effec
             ctx.now
         ],
     )?;
-    ctx.seen.insert(tx.last_insert_rowid());
+    let link = tx.last_insert_rowid();
+    pairs::agree(tx, id, link, &[])?;
+    ctx.seen.insert(link);
     Ok(Effect::Created)
 }
 
@@ -718,13 +814,14 @@ pub(super) fn set_single(
     }
 }
 
+/// Add a detail to a person. Returns its row's id.
 pub(super) fn insert_item(
     tx: &Connection,
     person_id: i64,
     d: &CardDetail,
     primary: bool,
     stamp: &str,
-) -> Result<()> {
+) -> Result<i64> {
     let held: i64 = tx.query_row(
         "SELECT COUNT(*) FROM person_details WHERE person_id = ?1",
         params![person_id],
@@ -767,7 +864,7 @@ pub(super) fn insert_item(
             stamp
         ],
     )?;
-    Ok(())
+    Ok(tx.last_insert_rowid())
 }
 
 /// One row changed to read as `to`, and moved first of its kind when Google made it the primary.
@@ -867,39 +964,6 @@ pub(super) fn remove_label(tx: &Connection, person_id: i64, name: &str) -> Resul
     Ok(())
 }
 
-/// After an agreement each paired row's `src_key` is its current `value_key`, except the rows the
-/// merge says to leave: those held by an open conflict and those with a send still pending (an edit
-/// or an add not written to Google yet), whose `src_key` is what pairs them with their Google item.
-/// `ids` is the person's rows as the merge numbered them (before the apply).
-fn reset_src_keys(tx: &Connection, person_id: i64, keep: &[usize], ids: &[i64]) -> Result<()> {
-    let keep: HashSet<i64> = keep.iter().filter_map(|&i| ids.get(i).copied()).collect();
-    let mut stmt =
-        tx.prepare("SELECT id, kind, value_key, src_key FROM person_details WHERE person_id = ?1")?;
-    let rows = stmt
-        .query_map(params![person_id], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, Option<String>>(3)?,
-            ))
-        })?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    drop(stmt);
-    for (id, kind, key, src) in rows {
-        if keep.contains(&id) || !MAPPED_KINDS.contains(&kind.as_str()) {
-            continue;
-        }
-        if src.as_deref() != Some(key.as_str()) {
-            tx.execute(
-                "UPDATE person_details SET src_key = ?2 WHERE id = ?1",
-                params![id, key],
-            )?;
-        }
-    }
-    Ok(())
-}
-
 // --- a name Google holds as one string ----------------------------------------------------------------
 
 /// The single-string name Google now holds for a contact whose name has no parts, when PM should
@@ -907,17 +971,6 @@ fn reset_src_keys(tx: &Connection, person_id: i64, keep: &[usize], ids: &[i64]) 
 /// when its own person has no parts either and still carries the name the snapshot had (nobody typed
 /// another).
 fn unstructured_rename(google: &Card, base: Option<&Snap>, pm: &Card) -> Option<String> {
-    let no_parts = |c: &Card| {
-        [
-            &c.given_name,
-            &c.middle_name,
-            &c.family_name,
-            &c.name_prefix,
-            &c.name_suffix,
-        ]
-        .iter()
-        .all(|p| p.is_empty())
-    };
     let before = base?.card.display_name.as_str();
     (no_parts(google)
         && no_parts(pm)
@@ -925,6 +978,18 @@ fn unstructured_rename(google: &Card, base: Option<&Snap>, pm: &Card) -> Option<
         && google.display_name != before
         && pm.display_name == before)
         .then(|| google.display_name.clone())
+}
+
+pub(super) fn no_parts(c: &Card) -> bool {
+    [
+        &c.given_name,
+        &c.middle_name,
+        &c.family_name,
+        &c.name_prefix,
+        &c.name_suffix,
+    ]
+    .iter()
+    .all(|p| p.is_empty())
 }
 
 // --- after a complete full listing ---------------------------------------------------------------------

@@ -49,6 +49,7 @@ import { ChangesToCheck } from "./ChangesToCheck";
 import { LabelPicker } from "./LabelPicker";
 import { PersonProjects } from "./PersonProjects";
 import { SourcesSection } from "./SourcesSection";
+import { ClosingLine, HeaderNotes, OwnNote, StoredNote, StoredWhereProvider } from "./StoredNotes";
 import { gateOf, NO_CONTACTS, sourcesWorthShowing, type ContactsState } from "./useContactsState";
 
 interface Props {
@@ -153,7 +154,7 @@ export function PersonRecord({
     (next ?? labelsAt.current?.querySelector<HTMLElement>("button:not([data-chip-x])"))?.focus();
   }, [carriedKey]);
 
-  return (
+  const record = (
     <section
       aria-label={row.display_name}
       data-help="people-record"
@@ -238,6 +239,7 @@ export function PersonRecord({
             />
           )}
         </div>
+        {person && <HeaderNotes person={person} />}
       </header>
 
       {person?.trashed_at && (
@@ -249,11 +251,14 @@ export function PersonRecord({
 
       {person ? (
         <>
-          {/* Fields both sides changed: the answers sit here, on the person. A contact deleted in
-              Google is answered on its Sources row, so it isn't asked twice on one screen. */}
+          {/* Fields both sides changed, and a contact of theirs that changed before PM could delete
+              it: the answers sit here, on the person. A contact deleted at its provider is answered
+              on its Sources row, so it isn't asked twice on one screen. */}
           <ChangesToCheck
             changes={contacts.changes.filter(
-              (c) => c.kind === "conflicts" && c.person_id === person.id,
+              (c) =>
+                (c.kind === "conflicts" || c.kind === "delete_changed") &&
+                c.person_id === person.id,
             )}
             gateFor={(provider, acct) => gateOf(contacts, provider, acct)}
             showPerson={false}
@@ -276,6 +281,8 @@ export function PersonRecord({
               <SourcesSection person={person} contacts={contacts} trashed={trashed} run={run} />
             </RecordSection>
           )}
+          {/* Outside the section, so folding Sources doesn't hide what the notes above leave out. */}
+          <ClosingLine person={person} />
         </>
       ) : failed ? (
         <Callout tone="danger" size="sm">
@@ -292,6 +299,11 @@ export function PersonRecord({
         </div>
       )}
     </section>
+  );
+  return (
+    <StoredWhereProvider person={person} contacts={contacts}>
+      {record}
+    </StoredWhereProvider>
   );
 }
 
@@ -397,6 +409,11 @@ function Sections({
               <ContactLine key={d.id} d={d} person={person} trashed={trashed} run={run} />
             ))}
           </ul>
+          {detailsOfKinds(person, SECTION_KINDS.contact).some((d) => d.place) && (
+            <div className="mt-1.5">
+              <OwnNote what="Map pins" />
+            </div>
+          )}
         </RecordSection>
       )}
 
@@ -413,6 +430,7 @@ function Sections({
                   <p className="break-words font-medium text-ink">{d.value}</p>
                   {role !== "" && <p className="break-words text-ink3">{role}</p>}
                   {span !== "" && <p className="text-xs text-ink3">{span}</p>}
+                  <StoredNote field="detail" id={d.id} />
                 </li>
               );
             })}
@@ -423,7 +441,9 @@ function Sections({
       {has("dates") && (
         <RecordSection id="dates">
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {birthday !== null && <Pair name="Birthday" value={birthday} />}
+            {birthday !== null && (
+              <Pair name="Birthday" value={birthday} note={<StoredNote field="birthday" />} />
+            )}
             {leapling && person.leap_day !== null && (
               <li
                 ref={answerAt}
@@ -431,9 +451,12 @@ function Sections({
                 className="flex items-baseline gap-2 text-sm outline-none"
               >
                 <span className="w-24 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 flex-1 break-words text-ink2">
-                  {`In years without 29 February, marked on ${LEAP_DAY_WORDS[person.leap_day]}.`}
-                </span>
+                <div className="min-w-0 flex-1 break-words text-ink2">
+                  <span>
+                    {`In years without 29 February, marked on ${LEAP_DAY_WORDS[person.leap_day]}.`}
+                  </span>
+                  <OwnNote />
+                </div>
               </li>
             )}
             {leapling && person.leap_day === null && !trashed && (
@@ -446,7 +469,12 @@ function Sections({
               />
             )}
             {detailsOfKinds(person, SECTION_KINDS.dates).map((d) => (
-              <Pair key={d.id} name={d.label || "Date"} value={formatPartial(d.value)} />
+              <Pair
+                key={d.id}
+                name={d.label || "Date"}
+                value={formatPartial(d.value)}
+                note={<StoredNote field="detail" id={d.id} />}
+              />
             ))}
           </ul>
         </RecordSection>
@@ -459,6 +487,7 @@ function Sections({
               <p className="whitespace-pre-line break-words text-ink2">{person.met_where}</p>
             )}
             {person.met_on && <p className="text-ink3">{formatPartial(person.met_on)}</p>}
+            <OwnNote />
           </div>
         </RecordSection>
       )}
@@ -474,6 +503,7 @@ function Sections({
               </li>
             ))}
           </ul>
+          <OwnNote />
         </RecordSection>
       )}
 
@@ -481,7 +511,12 @@ function Sections({
         <RecordSection id="relations">
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
             {detailsOfKinds(person, SECTION_KINDS.relations).map((d) => (
-              <Pair key={d.id} name={d.label || "Relation"} value={d.value} />
+              <Pair
+                key={d.id}
+                name={d.label || "Relation"}
+                value={d.value}
+                note={<StoredNote field="detail" id={d.id} />}
+              />
             ))}
           </ul>
         </RecordSection>
@@ -491,7 +526,12 @@ function Sections({
         <RecordSection id="custom">
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
             {detailsOfKinds(person, SECTION_KINDS.custom).map((d) => (
-              <Pair key={d.id} name={d.label || "Field"} value={d.value} />
+              <Pair
+                key={d.id}
+                name={d.label || "Field"}
+                value={d.value}
+                note={<StoredNote field="detail" id={d.id} />}
+              />
             ))}
           </ul>
         </RecordSection>
@@ -501,6 +541,7 @@ function Sections({
         <RecordSection id="notes">
           {/* Plain text, as typed: notes are not Markdown here, and a file's notes are untrusted. */}
           <p className="whitespace-pre-wrap break-words text-sm text-ink2">{person.notes}</p>
+          <StoredNote field="notes" />
         </RecordSection>
       )}
 
@@ -513,6 +554,7 @@ function Sections({
           onOpenProject={onOpenProject}
           readOnly={trashed}
         />
+        {person.projects.length > 0 && <OwnNote />}
       </RecordSection>
 
       {!trashed && offers.length > 0 && (
@@ -610,12 +652,15 @@ function LeapDayQuestion({
   );
 }
 
-/** A name and a value on one line. */
-function Pair({ name, value }: { name: string; value: string }) {
+/** A name and a value on one line, and where it is stored under the value. */
+function Pair({ name, value, note }: { name: string; value: string; note: ReactNode }) {
   return (
     <li className="flex items-baseline gap-2 text-sm">
       <span className="w-24 shrink-0 break-words text-xs text-ink3">{name}</span>
-      <span className="min-w-0 flex-1 break-words text-ink2">{value}</span>
+      <div className="min-w-0 flex-1 break-words text-ink2">
+        <span>{value}</span>
+        {note}
+      </div>
     </li>
   );
 }
@@ -651,6 +696,7 @@ function ContactLine({
         ) : (
           <span className="whitespace-pre-line">{d.value}</span>
         )}
+        <StoredNote field="detail" id={d.id} />
         {d.kind === "address" && <AddressPin person={person} d={d} trashed={trashed} run={run} />}
       </div>
       <Button

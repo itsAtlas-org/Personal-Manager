@@ -83,6 +83,11 @@ fn tail() -> Vec<Step> {
     then(vec![])
 }
 
+/// A pass that deletes contacts, which goes before everything else.
+fn deleting(deletes: Vec<Step>) -> Vec<Step> {
+    deletes.into_iter().chain(tail()).collect()
+}
+
 impl Env {
     fn run<T>(&self, f: impl FnOnce(&Connection) -> T) -> T {
         self.store.read(f)
@@ -191,7 +196,7 @@ impl Env {
     }
 }
 
-fn draft_of(p: &Person) -> PersonDraft {
+pub(super) fn draft_of(p: &Person) -> PersonDraft {
     PersonDraft {
         display_name: p.display_name.clone(),
         given_name: p.given_name.clone(),
@@ -725,11 +730,11 @@ async fn a_stale_etag_rereads_once_then_becomes_a_conflict() {
     assert!(!env.dirty("people/c1"));
     // PM's row still pairs with Google's item, so the open question finds it: a pairing reset to the
     // new value would leave "Use Google's" adding a second email beside PM's.
-    assert_eq!(
-        env.text("SELECT src_key FROM person_details WHERE kind = 'email'")
-            .as_deref(),
-        Some(crate::people::fold::value_key("email", "alex@example.com", None).as_str())
-    );
+    let link = env.n("SELECT id FROM person_sources");
+    let alex = env.person("people/c1");
+    let keys = env.run(|c| people::pairs::keys_of(c, alex, link).unwrap());
+    let old = crate::people::fold::value_key("email", "alex@example.com", None);
+    assert_eq!(keys.into_values().collect::<Vec<_>>(), [old]);
     let c: Vec<super::status::ChangeItem> = env.run(|c| super::status::changes(c, None).unwrap());
     let super::status::ChangeItem::Conflicts {
         conflicts,
@@ -747,6 +752,46 @@ async fn a_stale_etag_rereads_once_then_becomes_a_conflict() {
     let id = env.person("people/c1");
     env.tx(|tx| answers::answer_conflict(tx, *source_id, &which, ConflictAnswer::UseGoogle));
     assert_eq!(only_email(&env, id), vec!["alex@example.com".to_string()]);
+}
+
+/// A note longer than PM keeps can't be written without losing its tail: "Keep PM's" keeps PM's text
+/// in PM, and it is neither sent nor asked about again.
+#[tokio::test]
+async fn keeping_pms_note_over_a_longer_one_at_google_is_an_answer_for_good() {
+    let env = env();
+    let mut long = alex();
+    long["biographies"] = json!([{ "value": "x".repeat(crate::people::NOTES_MAX + 1),
+        "contentType": "TEXT_PLAIN" }]);
+    env.seed(vec![long.clone()]).await;
+    let id = env.person("people/c1");
+    env.edit(id, |d| d.notes = "Short".into());
+    let read = || then(vec![Step::get("people/c1", Answer::Json(long.clone()))]);
+    let (end, script) = env.pass(read(), Utc::now()).await;
+    assert_eq!(end.stop, None);
+    script.finished();
+    let c: Vec<super::status::ChangeItem> = env.run(|c| super::status::changes(c, None).unwrap());
+    let super::status::ChangeItem::Conflicts {
+        conflicts,
+        source_id,
+        ..
+    } = &c[0]
+    else {
+        panic!("expected a question");
+    };
+    assert!(conflicts[0].unwritable);
+    let which = ConflictRef {
+        field: conflicts[0].field.clone(),
+        item_key: None,
+        attribute: None,
+    };
+    env.tx(|tx| answers::answer_conflict(tx, *source_id, &which, ConflictAnswer::KeepPm));
+    let (end, script) = env.pass(read(), Utc::now()).await;
+    assert_eq!(end.stop, None);
+    script.finished();
+    assert_eq!(script.count(Verb::Patch), 0);
+    assert!(!env.dirty("people/c1"));
+    let open = env.run(|c| super::status::changes(c, None).unwrap());
+    assert!(open.is_empty());
 }
 
 #[tokio::test]
@@ -1315,7 +1360,7 @@ async fn a_ticked_delete_survives_a_failed_send_and_never_returns() {
     // A failed send: it stays, and is tried again.
     let (end, script) = env
         .pass(
-            then(vec![
+            deleting(vec![
                 Step::get("people/c1", Answer::Json(alex())),
                 Step::delete(
                     "people/c1",
@@ -1332,7 +1377,7 @@ async fn a_ticked_delete_survives_a_failed_send_and_never_returns() {
     // The next one lands: a stripped tombstone.
     let (end, script) = env
         .pass(
-            then(vec![
+            deleting(vec![
                 Step::get("people/c1", Answer::Json(alex())),
                 Step::delete("people/c1", Answer::Json(json!({}))),
             ]),
@@ -1368,7 +1413,7 @@ async fn a_delete_the_contact_is_already_gone_for_still_ends_in_a_tombstone() {
     env.run(|c| people::trash_people(c, &[id], &[source]).unwrap());
     let (end, script) = env
         .pass(
-            then(vec![Step::get(
+            deleting(vec![Step::get(
                 "people/c1",
                 Answer::Status(404, error_body(404, "NOT_FOUND", "notFound")),
             )]),
@@ -1388,10 +1433,105 @@ async fn a_restore_before_the_delete_cancels_it() {
     env.run(|c| people::trash_people(c, &[id], &[source]).unwrap());
     env.run(|c| people::restore_people(c, &[id]).unwrap());
     assert_eq!(env.state("people/c1"), "linked");
-    let (end, script) = env.pass(tail(), Utc::now()).await;
+    // The contact is read once more: what changed in Google while the delete waited was passed over.
+    let steps = then(vec![Step::get("people/c1", Answer::Json(alex()))]);
+    let (end, script) = env.pass(steps, Utc::now()).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(script.count(Verb::Delete), 0);
+}
+
+/// The question about a contact that changed in Google after it was deleted in PM.
+fn asked_about(env: &Env) -> Option<i64> {
+    let open = env.run(|c| super::status::changes(c, None).unwrap());
+    match &open[..] {
+        [super::status::ChangeItem::DeleteChanged { source_id, .. }] => Some(*source_id),
+        [] => None,
+        _ => panic!("another question"),
+    }
+}
+
+/// Google's contact deletes get the check iCloud's have: a contact that changed after the tick (here in a
+/// field PM doesn't even show) isn't deleted, and the user is asked. Their answer is for the version
+/// they were asked about.
+#[tokio::test]
+async fn a_contact_that_changed_since_the_tick_is_asked_about_and_not_deleted() {
+    let env = env();
+    env.seed(vec![alex()]).await;
+    let (id, source) = (env.person("people/c1"), env.source("people/c1"));
+    env.run(|c| people::trash_people(c, &[id], &[source]).unwrap());
+    let now = |v: u32| changed(alex(), v, |p| p["photos"] = json!([{ "url": "x" }]));
+    let read = |v: u32| Step::get("people/c1", Answer::Json(now(v)));
+    let waiting = || env.run(|c| outbound::waiting_counts(c, ACCOUNT).unwrap().deletes);
+
+    let (end, script) = env.pass(deleting(vec![read(2)]), Utc::now()).await;
+    script.finished();
+    assert!(end.stop.is_none() && end.report.changed && end.report.send_failed == 0);
+    assert_eq!(asked_about(&env), Some(source));
+    assert_eq!(
+        (env.state("people/c1").as_str(), waiting()),
+        ("pending_delete", 0)
+    );
+    // Nothing is asked of Google, or of the user, until they answer.
+    let (_, script) = env.pass(tail(), Utc::now()).await;
+    script.finished();
+
+    let answer = |answer| env.tx(|tx| answers::answer_changed_delete(tx, source, answer));
+    // Changed once more by the time PM comes to delete it: asked again, about that version.
+    answer(answers::ChangedDeleteAnswer::DeleteAnyway);
+    assert_eq!((asked_about(&env), waiting()), (None, 1));
+    let (_, script) = env.pass(deleting(vec![read(3)]), Utc::now()).await;
+    script.finished();
+    assert_eq!(asked_about(&env), Some(source));
+    answer(answers::ChangedDeleteAnswer::DeleteAnyway);
+    let gone = Step::delete("people/c1", Answer::Json(json!({})));
+    let (_, script) = env.pass(deleting(vec![read(3), gone]), Utc::now()).await;
+    script.finished();
+    assert_eq!(asked_about(&env), None);
+    assert_eq!(env.state("people/c1"), "ignored");
+}
+
+#[tokio::test]
+async fn a_changed_contact_can_be_kept_in_google_and_never_comes_back() {
+    let env = env();
+    env.seed(vec![alex()]).await;
+    let (id, source) = (env.person("people/c1"), env.source("people/c1"));
+    env.run(|c| people::trash_people(c, &[id], &[source]).unwrap());
+    let later = || changed(alex(), 2, |p| p["photos"] = json!([{ "url": "x" }]));
+    let read = Step::get("people/c1", Answer::Json(later()));
+    env.pass(deleting(vec![read]), Utc::now())
+        .await
+        .1
+        .finished();
+    env.tx(|tx| {
+        answers::answer_changed_delete(tx, source, answers::ChangedDeleteAnswer::KeepThere)
+    });
+    assert_eq!(env.state("people/c1"), "local_only", "as when switched off");
+    // Its next change in Google is nobody's news here.
+    let mut steps = cut_at(vec![]);
+    let listed = page(vec![later()], None, Some("s1"));
+    steps.push(Step::since("s0", Answer::Json(listed)));
+    let (end, script) = env.pass(steps, Utc::now()).await;
+    script.finished();
+    assert!(end.stop.is_none() && !end.report.changed);
+    assert_eq!(
+        env.n("SELECT COUNT(*) FROM people WHERE trashed_at IS NULL"),
+        0
+    );
+    // Brought back and switched on again, they have the contact they had: read, and no second one made.
+    env.run(|c| people::restore_people(c, &[id]).unwrap());
+    assert_eq!(env.state("people/c1"), "local_only");
+    env.tx(|tx| answers::switch_person(tx, id, ACCOUNT, true, false));
+    let mut steps = cut_at(vec![Step::get("people/c1", Answer::Json(later()))]);
+    steps.push(Step::since(
+        "s1",
+        Answer::Json(page(vec![], None, Some("s1"))),
+    ));
+    let (end, script) = env.pass(steps, Utc::now()).await;
+    script.finished();
+    assert_eq!(end.stop, None);
+    assert_eq!(env.state("people/c1"), "linked");
+    assert_eq!(env.n("SELECT COUNT(*) FROM person_sources"), 1);
 }
 
 // --- the switch ---------------------------------------------------------------------------------------
@@ -1538,7 +1678,7 @@ async fn a_restored_person_switched_back_on_gets_a_new_contact() {
     env.run(|c| people::trash_people(c, &[id], &[source]).unwrap());
     let (end, script) = env
         .pass(
-            then(vec![
+            deleting(vec![
                 Step::get("people/c1", Answer::Json(alex())),
                 Step::delete("people/c1", Answer::Json(json!({}))),
             ]),
@@ -1568,7 +1708,7 @@ async fn a_lost_create_after_a_confirmed_delete_still_links() {
     env.run(|c| people::trash_people(c, &[id], &[source]).unwrap());
     let (_, script) = env
         .pass(
-            then(vec![
+            deleting(vec![
                 Step::get("people/c1", Answer::Json(alex())),
                 Step::delete("people/c1", Answer::Json(json!({}))),
             ]),
@@ -1815,6 +1955,61 @@ async fn a_label_rename_goes_through_group_update_and_a_delete_never_deletes_peo
     assert!(env
         .run(|c| outbox::label_ops(c, ACCOUNT).unwrap())
         .is_empty());
+}
+
+/// Undone before Google has been told, a label is its old group again: whoever is in it that PM doesn't know
+/// stays in it, and nothing is sent. Once the delete has gone, the label is one with no group yet.
+#[tokio::test]
+async fn an_undone_label_delete_leaves_the_group_alone() {
+    use super::label_undo;
+    // The delete hasn't gone; couldn't go; was turned away; may have gone, though nobody said so; or went.
+    for (answer, keeps_group, still_owed) in [
+        (None, true, 0),
+        (Some(Answer::Offline), true, 0),
+        (Some(Answer::Lost), false, 1),
+        (Some(Answer::Status(403, json!({}))), true, 0),
+        (Some(Answer::Status(500, json!({}))), false, 1),
+        (Some(Answer::Json(json!({}))), false, 0),
+    ] {
+        let env = env();
+        let ada = in_groups(contact(1, "Ada", "Example", "ada@example.com"), &["77"]);
+        let label = linked_label_with(&env, "Climbing", "77", vec![ada]).await;
+        let mut was = None;
+        env.tx(|tx| {
+            was = label_undo::delete(tx, label)?;
+            Ok(())
+        });
+        if let Some(answer) = answer {
+            // No connection ends the pass there.
+            let ends = matches!(answer, Answer::Offline | Answer::Lost);
+            let mut steps = vec![Step::group_delete("contactGroups/77", answer)];
+            steps.extend(if ends { vec![] } else { tail() });
+            let (_, script) = env.pass(steps, Utc::now()).await;
+            script.finished();
+        }
+        env.tx(|tx| label_undo::undo(tx, was.as_ref().unwrap()));
+        assert_eq!(
+            env.text("SELECT name FROM contact_labels").as_deref(),
+            Some("Climbing")
+        );
+        assert_eq!(env.n("SELECT COUNT(*) FROM person_labels"), 1);
+        let linked =
+            env.n("SELECT COUNT(*) FROM label_sources WHERE external_id = 'contactGroups/77'");
+        assert_eq!(linked == 1, keeps_group);
+        let owed = env.run(|c| outbox::label_ops(c, ACCOUNT).unwrap()).len();
+        assert_eq!(owed, still_owed);
+        let marked = env.n("SELECT COUNT(*) FROM person_sources WHERE dirty_at IS NOT NULL");
+        assert_eq!(
+            marked == 0,
+            keeps_group,
+            "they are owed a place in a new one"
+        );
+        if keeps_group {
+            let (end, script) = env.pass(tail(), Utc::now()).await;
+            assert_eq!(end.stop, None);
+            script.finished();
+        }
+    }
 }
 
 #[tokio::test]
