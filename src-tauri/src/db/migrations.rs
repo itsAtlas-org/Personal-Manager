@@ -2111,6 +2111,46 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE calendar_events ADD COLUMN start_zone TEXT;  -- Google's start.timeZone, IANA; NULL = none or not Google
     ALTER TABLE calendar_events ADD COLUMN end_zone   TEXT;  -- Google's end.timeZone, IANA; NULL = none or not Google
     "#,
+    // v66: PM's local copy of each iCloud calendar's event files (Apple calendars, read-only).
+    // iCloud answers "what changed" (RFC 6578 sync-collection) but the mirror needs a whole listing,
+    // so the changes are applied to this copy and the mirror is written from all of it. It also lets
+    // later months be expanded with no download.
+    //
+    // Both are derived: a calendar with no state row is listed again from nothing. `data` is the
+    // object's text packed as history's fields are (`calendar_history::pack`); NULL for an object PM
+    // could not read, or one over 1 MiB (`skipped`). Unticking a calendar keeps its row, so the
+    // cascade alone is not enough: `calendar::forget_history` deletes these too. New tables only, so
+    // no store's data is touched.
+    r#"
+    CREATE TABLE icloud_calendar_objects (
+        calendar_id TEXT NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+        href        TEXT NOT NULL,            -- the object's path on the account's host
+        etag        TEXT NOT NULL,            -- '' = never read, asked for again next time
+        uid         TEXT,
+        data        BLOB,
+        skipped     INTEGER NOT NULL DEFAULT 0,  -- the latest version wasn't usable; asked for again weekly
+        PRIMARY KEY (calendar_id, href)
+    );
+    CREATE TABLE icloud_calendar_state (
+        calendar_id TEXT PRIMARY KEY REFERENCES calendars(id) ON DELETE CASCADE,
+        sync_token  TEXT,                     -- where the next change list starts; NULL = list everything
+        objects     INTEGER NOT NULL,         -- rows the copy held, so a token is never trusted without them
+        complete    INTEGER NOT NULL,         -- whether absence from the copy means deleted
+        full_at     TEXT,                     -- the last weekly full listing that finished
+        unread      TEXT                      -- the files Apple lists and doesn't give, as JSON (dav::unread)
+    );
+    "#,
+    // v67: where an address or a "where they are now" entry is on the map (Find, the address search).
+    // PM's own, never sent: JSON `{"lat","lon","precision","country_code","source","at"}` (precision
+    // building|street|postcode|city|region|country, six decimals, source "photon", `at` the day it was
+    // picked), or NULL for no pin. A column of its own, not a key of `parts`: nothing that builds a
+    // card, a vCard or a Google or iCloud request selects it, so it can't ride out to them. Rust drops it
+    // whenever the text or the parts change but for the flat alone (`people::place`). Nullable and
+    // additive: every row from before reads NULL. No UPDATE, no index (few rows have one, and the World
+    // Map, when it comes, reads them all at once).
+    r#"
+    ALTER TABLE person_details ADD COLUMN place TEXT;
+    "#,
 ];
 
 /// Whether a store at `stored` is one this build can open: at or below the migrations it knows.
@@ -2250,6 +2290,8 @@ mod tests {
              ALTER TABLE calendars DROP COLUMN data_owner;
              ALTER TABLE calendars DROP COLUMN event_labels;
              ALTER TABLE projects DROP COLUMN archived_at;
+             DROP TABLE icloud_calendar_objects;
+             DROP TABLE icloud_calendar_state;
              PRAGMA user_version = 53;
              INSERT INTO documents(vault_path, title, content_hash, project, source_type,
                  source_id, source_state, external_ref, source_content_hash)
@@ -2507,7 +2549,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 65,
+            version, 67,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2544,7 +2586,9 @@ mod tests {
              the Pinboard's existing-user markers are v62; \
              the people address book is v63; \
              the usage detail columns and their index are v64; \
-             each mirrored event's own start and end zones are v65)"
+             each mirrored event's own start and end zones are v65; \
+             PM's copy of iCloud calendars' event files is v66; \
+              an address's pin on the map is v67)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -5233,6 +5277,139 @@ mod tests {
         }
         assert_eq!(sql.matches("ADD COLUMN").count(), 2);
         assert_eq!(sql.matches("ALTER TABLE CALENDAR_EVENTS").count(), 2);
+        assert!(!sql.contains("CREATE "));
+    }
+
+    /// The store a user before Apple calendars has is at v65: it takes only v66, keeps its calendars
+    /// and events, and the new tables hold rows that go when their calendar's row goes.
+    #[test]
+    fn v66_climbs_a_v65_store_and_the_icloud_copy_cascades_with_its_calendar() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        {
+            let conn = crate::db::open_keyed(&path, DB_KEY).unwrap();
+            apply_through(&conn, 65);
+            assert!(!has_table(&conn, "icloud_calendar_objects"));
+            conn.execute_batch(
+                "INSERT INTO connector_sources(id, provider, service, label, account_email) \
+                     VALUES ('s', 'icloud', 'calendar', 'a', 'ramit@example.org'); \
+                 INSERT INTO calendars(id, source_id, provider, name) VALUES ('c', 's', 'icloud', 'Home'); \
+                 INSERT INTO calendar_events(id, calendar_id, summary, start, all_day) \
+                     VALUES ('c:e1', 'c', 'Dentist', '2026-11-20T09:00:00Z', 0);",
+            )
+            .unwrap();
+            super::run(&conn).unwrap();
+            assert_eq!(user_version(&conn), super::MIGRATIONS.len() as i64);
+        }
+        let conn = crate::db::open(&path, DB_KEY).unwrap();
+        let events: i64 = conn
+            .query_row("SELECT COUNT(*) FROM calendar_events", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(events, 1, "what was mirrored is untouched");
+        conn.execute_batch(
+            "INSERT INTO icloud_calendar_objects(calendar_id, href, etag) VALUES ('c', '/a.ics', 'e'); \
+             INSERT INTO icloud_calendar_state(calendar_id, objects, complete) VALUES ('c', 1, 1); \
+             DELETE FROM calendars WHERE id = 'c';",
+        )
+        .unwrap();
+        let left: i64 = conn
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM icloud_calendar_objects) + \
+                        (SELECT COUNT(*) FROM icloud_calendar_state)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    /// v66 only creates its two tables: nothing existing is changed.
+    #[test]
+    fn v66_is_additive_only() {
+        let sql = super::MIGRATIONS[65].to_uppercase();
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "v66 must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE TABLE").count(), 2);
+    }
+
+    /// The store a user before the address search has is at v66: it takes only v67, an address saved
+    /// before it reads no pin, every other column of that row is untouched, and the file reopens and takes a pin.
+    #[test]
+    fn v67_climbs_a_v66_store_and_old_addresses_read_no_pin() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        let pin = r#"{"lat":51.503488,"lon":-0.127697,"precision":"building","country_code":"GB","source":"photon","at":"2026-12-18"}"#;
+        {
+            let conn = crate::db::open_keyed(&path, DB_KEY).unwrap();
+            apply_through(&conn, 66);
+            assert_eq!(user_version(&conn), 66);
+            conn.execute(
+                "INSERT INTO people(uid, display_name) VALUES ('u1', 'Ada Example')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO person_details(person_id, kind, label, value, parts) \
+                 VALUES (1, 'address', 'Home', '1 Example Road\nLeeds', '{\"street\":\"1 Example Road\"}')",
+                [],
+            )
+            .unwrap();
+            super::run(&conn).unwrap();
+            assert_eq!(user_version(&conn), super::MIGRATIONS.len() as i64);
+            let row: (String, String, Option<String>, Option<String>) = conn
+                .query_row(
+                    "SELECT label, value, parts, place FROM person_details WHERE person_id = 1",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                row,
+                (
+                    "Home".into(),
+                    "1 Example Road\nLeeds".into(),
+                    Some("{\"street\":\"1 Example Road\"}".into()),
+                    None
+                ),
+                "the old row is untouched and has no pin yet"
+            );
+        }
+        let conn = crate::db::open(&path, DB_KEY).unwrap();
+        conn.execute(
+            "UPDATE person_details SET place = ?1 WHERE person_id = 1",
+            [pin],
+        )
+        .expect("the reopened store takes a pin");
+        let kept: String = conn
+            .query_row(
+                "SELECT place FROM person_details WHERE person_id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, pin);
+    }
+
+    /// v67 only ADDs the one column: no UPDATE, DELETE, DROP or RENAME, no index, so no
+    /// `guard:allow` is needed and an old row can only read NULL.
+    #[test]
+    fn v67_is_additive_only() {
+        let sql = super::MIGRATIONS[66].to_uppercase();
+        for forbidden in ["UPDATE ", "DELETE ", "DROP ", "RENAME ", "GUARD:ALLOW"] {
+            assert!(!sql.contains(forbidden), "v67 must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("ADD COLUMN").count(), 1);
+        assert_eq!(sql.matches("ALTER TABLE PERSON_DETAILS").count(), 1);
         assert!(!sql.contains("CREATE "));
     }
 }

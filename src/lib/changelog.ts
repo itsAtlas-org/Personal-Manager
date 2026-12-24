@@ -25,9 +25,70 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "3.231.1-alpha",
-    date: "2026-12-23",
+    date: "2026-12-24",
     highlights: [
       "Under-the-hood tidying for the people who build PM: instructions and a setup step for working on PM from a cloud session, so mods and other changes can be started away from the maintainer's computer and tried on it before they're merged. No change to how you use PM.",
+    ],
+  },
+  {
+    version: "3.231.0-alpha",
+    date: "2026-12-23",
+    highlights: [
+      "People: the Export… button now also has Copy as table. It copies the people you've ticked, or everyone the list shows, ready to paste into a spreadsheet, a document or a Pinboard note.",
+    ],
+  },
+  {
+    version: "3.230.0-alpha",
+    date: "2026-12-23",
+    highlights: [
+      'Addresses and "where they are now" places in a person\'s editor have a Find button. It looks the place up in OpenStreetMap and lists up to six matches. Pick one and PM fills in the street, town, postcode and country, written the way that country writes addresses. The first time, PM says exactly what Find sends and to whom, and asks.',
+      'Every address has its own "Flat, floor or unit" box, which stays put when you pick a match. A picked address shows how exactly it\'s pinned on the map, to the building or the town, and Find on map pins an address you already have without changing it.',
+      "Turn Find off, or point it at another address search service, in Settings → Connectors → Address search.",
+    ],
+  },
+  {
+    version: "3.229.0-alpha",
+    date: "2026-12-23",
+    highlights: [
+      "Phone numbers in a person's editor now have a country beside them, starting with the country of your time zone. Pick another from a list by name, or start a number with a plus and the country follows.",
+      "Numbers lay themselves out as you type and are saved in their international form, so 020 7946 0000 becomes +44 20 7946 0000. Short numbers like 999, extensions and anything PM can't read are kept exactly as typed.",
+      "Search finds a number whichever way you type it, and Possible duplicates now sees +44 (0)20 7946 0000 and +44 20 7946 0000 as the same number.",
+    ],
+  },
+  {
+    version: "3.228.0-alpha",
+    date: "2026-12-23",
+    highlights: [
+      "Link your Apple account and your iCloud calendars now show in PM, read-only: pick which ones, keep some quiet, and changes made on your iPhone arrive within a couple of minutes while PM is open. Already linked your account? Choose Turn on Calendar. PM never changes your iCloud calendars.",
+      "If you already follow one of those calendars by its public link, PM points it out so you can remove the double.",
+      "Some repeating events in calendars you follow by link, which used to be missing, now show.",
+    ],
+  },
+  {
+    version: "3.227.0-alpha",
+    date: "2026-12-23",
+    highlights: [
+      "A contacts account you keep in sync, Google or Apple, now has a Sync switch: pause it for a while and turn it back on later, without signing in again.",
+      "You can choose what happens to each account's lists: keep following them as labels, copy them once, or leave them alone.",
+      "Stop syncing and Forget this account's links are now one Remove… choice in the account's menu, which asks which you mean.",
+      "Deleting a list in Google Contacts no longer takes its label off people in PM who had changes waiting to be sent.",
+    ],
+  },
+  {
+    version: "3.226.0-alpha",
+    date: "2026-12-23",
+    highlights: [
+      "Link your Apple account to bring Apple Contacts into People. Make an app-specific password for PM at account.apple.com, then paste it in Settings → Connectors → Apple (iCloud), or start from People → Import….",
+      "Choose Copy once or Keep in sync, just as with Google, and the lists you made on your iPhone arrive as labels in PM. For now PM only reads iCloud: nothing you change in PM is sent there.",
+      "Remove PM data now names the Apple accounts still linked or copied, and reminds you to delete PM's password at account.apple.com, since Apple can't be told to cancel it.",
+    ],
+  },
+  {
+    version: "3.225.2-alpha",
+    date: "2026-12-23",
+    highlights: [
+      "When you choose Home, Work or Mobile for someone's email, phone or address, Google Contacts and exported contact files now get their own Home, Work and Mobile instead of a custom label that happens to share the name. Details you saved before change over the next time you edit them.",
+      'A list of people inside a contacts file from an iPhone or iCloud, such as "Book Club", is no longer imported as if it were a person. Everyone in the file still comes in.',
     ],
   },
   {

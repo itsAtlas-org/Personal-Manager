@@ -17,6 +17,7 @@ const ipc = vi.hoisted(() => {
     vaultLockStatus: vi.fn(),
     showInMainWindow: vi.fn(() => Promise.resolve()),
     checkGoogleCalendars: vi.fn(() => Promise.resolve({})),
+    checkIcloudCalendars: vi.fn(() => Promise.resolve({})),
     onVaultCurtain: vi.fn(async (h: () => void) => {
       handlers.curtain = h;
       return () => {};

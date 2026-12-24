@@ -32,7 +32,8 @@ import type {
 
 export interface ContactsWrites {
   /** How many changes (and deletes among them) wait to be sent for an account (E21's confirm). */
-  waiting: (email: string) => ReturnType<typeof contactsWaitingChanges>;
+  /** `listsKept`: what would wait if the account's lists were kept in sync from now on. */
+  waiting: (email: string, listsKept?: boolean) => ReturnType<typeof contactsWaitingChanges>;
   /** Keep PM's, Use Google's or Keep both for one "same field changed" question. */
   answerConflict: (
     sourceId: number,
@@ -43,12 +44,14 @@ export interface ContactsWrites {
   answerDeleted: (sourceId: number, answer: ContactDeletedAnswer) => Promise<void>;
   /** Delete the label in PM or keep it in PM only, for a label deleted in Google. */
   answerLabelDeleted: (
+    provider: string,
     email: string,
     labelId: number,
     answer: ContactLabelDeletedAnswer,
   ) => Promise<void>;
   /** Keep PM's name or merge them, for a Google rename onto another label's name. */
   answerLabelCollision: (
+    provider: string,
     email: string,
     labelId: number,
     answer: ContactLabelCollisionAnswer,

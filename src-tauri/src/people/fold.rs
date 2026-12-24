@@ -149,31 +149,34 @@ pub fn sort_key(display_name: &str) -> String {
     fold_key(display_name)
 }
 
-/// What an address contributes to `value_key`: the street, city and postal code, folded.
+/// What an address contributes to `value_key`: the street, city and postal code, folded; with none of
+/// those, its other parts in one fixed order; with no parts at all, its text.
+///
+/// The parts, never the text composed from them: how a country writes an address can change
+/// (`address_format`), and a key that moved with it would stop a stored address pairing with the same
+/// one in Google or iCloud. The fixed order is the one PM always wrote, so keys stored before
+/// countries had an order of their own are still right.
 fn address_key(parts: Option<&Value>, value: &str) -> String {
-    let pick = |name: &str| -> String {
-        parts
-            .and_then(|p| p.get(name))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string()
+    let joined = |names: &[&str]| -> String {
+        let texts: Vec<&str> = names
+            .iter()
+            .filter_map(|name| parts?.get(name)?.as_str())
+            .collect();
+        fold_key(&texts.join(" "))
     };
-    let joined = [pick("street"), pick("city"), pick("postal_code")]
-        .iter()
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    if joined.is_empty() {
-        fold_key(value)
-    } else {
-        fold_key(&joined)
-    }
+    [
+        joined(&["street", "city", "postal_code"]),
+        joined(&["extended", "po_box", "region", "country"]),
+    ]
+    .into_iter()
+    .find(|key| !key.is_empty())
+    .unwrap_or_else(|| fold_key(value))
 }
 
 /// The matching key of one detail (spec 2.2): an email is trimmed lowercase; a phone is its digits
-/// with a leading `+` kept; an address is its folded street, city and postal code; work and school
-/// are the folded organisation name; everything else is `fold_key(value)`.
+/// with a leading `+` kept; an address is its folded street, city and postal code (or, with none of
+/// those, its other parts); work and school are the folded organisation name; everything else is
+/// `fold_key(value)`.
 pub fn value_key(kind: &str, value: &str, parts: Option<&Value>) -> String {
     match kind {
         "email" => email_key(value),
@@ -286,5 +289,30 @@ mod tests {
             "1 example road leeds ls1 4ab"
         );
         assert_eq!(value_key("address", "5 Á Lane", None), "5 a lane");
+    }
+
+    #[test]
+    fn an_address_with_no_street_town_or_postcode_keys_by_its_other_parts_however_it_is_written() {
+        let parts = serde_json::json!({"region": "Almaty Region", "country": "Kazakhstan"});
+        // The text PM wrote before countries had an order of their own, the text it writes now, and
+        // the text without the region: one address, one key, and the key it has always had.
+        for text in [
+            "Almaty Region\nKazakhstan",
+            "Kazakhstan\nAlmaty Region",
+            "Kazakhstan",
+        ] {
+            assert_eq!(
+                value_key("address", text, Some(&parts)),
+                "almaty region kazakhstan"
+            );
+        }
+        let more = serde_json::json!({"extended": "Unit 4", "po_box": "PO Box 9", "region": "Fife", "country": "UK"});
+        assert_eq!(
+            value_key("address", "anything", Some(&more)),
+            "unit 4 po box 9 fife uk"
+        );
+        // Parts that say nothing leave the text to say it.
+        let blank = serde_json::json!({"region": " "});
+        assert_eq!(value_key("address", "Fife", Some(&blank)), "fife");
     }
 }

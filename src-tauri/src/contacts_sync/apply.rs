@@ -23,7 +23,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use super::groups::LabelMap;
 use super::matching::{self, Index, Match, SourceRow};
-use crate::contacts_accounts::PROVIDER;
+use crate::contacts_accounts::Acct;
 use crate::error::{Error, Result};
 use crate::ingest::iso_now;
 use crate::people::card::{Card, CardDetail};
@@ -32,7 +32,9 @@ use crate::people::{
     self, partial_date, LeapDay, DETAILS_MAX, LABELS_PER_PERSON_MAX, STATE_GONE, STATE_LINKED,
 };
 use crate::people_google::map::{Mapped, Snap, MAPPED_KINDS};
-use crate::people_google::merge::{merge, Apply, Conflict, Outcome, Send, Side, Single};
+use crate::people_google::merge::{
+    merge, Apply, Conflict, Outcome, Send, Side, Single, LABEL_KIND,
+};
 
 /// Why a contact is skipped when the person has no room for one more detail or label. Fixed words.
 const NO_ROOM: &str = "That person has no room for more.";
@@ -55,7 +57,7 @@ impl Stats {
 
 /// What a pass carries from one page to the next.
 pub struct Ctx<'a> {
-    pub acct: &'a str,
+    pub acct: Acct<'a>,
     /// An instant for the rows this pass writes (`ingest::iso_now`'s shape).
     pub now: String,
     /// This account's groups by resource name, to the name of the PM label each is (and the labels
@@ -159,8 +161,17 @@ fn on_source(tx: &Connection, ctx: &mut Ctx<'_>, m: &Mapped, row: SourceRow) -> 
     match row.state.as_str() {
         s if s == STATE_LINKED => {
             // PM's own write coming back late (writes can take minutes to reach the feed), or a
-            // contact that did not change: its etag is the one the snapshot was made from.
-            let held = row.snapshot.as_deref().and_then(Snap::parse).is_some();
+            // contact that did not change: its etag is the one the snapshot was made from. Google's
+            // etag moves with its groups, so that is all Google needs. An Apple card's doesn't (its
+            // lists are cards of their own), so there it must also be in the lists the snapshot
+            // says: a person added to a list gets past this check on a card whose own etag is the
+            // one stored.
+            let snap = row.snapshot.as_deref().and_then(Snap::parse);
+            let held = snap.as_ref().is_some_and(|s| {
+                ctx.acct.provider == crate::people::PROVIDER_GOOGLE
+                    || ctx.labels.off
+                    || same_labels(&s.card.labels, &label_names_of(ctx, m))
+            });
             if held
                 && m.etag.is_some()
                 && row.etag == m.etag
@@ -222,6 +233,9 @@ pub(super) fn load_pm(conn: &Connection, person_id: i64) -> Result<PmSide> {
 /// The label names a contact's groups mean in this account (those PM has no label for are left
 /// out: the group pass runs first, so a group the sync doesn't know is one it can't name).
 fn label_names_of(ctx: &Ctx<'_>, m: &Mapped) -> Vec<String> {
+    if ctx.labels.off {
+        return Vec::new();
+    }
     let mut seen = HashSet::new();
     m.groups
         .iter()
@@ -229,6 +243,52 @@ fn label_names_of(ctx: &Ctx<'_>, m: &Mapped) -> Vec<String> {
         .filter(|name| seen.insert(fold_key(name)))
         .cloned()
         .collect()
+}
+
+/// The version to keep on a link whose agreed copy says `agreed` of the contact's lists. A kept version
+/// means PM took the contact in whole, its lists included, so an unchanged one is skipped from then
+/// on: a Google contact in a list the agreed copy doesn't have, or out of one it does (the lists are
+/// left alone, or a group has no label in PM), keeps none, and is merged again whenever it is listed.
+/// That way no account can start reading its lists again and miss a membership that moved meanwhile,
+/// whatever made it start. An Apple card's version says nothing of its lists ([`on_source`] compares
+/// them itself), so it is always kept.
+pub(super) fn version_to_keep(
+    acct: Acct,
+    labels: &LabelMap,
+    m: &Mapped,
+    agreed: &[String],
+) -> Option<String> {
+    if acct.provider == crate::people::PROVIDER_GOOGLE {
+        let named: Option<Vec<String>> = m
+            .groups
+            .iter()
+            .map(|g| labels.names.get(g).cloned())
+            .collect();
+        if !named.is_some_and(|names| same_labels(&names, agreed)) {
+            return None;
+        }
+    }
+    m.etag.clone()
+}
+
+/// Whether two label lists name the same labels, in any order and any case.
+fn same_labels(a: &[String], b: &[String]) -> bool {
+    let keys =
+        |names: &[String]| -> HashSet<String> { names.iter().map(|n| fold_key(n)).collect() };
+    keys(a) == keys(b)
+}
+
+/// The labels a snapshot records: those the contact's groups say, and those `base` had of a list that
+/// couldn't be read. Without the last, a label would read as one PM put on once its list reads again:
+/// someone taken off it at Apple meanwhile would keep it, and someone PM took it off would get it back.
+fn agreed_labels(labels: &LabelMap, mut said: Vec<String>, base: Option<&Snap>) -> Vec<String> {
+    for name in base.iter().flat_map(|s| &s.card.labels) {
+        let key = fold_key(name);
+        if labels.unread.contains(&key) && !said.iter().any(|n| fold_key(n) == key) {
+            said.push(name.clone());
+        }
+    }
+    said
 }
 
 /// What a merge left for the outbound pass: what PM changed that Google lacks, and which of PM's
@@ -307,24 +367,49 @@ fn merge_contact_full(
         }
     }
     let followed = people::display_follows_parts(tx, person_id)?;
-    let outcome = {
-        let base = base_snap.as_ref().map(|s| Side {
-            card: &s.card,
-            starred: s.starred,
-            src_keys: &[],
-        });
+    let mut outcome = {
+        // Lists left alone: labels are on no side of the merge, so none is applied, sent or asked
+        // about, and an open question about one waits as it is.
+        let unlisted = |card: &Card| {
+            let mut card = card.clone();
+            if ctx.labels.off {
+                card.labels.clear();
+            }
+            card
+        };
+        let base_card = base_snap.as_ref().map(|s| unlisted(&s.card));
+        let pm_card = unlisted(&pm.card);
+        let google_card = unlisted(&google);
+        let base = base_snap
+            .as_ref()
+            .zip(base_card.as_ref())
+            .map(|(s, card)| Side {
+                card,
+                starred: s.starred,
+                src_keys: &[],
+            });
         let pm_side = Side {
-            card: &pm.card,
+            card: &pm_card,
             starred: pm.starred,
             src_keys: &pm.src_keys,
         };
         let google_side = Side {
-            card: &google,
+            card: &google_card,
             starred: m.starred,
             src_keys: &[],
         };
-        merge(base.as_ref(), &pm_side, &google_side, &open, &ctx.now)
+        let asked: Vec<Conflict> = open
+            .iter()
+            .filter(|c| !(ctx.labels.off && c.field == LABEL_KIND))
+            .cloned()
+            .collect();
+        merge(base.as_ref(), &pm_side, &google_side, &asked, &ctx.now)
     };
+    if ctx.labels.off {
+        outcome
+            .conflicts
+            .extend(open.iter().filter(|c| c.field == LABEL_KIND).cloned());
+    }
 
     let changed = write_outcome(tx, person_id, &pm, &outcome)?;
     let renamed = unstructured_rename(&google, base_snap.as_ref(), &pm.card);
@@ -343,7 +428,13 @@ fn merge_contact_full(
     }
     reset_src_keys(tx, person_id, &outcome.keep_src_rows(), &pm.ids)?;
 
-    let snapshot = Snap::of(m, names).map(|s| s.to_json());
+    let agreed = if ctx.labels.off {
+        base_snap.map(|s| s.card.labels).unwrap_or_default()
+    } else {
+        agreed_labels(&ctx.labels, names, base_snap.as_ref())
+    };
+    let version = version_to_keep(ctx.acct, &ctx.labels, m, &agreed);
+    let snapshot = Snap::of(m, agreed).map(|s| s.to_json());
     let conflicts = (!outcome.conflicts.is_empty())
         .then(|| serde_json::to_string(&outcome.conflicts).unwrap_or_default());
     // Only the two cases the spec names set `dirty_at`; every other Google change leaves it be.
@@ -359,7 +450,7 @@ fn merge_contact_full(
                 params![
                     r.id,
                     m.resource_name,
-                    m.etag,
+                    version,
                     snapshot,
                     conflicts,
                     STATE_LINKED,
@@ -375,10 +466,10 @@ fn merge_contact_full(
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, CASE WHEN ?9 THEN ?10 END, ?10)",
                 params![
                     person_id,
-                    PROVIDER,
-                    ctx.acct,
+                    ctx.acct.provider,
+                    ctx.acct.email,
                     m.resource_name,
-                    m.etag,
+                    version,
                     snapshot,
                     conflicts,
                     STATE_LINKED,
@@ -424,18 +515,42 @@ pub fn reset_src_keys_after_send(tx: &Connection, person_id: i64, keep: &[i64]) 
     reset_src_keys(tx, person_id, &keep_at, &ids)
 }
 
-/// The snapshot (JSON) of a contact as Google answered it: its card, its star, and the labels its
-/// groups are in this account. `None` for a contact with no card.
-pub fn snapshot_json(labels: &LabelMap, m: &Mapped) -> Option<String> {
+/// The snapshot of a contact as Google answered it: its card, its star, and the labels its groups are
+/// in this account. With the lists left alone the labels are the ones `prior`, the snapshot it
+/// replaces, held. `None` for a contact with no card.
+fn snapshot_of(labels: &LabelMap, m: &Mapped, prior: Option<&str>) -> Option<Snap> {
     let mut seen = HashSet::new();
-    let names: Vec<String> = m
-        .groups
-        .iter()
-        .filter_map(|g| labels.names.get(g))
-        .filter(|name| seen.insert(fold_key(name)))
-        .cloned()
-        .collect();
-    Snap::of(m, names).map(|s| s.to_json())
+    let names: Vec<String> = if labels.off {
+        prior
+            .and_then(Snap::parse)
+            .map(|s| s.card.labels)
+            .unwrap_or_default()
+    } else {
+        m.groups
+            .iter()
+            .filter_map(|g| labels.names.get(g))
+            .filter(|name| seen.insert(fold_key(name)))
+            .cloned()
+            .collect()
+    };
+    Snap::of(m, names)
+}
+
+/// What a link keeps of Google's answer to a write: the version ([`version_to_keep`]) and the
+/// snapshot (JSON), which replaces `prior`.
+pub fn reply_kept(
+    acct: Acct,
+    labels: &LabelMap,
+    m: &Mapped,
+    prior: Option<&str>,
+) -> (Option<String>, Option<String>) {
+    match snapshot_of(labels, m, prior) {
+        Some(snap) => (
+            version_to_keep(acct, labels, m, &snap.card.labels),
+            Some(snap.to_json()),
+        ),
+        None => (m.etag.clone(), None),
+    }
 }
 
 /// The fields PM holds that Google's answer `m` lacks, once `m` is the base: what a write Google
@@ -448,7 +563,7 @@ pub fn unkept_fields(
     labels: &LabelMap,
     now: &str,
 ) -> Result<Vec<String>> {
-    let Some(snap) = snapshot_json(labels, m).as_deref().and_then(Snap::parse) else {
+    let Some(snap) = snapshot_of(labels, m, None) else {
         return Ok(Vec::new());
     };
     let pm = load_pm(tx, person_id)?;
@@ -484,16 +599,17 @@ fn create_person(tx: &Connection, ctx: &mut Ctx<'_>, m: &Mapped) -> Result<Effec
         add_label(tx, id, name)?;
     }
     reset_src_keys(tx, id, &[], &[])?;
+    let version = version_to_keep(ctx.acct, &ctx.labels, m, &names);
     let snapshot = Snap::of(m, names).map(|s| s.to_json());
     tx.execute(
         "INSERT INTO person_sources(person_id, provider, account, external_id, etag, snapshot, \
                 state, synced_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             id,
-            PROVIDER,
-            ctx.acct,
+            ctx.acct.provider,
+            ctx.acct.email,
             m.resource_name,
-            m.etag,
+            version,
             snapshot,
             STATE_LINKED,
             ctx.now
@@ -663,9 +779,25 @@ pub(super) fn edit_item(
     make_primary: bool,
     stamp: &str,
 ) -> Result<()> {
+    // The pin (PM's own column, never sent) goes with any change of the text or the parts but a
+    // change of the flat alone. A change to the other fields of the row (its label, dates) keeps it.
+    let held: Option<(String, Option<String>, Option<String>)> = tx
+        .query_row(
+            "SELECT value, parts, place FROM person_details WHERE id = ?1 AND person_id = ?2",
+            params![id, person_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let pin = held.and_then(|(value, parts, place)| {
+        let parts: Option<serde_json::Value> = parts.and_then(|t| serde_json::from_str(&t).ok());
+        let pinnable = to.kind == "address" || to.kind == "location";
+        (pinnable && people::place::survives(&value, parts.as_ref(), &to.value, to.parts.as_ref()))
+            .then_some(place)
+            .flatten()
+    });
     tx.execute(
         "UPDATE person_details SET label = ?3, value = ?4, parts = ?5, from_date = ?6, \
-                to_date = ?7, is_current = ?8, updated_at = ?9 \
+                to_date = ?7, is_current = ?8, updated_at = ?9, place = ?10 \
           WHERE id = ?1 AND person_id = ?2",
         params![
             id,
@@ -676,7 +808,8 @@ pub(super) fn edit_item(
             to.from_date,
             to.to_date,
             to.is_current,
-            stamp
+            stamp,
+            pin
         ],
     )?;
     if make_primary {
@@ -811,13 +944,16 @@ pub fn mark_absent_gone(tx: &Connection, ctx: &mut Ctx<'_>) -> Result<usize> {
           WHERE provider = ?1 AND account = ?2 AND state = ?3 AND person_id IS NOT NULL",
     )?;
     let linked = stmt
-        .query_map(params![PROVIDER, ctx.acct, STATE_LINKED], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, Option<String>>(1)?,
-                r.get::<_, Option<String>>(2)?,
-            ))
-        })?
+        .query_map(
+            params![ctx.acct.provider, ctx.acct.email, STATE_LINKED],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            },
+        )?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     drop(stmt);
     let mut marked = 0;

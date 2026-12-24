@@ -454,27 +454,32 @@ fn decode_entities(text: &str) -> String {
 
 // --- reading a Person ----------------------------------------------------------------------------
 
-/// What one Google Person is, for the callers of the sync: its ids, its state, and its card.
+/// What one contact is, for the callers of the sync: its ids, its state, and its card. A Google Person
+/// maps to one here ([`read_person`]), and so does an Apple card (`people_icloud::map`), whose fields
+/// are noted below where they mean something else; the merge and the apply path don't know which.
 pub struct Mapped {
-    /// `people/c<digits>`.
+    /// Google: `people/c<digits>`. Apple: the card's path in the address book.
     pub resource_name: String,
     /// The CONTACT source's id: stable across a change of resource name.
     pub contact_id: Option<String>,
-    /// The CONTACT source's etag: the one PM sends and stores.
+    /// The CONTACT source's etag: the one PM sends and stores. Apple: the card's version.
     pub etag: Option<String>,
-    /// `metadata.previousResourceNames`: a contact whose resource name changed.
+    /// `metadata.previousResourceNames`: a contact whose resource name changed. Apple: none.
     pub previous_names: Vec<String>,
-    /// `metadata.deleted`: an entry in an incremental listing for a contact that is gone.
+    /// `metadata.deleted`: an entry in an incremental listing for a contact that is gone. Apple: a 404
+    /// entry of a change list.
     pub deleted: bool,
-    /// The `pm.uid` PM put on the contact when it created it.
+    /// The `pm.uid` PM put on the contact when it created it. Apple: the card's `UID`, which is PM's
+    /// own id for a card PM wrote and Apple's for the rest.
     pub ident: Option<String>,
     /// The contact as a card; `None` for a deleted entry, and for a contact with nothing to call
     /// it by (no name, nickname, company, email or phone).
     pub card: Option<Card>,
-    /// Whether the contact is in Google's Starred group.
+    /// Whether the contact is in Google's Starred group. Apple: never (favourites aren't in CardDAV).
     pub starred: bool,
     /// The user groups the contact is in (resource names); the caller resolves them to labels
-    /// through `label_sources`. `myContacts` and every other system group are left out.
+    /// through `label_sources`. `myContacts` and every other system group are left out. Apple: the
+    /// paths of the list cards that name the contact's `UID`.
     pub groups: Vec<String>,
     /// A listed contact with exactly 100 emails or numbers may have been cut (the list call caps
     /// at 100): fetch it with `people.get` before merging, and never merge a capped copy.
@@ -677,6 +682,41 @@ fn put(o: &mut Map<String, Value>, key: &str, text: &str) {
     }
 }
 
+/// Google's own `type` words for an email address and a postal address (its documented values).
+const EMAIL_ADDRESS_TYPES: [&str; 3] = ["home", "work", "other"];
+/// Google's own `type` words for a phone number.
+const PHONE_TYPES: [&str; 12] = [
+    "home",
+    "work",
+    "mobile",
+    "homeFax",
+    "workFax",
+    "otherFax",
+    "pager",
+    "workMobile",
+    "workPager",
+    "main",
+    "googleVoice",
+    "other",
+];
+
+/// The `type` PM writes for a label: Google's own word when the label is one of its predefined types
+/// in any case (PM's editor once saved "Mobile", which is Google's `mobile`), else the label as it is,
+/// a type of the user's own. The merge compares labels folded, so a label PM keeps as "Mobile" and
+/// Google's `mobile` read the same and never ask to be sent again.
+fn google_type<'a>(field: &str, label: &'a str) -> &'a str {
+    let known: &[&'static str] = match field {
+        "emailAddresses" | "addresses" => &EMAIL_ADDRESS_TYPES,
+        "phoneNumbers" => &PHONE_TYPES,
+        _ => &[],
+    };
+    known
+        .iter()
+        .copied()
+        .find(|t| t.eq_ignore_ascii_case(label))
+        .unwrap_or(label)
+}
+
 /// The new Google item for a detail PM added, and the array it goes in. `None` for a detail that
 /// has no Google field (where they are now) or can't be written (the birthday kept as text).
 pub fn new_item(d: &CardDetail) -> Option<(&'static str, Value)> {
@@ -684,12 +724,12 @@ pub fn new_item(d: &CardDetail) -> Option<(&'static str, Value)> {
     let field = match d.kind.as_str() {
         "email" => {
             put(&mut o, "value", &d.value);
-            put(&mut o, "type", &d.label);
+            put(&mut o, "type", google_type("emailAddresses", &d.label));
             "emailAddresses"
         }
         "phone" => {
             put(&mut o, "value", &d.value);
-            put(&mut o, "type", &d.label);
+            put(&mut o, "type", google_type("phoneNumbers", &d.label));
             "phoneNumbers"
         }
         "web" => {
@@ -710,7 +750,7 @@ pub fn new_item(d: &CardDetail) -> Option<(&'static str, Value)> {
                 None if d.value.contains('\n') => put(&mut o, "formattedValue", &d.value),
                 None => put(&mut o, "streetAddress", &d.value),
             }
-            put(&mut o, "type", &d.label);
+            put(&mut o, "type", google_type("addresses", &d.label));
             "addresses"
         }
         "work" | "school" => {
@@ -803,7 +843,7 @@ pub fn set_attr(field: &str, item: &mut Value, attr: &str, to: &CardDetail) -> b
             o.remove("canonicalForm");
         }
         ("emailAddresses" | "phoneNumbers" | "urls" | "addresses" | "relations", "label") => {
-            set_or_drop(o, "type", &to.label);
+            set_or_drop(o, "type", google_type(field, &to.label));
             o.remove("formattedType");
         }
         ("imClients", "value") => {

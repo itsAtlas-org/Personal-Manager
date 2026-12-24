@@ -62,7 +62,7 @@ const ADA_ROW: PersonRow = {
   labels: [],
   starred: false,
   last_met: "2026-11-12",
-  google_state: null,
+  link_states: {},
   trashed_at: null,
   birthday: null,
   leap_day: null,

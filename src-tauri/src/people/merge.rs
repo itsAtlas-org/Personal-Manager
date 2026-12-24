@@ -39,9 +39,10 @@ use super::sources::parse_ident_list;
 use super::{
     empty_to_none, in_tx, new_ident, no_such_person, now, refuse, rekey_person,
     require_transaction, touch_people, LeapDay, DETAILS_MAX, LABELS_PER_PERSON_MAX, NOTES_MAX,
-    PROVIDER_GOOGLE, STATE_GONE, STATE_LINKED, STATE_LOCAL_ONLY, STATE_PENDING_CREATE,
+    PROVIDER_VCARD, STATE_GONE, STATE_LINKED, STATE_LOCAL_ONLY, STATE_PENDING_CREATE,
     STATE_PENDING_DELETE,
 };
+use crate::contacts_accounts::AcctKey;
 use crate::error::{Error, Result};
 
 /// How long the server keeps a merge's before-image: the strip offers Undo for 30 seconds, and a
@@ -71,6 +72,8 @@ pub(crate) struct DetailFacts {
     pub is_current: bool,
     pub position: i64,
     pub value_key: String,
+    /// The pin (`person_details.place`, the column's text): read here only so a merge can carry it.
+    pub place: Option<String>,
 }
 
 /// A person as the merge rules and the duplicate finder read them. Holds contact values: no
@@ -163,7 +166,7 @@ fn load_where(
     let at: HashMap<i64, usize> = people.iter().enumerate().map(|(i, p)| (p.id, i)).collect();
     let mut stmt = conn.prepare(&format!(
         "SELECT d.person_id, d.id, d.kind, d.label, d.value, d.parts, d.from_date, d.to_date, \
-                d.is_current, d.position, d.value_key \
+                d.is_current, d.position, d.value_key, d.place \
            FROM person_details d JOIN people p ON p.id = d.person_id WHERE {filter} \
           ORDER BY d.person_id, d.kind, d.position, d.id"
     ))?;
@@ -182,6 +185,7 @@ fn load_where(
             is_current: r.get(8)?,
             position: r.get(9)?,
             value_key: r.get(10)?,
+            place: r.get(11)?,
         });
     }
     Ok(people)
@@ -266,6 +270,8 @@ pub(crate) struct Fill {
     pub to_date: Option<String>,
     pub is_current: bool,
     pub parts: Option<Value>,
+    /// The dropped row's pin, only when the row that stays has none (`place::carried`).
+    pub place: Option<String>,
 }
 
 impl Fill {
@@ -275,6 +281,7 @@ impl Fill {
             && self.to_date.is_none()
             && !self.is_current
             && self.parts.is_none()
+            && self.place.is_none()
     }
 }
 
@@ -350,7 +357,11 @@ fn fill_date(kept: &Option<String>, dropped: &Option<String>, lossy: &mut bool) 
 
 fn fill_for(kept: &DetailFacts, dropped: &DetailFacts, lossy: &mut bool) -> Fill {
     let mut fill = Fill::default();
-    if kept.value.trim() != dropped.value.trim() {
+    // An address with parts reads as its country writes it, and one saved before countries had an
+    // order of their own still reads the old way: its text says nothing the parts don't, and those
+    // are compared below.
+    let composed = kept.kind == "address" && kept.parts.is_some() && dropped.parts.is_some();
+    if !composed && kept.value.trim() != dropped.value.trim() {
         // Same key, different text ("A@x.com" and "a@x.com"): the other spelling would be lost.
         *lossy = true;
     }
@@ -360,6 +371,7 @@ fn fill_for(kept: &DetailFacts, dropped: &DetailFacts, lossy: &mut bool) -> Fill
     fill.from_date = fill_date(&kept.from_date, &dropped.from_date, lossy);
     fill.to_date = fill_date(&kept.to_date, &dropped.to_date, lossy);
     fill.is_current = dropped.is_current && !kept.is_current;
+    fill.place = super::place::carried(kept.place.as_deref(), dropped.place.as_deref());
     if let Some(Value::Object(theirs)) = &dropped.parts {
         let mut ours = match &kept.parts {
             Some(Value::Object(o)) => o.clone(),
@@ -506,14 +518,14 @@ fn load_live_pair(conn: &Connection, into: i64, from: i64) -> Result<(Facts, Fac
 }
 
 /// What merging `from` into `into` would do. Read-only, and refuses what the merge would (the same
-/// person twice, someone in Trash, someone gone). `sending` is the lowercase address of every Google
-/// Contacts account PM is sending for now: the keychain's say, read by the command before it took the
-/// guard.
+/// person twice, someone in Trash, someone gone). `sending` is every Contacts account PM is sending
+/// for now, by provider and lowercase address: the keychain's say, read by the command before it
+/// took the guard.
 pub fn preview(
     conn: &Connection,
     into: i64,
     from: i64,
-    sending: &[String],
+    sending: &[AcctKey],
 ) -> Result<MergePreview> {
     let (a, b) = load_live_pair(conn, into, from)?;
     let plan = plan_details(&a.details, &b.details);
@@ -921,7 +933,8 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
                         "UPDATE person_details SET \
                              label = COALESCE(?2, label), from_date = COALESCE(?3, from_date), \
                              to_date = COALESCE(?4, to_date), is_current = (is_current OR ?5), \
-                             parts = COALESCE(?6, parts), updated_at = ?7 WHERE id = ?1",
+                             parts = COALESCE(?6, parts), updated_at = ?7, \
+                             place = COALESCE(place, ?8) WHERE id = ?1",
                         params![
                             kept.id,
                             fill.label,
@@ -929,7 +942,8 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
                             fill.to_date,
                             fill.is_current,
                             fill.parts.as_ref().map(Value::to_string),
-                            stamp
+                            stamp,
+                            fill.place
                         ],
                     )?;
                 }
@@ -1104,35 +1118,34 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
     })
 }
 
-/// After the sources moved: one person must never send two creates for one Google account, nor a
-/// create beside a contact they already have there (that would make a second real contact). A
+/// After the sources moved: one person must never send two creates for one account, nor a create
+/// beside a contact they already have there (that would make a second real contact). A
 /// create not yet sent (`dirty_at` set) is dropped when the person has a linked, local-only, gone
 /// or waiting-to-delete source on the account, or a create already sent there; of several unsent
 /// creates the lowest id stays. A create already sent is never dropped, so a lost answer can still
 /// be found by its `pm.uid`. Returns the dropped rows so Undo can put them back.
 fn drop_redundant_creates(tx: &Connection, person: i64) -> Result<Vec<RowImage>> {
-    let accounts: Vec<String> = {
+    let accounts: Vec<(String, String)> = {
         let mut stmt = tx.prepare(
-            "SELECT DISTINCT account FROM person_sources \
-              WHERE person_id = ?1 AND provider = ?2 AND state = ?3 AND dirty_at IS NOT NULL",
+            "SELECT DISTINCT provider, account FROM person_sources \
+              WHERE person_id = ?1 AND provider <> ?2 AND state = ?3 AND dirty_at IS NOT NULL",
         )?;
         let rows = stmt
-            .query_map(
-                params![person, PROVIDER_GOOGLE, STATE_PENDING_CREATE],
-                |r| r.get(0),
-            )?
+            .query_map(params![person, PROVIDER_VCARD, STATE_PENDING_CREATE], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         rows
     };
     let mut dropped = Vec::new();
-    for acct in accounts {
+    for (provider, acct) in accounts {
         let covered: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM person_sources WHERE person_id = ?1 AND provider = ?2 \
                 AND account = ?3 AND (state IN (?4, ?5, ?6, ?7) \
                      OR (state = ?8 AND dirty_at IS NULL)))",
             params![
                 person,
-                PROVIDER_GOOGLE,
+                provider,
                 acct,
                 STATE_LINKED,
                 STATE_LOCAL_ONLY,
@@ -1148,7 +1161,7 @@ fn drop_redundant_creates(tx: &Connection, person: i64) -> Result<Vec<RowImage>>
                 AND account = ?3 AND state = ?4 AND dirty_at IS NOT NULL ORDER BY id",
             &[
                 int(person),
-                text(PROVIDER_GOOGLE),
+                text(&provider),
                 text(&acct),
                 text(STATE_PENDING_CREATE),
             ],

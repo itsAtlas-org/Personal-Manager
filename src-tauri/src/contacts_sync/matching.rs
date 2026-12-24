@@ -27,7 +27,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::Value;
 
-use crate::contacts_accounts::PROVIDER;
+use crate::contacts_accounts::Acct;
 use crate::error::Result;
 use crate::people::sources::{self, is_tombstone};
 use crate::people::{
@@ -103,14 +103,14 @@ pub struct Index {
 }
 
 impl Index {
-    fn by_contact(&mut self, conn: &Connection, acct: &str) -> Result<&HashMap<String, i64>> {
+    fn by_contact(&mut self, conn: &Connection, acct: Acct) -> Result<&HashMap<String, i64>> {
         if self.by_contact.is_none() {
             let mut stmt = conn.prepare(
                 "SELECT id, snapshot FROM person_sources \
                   WHERE provider = ?1 AND account = ?2 AND snapshot IS NOT NULL",
             )?;
             let rows = stmt
-                .query_map(params![PROVIDER, acct], |r| {
+                .query_map(params![acct.provider, acct.email], |r| {
                     Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -132,7 +132,7 @@ impl Index {
         Ok(self.merged.as_ref().expect("filled above"))
     }
 
-    fn stripped(&mut self, conn: &Connection, acct: &str) -> Result<&HashSet<String>> {
+    fn stripped(&mut self, conn: &Connection, acct: Acct) -> Result<&HashSet<String>> {
         if self.stripped.is_none() {
             let mut stmt = conn.prepare(
                 "SELECT snapshot FROM person_sources \
@@ -141,7 +141,12 @@ impl Index {
             )?;
             let rows = stmt
                 .query_map(
-                    params![PROVIDER, acct, STATE_IGNORED, STATE_PENDING_DELETE],
+                    params![
+                        acct.provider,
+                        acct.email,
+                        STATE_IGNORED,
+                        STATE_PENDING_DELETE
+                    ],
                     |r| r.get::<_, String>(0),
                 )?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -186,14 +191,14 @@ fn contact_id_of(snapshot: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-fn source_by_name(conn: &Connection, acct: &str, name: &str) -> Result<Option<SourceRow>> {
+fn source_by_name(conn: &Connection, acct: Acct, name: &str) -> Result<Option<SourceRow>> {
     Ok(conn
         .query_row(
             &format!(
                 "SELECT {SOURCE_COLUMNS} FROM person_sources \
                   WHERE provider = ?1 AND account = ?2 AND external_id = ?3"
             ),
-            params![PROVIDER, acct, name],
+            params![acct.provider, acct.email, name],
             read_source,
         )
         .optional()?)
@@ -228,33 +233,56 @@ fn holder_of(conn: &Connection, idx: &mut Index, ident: &str) -> Result<Option<(
         .map(|trashed| (survivor, trashed)))
 }
 
+/// The person an earlier vCard import made or matched by this UID, and whether they are in Trash:
+/// the import keeps each card's UID as its source's external id.
+fn earlier_import_of(conn: &Connection, ident: &str) -> Result<Option<(i64, bool)>> {
+    let Some(id) = sources::person_for_source(conn, crate::people::PROVIDER_VCARD, "", ident)?
+    else {
+        return Ok(None);
+    };
+    Ok(conn
+        .query_row(
+            "SELECT trashed_at IS NOT NULL FROM people WHERE id = ?1",
+            params![id],
+            |r| r.get::<_, bool>(0),
+        )
+        .optional()?
+        .map(|trashed| (id, trashed)))
+}
+
 /// Whether a tombstone of this account holds `ident`: one still attached to its person goes by that
 /// person's own uids, a stripped one by its `pm_uids`.
-fn tombstone_holds(conn: &Connection, idx: &mut Index, acct: &str, ident: &str) -> Result<bool> {
+fn tombstone_holds(conn: &Connection, idx: &mut Index, acct: Acct, ident: &str) -> Result<bool> {
     let attached: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM person_sources s JOIN people p ON p.id = s.person_id \
           WHERE s.provider = ?1 AND s.account = ?2 AND s.state IN (?3, ?4) \
             AND (p.uid = ?5 OR EXISTS (SELECT 1 FROM json_each(p.merged_uids) WHERE value = ?5)))",
-        params![PROVIDER, acct, STATE_IGNORED, STATE_PENDING_DELETE, ident],
+        params![
+            acct.provider,
+            acct.email,
+            STATE_IGNORED,
+            STATE_PENDING_DELETE,
+            ident
+        ],
         |r| r.get(0),
     )?;
     Ok(attached || idx.stripped(conn, acct)?.contains(ident))
 }
 
 /// The person's links on this account.
-fn links_of(conn: &Connection, acct: &str, person_id: i64) -> Result<Vec<SourceRow>> {
+fn links_of(conn: &Connection, acct: Acct, person_id: i64) -> Result<Vec<SourceRow>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {SOURCE_COLUMNS} FROM person_sources \
           WHERE provider = ?1 AND account = ?2 AND person_id = ?3 ORDER BY id"
     ))?;
     let rows = stmt
-        .query_map(params![PROVIDER, acct, person_id], read_source)?
+        .query_map(params![acct.provider, acct.email, person_id], read_source)?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(rows)
 }
 
 /// Find what a Google contact is to PM, in the spec's order.
-pub fn find(conn: &Connection, acct: &str, m: &Mapped, idx: &mut Index) -> Result<Match> {
+pub fn find(conn: &Connection, acct: Acct, m: &Mapped, idx: &mut Index) -> Result<Match> {
     if let Some(row) = source_by_name(conn, acct, &m.resource_name)? {
         return Ok(Match::Source(row));
     }
@@ -276,7 +304,14 @@ pub fn find(conn: &Connection, acct: &str, m: &Mapped, idx: &mut Index) -> Resul
     let Some(ident) = m.ident.as_deref() else {
         return Ok(Match::New);
     };
-    let holder = holder_of(conn, idx, ident)?;
+    let holder = match holder_of(conn, idx, ident)? {
+        Some(found) => Some(found),
+        // An Apple card's id is Apple's own unless PM wrote it, so an earlier vCard import is the one
+        // other place its UID can have been seen (a file exported from icloud.com carries them).
+        // Ids only, never a name or a number.
+        None if acct.provider == crate::people::PROVIDER_ICLOUD => earlier_import_of(conn, ident)?,
+        None => None,
+    };
     let live_outside_trash = holder.is_some_and(|(_, trashed)| !trashed);
     if !live_outside_trash && tombstone_holds(conn, idx, acct, ident)? {
         return Ok(Match::Tombstone);

@@ -392,6 +392,30 @@ describe("rows", () => {
     expect(sentDraft().details[0]).toMatchObject({ kind: "email", label: "Godmother's" });
   });
 
+  it("stores a suggested label lowercase and shows it capitalised, whatever case an old save kept", async () => {
+    await open(
+      ada({
+        details: [
+          detail("email", "a@example.com", { label: "Work" }),
+          detail("phone", "555-0100"),
+          detail("phone", "555-0101", { label: "mobile" }),
+        ],
+      }),
+    );
+    // An old capitalised label sits on its suggestion, and stays as it was until it is changed.
+    const email = screen.getByLabelText("Email 1 label") as HTMLSelectElement;
+    expect(email.selectedOptions[0].textContent).toBe("Work");
+    expect(
+      (screen.getByLabelText("Phone 2 label") as HTMLSelectElement).selectedOptions[0].textContent,
+    ).toBe("Mobile");
+    fireEvent.change(screen.getByLabelText("Phone 1 label"), { target: { value: "home" } });
+    await save();
+    const sent = sentDraft().details;
+    expect(sent[0]).toMatchObject({ kind: "email", label: "Work" });
+    expect(sent[1]).toMatchObject({ kind: "phone", label: "home" });
+    expect(sent[2]).toMatchObject({ kind: "phone", label: "mobile" });
+  });
+
   it("keeps the own-label field while its text matches a suggestion or is emptied", async () => {
     await open(ada({ details: [detail("email", "ada@example.com", { label: "Cell" })] }));
     type("Email 1 own label", "Work");

@@ -2262,8 +2262,8 @@ export function CalendarView({
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
           <p className="text-sm text-ink2">No calendars connected yet.</p>
           <p className="max-w-sm text-xs text-ink4">
-            Connect a Google, Outlook, or iCal calendar in {settingsPlace("Connectors", "→")}, then
-            it appears here.
+            Connect a Google, Outlook, iCloud or iCal calendar in {settingsPlace("Connectors", "→")}
+            , then it appears here.
           </p>
         </div>
       ) : (

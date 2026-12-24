@@ -25,7 +25,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use crate::calendar_editing::{Choice, ConsentVerdict};
-use crate::contacts_accounts::{self, AccountsRead, ContactsAccount, SyncMode};
+use crate::contacts_accounts::{
+    self, AccountsRead, Acct, AcctKey, ContactsAccount, ListsMode, SyncMode,
+};
 use crate::contacts_sync::{
     self,
     wire::{PeopleWire, WireError},
@@ -56,7 +58,7 @@ pub async fn contacts_google_status(
         let conn = state.conn()?;
         AccountsRead::read(&conn)?
     };
-    Ok(read.all(contacts_accounts::stored_token_scope))
+    Ok(read.all(contacts_accounts::stored_token_scope_for))
 }
 
 /// What a link did.
@@ -78,19 +80,27 @@ pub struct ForgotLinks {
 /// One account as the status list shows it, from the store half read under the guard (the caller
 /// drops the guard first: this reads the keychain).
 fn account_from(read: &AccountsRead, email: &str) -> Result<ContactsAccount> {
-    read.one(email, contacts_accounts::stored_token_scope)
-        .ok_or_else(|| Error::Other("PM couldn't read the account back after saving it.".into()))
+    read.one(
+        Acct::google(email),
+        contacts_accounts::stored_token_scope_for,
+    )
+    .ok_or_else(|| Error::Other("PM couldn't read the account back after saving it.".into()))
 }
 
 /// The store changed (another vault opened) while Google's page was open: nothing may be saved for
 /// the store the user started in, so the sign-in is dropped in fixed words.
 fn require_same_store(state: &AppState, epoch: u64) -> Result<()> {
+    store_unchanged(state, epoch, "Google")
+}
+
+/// [`require_same_store`] for any provider's page or check, naming whoever the user was waiting on.
+pub(super) fn store_unchanged(state: &AppState, epoch: u64, who: &str) -> Result<()> {
     if state.store_epoch() == epoch {
         Ok(())
     } else {
-        Err(Error::Other(
-            "The vault changed while Google was asking, so PM didn't keep the sign-in.".into(),
-        ))
+        Err(Error::Other(format!(
+            "The vault changed while {who} was asking, so PM didn't keep the sign-in."
+        )))
     }
 }
 
@@ -215,6 +225,8 @@ fn record_link(conn: &rusqlite::Connection, email: &str, mode: SyncMode) -> Resu
     contacts_accounts::set_sync_mode(conn, email, Some(mode))?;
     let had_sending = contacts_accounts::writing_choice(conn, email)?.is_some();
     contacts_accounts::set_writing_choice(conn, email, None)?;
+    // Signing in again asks for the account to work again, so a pause doesn't outlast it.
+    contacts_accounts::set_paused_for(conn, Acct::google(email), None)?;
     if !was_linked || mode == SyncMode::Once {
         contacts_accounts::set_full_sync(conn, email, None)?;
     }
@@ -542,13 +554,81 @@ pub async fn forget_contacts_links(
         let conn = state.conn()?;
         // What the last copy left out is about links that are gone now.
         contacts_accounts::set_full_sync(&conn, &email, None)?;
-        people::sources::forget_account_links(&conn, &email)?
+        people::sources::forget_account_links(&conn, Acct::google(&email))?
     };
     people::announce_changed(&app);
     Ok(ForgotLinks {
         disconnect,
         forgotten,
     })
+}
+
+/// Turn an account's Sync to Paused or back On, for any provider. Paused: nothing is read or sent,
+/// and the sign-in, the links and everything waiting stay. On: it is read at once, from where it
+/// stopped. `hold_sending` leaves sending Paused on the way back (changes waited, the user was asked
+/// and said "Not now").
+#[tauri::command]
+pub async fn pause_contacts_syncing(
+    window: tauri::Window,
+    app: AppHandle,
+    provider: String,
+    email: String,
+    paused: bool,
+    hold_sending: bool,
+) -> Result<ContactsAccount> {
+    require_people_main_window(&window)?;
+    require_vault_owner(&app)?;
+    let email = contacts_accounts::key_of(&email);
+    let acct = Acct::new(&provider, &email);
+    let state = app.state::<AppState>();
+    let (read, run) = {
+        let conn = state.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        let run = contacts_sync::choices::set_paused(&tx, acct, paused, hold_sending)?;
+        tx.commit()?;
+        (AccountsRead::read(&conn)?, run)
+    };
+    if run {
+        contacts_sync::start_first_sync_for(&app, acct);
+    }
+    // The duplicates report's Google sentence follows the sending switch (I-16).
+    people::announce_changed(&app);
+    read.one(acct, contacts_accounts::stored_token_scope_for)
+        .ok_or_else(|| Error::Other("PM couldn't read the account back after saving it.".into()))
+}
+
+/// Choose what an account does with its lists, for any provider: keep them in sync, copy them once,
+/// or leave them alone. A paused account takes the choice at its next pass. `hold_sending` leaves
+/// sending Paused (keeping them in sync would send label changes PM made meanwhile, the user was
+/// asked and said "Not now").
+#[tauri::command]
+pub async fn choose_contacts_lists(
+    window: tauri::Window,
+    app: AppHandle,
+    provider: String,
+    email: String,
+    mode: ListsMode,
+    hold_sending: bool,
+) -> Result<ContactsAccount> {
+    require_people_main_window(&window)?;
+    require_vault_owner(&app)?;
+    let email = contacts_accounts::key_of(&email);
+    let acct = Acct::new(&provider, &email);
+    let state = app.state::<AppState>();
+    let (read, run) = {
+        let conn = state.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        let run = contacts_sync::choices::set_lists(&tx, acct, mode, hold_sending)?;
+        tx.commit()?;
+        (AccountsRead::read(&conn)?, run)
+    };
+    if run {
+        contacts_sync::start_first_sync_for(&app, acct);
+    }
+    // As after a pause: the duplicates report follows the sending switch.
+    people::announce_changed(&app);
+    read.one(acct, contacts_accounts::stored_token_scope_for)
+        .ok_or_else(|| Error::Other("PM couldn't read the account back after saving it.".into()))
 }
 
 /// Every Contacts account's sync state: its mode, when it last synced, whether Google signed it out,
@@ -573,7 +653,12 @@ pub async fn sync_contacts_now(
 ) -> Result<Vec<contacts_sync::status::AccountStatus>> {
     require_people_main_window(&window)?;
     let only = email.map(|e| contacts_accounts::key_of(&e));
-    contacts_sync::run_accounts(&app, only.as_deref(), contacts_sync::Trigger::Manual).await;
+    contacts_sync::run_accounts(
+        &app,
+        only.as_deref().map(Acct::google),
+        contacts_sync::Trigger::Manual,
+    )
+    .await;
     read_sync_status(&app)
 }
 
@@ -600,7 +685,9 @@ pub async fn list_contacts_changes_to_check(
 }
 
 /// The sync status of every account, read under one short guard.
-fn read_sync_status(app: &AppHandle) -> Result<Vec<contacts_sync::status::AccountStatus>> {
+pub(super) fn read_sync_status(
+    app: &AppHandle,
+) -> Result<Vec<contacts_sync::status::AccountStatus>> {
     let state = app.state::<AppState>();
     let conn = state.conn()?;
     let epoch = state.store_epoch();
@@ -615,15 +702,19 @@ fn read_sync_status(app: &AppHandle) -> Result<Vec<contacts_sync::status::Accoun
 /// Whether an account's sending is on now, checked before a command queues something for Google. The
 /// keychain is asked first and the guard taken after.
 fn require_sending(state: &AppState, email: &str) -> Result<()> {
-    let email = contacts_accounts::key_of(email);
-    let scope = contacts_accounts::stored_token_scope(&email).flatten();
+    require_sending_for(state, Acct::google(&contacts_accounts::key_of(email)))
+}
+
+/// [`require_sending`] for an account of any provider.
+fn require_sending_for(state: &AppState, acct: Acct<'_>) -> Result<()> {
+    let scope = contacts_accounts::stored_token_scope_for(acct).flatten();
     let conn = state.conn()?;
-    sending_gate(&conn, &email, scope.as_deref())
+    sending_gate(&conn, acct, scope.as_deref())
 }
 
 /// The refusal itself, apart from the keychain and the guard so it can be tested on its own.
-fn sending_gate(conn: &rusqlite::Connection, email: &str, scope: Option<&str>) -> Result<()> {
-    if contacts_sync::outbound::sending_on(conn, email, scope)? {
+fn sending_gate(conn: &rusqlite::Connection, acct: Acct<'_>, scope: Option<&str>) -> Result<()> {
+    if contacts_sync::outbound::sending_on(conn, acct, scope)? {
         Ok(())
     } else {
         Err(Error::Other(
@@ -632,15 +723,21 @@ fn sending_gate(conn: &rusqlite::Connection, email: &str, scope: Option<&str>) -
     }
 }
 
-/// The accounts that hold these Google sources, each once, in the order met.
-fn accounts_of_sources(conn: &rusqlite::Connection, source_ids: &[i64]) -> Result<Vec<String>> {
+/// The accounts that hold these account sources (a vCard file's card has none), each once, in the
+/// order met.
+fn accounts_of_sources(conn: &rusqlite::Connection, source_ids: &[i64]) -> Result<Vec<AcctKey>> {
     let mut found = Vec::new();
     for id in source_ids {
-        let acct: Option<String> = conn
+        let acct: Option<AcctKey> = conn
             .query_row(
-                "SELECT account FROM person_sources WHERE id = ?1 AND provider = ?2",
-                rusqlite::params![id, contacts_accounts::PROVIDER],
-                |r| r.get(0),
+                "SELECT provider, account FROM person_sources WHERE id = ?1 AND provider <> ?2",
+                rusqlite::params![id, people::PROVIDER_VCARD],
+                |r| {
+                    Ok(AcctKey {
+                        provider: r.get(0)?,
+                        email: r.get(1)?,
+                    })
+                },
             )
             .optional()?;
         if let Some(acct) = acct {
@@ -652,7 +749,7 @@ fn accounts_of_sources(conn: &rusqlite::Connection, source_ids: &[i64]) -> Resul
     Ok(found)
 }
 
-/// [`require_sending`] for the account of each Google source a Trash asks to delete at Google: the
+/// [`require_sending_for`] the account of each source a Trash asks to delete at its provider: the
 /// tick is offered only where PM is sending, so the backend holds the same line as the screen.
 pub(crate) fn require_sending_for_sources(state: &AppState, source_ids: &[i64]) -> Result<()> {
     let accts = {
@@ -660,31 +757,37 @@ pub(crate) fn require_sending_for_sources(state: &AppState, source_ids: &[i64]) 
         accounts_of_sources(&conn, source_ids)?
     };
     for acct in &accts {
-        require_sending(state, acct)?;
+        require_sending_for(state, acct.as_acct())?;
     }
     Ok(())
 }
 
-/// The accounts PM is sending for right now, by lowercase address: what a merge's confirmation
-/// counts its Google contacts against (I-16). The store's half is read under a short guard and the
-/// keychain's after it is released, so call this before taking the guard for the merge's own read.
-pub(crate) fn sending_accounts(state: &AppState) -> Result<Vec<String>> {
+/// The accounts PM is sending for right now, by provider and lowercase address: what a merge's
+/// confirmation counts its contacts against (I-16). The store's half is read under a short guard and
+/// the keychain's after it is released, so call this before taking the guard for the merge's own
+/// read.
+pub(crate) fn sending_accounts(state: &AppState) -> Result<Vec<AcctKey>> {
     let read = {
         let conn = state.conn()?;
         AccountsRead::read(&conn)?
     };
-    Ok(sending_in(&read, contacts_accounts::stored_token_scope))
+    Ok(sending_in(&read, contacts_accounts::stored_token_scope_for))
 }
 
 /// [`sending_accounts`] from what the store holds and what each token holds, so a test builds both.
 fn sending_in(
     read: &AccountsRead,
-    stored_scope: impl Fn(&str) -> Option<Option<String>>,
-) -> Vec<String> {
+    stored_scope: impl Fn(Acct<'_>) -> Option<Option<String>>,
+) -> Vec<AcctKey> {
     read.all(stored_scope)
         .into_iter()
-        .filter(|a| a.sending == contacts_accounts::SendingStatus::On)
-        .map(|a| a.email)
+        // A paused account keeps its sending switch On but sends nothing until Sync is on again,
+        // and turning it on asks first with the counts.
+        .filter(|a| a.sending == contacts_accounts::SendingStatus::On && a.paused_since.is_none())
+        .map(|a| AcctKey {
+            provider: a.provider,
+            email: a.email,
+        })
         .collect()
 }
 
@@ -701,17 +804,24 @@ pub struct WaitingChanges {
     pub labels_deleted: usize,
 }
 
-/// The people with changes, and the contacts waiting to be deleted, for an account.
+/// The people with changes, and the contacts waiting to be deleted, for an account. `lists_kept` asks
+/// about the choice before it is made: what would wait if its lists were kept in sync from now on.
 #[tauri::command]
 pub async fn contacts_waiting_changes(
     window: tauri::Window,
     state: State<'_, AppState>,
     email: String,
+    lists_kept: bool,
 ) -> Result<WaitingChanges> {
     require_people_main_window(&window)?;
     let conn = state.conn()?;
-    let waiting =
-        contacts_sync::outbound::waiting_counts(&conn, &contacts_accounts::key_of(&email))?;
+    let email = contacts_accounts::key_of(&email);
+    let acct = Acct::google(&email);
+    let waiting = if lists_kept {
+        contacts_sync::choices::waiting_if_kept(&conn, acct)?
+    } else {
+        contacts_sync::outbound::waiting_counts(&conn, acct)?
+    };
     Ok(WaitingChanges {
         changes: waiting.changes,
         deletes: waiting.deletes,
@@ -753,12 +863,13 @@ pub async fn answer_contacts_deleted(
 ) -> Result<()> {
     require_people_main_window(&window)?;
     if answer == contacts_sync::answers::DeletedAnswer::AddBack {
-        let acct: String = state.conn()?.query_row(
-            "SELECT account FROM person_sources WHERE id = ?1",
+        // The source's own provider: an Apple link at an address that sends to Google sends nothing.
+        let (provider, acct): (String, String) = state.conn()?.query_row(
+            "SELECT provider, account FROM person_sources WHERE id = ?1",
             rusqlite::params![source_id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        require_sending(&state, &acct)?;
+        require_sending_for(&state, Acct::new(&provider, &acct))?;
     }
     {
         let conn = state.conn()?;
@@ -776,6 +887,7 @@ pub async fn answer_contacts_label_deleted(
     window: tauri::Window,
     app: AppHandle,
     state: State<'_, AppState>,
+    provider: String,
     email: String,
     label_id: i64,
     answer: contacts_sync::answers::LabelDeletedAnswer,
@@ -786,7 +898,7 @@ pub async fn answer_contacts_label_deleted(
         let tx = conn.unchecked_transaction()?;
         contacts_sync::answers::answer_label_deleted(
             &tx,
-            &contacts_accounts::key_of(&email),
+            Acct::new(&provider, &contacts_accounts::key_of(&email)),
             label_id,
             answer,
         )?;
@@ -802,6 +914,7 @@ pub async fn answer_contacts_label_collision(
     window: tauri::Window,
     app: AppHandle,
     state: State<'_, AppState>,
+    provider: String,
     email: String,
     label_id: i64,
     answer: contacts_sync::answers::CollisionAnswer,
@@ -812,7 +925,7 @@ pub async fn answer_contacts_label_collision(
         let tx = conn.unchecked_transaction()?;
         contacts_sync::answers::answer_label_collision(
             &tx,
-            &contacts_accounts::key_of(&email),
+            Acct::new(&provider, &contacts_accounts::key_of(&email)),
             label_id,
             answer,
         )?;
@@ -846,7 +959,7 @@ pub async fn switch_person_in_google(
         contacts_sync::answers::switch_person(
             &tx,
             person_id,
-            &contacts_accounts::key_of(&email),
+            Acct::google(&contacts_accounts::key_of(&email)),
             on,
             delete_in_google,
         )?;
@@ -871,8 +984,11 @@ pub async fn add_people_to_google(
     let added = {
         let conn = state.conn()?;
         let tx = conn.unchecked_transaction()?;
-        let added =
-            contacts_sync::answers::add_people(&tx, &ids, &contacts_accounts::key_of(&email))?;
+        let added = contacts_sync::answers::add_people(
+            &tx,
+            &ids,
+            Acct::google(&contacts_accounts::key_of(&email)),
+        )?;
         tx.commit()?;
         added
     };
@@ -911,18 +1027,21 @@ pub async fn google_accounts_of_label(
 ) -> Result<Vec<contacts_sync::answers::LabelAccount>> {
     require_people_main_window(&window)?;
     // What each account's token holds is read from the keychain before the guard is taken.
-    let scopes: std::collections::HashMap<String, Option<String>> = {
-        let accts: Vec<String> = {
+    let scopes: std::collections::HashMap<AcctKey, Option<String>> = {
+        let accts: Vec<AcctKey> = {
             let conn = state.conn()?;
             contacts_sync::answers::label_accounts(&conn, label_id, |_| false)?
                 .into_iter()
-                .map(|a| a.acct)
+                .map(|a| AcctKey {
+                    provider: a.provider,
+                    email: a.acct,
+                })
                 .collect()
         };
         accts
             .into_iter()
             .map(|a| {
-                let scope = contacts_accounts::stored_token_scope(&a).flatten();
+                let scope = contacts_accounts::stored_token_scope_for(a.as_acct()).flatten();
                 (a, scope)
             })
             .collect()
@@ -932,7 +1051,7 @@ pub async fn google_accounts_of_label(
         contacts_sync::outbound::sending_on(
             &conn,
             acct,
-            scopes.get(acct).and_then(|s| s.as_deref()),
+            scopes.get(&acct.key()).and_then(|s| s.as_deref()),
         )
         .unwrap_or(false)
     })
@@ -946,9 +1065,16 @@ pub async fn google_accounts_of_label(
 /// that is released before anything is sent.
 pub(crate) fn contacts_wire(
     app: &AppHandle,
-    acct: &str,
+    acct: Acct<'_>,
 ) -> std::result::Result<impl PeopleWire, WireError> {
-    contacts_io::Sender::for_account(app, acct)
+    // This sender speaks Google's API. An Apple account is read over CardDAV by its own pass
+    // (`contacts_sync::pass_icloud`, through the DAV client), which never asks for this wire, and
+    // nothing sends to iCloud yet; any other provider's turn has no wire and is skipped like an
+    // account that can't be reached.
+    if acct.provider != crate::people::PROVIDER_GOOGLE {
+        return Err(WireError::Failed);
+    }
+    contacts_io::Sender::for_account(app, acct.email)
 }
 
 /// The private sender. Nothing outside this module names it: the sync takes [`contacts_wire`]'s
@@ -1309,6 +1435,8 @@ mod tests {
         ("switch_contacts_to_copy_once", true),
         ("stop_contacts_syncing", true),
         ("forget_contacts_links", true),
+        ("pause_contacts_syncing", true),
+        ("choose_contacts_lists", true),
         // The read side: status, a pass, and what waits for the user. Nothing here signs anyone in
         // or out, so none is the owner's alone.
         ("contacts_sync_status", false),
@@ -1517,12 +1645,13 @@ mod tests {
         let note = |at: &str| contacts_accounts::FullSync {
             at: at.to_string(),
             skipped: 3,
+            given_up: Default::default(),
         };
         let put = |who: &str, at: &str| {
             contacts_accounts::set_full_sync(&conn, who, Some(note(at))).unwrap()
         };
         let has_note = || {
-            contacts_accounts::full_syncs(&conn)
+            contacts_accounts::full_syncs_of(&conn, "google")
                 .unwrap()
                 .contains_key(me)
         };
@@ -1561,7 +1690,7 @@ mod tests {
         assert!(!has_note(), "a Copy once link starts its note over");
 
         // Another account's note is never touched.
-        assert!(contacts_accounts::full_syncs(&conn)
+        assert!(contacts_accounts::full_syncs_of(&conn, "google")
             .unwrap()
             .contains_key("you@example.com"));
     }
@@ -1744,6 +1873,7 @@ mod tests {
     #[test]
     fn a_link_and_a_forget_serialize_to_the_shapes_the_page_names() {
         let account = ContactsAccount {
+            provider: "google".into(),
             email: "me@example.com".into(),
             mode: Some(SyncMode::Once),
             signed_in: true,
@@ -1751,6 +1881,8 @@ mod tests {
             sending: contacts_accounts::SendingStatus::Off,
             links: 3,
             label_links: 1,
+            paused_since: None,
+            lists: Default::default(),
         };
         let json = serde_json::to_value(LinkedContacts {
             account,
@@ -1795,7 +1927,7 @@ mod tests {
             google::CONTACTS_READONLY_SCOPE,
             google::CONTACTS_SCOPE
         );
-        let gate = |scope: Option<&str>| sending_gate(&conn, "me@example.com", scope);
+        let gate = |scope: Option<&str>| sending_gate(&conn, Acct::google("me@example.com"), scope);
         assert!(gate(Some(&write)).is_err(), "no mode, no choice");
 
         contacts_accounts::upsert_source(&conn, "me@example.com").unwrap();
@@ -1845,7 +1977,10 @@ mod tests {
         }
         assert_eq!(
             accounts_of_sources(&conn, &ids).unwrap(),
-            vec!["me@example.com".to_string(), "you@example.com".to_string()]
+            vec![
+                Acct::google("me@example.com").key(),
+                Acct::google("you@example.com").key()
+            ]
         );
         assert!(accounts_of_sources(&conn, &[9999]).unwrap().is_empty());
     }
@@ -1866,14 +2001,25 @@ mod tests {
             ("b-paused@example.com", SyncMode::Live, Some(Choice::Paused)),
             ("c-once@example.com", SyncMode::Once, Some(Choice::On)),
             ("d-reads@example.com", SyncMode::Live, Some(Choice::On)),
+            (
+                "e-sync-paused@example.com",
+                SyncMode::Live,
+                Some(Choice::On),
+            ),
         ] {
             contacts_accounts::upsert_source(&conn, acct).unwrap();
             contacts_accounts::set_sync_mode(&conn, acct, Some(mode)).unwrap();
             contacts_accounts::set_writing_choice(&conn, acct, choice).unwrap();
         }
+        contacts_accounts::set_paused_for(
+            &conn,
+            Acct::google("e-sync-paused@example.com"),
+            Some("2026-12-18T09:00:00Z".into()),
+        )
+        .unwrap();
         let read = AccountsRead::read(&conn).unwrap();
-        let scope_of = |acct: &str| -> Option<Option<String>> {
-            Some(Some(if acct.starts_with('d') {
+        let scope_of = |acct: Acct| -> Option<Option<String>> {
+            Some(Some(if acct.email.starts_with('d') {
                 google::CONTACTS_READONLY_SCOPE.to_string()
             } else {
                 write.clone()
@@ -1881,7 +2027,7 @@ mod tests {
         };
         assert_eq!(
             sending_in(&read, scope_of),
-            vec!["a-sends@example.com".to_string()]
+            vec![Acct::google("a-sends@example.com").key()]
         );
         // No account at all: nothing is sending.
         let (_dir, bare) = super::super::shared::temp_db();

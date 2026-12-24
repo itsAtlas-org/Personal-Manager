@@ -135,7 +135,10 @@ release remain the open post-v1 work.
     `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer) and
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
     command surface. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
-    tool names them (INVARIANTS.md I-17). `people://changed` is emitted only by
+    tool names them (INVARIANTS.md I-17). `people/address_format.rs` is the table of how each country writes
+    an address (generated once from OpenCage's address-formatting data, MIT) behind `vcard::address_value`, the
+    one composer every path calls, and `people/place.rs` the pin an address can carry (`person_details.place`,
+    PM's alone, never selected by anything that builds a card or a request). `people://changed` is emitted only by
     `people::announce_changed` (`just people-emit`). Contact values never reach a log, a panic or an
     error string, and a type holding them never derives `Debug`: CodeQL gates on it.
   - **Google Contacts** — `contacts_accounts.rs` (the per-account link, the consent and the
@@ -163,7 +166,9 @@ release remain the open post-v1 work.
     `calendar_ask.rs` (whom to ask for edit access to a Google calendar shared to view only, and the
     email PM opens for the user to send, pure: Google has no API for it);
     `calendar_write/` + `commands/calendar_edit.rs` (Google event writes, fenced off from every
-    model path: INVARIANTS.md I-22); Google Contacts has its own entry above. Everything fetched is
+    model path: INVARIANTS.md I-22); `places.rs` is the address search behind Find in People (one request to a
+    Photon server over the shared fetch core, only on a press and after a per-computer yes kept like the
+    travel check's location opt-in); Google Contacts has its own entry above. Everything fetched is
     untrusted DATA (rule #6).
   - **Backup** — `backup/`: portable passphrase-encrypted zstd `.pmbackup`; a
     `destination.rs` enum fans out to the Proton Drive CLI (`proton.rs`) + Google Drive REST

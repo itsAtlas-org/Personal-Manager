@@ -23,14 +23,14 @@ use serde_json::Value;
 
 use super::apply;
 use super::groups::{self, NOTE_COLLIDES, NOTE_DELETED};
-use crate::contacts_accounts::PROVIDER;
+use crate::contacts_accounts::{self, Acct};
 use crate::error::{Error, Result};
 use crate::ingest::iso_now;
 use crate::people::card::CardDetail;
 use crate::people::fold::fold_key;
 use crate::people::{
-    self, outbox, sources, LABELS_PER_PERSON_MAX, STATE_GONE, STATE_LINKED, STATE_LOCAL_ONLY,
-    STATE_PENDING_CREATE, STATE_PENDING_DELETE,
+    self, outbox, sources, LABELS_PER_PERSON_MAX, PROVIDER_VCARD, STATE_GONE, STATE_LINKED,
+    STATE_LOCAL_ONLY, STATE_PENDING_CREATE, STATE_PENDING_DELETE,
 };
 use crate::people_google::map::Snap;
 use crate::people_google::merge::{copy_attr, Conflict, Single, LABEL_KIND};
@@ -67,36 +67,55 @@ impl std::fmt::Debug for ConflictRef {
     }
 }
 
-/// A Google source row, as the answers read it.
+/// An account source row, as the answers read it.
 struct Held {
     person_id: i64,
+    provider: String,
     acct: String,
     state: String,
     snapshot: Option<String>,
     conflicts: Option<String>,
 }
 
-/// `(person_id, account, state, snapshot, conflicts)` of a source row.
-type HeldRow = (Option<i64>, String, String, Option<String>, Option<String>);
+/// `(person_id, provider, account, state, snapshot, conflicts)` of a source row.
+type HeldRow = (
+    Option<i64>,
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+);
 
 fn held(tx: &Connection, source_id: i64) -> Result<Held> {
     let row: Option<HeldRow> = tx
         .query_row(
-            "SELECT person_id, account, state, snapshot, conflicts FROM person_sources \
-              WHERE id = ?1 AND provider = ?2",
-            params![source_id, PROVIDER],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            "SELECT person_id, provider, account, state, snapshot, conflicts FROM person_sources \
+              WHERE id = ?1 AND provider <> ?2",
+            params![source_id, PROVIDER_VCARD],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
         )
         .optional()?;
     match row {
-        Some((Some(person_id), acct, state, snapshot, conflicts)) => Ok(Held {
+        Some((Some(person_id), provider, acct, state, snapshot, conflicts)) => Ok(Held {
             person_id,
+            provider,
             acct,
             state,
             snapshot,
             conflicts,
         }),
-        _ => Err(refuse("That Google link isn't in PM any more.")),
+        // Any provider's link: the words name none.
+        _ => Err(refuse("That link isn't in PM any more.")),
     }
 }
 
@@ -352,7 +371,8 @@ pub fn answer_deleted(tx: &Connection, source_id: i64, answer: DeletedAnswer) ->
         }
         DeletedAnswer::AddBack => {
             sources::confirm_delete(tx, source_id, &iso_now(tx)?)?;
-            if !outbox::add_pending_create(tx, src.person_id, &src.acct)? {
+            if !outbox::add_pending_create(tx, src.person_id, Acct::new(&src.provider, &src.acct))?
+            {
                 return Err(refuse("Restore them from Trash before adding them back."));
             }
             Ok(())
@@ -370,7 +390,7 @@ pub enum LabelDeletedAnswer {
     KeepInPmOnly,
 }
 
-fn has_note(tx: &Connection, acct: &str, label_id: i64, kind: &str) -> Result<Option<String>> {
+fn has_note(tx: &Connection, acct: Acct, label_id: i64, kind: &str) -> Result<Option<String>> {
     Ok(groups::notes_of(tx, acct)?
         .into_iter()
         .find(|n| n.label_id == label_id && n.kind == kind)
@@ -381,7 +401,7 @@ fn has_note(tx: &Connection, acct: &str, label_id: i64, kind: &str) -> Result<Op
 /// account's link keeps no id, so PM stops mapping it there).
 pub fn answer_label_deleted(
     tx: &Connection,
-    acct: &str,
+    acct: Acct,
     label_id: i64,
     answer: LabelDeletedAnswer,
 ) -> Result<()> {
@@ -394,22 +414,24 @@ pub fn answer_label_deleted(
             tx.execute(
                 "UPDATE label_sources SET external_id = NULL, etag = NULL \
                   WHERE label_id = ?1 AND provider = ?2 AND account = ?3",
-                params![label_id, PROVIDER, acct],
+                params![label_id, acct.provider, acct.email],
             )?;
             groups::drop_notes(tx, acct, label_id, None)?;
         }
         LabelDeletedAnswer::DeleteInPm => {
-            // Another account's group for this label is alive: deleting the label here would delete
-            // that group at Google too, which isn't what this question asked.
+            // Another account's group for this label is alive, at this provider or another (a
+            // Google group and an iPhone list can share one label): deleting the label here would
+            // take it off that account's people and delete it there too, which isn't what this
+            // question asked.
             let elsewhere: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM label_sources WHERE label_id = ?1 AND provider = ?2 \
-                    AND account <> ?3 AND external_id IS NOT NULL)",
-                params![label_id, PROVIDER, acct],
+                "SELECT EXISTS(SELECT 1 FROM label_sources WHERE label_id = ?1 \
+                    AND (provider <> ?2 OR account <> ?3) AND external_id IS NOT NULL)",
+                params![label_id, acct.provider, acct.email],
                 |r| r.get(0),
             )?;
             if elsewhere {
                 return Err(refuse(
-                    "That label is also a label in another Google account, so keep it in PM only, \
+                    "That label is also a label in another linked account, so keep it in PM only, \
                      or delete it from your labels.",
                 ));
             }
@@ -422,14 +444,24 @@ pub fn answer_label_deleted(
                 rows
             };
             groups::drop_notes(tx, acct, label_id, None)?;
+            let key = fold_key(&label_name(tx, label_id)?);
             tx.execute(
                 "DELETE FROM contact_labels WHERE id = ?1",
                 params![label_id],
             )?;
+            groups::forget_agreed(tx, None, &[key].into())?;
             people::touch_people(tx, &carriers)?;
         }
     }
     Ok(())
+}
+
+fn label_name(conn: &Connection, label_id: i64) -> Result<String> {
+    Ok(conn.query_row(
+        "SELECT name FROM contact_labels WHERE id = ?1",
+        params![label_id],
+        |r| r.get(0),
+    )?)
 }
 
 /// How the user answers "{google name} is already a label in PM".
@@ -446,7 +478,7 @@ pub enum CollisionAnswer {
 /// moves onto the kept label (offered only when the kept label has no link on this account).
 pub fn answer_label_collision(
     tx: &Connection,
-    acct: &str,
+    acct: Acct,
     label_id: i64,
     answer: CollisionAnswer,
 ) -> Result<()> {
@@ -493,27 +525,31 @@ pub fn answer_label_collision(
                 }
             }
             // Every account's link of the merged label moves to the kept one, or goes if the kept
-            // one already has a link there.
-            let links: Vec<String> = {
-                let mut stmt = tx.prepare(
-                    "SELECT account FROM label_sources WHERE label_id = ?1 AND provider = ?2",
-                )?;
+            // one already has a link there. What was agreed under the merged name follows its link:
+            // left as it was, someone taken out of the group at Google since would be put back.
+            let (merged_name, kept_name) = (label_name(tx, label_id)?, label_name(tx, kept)?);
+            let links: Vec<(String, String)> = {
+                let mut stmt =
+                    tx.prepare("SELECT provider, account FROM label_sources WHERE label_id = ?1")?;
                 let rows = stmt
-                    .query_map(params![label_id, PROVIDER], |r| r.get(0))?
+                    .query_map(params![label_id], |r| Ok((r.get(0)?, r.get(1)?)))?
                     .collect::<std::result::Result<Vec<_>, _>>()?;
                 rows
             };
-            for link_acct in links {
-                if groups::link_row(tx, &link_acct, kept)?.is_some() {
+            for (link_provider, link_acct) in links {
+                let linked = Acct::new(&link_provider, &link_acct);
+                if groups::link_row(tx, linked, kept)?.is_some() {
                     tx.execute(
                         "DELETE FROM label_sources WHERE label_id = ?1 AND provider = ?2 AND account = ?3",
-                        params![label_id, PROVIDER, link_acct],
+                        params![label_id, link_provider, link_acct],
                     )?;
+                    groups::forget_agreed(tx, Some(linked), &[fold_key(&merged_name)].into())?;
                 } else {
+                    groups::rename_agreed(tx, Some(linked), &merged_name, &kept_name)?;
                     tx.execute(
                         "UPDATE label_sources SET label_id = ?4 \
                           WHERE label_id = ?1 AND provider = ?2 AND account = ?3",
-                        params![label_id, PROVIDER, link_acct, kept],
+                        params![label_id, link_provider, link_acct, kept],
                     )?;
                 }
             }
@@ -542,6 +578,7 @@ pub fn answer_label_collision(
 /// now, or waits and "comes back as a label on the next sync unless you turn sending on").
 #[derive(Clone, Serialize)]
 pub struct LabelAccount {
+    pub provider: String,
     #[serde(rename = "account")]
     pub acct: String,
     pub sending: bool,
@@ -551,22 +588,30 @@ pub struct LabelAccount {
 pub fn label_accounts(
     conn: &Connection,
     label_id: i64,
-    sending_of: impl Fn(&str) -> bool,
+    sending_of: impl Fn(Acct<'_>) -> bool,
 ) -> Result<Vec<LabelAccount>> {
     let mut stmt = conn.prepare(
-        "SELECT account FROM label_sources WHERE label_id = ?1 AND provider = ?2 \
-            AND external_id IS NOT NULL ORDER BY account",
+        "SELECT provider, account FROM label_sources WHERE label_id = ?1 \
+            AND external_id IS NOT NULL ORDER BY provider, account",
     )?;
     let accts = stmt
-        .query_map(params![label_id, PROVIDER], |r| r.get::<_, String>(0))?
+        .query_map(params![label_id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    Ok(accts
-        .into_iter()
-        .map(|acct| LabelAccount {
-            sending: sending_of(&acct),
+    let mut out = Vec::new();
+    for (provider, acct) in accts {
+        // An account whose lists are left alone is not touched by what PM does to the label.
+        if !contacts_accounts::sends_lists_for(conn, Acct::new(&provider, &acct))? {
+            continue;
+        }
+        out.push(LabelAccount {
+            sending: sending_of(Acct::new(&provider, &acct)),
+            provider,
             acct,
-        })
-        .collect())
+        });
+    }
+    Ok(out)
 }
 
 // --- the switch and the waiting creates ---------------------------------------------------------------
@@ -578,13 +623,13 @@ struct Link {
     dirty: bool,
 }
 
-fn links_on(tx: &Connection, person_id: i64, acct: &str) -> Result<Vec<Link>> {
+fn links_on(tx: &Connection, person_id: i64, acct: Acct) -> Result<Vec<Link>> {
     let mut stmt = tx.prepare(
         "SELECT id, state, external_id IS NOT NULL, dirty_at IS NOT NULL FROM person_sources \
           WHERE person_id = ?1 AND provider = ?2 AND account = ?3 ORDER BY id",
     )?;
     let rows = stmt
-        .query_map(params![person_id, PROVIDER, acct], |r| {
+        .query_map(params![person_id, acct.provider, acct.email], |r| {
             Ok(Link {
                 id: r.get(0)?,
                 state: r.get(1)?,
@@ -610,7 +655,7 @@ fn links_on(tx: &Connection, person_id: i64, acct: &str) -> Result<Vec<Link>> {
 pub fn switch_person(
     tx: &Connection,
     person_id: i64,
-    acct: &str,
+    acct: Acct,
     on: bool,
     delete_in_google: bool,
 ) -> Result<()> {
@@ -695,7 +740,7 @@ pub fn switch_person(
 
 /// Give people a waiting create on `acct` ("Also add to Google Contacts"). Returns how many were
 /// added: a person already on the account, or in Trash, is left out.
-pub fn add_people(tx: &Connection, ids: &[i64], acct: &str) -> Result<usize> {
+pub fn add_people(tx: &Connection, ids: &[i64], acct: Acct) -> Result<usize> {
     people::require_transaction(tx)?;
     let mut added = 0;
     for &id in ids {

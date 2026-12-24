@@ -5,13 +5,16 @@ import { useCallback, useEffect, useState } from "react";
 import {
   addIcsFeed,
   calendarOverview,
+  listDuplicateFeeds,
   listIcsFeeds,
+  onCalendarSynced,
   removeIcsFeed,
   setCalendarKind,
   syncCalendar,
 } from "../lib/ipc";
-import type { CalendarOverview, EventKind, IcsFeedInfo } from "../lib/types";
+import type { CalendarOverview, EventKind, FeedDuplicate, IcsFeedInfo } from "../lib/types";
 import { formatWhen } from "../lib/format";
+import { subscribeUntilCleanup } from "../lib/subscribe";
 import { useBusyRun } from "../lib/useBusyRun";
 import { Button, Callout, ConfirmDialog, Input, Select } from "./ui";
 
@@ -51,6 +54,19 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
     void refresh();
   }, [refresh]);
 
+  // Which of these show what a linked iCloud calendar already shows. A hint: a failed read says
+  // nothing. Read again as calendars sync, since turning iCloud on is done further up the page.
+  const [duplicates, setDuplicates] = useState<FeedDuplicate[]>([]);
+  const findDuplicates = useCallback(() => {
+    listDuplicateFeeds()
+      .then((found) => setDuplicates(Array.isArray(found) ? found : []))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    findDuplicates();
+    return subscribeUntilCleanup(() => onCalendarSynced(findDuplicates));
+  }, [findDuplicates]);
+
   // Each action starts with a clean note line (the shared latch already clears the error).
   function run(label: string, fn: () => Promise<void>) {
     setNote(null);
@@ -62,6 +78,7 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
       await addIcsFeed(feedLabel.trim(), feedUrl.trim(), provider ?? "other");
       setFeedLabel("");
       setFeedUrl("");
+      findDuplicates();
       await refresh();
       setNote("Calendar feed added and synced.");
     });
@@ -69,6 +86,7 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
   const removeFeed = (id: string) =>
     run("remove-feed", async () => {
       await removeIcsFeed(id);
+      findDuplicates();
       await refresh();
     });
 
@@ -121,9 +139,9 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
       <p className="mt-1 text-xs text-ink4">
         {scoped ? (
           <>
-            iCloud has no desktop sign-in, so add an Apple calendar by its public iCal/ICS link — no
-            account needed. Read-only; powers your agenda, schedule questions in chat, and the “Due
-            soon” status when an event names a project.
+            Add an Apple calendar by its public iCal/ICS link, with no password and no account.
+            Read-only; powers your agenda, schedule questions in chat, and the “Due soon” status
+            when an event names a project.
           </>
         ) : (
           <>
@@ -154,10 +172,11 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
             // caps): the events already mirrored are kept and nothing is removed, so it must not
             // read as "unreachable" — and it must not stay silent either.
             const src = overview?.accounts.find((a) => a.id === f.id);
+            const same = duplicates.find((d) => d.feed_id === f.id);
             return (
               <li
                 key={f.id}
-                className="flex items-center justify-between gap-2 px-3 py-1.5 text-sm text-ink"
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-sm text-ink"
               >
                 <span className="min-w-0 flex-1 truncate">{f.label}</span>
                 {src && src.state !== "ok" && (
@@ -196,6 +215,21 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
                 >
                   Remove
                 </Button>
+                {same && (
+                  <p className="basis-full text-xs text-ink3">
+                    This shows the same events as &ldquo;{same.calendar_name}&rdquo; in your iCloud
+                    account {same.apple_id}, so you don&rsquo;t need both. PM checks the iCloud one
+                    more often.{" "}
+                    <Button
+                      variant="tertiary"
+                      size="xs"
+                      onClick={() => setConfirm({ id: f.id, label: f.label })}
+                      disabled={busy != null}
+                    >
+                      Remove this subscription
+                    </Button>
+                  </p>
+                )}
               </li>
             );
           })}
@@ -225,8 +259,8 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
         <div className="mt-3 flex items-center justify-between">
           <p className="text-xs text-ink4">
             {overview?.last_sync
-              ? `Last synced ${formatWhen(overview.last_sync)} · ${overview.window_days} days ahead`
-              : `Not synced yet · ${overview?.window_days ?? 21} days ahead`}
+              ? `Last synced ${formatWhen(overview.last_sync)}`
+              : "Not synced yet"}
           </p>
           <Button size="sm" onClick={sync} disabled={busy != null}>
             {busy === "sync" ? "Syncing…" : "Sync now"}

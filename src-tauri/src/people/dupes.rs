@@ -13,7 +13,7 @@
 //! | reason | rule |
 //! |---|---|
 //! | [`Reason::Email`] | an equal `email_key` on any two details |
-//! | [`Reason::Phone`] | an equal `digits_key`, or one a suffix of the other with 9 or more digits (a national number against its international form, trunk zero ignored) |
+//! | [`Reason::Phone`] | an equal `digits_key`, or one a suffix of the other with 9 or more digits (a national number against its international form, trunk zero ignored); a "(0)" straight after the country code is also tried without it |
 //! | [`Reason::Name`] | an equal folded display name, or an equal folded given + family |
 //! | [`Reason::Similar`] | the same folded family name and given names where one is a prefix of the other, or the same words in another order |
 //!
@@ -31,9 +31,10 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
-use super::fold::fold_key;
+use super::fold::{ascii_digit, digits_key, fold_key};
 use super::merge::{differences, load_live, nothing_differs, Differs, Facts};
 use super::{in_tx, no_such_person, refuse};
+use crate::contacts_accounts::AcctKey;
 use crate::error::Result;
 
 /// The most people one group may hold before the scan skips it and says so.
@@ -69,9 +70,9 @@ pub fn load(conn: &Connection) -> Result<DupeInput> {
     load_sending(conn, &[])
 }
 
-/// [`load`], also counting each person's Google links on the accounts in `sending` (the lowercase
-/// addresses of the accounts PM is sending for now, read from the keychain before the guard).
-pub fn load_sending(conn: &Connection, sending: &[String]) -> Result<DupeInput> {
+/// [`load`], also counting each person's links on the accounts in `sending` (the accounts PM is
+/// sending for now, by provider and lowercase address, read from the keychain before the guard).
+pub fn load_sending(conn: &Connection, sending: &[AcctKey]) -> Result<DupeInput> {
     let people = load_live(conn)?;
     let mut stmt = conn.prepare("SELECT low_uid, high_uid FROM person_distinct_pairs")?;
     let distinct = stmt
@@ -195,6 +196,73 @@ pub(super) fn phones_match(a: &str, b: &str) -> bool {
     }
     let (x, y) = (phone_core(a), phone_core(b));
     x.len() >= 9 && y.len() >= 9 && (x.ends_with(y) || y.ends_with(x))
+}
+
+/// The key of a number written with its trunk zero in brackets after the country code, the brackets
+/// and the zero left out: "+44 (0)20 7946 0000" is "+442079460000". Written that way, the "(0)" is
+/// the zero dialled only at home (in the UK, Germany, Switzerland and others), so without this the
+/// number keys to "+4402079460000" and never meets "+44 20 7946 0000". None for any other text.
+fn bracketed_trunk_key(value: &str) -> Option<String> {
+    let rest = value.trim_start().strip_prefix('+')?;
+    // The country code: one to three digits straight after the "+".
+    let code_end = rest
+        .char_indices()
+        .find(|&(_, c)| ascii_digit(c).is_none())
+        .map_or(rest.len(), |(i, _)| i);
+    let code = &rest[..code_end];
+    if !(1..=3).contains(&code.chars().count()) {
+        return None;
+    }
+    let after = rest[code_end..].trim_start_matches([' ', '-', '.']);
+    let national = after.strip_prefix("(0)")?;
+    let key = digits_key(&format!("+{code}{national}"));
+    (key.len() > 1).then_some(key)
+}
+
+/// The keys the duplicate finder (and the import's "looks like someone") compares one phone by: its
+/// stored key, and the key without a bracketed trunk zero when it has one. Both, because a country
+/// that keeps its zero (Italy's "+39 06…") still matches when someone wrote it "+39 (0)6…". Sync
+/// pairing keeps the stored key alone.
+pub(super) fn phone_keys(value: &str, value_key: &str) -> Vec<String> {
+    let mut keys = vec![value_key.to_string()];
+    if let Some(k) = bracketed_trunk_key(value) {
+        if k != value_key {
+            keys.push(k);
+        }
+    }
+    keys
+}
+
+/// A person's phones, one entry per finder group: the group and every key of theirs in it, spaces
+/// between (a key never holds one). A person's keys can share a group: one number's two keys always
+/// do, and two numbers can end in the same nine digits. All of them are compared, by
+/// [`any_phone_matches`].
+fn phone_members(p: &Facts) -> Vec<(String, String)> {
+    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+    for d in p
+        .details
+        .iter()
+        .filter(|d| d.kind == "phone" && !d.value_key.is_empty())
+    {
+        for key in phone_keys(&d.value, &d.value_key) {
+            let group = phone_group(&key);
+            match groups.iter_mut().find(|(g, _)| *g == group) {
+                Some((_, keys)) if keys.contains(&key) => {}
+                Some((_, keys)) => keys.push(key),
+                None => groups.push((group, vec![key])),
+            }
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(g, keys)| (g, keys.join(" ")))
+        .collect()
+}
+
+/// Whether any key of one member matches any key of the other ([`phone_members`]).
+fn any_phone_matches(a: &str, b: &str) -> bool {
+    a.split(' ')
+        .any(|x| b.split(' ').any(|y| phones_match(x, y)))
 }
 
 fn words(folded: &str) -> Vec<&str> {
@@ -327,14 +395,9 @@ pub fn scan(input: &DupeInput) -> DupesReport {
         &mut skipped,
     );
     compare(
-        grouped(people, |p| {
-            of_kind(p, "phone")
-                .into_iter()
-                .map(|k| (phone_group(&k), k))
-                .collect()
-        }),
+        grouped(people, phone_members),
         Reason::Phone,
-        phones_match,
+        any_phone_matches,
         &mut found,
         &mut skipped,
     );
@@ -478,6 +541,42 @@ mod tests {
         assert!(phones_match("+442079460000", "02079460000"));
         assert!(phones_match("02079460000", "+442079460000"));
         assert_eq!(phone_group("+442079460000"), phone_group("02079460000"));
+    }
+
+    #[test]
+    fn a_bracketed_trunk_zero_after_the_country_code_is_left_out() {
+        let key = |v: &str| bracketed_trunk_key(v);
+        assert_eq!(key("+44 (0)20 7946 0000").as_deref(), Some("+442079460000"));
+        assert_eq!(key("+44(0)20 7946 0000").as_deref(), Some("+442079460000"));
+        assert_eq!(
+            key("  +41 (0)21 234 56 78").as_deref(),
+            Some("+41212345678")
+        );
+        assert_eq!(key("+49-(0)30 123456").as_deref(), Some("+4930123456"));
+        // Only straight after a code of one to three digits, and only "(0)".
+        assert_eq!(key("+44 20 (0)7946 0000"), None);
+        assert_eq!(key("+4420 (0)7946 0000"), None);
+        assert_eq!(key("+44 (020) 7946 0000"), None);
+        assert_eq!(key("020 (0)7946 0000"), None);
+        assert_eq!(key("+ (0)20"), None);
+    }
+
+    #[test]
+    fn a_phone_is_compared_by_its_stored_key_and_the_one_without_the_bracket() {
+        assert_eq!(
+            phone_keys("+44 (0)20 7946 0000", "+4402079460000"),
+            ["+4402079460000", "+442079460000"]
+        );
+        assert_eq!(
+            phone_keys("+44 20 7946 0000", "+442079460000"),
+            ["+442079460000"]
+        );
+        assert_eq!(phone_keys("999", "999"), ["999"]);
+        assert!(any_phone_matches(
+            "+4402079460000 +442079460000",
+            "+442079460000"
+        ));
+        assert!(!any_phone_matches("+4402079460000", "+442079460000"));
     }
 
     #[test]

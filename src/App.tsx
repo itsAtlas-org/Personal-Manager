@@ -48,7 +48,7 @@ import { ModsAppStrips } from "./components/mods/ModsStrips";
 import { TeachView } from "./components/TeachView";
 import { Sidebar } from "./components/Sidebar";
 import { SettingsView } from "./components/SettingsView";
-import type { SettingsTab } from "./components/settings/registry";
+import { CONNECTOR_ANCHORS, type SettingsTab } from "./components/settings/registry";
 import { connectorFoldKey, writeFold } from "./lib/foldPrefs";
 import { SettingsPendingProvider } from "./lib/settingsPending";
 import { UpdateBanner } from "./components/UpdateBanner";
@@ -1406,9 +1406,11 @@ export default function App() {
                       owed={owedMeetings.meetings}
                       onReviewMeetings={setMeetingDialog}
                       onOpenContactsSettings={(anchor) => {
-                        // Unfold the Google group first, or the link lands on a group folded to
+                        // Unfold the provider's group first, or the link lands on a group folded to
                         // nothing. Settings mounts on open, so the group reads the fold then.
-                        writeFold(connectorFoldKey("Google"), true);
+                        const group =
+                          anchor === CONNECTOR_ANCHORS.appleContacts ? "Apple" : "Google";
+                        writeFold(connectorFoldKey(group), true);
                         openSettings("connectors", anchor);
                       }}
                       zone={userZone}
@@ -1623,6 +1625,14 @@ export default function App() {
                   onOpenPerson={openPerson}
                   onNavigate={setView}
                   onOpenSettings={() => openSettings()}
+                  onOpenAppleAccounts={() => {
+                    writeFold(connectorFoldKey("Apple"), true);
+                    openSettings("connectors", CONNECTOR_ANCHORS.appleContacts);
+                  }}
+                  onOpenAddressSearch={() => {
+                    writeFold(connectorFoldKey("Address search"), true);
+                    openSettings("connectors", CONNECTOR_ANCHORS.addressSearch);
+                  }}
                 />
               )}
             </div>

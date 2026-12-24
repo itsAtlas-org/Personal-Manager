@@ -9524,8 +9524,8 @@ fn read_only_message(reason: ReadOnlyReason) -> &'static str {
     // for (`every_reason_reads_as_the_editor_says_it`, C20 §7).
     match reason {
         ReadOnlyReason::NotGoogle => {
-            "This event comes from a calendar PM can only read: a subscription, or an Outlook \
-             calendar."
+            "This event comes from a calendar PM can only read: a subscription, an Outlook calendar \
+             or an iCloud calendar."
         }
         ReadOnlyReason::EditingOff => {
             "Editing isn't on for this Google account. Turn it on in Settings › Connectors › \

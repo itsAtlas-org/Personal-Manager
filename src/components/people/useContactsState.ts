@@ -14,7 +14,7 @@ import {
   listContactsChangesToCheck,
   onPeopleChanged,
 } from "../../lib/ipc";
-import { isSending } from "../../lib/contactsWords";
+import { isSending, sendGate } from "../../lib/contactsWords";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
 import type { ContactChange, ContactsAccount, ContactsSyncStatus, Person } from "../../lib/types";
 
@@ -26,6 +26,12 @@ const MAX_SYNC_RECHECKS = 120;
  *  started, and a pass that changes nothing announces nothing. Two, never a loop. */
 export const SETTLING_READS_MS = [3000, 10_000];
 
+/** An account by its identity: two providers can hold one address. */
+export interface AccountRef {
+  provider: string;
+  email: string;
+}
+
 export interface ContactsState {
   accounts: ContactsAccount[];
   statuses: ContactsSyncStatus[];
@@ -33,9 +39,9 @@ export interface ContactsState {
   /** The first read has landed (or failed): until then nothing is offered. */
   loaded: boolean;
   /** The accounts PM is sending for now: where the Add, import and delete ticks may go. */
-  sending: string[];
+  sending: AccountRef[];
   /** Whether PM is sending for this account. */
-  isSendingFor: (acct: string) => boolean;
+  isSendingFor: (provider: string, acct: string) => boolean;
   reload: () => void;
   /** [`reload`], then two more reads a few seconds on: for after a link or Sync now, whose pass starts
    *  in the background and, changing nothing, announces nothing. */
@@ -49,6 +55,28 @@ export const sourcesWorthShowing = (
   contacts: ContactsState,
   trashed: boolean,
 ) => person.sources.length > 0 || (!trashed && contacts.sending.length > 0);
+
+/** The addresses of one provider's accounts that PM is sending for, for a screen that offers one
+ *  provider's accounts. */
+export const sendingAddresses = (contacts: Pick<ContactsState, "sending">, provider: string) =>
+  contacts.sending.filter((a) => a.provider === provider).map((a) => a.email);
+
+/** The status line of an account, if the sync has reported one. */
+export const statusOf = (
+  statuses: readonly ContactsSyncStatus[],
+  a: { provider: string; email: string },
+) => statuses.find((s) => s.provider === a.provider && s.account === a.email);
+
+/** What an account waits for before PM sends for it, by its address. */
+export const gateOf = (
+  contacts: Pick<ContactsState, "accounts" | "statuses">,
+  provider: string,
+  email: string,
+) =>
+  sendGate(
+    contacts.accounts.find((a) => a.provider === provider && a.email === email),
+    statusOf(contacts.statuses, { provider, email }),
+  );
 
 /** No Google Contacts at all: what a screen that was handed nothing draws with. */
 export const NO_CONTACTS: ContactsState = {
@@ -142,15 +170,17 @@ export function useContactsState(watch?: unknown): ContactsState {
   }, [reload]);
 
   return useMemo(() => {
-    const statusOf = (acct: string) => statuses.find((s) => s.account === acct);
-    const sending = accounts.filter((a) => isSending(a, statusOf(a.email))).map((a) => a.email);
+    const sending = accounts
+      .filter((a) => isSending(a, statusOf(statuses, a)))
+      .map((a) => ({ provider: a.provider, email: a.email }));
     return {
       accounts,
       statuses,
       changes,
       loaded,
       sending,
-      isSendingFor: (acct: string) => sending.includes(acct),
+      isSendingFor: (provider: string, acct: string) =>
+        sending.some((a) => a.provider === provider && a.email === acct),
       reload,
       reloadSettling,
     };

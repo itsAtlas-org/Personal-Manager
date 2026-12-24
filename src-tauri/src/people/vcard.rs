@@ -790,6 +790,7 @@ fn is_mapped(name: &str) -> bool {
             | "UID"
             | "REV"
             | "KIND"
+            | "X-ADDRESSBOOKSERVER-KIND"
             | "X-ABLABEL"
             | "X-GOOGLE-LABEL"
             | "X-PM-MET-WHERE"
@@ -1005,7 +1006,7 @@ impl Parser {
         match build_card(&state.props, &mut self.warnings) {
             Built::Card(card) => self.cards.push(*card),
             Built::NoName => self.warn(Warning::NoName),
-            Built::NotAPerson => self.ignore("KIND"),
+            Built::NotAPerson(said_by) => self.ignore(said_by),
         }
     }
 }
@@ -1019,7 +1020,8 @@ fn is_vcard(raw: &[u8]) -> bool {
 enum Built {
     Card(Box<Card>),
     NoName,
-    NotAPerson,
+    /// A group or a place, not a person: the property that said so is counted as set aside.
+    NotAPerson(&'static str),
 }
 
 /// A network PM knows by its host: the label it shows, the `TYPE` an export writes, the hosts, and
@@ -1226,9 +1228,14 @@ fn parse_card_date(raw: &str, omit_year: Option<&str>) -> Option<String> {
         .map(PartialDate::to_iso)
 }
 
-/// The text of an address from its parts: the street, the extra line and the PO box, then the city,
-/// region and postcode on one line, then the country. Public so the Google mapping composes an
-/// address's text the same way a file's does.
+/// The text of an address from its parts, one part per line, in the order the address's country
+/// writes it (`address_format`: the postcode before the town in Germany, on its own line in the UK,
+/// the state kept in the US). An address with no country, or one the table can't read, is written the
+/// old way: the street, the extra line and the PO box, then the city, region and postcode on one
+/// line, then the country. This is the one composer: a file's import, Google's and iCloud's
+/// mapping, the merge, the editor's save and `search_places` all call it, so the text PM writes and
+/// the text a sync would compose from the same parts never disagree. Public so the Google mapping
+/// composes an address's text the same way a file's does.
 pub fn address_value(parts: &Map<String, Value>) -> String {
     let get = |k: &str| {
         parts
@@ -1238,6 +1245,9 @@ pub fn address_value(parts: &Map<String, Value>) -> String {
             .unwrap_or("")
             .to_string()
     };
+    if let Some(row) = super::address_format::by_name(&get("country")) {
+        return super::address_format::compose(row, parts);
+    }
     let area = [get("city"), get("region"), get("postal_code")]
         .into_iter()
         .filter(|s| !s.is_empty())
@@ -1343,9 +1353,15 @@ fn build_card(props: &[Prop], warnings: &mut BTreeMap<Warning, usize>) -> Built 
     for p in props {
         let value = p.first().trim();
         match p.name.as_str() {
-            "KIND" => {
+            // vCard 4.0's KIND, and Apple's 3.0 spelling of a group card (its members are
+            // `X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:` lines, set aside with the card).
+            "KIND" | "X-ADDRESSBOOKSERVER-KIND" => {
                 if matches!(value.to_ascii_lowercase().as_str(), "group" | "location") {
-                    return Built::NotAPerson;
+                    return Built::NotAPerson(if p.name == "KIND" {
+                        "KIND"
+                    } else {
+                        "X-ADDRESSBOOKSERVER-KIND"
+                    });
                 }
             }
             "FN" => {

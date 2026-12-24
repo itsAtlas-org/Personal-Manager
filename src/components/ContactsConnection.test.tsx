@@ -23,6 +23,8 @@ const ipc = vi.hoisted(() => ({
   stopContactsSyncing: vi.fn(),
   forgetContactsLinks: vi.fn(),
   syncContactsNow: vi.fn(),
+  pauseContactsSyncing: vi.fn(),
+  chooseContactsLists: vi.fn(),
 }));
 vi.mock("../lib/ipc", () => {
   const known: Record<string, unknown> = {
@@ -51,6 +53,7 @@ const ME = "me@example.com";
 const AT = "2026-11-26T09:14:00Z";
 
 const account = (over: Partial<ContactsAccount> = {}): ContactsAccount => ({
+  provider: "google",
   email: ME,
   mode: "live",
   signed_in: true,
@@ -58,20 +61,25 @@ const account = (over: Partial<ContactsAccount> = {}): ContactsAccount => ({
   sending: "off",
   links: 3,
   label_links: 0,
+  paused_since: null,
+  lists: { mode: "keep", copied: null },
   ...over,
 });
 
 const status = (over: Partial<ContactsSyncStatus> = {}): ContactsSyncStatus => ({
+  provider: "google",
   account: ME,
   mode: "live",
   last_synced_at: AT,
   signed_out: false,
   changes_to_check: 0,
   skipped: 0,
+  skipped_lists: 0,
   offline: false,
   backing_off: false,
   syncing: false,
   error: null,
+  paused_since: null,
   ...over,
 });
 
@@ -112,6 +120,8 @@ beforeEach(() => {
     forgotten: { people: 3, labels: 0 },
   });
   ipc.syncContactsNow.mockResolvedValue([]);
+  ipc.pauseContactsSyncing.mockResolvedValue(account());
+  ipc.chooseContactsLists.mockResolvedValue(account());
 });
 afterEach(cleanup);
 
@@ -195,7 +205,8 @@ describe("an account that keeps in sync", () => {
 
   it("pauses and resumes without asking Google again", async () => {
     await show([account({ sending: "on" })]);
-    expect(screen.getByText("On")).toBeTruthy();
+    // The Sync switch reads On too.
+    expect(screen.getAllByText("On")).toHaveLength(2);
     fireEvent.click(screen.getByRole("switch", { name: "Send my PM changes to Google" }));
     await act(async () => {});
     expect(ipc.pauseContactsSending).toHaveBeenCalledWith(ME, true);
@@ -322,39 +333,59 @@ describe("an account Google signed out", () => {
 });
 
 describe("the account menu", () => {
-  it("asks before stopping, in the spec's words, and keeps people out of it", async () => {
+  it("asks one question for Remove…, keeping each person's link unless told otherwise", async () => {
     await show([account()]);
     await menu();
-    fireEvent.click(screen.getByRole("button", { name: "Stop syncing" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove…" }));
     const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(`Remove ${ME} from People?`)).toBeTruthy();
     expect(
       within(dialog).getByText(
-        "PM stops syncing with Google Contacts. Your people stay in PM, linked to their Google contacts in case you sync again, and Google keeps its copy, photos included.",
+        `PM stops syncing ${ME} and lets go of its sign-in. Google's permission is revoked if nothing else in PM uses it. Your people stay in PM with everything PM holds on them, and Google keeps its copy, photos included.`,
       ),
     ).toBeTruthy();
-    expect(ipc.stopContactsSyncing).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Stop syncing" }));
-    await act(async () => {});
-    expect(ipc.stopContactsSyncing).toHaveBeenCalledWith(ME);
-  });
-
-  it("asks before forgetting links with its exact sentence", async () => {
-    await show([account()]);
-    await menu();
-    fireEvent.click(screen.getByRole("button", { name: /Forget this account.s links/ }));
-    const dialog = screen.getByRole("dialog");
-    expect(
-      within(dialog).getByText(
-        "PM stops syncing this account and forgets which Google contact each person is. If you link it again, every contact comes in as a new person, including people you deleted in PM. A Google delete still waiting is dropped.",
-      ),
-    ).toBeTruthy();
+    const keep = within(dialog).getByRole("radio", { name: /Keep each person.s link/ });
+    expect((keep as HTMLInputElement).checked).toBe(true);
     // Cancel leaves everything alone.
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await act(async () => {});
-    expect(ipc.forgetContactsLinks).not.toHaveBeenCalled();
+    expect(ipc.stopContactsSyncing).not.toHaveBeenCalled();
+
     await menu();
-    fireEvent.click(screen.getByRole("button", { name: /Forget this account.s links/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Forget links" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await act(async () => {});
+    expect(ipc.stopContactsSyncing).toHaveBeenCalledWith(ME);
+    expect(ipc.forgetContactsLinks).not.toHaveBeenCalled();
+  });
+
+  it("forgets the links too only when that answer is chosen", async () => {
+    await show([account()]);
+    await menu();
+    fireEvent.click(screen.getByRole("button", { name: "Remove…" }));
+    fireEvent.click(screen.getByRole("radio", { name: /Forget the links too/ }));
+    expect(screen.getByRole("dialog").textContent).toContain("A delete still waiting is dropped.");
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await act(async () => {});
+    expect(ipc.forgetContactsLinks).toHaveBeenCalledWith(ME);
+    expect(ipc.stopContactsSyncing).not.toHaveBeenCalled();
+  });
+
+  it("offers only forgetting on an account that isn't syncing", async () => {
+    await show(
+      [account({ mode: null, signed_in: false })],
+      [status({ mode: null, last_synced_at: null })],
+    );
+    await menu();
+    fireEvent.click(screen.getByRole("button", { name: "Remove…" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("radio", { name: /Keep each person.s link/ })).toBeNull();
+    // The one choice there is adds to nothing: not "Forget the links too".
+    expect(
+      within(dialog).getByRole("radio", { name: /^Forget the linksThe account/ }),
+    ).toBeTruthy();
+    expect(dialog.textContent).not.toContain("sign-in");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
     await act(async () => {});
     expect(ipc.forgetContactsLinks).toHaveBeenCalledWith(ME);
   });
@@ -382,6 +413,20 @@ describe("linking a new account", () => {
     fireEvent.click(screen.getByRole("button", { name: "Link a Google account" }));
     await act(async () => {});
     expect(ipc.linkGoogleContacts).toHaveBeenLastCalledWith("live", undefined);
+  });
+
+  // The one contacts read covers every provider; an Apple account (even at the same address) is
+  // drawn in Apple's own block, never here, and doesn't make this one say "Link another account".
+  it("leaves Apple's accounts to Apple's block", async () => {
+    const apple = account({ provider: "icloud", email: "ramit@example.org" });
+    await show([apple], [status({ provider: "icloud", account: "ramit@example.org" })]);
+    expect(screen.queryByText("ramit@example.org")).toBeNull();
+    expect(screen.queryByRole("listitem")).toBeNull();
+    expect(screen.getByRole("button", { name: "Link a Google account" })).toBeTruthy();
+    cleanup();
+    await show([account(), account({ provider: "icloud" })]);
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: `Actions for ${ME}` })).toHaveLength(1);
   });
 
   it("points at the sign-in set-up when there is no Google client yet", async () => {
@@ -527,11 +572,175 @@ describe("forgetting an account's links", () => {
     });
     await show([account()]);
     await menu();
-    fireEvent.click(screen.getByRole("button", { name: /Forget this account.s links/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Forget links" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove…" }));
+    fireEvent.click(screen.getByRole("radio", { name: /Forget the links too/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     await act(async () => {});
     expect(
       screen.getByText(`PM forgot 5 links to Google contacts for ${ME}. Nobody was deleted.`),
     ).toBeTruthy();
+  });
+});
+
+const PAUSED = "2026-12-18T12:00:00Z";
+const syncSwitch = () => screen.getByRole("switch", { name: "Sync" });
+
+describe("the Sync switch", () => {
+  it("pauses a Keep in sync account", async () => {
+    await show([account()]);
+    expect(syncSwitch().getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(syncSwitch());
+    await act(async () => {});
+    expect(ipc.pauseContactsSyncing).toHaveBeenCalledWith("google", ME, true);
+  });
+
+  it("says since when, hides Sync now and holds the sending switch", async () => {
+    await show([account({ paused_since: PAUSED, sending: "on" })]);
+    expect(
+      screen.getByText(
+        `Paused since ${fullDate(PAUSED)}. Nothing is read or sent. Your people stay in PM.`,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sync now" })).toBeNull();
+    const send = screen.getByRole("switch", { name: "Send my PM changes to Google" });
+    expect(send.getAttribute("aria-checked")).toBe("true");
+    expect(send).toHaveProperty("disabled", true);
+    expect(screen.getByText("Nothing is sent while Sync is paused.")).toBeTruthy();
+  });
+
+  it("turns back on at once when nothing waits", async () => {
+    await show([account({ paused_since: PAUSED, sending: "on" })]);
+    fireEvent.click(syncSwitch());
+    await act(async () => {});
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(ipc.pauseContactsSyncing).toHaveBeenCalledWith("google", ME, false, false);
+  });
+
+  it.each([
+    ["Send them now", false],
+    ["Not now", true],
+  ])("asks first when changes wait: %s", async (answer, holdSending) => {
+    ipc.contactsWaitingChanges.mockResolvedValue(waiting({ changes: 2 }));
+    await show([account({ paused_since: PAUSED, sending: "on" })]);
+    fireEvent.click(syncSwitch());
+    await act(async () => {});
+    expect(screen.getByRole("dialog").textContent).toContain(
+      `2 people have changes PM hasn't sent to ${ME} yet. Send them now? “Not now” turns Sync back on and leaves sending Paused.`,
+    );
+    expect(ipc.contactsWaitingChanges).toHaveBeenCalledWith(ME, false);
+    expect(ipc.pauseContactsSyncing).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: answer }));
+    await act(async () => {});
+    expect(ipc.pauseContactsSyncing).toHaveBeenCalledWith("google", ME, false, holdSending);
+  });
+
+  it("does not ask when sending is off, and is not offered to a copied account", async () => {
+    ipc.contactsWaitingChanges.mockResolvedValue(waiting({ changes: 2 }));
+    await show([account({ paused_since: PAUSED })]);
+    fireEvent.click(syncSwitch());
+    await act(async () => {});
+    expect(ipc.contactsWaitingChanges).not.toHaveBeenCalled();
+    cleanup();
+    await show([account({ mode: "once", signed_in: false })]);
+    expect(screen.queryByRole("switch", { name: "Sync" })).toBeNull();
+  });
+
+  it("waits for Reconnect", async () => {
+    await show([account({ needs_reconnect: true })]);
+    expect(syncSwitch()).toHaveProperty("disabled", true);
+  });
+});
+
+describe("the Lists choice", () => {
+  const lists = () => within(screen.getByRole("group", { name: "Lists" }));
+
+  it("starts on keeping them in sync and sends the choice", async () => {
+    await show([account()]);
+    const keep = lists().getByRole("radio", { name: /Keep lists in sync/ });
+    expect((keep as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(lists().getByRole("radio", { name: /Leave lists alone/ }));
+    await act(async () => {});
+    expect(ipc.chooseContactsLists).toHaveBeenCalledWith("google", ME, "off", false);
+    expect(ipc.contactsWaitingChanges).not.toHaveBeenCalled();
+  });
+
+  // An arrow key chooses the radio it lands on: copying must not be on the way to another choice.
+  it("puts the choice that starts a copy last", async () => {
+    await show([account()]);
+    const radios = lists().getAllByRole("radio");
+    expect(radios.map((r) => r.id.split("-").pop())).toEqual(["keep", "off", "once"]);
+  });
+
+  it("says when they were copied, and Copy again copies them again, keeping focus", async () => {
+    await show([account({ lists: { mode: "once", copied: "2026-12-18" } })]);
+    expect(screen.getByText("Lists copied on 18-12-2026")).toBeTruthy();
+    ipc.contactsGoogleStatus.mockResolvedValue([
+      account({ lists: { mode: "once", copied: null } }),
+    ]);
+    const again = screen.getByRole("button", { name: "Copy again" });
+    again.focus();
+    fireEvent.click(again);
+    await act(async () => {});
+    expect(ipc.chooseContactsLists).toHaveBeenCalledWith("google", ME, "once", false);
+    expect(screen.getByText("Not copied yet.")).toBeTruthy();
+    // The copy is on its way: the button stays, does nothing more, and still has the focus.
+    expect(document.activeElement).toBe(again);
+    expect(again).toHaveProperty("disabled", false);
+    expect(again.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(again);
+    await act(async () => {});
+    expect(ipc.chooseContactsLists).toHaveBeenCalledTimes(1);
+  });
+
+  const apart = (over: Partial<ContactsAccount> = {}) =>
+    account({ sending: "on", lists: { mode: "off", copied: null }, ...over });
+  const keepInSync = async () => {
+    fireEvent.click(lists().getByRole("radio", { name: /Keep lists in sync/ }));
+    await act(async () => {});
+  };
+
+  it.each([
+    ["Send them now", false],
+    ["Not now", true],
+  ])("asks before Keep sends label changes: %s", async (answer, holdSending) => {
+    ipc.contactsWaitingChanges.mockResolvedValue(waiting({ changes: 3, labels_renamed: 1 }));
+    await show([apart()]);
+    await keepInSync();
+    // Counted for the choice before it is made, which nothing has been told about yet.
+    expect(ipc.contactsWaitingChanges).toHaveBeenCalledWith(ME, true);
+    expect(ipc.chooseContactsLists).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog").textContent).toContain(
+      `3 people have changes PM hasn't sent to ${ME} yet. Labels waiting to change in Google: 1 label renamed. Send them now? “Not now” keeps your lists in sync and leaves sending Paused.`,
+    );
+    fireEvent.click(screen.getByRole("button", { name: answer }));
+    await act(async () => {});
+    expect(ipc.chooseContactsLists).toHaveBeenCalledWith("google", ME, "keep", holdSending);
+  });
+
+  it("asks nothing when Keep would send nothing now", async () => {
+    // Nothing to send; sending is off; Sync is paused, and turning it on asks.
+    ipc.contactsWaitingChanges.mockResolvedValue(waiting());
+    await show([apart()]);
+    await keepInSync();
+    expect(ipc.chooseContactsLists).toHaveBeenCalledWith("google", ME, "keep", false);
+    ipc.contactsWaitingChanges.mockClear();
+    ipc.contactsWaitingChanges.mockResolvedValue(waiting({ changes: 3 }));
+    for (const over of [{ sending: "paused" as const }, { paused_since: PAUSED }]) {
+      cleanup();
+      ipc.chooseContactsLists.mockClear();
+      await show([apart(over)]);
+      await keepInSync();
+      expect(ipc.chooseContactsLists).toHaveBeenCalledWith("google", ME, "keep", false);
+    }
+    expect(ipc.contactsWaitingChanges).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("is two-way on a copied account", async () => {
+    await show([account({ mode: "once", signed_in: false })]);
+    expect(lists().getAllByRole("radio")).toHaveLength(2);
+    fireEvent.click(lists().getByRole("radio", { name: /Leave lists alone/ }));
+    await act(async () => {});
+    expect(ipc.chooseContactsLists).toHaveBeenCalledWith("google", ME, "off", false);
   });
 });

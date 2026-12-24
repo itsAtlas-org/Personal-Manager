@@ -76,21 +76,28 @@ function mount(extra: Partial<React.ComponentProps<typeof Sidebar>> = {}) {
 afterEach(cleanup);
 
 describe("the Settings row's dot for Contacts", () => {
-  it("shows when Google signed PM out of Contacts for an account", () => {
+  // Google's or Apple's: the words name no provider, so an Apple password that stopped working never
+  // reads as Google signing PM out.
+  it("shows when a contacts account signed PM out", () => {
     mount({ contactsNudge: true });
     expect(
-      screen.getByRole("status", { name: "Google signed PM out of Contacts for an account" }),
+      screen.getByRole("status", { name: "A contacts account needs reconnecting" }),
     ).toBeTruthy();
+    expect(screen.queryByRole("status", { name: /Google/ })).toBeNull();
   });
 
   it("is not there otherwise", () => {
     mount({ contactsNudge: false });
-    expect(screen.queryByRole("status", { name: /signed PM out of Contacts/ })).toBeNull();
+    expect(
+      screen.queryByRole("status", { name: /contacts account needs reconnecting/ }),
+    ).toBeNull();
   });
 
   it("gives way to the better-fitting model's dot, so the row never carries two", () => {
     mount({ contactsNudge: true, betterFit: true });
-    expect(screen.queryByRole("status", { name: /signed PM out of Contacts/ })).toBeNull();
+    expect(
+      screen.queryByRole("status", { name: /contacts account needs reconnecting/ }),
+    ).toBeNull();
     expect(screen.getByRole("status", { name: /better-fitting local model/ })).toBeTruthy();
   });
 
