@@ -444,7 +444,7 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
             // Turned away, for whatever reason, it never happened. Kept noted, it would be weighed against
             // the card as if it might have.
             if !matches!(answer, Ok(Sent::Done(_)) | Err(Trouble::Silent)) {
-                self.store.with(|c| nothing_went(c, cand.id))?;
+                self.store.with(|c| nothing_went(c, cand.id, true))?;
             }
             match answer {
                 Ok(Sent::Done(version)) => {
@@ -948,12 +948,15 @@ fn note_sent(conn: &Connection, source_id: i64, path: &str, text: &str) -> Resul
     Ok(())
 }
 
-/// The change just noted didn't reach the card, and PM knows it.
-fn nothing_went(conn: &Connection, source_id: i64) -> Result<()> {
+/// The change just noted didn't reach the contact, at either provider, and PM knows it. `lists_off`: it said
+/// nothing of the labels, so what is noted of those is an earlier one's.
+pub(super) fn nothing_went(conn: &Connection, source_id: i64, lists_off: bool) -> Result<()> {
     let row = matching::source_by_row(conn, source_id)?;
-    if let Some(agreed) = row.and_then(|r| Snap::parse(r.snapshot.as_deref()?)) {
+    if let Some(mut agreed) = row.and_then(|r| Snap::parse(r.snapshot.as_deref()?)) {
         let agreed = Snap {
             sent: None,
+            sent_starred: None,
+            sent_labels: agreed.sent_labels.take().filter(|_| lists_off),
             ..agreed
         };
         conn.execute(

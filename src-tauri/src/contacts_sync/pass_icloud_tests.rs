@@ -1166,6 +1166,7 @@ fn a_damaged_or_foreign_cursor_reads_as_none_and_a_stored_one_reads_back() {
                 tries: 3,
             }],
         }],
+        ..IcloudCursor::default()
     };
     store_cursor(&conn, ACCOUNT, &cur).unwrap();
     assert!(load_cursor(&conn, ACCOUNT).unwrap() == cur);
@@ -1563,6 +1564,7 @@ async fn a_label_alive_at_another_provider_is_never_deleted_by_an_answer() {
                 deleted: true,
             }],
             false,
+            &mut HashSet::new(),
         )
         .unwrap();
         tx.commit().unwrap();

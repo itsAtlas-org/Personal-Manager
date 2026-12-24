@@ -81,9 +81,10 @@ function result(over: Partial<PeopleImportResult> = {}): PeopleImportResult {
   return { added: 5, updated: 0, unchanged: 0, restored: [], kept: [], review: 0, ...over };
 }
 
+const ATOP = (short: string) => ({ short, parent_id: null, inherit: true });
 const LABELS: PersonLabel[] = [
-  { id: 1, uid: "l1".padEnd(32, "0"), name: "Friends", people: 1 },
-  { id: 2, uid: "l2".padEnd(32, "0"), name: "Climbing", people: 0 },
+  { id: 1, uid: "l1".padEnd(32, "0"), name: "Friends", people: 1, own: 1, ...ATOP("Friends") },
+  { id: 2, uid: "l2".padEnd(32, "0"), name: "Climbing", people: 0, own: 0, ...ATOP("Climbing") },
 ];
 
 function row(id: number, name: string, over: Partial<PersonRow> = {}): PersonRow {
@@ -379,6 +380,24 @@ describe("the label option", () => {
     expect(
       screen.getByText("You already have a label with that name, so PM uses it."),
     ).toBeTruthy();
+  });
+
+  it("says which labels a label under others adds them to as well, picked or typed", async () => {
+    ipc.pickVcardAndPreview.mockResolvedValue(preview());
+    const climbing = LABELS[1];
+    const hall = { ...climbing, id: 3, name: "Climbing/Hall", short: "Hall", parent_id: 2 };
+    await importDialog({ labels: [...LABELS, hall] });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Label everyone imported:" }));
+    expect(screen.queryByText(/They are also added/)).toBeNull();
+    const pick = screen.getByRole("combobox", { name: "Label for everyone imported" });
+    fireEvent.change(pick, { target: { value: "3" } });
+    expect(screen.getByText("They are also added to Climbing.")).toBeTruthy();
+    fireEvent.change(pick, { target: { value: "new" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Name of the new label" }), {
+      target: { value: "Climbing/Hall/Tuesdays" },
+    });
+    expect(screen.getByText("PM makes this label under Climbing/Hall.")).toBeTruthy();
+    expect(screen.getByText("They are also added to Climbing/Hall and Climbing.")).toBeTruthy();
   });
 });
 

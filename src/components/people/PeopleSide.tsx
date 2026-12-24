@@ -2,117 +2,173 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The small pieces around the People list: the filter rail on its left (with the label controls: a
-// button to add a label and, on each label's row, a small menu to rename or delete it), the
-// upcoming-birthdays strip at the top of the All list, and the right pane's empty state. The record
-// that fills the pane is `PersonRecord`.
+// button to add a label, each label under its parent with a fold and a menu, and dragging one label onto
+// another), the upcoming-birthdays strip at the top of the All list, and the right pane's empty state.
+// The record that fills the pane is `PersonRecord`.
 
+import { useRef, type MouseEvent } from "react";
+import { openContextMenu, openMenuFromKeyboard, wantsAppMenu } from "../../lib/contextMenu";
+import { labelMenuItems } from "../../lib/labelMenu";
+import { labelRows, labelsAbove, labelsToGoUnder } from "../../lib/peopleLabels";
 import type { PeopleFilter, PersonLabel, PersonRow } from "../../lib/types";
 import type { UpcomingBirthday } from "../../lib/people";
-import { Button, Popover } from "../ui";
+import { Button, cn, VisuallyHidden } from "../ui";
+import { LabelItem } from "./LabelItem";
+import { DROP_ON_NOTHING, DROP_ON_TOP, useLabelDrag } from "./useLabelDrag";
+import type { LabelFolds } from "./useLabelFolds";
 
-const sameFilter = (a: PeopleFilter, b: PeopleFilter) => JSON.stringify(a) === JSON.stringify(b);
+/** What the rail asks the tab to do with a label. */
+export interface LabelActions {
+  newSublabel: (parent: PersonLabel) => void;
+  rename: (label: PersonLabel) => void;
+  /** Ask which label to put it under. */
+  putUnder: (label: PersonLabel) => void;
+  /** It was dropped on another label, or (`null`) at the top level. `ask`: so close to where it was picked
+   *  up that it may have been a click. */
+  drop: (label: PersonLabel, parentId: number | null, ask: boolean) => void;
+  setInherit: (label: PersonLabel, on: boolean) => void;
+  askDelete: (label: PersonLabel) => void;
+}
 
 interface RailProps {
   filter: PeopleFilter;
   labels: readonly PersonLabel[];
+  folds: LabelFolds;
+  actions: LabelActions;
   onChange: (filter: PeopleFilter) => void;
   onNewLabel: () => void;
-  onRenameLabel: (label: PersonLabel) => void;
-  onDeleteLabel: (label: PersonLabel) => void;
 }
 
-export function FilterRail({
-  filter,
-  labels,
-  onChange,
-  onNewLabel,
-  onRenameLabel,
-  onDeleteLabel,
-}: RailProps) {
-  const item = (name: string, value: PeopleFilter, count?: number, label?: PersonLabel) => {
-    const on = sameFilter(filter, value);
+export function FilterRail({ filter, labels, folds, actions, onChange, onNewLabel }: RailProps) {
+  const navRef = useRef<HTMLElement>(null);
+  const drag = useLabelDrag(navRef, labels, {
+    onDrop: actions.drop,
+    onPick: (label) => onChange({ Label: label.id }),
+  });
+  const shown = typeof filter === "object" ? filter.Label : null;
+  const nested = labels.some((l) => l.parent_id !== null);
+
+  function openMenu(e: Parameters<typeof openContextMenu>[0], label: PersonLabel) {
+    // The menu, and any dialog it opens, gives focus back to what had it: something in this label's row,
+    // which a click or a right-click alone doesn't see to.
+    const row = navRef.current?.querySelector<HTMLElement>(`[data-label-drop="${label.id}"]`);
+    if (!row?.contains(document.activeElement)) {
+      row?.querySelector<HTMLElement>("[data-label-more]")?.focus();
+    }
+    openContextMenu(
+      e,
+      `Label ${label.name}`,
+      labelMenuItems(
+        {
+          inherit: label.inherit,
+          canMove: label.parent_id !== null || labelsToGoUnder(labels, label.id).length > 0,
+        },
+        {
+          newSublabel: () => actions.newSublabel(label),
+          rename: () => actions.rename(label),
+          putUnder: () => actions.putUnder(label),
+          setInherit: (on) => actions.setInherit(label, on),
+          askDelete: () => actions.askDelete(label),
+        },
+      ),
+    );
+  }
+
+  function menuFromButton(e: MouseEvent, label: PersonLabel) {
+    const button = e.currentTarget as HTMLElement;
+    // A click doesn't focus a button in WebKit, and it is where focus comes back to.
+    button.focus();
+    // Pressed from the keyboard (a click with no presses counted): the same as the Menu key on it, which
+    // starts on the menu's first item.
+    if (e.detail === 0 && openMenuFromKeyboard(button)) return;
+    const at = button.getBoundingClientRect();
+    openMenu({ clientX: at.left, clientY: at.bottom, preventDefault: () => {} }, label);
+  }
+
+  function onContextMenu(e: MouseEvent) {
+    const row = (e.target as HTMLElement).closest<HTMLElement>("[data-label-drop]");
+    const label = labels.find((l) => l.id === Number(row?.dataset.labelDrop));
+    if (label && wantsAppMenu(e)) openMenu(e, label);
+  }
+
+  const item = (name: "All" | "Starred" | "Unlabelled" | "Trash") => {
+    const on = filter === name;
+    const top = name === "All";
     return (
-      <li key={JSON.stringify(value)} className="flex items-center gap-0.5">
+      <li
+        key={name}
+        data-label-drop={top ? DROP_ON_TOP : DROP_ON_NOTHING}
+        className={cn(
+          "flex rounded-[var(--radius-sm)]",
+          top && drag.over?.parentId === null && "ring-2 ring-accent-text",
+        )}
+      >
         <button
           type="button"
           aria-current={on ? "true" : undefined}
-          onClick={() => onChange(value)}
-          className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-sm ${
-            on ? "bg-accent-soft text-ink" : "text-ink2 hover:bg-surface"
-          }`}
+          onClick={() => onChange(name)}
+          className={cn(
+            "min-w-0 flex-1 truncate rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-sm",
+            on ? "bg-accent-soft text-ink" : "text-ink2 hover:bg-surface",
+          )}
         >
-          <span className="min-w-0 truncate">{name}</span>
-          {count !== undefined && <span className="shrink-0 text-xs text-ink3">{count}</span>}
+          {name}
         </button>
-        {label && (
-          <span data-help="people-labels">
-            <Popover
-              ariaLabel={`Label ${label.name}`}
-              escapeClipping
-              trigger={({ open, toggle }) => (
-                <Button
-                  variant="tertiary"
-                  size="xs"
-                  aria-haspopup="true"
-                  aria-expanded={open}
-                  aria-label={`Label options for ${label.name}`}
-                  onClick={toggle}
-                >
-                  ⋯
-                </Button>
-              )}
-              panelClassName="min-w-[9rem] p-1"
-            >
-              {({ close }) => (
-                <div className="flex flex-col">
-                  <Button
-                    variant="tertiary"
-                    size="xs"
-                    className="justify-start"
-                    onClick={() => {
-                      close();
-                      onRenameLabel(label);
-                    }}
-                  >
-                    Rename…
-                  </Button>
-                  <Button
-                    variant="tertiary"
-                    size="xs"
-                    className="justify-start"
-                    onClick={() => {
-                      close();
-                      onDeleteLabel(label);
-                    }}
-                  >
-                    Delete…
-                  </Button>
-                </div>
-              )}
-            </Popover>
-          </span>
-        )}
       </li>
     );
   };
   return (
-    <nav aria-label="People filters" data-help="people-list" className="flex flex-col gap-2 p-2">
+    // It fills its column, so the empty part under the labels is somewhere to drop one. The room on its
+    // right is the floating scrollbar's: WebKitGTK lays one over the column's last 20 px or so, unseen,
+    // and it took the presses meant for the ⋯ buttons under it (the calendar's `FLOAT_BAR_PX`).
+    <nav
+      ref={navRef}
+      aria-label="People filters"
+      data-help="people-list"
+      className={cn(
+        "flex shrink-0 grow flex-col gap-2 py-2 pl-2 pr-[24px]",
+        drag.dragging !== null && "cursor-grabbing select-none [&_*]:cursor-grabbing",
+      )}
+      onPointerDown={drag.onPointerDown}
+      onContextMenu={onContextMenu}
+    >
       <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-        {item("All", "All")}
-        {item("Starred", "Starred")}
-        {labels.map((l) => item(l.name, { Label: l.id }, l.people, l))}
-        {item("Unlabelled", "Unlabelled")}
-        {item("Trash", "Trash")}
+        {item("All")}
+        {item("Starred")}
+        {labelRows(labels, folds.closed, shown).map((row) => (
+          <LabelItem
+            key={row.label.id}
+            row={row}
+            on={shown === row.label.id}
+            nested={nested}
+            lifted={drag.dragging === row.label.id}
+            target={drag.over?.parentId === row.label.id}
+            onPick={() => onChange({ Label: row.label.id })}
+            // One drawn only because it leads to the label being shown is folded by those it is under, so
+            // opening it opens them.
+            onFold={(open) =>
+              folds.set(
+                open ? [row.label, ...labelsAbove(labels, row.label.id)] : [row.label],
+                open,
+              )
+            }
+            onMenu={(e) => menuFromButton(e, row.label)}
+          />
+        ))}
+        {item("Unlabelled")}
+        {item("Trash")}
       </ul>
       <Button
         variant="tertiary"
         size="xs"
+        data-label-add
         data-help="people-labels"
         className="self-start"
         onClick={onNewLabel}
       >
         Add a label
       </Button>
+      <VisuallyHidden aria-live="polite">{drag.said}</VisuallyHidden>
     </nav>
   );
 }

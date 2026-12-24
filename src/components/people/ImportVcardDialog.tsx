@@ -20,7 +20,9 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { commitVcardImport, discardVcardPreview, pickVcardAndPreview } from "../../lib/ipc";
+import { listed } from "../../lib/labelChangeWords";
 import { errorWords, foldName } from "../../lib/people";
+import { labelsAddedTooFor, namedUnder } from "../../lib/peopleLabels";
 import {
   KEPT_SHOWN,
   importedLine,
@@ -172,13 +174,18 @@ export function ImportVcardDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // "Friends / Hiking" is Friends/Hiking, under Friends.
+  const named = namedUnder(labels, typed);
   /** The label's name as the backend takes it, or null when the option is off. */
   function labelName(): string | null {
     if (!labelling) return null;
-    if (choice === NEW_LABEL) return typed.trim() || null;
+    if (choice === NEW_LABEL) return (named?.name ?? typed.trim()) || null;
     return labels.find((l) => String(l.id) === choice)?.name ?? null;
   }
   const labelMissing = labelling && labelName() === null;
+  // Imported onto a label under others, they get those that ask for its people too.
+  const labelsToo = labelsAddedTooFor(labels, labelName() ?? "").map((l) => l.name);
+  const typedWhole = foldName(named?.name ?? typed);
 
   async function commit(preview: PeopleImportPreview) {
     if (busy || labelMissing) return;
@@ -356,10 +363,15 @@ export function ImportVcardDialog({
           </div>
           {labelling && choice === NEW_LABEL && typed.trim() !== "" && (
             <p className="mt-1 text-xs text-ink4">
-              {labels.some((l) => foldName(l.name) === foldName(typed))
+              {labels.some((l) => foldName(l.name) === typedWhole)
                 ? "You already have a label with that name, so PM uses it."
-                : "PM makes this label."}
+                : named
+                  ? `PM makes this label under ${named.parent.name}.`
+                  : "PM makes this label."}
             </p>
+          )}
+          {labelsToo.length > 0 && (
+            <p className="mt-1 text-xs text-ink3">They are also added to {listed(labelsToo)}.</p>
           )}
           {/* Said with the label option itself, not a tick: a label also reaches people who are
               already synced, whether or not anyone in this file is offered to be added. */}

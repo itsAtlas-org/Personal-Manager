@@ -30,6 +30,7 @@ const ipc = vi.hoisted(() => ({
   deleteLabel: vi.fn(),
   undoDeleteLabel: vi.fn(),
   renameLabel: vi.fn(),
+  previewLabelChange: vi.fn(),
   createPerson: vi.fn(),
   getPerson: vi.fn(),
   contactsGoogleStatus: vi.fn(),
@@ -86,9 +87,10 @@ function person(id: number, name: string, over: Partial<PersonRow> = {}): Person
   };
 }
 
+const ATOP = (short: string) => ({ short, parent_id: null, inherit: true });
 const LABELS: PersonLabel[] = [
-  { id: 1, uid: "l1".padEnd(32, "0"), name: "Friends", people: 1 },
-  { id: 2, uid: "l2".padEnd(32, "0"), name: "Climbing", people: 0 },
+  { id: 1, uid: "l1".padEnd(32, "0"), name: "Friends", people: 1, own: 1, ...ATOP("Friends") },
+  { id: 2, uid: "l2".padEnd(32, "0"), name: "Climbing", people: 0, own: 0, ...ATOP("Climbing") },
 ];
 
 const ADA = person(1, "Ada Example", {
@@ -178,6 +180,17 @@ beforeEach(() => {
   });
   ipc.undoDeleteLabel.mockResolvedValue(undefined);
   ipc.renameLabel.mockResolvedValue(1);
+  // Nothing but the label itself is renamed (what else can be is PeopleLabels.test.tsx's).
+  ipc.previewLabelChange.mockImplementation(
+    async (_id: number, change: { kind: string; name?: string }) => ({
+      name: change.name ?? null,
+      labels: change.kind === "delete" ? 0 : 1,
+      sublabels: 0,
+      staying: 0,
+      accounts: [],
+      clash: null,
+    }),
+  );
   // No Google Contacts account, and Google sign-in not set up, unless a test says otherwise.
   ipc.contactsGoogleStatus.mockResolvedValue([]);
   ipc.driveStatus.mockResolvedValue({ oauth_client_configured: false, accounts: [] });
@@ -369,9 +382,9 @@ describe("filters", () => {
     expect(rail.getAllByRole("button").map((b) => b.textContent)).toEqual([
       "All",
       "Starred",
-      "Friends1",
-      "⋯",
       "Climbing0",
+      "⋯",
+      "Friends1",
       "⋯",
       "Unlabelled",
       "Trash",
@@ -669,7 +682,8 @@ describe("selecting several", () => {
   });
 
   it("applies an existing label whose name differs only by accent, case or spacing", async () => {
-    store.labels = [{ id: 7, uid: "l7".padEnd(32, "0"), name: "Café  club", people: 0 }];
+    const name = "Café  club";
+    store.labels = [{ id: 7, uid: "l7".padEnd(32, "0"), name, people: 0, own: 0, ...ATOP(name) }];
     await view();
     tick("Ben Sample");
     fireEvent.click(screen.getByRole("button", { name: "Label" }));
@@ -1023,7 +1037,7 @@ describe("managing labels", () => {
   it("renames a label", async () => {
     await view();
     optionsOf("Friends");
-    fireEvent.click(screen.getByRole("button", { name: "Rename…" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
     const dialog = screen.getByRole("dialog", { name: "Rename label" });
     const box = within(dialog).getByLabelText("Label name") as HTMLInputElement;
     expect(box.value).toBe("Friends");
@@ -1035,7 +1049,7 @@ describe("managing labels", () => {
   it("asks before deleting a label, and deletes nothing on Cancel", async () => {
     await view();
     optionsOf("Friends");
-    fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
     const dialog = screen.getByRole("dialog", { name: "Delete the label Friends?" });
     expect(within(dialog).getByText(/Nobody is deleted with it/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -1046,7 +1060,7 @@ describe("managing labels", () => {
   /** Delete a label from its menu, once PM has read which accounts have it. */
   async function drop(name: string) {
     optionsOf(name);
-    fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
     await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Delete label" }));
     await act(async () => {});

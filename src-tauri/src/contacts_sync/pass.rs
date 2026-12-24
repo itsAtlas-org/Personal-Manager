@@ -365,7 +365,7 @@ async fn sync_groups<S: Store, W: PeopleWire>(
             // A group delete PM owes goes out only while lists are kept: copied once, the list comes in.
             let sending = contacts_accounts::sends_lists_for(&tx, acct)?
                 && outbound::sending_on(&tx, acct, ctl.scope.as_deref())?;
-            let mut read = groups::apply_groups(&tx, acct, &entries, sending)?;
+            let mut read = groups::apply_groups(&tx, acct, &entries, sending, &mut next.arrived)?;
             outbox::give_up_on_groups_asked(&tx, acct, ctl.now)?;
             if full {
                 read.changed |= groups::mark_missing_groups(&tx, acct, &listed)?.changed;

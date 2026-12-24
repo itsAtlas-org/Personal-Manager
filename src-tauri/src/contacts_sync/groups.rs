@@ -14,6 +14,9 @@
 //!   members, so there a rename is a change of the name PM last read, kept beside the version
 //!   ([`read_version`]), never a version that moved.
 //! - A group **deleted in Google** never deletes the PM label: it joins "Changes to check".
+//! - A label under another is a group called by its whole path. Once every group of a reading has been
+//!   applied, the labels below a renamed one follow it, and a new or renamed one goes under the label its
+//!   name says ([`labels::settle_in`]). The groups of those that followed are owed their new names.
 //!
 //! Those two kinds of note have no table of their own (this PR needs no migration), so they are one
 //! `settings` entry, [`NOTES_KEY`], `{ "<account>": [ { label_id, kind, name } ] }`. A note counts
@@ -21,8 +24,8 @@
 //! links or answering "Keep it in PM only" retires it without anyone clearing the entry.
 //!
 //! Nothing here goes through the PM writes that will mark a person for sending (a label rename, a
-//! label on a person). The one thing it owes anybody is the other provider's list of a label a rename
-//! came for from the first ([`outbox::queue_label_rename_elsewhere`]).
+//! label on a person). All it owes anybody is the other provider's list of a label a rename
+//! came for from the first ([`outbox::queue_label_rename_elsewhere`]), and the names of the labels below it.
 //!
 //! What PM itself sends of an iCloud list is known here too, so its own write is never read back as
 //! somebody's change ([`hear`], [`never_made`]); the sending is `outbound_icloud`'s.
@@ -38,6 +41,7 @@ use crate::dav::unread::same_etag;
 use crate::db;
 use crate::error::Result;
 use crate::people::fold::fold_key;
+use crate::people::labels::{self, Came};
 use crate::people::{self, outbox, touch_people};
 use crate::people_google::map::Snap;
 use crate::people_icloud::map::{self as card_map, Group};
@@ -437,7 +441,7 @@ pub(super) fn link_row(
 
 /// The label's group on this account, when there is one: not for a label kept in PM only, nor for one whose
 /// group the account deleted while the user is still to say what becomes of it.
-pub(super) fn live_group(conn: &Connection, acct: Acct, label_id: i64) -> Result<Option<String>> {
+pub(crate) fn live_group(conn: &Connection, acct: Acct, label_id: i64) -> Result<Option<String>> {
     let gone = notes_of(conn, acct)?
         .iter()
         .any(|n| n.label_id == label_id && n.kind == NOTE_DELETED);
@@ -472,14 +476,19 @@ fn set_link(conn: &Connection, acct: Acct, label_id: i64, entry: &GroupEntry) ->
 /// the account's list changes, a group whose label the user deleted isn't a label again: its delete is
 /// tried at every pass, and Google has only refused it so far. With sending off it comes back, which
 /// the user was told when they deleted it; so it does when the lists are copied once.
+///
+/// `arrived` collects the labels made or given another name here, over one pass of the account: its groups
+/// may be read more than once, and a label may come before the one it goes under.
 pub fn apply_groups(
     tx: &Connection,
     acct: Acct,
     entries: &[GroupEntry],
     sending: bool,
+    arrived: &mut HashSet<i64>,
 ) -> Result<GroupStats> {
     people::require_transaction(tx)?;
     let mut stats = GroupStats::default();
+    let mut came = Came::default();
     let going: HashSet<String> = if sending {
         outbox::label_ops(tx, acct)?
             .into_iter()
@@ -504,7 +513,7 @@ pub fn apply_groups(
         {
             continue;
         }
-        stats.changed |= apply_group(tx, acct, entry, &mut given)?;
+        stats.changed |= apply_group(tx, acct, entry, &mut given, &mut came)?;
         if acct.provider == crate::people::PROVIDER_ICLOUD {
             let is_labels = linked_label(tx, acct, &entry.resource_name)?.is_some();
             let key = fold_key(&crate::people::fold::clean_text(&entry.name));
@@ -529,15 +538,20 @@ pub fn apply_groups(
             |r| r.get(0),
         )?;
     }
+    // After the names above, which are those the labels had as their groups were read.
+    stats.changed |= labels::settle_in(tx, acct, &came, arrived)?;
+    arrived.extend(came.new);
     Ok(stats)
 }
 
-/// Apply one group. `given` collects the label's name when the group is new to it.
+/// Apply one group. `given` collects the label's name when the group is new to it, and `came` the label when
+/// it is new, or has a new name.
 fn apply_group(
     tx: &Connection,
     acct: Acct,
     entry: &GroupEntry,
     given: &mut HashSet<String>,
+    came: &mut Came,
 ) -> Result<bool> {
     let name = crate::people::fold::clean_text(&entry.name);
     let key = fold_key(&name);
@@ -599,13 +613,16 @@ fn apply_group(
         }
         if key == current_key {
             // Only the case or the accents of the name changed: the same label, written as Google
-            // writes it now.
-            if name != current_name {
-                rename_label(tx, acct, label_id, &name, &key)?;
-                // Google's name stands: a rename PM owed it is moot.
-                outbox::drop_label_ops(tx, acct, &entry.resource_name, Some(outbox::OP_RENAME))?;
+            // writes it now (but for the part that is its parent's name).
+            let written = labels::as_written(tx, label_id, &name)?;
+            if written != current_name {
+                rename_label(tx, acct, label_id, &written, &key)?;
+                came.renamed.entry(label_id).or_insert(current_name);
                 changed = true;
             }
+            // Google's name stands: a rename PM owed it is moot. So it is where both were given the same
+            // name, as when a label and those below it are renamed there one by one.
+            outbox::drop_label_ops(tx, acct, &entry.resource_name, Some(outbox::OP_RENAME))?;
             changed |= drop_notes(tx, acct, label_id, Some(NOTE_COLLIDES))?;
             return Ok(changed);
         }
@@ -623,6 +640,8 @@ fn apply_group(
                 )?),
             _ => {
                 rename_label(tx, acct, label_id, &name, &key)?;
+                came.renamed.entry(label_id).or_insert(current_name);
+                came.new.insert(label_id);
                 outbox::drop_label_ops(tx, acct, &entry.resource_name, Some(outbox::OP_RENAME))?;
                 drop_notes(tx, acct, label_id, Some(NOTE_COLLIDES))?;
                 Ok(true)
@@ -648,6 +667,19 @@ fn apply_group(
             if called != name {
                 outbox::queue_label_rename_for(tx, label_id, acct, &name)?;
             }
+            return Ok(true);
+        }
+    }
+    // A list whose delete was taken back once it might have gone is the label's that was put back, whatever
+    // name that goes by now (the label above it may have another since).
+    if let Some(label_id) = outbox::list_kept_for(tx, acct, &entry.resource_name)? {
+        if let (Some(called), None) = (label_name(tx, label_id)?, link_row(tx, acct, label_id)?) {
+            set_link(tx, acct, label_id, entry)?;
+            let called = fold_key(&called);
+            if called != key {
+                outbox::queue_label_rename_for(tx, label_id, acct, &name)?;
+            }
+            given.insert(called);
             return Ok(true);
         }
     }
@@ -679,9 +711,10 @@ fn apply_group(
         },
         None => {
             // A label PM refuses (a name it can't hold) is not a label here either.
-            let Ok(label_id) = people::create_label_in(tx, &name) else {
+            let Ok(label_id) = labels::create_alone_in(tx, &name) else {
                 return Ok(false);
             };
+            came.new.insert(label_id);
             set_link(tx, acct, label_id, entry)?;
             given.insert(key);
             Ok(true)
@@ -723,9 +756,11 @@ pub(super) fn agree_on(tx: &Connection, link: i64, label: &str, on: bool) -> Res
         return Ok(());
     };
     let key = fold_key(label);
-    snap.card.labels.retain(|l| fold_key(l) != key);
-    if on {
-        snap.card.labels.push(label.to_string());
+    for labels in snap.label_names() {
+        labels.retain(|l| fold_key(l) != key);
+        if on {
+            labels.push(label.to_string());
+        }
     }
     tx.execute(
         "UPDATE person_sources SET snapshot = ?2 WHERE id = ?1",
@@ -800,7 +835,7 @@ pub(super) fn unwritable_notes(conn: &Connection, acct: Acct) -> Result<Vec<Labe
 }
 
 /// The labels whose list is still at the version PM couldn't change: nothing is owed to those lists.
-pub(super) fn unwritable(conn: &Connection, acct: Acct) -> Result<HashSet<i64>> {
+pub(crate) fn unwritable(conn: &Connection, acct: Acct) -> Result<HashSet<i64>> {
     let mut labels = HashSet::new();
     for note in unwritable_notes(conn, acct)? {
         let stored: Option<String> = conn.query_row(
@@ -1032,28 +1067,32 @@ pub(crate) fn rename_agreed(
     was: &str,
     name: &str,
 ) -> Result<()> {
-    let old = fold_key(was);
+    rename_all_agreed(tx, only, &[(fold_key(was), name.to_string())].into())
+}
+
+/// [`rename_agreed`] for labels renamed together: `names` is each one's new name by its old one, folded. All
+/// at once, for one may have taken the name another had.
+pub(crate) fn rename_all_agreed(
+    tx: &Connection,
+    only: Option<Acct>,
+    names: &HashMap<String, String>,
+) -> Result<()> {
+    if names.is_empty() {
+        return Ok(());
+    }
     for (id, mut snap) in agreed_copies(tx, only)? {
-        if !snap
-            .card
-            .labels
-            .iter()
-            .any(|l| l != name && fold_key(l) == old)
-        {
+        let is_old = |l: &String| names.get(&fold_key(l)).is_some_and(|name| name != l);
+        if !snap.label_names().any(|labels| labels.iter().any(is_old)) {
             continue;
         }
-        let mut seen = HashSet::new();
-        snap.card.labels = std::mem::take(&mut snap.card.labels)
-            .into_iter()
-            .map(|l| {
-                if fold_key(&l) == old {
-                    name.to_string()
-                } else {
-                    l
-                }
-            })
-            .filter(|l| seen.insert(fold_key(l)))
-            .collect();
+        for labels in snap.label_names() {
+            let mut seen = HashSet::new();
+            *labels = std::mem::take(labels)
+                .into_iter()
+                .map(|l| names.get(&fold_key(&l)).cloned().unwrap_or(l))
+                .filter(|l| seen.insert(fold_key(l)))
+                .collect();
+        }
         tx.execute(
             "UPDATE person_sources SET snapshot = ?2 WHERE id = ?1",
             params![id, snap.to_json()],
@@ -1073,9 +1112,15 @@ pub(crate) fn forget_agreed(
     keys: &HashSet<String>,
 ) -> Result<()> {
     for (id, mut snap) in agreed_copies(tx, only)? {
-        let before = snap.card.labels.len();
-        snap.card.labels.retain(|l| !keys.contains(&fold_key(l)));
-        if snap.card.labels.len() != before {
+        let mut had = false;
+        for labels in snap.label_names() {
+            labels.retain(|l| {
+                let going = keys.contains(&fold_key(l));
+                had |= going;
+                !going
+            });
+        }
+        if had {
             tx.execute(
                 "UPDATE person_sources SET snapshot = ?2, etag = NULL WHERE id = ?1",
                 params![id, snap.to_json()],

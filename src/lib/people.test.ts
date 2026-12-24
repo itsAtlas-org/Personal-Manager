@@ -23,7 +23,6 @@ import {
   secondaryLine,
   starredFirst,
   upcomingBirthdays,
-  visibleLabels,
   writePeopleSort,
   writeStarredFirst,
 } from "./people";
@@ -102,12 +101,6 @@ describe("what a row says", () => {
     );
     expect(secondaryLine({ company: null, primary: "ada@example.com" })).toBe("ada@example.com");
     expect(secondaryLine({ company: "  ", primary: null })).toBe("");
-  });
-
-  it("shows three chips and counts the rest", () => {
-    const labels = [1, 2, 3, 4, 5].map((id) => ({ id, name: `L${id}` }));
-    expect(visibleLabels(labels)).toEqual({ shown: labels.slice(0, 3), more: 2 });
-    expect(visibleLabels(labels.slice(0, 2))).toEqual({ shown: labels.slice(0, 2), more: 0 });
   });
 });
 

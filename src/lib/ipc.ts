@@ -109,6 +109,9 @@ import type {
   ContactsSyncStatus,
   ContactsWaitingChanges,
   ForgotAppleLinks,
+  LabelChange,
+  LabelChangePreview,
+  LabelGained,
   LabelGoogleAccount,
   EditingStatus,
   Entity,
@@ -1383,25 +1386,50 @@ export const deletePeopleNow = (ids: number[]) => invoke<number>("delete_people_
 export const starPeople = (ids: number[], starred: boolean) =>
   invoke<number>("star_people", { ids, starred });
 
-/** Every label and how many people (outside Trash) carry it. */
+/** Every label, the one it is under, and how many people (outside Trash) are in it, by whole name. */
 export const listLabels = () => invoke<PersonLabel[]>("list_labels");
 
-/** Add a label. Resolves to its id. */
-export const createLabel = (name: string) => invoke<number>("create_label", { name });
+/** Add a label. With a parent, `name` is its own name under it (no "/"). With none, "Friends/Hiking" goes
+ *  under "Friends" if that is a label, and is an ordinary label if not. Resolves to its id. */
+export const createLabel = (name: string, parentId: number | null = null) =>
+  invoke<number>("create_label", { name, parentId });
 
-/** Rename a label. */
+/** Rename a label, and every label below it with it. For one under another, `name` is its own name; for one
+ *  at the top it may put it under another, as a new label's does. */
 export const renameLabel = (labelId: number, name: string) =>
   invoke<void>("rename_label", { labelId, name });
 
-/** Delete a label; nobody is deleted with it. Resolves to the token its Undo takes (none if it had gone
- *  already). */
+/** Put a label under another, or at the top (null). It and every label below it are renamed. */
+export const moveLabel = (labelId: number, parentId: number | null) =>
+  invoke<void>("move_label", { labelId, parentId });
+
+/** What renaming, moving or deleting a label would do, before it is done. Rejects with the words the change
+ *  itself would, but for a name that is taken, which is `clash`. */
+export const previewLabelChange = (labelId: number, change: LabelChange) =>
+  invoke<LabelChangePreview>("preview_label_change", { labelId, change });
+
+/** Say whether people added to a label under this one get this one too. Adds nobody by itself. */
+export const labelInherits = (labelId: number, on: boolean) =>
+  invoke<void>("label_inherits", { labelId, on });
+
+/** How many people are on a label below this one and not on it. */
+export const countPeopleBelowLabel = (labelId: number) =>
+  invoke<number>("count_people_below_label", { labelId });
+
+/** Put everyone who is on a label below this one on it too. Resolves to who was put on which label: this one
+ *  first, then any it is under that asks for its people. */
+export const addPeopleBelowLabel = (labelId: number) =>
+  invoke<LabelGained[]>("add_people_below_label", { labelId });
+
+/** Delete a label; nobody is deleted with it, and the labels directly under it go up to where it was.
+ *  Resolves to the token its Undo takes (none if it had gone already). */
 export const deleteLabel = (labelId: number) => invoke<string | null>("delete_label", { labelId });
 
-/** Put a label just deleted back on the people who had it. Its list or Google label is kept where PM
- *  hadn't deleted it yet. */
+/** Put a label just deleted back on the people who had it, where it was, with the labels that were under it.
+ *  Its list or Google label is kept where PM hadn't deleted it yet. */
 export const undoDeleteLabel = (token: string) => invoke<void>("undo_delete_label", { token });
 
-/** Put a label on people. Resolves to how many gained it. */
+/** Put a label on people, with the labels it is under that ask for them. Resolves to how many gained it. */
 export const labelPeople = (ids: number[], labelId: number) =>
   invoke<number>("label_people", { ids, labelId });
 

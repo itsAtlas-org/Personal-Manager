@@ -313,7 +313,7 @@ export const listsWords = (provider: string) => {
   return {
     keep: {
       label: "Keep lists in sync",
-      detail: `Your ${name} lists show up as labels in PM, and changes to them there follow. While PM is sending, your labels go to ${name} too.`,
+      detail: `Your ${name} lists show up as labels in PM, and changes to them there follow. While PM is sending, your labels go to ${name} too. A label under another has its whole path as its name there, like Friends/Hiking.`,
     },
     once: {
       label: "Copy the lists once",

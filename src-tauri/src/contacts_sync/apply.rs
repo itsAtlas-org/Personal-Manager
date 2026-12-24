@@ -38,8 +38,8 @@ use crate::people::{
 };
 use crate::people_google::map::{Mapped, Snap};
 use crate::people_google::merge::{
-    base_after, changed_unheard, merge, Apply, Conflict, Instead, Outcome, Renamed, Send, Side,
-    Single, LABEL_KIND,
+    base_after, changed_unheard, labels_after, merge, yes_after, Apply, Conflict, Instead, Outcome,
+    Renamed, Send, Side, Single, LABEL_KIND,
 };
 
 /// Why a contact is skipped when the person has no room for one more detail or label. Fixed words.
@@ -422,6 +422,19 @@ fn merge_contact_full(
     open.retain(|c| !unreadable::is_it(c));
 
     let mut pm = load_pm(tx, person_id, row.as_ref().map(|r| r.id))?;
+    let mut unheard = None;
+    if let Some(snap) = &mut base_snap {
+        // PM's last write had no answer: whether it arrived is what the contact's groups say now.
+        if let Some(put) = snap.sent_starred.take() {
+            snap.starred = yes_after(snap.starred, put, m.starred);
+        }
+        match snap.sent_labels.take() {
+            // With the lists left alone they aren't read, and nobody knows yet.
+            put if ctx.labels.off => unheard = put,
+            Some(put) => snap.card.labels = labels_after(&snap.card.labels, &put, &names),
+            None => {}
+        }
+    }
     if let Some(row) = &row {
         let sent = base_snap.as_mut().and_then(|snap| snap.sent.take());
         let nothing = Card::default();
@@ -544,7 +557,10 @@ fn merge_contact_full(
         agreed_labels(&ctx.labels, names, base_snap.as_ref())
     };
     let version = version_to_keep(ctx.acct, &ctx.labels, m, &agreed);
-    let snapshot = Snap::of(m, agreed).map(|s| s.to_json());
+    let snapshot = Snap::of(m, agreed).map(|s| {
+        let sent_labels = unheard;
+        Snap { sent_labels, ..s }.to_json()
+    });
     let conflicts = (!outcome.conflicts.is_empty())
         .then(|| serde_json::to_string(&outcome.conflicts).unwrap_or_default());
     // Only the two cases the spec names set `dirty_at`; every other Google change leaves it be.
@@ -611,23 +627,19 @@ fn merge_contact_full(
 
 /// The snapshot of a contact as Google answered it: its card, its star, and the labels its groups are
 /// in this account. With the lists left alone the labels are the ones `prior`, the snapshot it
-/// replaces, held. `None` for a contact with no card.
-fn snapshot_of(labels: &LabelMap, m: &Mapped, prior: Option<&str>) -> Option<Snap> {
+/// replaces, held, and those it had sent unheard. `None` for a contact with no card.
+pub(super) fn snapshot_of(labels: &LabelMap, m: &Mapped, prior: Option<&str>) -> Option<Snap> {
+    if labels.off {
+        let prior = prior.and_then(Snap::parse).unwrap_or_default();
+        return Some(Snap {
+            sent_labels: prior.sent_labels,
+            ..Snap::of(m, prior.card.labels)?
+        });
+    }
     let mut seen = HashSet::new();
-    let names: Vec<String> = if labels.off {
-        prior
-            .and_then(Snap::parse)
-            .map(|s| s.card.labels)
-            .unwrap_or_default()
-    } else {
-        m.groups
-            .iter()
-            .filter_map(|g| labels.names.get(g))
-            .filter(|name| seen.insert(fold_key(name)))
-            .cloned()
-            .collect()
-    };
-    Snap::of(m, names)
+    let names = m.groups.iter().filter_map(|g| labels.names.get(g));
+    let names = names.filter(|name| seen.insert(fold_key(name)));
+    Snap::of(m, names.cloned().collect())
 }
 
 /// What a link keeps of Google's answer to a write: the version ([`version_to_keep`]) and the

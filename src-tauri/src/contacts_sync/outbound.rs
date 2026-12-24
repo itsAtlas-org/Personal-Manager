@@ -22,7 +22,8 @@
 //! Google's own fresh one and PM's item changes applied in place (`people_google::plan`); and the
 //! snapshot is written only from Google's reply. A stale etag (400 `failedPrecondition`) re-reads
 //! once and redoes, then becomes a conflict. A 404 is Gone: the link becomes `gone` exactly as for a
-//! deleted entry, and nothing is created.
+//! deleted entry, and nothing is created. What the contact will say is noted before the request goes, so
+//! when no answer comes the next read knows PM's own change for what it is ([`Snap::sent`]).
 //!
 //! **Create.** `dirty_at` on a `pending_create` source means "not sent yet". The pass clears it and
 //! stores the send time in `synced_at` **before** the request goes, so a lost answer is never sent
@@ -64,7 +65,7 @@ use crate::people::{
     STATE_PENDING_CREATE, STATE_PENDING_DELETE,
 };
 use crate::people_google::classify::Verdict;
-use crate::people_google::map::{person_for_create, read_person, Mapped, MAPPED_KINDS};
+use crate::people_google::map::{person_for_create, read_person, Mapped, Snap, MAPPED_KINDS};
 use crate::people_google::merge::{Conflict, Send, Single};
 use crate::people_google::plan::{self, OneName, PlanError, RequestPlan, UpdateInput};
 
@@ -1413,8 +1414,22 @@ async fn update_one<S: Store, W: PeopleWire>(
             return Ok(if leftover { Item::Failed } else { Item::Done });
         };
         let sent_fields: Vec<String> = stage.sends.iter().map(field_word).collect();
-        let Some(reply) = send(wire, &request).await? else {
-            return Ok(Item::Failed);
+        let meant = read_person(&plan::once_updated(&fresh, &request));
+        store.with(|c| note_sent(c, acct, cand.id, meant.as_ref(), stage.lists_off))?;
+        let answer = wire.send(&request).await;
+        // Never sent, or turned away, it never happened. After a failure of Google's own, or no answer at
+        // all, nobody knows until the contact is read.
+        let may_be_there = match &answer {
+            Ok(r) => matches!(r.verdict, Verdict::Ok | Verdict::ServerError),
+            Err(e) => *e == WireError::Lost,
+        };
+        if !may_be_there {
+            store.with(|c| outbound_icloud::nothing_went(c, cand.id, stage.lists_off))?;
+        }
+        let reply = match answer {
+            Ok(reply) => reply,
+            Err(WireError::Failed) => return Ok(Item::Failed),
+            Err(e) => return Err(Stop::from(e)),
         };
         match reply.verdict {
             Verdict::Ok => {
@@ -1449,6 +1464,44 @@ async fn update_one<S: Store, W: PeopleWire>(
             _ => return refusal(&reply),
         }
     }
+}
+
+/// Note what a contact says if the update about to go reaches it (`meant`), beside what was agreed before:
+/// should no answer come, that tells PM's own change from one made at Google ([`Snap::sent`]). `lists_off`: it
+/// says nothing of the labels.
+fn note_sent(
+    conn: &Connection,
+    acct: Acct,
+    source_id: i64,
+    meant: Option<&Mapped>,
+    lists_off: bool,
+) -> Result<()> {
+    let labels = groups::LabelMap {
+        off: lists_off,
+        ..groups::label_map(conn, acct)?
+    };
+    let prior = matching::source_by_row(conn, source_id)?.and_then(|r| r.snapshot);
+    let prior = prior.as_deref();
+    let put = meant.and_then(|m| apply::snapshot_of(&labels, m, prior));
+    let (Some(agreed), Some(mut put)) = (prior.and_then(Snap::parse), put) else {
+        return Ok(());
+    };
+    let names = std::mem::take(&mut put.card.labels);
+    let noted = Snap {
+        sent_labels: if lists_off {
+            put.sent_labels
+        } else {
+            Some(names)
+        },
+        sent_starred: Some(put.starred),
+        sent: Some(put.card),
+        ..agreed
+    };
+    conn.execute(
+        "UPDATE person_sources SET snapshot = ?2 WHERE id = ?1 AND state = ?3",
+        params![source_id, noted.to_json(), STATE_LINKED],
+    )?;
+    Ok(())
 }
 
 /// Take Google's reply to an update in (R3: the snapshot comes only from Google's answer), settle the

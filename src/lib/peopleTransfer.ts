@@ -264,7 +264,8 @@ export const exportTitle = (count: number | null) =>
  *  and everyone second; any other view offers everyone (the filter is a way to look, not a scope). */
 export function headerExportChoices(
   filter: PeopleFilter,
-  labelName: string | null,
+  /** The label looked at; its people are those of the labels under it too. */
+  label: { name: string; hasBelow: boolean } | null,
   visible: { count: number; searching: boolean },
 ): ExportChoice[] {
   const everyone = (count: number | null): ExportChoice => ({
@@ -279,7 +280,7 @@ export function headerExportChoices(
       {
         key: "label",
         scope: { Label: filter.Label },
-        label: `People labelled ${labelName ?? "this label"}`,
+        label: `People labelled ${label?.name ?? "this label"}${label?.hasBelow ? ", or a label under it" : ""}`,
         count: visible.searching ? null : visible.count,
         filter: { Label: filter.Label },
       },

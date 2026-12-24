@@ -903,6 +903,42 @@ fn a_birthday_and_a_note_are_singletons_and_clear_with_an_empty_array() {
     assert!(body["biographies"] == json!([]));
 }
 
+/// What a contact will say once an update reaches it, read as any other: PM's change, in PM's order, and
+/// everything else as it was, at the version PM read.
+#[test]
+fn a_contact_once_updated_reads_as_pm_has_it() {
+    let f = fresh();
+    let plan = send_plan(&f, |pm, src| {
+        let a = row(pm, "email", 0);
+        pm.details.swap(a, a + 1);
+        src.swap(a, a + 1);
+        pm.notes = "Met at the fête.".into();
+        pm.family_name = "Sample".into();
+    })
+    .unwrap();
+    let there = read_person(&once_updated(&f, &plan)).unwrap();
+    let was = read_person(&f).unwrap();
+    assert!((&there.etag, &there.groups) == (&was.etag, &was.groups));
+    let (card, was) = (there.card.unwrap(), was.card.unwrap());
+    assert_eq!(card.notes, "Met at the fête.");
+    assert_eq!(
+        (&*card.given_name, &*card.display_name),
+        ("Sam", "Sam Sample")
+    );
+    let of = |card: &Card, kind: &str| -> Vec<String> {
+        let details = card.details.iter().filter(|d| d.kind == kind);
+        details.map(|d| d.value.clone()).collect()
+    };
+    let emails = ["sam.home@example.com", "sam@example.com"];
+    assert_eq!(of(&card, "email"), emails);
+    let rest = |card: &Card| {
+        let mut rest = card.details.clone();
+        rest.retain(|d| d.kind != "email");
+        rest
+    };
+    assert!(rest(&card) == rest(&was));
+}
+
 #[test]
 fn the_primary_choice_is_written_as_source_primary_on_one_item() {
     let f = fresh();

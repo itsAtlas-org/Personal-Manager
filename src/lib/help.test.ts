@@ -478,6 +478,8 @@ describe("the Google Contacts help", () => {
     "people-editor",
     "people-record",
     "people-labels",
+    "people-list",
+    "people-export",
   ];
 
   it("has an entry, with a title, for each new id", () => {
@@ -493,6 +495,14 @@ describe("the Google Contacts help", () => {
       expect(HELP[id].body, id).not.toMatch(/\b(above|below)\b/);
       expect(HELP[id].body, id).not.toMatch(/\bfinal\b|\bcomplete\b/i);
     }
+  });
+
+  it("says how a label goes under another, and what that means for who is in it", () => {
+    const body = HELP["people-labels"].body;
+    expect(body).toContain("A label can sit under another");
+    expect(body).toContain("Clicking a label shows everyone in it and in those under it");
+    expect(body).toContain("unless you turn that off");
+    expect(body).toContain("by its whole path, like Friends/Hiking");
   });
 
   it("says what turning sending on lets PM do, and what never leaves PM", () => {

@@ -14,16 +14,14 @@
 // element, because PM's Modal isn't portalled and a right-click inside one would otherwise bubble
 // here and open the row menu over the dialog.
 
-import { useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { formatDate } from "../../lib/format";
-import {
-  personCircleBackground,
-  personInitials,
-  secondaryLine,
-  visibleLabels,
-} from "../../lib/people";
+import { personCircleBackground, personInitials, secondaryLine } from "../../lib/people";
+import { isLongChip, rowChips } from "../../lib/peopleLabels";
+import { minutesFrom } from "../../lib/personTime";
 import type { PersonRow } from "../../lib/types";
 import { Button } from "../ui";
+import { ShortLabelName } from "./LabelChipName";
 import { TimeChip } from "./TimeThere";
 import { useZoneClock } from "./useZoneClock";
 
@@ -31,8 +29,17 @@ import { useZoneClock } from "./useZoneClock";
  *  `content-visibility: auto` keeps the scrollbar steady. */
 const ROW_PLACEHOLDER = "auto 2.25rem";
 
+/** What a row keeps for the rest of it before its label chips, in rem: the box, the circle, the name (at its
+ *  narrowest), the star and the gaps; and for their time ("+5 h 30"), or for Restore in place of the star. */
+const BESIDE_CHIPS_REM = 17;
+const EXTRA_REM = 4;
+
 interface Props {
   rows: readonly PersonRow[];
+  /** What each label's chip says, by the label's id (`chipNames`). */
+  chipNames: ReadonlyMap<number, string>;
+  /** The labels each label is under, by its id. */
+  labelsAbove: ReadonlyMap<number, readonly number[]>;
   /** The people ticked for the bulk actions. */
   checked: ReadonlySet<number>;
   /** The person whose record is open. */
@@ -49,6 +56,8 @@ interface Props {
 
 export function PeopleList({
   rows,
+  chipNames,
+  labelsAbove,
   checked,
   activeId,
   inTrash,
@@ -64,6 +73,24 @@ export function PeopleList({
     [stop, activeId].find((id) => id !== null && rows.some((r) => r.id === id)) ?? rows[0]?.id;
   // One clock for every row. A minute is enough: the chips show a difference, not a time.
   const clock = useZoneClock(60_000);
+
+  // How much of a row its chips may have, in rem, so they follow Text size too. Measured once for the
+  // list, never row by row: a long one is cheap only while its rows off screen are skipped.
+  const listRef = useRef<HTMLUListElement>(null);
+  const [room, setRoom] = useState(Infinity);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const measure = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      // (No width at all: not laid out, so there is nothing to fit.)
+      if (list.clientWidth > 0) setRoom(list.clientWidth / rem - BESIDE_CHIPS_REM);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(list);
+    return () => ro.disconnect();
+  }, []);
 
   function onKeyDown(e: KeyboardEvent<HTMLUListElement>) {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -84,6 +111,7 @@ export function PeopleList({
 
   return (
     <ul
+      ref={listRef}
       aria-label={inTrash ? "People in Trash" : "People"}
       className="m-0 list-none p-0"
       onKeyDown={onKeyDown}
@@ -93,7 +121,10 @@ export function PeopleList({
         const isChecked = checked.has(row.id);
         const isActive = row.id === activeId;
         const tab = row.id === tabId ? 0 : -1;
-        const chips = visibleLabels(row.labels);
+        const apart = inTrash ? null : minutesFrom(clock.mine, row.zone_hint, clock.now);
+        const left = inTrash || apart ? room - EXTRA_REM : room;
+        const chips = rowChips(row.labels, labelsAbove, chipNames, left);
+        const allLabels = row.labels.map((l) => l.name).join(", ");
         const second =
           inTrash && row.trashed_at
             ? `In Trash since ${formatDate(row.trashed_at)}`
@@ -132,24 +163,49 @@ export function PeopleList({
               tabIndex={tab}
               aria-current={isActive ? "true" : undefined}
               onClick={(e) => onOpen(row, e)}
-              className="min-w-[7rem] flex-1 text-left"
+              // Less in a narrow list, where a time beside it would push the star off the row.
+              className="min-w-[min(7rem,24%)] flex-1 text-left"
             >
               <span className="block truncate text-sm text-ink">{row.display_name}</span>
               {second && <span className="block truncate text-xs text-ink3">{second}</span>}
             </button>
-            {!inTrash && <TimeChip hint={row.zone_hint} clock={clock} />}
-            {chips.shown.length > 0 && (
-              <span className="hidden min-w-0 shrink-[99] items-center gap-1 overflow-hidden sm:flex">
-                {chips.shown.map((l) => (
-                  <span
-                    key={l.id}
-                    className="min-w-0 max-w-[8rem] truncate rounded-full border border-ink4 px-2 py-0.5 text-xs text-ink3"
-                  >
-                    {l.name}
+            <TimeChip minutes={apart} />
+            {row.labels.length > 0 && (
+              // The chips are only as many as fit; the title, and a screen reader, have every label by
+              // its whole path. How many fit is a guess, so any of them narrows if it must, a long one
+              // first, and the count after them is outside the box that clips.
+              <span
+                data-label-chips
+                title={allLabels}
+                className="relative hidden min-w-0 shrink-[99] items-center gap-1 sm:flex"
+              >
+                <span className="sr-only">Labels: {allLabels}</span>
+                {chips.shown.length > 0 && (
+                  <span className="flex min-w-0 items-center gap-1 overflow-hidden">
+                    {chips.shown.map((l) => (
+                      <span
+                        key={l.id}
+                        aria-hidden
+                        className={`flex max-w-[8rem] rounded-full border border-ink4 px-2 py-0.5 text-xs text-ink3 ${
+                          isLongChip(l.name) && chips.shown.length > 1
+                            ? "min-w-[5rem] shrink-[99]"
+                            : "min-w-0"
+                        }`}
+                      >
+                        <ShortLabelName name={l.name} />
+                      </span>
+                    ))}
                   </span>
-                ))}
+                )}
                 {chips.more > 0 && (
-                  <span className="shrink-0 text-xs text-ink3">+{chips.more}</span>
+                  <span
+                    aria-hidden
+                    className={`text-xs text-ink3 ${chips.shown.length > 0 ? "shrink-0" : "min-w-0 truncate"}`}
+                  >
+                    {chips.shown.length > 0
+                      ? `+${chips.more}`
+                      : `${chips.more} ${chips.more === 1 ? "label" : "labels"}`}
+                  </span>
                 )}
               </span>
             )}

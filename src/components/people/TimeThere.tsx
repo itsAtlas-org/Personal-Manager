@@ -7,7 +7,6 @@
 import { useEffect, useRef } from "react";
 import {
   differenceWords,
-  minutesApart,
   shortDifference,
   SOURCE_WORDS,
   theirZone,
@@ -18,11 +17,9 @@ import type { Person, ZoneHint } from "../../lib/types";
 import { FindOnMap } from "./AddressPin";
 import { useZoneClock, type ZoneClock } from "./useZoneClock";
 
-/** "+3 h" in the list, only where their clock differs from here; a screen reader hears the words.
- *  It reads the difference alone: writing a time of day for every row of a long list is slow. */
-export function TimeChip({ hint, clock }: { hint?: ZoneHint | null; clock: ZoneClock }) {
-  const zone = hint ? theirZone(hint, clock.now) : null;
-  const minutes = zone ? minutesApart(zone, clock.mine, clock.now) : null;
+/** "+3 h" in the list, only where their clock differs from here (`minutesFrom`); a screen reader hears the
+ *  words. */
+export function TimeChip({ minutes }: { minutes: number | null }) {
   if (!minutes) return null;
   const words = `${differenceWords(minutes)} ${minutes > 0 ? "of you" : "you"}`;
   return (

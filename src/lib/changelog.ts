@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.235.0-alpha",
+    date: "2026-12-24",
+    highlights: [
+      "Labels in People can now sit under other labels, as deep as you like: put Photography under University under Friends, and clicking Friends shows everyone in all three. In Google Contacts and iCloud a sublabel is called by its whole path, like Friends/University, and a list you name that way on your phone comes in as a sublabel too.",
+      "Adding someone to a sublabel adds them to the label above it as well, and PM says so. If you'd rather keep a label to the people you put on it yourself, turn that off in that label's menu.",
+      "Drag a label onto another to put it there, or use its menu, and the labels under it follow. PM tells you first whenever a list it keeps in sync will be renamed, even for a single label, and undoing a delete puts everything back.",
+    ],
+  },
+  {
     version: "3.234.0-alpha",
     date: "2026-12-24",
     highlights: [

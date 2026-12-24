@@ -1113,10 +1113,17 @@ pub struct Snap {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     /// What the contact says if PM's last write reached the provider, noted before the write goes and
-    /// gone once the contact is agreed on again (Apple's sending). When the answer never came, it is
-    /// what tells PM's own write from a change somebody made there (`merge::base_after`).
+    /// gone once the contact is agreed on again. When the answer never came, it is what tells PM's own
+    /// write from a change somebody made there (`merge::base_after`). It says nothing of the labels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent: Option<Card>,
+    /// What that write says of the star and of the labels, by name, where one write says those too
+    /// (Google's). An Apple card names no list: what was sent of one is noted with the list. The labels stay
+    /// noted for as long as the account's lists are left alone, when nothing the contact says is read of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_starred: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_labels: Option<Vec<String>>,
     /// Of a create that hasn't been answered, where the contact was to be made (Apple's sending: the card's
     /// path, which is named after the person). Kept with the send, because the person may be another by
     /// the time PM looks: merged into someone else, they go by that person's id.
@@ -1143,8 +1150,16 @@ impl Snap {
                 .collect(),
             version: mapped.etag.clone(),
             sent: None,
+            sent_starred: None,
+            sent_labels: None,
             at: None,
         })
+    }
+
+    /// The labels this copy names: those agreed on, and those of a write nobody has heard about. What becomes
+    /// of a label in PM becomes of it in both.
+    pub fn label_names(&mut self) -> impl Iterator<Item = &mut Vec<String>> {
+        std::iter::once(&mut self.card.labels).chain(&mut self.sent_labels)
     }
 
     pub fn to_json(&self) -> String {

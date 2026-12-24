@@ -571,6 +571,28 @@ pub fn update_contact_as(
     )))
 }
 
+/// The contact read as `fresh`, with what `request` ([`update_contact`]) sets in place of what was there: what
+/// it says if the request arrives. Its version stays the old one, for nobody knows the new one yet.
+pub fn once_updated(fresh: &Value, request: &RequestPlan) -> Value {
+    let mut there = fresh.clone();
+    let set = request.body.as_ref().and_then(Value::as_object);
+    for (field, value) in set.into_iter().flatten() {
+        if !UPDATE_ORDER.contains(&field.as_str()) {
+            continue;
+        }
+        let mut value = value.clone();
+        // Which item is the primary one is written one way and read another.
+        for item in value.as_array_mut().into_iter().flatten() {
+            if let Some(meta) = item.get_mut("metadata").and_then(Value::as_object_mut) {
+                let first = meta.get("sourcePrimary").cloned();
+                meta.extend(first.map(|first| ("primary".to_string(), first)));
+            }
+        }
+        there[field.as_str()] = value;
+    }
+    there
+}
+
 /// Where an item is in the array being edited, and where it was in the fresh copy.
 struct Found {
     field: &'static str,

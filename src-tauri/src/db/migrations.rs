@@ -2151,6 +2151,17 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE person_details ADD COLUMN place TEXT;
     "#,
+    // v68: labels under labels (`people::labels`). A label's `name` stays its whole path ("Friends/Hiking"), so
+    // the sync, which knows a label by its name, reads it as before; `parent_id` is the label it sits under,
+    // NULL for one at the top. Nothing is filled in here: a label with a "/" from before is an ordinary one
+    // until the user puts it under another. SET NULL is only a net under the code that moves a deleted
+    // label's sublabels up: they keep their whole names and are ordinary labels. `inherit`: people added in
+    // PM to a label under this one get this one too. Additive: both columns are PM's own, never sent.
+    r#"
+    ALTER TABLE contact_labels ADD COLUMN parent_id INTEGER REFERENCES contact_labels(id) ON DELETE SET NULL;
+    ALTER TABLE contact_labels ADD COLUMN inherit INTEGER NOT NULL DEFAULT 1 CHECK (inherit IN (0,1));
+    CREATE INDEX idx_contact_labels_parent ON contact_labels(parent_id);
+    "#,
 ];
 
 /// Whether a store at `stored` is one this build can open: at or below the migrations it knows.
@@ -2549,7 +2560,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 67,
+            version, 68,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2588,7 +2599,7 @@ mod tests {
              the usage detail columns and their index are v64; \
              each mirrored event's own start and end zones are v65; \
              PM's copy of iCloud calendars' event files is v66; \
-              an address's pin on the map is v67)"
+              an address's pin on the map is v67; labels under labels is v68)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -5411,5 +5422,82 @@ mod tests {
         assert_eq!(sql.matches("ADD COLUMN").count(), 1);
         assert_eq!(sql.matches("ALTER TABLE PERSON_DETAILS").count(), 1);
         assert!(!sql.contains("CREATE "));
+    }
+
+    /// The store a user before sublabels has is at v67: it takes only v68. A label with a "/" in its name is
+    /// still an ordinary one, beside the label it reads as being under; who carries what, and what each label
+    /// is at Google, are untouched; and the reopened file takes a sublabel, which outlives its parent's row.
+    #[test]
+    fn v68_climbs_a_v67_store_and_makes_no_sublabel_of_a_slash() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        {
+            let conn = crate::db::open_keyed(&path, DB_KEY).unwrap();
+            apply_through(&conn, 67);
+            assert_eq!(user_version(&conn), 67);
+            conn.execute_batch(
+                "INSERT INTO people(uid, display_name) VALUES ('u1', 'Ada Example'); \
+                 INSERT INTO contact_labels(uid, name, name_key) VALUES \
+                     ('l1', 'Friends', 'friends'), ('l2', 'Friends/Hiking', 'friends/hiking'); \
+                 INSERT INTO person_labels(person_id, label_id) VALUES (1, 2); \
+                 INSERT INTO label_sources(label_id, provider, account, external_id, etag) \
+                     VALUES (2, 'google', 'ramit@example.org', 'contactGroups/a', 'e1');",
+            )
+            .unwrap();
+            super::run(&conn).unwrap();
+            assert_eq!(user_version(&conn), super::MIGRATIONS.len() as i64);
+        }
+        let conn = crate::db::open(&path, DB_KEY).unwrap();
+        type Row = (String, String, Option<i64>, i64);
+        let rows: Vec<Row> = conn
+            .prepare("SELECT name, name_key, parent_id, inherit FROM contact_labels ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let row = |name: &str| (name.to_string(), name.to_lowercase(), None, 1);
+        assert_eq!(rows, [row("Friends"), row("Friends/Hiking")]);
+        let carried: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM person_labels pl JOIN label_sources s USING (label_id) \
+                  WHERE pl.person_id = 1 AND s.external_id = 'contactGroups/a' AND s.etag = 'e1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(carried, 1, "who carries it, and what it is at Google");
+        conn.execute_batch(
+            "UPDATE contact_labels SET parent_id = 1 WHERE id = 2; \
+             DELETE FROM contact_labels WHERE id = 1;",
+        )
+        .expect("the reopened store takes a sublabel");
+        let left: (String, Option<i64>) = conn
+            .query_row("SELECT name, parent_id FROM contact_labels", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(left, ("Friends/Hiking".into(), None));
+        assert!(conn
+            .execute("UPDATE contact_labels SET inherit = 2", [])
+            .is_err());
+        assert!(conn
+            .execute("UPDATE contact_labels SET parent_id = 99", [])
+            .is_err());
+    }
+
+    /// v68 only ADDs its two columns and an index: no UPDATE, DELETE of rows, DROP or RENAME, so every label
+    /// from before is at the top and no `guard:allow` is needed.
+    #[test]
+    fn v68_is_additive_only() {
+        let sql = super::MIGRATIONS[67].to_uppercase();
+        for forbidden in ["UPDATE ", "DELETE FROM", "DROP ", "RENAME ", "GUARD:ALLOW"] {
+            assert!(!sql.contains(forbidden), "v68 must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("ADD COLUMN").count(), 2);
+        assert_eq!(sql.matches("ALTER TABLE CONTACT_LABELS").count(), 2);
+        assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+        assert!(!sql.contains("CREATE TABLE"));
     }
 }

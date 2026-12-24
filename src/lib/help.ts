@@ -34,7 +34,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-list": {
     title: "The People list",
-    body: "Pick a filter on the left: everyone, starred people, a label, people with no label, or Trash. Sort by first name, last name or who you met most recently, and tick Starred first to keep starred people at the top of the list (not while you search); both choices are remembered on this computer. Tick the box beside someone to select them, and Shift-click a second box to tick everyone between. The box at the top of the list ticks everyone it shows, or clears them all. Once anyone is ticked, a bar offers Star, Label, Export and Move to Trash for all of them, and Merge when exactly two are ticked. Birthdays in the next 30 days show at the top of the full list. Right-click a person (or press the Menu key) for the same actions.",
+    body: "Pick a filter on the left: everyone, starred people, a label (with the labels under it), people with no label, or Trash. Sort by first name, last name or who you met most recently, and tick Starred first to keep starred people at the top of the list (not while you search); both choices are remembered on this computer. Tick the box beside someone to select them, and Shift-click a second box to tick everyone between. The box at the top of the list ticks everyone it shows, or clears them all. Once anyone is ticked, a bar offers Star, Label, Export and Move to Trash for all of them, and Merge when exactly two are ticked. Birthdays in the next 30 days show at the top of the full list. Right-click a person (or press the Menu key) for the same actions.",
   },
   "people-record": {
     title: "A person's record",
@@ -62,7 +62,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-labels": {
     title: "Labels",
-    body: "Labels group people any way you like, and a person can carry several. Add a label under the filter list, then put it on people from their record, the selection bar or the right-click menu. The three dots beside a label rename it or delete it. Deleting a label never deletes anyone: the people stay in PM, and a note at the bottom of the window has an Undo that puts the label back on the same people. Where you keep lists in sync with an account PM sends to, its iCloud list or Google label is deleted too, and the question names it. Undo keeps that if PM hasn't deleted it yet; if it has, PM makes a new one with only the people it syncs there.",
+    body: "Labels group people any way you like, and a person can carry several. Add one under the filter list, then put it on people from their record, the selection bar or the right-click menu. A label can sit under another: drag it there (onto All takes it out), or use its three dots, which also rename and delete it. Clicking a label shows everyone in it and in those under it. Adding someone to a label under Friends adds them to Friends too, unless you turn that off in Friends' three dots; taking them out leaves them in Friends. Deleting a label never deletes anyone, the labels under it move up, and Undo at the bottom of the window puts it back. Where you keep lists in sync with an account PM sends to, its iCloud list or Google label is renamed or deleted too, by its whole path, like Friends/Hiking, and PM says so first. If PM has deleted one there by the time you undo, it makes a new one with only the people it syncs there.",
   },
   "people-duplicates": {
     title: "Possible duplicates",
@@ -78,7 +78,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-export": {
     title: "Exporting people",
-    body: "Export writes people to a vCard file (.vcf) you can open in any address book or phone. Use it from the header for everyone, from a label for that label's people, or from the selection bar for the people you ticked. PM asks where to save the file; it never writes anywhere else. Tick Include the timeline to also get a spreadsheet file, people-timeline.csv, with one row for each person and each time you met. People in Trash are left out. A file exported from PM and imported again adds nobody twice. Copy as table, in the same menu, writes no file: it puts the people you ticked, or else the ones the list shows, on your clipboard as a table to paste into a spreadsheet, a document or a Pinboard note.",
+    body: "Export writes people to a vCard file (.vcf) you can open in any address book or phone. Use it from the header for everyone, from a label for the people in it and in the labels under it, or from the selection bar for the people you ticked. PM asks where to save the file; it never writes anywhere else. Tick Include the timeline to also get a spreadsheet file, people-timeline.csv, with one row for each person and each time you met. People in Trash are left out. A file exported from PM and imported again adds nobody twice. Copy as table, in the same menu, writes no file: it puts the people you ticked, or else the ones the list shows, on your clipboard as a table to paste into a spreadsheet, a document or a Pinboard note.",
   },
   "people-timeline": {
     title: "A person's timeline",
