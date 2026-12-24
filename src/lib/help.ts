@@ -544,11 +544,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "chat-answer-actions": {
     title: "Copy and save an answer",
-    body: "Copy puts the answer on your clipboard; Save as note files it as a note. Right-click the answer (Shift+F10 on one of these buttons) for the same in a menu, with the rating when the answer shows sources.",
+    body: "Copy puts the answer on your clipboard; Save as note files it as a note. Right-click the answer (Shift+F10 on one of these buttons) for the same in a menu, with the rating when PM looked through your documents for it.",
   },
   "chat-sources": {
     title: "Sources",
-    body: "The documents this answer was grounded in. They make the answer verifiable — open the file to check. Copy, Save as note and the thumbs sit under an answer; right-click it (Shift+F10 on one of them) for the same in a menu.",
+    body: "What this answer cites, each with the number it has in the text. Open one to check it. If the answer cites nothing, PM says how many files it looked through instead. Copy, Save as note and the thumbs sit under an answer; right-click it (Shift+F10 on one of them) for the same in a menu.",
   },
   // The thumbs named this id since #566; the entry never existed, so hovering them showed nothing.
   "chat-answer-rating": {

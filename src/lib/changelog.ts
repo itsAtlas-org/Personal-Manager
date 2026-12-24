@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.233.1-alpha",
+    date: "2026-12-24",
+    highlights: [
+      "The Sources under a chat reply now list only what the reply actually cited, each with the same number you see in the text.",
+      "When a reply cites nothing, PM just says how many files it looked through, and you can still tell it whether the answer helped.",
+    ],
+  },
+  {
     version: "3.233.0-alpha",
     date: "2026-12-24",
     highlights: [
