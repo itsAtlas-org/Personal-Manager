@@ -21,6 +21,7 @@
 // LocalAiStart.test.tsx over the rendered card; LocalAiStart.test.tsx presses both sides of each
 // mirror.
 
+import { localRowName } from "../../lib/directProviders";
 import { formatGib } from "../../lib/format";
 import type { LocalRole } from "../../lib/localModelState";
 import { powerGate, powerOf, powerSummary, whoPhrase } from "../../lib/powerRoute";
@@ -75,9 +76,9 @@ export function runnerOf(url: string | null | undefined): RunnerName | null {
 /**
  * Whether an endpoint address is this computer: `localhost`, `127.*` or `::1`.
  *
- * What lets copy say "on this computer" — anything else is "on your Local AI server" (`whereOf`),
- * because a LAN or remote server receives what PM sends it, and saying otherwise would be the one
- * claim about privacy this tab must never get wrong.
+ * For words about the physical machine only: whose graphics card a served model runs on, and whose
+ * model folders a runner reads. What the server is CALLED comes from the backend
+ * (`LocalLlmConfig.server_elsewhere`), so the tab and the model lists cannot disagree (#1202).
  */
 export function isLoopback(url: string | null | undefined): boolean {
   if (!url) return false;
@@ -87,19 +88,19 @@ export function isLoopback(url: string | null | undefined): boolean {
     // The URL parser has already normalised shorthand like `127.1` to four parts. The backend's
     // own test (`host_is_loopback_literal`, openai_compat.rs) reads the text as typed and is
     // stricter: for `127.1`, a bare number or a long-form `::1` it answers "elsewhere" where this
-    // answers "this computer". The backend's answer is the one that decides anything about what
-    // is sent where; this one only words the tab, and the address really is this computer.
+    // answers "this computer", which is physically true.
     return host === "localhost" || /^127\.\d+\.\d+\.\d+$/.test(host) || host === "[::1]";
   } catch {
     return false;
   }
 }
 
-/** "on this computer" for a loopback address, else "on your Local AI server": the name the model
- *  lists give that row (`LOCAL_ELSEWHERE_NAME`), so the tab's Chat/Background sentences and its
- *  summary line call it what the lists beside them do. */
-export function whereOf(url: string | null | undefined): string {
-  return isLoopback(url) ? "on this computer" : "on your Local AI server";
+/** "on this computer", or "on your Local AI server" for one elsewhere: the name the model lists
+ *  give that row (`LOCAL_ELSEWHERE_NAME`), so the tab's Chat/Background sentences and its summary
+ *  line call it what the lists beside them do. A LAN or remote server receives what PM sends it, and
+ *  saying otherwise would be the one claim about privacy this tab must never get wrong. */
+export function whereOf(elsewhere: boolean): string {
+  return elsewhere ? "on your Local AI server" : "on this computer";
 }
 
 // ── The start card ─────────────────────────────────────────────────────────────────────────────
@@ -584,7 +585,7 @@ export function standing(i: ReadinessInput): string {
   if (!chat.atWork && !background.atWork)
     return "Your model server is ready, but PM isn't using it for anything yet.";
 
-  const where = whereOf(config.base_url);
+  const where = whereOf(config.server_elsewhere);
   const fallsBack = (f: RoleFacts) =>
     f.effective === "local_then_cloud" || f.effective === "cloud_for_power";
   let text: string;
@@ -1104,7 +1105,7 @@ function rolesStep(i: ReadinessInput): Step {
           ? powerOf(i.status)
           : { chat: { cloud_key: "absent" }, background: { cloud_key: "absent" } },
         cand.id,
-        isLoopback(i.config.base_url),
+        !i.config.server_elsewhere,
       )
     : null;
   const useForBoth: StepAction | null =
@@ -1376,7 +1377,11 @@ export function rightNow(i: ReadinessInput): RightNow {
     (i.config?.chat_routing !== "cloud" && !!i.config?.chat_model?.trim()) ||
     (i.config?.background_routing !== "cloud" && !!i.config?.background_model?.trim());
   const gate = powerGate(configured, anyLocalRoleWithModel, i.status);
-  const battery = powerSummary(gate, i.status ? powerOf(i.status) : null);
+  const battery = powerSummary(
+    gate,
+    i.status ? powerOf(i.status) : null,
+    localRowName(!!i.config?.server_elsewhere),
+  );
   return { holding, pmLoaded, battery };
 }
 

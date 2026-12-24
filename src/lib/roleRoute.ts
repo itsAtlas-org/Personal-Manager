@@ -13,6 +13,7 @@ import {
   isDirect,
   isEligible,
   LOCAL_ELSEWHERE_NAME,
+  localRowName,
   providerName,
   providerView,
   readsFree,
@@ -39,14 +40,17 @@ export const HOW_TITLE = "How the order works";
 
 export const ADD_LABEL = "Add a model";
 
-/** The paragraphs of the fold. Each says what the code does and nothing more. */
-export function howParagraphs(): string[] {
+/** The paragraphs of the fold. Each says what the code does and nothing more. `elsewhere`: Local AI
+ *  is a server on another machine, so its row is called what the list calls it (#1202). */
+export function howParagraphs(elsewhere = false): string[] {
+  const row = elsewhere ? "your Local AI server" : "this computer";
+  const Row = localRowName(elsewhere);
   return [
     "PM starts at the top. If a row can't answer, it goes down to the next one, but only when it knows the one above did not charge for this request: a key that is turned away, a service that is busy, a model that has gone. If a reply had already started, or PM can't tell, it stops and asks you instead, so one request is never charged twice.",
     "Rows from OpenRouter that sit together are sent as one request, and OpenRouter tries them in that order.",
-    "A daily limit stops a request. PM won't move it to another company's paid model by itself. This computer is the one row it does move on to, because that costs nothing.",
-    "A mod that asks for AI uses the OpenRouter rows, and this computer when it sits above them, but only when your first cloud row is OpenRouter, or the list is only this computer. A mod never uses a model you reach with your own key.",
-    "This computer can sit anywhere in the list, once.",
+    `A daily limit stops a request. PM won't move it to another company's paid model by itself. ${Row} is the one row it does move on to, because that costs nothing.`,
+    `A mod that asks for AI uses the OpenRouter rows, and ${row} when it sits above them, but only when your first cloud row is OpenRouter, or the list is only ${row}. A mod never uses a model you reach with your own key.`,
+    `${Row} can sit anywhere in the list, once.`,
     "Effort. How hard a model thinks before it answers, on rows that use your own key; more is slower and costs more. Chat sends none until you pick a level, so the model uses its own default, named in brackets where PM knows it. Background always sends one: Low, unless you pick another, because it runs often with nobody waiting. That is why it has no Model default; to match the model's own, pick that level by name.",
   ];
 }
@@ -125,12 +129,12 @@ export function statusText(status: RouteRowStatus, provider: string): string {
     case "local_off":
       return "Local AI is off";
     case "no_local_model":
-      return "No model chosen on this computer";
+      return "No model chosen in Local AI";
     // The walk stops at an earlier This computer row it will not run, so this row is never tried.
     case "after_local_off":
       return "Not tried while Local AI is off";
     case "after_local_pick":
-      return "Not tried until a model is chosen on this computer";
+      return "Not tried until a model is chosen in Local AI";
   }
 }
 

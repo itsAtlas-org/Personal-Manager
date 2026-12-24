@@ -103,13 +103,17 @@ const status = (p: PowerView, over: Partial<LocalLlmStatus> = {}): LocalLlmStatu
 
 const onError = vi.fn();
 
-function show(s: LocalLlmStatus | null, { configured = true, anyLocal = true } = {}) {
+function show(
+  s: LocalLlmStatus | null,
+  { configured = true, anyLocal = true, elsewhere = false } = {},
+) {
   return render(
     <LocalAiPower
       status={s}
       configured={configured}
       anyLocalRoleWithModel={anyLocal}
       onError={onError}
+      elsewhere={elsewhere}
     />,
   );
 }
@@ -144,6 +148,30 @@ beforeEach(() => {
   setTrayEnabled.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
+
+describe("a server on another machine (#1202)", () => {
+  // The lists call that row "Your Local AI server", so every sentence here that points at the row
+  // must too. The section is still about THIS computer's battery.
+  it("names the row the way the lists do", () => {
+    const only = power({
+      chat: movable({ blocked: "local_only" }),
+      background: movable({ blocked: "local_only" }),
+    });
+    const { container } = show(status(only), { elsewhere: true });
+    const text = container.textContent ?? "";
+    expect(text).not.toMatch(/This computer/);
+    for (const sentence of [
+      "a job whose list starts with Your Local AI server and has a cloud model after it.",
+      "Chat's list is only Your Local AI server, which never uses the cloud.",
+      "put Your Local AI server above a cloud model in a role's list in AI & Models.",
+      "Only a role whose list starts with Your Local AI server, with a cloud model after it, ever moves.",
+      "A list that is only Your Local AI server never uses the cloud, on battery or not.",
+    ]) {
+      expect(text).toContain(sentence);
+    }
+    expect(text).toContain("leaves this computer");
+  });
+});
 
 describe("when the section can't act", () => {
   it("says so plainly for a cloud-only setup, with the controls shown and disabled", () => {

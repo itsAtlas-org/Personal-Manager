@@ -24,6 +24,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.231.2-alpha",
+    date: "2026-12-24",
+    highlights: [
+      'AI & Models keeps up without reopening: model rows stop saying "No key saved" once you save an OpenRouter key, a free Gemini key is checked again when you come back to PM after a time zone change, and "Local AI is off" leaves the chat once you switch it back on.',
+      'A Local AI server on another machine is called "Your Local AI server" in the places that used to say "This computer", and first-run Connect tells you if your server is open to your network.',
+      "Backup status now says when this computer can't reach a destination you've ticked, and shows when each one last received a backup.",
+      "A mod whose files are missing no longer sits in the sidebar. Its tab comes back, where you had it, once you install it again.",
+      "Watched folders are steadier: a file with two names (a hard link) now stays put under one, and re-indexing a document reads and marks the copy that's still there.",
+    ],
+  },
+  {
     version: "3.231.1-alpha",
     date: "2026-12-24",
     highlights: [

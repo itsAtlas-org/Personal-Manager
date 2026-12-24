@@ -14,9 +14,7 @@ import {
   orList,
   directPickerRows,
   directReady,
-  effortAfterModelChange,
   effortCaption,
-  effortCoercedLine,
   effortLabel,
   effortOptions,
   effortToWrite,
@@ -39,16 +37,10 @@ import {
   routeTitle,
   termsFor,
   tierBadge,
-  pickerCaption,
   providerName,
-  providerOptionLabel,
   recheckVerdict,
   roleDefaultEffort,
-  roleIssue,
-  roleIssueLine,
-  routeNote,
   storedVerdict,
-  unavailableLabel,
   wizardModelsLine,
 } from "./directProviders";
 import {
@@ -124,32 +116,6 @@ describe("effort levels", () => {
     expect(effortToWrite("chat", SOL, "high")).toBe("high");
     expect(effortToWrite("background", LUNA, "low")).toBeNull();
     expect(effortToWrite("background", LUNA, "high")).toBe("high");
-  });
-
-  it("keeps a chosen level the new model offers, and reports one it does not", () => {
-    expect(effortAfterModelChange("chat", "high", SOL, LUNA)).toEqual({
-      effort: "high",
-      coercedFrom: null,
-    });
-    expect(effortAfterModelChange("chat", "max", SOL, LUNA)).toEqual({
-      effort: null,
-      coercedFrom: "max",
-    });
-    // A role on its default stays on it, and says nothing.
-    expect(effortAfterModelChange("background", "low", LUNA, TERRA)).toEqual({
-      effort: null,
-      coercedFrom: null,
-    });
-    expect(effortAfterModelChange("chat", null, SOL, LUNA)).toEqual({
-      effort: null,
-      coercedFrom: null,
-    });
-    expect(effortCoercedLine("chat", LUNA, "max")).toBe(
-      "Effort is now Model default. GPT-6 Luna doesn't have Max.",
-    );
-    expect(effortCoercedLine("background", TERRA, "low")).toBe(
-      "Effort is now Medium. GPT-6.1 Terra doesn't have Low.",
-    );
   });
 });
 
@@ -261,8 +227,6 @@ describe("provider words", () => {
     expect(providerName("anthropic")).toBe("Anthropic");
     // A provider this version has no card for is still shown as its own word.
     expect(providerName("cohere")).toBe("cohere");
-    expect(providerOptionLabel("openrouter")).toBe("OpenRouter (asks for zero data retention)");
-    expect(providerOptionLabel("openai")).toBe("OpenAI, direct (no zero data retention)");
   });
 });
 
@@ -372,7 +336,7 @@ describe("what a key check says", () => {
     expect(recheckVerdict("ok", 4, "OpenAI")).toEqual(keyVerdict("ok", 4, "OpenAI"));
   });
 
-  it("keeps a key with no credit eligible, and the picker's list from its listing", () => {
+  it("keeps a key with no credit eligible, and the picker's rows from its listing", () => {
     const noCredit = openaiView({
       key_check: {
         at: "x",
@@ -385,27 +349,11 @@ describe("what a key check says", () => {
     expect(directPickerRows(noCredit).find((r) => r.id === "openai/gpt-6-luna")?.unlisted).toBe(
       true,
     );
-    expect(pickerCaption(noCredit)).toBe("Models your OpenAI key can use.");
     // A no-credit answer reached through a refused listing has no list to show.
     const blind = openaiView({
       key_check: { at: "x", outcome: "no_credit", listed: [], listed_total: 0 },
     });
     expect(directPickerRows(blind).some((r) => r.unlisted)).toBe(false);
-    expect(pickerCaption(blind)).toBe("PM couldn't check which of these your key can use.");
-  });
-
-  it("names a role on a key with no credit, as its own issue", () => {
-    const state = directState({
-      view: openaiView({
-        key_check: { at: "x", outcome: "no_credit", listed: [], listed_total: 0 },
-      }),
-      chat: "openai",
-    });
-    expect(roleIssue(state, "chat")).toBe("no_credit");
-    expect(roleIssue(state, "background")).toBeNull();
-    expect(roleIssueLine("no_credit", "chat", "OpenAI")).toBe(
-      "Your OpenAI account is out of credit or at a spend limit, so this won't answer until you add credit or raise the limit.",
-    );
   });
 
   it("shows an outcome it has no sentence for as itself, and counts it as not saved", () => {
@@ -439,51 +387,6 @@ describe("who can be chosen, and what is wrong with a stored choice", () => {
         }),
       ),
     ).toHaveLength(0);
-  });
-
-  it("finds the reason a role cannot be answered, and words it", () => {
-    expect(roleIssue(directState(), "chat")).toBeNull();
-    expect(roleIssue(directState({ chat: "openai" }), "chat")).toBeNull();
-    const off = directState({ chat: "openai", chatEffective: "openrouter" });
-    expect(roleIssue(off, "chat")).toBe("turned_off");
-    expect(roleIssueLine("turned_off", "chat", "OpenAI")).toBe("OpenAI is turned off above.");
-    const missing = directState({ chat: "openai", view: openaiView({ key: "absent" }) });
-    expect(roleIssue(missing, "chat")).toBe("key_missing");
-    expect(roleIssueLine("key_missing", "chat", "OpenAI")).toBe(
-      "Your OpenAI key is missing on this device. Add it above, or move Chat back to OpenRouter.",
-    );
-    const unreadable = directState({
-      background: "openai",
-      view: openaiView({ key: "unreadable" }),
-    });
-    expect(roleIssue(unreadable, "background")).toBe("key_unreadable");
-    expect(roleIssueLine("key_unreadable", "background", "OpenAI")).toBe(
-      "Background is set to OpenAI, but PM can't read your OpenAI key right now. Background won't answer until it can, or until you pick another provider.",
-    );
-  });
-
-  it("labels the stored option when it cannot be chosen", () => {
-    expect(
-      unavailableLabel(
-        "openai",
-        directState({ chat: "openai", chatEffective: "openrouter" }),
-        "chat",
-      ),
-    ).toBe("OpenAI (turned off)");
-    expect(
-      unavailableLabel(
-        "openai",
-        directState({ chat: "openai", view: openaiView({ key: "absent" }) }),
-        "chat",
-      ),
-    ).toBe("OpenAI (no key)");
-    expect(
-      unavailableLabel(
-        "openai",
-        directState({ chat: "openai", view: openaiView({ key: "unreadable" }) }),
-        "chat",
-      ),
-    ).toBe("OpenAI (key unreadable)");
   });
 });
 
@@ -527,22 +430,6 @@ describe("what moved, and where a role's route goes", () => {
       ),
     ).toBe("Chat is back on OpenRouter. Removed Claude from Background.");
   });
-
-  it("words the note under a direct role by its routing", () => {
-    expect(routeNote("chat", "OpenAI", "cloud")).toBe(
-      "Chat goes straight to OpenAI with your key. It isn't zero data retention.",
-    );
-    expect(routeNote("background", "OpenAI", "cloud")).toContain("sends parts of your documents");
-    expect(routeNote("chat", "OpenAI", "local-then-cloud")).toBe(
-      "OpenAI answers if your local model can't. That isn't zero data retention.",
-    );
-    expect(routeNote("background", "OpenAI", "local-then-cloud")).toContain(
-      "answers background work if your local model can't",
-    );
-    expect(routeNote("chat", "OpenAI", "local")).toBe(
-      "This job runs on your local model. OpenAI is only used if you switch it to a cloud routing.",
-    );
-  });
 });
 
 describe("the picker's rows", () => {
@@ -557,13 +444,11 @@ describe("the picker's rows", () => {
     expect(sol.tip).toContain("26-11-2026");
   });
 
-  it("flags nothing when the key's list was never read, and says so in the caption", () => {
+  it("flags nothing when the key's list was never read", () => {
     const restricted = openaiView({
       key_check: { at: "x", outcome: "restricted", listed: [], listed_total: 0 },
     });
     expect(directPickerRows(restricted).some((r) => r.unlisted)).toBe(false);
-    expect(pickerCaption(restricted)).toBe("PM couldn't check which of these your key can use.");
-    expect(pickerCaption(openaiView())).toBe("Models your OpenAI key can use.");
   });
 
   it("shows a retirement date as DD-MM-YYYY", () => {
@@ -1086,30 +971,6 @@ describe("who Gemini can be picked for, and what is wrong with a role on it", ()
     ).toBe(true);
   });
 
-  it("gives a role already on a paused Gemini its own issue and label", () => {
-    const state = stateWith([paused], { chat: "gemini" });
-    expect(roleIssue(state, "chat")).toBe("blocked");
-    expect(
-      roleIssueLine("blocked", "chat", "Google Gemini", {
-        id: "gemini",
-        blocked: UK,
-        tier: "free",
-      }),
-    ).toBe(
-      "Chat is set to Google Gemini, but Gemini is paused (your key reads as free and PM thinks you're in the United Kingdom). Chat won't answer until the project is paid, or until you pick another provider.",
-    );
-    expect(unavailableLabel("gemini", state, "chat")).toBe("Google Gemini (paused)");
-  });
-
-  it("gives a role on an empty prepaid Gemini its own line and label", () => {
-    const state = stateWith([empty], { background: "gemini" });
-    expect(roleIssue(state, "background")).toBe("no_credit");
-    expect(roleIssueLine("no_credit", "background", "Google Gemini", { id: "gemini" })).toBe(
-      "Background is set to Google Gemini, but its prepay balance is empty. Background won't answer until you add credit in AI Studio, or you pick another provider.",
-    );
-    expect(unavailableLabel("gemini", state, "background")).toBe("Google Gemini (out of credit)");
-  });
-
   it("makes the wizard unable to finish on a paused provider", () => {
     expect(directReady(stateWith([paused], { chat: "gemini", background: "gemini" }), false)).toBe(
       false,
@@ -1195,10 +1056,9 @@ describe("the route labels", () => {
 
 // ---- Anthropic (PR 3) ---------------------------------------------------------------------------
 
-/** Every string a descriptor says, including the one its function builds. */
+/** Every string a descriptor says. */
 function wordsOf(id: "openai" | "anthropic"): string {
-  const info = DIRECT_PROVIDERS[id];
-  return `${JSON.stringify(info)} ${info.noCredit.role("Chat")}`;
+  return JSON.stringify(DIRECT_PROVIDERS[id]);
 }
 
 describe("the Anthropic descriptor", () => {
@@ -1267,9 +1127,6 @@ describe("what a key check says, for each provider's own words", () => {
       "Saved. Your Anthropic account is out of credit or at a spend limit, so chats won't work until you add credit or raise the limit at platform.claude.com. Then press Check again.",
     );
     expect(keyVerdict("no_credit", 4, "OpenAI").text).toContain("at platform.openai.com.");
-    expect(DIRECT_PROVIDERS.anthropic.noCredit.role("Chat")).toBe(
-      "Your Anthropic account is out of credit or at a spend limit, so this won't answer until you add credit or raise the limit.",
-    );
   });
 
   it("says workspace for Anthropic and project for OpenAI in the restricted sentences", () => {
@@ -1335,17 +1192,11 @@ describe("what a key check says, for each provider's own words", () => {
     );
   });
 
-  it("words a role on an Anthropic key with no credit as its own issue, and still offers it", () => {
+  it("still offers an Anthropic key with no credit", () => {
     const v = anthropicView({
       key_check: { at: "2026-11-26T10:00:00Z", outcome: "no_credit", listed: [], listed_total: 0 },
     });
     expect(isEligible(v)).toBe(true);
-    const s = stateWith([v], { chat: "anthropic" });
-    expect(roleIssue(s, "chat")).toBe("no_credit");
-    expect(roleIssueLine("no_credit", "chat", "Anthropic", { id: "anthropic" })).toBe(
-      "Your Anthropic account is out of credit or at a spend limit, so this won't answer until you add credit or raise the limit.",
-    );
-    expect(unavailableLabel("anthropic", s, "chat")).toBe("Anthropic");
   });
 });
 
@@ -1364,7 +1215,6 @@ describe("Anthropic's models in the pickers and the wizard", () => {
     const rows = directPickerRows(anthropicView());
     expect(rows.find((r) => r.id === HAIKU.id)?.prompt_price).toBeCloseTo(0.0000001, 12);
     expect(rows.every((r) => !r.unlisted)).toBe(true);
-    expect(pickerCaption(anthropicView())).toBe("Models your Anthropic key can use.");
   });
 
   it("names Model default with the model's own level in chat's first option", () => {
@@ -1437,15 +1287,6 @@ describe("Anthropic's models in the pickers and the wizard", () => {
     expect(eligibleProviders(s).map((p) => p.provider)).toEqual(["openai", "anthropic"]);
     expect(s.roles.chat.effective).toBe("openai");
     expect(roleModel2(s)).toBe(SONNET.id);
-  });
-
-  it("says the role's route by Anthropic's name", () => {
-    expect(routeNote("chat", "Anthropic", "cloud")).toBe(
-      "Chat goes straight to Anthropic with your key. It isn't zero data retention.",
-    );
-    expect(routeNote("background", "Anthropic", "cloud")).toBe(
-      "Background work goes straight to Anthropic with your key and sends parts of your documents. It isn't zero data retention.",
-    );
   });
 });
 

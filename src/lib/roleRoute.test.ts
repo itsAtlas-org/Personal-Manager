@@ -16,6 +16,7 @@ import {
   firstEditLine,
   groupedWithAbove,
   headDownNote,
+  howParagraphs,
   localFailureLine,
   localLinkText,
   localPlaceLine,
@@ -72,6 +73,16 @@ describe("the context meter's larger-model switch", () => {
 });
 
 describe("chips and names", () => {
+  it("calls the Local AI row what the list does, in the fold about the order (#1202)", () => {
+    expect(howParagraphs().join(" ")).toContain(
+      "This computer can sit anywhere in the list, once.",
+    );
+    const away = howParagraphs(true).join(" ");
+    expect(away).toContain("Your Local AI server can sit anywhere in the list, once.");
+    expect(away).toContain("and your Local AI server when it sits above them");
+    expect(away).not.toMatch(/this computer/i);
+  });
+
   it("says who a row goes to", () => {
     expect(chipLabel(claudeRow())).toBe("Claude, your key");
     expect(chipLabel(geminiRow())).toBe("Gemini, your key");
@@ -149,7 +160,7 @@ describe("a row's status words", () => {
       "Not tried while Local AI is off",
     );
     expect(statusText({ kind: "after_local_pick" }, "anthropic")).toBe(
-      "Not tried until a model is chosen on this computer",
+      "Not tried until a model is chosen in Local AI",
     );
   });
 

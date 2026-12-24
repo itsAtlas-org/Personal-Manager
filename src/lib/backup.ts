@@ -1,7 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { BackupPhase, BackupSchedule, RetentionNote } from "./types";
+import type {
+  BackupPhase,
+  BackupSchedule,
+  GdriveBackupStatus,
+  ProtonCliStatus,
+  ProtonConnStatus,
+  RetentionNote,
+} from "./types";
 
 // Small, UI-free helpers for the Backup panel — pulled out of the component so the pure logic
 // (phase classification, the partial-failure banner copy) is unit-tested on its own.
@@ -104,6 +111,87 @@ export const BACKUP_FREQUENCY_LABEL: Record<BackupSchedule["frequency"], string>
   weekly: "Weekly",
   monthly: "Monthly",
 };
+
+/** Whether this computer can use a destination. `usable` is null while PM is still finding out, or
+ *  couldn't check: an absence of evidence, so nothing is warned about on it. `note` is what the
+ *  status line says beside the name, when there is something to say. */
+export interface DestinationReach {
+  usable: boolean | null;
+  note: string | null;
+}
+
+const STILL_CHECKING: DestinationReach = { usable: null, note: null };
+const READY: DestinationReach = { usable: true, note: null };
+const NOT_CONNECTED: DestinationReach = { usable: false, note: "not connected on this computer" };
+
+/** Proton Drive needs the command-line tool and a signed-in session, both of which belong to the
+ *  computer rather than the vault. */
+export function protonReach(
+  cli: ProtonCliStatus | null,
+  conn: ProtonConnStatus | null,
+): DestinationReach {
+  if (!cli) return STILL_CHECKING;
+  if (!cli.installed) return NOT_CONNECTED;
+  if (!conn) return STILL_CHECKING;
+  if (conn.connected) return READY;
+  // A failed check (offline, say) is not a sign-out.
+  return conn.error ? { usable: null, note: "couldn’t be checked just now" } : NOT_CONNECTED;
+}
+
+/** Google Drive needs a grant in this computer's keychain, which a restore or a copied vault does
+ *  not bring with it. */
+export function gdriveReach(status: GdriveBackupStatus | null): DestinationReach {
+  if (!status) return STILL_CHECKING;
+  return status.has_write_scope ? READY : { usable: false, note: "no access on this computer" };
+}
+
+/** One destination of the schedule as the panel names it. */
+export interface ScheduledDestination {
+  name: "Proton Drive" | "Google Drive";
+  /** Ticked, and not only by default. */
+  ticked: boolean;
+  reach: DestinationReach;
+  /** When a backup last reached it, RFC3339, or null. */
+  lastAt: string | null;
+}
+
+export function scheduledDestinations(
+  schedule: BackupSchedule | null,
+  reach: { proton: DestinationReach; gdrive: DestinationReach },
+): ScheduledDestination[] {
+  if (!schedule) return [];
+  // Proton Drive is ticked from the start, so its tick alone says nothing: someone who only ever set up
+  // Google Drive isn't told about a destination they never chose.
+  const unusedProton =
+    reach.proton.usable === false &&
+    !schedule.proton_last_backup_at &&
+    schedule.gdrive_enabled &&
+    reach.gdrive.usable === true;
+  return [
+    {
+      name: "Proton Drive",
+      ticked: schedule.proton_enabled && !unusedProton,
+      reach: reach.proton,
+      lastAt: schedule.proton_last_backup_at,
+    },
+    {
+      name: "Google Drive",
+      ticked: schedule.gdrive_enabled,
+      reach: reach.gdrive,
+      lastAt: schedule.gdrive_last_backup_at,
+    },
+  ];
+}
+
+/** Why no scheduled backup can run, or null when one can (or PM can't tell yet). */
+export function noDestinationWarning(destinations: readonly ScheduledDestination[]): string | null {
+  const ticked = destinations.filter((d) => d.ticked);
+  if (ticked.length === 0) {
+    return "Turn on at least one destination above for scheduled backups to run.";
+  }
+  if (ticked.some((d) => d.reach.usable !== false)) return null;
+  return "Nothing you’ve turned on can be used on this computer, so scheduled backups won’t run. Connect one above, or turn on one that’s already connected.";
+}
 
 /**
  * The SECOND consequence of forgetting the backup passphrase, in the user's own cadence — or null

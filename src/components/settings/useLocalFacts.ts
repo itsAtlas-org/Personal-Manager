@@ -7,7 +7,6 @@ import { getLocalLlmConfig } from "../../lib/ipc";
 import { useLocalAiSwitch } from "../../lib/localAiSwitch";
 import type { LocalFacts } from "../../lib/roleRoute";
 import type { RoleName } from "../../lib/types";
-import { isLoopback } from "../localai/readiness";
 
 /**
  * What a role's "Add a model" picker needs to know about this computer: whether Local AI is on,
@@ -43,8 +42,8 @@ export function useLocalFacts(
             background: c.background_model?.trim() || null,
             // Local AI points at a server on another machine: the picker then says "Your Local AI
             // server", never "This computer" (the rows, the card and the strip say the same, by the
-            // same loopback rule).
-            elsewhere: !!c.base_url?.trim() && !isLoopback(c.base_url),
+            // same backend test).
+            elsewhere: !!c.server_elsewhere,
           });
         }
       })

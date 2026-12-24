@@ -304,7 +304,7 @@ export function RoleRoute({
       )}
 
       <SectionInfo title={HOW_TITLE}>
-        {howParagraphs().map((p) => (
+        {howParagraphs(local.elsewhere).map((p) => (
           <p key={p}>{p}</p>
         ))}
       </SectionInfo>

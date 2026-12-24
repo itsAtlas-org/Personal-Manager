@@ -165,14 +165,20 @@ function atPercent(percent: number | null): string {
 
 const ROLE_NAME: Record<LocalRole, string> = { chat: "Chat", background: "Background work" };
 
-/** Why one role can't be moved, as a clause with no full stop (callers punctuate). */
-export function blockedReason(role: LocalRole, blocked: PowerBlocked, power: PowerView): string {
+/** Why one role can't be moved, as a clause with no full stop (callers punctuate). `row` is what
+ *  the role's list calls the Local AI row (`localRowName`). */
+export function blockedReason(
+  role: LocalRole,
+  blocked: PowerBlocked,
+  power: PowerView,
+  row = "This computer",
+): string {
   const name = ROLE_NAME[role];
   switch (blocked) {
     case "cloud_routing":
       return `${name} already uses the cloud`;
     case "local_only":
-      return `${name}'s list is only This computer, which never uses the cloud`;
+      return `${name}'s list is only ${row}, which never uses the cloud`;
     case "no_local_model":
       return `${name} has no local model`;
     case "no_key": {
@@ -205,22 +211,22 @@ export function blockedReason(role: LocalRole, blocked: PowerBlocked, power: Pow
 }
 
 /** The reasons the given roles can't move, deduplicated (two unreadable keys are one sentence). */
-function reasonsFor(roles: readonly LocalRole[], power: PowerView): string[] {
+function reasonsFor(roles: readonly LocalRole[], power: PowerView, row?: string): string[] {
   const out: string[] = [];
   for (const role of roles) {
     const blocked = roleView(power, role).blocked;
     if (blocked === null) continue;
-    const reason = blockedReason(role, blocked, power);
+    const reason = blockedReason(role, blocked, power, row);
     if (!out.includes(reason)) out.push(reason);
   }
   return out;
 }
 
 /** The "with your setup" note under one What moves option: what that choice would really move. */
-export function scopeNote(scope: PowerScope, power: PowerView): string {
+export function scopeNote(scope: PowerScope, power: PowerView, row?: string): string {
   const roles = covered(scope);
   const moving = roles.filter((r) => roleView(power, r).blocked === null);
-  const reasons = reasonsFor(roles, power).join("; ");
+  const reasons = reasonsFor(roles, power, row).join("; ");
   if (moving.length === roles.length) return `With your setup this moves ${who(moving)}.`;
   if (moving.length === 0) return `With your setup this moves nothing: ${reasons}.`;
   return `With your setup only ${who(moving)} would move: ${reasons}.`;
@@ -342,7 +348,11 @@ export function powerReadout(
  * summarise (no local model to move, or the status not read yet). First match wins, and every branch
  * is a reading of the gate and the snapshot, never a re-derivation of either.
  */
-export function powerSummary(gate: PowerGate, power: PowerView | null): string | null {
+export function powerSummary(
+  gate: PowerGate,
+  power: PowerView | null,
+  row = "This computer",
+): string | null {
   switch (gate) {
     case "cloud_only":
     case "loading":
@@ -354,7 +364,7 @@ export function powerSummary(gate: PowerGate, power: PowerView | null): string |
     case "key_unreadable":
       return "On battery, PM stays on your local model while it can't read your saved keys.";
     case "not_with_roles":
-      return "On battery, PM stays on your local model — no role's list starts with This computer and has a cloud model after it.";
+      return `On battery, PM stays on your local model — no role's list starts with ${row} and has a cloud model after it.`;
     case "ready":
       break;
   }
@@ -489,7 +499,7 @@ export const POWER_DETAIL = `On battery, so PM is sending this to the cloud. Tha
 
 /** A power-routed footer row's title: the cloud model answering, and the local one parked. */
 export function onBatteryRowTitle(cloud: string | null, parked: string | null): string {
-  return `${cloud ?? "your cloud model"} — on the cloud while you're on battery${parked ? `; ${parked} is waiting on this machine` : ""}`;
+  return `${cloud ?? "your cloud model"} — on the cloud while you're on battery${parked ? `; ${parked} is waiting in Local AI` : ""}`;
 }
 
 /** The sidebar's "kept local" chip, spelled out. */

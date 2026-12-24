@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { localRowName } from "../../lib/directProviders";
 import {
   checkLocalLlmEndpoint,
   clearLocalLlmEndpoint,
@@ -276,9 +277,10 @@ export function LocalAiEndpoint({
           >
             PM forgets this server's address, its saved token, and the models you gave chat and
             background work. Your server and the models in it aren't touched. Afterwards, a list
-            that is only This computer has nothing to answer with until you connect again, and one
-            with a cloud model behind This computer uses that model. To change the address or token,
-            disconnect and connect again.
+            that is only {localRowName(!!config?.server_elsewhere)} has nothing to answer with until
+            you connect again, and one with a cloud model behind{" "}
+            {localRowName(!!config?.server_elsewhere)} uses that model. To change the address or
+            token, disconnect and connect again.
           </ConfirmDialog>
         </div>
       ) : (

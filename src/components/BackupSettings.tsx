@@ -45,7 +45,10 @@ import type { BackupPhase, PassphraseScore, RestoreSummary, RetentionNote } from
 import {
   describeFailures,
   describeForgetConsequences,
+  gdriveReach,
   localSaveStamp,
+  protonReach,
+  scheduledDestinations,
   visibleRetentionNotes,
 } from "../lib/backup";
 import { readReconcileDismissed, writeReconcileDismissed } from "../lib/backupPrefs";
@@ -244,6 +247,12 @@ export function BackupSettings() {
   // The cadence half of what "Forget" costs — null when there is no schedule to lose, so the
   // confirmation never warns about losing something the user hasn't got.
   const forgetConsequence = describeForgetConsequences(schedule?.frequency ?? "off");
+
+  // What the schedule names, and whether this computer can actually reach each one.
+  const destinations = scheduledDestinations(schedule, {
+    proton: protonReach(protonDest.proton, conn),
+    gdrive: gdriveReach(gdriveDest.gdrive),
+  });
 
   // This vault's own archive count at each destination (the listing includes every vault's archives
   // sharing the account/folder, so filter by our prefix). `null` until both the prefix and the
@@ -458,7 +467,7 @@ export function BackupSettings() {
       <BackupStatusSummary
         show={sched.showStatus}
         schedule={schedule}
-        enabledDestinations={sched.enabledDestinations}
+        destinations={destinations}
       />
 
       <BackupRunProgress
@@ -568,6 +577,7 @@ export function BackupSettings() {
         busy={busy}
         protonConnected={protonConnected}
         gdriveGranted={gdriveGranted}
+        destinations={destinations}
       />
 
       <div className="mt-4">

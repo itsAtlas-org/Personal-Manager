@@ -7,7 +7,6 @@
 // component. What a request does, where it goes and what a move is stays in Rust: this file only
 // words what the backend's own answers say (`direct_providers_state`, the key check, a `RoleMove`).
 
-import { pausedLine } from "./dailyLimit";
 import type {
   CloudProviderId,
   DirectModelView,
@@ -16,7 +15,6 @@ import type {
   KeyCheckResult,
   KeyOutcome,
   KeyTier,
-  LimitView,
   ModelInfo,
   RegionRefusal,
   RoleMove,
@@ -104,8 +102,7 @@ export interface DirectProviderInfo {
   /** A key that is valid but whose balance is empty: kept, never turned away. */
   noCredit: {
     saved: string;
-    role: (who: string) => string;
-    /** Whether such a key can still be picked for a role. OpenAI's can (the role's own line says it
+    /** Whether such a key can still be picked for a role. OpenAI's can (the role's list says it
      *  won't answer yet, #1149); a prepaid Gemini key can't, since every call would 402. */
     offered: boolean;
   };
@@ -122,8 +119,6 @@ export interface DirectProviderInfo {
 function sharedNoCredit(name: string, billingPlace: string): DirectProviderInfo["noCredit"] {
   return {
     saved: `Saved. Your ${name} account is out of credit or at a spend limit, so chats won't work until you add credit or raise the limit at ${billingPlace}. Then press Check again.`,
-    role: () =>
-      `Your ${name} account is out of credit or at a spend limit, so this won't answer until you add credit or raise the limit.`,
     offered: true,
   };
 }
@@ -264,8 +259,6 @@ export const DIRECT_PROVIDERS: Record<DirectProviderId, DirectProviderInfo> = {
     noCredit: {
       saved:
         "Saved. This key is paid, but its prepay balance is empty, so Google has stopped it. Add credit at aistudio.google.com/billing, then press Check again.",
-      role: (who) =>
-        `${who} is set to Google Gemini, but its prepay balance is empty. ${who} won't answer until you add credit in AI Studio, or you pick another provider.`,
       offered: false,
     },
     chipLabel: "Gemini direct",
@@ -466,32 +459,6 @@ export function effortToWrite(
   return value === roleDefaultEffort(role, model) ? null : value;
 }
 
-/** What a model change does to the effort. A role on its default stays on the default; a chosen
- *  level the new model also offers is kept; one it doesn't offer goes back to the default and is
- *  reported (`coercedFrom`), never left for the wire to refuse. */
-export function effortAfterModelChange(
-  role: RoleName,
-  current: string | null,
-  from: DirectModelView | undefined,
-  to: DirectModelView | undefined,
-): { effort: string | null; coercedFrom: string | null } {
-  if (current === null) return { effort: null, coercedFrom: null };
-  if (current === roleDefaultEffort(role, from)) return { effort: null, coercedFrom: null };
-  if (to?.effort_levels.includes(current)) return { effort: current, coercedFrom: null };
-  return { effort: null, coercedFrom: current };
-}
-
-/** "Effort is now Low. GPT-6 Luna doesn't have High." */
-export function effortCoercedLine(
-  role: RoleName,
-  to: DirectModelView | undefined,
-  oldLevel: string,
-): string {
-  const def = roleDefaultEffort(role, to);
-  const now = def === null ? "Model default" : effortLabel(def);
-  return `Effort is now ${now}. ${to?.name ?? "That model"} doesn't have ${effortLabel(oldLevel)}.`;
-}
-
 // ---- The catalogue as the picker's rows ------------------------------------------------------------
 
 /** A catalogue row as the model picker draws it. */
@@ -590,13 +557,6 @@ export function directPickerRows(p: DirectProviderView): DirectPickerRow[] {
   );
 }
 
-/** The picker's caption: what the last check can say about the list. */
-export function pickerCaption(p: DirectProviderView): string {
-  return listingKnown(p)
-    ? `Models your ${p.name} key can use.`
-    : "PM couldn't check which of these your key can use.";
-}
-
 // ---- Key checks ------------------------------------------------------------------------------------
 
 export type KeyVerdictTone = "ok" | "warn" | "refused";
@@ -604,13 +564,6 @@ export type KeyVerdictTone = "ok" | "warn" | "refused";
 export interface KeyVerdict {
   tone: KeyVerdictTone;
   text: string;
-}
-
-/** The raw word of an outcome, for the unknown ones. */
-export function outcomeWord(outcome: KeyOutcome): string {
-  if (typeof outcome === "string") return outcome;
-  if (outcome && typeof outcome === "object" && "unexpected" in outcome) return "unexpected";
-  return String(outcome);
 }
 
 /** The sentence a test chat that couldn't be tried adds to the listing's verdict. */
@@ -989,7 +942,7 @@ export function storedVerdict(p: DirectProviderView, name: string): KeyVerdict |
 
 /** A stored verdict that says the key was turned away. Only a check that was never kept could say
  *  this, so it guards a hand-edited row and nothing more. A key with no credit is NOT turned away:
- *  it is valid, and the role's own line says it won't answer yet. */
+ *  it is valid, and the role's list says it won't answer yet. */
 function turnedAway(c: StoredKeyCheck | null): boolean {
   if (!c) return false;
   return c.outcome !== "ok" && c.outcome !== "restricted" && c.outcome !== "no_credit";
@@ -1015,107 +968,6 @@ export function providerView(
   id: CloudProviderId | string,
 ): DirectProviderView | undefined {
   return state.providers.find((p) => p.provider === id);
-}
-
-/** Why a role's stored provider can't answer, or null when nothing is wrong. */
-export type RoleIssue =
-  "turned_off" | "key_missing" | "key_unreadable" | "blocked" | "limit_reached" | "no_credit";
-
-export function roleIssue(state: DirectProvidersState, role: RoleName): RoleIssue | null {
-  const r = state.roles[role];
-  if (!isDirect(r.stored)) return null;
-  if (r.stored !== r.effective) return "turned_off";
-  const p = providerView(state, r.stored);
-  if (!p) return "key_missing";
-  if (p.key === "unreadable") return "key_unreadable";
-  if (p.key === "absent") return "key_missing";
-  // Paused beats an empty balance: the pause is the thing the person can fix first, and Rust only
-  // sets `blocked` for a key that is here and a provider that is on.
-  if (p.blocked) return "blocked";
-  // The person's own daily limit: a pause too, and one that ends by itself at midnight.
-  if (p.limit.reached) return "limit_reached";
-  if (p.key_check?.outcome === "no_credit") return "no_credit";
-  return null;
-}
-
-/** What a role's issue line may need beyond the issue itself: which provider (its own sentences)
- *  and, for a paused one, where PM thinks this computer is and what it holds against the key. */
-export interface IssueContext {
-  id?: CloudProviderId | string;
-  blocked?: RegionRefusal | null;
-  tier?: KeyTier | null;
-  /** The provider's daily limit, for a role paused by it. */
-  limit?: LimitView;
-}
-
-/** The sentence for a role's issue (the "turned off" one also carries a button, drawn by the caller). */
-export function roleIssueLine(
-  issue: RoleIssue,
-  role: RoleName,
-  providerLabel: string,
-  ctx?: IssueContext,
-): string {
-  const who = roleName(role);
-  const info = ctx?.id ? directInfo(ctx.id) : null;
-  switch (issue) {
-    case "turned_off":
-      return `${providerLabel} is turned off above.`;
-    case "key_unreadable":
-      return `${who} is set to ${providerLabel}, but PM can't read your ${providerLabel} key right now. ${who} won't answer until it can, or until you pick another provider.`;
-    case "key_missing":
-      return `Your ${providerLabel} key is missing on this device. Add it above, or move ${who} back to OpenRouter.`;
-    case "blocked": {
-      const r = ctx?.blocked;
-      const short = info?.tiers?.shortName ?? providerLabel;
-      // "(your key reads as free and PM thinks you're in the United Kingdom)": mid-sentence, so the
-      // clause's own capital goes.
-      const why = r
-        ? `${keyClause(ctx?.tier, r).replace(/^Your /, "your ")} and ${whereClause(r)}`
-        : "your key reads as free";
-      return `${who} is set to ${providerLabel}, but ${short} is paused (${why}). ${who} won't answer until the project is paid, or until you pick another provider.`;
-    }
-    case "limit_reached":
-      return `${who} is set to ${providerLabel}. ${
-        ctx?.limit
-          ? pausedLine(ctx.limit, providerLabel)
-          : "Paused for today by your daily limit. It starts again at 00:00 (your day), or sooner if you raise the limit."
-      } PM won't send this to another company on its own.`;
-    case "no_credit":
-      return info
-        ? info.noCredit.role(who)
-        : `Your ${providerLabel} account is out of credit or at a spend limit, so this won't answer until you add credit or raise the limit.`;
-  }
-}
-
-/** The label of the stored provider's option when it can't be chosen. */
-export function unavailableLabel(
-  id: CloudProviderId | string,
-  state: DirectProvidersState,
-  role: RoleName,
-): string {
-  const name = providerName(id);
-  const issue = roleIssue(state, role);
-  if (issue === "turned_off") return `${name} (turned off)`;
-  if (issue === "key_unreadable") return `${name} (key unreadable)`;
-  if (issue === "key_missing") return `${name} (no key)`;
-  if (issue === "blocked") return `${name} (paused)`;
-  if (issue === "limit_reached") {
-    // An unreadable limit does not lift at midnight, so "for today" would promise too much.
-    return providerView(state, id)?.limit.unreadable
-      ? `${name} (paused)`
-      : `${name} (paused for today)`;
-  }
-  if (issue === "no_credit" && directInfo(id)?.noCredit.offered === false) {
-    return `${name} (out of credit)`;
-  }
-  return directInfo(id) ? name : `${name} (unavailable)`;
-}
-
-/** "OpenRouter (asks for zero data retention)" / "OpenAI, direct (no zero data retention)". */
-export function providerOptionLabel(id: CloudProviderId | string): string {
-  return id === "openrouter"
-    ? "OpenRouter (asks for zero data retention)"
-    : `${providerName(id)}, direct (no zero data retention)`;
 }
 
 /** What the wizard adopts a freshly checked key for. A paid key (or one with no tiers) takes both
@@ -1164,33 +1016,6 @@ export function movedLine(
     lines.push(`Removed ${name ?? "it"} from ${names(removed)}.`);
   }
   return lines.join(" ");
-}
-
-/** What a role's direct provider means for the role's routing, said at the control. `routing` is the
- *  Local AI preference ("cloud" | "local" | "local-then-cloud"); with Local AI off it is "cloud". */
-export function routeNote(role: RoleName, name: string, routing: string): string {
-  if (routing === "local") {
-    return `This job runs on your local model. ${name} is only used if you switch it to a cloud routing.`;
-  }
-  if (routing === "local-then-cloud") {
-    return role === "chat"
-      ? `${name} answers if your local model can't. That isn't zero data retention.`
-      : `${name} answers background work if your local model can't, and then sends parts of your documents. That isn't zero data retention.`;
-  }
-  return role === "chat"
-    ? `Chat goes straight to ${name} with your key. It isn't zero data retention.`
-    : `Background work goes straight to ${name} with your key and sends parts of your documents. It isn't zero data retention.`;
-}
-
-/** The status read aloud when a role's provider changes. */
-export function roleChangedAnnouncement(
-  role: RoleName,
-  to: CloudProviderId | string,
-  modelName: string | null,
-): string {
-  return to === "openrouter"
-    ? `${roleName(role)} moved back to OpenRouter`
-    : `${roleName(role)} now uses ${providerName(to)}.${modelName ? ` Model: ${modelName}` : ""}`;
 }
 
 /** The effective model of a role on a provider, from the state. */
@@ -1272,6 +1097,12 @@ export const LOCAL_ELSEWHERE_NAME = "Your Local AI server";
 
 /** What the footer calls this computer's row when it is the one answering. */
 export const THIS_COMPUTER_NAME = "This computer";
+
+/** What the model lists call the Local AI row: `elsewhere` is the backend's answer about the saved
+ *  server (`server_elsewhere`, `local_elsewhere`). */
+export function localRowName(elsewhere: boolean): string {
+  return elsewhere ? LOCAL_ELSEWHERE_NAME : THIS_COMPUTER_NAME;
+}
 
 /** Whether a footer name is this computer's row (it is not a cloud model, so it has no "fallback"
  *  to be). */

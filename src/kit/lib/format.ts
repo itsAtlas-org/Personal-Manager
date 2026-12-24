@@ -99,14 +99,14 @@ export function formatDateTime(iso: string): string {
 }
 
 /**
- * A connector's "last synced" timestamp as a full local wall-clock string (date + time). Deliberately
- * the OS locale format ({@link Date.toLocaleString}), NOT the app's DD-MM-YYYY — a returning user wants
- * the exact moment the last sync ran. Leaves an unparseable value as-is. Shared by the index-only
- * connectors (Drive / OneDrive / local folders).
+ * A "last synced" or "prices updated" timestamp: the date as DD-MM-YYYY, like every other date in the
+ * app, and the clock time, because a returning user wants the moment it ran. The year always shows:
+ * a stamp can be old. Leaves an unparseable value as-is. Shared by the connectors, the calendar
+ * sources and AI & Models.
  */
 export function formatWhen(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? iso : `${formatDateFull(iso)} ${formatClock(d)}`;
 }
 
 /** A model id trimmed to its bare name for compact display ("meta-llama/Llama-3-8B" → "Llama-3-8B"):

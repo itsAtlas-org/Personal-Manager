@@ -683,6 +683,7 @@ describe("eyebrow — the line above the name", () => {
     chat_routing: "local",
     background_routing: "local",
     has_token: false,
+    server_elsewhere: false,
   });
   const running = (effective: "local_only" | "cloud"): LocalLlmStatus => ({
     configured: true,

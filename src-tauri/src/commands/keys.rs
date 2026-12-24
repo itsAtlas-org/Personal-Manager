@@ -37,8 +37,9 @@ fn refuse_another_providers_key(
         key,
     ) || stored_elsewhere(key)
     {
+        // "Not saved." first, as every refusal on the Your own keys cards begins (#1209).
         return Err(Error::Other(
-            "That looks like a key from another provider, not an OpenRouter key. Paste it into Your own keys instead."
+            "Not saved. That looks like a key from another provider, not an OpenRouter key. Paste it into Your own keys instead."
                 .into(),
         ));
     }
@@ -145,6 +146,7 @@ mod tests {
         let e =
             refuse_another_providers_key("sk-ant-api03-abcdefghijklmnop", |_| false).unwrap_err();
         assert!(e.to_string().contains("another provider"), "{e}");
+        assert!(e.to_string().starts_with("Not saved. "), "{e}");
         // The other companies' unsaved keys, by the shared prefix list: OpenAI's three prefixed
         // shapes and Google's.
         for key in [

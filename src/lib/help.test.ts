@@ -403,8 +403,6 @@ describe("the sidebar and Documents help", () => {
     "chat-answer-rating",
     "chat-provenance",
     "chat-prompt-inspect",
-    "onboarding-later",
-    "onboarding-local-url",
     "review-apply-folder",
     "review-folder-panel",
     ...Object.values(DOC_COLUMN_HELP_IDS),
@@ -418,6 +416,11 @@ describe("the sidebar and Documents help", () => {
       expect(HELP[id].body.length, id).toBeLessThanOrEqual(600);
       expect(HELP[id].body, id).not.toMatch(/\b(above|below)\b/);
     }
+  });
+
+  // App returns the first-run screen before Help is mounted, so an entry there could never show.
+  it("has none for the first-run screen", () => {
+    expect(Object.keys(HELP).filter((id) => id.startsWith("onboarding-"))).toEqual([]);
   });
 
   it("gives every Documents column its own entry", () => {

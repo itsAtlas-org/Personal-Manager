@@ -3871,6 +3871,10 @@ export interface LocalLlmConfig {
   chat_routing: string;
   background_routing: string;
   has_token: boolean;
+  /** The saved server is not this computer, by the backend's test, which the model lists use too
+   *  (`local_is_elsewhere_url`). Every place that names the server or its row words it from this.
+   *  False with no address saved. */
+  server_elsewhere: boolean;
 }
 
 /** The Local AI switch (D7, local_ai_switch.rs `LocalAiSwitch`). */

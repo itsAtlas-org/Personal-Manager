@@ -1,16 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { sendMessage } from "./ipc";
 import { useDevMode } from "./capabilities";
 import { readShowThinking } from "./chatPrefs";
+import { LOCAL_AI_SWITCH_EVENT } from "./localAiSwitch";
 import type {
   ChatFallback,
   ChatThought,
   EntryRef,
   GroundingConfidence,
   LiveThought,
+  LocalAiSwitch,
   Message,
   NotWorkingInfo,
   PromptMessage,
@@ -95,6 +97,19 @@ export function useChatStream(currentConvId: () => number | null) {
   const { devMode } = useDevMode();
   const devModeRef = useRef(devMode);
   devModeRef.current = devMode;
+
+  // A send refused because Local AI was off leaves a line that stops being true the moment it is
+  // switched back on (#1214). Only that line goes: the unsent message stays queued with its "Try
+  // again", and nothing is sent by itself. The words are Rust's (`list_plan::explain` and
+  // `local_ai_switch::OFF_REFUSAL`, which both begin with them).
+  useEffect(() => {
+    const onSwitch = (e: Event) => {
+      if (!(e as CustomEvent<LocalAiSwitch>).detail.on) return;
+      setError((shown) => (shown?.startsWith("Local AI is off.") ? null : shown));
+    };
+    window.addEventListener(LOCAL_AI_SWITCH_EVENT, onSwitch);
+    return () => window.removeEventListener(LOCAL_AI_SWITCH_EVENT, onSwitch);
+  }, []);
 
   /** Drop a finished/abandoned stream's transient UI. Call when the displayed
    *  conversation changes (switch, new chat, project change) so a previous

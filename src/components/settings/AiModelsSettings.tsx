@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { msUntilResume, todayLine } from "../../lib/dailyLimit";
-import { dayMonthYear, directInfo, isDirect } from "../../lib/directProviders";
+import { dayMonthYear, directInfo, isDirect, localRowName } from "../../lib/directProviders";
 import { formatWhen } from "../../lib/format";
 import {
   costSummary,
@@ -223,6 +223,9 @@ export function AiModelsSettings({
       await setOpenRouterKey(trimmed);
       // The first key saved here is what lets the price refresh run (`ensure_pricing_fresh`).
       loadCost();
+      // The rows' "No key saved" is read from the keychain with the lists, and a saved key emits no
+      // event (#1208).
+      void reloadRoutes();
       setKey("");
       setKeyAlreadySet(true);
       setKeySaved(true);
@@ -238,6 +241,7 @@ export function AiModelsSettings({
       await setOpenRouterBackgroundKey(trimmed);
       // The first key saved here is what lets the price refresh run (`ensure_pricing_fresh`).
       loadCost();
+      void reloadRoutes();
       setBgKey("");
       setBgKeyAlreadySet(true);
       setBgKeySaved(true);
@@ -488,8 +492,9 @@ export function AiModelsSettings({
          *  the top of the tab, so it is never in two places at once). */}
         {localAi?.on && (
           <p className="text-xs text-ink4">
-            To use a model on your own computer, add This computer to a list above. Which model it
-            is, your server and the On battery rules are set separately.{" "}
+            To use a model on your own {localFacts.chat.elsewhere ? "server" : "computer"}, add{" "}
+            {localRowName(!!localFacts.chat.elsewhere)} to a list above. Which model it is, your
+            server and the On battery rules are set separately.{" "}
             {onOpenLocalAi && (
               <button
                 type="button"

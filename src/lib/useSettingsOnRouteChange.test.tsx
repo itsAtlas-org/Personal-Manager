@@ -7,7 +7,7 @@
 // ends up applied, a read that lands after the app is gone is dropped, and the listener is released
 // (even when the un-listen arrives after the unmount).
 
-import { act, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({ getSettings: vi.fn(), onRouteChanged: vi.fn() }));
@@ -19,7 +19,11 @@ vi.mock("./ipc", () => ({
 import { settingsFor } from "./directProvidersFixture";
 import { useSettingsOnRouteChange } from "./useSettingsOnRouteChange";
 
-afterEach(() => vi.clearAllMocks());
+// Unmounted between tests: a hook left behind would answer the next test's window focus.
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
 const flush = () => act(async () => {});
 
@@ -131,6 +135,24 @@ describe("useSettingsOnRouteChange", () => {
     await flush();
     expect(un).toHaveBeenCalledTimes(1);
     expect(setSettings).not.toHaveBeenCalled();
+  });
+
+  // A time zone change emits nothing, and the chat chip's "free" or "paused" is read from this
+  // snapshot (#1201).
+  it("reads again when the window comes back to the front, and stops once the app is gone", async () => {
+    m.onRouteChanged.mockResolvedValue(() => {});
+    const next = settingsFor({ chat_route_terms: "blocked" });
+    m.getSettings.mockResolvedValue(next);
+    const setSettings = vi.fn();
+    const { unmount } = renderHook(() => useSettingsOnRouteChange(setSettings));
+    await flush();
+    window.dispatchEvent(new Event("focus"));
+    await flush();
+    expect(setSettings).toHaveBeenCalledWith(next);
+    unmount();
+    window.dispatchEvent(new Event("focus"));
+    await flush();
+    expect(m.getSettings).toHaveBeenCalledTimes(1);
   });
 
   it("survives a missing event bridge", async () => {

@@ -45,8 +45,12 @@ const cfg = (over: Partial<LocalLlmConfig> = {}): LocalLlmConfig => ({
   chat_routing: "local-then-cloud",
   background_routing: "cloud",
   has_token: false,
+  server_elsewhere: false,
   ...over,
 });
+
+/** A server on the LAN, as the backend answers for it. */
+const lan = () => cfg({ base_url: "http://192.168.1.20:11434", server_elsewhere: true });
 
 const status = (
   chat: EffectiveRoute,
@@ -151,7 +155,7 @@ describe("each role's row", () => {
   // A LAN or remote server is "Your Local AI server" in the lists, so it is here too: this tab is
   // the one place that must never call another machine "this computer".
   it("names a server on another machine the way the lists do", async () => {
-    show({ config: cfg({ base_url: "http://192.168.1.20:11434" }), onOpenAiModels: vi.fn() });
+    show({ config: lan(), onOpenAiModels: vi.fn() });
     expect(
       await screen.findByText(/Your Local AI server is number 2 of 2 in Chat's list\./),
     ).toBeTruthy();
@@ -188,13 +192,13 @@ describe("the line that says where a job really goes", () => {
     expect(line("local_only", cfg({ chat_routing: "local" }))).toBe(
       "Runs on tiny-chat:1b on this computer, and never uses the cloud.",
     );
-    expect(line("local_then_cloud", cfg({ base_url: "http://192.168.1.20:11434" }))).toBe(
+    expect(line("local_then_cloud", lan())).toBe(
       "Runs on tiny-chat:1b on your Local AI server; your cloud model answers when your server can't — it isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window it gives the model.",
     );
   });
 
   it("calls a server on another machine 'your Local AI server' in the cloud-first sentence too", () => {
-    const text = line("cloud_then_local", cfg({ base_url: "http://192.168.1.20:11434" }));
+    const text = line("cloud_then_local", lan());
     expect(text).toContain(
       "Asks your cloud model first; tiny-chat:1b on your Local AI server answers",
     );
@@ -263,6 +267,22 @@ describe("the line that says where a job really goes", () => {
     expect(help).toMatch(/isn't reachable/);
     expect(help).toMatch(/a reply fails or times out before anything is shown/);
     expect(help).toMatch(/a request is too long for the window the server gives the model/);
+  });
+
+  it("calls a server elsewhere by its own name in the fold too (#1202)", () => {
+    show({ config: lan() });
+    expect(screen.getByText("How your Local AI server is used")).toBeTruthy();
+    const fold = screen.getByText(/tries local first/);
+    expect(fold.textContent).toMatch(/^Your Local AI server answers a job only where/);
+    expect(fold.textContent).toContain("a job whose first row is your Local AI server");
+    expect(fold.textContent).toContain("A job that is only your Local AI server is never moved.");
+    expect(fold.textContent).not.toMatch(/this computer/i);
+    // The Help cards are fixed text and cannot know the address: one wording for both.
+    for (const id of ["sec-localai-roles", "sec-localai-power"] as const) {
+      const help = HELP[sectionHelp(id)].body;
+      expect(help).toContain("your Local AI row");
+      expect(help).not.toMatch(/this computer (sits|is)|first row is this computer|This computer/);
+    }
   });
 });
 

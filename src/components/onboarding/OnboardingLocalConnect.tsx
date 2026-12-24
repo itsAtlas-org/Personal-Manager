@@ -31,6 +31,9 @@ export function OnboardingLocalConnect({
   const [embeddersOnly, setEmbeddersOnly] = useState(false);
   const [model, setModel] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // The server answers on the network as well as on this computer. Connect's check asks for that
+  // (#1214), so what it finds is said here, as the Local AI tab's Check says it.
+  const [exposure, setExposure] = useState<string | null>(null);
 
   // Auto-detect a running server on mount so the common case is one click.
   useEffect(() => {
@@ -48,6 +51,7 @@ export function OnboardingLocalConnect({
     setModels(null);
     setModel("");
     setEmbeddersOnly(false);
+    setExposure(null);
     onConfigured(false);
   }
 
@@ -84,6 +88,7 @@ export function OnboardingLocalConnect({
       }
       const saved = await setLocalLlmEndpoint(url);
       setUrl(saved);
+      if (check.exposed_on_network) setExposure(check.message);
       // Offer — and auto-pick from — only what can actually answer a chat. `models` is everything
       // the server serves, and Ollama/LM Studio serve embedding models on the same endpoint; binding
       // one to both roles here would leave a first-run user with no cloud key silently unable to
@@ -110,8 +115,8 @@ export function OnboardingLocalConnect({
         >
           Ollama
         </a>
-        , LM Studio, or any OpenAI-compatible server, then point PM at it. Nothing leaves your
-        device. You can fine-tune this later in Settings → Local AI.
+        , LM Studio, or any OpenAI-compatible server, then point PM at it. With a server on this
+        computer, nothing leaves it. You can fine-tune this later in Settings → Local AI.
       </p>
       <div className="flex items-center gap-2">
         <Input
@@ -122,7 +127,6 @@ export function OnboardingLocalConnect({
           }}
           placeholder="http://localhost:11434"
           className="flex-1"
-          data-help="onboarding-local-url"
         />
         <Button
           variant="secondary"
@@ -162,6 +166,7 @@ export function OnboardingLocalConnect({
           </p>
         ))}
 
+      {exposure && <p className="text-xs text-st-look">{exposure}</p>}
       {error && <p className="text-xs text-st-due">{error}</p>}
     </div>
   );

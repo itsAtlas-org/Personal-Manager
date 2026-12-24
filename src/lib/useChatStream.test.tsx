@@ -29,6 +29,7 @@ vi.mock("./ipc", () => ({
 }));
 
 import { sendMessage } from "./ipc";
+import { announceLocalAiSwitch } from "./localAiSwitch";
 import { useChatStream } from "./useChatStream";
 
 const done = (over: Partial<Extract<ChatEvent, { type: "done" }>> = {}): ChatEvent => ({
@@ -54,6 +55,44 @@ const localFallback = (
   reason,
   steps: [],
   answered: null,
+});
+
+// The red line after a send refused because Local AI was off stayed up once it was back on (#1214).
+describe("a chat error about Local AI being off", () => {
+  const sw = (on: boolean) => ({
+    on,
+    chat_needs_model: false,
+    background_needs_model: false,
+    server_saved: true,
+  });
+
+  async function fail(message: string) {
+    vi.mocked(sendMessage).mockRejectedValueOnce(message);
+    const hook = renderHook(() => useChatStream(() => 1));
+    await act(async () => {
+      await hook.result.current.send(1, "hi");
+    });
+    expect(hook.result.current.error).toBe(message);
+    return hook;
+  }
+
+  it.each([
+    // list_plan.rs `explain`, and local_ai_switch.rs `OFF_REFUSAL`.
+    "Local AI is off. Turn it on, or take the local model out of this list.",
+    "Local AI is off. Turn it on in Settings → AI & Models first.",
+  ])("goes when Local AI is switched back on: %s", async (message) => {
+    const { result } = await fail(message);
+    act(() => announceLocalAiSwitch(sw(false)));
+    expect(result.current.error).toBe(message);
+    act(() => announceLocalAiSwitch(sw(true)));
+    expect(result.current.error).toBeNull();
+  });
+
+  it("leaves any other error alone", async () => {
+    const { result } = await fail("Couldn't reach OpenRouter.");
+    act(() => announceLocalAiSwitch(sw(true)));
+    expect(result.current.error).toBe("Couldn't reach OpenRouter.");
+  });
 });
 
 describe("useChatStream provider honesty", () => {

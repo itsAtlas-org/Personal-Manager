@@ -7,8 +7,14 @@ import {
   describeFailures,
   describeForgetConsequences,
   isOpaquePhase,
+  noDestinationWarning,
+  protonReach,
+  scheduledDestinations,
   visibleRetentionNotes,
+  type DestinationReach,
+  type ScheduledDestination,
 } from "./backup";
+import type { BackupSchedule } from "./types";
 
 describe("isOpaquePhase — shimmer vs percent bar (F-45)", () => {
   it("treats upload and download as opaque (they have no honest byte fraction)", () => {
@@ -150,5 +156,51 @@ describe("visibleRetentionNotes — heals on evidence, never on absence of it", 
     expect(
       visibleRetentionNotes([overLimit, protonNote], (k) => (k === "gdrive" ? false : true)),
     ).toEqual([protonNote]);
+  });
+});
+
+describe("which destinations this computer can use", () => {
+  const installed = { installed: true, path: "/proton", install_url: "" };
+  const reached = (reach: DestinationReach): ScheduledDestination => ({
+    name: "Proton Drive",
+    ticked: true,
+    reach,
+    lastAt: null,
+  });
+
+  it("calls a failed Proton check unknown, not a sign-out, so nothing is warned about", () => {
+    const failed = protonReach(installed, { connected: false, account: null, error: "offline" });
+    expect(failed.usable).toBeNull();
+    expect(failed.note).toBe("couldn’t be checked just now");
+    expect(noDestinationWarning([reached(failed)])).toBeNull();
+  });
+
+  it("counts only usable destinations", () => {
+    const signedOut = protonReach(installed, { connected: false, account: null, error: null });
+    expect(noDestinationWarning([reached(signedOut)])).toMatch(/won’t run/);
+    expect(noDestinationWarning([])).toBe(
+      "Turn on at least one destination above for scheduled backups to run.",
+    );
+  });
+
+  it("leaves out Proton Drive when only its default tick speaks for it", () => {
+    const out = { usable: false, note: "not connected on this computer" };
+    const ready = { usable: true, note: null };
+    const plan = {
+      frequency: "daily",
+      proton_enabled: true,
+      gdrive_enabled: true,
+      proton_last_backup_at: null,
+      gdrive_last_backup_at: null,
+    } as unknown as BackupSchedule;
+    const named = (schedule: BackupSchedule, gdrive: DestinationReach) =>
+      scheduledDestinations(schedule, { proton: out, gdrive })
+        .filter((d) => d.ticked)
+        .map((d) => d.name);
+    expect(named(plan, ready)).toEqual(["Google Drive"]);
+    // It once received a backup, or nothing else works: then it is worth saying.
+    const used = { ...plan, proton_last_backup_at: "2026-12-01T10:00:00Z" };
+    expect(named(used, ready)).toEqual(["Proton Drive", "Google Drive"]);
+    expect(named(plan, { usable: false, note: "no access on this computer" })).toHaveLength(2);
   });
 });

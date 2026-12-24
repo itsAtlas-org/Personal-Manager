@@ -16,7 +16,7 @@ import type {
 import { formatGib } from "../../lib/format";
 import { powerOf } from "../../lib/powerRoute";
 import { TUNING_TITLE } from "./locate";
-import { COMFORTABLE_WINDOW, isLoopback, whereOf } from "./readiness";
+import { COMFORTABLE_WINDOW, whereOf } from "./readiness";
 import { SectionLink } from "./SectionLink";
 import { sectionHelp, sectionLabel } from "./sections";
 import type { RoleTest, RoleTests } from "./useRoleTests";
@@ -69,11 +69,10 @@ export function LocalAiRoles({
   // Where this computer sits in each role's list is that list's to say (one control, one home): this
   // section only reads it, for the one line under each job.
   const routes = useRoutes();
-  // "on this computer" only for a loopback address: a LAN or remote server receives what PM sends.
-  const where = whereOf(config?.base_url);
-  // The same rule for the line that says where the row sits: a server on another machine is "Your
-  // Local AI server" there, as it is in the lists themselves.
-  const elsewhere = !isLoopback(config?.base_url);
+  // "on this computer" only where the backend says so: a LAN or remote server receives what PM
+  // sends. A server on another machine is "Your Local AI server" here, as in the lists themselves.
+  const elsewhere = !!config?.server_elsewhere;
+  const where = whereOf(elsewhere);
   /** A role's bound model, when its routing reaches the server and the listing has answered that
    *  the server isn't serving it — the trap where a job is set up and silently can't run. */
   const notServed = (model: string, routing: string) =>
@@ -258,15 +257,16 @@ export function LocalAiRoles({
           )}
         </div>
       )}
-      <SectionInfo title="How this computer is used">
+      <SectionInfo title={`How ${elsewhere ? "your Local AI server" : "this computer"} is used`}>
         <p>
-          This computer answers a job only where it is a row in that job&apos;s list in AI &amp;
-          Models, and sits wherever you put it. When it is the first row it tries local first and
-          hands off to the next row {WHEN_SERVER_CANT}. It never switches to chase quality. As the
-          only row it fails if it&apos;s unreachable. The On battery section is separate: it can
-          move a job whose first row is this computer onto the cloud row after it while your battery
-          is low, and it asks you before it first does. A job that is only this computer is never
-          moved.
+          {elsewhere ? "Your Local AI server" : "This computer"} answers a job only where it is a
+          row in that job&apos;s list in AI &amp; Models, and sits wherever you put it. When it is
+          the first row it tries local first and hands off to the next row {WHEN_SERVER_CANT}. It
+          never switches to chase quality. As the only row it fails if it&apos;s unreachable. The On
+          battery section is separate: it can move a job whose first row is{" "}
+          {elsewhere ? "your Local AI server" : "this computer"} onto the cloud row after it while
+          your battery is low, and it asks you before it first does. A job that is only{" "}
+          {elsewhere ? "your Local AI server" : "this computer"} is never moved.
         </p>
       </SectionInfo>
     </div>

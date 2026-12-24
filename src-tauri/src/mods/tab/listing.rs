@@ -493,7 +493,18 @@ pub fn permission(
     let (access, off_because) = match outcome {
         Outcome::Granted => ("allowed", None),
         Outcome::NeedsPrompt => ("asks", None),
-        Outcome::Refused(why) => ("off", Some(off_words(why).to_owned())),
+        Outcome::Refused(why) => {
+            // The unchecked-mod screen records a no for the side the person didn't choose, so a no
+            // on the other side from what is held is D3's doing and not something they turned off.
+            let why = if why == Refused::Denied
+                && permissions::excluded(tier, policy.class, held.iter().copied())
+            {
+                Refused::Exclusion
+            } else {
+                why
+            };
+            ("off", Some(off_words(why).to_owned()))
+        }
     };
     Some(PermissionDto {
         id: policy.id.to_owned(),
@@ -805,6 +816,24 @@ mod tests {
         );
         assert_eq!(p.access, "off");
         assert!(p.off_because.unwrap().contains("never both"));
+        // "Let it read my data" records a no for the internet; the person never turned it off.
+        let p = show(
+            "internet",
+            PolicyTier::Unsigned,
+            Some(Decision::Denied),
+            &held_read,
+            true,
+        );
+        assert!(p.off_because.unwrap().contains("never both"));
+        // With neither side held, the no is the person's own.
+        let p = show(
+            "internet",
+            PolicyTier::Unsigned,
+            Some(Decision::Denied),
+            &[],
+            true,
+        );
+        assert_eq!(p.off_because.as_deref(), Some("You turned this off."));
         // And an unsigned read is off while the engine is unsealed, whatever was granted.
         let p = show(
             "documents.meta",

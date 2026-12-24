@@ -241,6 +241,7 @@ const cfg = (over: Partial<LocalLlmConfig> = {}): LocalLlmConfig => ({
   chat_routing: "cloud",
   background_routing: "cloud",
   has_token: false,
+  server_elsewhere: false,
   ...over,
 });
 

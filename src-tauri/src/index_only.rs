@@ -2295,6 +2295,40 @@ pub fn reindex_pointer(
     reembed_item(state, gateway, &input.source_id, &source_hash, input)
 }
 
+/// What a Re-index of `doc_id` writes for the `body` it read at `at`, the place
+/// [`crate::locations::fetchable`] chose: that place's own id, path and change pointers. Taken from
+/// the document's row instead, a document whose first place had gone would be read from the copy
+/// that is there and then have the gone one recorded as reachable (#1212).
+pub fn reindex_input(
+    conn: &Connection,
+    doc_id: i64,
+    at: &crate::locations::Location,
+    body: String,
+) -> Result<PointerInput> {
+    let title: String = conn.query_row(
+        "SELECT title FROM documents WHERE id = ?1 AND source_type = 'index_only'",
+        params![doc_id],
+        |r| r.get(0),
+    )?;
+    Ok(PointerInput {
+        source_id: at.source_id.clone(),
+        title,
+        external_ref: at.external_ref.clone(),
+        source_modified_at: at.source_modified_at.clone(),
+        source_content_hash: at.source_content_hash.clone(),
+        body,
+        // Not used by the re-embed (it rewrites only the chunk map + summary + title); the DB's
+        // existing folder and source-metadata columns are left untouched.
+        source_parent_folder_id: None,
+        source_parent_folder_name: None,
+        source_folder_path: None,
+        source_author: None,
+        source_last_modified_by: None,
+        source_created_at: None,
+        source_size_bytes: None,
+    })
+}
+
 /// Set ONE LOCATION's reachability, and re-derive its document's (#710).
 ///
 /// The change since v54 is what happens to a document with more than one location: this moves the
@@ -4079,6 +4113,83 @@ mod tests {
         };
         assert!(refresh_source_facts(&conn, "s1", &facts, "t").unwrap());
         assert_eq!(stored(&conn).1, Some(huge));
+    }
+
+    #[test]
+    fn a_re_index_is_written_against_the_copy_it_read_not_the_one_that_has_gone() {
+        // One document at two places: the first was deleted at its source, the second is there.
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        conn.execute(
+            "INSERT INTO documents(source_type, source_id, title, project, tags, vault_path, \
+                 content_hash, source_state) \
+             VALUES ('index_only', 'gdrive:a@example.org:f1', 'notes', 'Birchfield', '[]', \
+                 'idx://gdrive:a@example.org:f1', 'hash-before', 'ok')",
+            [],
+        )
+        .unwrap();
+        let doc = conn.last_insert_rowid();
+        let place = |id: &str, state, anchor| crate::locations::Location {
+            source_id: id.to_string(),
+            state,
+            external_ref: Some(format!("where/{id}")),
+            source_modified_at: Some("2026-12-10T05:00:00.000Z".into()),
+            source_content_hash: Some(format!("bytes-of-{id}")),
+            source_parent_folder_id: None,
+            source_parent_folder_name: None,
+            source_folder_path: None,
+            anchor,
+        };
+        let gone = "gdrive:a@example.org:f1";
+        let here = "local:k:f2";
+        for loc in [
+            place(gone, SourceState::SourceMissing, true),
+            place(here, SourceState::Ok, false),
+        ] {
+            crate::locations::record(&conn, doc, &loc).unwrap();
+        }
+
+        let at = crate::locations::fetchable(&conn, doc).unwrap().unwrap();
+        let input = reindex_input(&conn, doc, &at, "Read from the copy.".into()).unwrap();
+        assert_eq!(
+            (input.source_id.as_str(), input.title.as_str()),
+            (here, "notes")
+        );
+        assert_eq!(input.external_ref.as_deref(), Some("where/local:k:f2"));
+        assert_eq!(
+            input.source_content_hash.as_deref(),
+            Some("bytes-of-local:k:f2")
+        );
+
+        let hash = input.source_content_hash.clone().unwrap();
+        let wrote = commit_reembed(
+            &mut conn,
+            ReEmbedded {
+                doc_id: doc,
+                anchor_id: gone,
+                source_id: &input.source_id,
+                new_content_hash: &hash,
+                content_hash: "hash-after",
+                summary: "Read from the copy.",
+                chunks: &[],
+                embeddings: &[],
+            },
+            &input,
+        )
+        .unwrap();
+        assert!(wrote);
+        let states: Vec<(String, String)> = crate::locations::list(&conn, doc)
+            .unwrap()
+            .into_iter()
+            .map(|l| (l.source_id, l.state.as_str().to_string()))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                (gone.to_string(), "source_missing".to_string()),
+                (here.to_string(), "ok".to_string()),
+            ]
+        );
     }
 
     #[test]
