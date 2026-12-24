@@ -391,6 +391,10 @@ body {
   color: var(--ink3);
   user-select: none;
 }
+/* A table cell's box sits in the line of text. */
+.pm-rich-cellbox {
+  margin-right: 0.35rem;
+}
 .pm-rich-list > li[data-marker="ticked"] > .pm-rich-item > p {
   color: var(--ink3);
 }

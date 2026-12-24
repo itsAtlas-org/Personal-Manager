@@ -5,6 +5,9 @@
 import { createRef } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { TextSelection } from "prosemirror-state";
+import { CellSelection } from "prosemirror-tables";
+import { EditorView } from "prosemirror-view";
 import { RichNoteEditor, type RichNoteEditorHandle } from "./RichNoteEditor";
 import { ContextMenuHost } from "../../../../src/kit/ui/ContextMenuHost";
 import { closeContextMenu } from "../../../../src/kit/lib/contextMenu";
@@ -414,5 +417,400 @@ describe("RichNoteEditor", () => {
     );
     expect(container.querySelector("strong")?.textContent).toBe("two");
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+// Backspace and Delete around lists, as Docs and Notion have them: the first press takes the marker,
+// the next takes the line and lands at the end of the line above. No press ever makes a marker.
+describe("leaving a list with Backspace and Delete", () => {
+  const editor = (value: string) => {
+    const m = mount(value);
+    const pm = m.container.querySelector<HTMLElement>(".ProseMirror")!;
+    /** The cursor at `offset` in the `n`-th line's text (lines as drawn: each paragraph). */
+    const caret = (n: number, offset: "start" | "end") => {
+      const p = pm.querySelectorAll("p")[n];
+      const range = document.createRange();
+      const text = p.firstChild?.nodeType === Node.TEXT_NODE ? p.firstChild : null;
+      if (text) range.setStart(text, offset === "start" ? 0 : text.textContent!.length);
+      else range.setStart(p, 0);
+      range.collapse(true);
+      pm.focus();
+      const sel = window.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+    };
+    const press = (key: "Backspace" | "Delete") => fireEvent.keyDown(pm, { key });
+    const lastCall = () => m.onChange.mock.calls[m.onChange.mock.calls.length - 1];
+    /** The line the cursor is on, and how far along it. */
+    const at = () => {
+      const sel = window.getSelection()!;
+      const p = (
+        sel.anchorNode instanceof Element ? sel.anchorNode : sel.anchorNode!.parentElement!
+      ).closest("p")!;
+      return [p.textContent, sel.anchorOffset];
+    };
+    const last = () => lastCall()?.[0] as string;
+    return { ...m, caret, press, at, last };
+  };
+
+  it("takes an empty item's box, then the line, and never makes a marker", () => {
+    const e = editor("[] one\n[] ");
+    e.caret(1, "start");
+    e.press("Backspace");
+    expect(e.last()).toBe("[] one\n");
+    e.press("Backspace");
+    expect(e.last()).toBe("[] one");
+    expect(e.at()).toEqual(["one", 3]);
+    const calls = e.onChange.mock.calls.length;
+    e.press("Backspace");
+    expect(e.onChange).toHaveBeenCalledTimes(calls);
+    expect(e.container.querySelectorAll(".pm-rich-marker")).toHaveLength(1);
+  });
+
+  it("joins the line's text to the item above on the second press", () => {
+    const e = editor("[] one\n[] two");
+    e.caret(1, "start");
+    e.press("Backspace");
+    expect(e.last()).toBe("[] one\ntwo");
+    e.press("Backspace");
+    expect(e.last()).toBe("[] onetwo");
+    expect(e.at()).toEqual(["onetwo", 3]);
+  });
+
+  it("outdents a nested item first, keeping its marker", () => {
+    const e = editor(". one\n  [] ");
+    e.caret(1, "start");
+    e.press("Backspace");
+    expect(e.last()).toBe(". one\n[] ");
+    e.press("Backspace");
+    expect(e.last()).toBe(". one\n");
+    e.press("Backspace");
+    expect(e.last()).toBe(". one");
+    expect(e.at()).toEqual(["one", 3]);
+  });
+
+  it("lands at the end of the deepest item above", () => {
+    const e = editor(". one\n  . deep\nafter");
+    e.caret(2, "start");
+    e.press("Backspace");
+    expect(e.last()).toBe(". one\n  . deepafter");
+    expect(e.at()).toEqual(["deepafter", 4]);
+  });
+
+  it("joins the two lists around a removed line when they are the same kind", () => {
+    const e = editor(". one\n\n. two");
+    e.caret(1, "start");
+    e.press("Backspace");
+    expect(e.last()).toBe(". one\n. two");
+    expect(e.container.querySelectorAll("ul.pm-rich-list")).toHaveLength(1);
+  });
+
+  it("leaves lists of different kinds as two", () => {
+    const e = editor(". one\n\n1. two");
+    e.caret(1, "start");
+    e.press("Backspace");
+    expect(e.last()).toBe(". one\n1. two");
+    expect(e.container.querySelectorAll("ul.pm-rich-list")).toHaveLength(2);
+  });
+
+  it("pulls the next line in with Delete at the end of the last item, then the lists join", () => {
+    const e = editor(". one\ntail\n. two");
+    e.caret(0, "end");
+    e.press("Delete");
+    expect(e.last()).toBe(". onetail\n. two");
+    expect(e.at()).toEqual(["onetail", 3]);
+    expect(e.container.querySelectorAll("ul.pm-rich-list")).toHaveLength(1);
+  });
+
+  it("pulls the next item's text in with Delete, making no marker", () => {
+    const e = editor("[] one\n[] two\n[] three");
+    e.caret(0, "end");
+    e.press("Delete");
+    expect(e.last()).toBe("[] onetwo\n[] three");
+    expect(e.at()).toEqual(["onetwo", 3]);
+  });
+
+  it("pulls a nested item's text up with Delete", () => {
+    const e = editor(". one\n  . two\n. three");
+    e.caret(0, "end");
+    e.press("Delete");
+    expect(e.last()).toBe(". onetwo\n. three");
+  });
+
+  it("deletes an empty line before a list without marking it", () => {
+    const e = editor("a\n\n. one");
+    e.caret(1, "start");
+    e.press("Delete");
+    expect(e.last()).toBe("a\n. one");
+  });
+
+  it("leaves a table's own Backspace alone", () => {
+    const e = editor("| a |\n| --- |\n| 1 |\nafter");
+    // Cells hold their text directly, so the line under the table is the only paragraph.
+    e.caret(0, "start");
+    e.press("Backspace");
+    expect(e.container.querySelector("table")).not.toBeNull();
+    expect(e.container.querySelectorAll(".selectedCell").length).toBeGreaterThan(0);
+  });
+});
+
+// One marker per table cell, written as plain text at the cell's start (cellMarkers).
+describe("boxes and lists in table cells", () => {
+  const TABLE = "| a   | b   |\n| --- | --- |\n| c   | d   |";
+  const editor = (value: string) => {
+    // The view, as the editor updates it: a selection of cells and typed text go through it.
+    let view: EditorView | null = null;
+    const capture = (v: EditorView) => {
+      view = v;
+    };
+    vi.restoreAllMocks();
+    const update = EditorView.prototype.updateState;
+    vi.spyOn(EditorView.prototype, "updateState").mockImplementation(function (
+      this: EditorView,
+      state,
+    ) {
+      capture(this);
+      update.call(this, state);
+    });
+    const m = mount(value);
+    const pm = m.container.querySelector<HTMLElement>(".ProseMirror")!;
+    const v = () => view!;
+    /** Where each cell starts, row by row. */
+    const cells = () => {
+      const out: number[] = [];
+      v().state.doc.descendants((n, pos) => {
+        if (n.type.spec.tableRole === "cell" || n.type.spec.tableRole === "header_cell")
+          out.push(pos);
+        return true;
+      });
+      return out;
+    };
+    const select = (from: number, to: number) => {
+      const at = cells();
+      act(() =>
+        v().dispatch(
+          v().state.tr.setSelection(CellSelection.create(v().state.doc, at[from], at[to])),
+        ),
+      );
+    };
+    const cursor = (cell: number, offset: number) => {
+      const pos = cells()[cell] + 1 + offset;
+      act(() => v().dispatch(v().state.tr.setSelection(TextSelection.create(v().state.doc, pos))));
+    };
+    /** Type at the cursor, one character at a time, through the typing rules. */
+    const type = (text: string) => {
+      for (const ch of text) {
+        act(() => {
+          const { from, to } = v().state.selection;
+          const plain = () => v().state.tr.insertText(ch, from, to);
+          if (!v().someProp("handleTextInput", (f) => f(v(), from, to, ch, plain)))
+            v().dispatch(plain());
+        });
+      }
+    };
+    const format = (key: "bullet" | "number" | "checkbox") => act(() => m.ref.current!.format(key));
+    const last = () => m.onChange.mock.calls[m.onChange.mock.calls.length - 1]?.[0] as string;
+    // One transaction (the cursor into the first header cell) so the view is known.
+    m.caretAfter("a");
+    return { ...m, pm, v, cells, select, cursor, type, format, last };
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("draws a cell's [ ] as a box you can tick, and writes it back", () => {
+    const e = editor("| a      |\n| ------ |\n| [ ] go |");
+    const box = e.container.querySelector("td [role=checkbox]")!;
+    expect(box.getAttribute("aria-checked")).toBe("false");
+    expect(e.container.querySelector("td")!.textContent).toBe("go");
+    fireEvent.mouseDown(box);
+    expect(e.last()).toBe("| a      |\n| ------ |\n| [x] go |");
+    fireEvent.mouseDown(e.container.querySelector("td [role=checkbox]")!);
+    expect(e.last()).toBe("| a      |\n| ------ |\n| [ ] go |");
+  });
+
+  it("puts a box in every cell of a selected row, and takes them off on the next press", () => {
+    const e = editor(TABLE);
+    e.select(2, 3);
+    e.format("checkbox");
+    expect(e.last()).toBe("| a     | b     |\n| ----- | ----- |\n| [ ] c | [ ] d |");
+    e.format("checkbox");
+    expect(e.last()).toBe(TABLE);
+  });
+
+  it("fills in only the cells that lack a box, keeping the ticks", () => {
+    const e = editor("| a     | b   |\n| ----- | --- |\n| [x] c | • d |");
+    e.select(2, 3);
+    e.format("checkbox");
+    expect(e.last()).toBe("| a     | b     |\n| ----- | ----- |\n| [x] c | [ ] d |");
+  });
+
+  it("numbers down a selection, then across", () => {
+    const e = editor(TABLE);
+    e.select(0, 3);
+    e.format("number");
+    expect(e.last()).toBe("| 1. a | 3. b |\n| ---- | ---- |\n| 2. c | 4. d |");
+  });
+
+  it("works on a column, and on the one cell with the cursor", () => {
+    const e = editor(TABLE);
+    e.select(1, 3);
+    e.format("bullet");
+    expect(e.last()).toBe("| a   | • b |\n| --- | --- |\n| c   | • d |");
+    e.cursor(2, 1);
+    e.format("number");
+    expect(e.last()).toBe("| a    | • b |\n| ---- | --- |\n| 1. c | • d |");
+    e.format("number");
+    expect(e.last()).toBe("| a   | • b |\n| --- | --- |\n| c   | • d |");
+  });
+
+  it("toggles from the keyboard shortcut", () => {
+    const e = editor(TABLE);
+    e.cursor(2, 0);
+    fireEvent.keyDown(e.pm, { key: "9", keyCode: 57, ctrlKey: true, shiftKey: true });
+    expect(e.last()).toBe("| a     | b   |\n| ----- | --- |\n| [ ] c | d   |");
+  });
+
+  it("makes a box from [] typed at a cell's start, and ticks it from [x] typed after it", () => {
+    const e = editor("| a   |\n| --- |\n|     |");
+    e.cursor(1, 0);
+    e.type("[] ");
+    expect(e.container.querySelectorAll("td [role=checkbox]")).toHaveLength(1);
+    e.type("milk");
+    expect(e.last()).toBe("| a        |\n| -------- |\n| [ ] milk |");
+    e.cursor(1, 1);
+    e.type("[x] ");
+    expect(e.container.querySelectorAll("td [role=checkbox]")).toHaveLength(1);
+    expect(e.last()).toBe("| a        |\n| -------- |\n| [x] milk |");
+  });
+
+  it("puts text typed in front of a box after it", () => {
+    const e = editor("| a      |\n| ------ |\n| [ ] go |");
+    e.cursor(1, 0);
+    e.type("to ");
+    expect(e.last()).toBe("| a         |\n| --------- |\n| [ ] to go |");
+    expect(e.v().state.selection.$from.parentOffset).toBe(4);
+  });
+
+  it("takes the box off with Backspace just after it, or Delete just before it", () => {
+    for (const [offset, key] of [
+      [1, "Backspace"],
+      [0, "Delete"],
+    ] as const) {
+      const e = editor("| a      |\n| ------ |\n| [ ] go |");
+      e.cursor(1, offset);
+      fireEvent.keyDown(e.pm, { key });
+      expect(e.last()).toBe("| a   |\n| --- |\n| go  |");
+      cleanup();
+    }
+  });
+
+  it("keeps the box when you Tab into its cell and type", () => {
+    const e = editor("| a       |\n| ------- |\n| [ ] old |");
+    e.cursor(0, 0);
+    fireEvent.keyDown(e.pm, { key: "Tab" });
+    e.type("new");
+    expect(e.last()).toBe("| a       |\n| ------- |\n| [ ] new |");
+  });
+
+  it("does not throw away a last row that holds only boxes", () => {
+    const e = editor("| a   |\n| --- |\n| [ ] |");
+    e.cursor(1, 1);
+    fireEvent.keyDown(e.pm, { key: "Enter" });
+    expect(e.last()).toBe("| a   |\n| --- |\n| [ ] |\n|     |");
+  });
+});
+
+// A number a cell starts with is the user's own unless the selection counts 1, 2, 3… with it.
+describe("a cell's own leading number", () => {
+  const table = (a: string, b = "") => {
+    const w = Math.max(3, a.length, b.length);
+    const row = (t: string) => `| ${t.padEnd(w)} |`;
+    return [row("h"), `| ${"-".repeat(w)} |`, row(a), ...(b ? [row(b)] : [])].join("\n");
+  };
+  const press = (value: string, cell: string, key: "bullet" | "number" | "checkbox") => {
+    const m = mount(value);
+    m.caretAfter(cell);
+    act(() => m.ref.current!.format(key));
+    return m.onChange.mock.calls[0]?.[0] as string;
+  };
+
+  it("stays, with the marker in front of it", () => {
+    expect(press(table("2024. Budget"), "Budget", "checkbox")).toBe(table("[ ] 2024. Budget"));
+    expect(press(table("2. x"), "x", "bullet")).toBe(table("• 2. x"));
+    expect(press(table("2024. Budget"), "Budget", "number")).toBe(table("1. 2024. Budget"));
+  });
+
+  it("is our marker when it is 1. in a cell alone", () => {
+    expect(press(table("1. x"), "x", "checkbox")).toBe(table("[ ] x"));
+    expect(press(table("1. x"), "x", "number")).toBe(table("x"));
+  });
+
+  it("is left in a link's or bold text's own label", () => {
+    const link = "[1. Intro](https://example.org)";
+    expect(press(table(link), "Intro", "checkbox")).toBe(table(`[ ] ${link}`));
+    expect(press(table("**1. Intro**"), "Intro", "number")).toBe(table("1. **1. Intro**"));
+  });
+});
+
+describe("a cell holding only a marker", () => {
+  /** Type one character at the very end of the only body cell, through the typing rules. */
+  const typeAtEnd = (cell: string, ch: string) => {
+    let view: EditorView | null = null;
+    const update = EditorView.prototype.updateState;
+    const capture = (v: EditorView) => {
+      view = v;
+    };
+    vi.spyOn(EditorView.prototype, "updateState").mockImplementation(function (
+      this: EditorView,
+      state,
+    ) {
+      capture(this);
+      update.call(this, state);
+    });
+    const m = mount(`| h   |\n| --- |\n| ${cell.padEnd(3)} |`);
+    m.caretAfter(cell);
+    act(() => {
+      const v = view!;
+      v.dispatch(
+        v.state.tr.setSelection(TextSelection.create(v.state.doc, v.state.selection.$from.end())),
+      );
+      const { from, to } = v.state.selection;
+      const plain = () => v.state.tr.insertText(ch, from, to);
+      if (!v.someProp("handleTextInput", (f) => f(v, from, to, ch, plain))) v.dispatch(plain());
+    });
+    vi.restoreAllMocks();
+    return m.onChange.mock.calls[0]?.[0] as string;
+  };
+
+  it("takes what is typed straight after a number", () => {
+    expect(typeAtEnd("3.", "5")).toBe("| h   |\n| --- |\n| 3.5 |");
+  });
+
+  it("keeps a lone bullet a bullet when text is typed after it", () => {
+    expect(typeAtEnd("•", "m")).toBe("| h   |\n| --- |\n| • m |");
+  });
+});
+
+describe("Backspace on a nested item with a child and a sibling after it", () => {
+  const press = (key: string, init: KeyboardEventInit = {}) => {
+    const m = mount(". a\n  . b\n    . c\n  . d");
+    m.caretAfter("b");
+    // The start of "b".
+    const sel = window.getSelection()!;
+    sel.collapse(sel.anchorNode, 0);
+    document.dispatchEvent(new Event("selectionchange"));
+    fireEvent.keyDown(m.container.querySelector(".ProseMirror")!, { key, ...init });
+    return m;
+  };
+
+  it("moves it out a level, keeping every line in its order and place", () => {
+    for (const [key, init] of [
+      ["Backspace", {}],
+      ["Tab", { shiftKey: true }],
+    ] as const) {
+      const m = press(key, init);
+      expect(m.onChange).toHaveBeenLastCalledWith(". a\n. b\n  . c\n  . d");
+      cleanup();
+    }
   });
 });
