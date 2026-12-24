@@ -51,7 +51,7 @@ const row: PersonRow = {
   labels: [],
   starred: false,
   last_met: null,
-  google_state: null,
+  link_states: {},
   trashed_at: null,
   birthday: null,
   leap_day: null,
@@ -132,9 +132,9 @@ function full(): Person {
     details: [
       detail("nickname", "Ads"),
       detail("former_name", "Ada Sample"),
-      detail("email", "ada@example.com", { label: "Work" }),
+      detail("email", "ada@example.com", { label: "work" }),
       detail("phone", "555-0101", { label: "Mobile" }),
-      detail("address", "1 Example Road\nLeeds", { label: "Home" }),
+      detail("address", "1 Example Road\nLeeds", { label: "home" }),
       detail("web", "https://example.com/ada", { label: "Website" }),
       detail("web", "@ada_example", { label: "Instagram", position: 1 }),
       detail("web", "javascript:alert(1)", { label: "Odd", position: 2 }),
@@ -230,6 +230,12 @@ describe("the sections", () => {
     }
     expect(within(region("Contact")!).getByText("ada@example.com")).toBeTruthy();
     expect(within(region("Contact")!).getByText("555-0101")).toBeTruthy();
+    // A label is stored lowercase when it is a suggestion and drawn capitalised, as an older
+    // capitalised save still is.
+    const contact = within(region("Contact")!);
+    expect(contact.getByText("Work")).toBeTruthy();
+    expect(contact.getByText("Mobile")).toBeTruthy();
+    expect(contact.getByText("Home")).toBeTruthy();
     expect(within(region("Work and school")!).getByText("Example Ltd")).toBeTruthy();
     expect(within(region("Work and school")!).getByText("Engineer")).toBeTruthy();
     expect(within(region("Where they are now")!).getByText(/Leeds/)).toBeTruthy();

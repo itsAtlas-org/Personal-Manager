@@ -12,6 +12,7 @@ import {
   foldName,
   idsBetween,
   labelCoverage,
+  labelWords,
   parseBornOn,
   PERSON_TOKENS,
   personCircleBackground,
@@ -38,7 +39,7 @@ function row(id: number, name: string, birthday: string | null, over: Partial<Pe
     labels: [],
     starred: false,
     last_met: null,
-    google_state: null,
+    link_states: {},
     trashed_at: null,
     birthday,
     leap_day: null,
@@ -309,6 +310,19 @@ describe("selection helpers", () => {
     const { all, some } = labelCoverage([a, b]);
     expect([...all]).toEqual([1]);
     expect([...some]).toEqual([2]);
+  });
+});
+
+describe("labelWords", () => {
+  it("capitalises a predefined label whatever case it was stored in, and leaves any other alone", () => {
+    expect(labelWords("home")).toBe("Home");
+    expect(labelWords("Work")).toBe("Work");
+    expect(labelWords("MOBILE")).toBe("Mobile");
+    expect(labelWords(" mobile ")).toBe("Mobile");
+    expect(labelWords("godmother")).toBe("godmother");
+    expect(labelWords("Website")).toBe("Website");
+    expect(labelWords("homeFax")).toBe("homeFax");
+    expect(labelWords("")).toBe("");
   });
 });
 

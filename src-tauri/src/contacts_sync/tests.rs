@@ -14,10 +14,10 @@ use super::pass::{sync_account, Ctl, End, Stop};
 use super::status;
 use super::test_support::{
     changed, contact, deleted, groups_page, in_groups, linked_store, page, system_group,
-    user_group, TestStore, ACCT,
+    user_group, TestStore, ACCOUNT, ACCT,
 };
 use super::{cursor, due_accounts, groups, matching, run_turn, AccountRun, Due, Trigger};
-use crate::contacts_accounts::{self, SyncMode};
+use crate::contacts_accounts::{self, Acct, SyncMode};
 use crate::people::{self, PersonDraft};
 
 fn now() -> DateTime<Utc> {
@@ -83,7 +83,7 @@ impl Env {
     }
 
     async fn pass(&self, script: &Script) -> End {
-        sync_account(&self.store, script, ACCT, &ctl(false)).await
+        sync_account(&self.store, script, ACCOUNT, &ctl(false)).await
     }
 }
 
@@ -136,7 +136,7 @@ async fn a_full_sync_then_an_incremental_one() {
         env.n("SELECT COUNT(*) FROM person_sources WHERE state = 'linked'"),
         2
     );
-    let cur = env.store.read(|c| cursor::load(c, ACCT).unwrap());
+    let cur = env.store.read(|c| cursor::load(c, ACCOUNT).unwrap());
     assert_eq!(cur.token.as_deref(), Some("s1"));
     assert!(cur.full_at.is_some());
     // Nothing PM learned from Google is waiting to be sent.
@@ -169,7 +169,7 @@ async fn a_full_sync_then_an_incremental_one() {
         "Alexa Example"
     );
     assert_eq!(env.state_of("people/c2"), "gone");
-    let cur = env.store.read(|c| cursor::load(c, ACCT).unwrap());
+    let cur = env.store.read(|c| cursor::load(c, ACCOUNT).unwrap());
     assert_eq!(cur.token.as_deref(), Some("s2"));
     assert_eq!(cur.groups_token.as_deref(), Some("gt1"));
     // A full sync's time is only moved by a full sync.
@@ -202,7 +202,7 @@ async fn a_truncated_listing_stores_no_token_and_deletes_nothing() {
     );
     assert_eq!(env.n("SELECT COUNT(*) FROM people"), 2);
     // The token is still the old one: nothing was stored past the pages that arrived.
-    let cur = env.store.read(|c| cursor::load(c, ACCT).unwrap());
+    let cur = env.store.read(|c| cursor::load(c, ACCOUNT).unwrap());
     assert_eq!(cur.token.as_deref(), Some("s0"));
 }
 
@@ -225,7 +225,7 @@ async fn bo_after_a_full_listing_without_him(minutes: i64) -> String {
         Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
         Step::full(Answer::Json(page(vec![alex()], None, Some("s5")))),
     ]);
-    let end = sync_account(&env.store, &script, ACCT, &ctl(true)).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl(true)).await;
     script.finished();
     assert!(end.stop.is_none() && end.report.full);
     env.state_of("people/c2")
@@ -250,7 +250,7 @@ async fn a_complete_full_listing_marks_an_absent_contact_gone() {
         Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
         Step::full(Answer::Json(page(vec![alex()], None, Some("s5")))),
     ]);
-    let end = sync_account(&env.store, &script, ACCT, &ctl(true)).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl(true)).await;
     script.finished();
     assert!(end.stop.is_none() && end.report.full);
     assert_eq!(env.state_of("people/c2"), "gone");
@@ -278,7 +278,7 @@ async fn a_410_runs_a_diffing_full_sync_that_creates_no_people() {
     assert_eq!(end.report.created, 0);
     assert_eq!(env.n("SELECT COUNT(*) FROM people"), 2);
     assert_eq!(env.n("SELECT COUNT(*) FROM person_sources"), 2);
-    let cur = env.store.read(|c| cursor::load(c, ACCT).unwrap());
+    let cur = env.store.read(|c| cursor::load(c, ACCOUNT).unwrap());
     assert_eq!(cur.token.as_deref(), Some("s9"));
 }
 
@@ -366,7 +366,7 @@ async fn copy_once_then_keep_in_sync_creates_no_people() {
     ]);
     let mut run = AccountRun::default();
     let due = Due {
-        acct: ACCT.into(),
+        acct: ACCOUNT.key(),
         mode: SyncMode::Once,
     };
     let end = run_turn(&env.store, &script, &due, &mut run, now(), false).await;
@@ -392,7 +392,7 @@ async fn forgetting_links_stops_the_account_so_nothing_is_reimported() {
     // What Forget does: stop syncing, then delete the account's links.
     stop_syncing(&env);
     env.store
-        .read(|c| people::sources::forget_account_links(c, ACCT).unwrap());
+        .read(|c| people::sources::forget_account_links(c, ACCOUNT).unwrap());
     // The scheduler has no account to read, so it asks Google nothing.
     assert!(env
         .store
@@ -633,7 +633,7 @@ async fn a_capped_contact_that_cannot_be_fetched_is_skipped_and_the_token_withhe
     assert!(end.stop.is_none());
     assert_eq!(env.n("SELECT COUNT(*) FROM people"), 1, "only Bo came in");
     assert_eq!(end.report.skipped, 1);
-    let cur = env.store.read(|c| cursor::load(c, ACCT).unwrap());
+    let cur = env.store.read(|c| cursor::load(c, ACCOUNT).unwrap());
     assert!(cur.token.is_none(), "the next pass lists it again");
 }
 
@@ -765,7 +765,7 @@ async fn a_group_deleted_in_google_joins_changes_to_check_and_keeps_the_label() 
     env.store.read(|c| {
         c.execute("UPDATE label_sources SET external_id = NULL", [])
             .unwrap();
-        assert!(groups::notes_of(c, ACCT).unwrap().is_empty());
+        assert!(groups::notes_of(c, ACCOUNT).unwrap().is_empty());
     });
 }
 
@@ -932,7 +932,7 @@ async fn a_tombstone_is_found_by_its_resource_name_even_when_the_contact_carries
     let mapped = crate::people_google::map::read_person(&found).unwrap();
     let hit = env
         .store
-        .read(|c| matching::find(c, ACCT, &mapped, &mut idx).unwrap());
+        .read(|c| matching::find(c, ACCOUNT, &mapped, &mut idx).unwrap());
     assert!(matches!(hit, matching::Match::Source(ref s) if s.state == "ignored"));
 }
 
@@ -967,7 +967,7 @@ async fn a_tombstone_claims_a_pm_uid_held_only_by_a_person_in_trash() {
     let mut idx = matching::Index::default();
     let hit = env
         .store
-        .read(|c| matching::find(c, ACCT, &mapped, &mut idx).unwrap());
+        .read(|c| matching::find(c, ACCOUNT, &mapped, &mut idx).unwrap());
     assert!(matches!(hit, matching::Match::Tombstone));
 }
 
@@ -1010,7 +1010,7 @@ async fn a_contact_that_can_never_be_fetched_whole_does_not_hold_the_token_back(
     script.finished();
     assert!(end.stop.is_none() && end.report.full);
     assert_eq!(end.report.skipped, 1);
-    let cur = env.store.read(|c| cursor::load(c, ACCT).unwrap());
+    let cur = env.store.read(|c| cursor::load(c, ACCOUNT).unwrap());
     assert_eq!(cur.token.as_deref(), Some("s0"), "the full sync completes");
 }
 
@@ -1045,7 +1045,7 @@ async fn a_membership_in_a_group_made_after_the_group_listing_still_becomes_a_la
     assert!(end.stop.is_none());
     assert_eq!(env.text("SELECT name FROM contact_labels"), "Neighbours");
     assert_eq!(env.n("SELECT COUNT(*) FROM person_labels"), 1);
-    let cur = env.store.read(|c| cursor::load(c, ACCT).unwrap());
+    let cur = env.store.read(|c| cursor::load(c, ACCOUNT).unwrap());
     assert_eq!(cur.groups_token.as_deref(), Some("gt1"));
 }
 
@@ -1115,7 +1115,7 @@ async fn offline_is_not_a_refusal() {
     let script = Script::new(vec![Step::groups_since("gt0", Answer::Offline)]);
     let mut run = AccountRun::default();
     let due = Due {
-        acct: ACCT.into(),
+        acct: ACCOUNT.key(),
         mode: SyncMode::Live,
     };
     let end = run_turn(&env.store, &script, &due, &mut run, now(), false).await;
@@ -1138,7 +1138,7 @@ async fn a_rate_limit_backs_off_on_the_ladder() {
     seed(&env, vec![alex()]).await;
     let mut run = AccountRun::default();
     let due = Due {
-        acct: ACCT.into(),
+        acct: ACCOUNT.key(),
         mode: SyncMode::Live,
     };
     let mut waits = Vec::new();
@@ -1177,7 +1177,7 @@ async fn a_429_on_the_due_full_sync_keeps_the_token_until_day_seven() {
     let end = sync_account(
         &env.store,
         &busy,
-        ACCT,
+        ACCOUNT,
         &Ctl {
             now: later,
             force_full: false,
@@ -1198,7 +1198,7 @@ async fn a_429_on_the_due_full_sync_keeps_the_token_until_day_seven() {
     let end = sync_account(
         &env.store,
         &waiting,
-        ACCT,
+        ACCOUNT,
         &Ctl {
             now: later,
             force_full: false,
@@ -1223,7 +1223,7 @@ async fn a_429_on_the_due_full_sync_keeps_the_token_until_day_seven() {
     let end = sync_account(
         &env.store,
         &refused,
-        ACCT,
+        ACCOUNT,
         &Ctl {
             now: late,
             force_full: false,
@@ -1245,7 +1245,7 @@ async fn invalid_grant_pauses_the_account_and_changes_nothing_in_pm() {
     let script = Script::new(vec![Step::groups_since("gt0", Answer::SignedOut)]);
     let mut run = AccountRun::default();
     let due = Due {
-        acct: ACCT.into(),
+        acct: ACCOUNT.key(),
         mode: SyncMode::Live,
     };
     let end = run_turn(&env.store, &script, &due, &mut run, now(), false).await;
@@ -1319,7 +1319,7 @@ async fn a_store_switch_mid_pass_writes_nothing() {
     assert_eq!(end.stop, Some(Stop::StoreChanged));
     assert_eq!(env.n("SELECT COUNT(*) FROM people"), 0);
     assert_eq!(env.n("SELECT COUNT(*) FROM person_sources"), 0);
-    let cur = env.store.read(|c| cursor::load(c, ACCT).unwrap());
+    let cur = env.store.read(|c| cursor::load(c, ACCOUNT).unwrap());
     assert!(cur.token.is_none());
 }
 
@@ -1572,13 +1572,35 @@ fn a_copy_is_whole_only_for_copy_once_and_a_finished_full_sync() {
         },
         stop,
     };
-    assert!(super::copy_complete(SyncMode::Once, &end(None, true)));
-    assert!(!super::copy_complete(SyncMode::Once, &end(None, false)));
+    let me = Acct::google("me@example.org");
+    assert!(super::copy_complete(me, SyncMode::Once, &end(None, true)));
+    assert!(!super::copy_complete(me, SyncMode::Once, &end(None, false)));
     assert!(!super::copy_complete(
+        me,
         SyncMode::Once,
         &end(Some(Stop::Offline), true)
     ));
-    assert!(!super::copy_complete(SyncMode::Live, &end(None, true)));
+    assert!(!super::copy_complete(me, SyncMode::Live, &end(None, true)));
+}
+
+/// The release that follows a finished copy is Google's, keyed by the bare address: another
+/// provider's copy at the same address must not reach it (it would sign the Google account out).
+#[test]
+fn another_providers_finished_copy_never_releases_a_google_sign_in() {
+    let done = End {
+        report: super::pass::Report {
+            full: true,
+            ..Default::default()
+        },
+        stop: None,
+    };
+    let other = Acct::new("second", "me@example.org");
+    assert!(super::copy_complete(
+        Acct::google("me@example.org"),
+        SyncMode::Once,
+        &done
+    ));
+    assert!(!super::copy_complete(other, SyncMode::Once, &done));
 }
 
 /// A finished Copy once has no Contacts row (it went with the sign-in), but its line still says when
@@ -1603,7 +1625,7 @@ fn a_copied_account_keeps_its_date_and_what_the_copy_left_out() {
         params![person, ACCT],
     )
     .unwrap();
-    super::record_full_sync(&conn, ACCT, 2).unwrap();
+    super::record_full_sync(&conn, ACCOUNT, 2).unwrap();
     // The copy is whole: the sign-in goes, and with it the row.
     contacts_accounts::remove_source(&conn, ACCT).unwrap();
     let shown = status::account_statuses(&conn, |_| status::Live::default()).unwrap();
@@ -1614,15 +1636,17 @@ fn a_copied_account_keeps_its_date_and_what_the_copy_left_out() {
 
     // Linked again and copied cleanly: nothing left out any more.
     contacts_accounts::upsert_source(&conn, ACCT).unwrap();
-    super::record_full_sync(&conn, ACCT, 0).unwrap();
+    super::record_full_sync(&conn, ACCOUNT, 0).unwrap();
     let shown = status::account_statuses(&conn, |_| status::Live::default()).unwrap();
     assert_eq!(shown[0].skipped, 0);
 
     // Stopped while the pass ran: no row, so nothing is recorded.
     contacts_accounts::remove_source(&conn, ACCT).unwrap();
     contacts_accounts::set_full_sync(&conn, ACCT, None).unwrap();
-    super::record_full_sync(&conn, ACCT, 5).unwrap();
-    assert!(contacts_accounts::full_syncs(&conn).unwrap().is_empty());
+    super::record_full_sync(&conn, ACCOUNT, 5).unwrap();
+    assert!(contacts_accounts::full_syncs_of(&conn, "google")
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
@@ -1637,4 +1661,107 @@ fn a_vcard_import_in_progress_holds_the_scheduler_back() {
     // One pass at a time, whoever asked.
     let first = runtime.claim();
     assert!(first.is_some() && runtime.claim().is_none());
+}
+
+// --- two providers at one address ---------------------------------------------------------------------------
+
+/// The account a second provider holds at Google's own address.
+const SECOND: Acct<'static> = Acct {
+    provider: contacts_accounts::SECOND_PROVIDER,
+    email: ACCT,
+};
+
+fn link_second(env: &Env) {
+    env.store.read(|c| {
+        c.execute(
+            "INSERT INTO connector_sources(id, provider, service, label, account_email) \
+             VALUES (?1, ?2, 'contacts', ?3, ?3)",
+            params![
+                contacts_accounts::source_id_for(SECOND),
+                SECOND.provider,
+                SECOND.email
+            ],
+        )
+        .unwrap();
+        contacts_accounts::set_sync_mode_for(c, SECOND, Some(SyncMode::Live)).unwrap();
+    });
+}
+
+/// The sync takes the provider from the account it is reading: the same address under two providers
+/// is two accounts. Both are due, each reads into links of its own provider, the same resource name
+/// under both is two links, and the cursor, the status and the runtime state of one never show up
+/// in the other.
+#[tokio::test]
+async fn two_providers_at_one_address_sync_as_two_accounts() {
+    let env = env();
+    link_second(&env);
+
+    let due = env.store.read(|c| due_accounts(c, None).unwrap());
+    assert_eq!(due.len(), 2);
+    assert_eq!(due[0].acct, ACCOUNT.key());
+    assert_eq!(due[1].acct, SECOND.key());
+    assert_eq!(
+        env.store
+            .read(|c| due_accounts(c, Some(SECOND)).unwrap())
+            .len(),
+        1
+    );
+
+    // Google reads Alex and Bo; the second provider reads an Alex of its own under the same name.
+    seed(&env, vec![alex(), bo()]).await;
+    let script = Script::new(vec![
+        Step::groups(Answer::Json(groups_page(vec![], Some("gt0")))),
+        Step::full(Answer::Json(page(vec![alex()], None, Some("t0")))),
+    ]);
+    let end = sync_account(&env.store, &script, SECOND, &ctl(false)).await;
+    script.finished();
+    assert!(end.stop.is_none());
+    let links = |provider: &str| {
+        env.n(&format!(
+            "SELECT COUNT(*) FROM person_sources WHERE provider = '{provider}' \
+               AND account = 'me@example.com' AND external_id LIKE 'people/c%'"
+        ))
+    };
+    assert_eq!((links("google"), links("second")), (2, 1));
+    assert_eq!(
+        env.n("SELECT COUNT(*) FROM person_sources WHERE external_id = 'people/c1'"),
+        2,
+        "one resource name, two accounts, two links"
+    );
+    // Each account's own token.
+    let cursors = env.store.read(|c| {
+        (
+            cursor::load(c, ACCOUNT).unwrap().token,
+            cursor::load(c, SECOND).unwrap().token,
+        )
+    });
+    assert_eq!(cursors, (Some("s0".to_string()), Some("t0".to_string())));
+
+    // The status list has both, and one's changes never count as the other's.
+    let shown = env
+        .store
+        .read(|c| status::account_statuses(c, |_| status::Live::default()).unwrap());
+    let providers: Vec<&str> = shown.iter().map(|s| s.provider.as_str()).collect();
+    assert_eq!(providers, ["google", contacts_accounts::SECOND_PROVIDER]);
+    env.store.read(|c| {
+        c.execute(
+            "UPDATE person_sources SET state = 'gone' \
+              WHERE provider = 'google' AND external_id = 'people/c1'",
+            [],
+        )
+        .unwrap();
+        assert!(!status::changes(c, Some(ACCOUNT)).unwrap().is_empty());
+        assert!(status::changes(c, Some(SECOND)).unwrap().is_empty());
+    });
+
+    // The runtime keeps each account's state under its provider as well.
+    let runtime = super::Runtime::default();
+    let run = AccountRun {
+        failures: 3,
+        ..AccountRun::default()
+    };
+    runtime.put_run(ACCOUNT, 1, run);
+    assert_eq!(runtime.run_of(ACCOUNT, 1).failures, 3);
+    assert_eq!(runtime.run_of(SECOND, 1).failures, 0);
+    assert!(!runtime.live_of(SECOND, 1, now()).backing_off);
 }

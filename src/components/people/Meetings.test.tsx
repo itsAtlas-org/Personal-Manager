@@ -84,7 +84,7 @@ const row = (id: number, name: string): PersonRow => ({
   labels: [],
   starred: false,
   last_met: null,
-  google_state: null,
+  link_states: {},
   trashed_at: null,
   birthday: null,
   leap_day: null,

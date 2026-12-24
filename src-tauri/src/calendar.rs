@@ -806,12 +806,31 @@ pub fn build_feed(label: &str, url: &str, provider: &str) -> Result<IcsFeed> {
     })
 }
 
+/// The `provider` tags of an iCal subscription (a public or secret link, read whole at every sync).
+/// `apple` here is a subscription link, never a signed-in Apple account.
+pub const FEED_PROVIDERS: [&str; 3] = ["apple", "outlook", "other"];
+
+/// The providers of an account the user signs in to, as opposed to a subscription: its address is
+/// the user's own (who they are on a guest list), and its calendars keep their past events. Every
+/// query that asks reads this one list.
+pub const SIGNED_IN_PROVIDERS: [&str; 2] = ["google", "microsoft"];
+
+/// [`SIGNED_IN_PROVIDERS`] as an SQL list, `('google', 'microsoft')`. Built from constants only, so
+/// it is safe in a query's text.
+pub fn signed_in_providers_sql() -> String {
+    let quoted: Vec<String> = SIGNED_IN_PROVIDERS
+        .iter()
+        .map(|p| format!("'{p}'"))
+        .collect();
+    format!("({})", quoted.join(", "))
+}
+
 /// A subscription's provider tag, from the webview: only the subscription tags pass. The tag becomes
 /// the source's `provider`, and "google" or "microsoft" there would list a read-only feed among the
 /// OAuth accounts that calendar editing and the sign-in teardowns act on.
 fn feed_provider(provider: &str) -> Result<String> {
     match provider.trim() {
-        p @ ("apple" | "outlook" | "other") => Ok(p.to_string()),
+        p if FEED_PROVIDERS.contains(&p) => Ok(p.to_string()),
         "" => Ok("other".to_string()),
         other => Err(Error::Other(format!(
             "Unknown calendar subscription type \"{}\".",
@@ -5557,6 +5576,16 @@ mod tests {
         assert_eq!(feed_provider("  ").unwrap(), "other");
         for p in ["google", "microsoft", "Google", "evil\nline"] {
             assert!(feed_provider(p).is_err(), "{p:?}");
+        }
+    }
+
+    /// The signed-in providers are one list, the same two the queries named before it, and none of
+    /// them is a subscription tag.
+    #[test]
+    fn the_signed_in_providers_are_one_list_and_never_a_subscription() {
+        assert_eq!(signed_in_providers_sql(), "('google', 'microsoft')");
+        for p in SIGNED_IN_PROVIDERS {
+            assert!(!FEED_PROVIDERS.contains(&p), "{p}");
         }
     }
 

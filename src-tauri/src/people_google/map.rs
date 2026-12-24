@@ -677,6 +677,41 @@ fn put(o: &mut Map<String, Value>, key: &str, text: &str) {
     }
 }
 
+/// Google's own `type` words for an email address and a postal address (its documented values).
+const EMAIL_ADDRESS_TYPES: [&str; 3] = ["home", "work", "other"];
+/// Google's own `type` words for a phone number.
+const PHONE_TYPES: [&str; 12] = [
+    "home",
+    "work",
+    "mobile",
+    "homeFax",
+    "workFax",
+    "otherFax",
+    "pager",
+    "workMobile",
+    "workPager",
+    "main",
+    "googleVoice",
+    "other",
+];
+
+/// The `type` PM writes for a label: Google's own word when the label is one of its predefined types
+/// in any case (PM's editor once saved "Mobile", which is Google's `mobile`), else the label as it is,
+/// a type of the user's own. The merge compares labels folded, so a label PM keeps as "Mobile" and
+/// Google's `mobile` read the same and never ask to be sent again.
+fn google_type<'a>(field: &str, label: &'a str) -> &'a str {
+    let known: &[&'static str] = match field {
+        "emailAddresses" | "addresses" => &EMAIL_ADDRESS_TYPES,
+        "phoneNumbers" => &PHONE_TYPES,
+        _ => &[],
+    };
+    known
+        .iter()
+        .copied()
+        .find(|t| t.eq_ignore_ascii_case(label))
+        .unwrap_or(label)
+}
+
 /// The new Google item for a detail PM added, and the array it goes in. `None` for a detail that
 /// has no Google field (where they are now) or can't be written (the birthday kept as text).
 pub fn new_item(d: &CardDetail) -> Option<(&'static str, Value)> {
@@ -684,12 +719,12 @@ pub fn new_item(d: &CardDetail) -> Option<(&'static str, Value)> {
     let field = match d.kind.as_str() {
         "email" => {
             put(&mut o, "value", &d.value);
-            put(&mut o, "type", &d.label);
+            put(&mut o, "type", google_type("emailAddresses", &d.label));
             "emailAddresses"
         }
         "phone" => {
             put(&mut o, "value", &d.value);
-            put(&mut o, "type", &d.label);
+            put(&mut o, "type", google_type("phoneNumbers", &d.label));
             "phoneNumbers"
         }
         "web" => {
@@ -710,7 +745,7 @@ pub fn new_item(d: &CardDetail) -> Option<(&'static str, Value)> {
                 None if d.value.contains('\n') => put(&mut o, "formattedValue", &d.value),
                 None => put(&mut o, "streetAddress", &d.value),
             }
-            put(&mut o, "type", &d.label);
+            put(&mut o, "type", google_type("addresses", &d.label));
             "addresses"
         }
         "work" | "school" => {
@@ -803,7 +838,7 @@ pub fn set_attr(field: &str, item: &mut Value, attr: &str, to: &CardDetail) -> b
             o.remove("canonicalForm");
         }
         ("emailAddresses" | "phoneNumbers" | "urls" | "addresses" | "relations", "label") => {
-            set_or_drop(o, "type", &to.label);
+            set_or_drop(o, "type", google_type(field, &to.label));
             o.remove("formattedType");
         }
         ("imClients", "value") => {

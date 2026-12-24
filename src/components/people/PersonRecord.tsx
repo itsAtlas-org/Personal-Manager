@@ -27,7 +27,7 @@ import {
   isLeapDayBirthday,
   LEAP_DAY_WORDS,
 } from "../../lib/partialDate";
-import { personCircleBackground, personInitials } from "../../lib/people";
+import { labelWords, personCircleBackground, personInitials } from "../../lib/people";
 import { isChangedElsewhere, modelFromPerson, modelToDraft } from "../../lib/personDraft";
 import {
   copiedWords,
@@ -625,7 +625,7 @@ function ContactLine({ d }: { d: PersonDetail }) {
   return (
     <li className="flex items-baseline gap-2 text-sm">
       <span className="w-24 shrink-0 break-words text-xs text-ink3">
-        {d.label || KIND_WORD[d.kind]}
+        {labelWords(d.label) || KIND_WORD[d.kind]}
       </span>
       <span className="min-w-0 flex-1 break-words text-ink2">
         {href ? (

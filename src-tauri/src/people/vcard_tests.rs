@@ -229,6 +229,60 @@ fn a_4_0_file_reads_year_less_dates_company_cards_and_standard_socials() {
     assert_eq!(p.ignored.get("KIND"), Some(&2));
 }
 
+/// Apple writes a group as a 3.0 card of its own: a name, `X-ADDRESSBOOKSERVER-KIND:group` and a
+/// member line per person. It is a group, not a person, whatever case the value is in and wherever
+/// the line sits; the people beside it are read as usual, and the members are set aside with it.
+#[test]
+fn an_apple_group_card_is_not_a_person() {
+    let p = parse_vcf(&crlf(&[
+        "BEGIN:VCARD",
+        "VERSION:3.0",
+        "PRODID:-//Apple Inc.//iPhone OS 18.0//EN",
+        "N:Book Club;;;;",
+        "FN:Book Club",
+        "X-ADDRESSBOOKSERVER-KIND:group",
+        "X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:11111111-2222-3333-4444-555555555555",
+        "X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:66666666-7777-8888-9999-000000000000",
+        "UID:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "REV:2026-12-01T10:00:00Z",
+        "END:VCARD",
+        "BEGIN:VCARD",
+        "VERSION:3.0",
+        "FN:Walking Group",
+        "X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:11111111-2222-3333-4444-555555555555",
+        "x-addressbookserver-kind:Group",
+        "END:VCARD",
+        "BEGIN:VCARD",
+        "VERSION:3.0",
+        "N:Example;Ramit;;;",
+        "FN:Ramit Example",
+        "EMAIL;type=INTERNET;type=HOME;type=pref:ramit@example.com",
+        "UID:11111111-2222-3333-4444-555555555555",
+        "END:VCARD",
+    ]));
+    assert_eq!(p.cards.len(), 1, "only the person is a card");
+    assert_eq!(p.cards[0].display_name, "Ramit Example");
+    assert_eq!(values_of(&p.cards[0], "email"), vec!["ramit@example.com"]);
+    assert_eq!(p.ignored.get("X-ADDRESSBOOKSERVER-KIND"), Some(&2));
+    assert_eq!(p.ignored.get("X-ADDRESSBOOKSERVER-MEMBER"), Some(&3));
+    assert!(!p.ignored.contains_key("KIND"));
+}
+
+/// Only a group says so: a person card that carries the Apple line with `individual` (as some
+/// exporters write) is still a person.
+#[test]
+fn an_apple_individual_card_is_a_person() {
+    let p = parse_vcf(&crlf(&[
+        "BEGIN:VCARD",
+        "VERSION:3.0",
+        "FN:Dee Example",
+        "X-ADDRESSBOOKSERVER-KIND:individual",
+        "END:VCARD",
+    ]));
+    assert_eq!(p.cards.len(), 1);
+    assert_eq!(p.cards[0].display_name, "Dee Example");
+}
+
 #[test]
 fn a_birthday_that_is_not_a_date_is_kept_as_written() {
     let p = parse_text("BEGIN:VCARD\nFN:Dee Example\nBDAY;VALUE=text:circa 1800\nEND:VCARD\n");

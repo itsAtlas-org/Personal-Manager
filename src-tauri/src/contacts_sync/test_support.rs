@@ -15,8 +15,13 @@ use crate::error::Result;
 
 const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
-/// The account every test signs in as.
+/// The address of the account every test signs in as.
 pub const ACCT: &str = "me@example.com";
+/// That account as the sync reads it: a Google one.
+pub const ACCOUNT: crate::contacts_accounts::Acct<'static> = crate::contacts_accounts::Acct {
+    provider: crate::people::PROVIDER_GOOGLE,
+    email: ACCT,
+};
 
 /// A throwaway encrypted store.
 pub fn store() -> (tempfile::TempDir, Connection) {

@@ -43,7 +43,7 @@ interface Props {
   /** What waits: the whole list on the People tab, one person's on their record. */
   changes: readonly ContactChange[];
   /** Whether PM is sending for an account (Keep PM's reads "in PM only" and Add back is off if not). */
-  isSendingFor: (acct: string) => boolean;
+  isSendingFor: (provider: string, acct: string) => boolean;
   /** Name the person on each row: the People tab does, a record does not. */
   showPerson: boolean;
   /** An answer went through: the owner reads the state again. */
@@ -141,7 +141,7 @@ export function ChangesToCheck({
                     <ConflictRow
                       key={conflictKey(k)}
                       conflict={k}
-                      sending={isSendingFor(c.account)}
+                      sending={isSendingFor(c.provider, c.account)}
                       busy={busy}
                       onAnswer={(a) =>
                         void answer(() =>
@@ -162,7 +162,7 @@ export function ChangesToCheck({
                 name={showPerson ? c.person_name : null}
                 account={c.account}
                 at={c.deleted_at}
-                canAddBack={isSendingFor(c.account)}
+                canAddBack={isSendingFor(c.provider, c.account)}
                 busy={busy}
                 onAnswer={(a) => void answer(() => writes.answerDeleted(c.source_id, a))}
               />
@@ -259,9 +259,9 @@ function rowKey(c: ContactChange): string {
     case "deleted":
       return `d${c.source_id}`;
     case "label_deleted":
-      return `ld${c.account}:${c.label_id}`;
+      return `ld${c.provider}:${c.account}:${c.label_id}`;
     case "label_collides":
-      return `lc${c.account}:${c.label_id}`;
+      return `lc${c.provider}:${c.account}:${c.label_id}`;
   }
 }
 

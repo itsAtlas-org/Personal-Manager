@@ -27,7 +27,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::contacts_accounts::PROVIDER;
+use crate::contacts_accounts::Acct;
 use crate::db;
 use crate::error::Result;
 use crate::people::fold::fold_key;
@@ -94,6 +94,17 @@ pub fn parse_group(v: &Value) -> Option<GroupEntry> {
 
 // --- the notes ------------------------------------------------------------------------------------
 
+/// The key an account's notes sit under in [`NOTES_KEY`]: a Google account's bare address (as they
+/// have been stored since the notes began), any other provider's `provider:address`, so two
+/// providers at one address keep two lists.
+fn notes_key(acct: Acct) -> String {
+    if acct.provider == crate::people::PROVIDER_GOOGLE {
+        acct.email.to_string()
+    } else {
+        format!("{}:{}", acct.provider, acct.email)
+    }
+}
+
 fn read_all_notes(conn: &Connection) -> Result<BTreeMap<String, Vec<LabelNote>>> {
     Ok(db::get_setting(conn, NOTES_KEY)?
         .and_then(|t| serde_json::from_str(&t).ok())
@@ -115,22 +126,24 @@ fn write_all_notes(conn: &Connection, all: &BTreeMap<String, Vec<LabelNote>>) ->
 }
 
 /// The account's notes that still mean something: their label has a link with an id here.
-pub fn notes_of(conn: &Connection, acct: &str) -> Result<Vec<LabelNote>> {
-    let mut mine = read_all_notes(conn)?.remove(acct).unwrap_or_default();
+pub fn notes_of(conn: &Connection, acct: Acct) -> Result<Vec<LabelNote>> {
+    let mut mine = read_all_notes(conn)?
+        .remove(&notes_key(acct))
+        .unwrap_or_default();
     let mut stmt = conn.prepare(
         "SELECT label_id FROM label_sources \
           WHERE provider = ?1 AND account = ?2 AND external_id IS NOT NULL",
     )?;
     let live = stmt
-        .query_map(params![PROVIDER, acct], |r| r.get::<_, i64>(0))?
+        .query_map(params![acct.provider, acct.email], |r| r.get::<_, i64>(0))?
         .collect::<std::result::Result<HashSet<_>, _>>()?;
     mine.retain(|n| live.contains(&n.label_id));
     Ok(mine)
 }
 
-fn put_note(conn: &Connection, acct: &str, note: LabelNote) -> Result<bool> {
+fn put_note(conn: &Connection, acct: Acct, note: LabelNote) -> Result<bool> {
     let mut all = read_all_notes(conn)?;
-    let mine = all.entry(acct.to_string()).or_default();
+    let mine = all.entry(notes_key(acct)).or_default();
     if let Some(at) = mine
         .iter()
         .position(|n| n.label_id == note.label_id && n.kind == note.kind)
@@ -148,12 +161,12 @@ fn put_note(conn: &Connection, acct: &str, note: LabelNote) -> Result<bool> {
 
 pub(super) fn drop_notes(
     conn: &Connection,
-    acct: &str,
+    acct: Acct,
     label_id: i64,
     kind: Option<&str>,
 ) -> Result<bool> {
     let mut all = read_all_notes(conn)?;
-    let Some(mine) = all.get_mut(acct) else {
+    let Some(mine) = all.get_mut(&notes_key(acct)) else {
         return Ok(false);
     };
     let before = mine.len();
@@ -180,13 +193,15 @@ pub struct LabelMap {
 }
 
 /// The account's [`LabelMap`].
-pub fn label_map(conn: &Connection, acct: &str) -> Result<LabelMap> {
+pub fn label_map(conn: &Connection, acct: Acct) -> Result<LabelMap> {
     let mut stmt = conn.prepare(
         "SELECT s.external_id, l.name FROM label_sources s JOIN contact_labels l ON l.id = s.label_id \
           WHERE s.provider = ?1 AND s.account = ?2 AND s.external_id IS NOT NULL",
     )?;
     let names = stmt
-        .query_map(params![PROVIDER, acct], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map(params![acct.provider, acct.email], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?
         .collect::<std::result::Result<HashMap<String, String>, _>>()?;
     drop(stmt);
     let mut held = HashSet::new();
@@ -210,7 +225,9 @@ pub fn label_map(conn: &Connection, acct: &str) -> Result<LabelMap> {
           WHERE s.provider = ?1 AND s.account = ?2 AND s.external_id IS NULL",
     )?;
     let kept = kept
-        .query_map(params![PROVIDER, acct], |r| r.get::<_, String>(0))?
+        .query_map(params![acct.provider, acct.email], |r| {
+            r.get::<_, String>(0)
+        })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     held.extend(kept);
     Ok(LabelMap { names, held })
@@ -219,13 +236,13 @@ pub fn label_map(conn: &Connection, acct: &str) -> Result<LabelMap> {
 /// A linked label: its id, its folded name, its name, and the etag of the group as last read.
 type Linked = (i64, String, String, Option<String>);
 
-fn linked_label(conn: &Connection, acct: &str, external: &str) -> Result<Option<Linked>> {
+fn linked_label(conn: &Connection, acct: Acct, external: &str) -> Result<Option<Linked>> {
     Ok(conn
         .query_row(
             "SELECT l.id, l.name_key, l.name, s.etag FROM label_sources s \
                JOIN contact_labels l ON l.id = s.label_id \
               WHERE s.provider = ?1 AND s.account = ?2 AND s.external_id = ?3",
-            params![PROVIDER, acct, external],
+            params![acct.provider, acct.email, external],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()?)
@@ -245,26 +262,32 @@ pub(super) fn label_by_key(conn: &Connection, key: &str) -> Result<Option<i64>> 
 /// `None` is a row that means "keep this label in PM only".
 pub(super) fn link_row(
     conn: &Connection,
-    acct: &str,
+    acct: Acct,
     label_id: i64,
 ) -> Result<Option<Option<String>>> {
     Ok(conn
         .query_row(
             "SELECT external_id FROM label_sources \
               WHERE provider = ?1 AND account = ?2 AND label_id = ?3",
-            params![PROVIDER, acct, label_id],
+            params![acct.provider, acct.email, label_id],
             |r| r.get(0),
         )
         .optional()?)
 }
 
-fn set_link(conn: &Connection, acct: &str, label_id: i64, entry: &GroupEntry) -> Result<()> {
+fn set_link(conn: &Connection, acct: Acct, label_id: i64, entry: &GroupEntry) -> Result<()> {
     conn.execute(
         "INSERT INTO label_sources(label_id, provider, account, external_id, etag) \
          VALUES (?1, ?2, ?3, ?4, ?5) \
          ON CONFLICT(label_id, provider, account) DO UPDATE SET \
              external_id = excluded.external_id, etag = excluded.etag",
-        params![label_id, PROVIDER, acct, entry.resource_name, entry.etag],
+        params![
+            label_id,
+            acct.provider,
+            acct.email,
+            entry.resource_name,
+            entry.etag
+        ],
     )?;
     // The group is here, so a delete PM owed it for this group no longer stands (a label PM deleted
     // while not sending comes back on the next sync, which the confirm said it would).
@@ -274,7 +297,7 @@ fn set_link(conn: &Connection, acct: &str, label_id: i64, entry: &GroupEntry) ->
 
 /// Apply a page of groups, in the caller's transaction. Never deletes a label and never touches a
 /// person's labels but through a rename, which only moves their `updated_at`.
-pub fn apply_groups(tx: &Connection, acct: &str, entries: &[GroupEntry]) -> Result<GroupStats> {
+pub fn apply_groups(tx: &Connection, acct: Acct, entries: &[GroupEntry]) -> Result<GroupStats> {
     people::require_transaction(tx)?;
     let mut stats = GroupStats::default();
     for entry in entries {
@@ -302,7 +325,7 @@ pub fn apply_groups(tx: &Connection, acct: &str, entries: &[GroupEntry]) -> Resu
     Ok(stats)
 }
 
-fn apply_group(tx: &Connection, acct: &str, entry: &GroupEntry) -> Result<bool> {
+fn apply_group(tx: &Connection, acct: Acct, entry: &GroupEntry) -> Result<bool> {
     let name = crate::people::fold::clean_text(&entry.name);
     let key = fold_key(&name);
     if key.is_empty() {
@@ -322,7 +345,7 @@ fn apply_group(tx: &Connection, acct: &str, entry: &GroupEntry) -> Result<bool> 
         tx.execute(
             "UPDATE label_sources SET etag = ?4 \
               WHERE provider = ?1 AND account = ?2 AND label_id = ?3",
-            params![PROVIDER, acct, label_id, entry.etag],
+            params![acct.provider, acct.email, label_id, entry.etag],
         )?;
         // A rename PM owes this group, and the group still has the name it had when PM queued it:
         // only its etag moved, so the next send (with the etag just read) carries PM's name.
@@ -418,7 +441,7 @@ fn rename_label(tx: &Connection, label_id: i64, name: &str, key: &str) -> Result
 /// (a note, never a deletion).
 pub fn mark_missing_groups(
     tx: &Connection,
-    acct: &str,
+    acct: Acct,
     listed: &HashSet<String>,
 ) -> Result<GroupStats> {
     people::require_transaction(tx)?;
@@ -428,7 +451,7 @@ pub fn mark_missing_groups(
           WHERE provider = ?1 AND account = ?2 AND external_id IS NOT NULL",
     )?;
     let linked = stmt
-        .query_map(params![PROVIDER, acct], |r| {
+        .query_map(params![acct.provider, acct.email], |r| {
             Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;

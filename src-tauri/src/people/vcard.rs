@@ -790,6 +790,7 @@ fn is_mapped(name: &str) -> bool {
             | "UID"
             | "REV"
             | "KIND"
+            | "X-ADDRESSBOOKSERVER-KIND"
             | "X-ABLABEL"
             | "X-GOOGLE-LABEL"
             | "X-PM-MET-WHERE"
@@ -1005,7 +1006,7 @@ impl Parser {
         match build_card(&state.props, &mut self.warnings) {
             Built::Card(card) => self.cards.push(*card),
             Built::NoName => self.warn(Warning::NoName),
-            Built::NotAPerson => self.ignore("KIND"),
+            Built::NotAPerson(said_by) => self.ignore(said_by),
         }
     }
 }
@@ -1019,7 +1020,8 @@ fn is_vcard(raw: &[u8]) -> bool {
 enum Built {
     Card(Box<Card>),
     NoName,
-    NotAPerson,
+    /// A group or a place, not a person: the property that said so is counted as set aside.
+    NotAPerson(&'static str),
 }
 
 /// A network PM knows by its host: the label it shows, the `TYPE` an export writes, the hosts, and
@@ -1343,9 +1345,15 @@ fn build_card(props: &[Prop], warnings: &mut BTreeMap<Warning, usize>) -> Built 
     for p in props {
         let value = p.first().trim();
         match p.name.as_str() {
-            "KIND" => {
+            // vCard 4.0's KIND, and Apple's 3.0 spelling of a group card (its members are
+            // `X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:` lines, set aside with the card).
+            "KIND" | "X-ADDRESSBOOKSERVER-KIND" => {
                 if matches!(value.to_ascii_lowercase().as_str(), "group" | "location") {
-                    return Built::NotAPerson;
+                    return Built::NotAPerson(if p.name == "KIND" {
+                        "KIND"
+                    } else {
+                        "X-ADDRESSBOOKSERVER-KIND"
+                    });
                 }
             }
             "FN" => {

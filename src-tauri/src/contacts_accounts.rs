@@ -37,9 +37,6 @@ use crate::error::{Error, Result};
 use crate::google;
 use crate::secrets;
 
-/// `connector_sources.provider` of a Contacts account, and the `provider` of its `person_sources` and
-/// `label_sources` rows: the one vocabulary [`crate::people::PROVIDERS`] owns.
-pub const PROVIDER: &str = crate::people::PROVIDER_GOOGLE;
 /// `connector_sources.service` of a Contacts account (no CHECK on the column, so no migration).
 pub const SERVICE: &str = "contacts";
 /// The id prefix of a Contacts connector row: `gcontacts:<email>`. A one-way door, like the
@@ -97,20 +94,136 @@ pub fn key_of(email: &str) -> String {
     calendar_editing::account_key(email)
 }
 
-// --- the connector row and the keychain token ---
+// --- an account of any provider ---
 
-/// The `connector_sources.id` of one account's Contacts row.
-pub fn source_id(email: &str) -> String {
-    format!("{SOURCE_ID_PREFIX}{}", key_of(email))
+/// One account a contacts sync reads: the provider that owns it and the address it is stored under.
+/// Two providers can hold the same address, so nothing about an account is looked up by the address
+/// alone: its connector row, its settings, its links and its runtime state all carry the provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Acct<'a> {
+    /// `people::PROVIDERS`, an account provider's word (never `vcard`).
+    pub provider: &'a str,
+    /// The lowercased address ([`key_of`]); the settings helpers fold it again, so a raw one is safe.
+    pub email: &'a str,
 }
 
-/// The keychain key of one account's Contacts token.
+impl<'a> Acct<'a> {
+    pub fn new(provider: &'a str, email: &'a str) -> Self {
+        Acct { provider, email }
+    }
+
+    /// A Google account, which is what the Google-only commands deal in.
+    pub fn google(email: &'a str) -> Self {
+        Acct::new(crate::people::PROVIDER_GOOGLE, email)
+    }
+
+    /// The owned form that a map or a due list keeps, the address folded.
+    pub fn key(&self) -> AcctKey {
+        AcctKey {
+            provider: self.provider.to_string(),
+            email: key_of(self.email),
+        }
+    }
+}
+
+/// An account as a map key: [`Acct`] owned. Its order is provider, then address.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct AcctKey {
+    pub provider: String,
+    pub email: String,
+}
+
+impl AcctKey {
+    pub fn as_acct(&self) -> Acct<'_> {
+        Acct::new(&self.provider, &self.email)
+    }
+}
+
+impl From<Acct<'_>> for AcctKey {
+    fn from(a: Acct<'_>) -> Self {
+        a.key()
+    }
+}
+
+/// What differs between providers' Contacts accounts: the connector row's id prefix and the four
+/// `settings` keys (each a map by address, or for the grant a list). Google's are the constants
+/// above and never change; a provider's keys are its own, so an address that two providers share
+/// never meets itself in a map.
+struct ProviderKeys {
+    provider: &'static str,
+    source_prefix: &'static str,
+    sync: &'static str,
+    writing: &'static str,
+    write_granted: &'static str,
+    copied: &'static str,
+}
+
+const GOOGLE_KEYS: ProviderKeys = ProviderKeys {
+    provider: crate::people::PROVIDER_GOOGLE,
+    source_prefix: SOURCE_ID_PREFIX,
+    sync: SYNC_KEY,
+    writing: WRITING_KEY,
+    write_granted: WRITE_GRANTED_KEY,
+    copied: COPIED_KEY,
+};
+
+/// A second provider, in tests only: the real one arrives with its own PR. It proves that nothing in
+/// the sync reads Google's keys or Google's row for a provider that isn't Google.
+#[cfg(test)]
+pub const SECOND_PROVIDER: &str = "second";
+#[cfg(test)]
+const SECOND_KEYS: ProviderKeys = ProviderKeys {
+    provider: SECOND_PROVIDER,
+    source_prefix: "secondcontacts:",
+    sync: "second_contacts_sync",
+    writing: "second_contacts_writing",
+    write_granted: "second_contacts_write_granted",
+    copied: "second_contacts_copied",
+};
+
+/// Every provider that has Contacts accounts, in the order they are listed.
+const KNOWN: &[ProviderKeys] = &[
+    GOOGLE_KEYS,
+    #[cfg(test)]
+    SECOND_KEYS,
+];
+
+/// The providers that have Contacts accounts.
+pub fn providers() -> impl Iterator<Item = &'static str> {
+    KNOWN.iter().map(|k| k.provider)
+}
+
+fn keys_of(provider: &str) -> Result<&'static ProviderKeys> {
+    KNOWN
+        .iter()
+        .find(|k| k.provider == provider)
+        .ok_or_else(|| Error::Other(format!("PM has no Contacts accounts from \"{provider}\".")))
+}
+
+// --- the connector row and the keychain token ---
+
+/// The `connector_sources.id` of one account's Contacts row. A provider PM doesn't know gets an id no
+/// row has, so it is an account PM can't find rather than a Google one.
+pub fn source_id_for(acct: Acct) -> String {
+    let key = key_of(acct.email);
+    match keys_of(acct.provider) {
+        Ok(k) => format!("{}{key}", k.source_prefix),
+        Err(_) => format!("{}:contacts:{key}", acct.provider),
+    }
+}
+
+/// The `connector_sources.id` of one Google account's Contacts row.
+pub fn source_id(email: &str) -> String {
+    source_id_for(Acct::google(email))
+}
+
+/// The keychain key of one Google account's Contacts token.
 pub fn token_key(email: &str) -> String {
-    secrets::token_key_for(PROVIDER, SERVICE, &key_of(email))
+    secrets::token_key_for(crate::people::PROVIDER_GOOGLE, SERVICE, &key_of(email))
         .expect("google/contacts is a token-bearing pair")
 }
 
-/// Register (or refresh) the Contacts row of an account; resets its state to `ok`.
+/// Register (or refresh) the Contacts row of a Google account; resets its state to `ok`.
 pub fn upsert_source(conn: &Connection, email: &str) -> Result<()> {
     let email = key_of(email);
     conn.execute(
@@ -118,25 +231,36 @@ pub fn upsert_source(conn: &Connection, email: &str) -> Result<()> {
          VALUES (?1, ?2, ?3, ?4, ?5) \
          ON CONFLICT(id) DO UPDATE SET label = excluded.label, \
              account_email = excluded.account_email, state = 'ok'",
-        params![source_id(&email), PROVIDER, SERVICE, email, email],
+        params![
+            source_id(&email),
+            crate::people::PROVIDER_GOOGLE,
+            SERVICE,
+            email,
+            email
+        ],
     )?;
     Ok(())
 }
 
-/// The accounts with a Contacts row (signed in, or restored from a backup without their sign-in),
-/// in the order they were linked.
-pub fn linked_emails(conn: &Connection) -> Result<Vec<String>> {
+/// The accounts of one provider with a Contacts row (signed in, or restored from a backup without
+/// their sign-in), in the order they were linked.
+pub fn linked_emails_of(conn: &Connection, provider: &str) -> Result<Vec<String>> {
     let mut stmt = conn.prepare(
         "SELECT account_email FROM connector_sources \
           WHERE provider = ?1 AND service = ?2 AND account_email IS NOT NULL ORDER BY created_at",
     )?;
     let rows = stmt
-        .query_map(params![PROVIDER, SERVICE], |r| r.get::<_, String>(0))?
+        .query_map(params![provider, SERVICE], |r| r.get::<_, String>(0))?
         .collect::<std::result::Result<_, _>>()?;
     Ok(rows)
 }
 
-/// Remove an account's Contacts row. Its people and their links stay.
+/// The Google accounts with a Contacts row.
+pub fn linked_emails(conn: &Connection) -> Result<Vec<String>> {
+    linked_emails_of(conn, crate::people::PROVIDER_GOOGLE)
+}
+
+/// Remove a Google account's Contacts row. Its people and their links stay.
 pub fn remove_source(conn: &Connection, email: &str) -> Result<()> {
     conn.execute(
         "DELETE FROM connector_sources WHERE id = ?1 AND service = ?2",
@@ -146,18 +270,32 @@ pub fn remove_source(conn: &Connection, email: &str) -> Result<()> {
 }
 
 /// Whether an account has a Contacts row.
-pub fn is_linked(conn: &Connection, email: &str) -> Result<bool> {
+pub fn is_linked_for(conn: &Connection, acct: Acct) -> Result<bool> {
     let n: i64 = conn.query_row(
         "SELECT COUNT(*) FROM connector_sources WHERE id = ?1 AND service = ?2",
-        params![source_id(email), SERVICE],
+        params![source_id_for(acct), SERVICE],
         |r| r.get(0),
     )?;
     Ok(n > 0)
 }
 
+/// Whether a Google account has a Contacts row.
+pub fn is_linked(conn: &Connection, email: &str) -> Result<bool> {
+    is_linked_for(conn, Acct::google(email))
+}
+
 /// What the keychain holds for an account's Contacts token, with no network: `None` when there is no
 /// token (or PM can't read the one there), else the scopes it records. The outer `None` is what a
-/// restored store shows as "Reconnect".
+/// restored store shows as "Reconnect". Google's token only: another provider's sign-in is its own
+/// module's to read, and until it is, its account reads as having none.
+pub fn stored_token_scope_for(acct: Acct) -> Option<Option<String>> {
+    if acct.provider != crate::people::PROVIDER_GOOGLE {
+        return None;
+    }
+    stored_token_scope(acct.email)
+}
+
+/// What the keychain holds for a Google account's Contacts token ([`stored_token_scope_for`]).
 pub fn stored_token_scope(email: &str) -> Option<Option<String>> {
     let raw = secrets::get_google_token_for(&token_key(email))
         .ok()
@@ -167,70 +305,126 @@ pub fn stored_token_scope(email: &str) -> Option<Option<String>> {
 }
 
 // --- the user's choices ---
+//
+// Each is a map by address under the provider's own key ([`ProviderKeys`]). The `_for` forms take the
+// account; the forms without it are Google's, the provider the Google-only commands deal in.
 
-/// Every stored mode. A value PM can't read reads as no mode for every account.
-pub fn sync_modes(conn: &Connection) -> Result<BTreeMap<String, SyncMode>> {
-    calendar_editing::read_account_map(conn, SYNC_KEY)
+/// Every stored mode of one provider's accounts. A value PM can't read reads as no mode for every
+/// account.
+pub fn sync_modes_of(conn: &Connection, provider: &str) -> Result<BTreeMap<String, SyncMode>> {
+    calendar_editing::read_account_map(conn, keys_of(provider)?.sync)
 }
 
 /// One account's mode.
+pub fn sync_mode_for(conn: &Connection, acct: Acct) -> Result<Option<SyncMode>> {
+    Ok(sync_modes_of(conn, acct.provider)?
+        .get(&key_of(acct.email))
+        .copied())
+}
+
+/// One Google account's mode.
 pub fn sync_mode(conn: &Connection, email: &str) -> Result<Option<SyncMode>> {
-    Ok(sync_modes(conn)?.get(&key_of(email)).copied())
+    sync_mode_for(conn, Acct::google(email))
 }
 
 /// Store (or with `None`, clear) one account's mode.
-pub fn set_sync_mode(conn: &Connection, email: &str, mode: Option<SyncMode>) -> Result<()> {
-    calendar_editing::write_account_entry(conn, SYNC_KEY, email, mode)
+pub fn set_sync_mode_for(conn: &Connection, acct: Acct, mode: Option<SyncMode>) -> Result<()> {
+    calendar_editing::write_account_entry(conn, keys_of(acct.provider)?.sync, acct.email, mode)
 }
 
-/// Every stored sending choice.
-pub fn writing_choices(conn: &Connection) -> Result<BTreeMap<String, Choice>> {
-    calendar_editing::read_account_map(conn, WRITING_KEY)
+/// Store (or with `None`, clear) one Google account's mode.
+pub fn set_sync_mode(conn: &Connection, email: &str, mode: Option<SyncMode>) -> Result<()> {
+    set_sync_mode_for(conn, Acct::google(email), mode)
+}
+
+/// Every stored sending choice of one provider's accounts.
+pub fn writing_choices_of(conn: &Connection, provider: &str) -> Result<BTreeMap<String, Choice>> {
+    calendar_editing::read_account_map(conn, keys_of(provider)?.writing)
 }
 
 /// One account's sending choice.
+pub fn writing_choice_for(conn: &Connection, acct: Acct) -> Result<Option<Choice>> {
+    Ok(writing_choices_of(conn, acct.provider)?
+        .get(&key_of(acct.email))
+        .copied())
+}
+
+/// One Google account's sending choice.
 pub fn writing_choice(conn: &Connection, email: &str) -> Result<Option<Choice>> {
-    Ok(writing_choices(conn)?.get(&key_of(email)).copied())
+    writing_choice_for(conn, Acct::google(email))
 }
 
 /// Store (or with `None`, clear) one account's sending choice.
-pub fn set_writing_choice(conn: &Connection, email: &str, choice: Option<Choice>) -> Result<()> {
-    calendar_editing::write_account_entry(conn, WRITING_KEY, email, choice)
+pub fn set_writing_choice_for(conn: &Connection, acct: Acct, choice: Option<Choice>) -> Result<()> {
+    calendar_editing::write_account_entry(conn, keys_of(acct.provider)?.writing, acct.email, choice)
 }
 
-/// Each account's last complete full sync, by lowercased address. A value PM can't read reads as none.
-pub fn full_syncs(conn: &Connection) -> Result<BTreeMap<String, FullSync>> {
-    calendar_editing::read_account_map(conn, COPIED_KEY)
+/// Store (or with `None`, clear) one Google account's sending choice.
+pub fn set_writing_choice(conn: &Connection, email: &str, choice: Option<Choice>) -> Result<()> {
+    set_writing_choice_for(conn, Acct::google(email), choice)
+}
+
+/// Each of one provider's accounts' last complete full sync, by lowercased address. A value PM can't
+/// read reads as none.
+pub fn full_syncs_of(conn: &Connection, provider: &str) -> Result<BTreeMap<String, FullSync>> {
+    calendar_editing::read_account_map(conn, keys_of(provider)?.copied)
 }
 
 /// Store (or with `None`, clear) one account's last complete full sync.
+pub fn set_full_sync_for(conn: &Connection, acct: Acct, last: Option<FullSync>) -> Result<()> {
+    calendar_editing::write_account_entry(conn, keys_of(acct.provider)?.copied, acct.email, last)
+}
+
+/// Store (or with `None`, clear) one Google account's last complete full sync.
 pub fn set_full_sync(conn: &Connection, email: &str, last: Option<FullSync>) -> Result<()> {
-    calendar_editing::write_account_entry(conn, COPIED_KEY, email, last)
+    set_full_sync_for(conn, Acct::google(email), last)
 }
 
-/// Whether `email`'s account granted PM the Contacts write scope and PM hasn't revoked it since.
+/// Whether an account granted PM the Contacts write scope and PM hasn't revoked it since.
+pub fn write_granted_for(conn: &Connection, acct: Acct) -> Result<bool> {
+    Ok(
+        calendar_editing::read_account_set(conn, keys_of(acct.provider)?.write_granted)?
+            .contains(&key_of(acct.email)),
+    )
+}
+
+/// Whether `email`'s Google account granted PM the Contacts write scope and PM hasn't revoked it
+/// since.
 pub fn write_granted(conn: &Connection, email: &str) -> Result<bool> {
-    Ok(calendar_editing::read_account_set(conn, WRITE_GRANTED_KEY)?.contains(&key_of(email)))
+    write_granted_for(conn, Acct::google(email))
 }
 
-/// Record that `email`'s account granted the Contacts write scope.
+/// Record that an account granted the Contacts write scope.
+pub fn mark_write_granted_for(conn: &Connection, acct: Acct) -> Result<()> {
+    let key = keys_of(acct.provider)?.write_granted;
+    let mut all = calendar_editing::read_account_set(conn, key)?;
+    all.insert(key_of(acct.email));
+    calendar_editing::write_account_set(conn, key, &all)
+}
+
+/// Record that `email`'s Google account granted the Contacts write scope.
 pub fn mark_write_granted(conn: &Connection, email: &str) -> Result<()> {
-    let mut all = calendar_editing::read_account_set(conn, WRITE_GRANTED_KEY)?;
-    all.insert(key_of(email));
-    calendar_editing::write_account_set(conn, WRITE_GRANTED_KEY, &all)
+    mark_write_granted_for(conn, Acct::google(email))
+}
+
+/// An account's grant was revoked, which ends the write scope with everything else.
+pub fn forget_write_grant_for(conn: &Connection, acct: Acct) -> Result<()> {
+    let key = keys_of(acct.provider)?.write_granted;
+    let mut all = calendar_editing::read_account_set(conn, key)?;
+    all.remove(&key_of(acct.email));
+    calendar_editing::write_account_set(conn, key, &all)
 }
 
 /// PM revoked `email`'s grant at Google, which ends the write scope with everything else.
 pub fn forget_write_grant(conn: &Connection, email: &str) -> Result<()> {
-    let mut all = calendar_editing::read_account_set(conn, WRITE_GRANTED_KEY)?;
-    all.remove(&key_of(email));
-    calendar_editing::write_account_set(conn, WRITE_GRANTED_KEY, &all)
+    forget_write_grant_for(conn, Acct::google(email))
 }
 
-/// The settings that follow an account's sign-in being forgotten: its mode becomes `leave_mode` (Copy
-/// once keeps `Once`, Stop syncing passes `None`) and its sending choice is removed, so sending reads
-/// Off. The grant stays recorded in [`WRITE_GRANTED_KEY`]: Google's side is unchanged until a revoke.
-/// People changed meanwhile keep their `dirty_at`, so turning sending on later asks before sending.
+/// The settings that follow a Google account's sign-in being forgotten: its mode becomes `leave_mode`
+/// (Copy once keeps `Once`, Stop syncing passes `None`) and its sending choice is removed, so sending
+/// reads Off. The grant stays recorded in [`WRITE_GRANTED_KEY`]: Google's side is unchanged until a
+/// revoke. People changed meanwhile keep their `dirty_at`, so turning sending on later asks before
+/// sending.
 pub fn settle_after_sign_out(
     conn: &Connection,
     email: &str,
@@ -470,6 +664,8 @@ fn enable_link(body: &str) -> Option<String> {
 /// One linked account as Connectors shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ContactsAccount {
+    /// The provider word (`people::PROVIDERS`): with the address, the account's identity.
+    pub provider: String,
     pub email: String,
     /// `None` for an account that is only a set of kept links ("Not syncing").
     pub mode: Option<SyncMode>,
@@ -486,92 +682,131 @@ pub struct ContactsAccount {
 }
 
 /// The store's half of the accounts Contacts shows: those with a row, a mode, or links kept. Read
-/// under the DB guard; the keychain's half (what each token holds, [`stored_token_scope`]) is read
+/// under the DB guard; the keychain's half (what each token holds, [`stored_token_scope_for`]) is read
 /// after the guard is released, as Calendar's overview does, because a keychain can wait on an unlock
-/// prompt and the guard would hold the whole app behind it.
+/// prompt and the guard would hold the whole app behind it. Every map is keyed by provider and
+/// address, so two providers' accounts at one address stay two accounts.
 pub struct AccountsRead {
-    linked: BTreeSet<String>,
-    modes: BTreeMap<String, SyncMode>,
-    choices: BTreeMap<String, Choice>,
-    person_links: BTreeMap<String, i64>,
-    label_links: BTreeMap<String, i64>,
+    linked: BTreeSet<AcctKey>,
+    modes: BTreeMap<AcctKey, SyncMode>,
+    choices: BTreeMap<AcctKey, Choice>,
+    person_links: BTreeMap<AcctKey, i64>,
+    label_links: BTreeMap<AcctKey, i64>,
+}
+
+/// One provider's settings map, re-keyed by (provider, address).
+fn keyed<T>(provider: &str, by_email: BTreeMap<String, T>) -> impl Iterator<Item = (AcctKey, T)> {
+    let provider = provider.to_string();
+    by_email.into_iter().map(move |(email, v)| {
+        (
+            AcctKey {
+                provider: provider.clone(),
+                email,
+            },
+            v,
+        )
+    })
 }
 
 impl AccountsRead {
     /// Everything the store knows about the accounts; no keychain.
     pub fn read(conn: &Connection) -> Result<Self> {
-        Ok(Self {
-            linked: linked_emails(conn)?.iter().map(|e| key_of(e)).collect(),
-            modes: sync_modes(conn)?,
-            choices: writing_choices(conn)?,
+        let mut read = Self {
+            linked: BTreeSet::new(),
+            modes: BTreeMap::new(),
+            choices: BTreeMap::new(),
             person_links: link_counts(conn, PERSON_LINKS_SQL)?,
             label_links: link_counts(conn, LABEL_LINKS_SQL)?,
-        })
+        };
+        for provider in providers() {
+            for email in linked_emails_of(conn, provider)? {
+                read.linked.insert(Acct::new(provider, &email).key());
+            }
+            read.modes
+                .extend(keyed(provider, sync_modes_of(conn, provider)?));
+            read.choices
+                .extend(keyed(provider, writing_choices_of(conn, provider)?));
+        }
+        Ok(read)
     }
 
-    /// Every account, in address order. `stored_scope` says what the keychain holds for an account's
-    /// token ([`stored_token_scope`]); passed in so a test builds the answer without a keychain.
+    /// Every account, in provider then address order. `stored_scope` says what the keychain holds
+    /// for an account's token ([`stored_token_scope_for`]); passed in so a test builds the answer
+    /// without a keychain.
     pub fn all(
         &self,
-        stored_scope: impl Fn(&str) -> Option<Option<String>>,
+        stored_scope: impl Fn(Acct) -> Option<Option<String>>,
     ) -> Vec<ContactsAccount> {
-        let mut every: BTreeSet<&String> = self.linked.iter().collect();
+        let mut every: BTreeSet<&AcctKey> = self.linked.iter().collect();
         every.extend(self.modes.keys());
         every.extend(self.person_links.keys());
         every.extend(self.label_links.keys());
         every
             .into_iter()
-            .map(|email| self.build(email, &stored_scope))
+            .map(|key| self.build(key, &stored_scope))
             .collect()
     }
 
     /// One account, the keychain asked about that account only; `None` when PM knows nothing of it.
     pub fn one(
         &self,
-        email: &str,
-        stored_scope: impl Fn(&str) -> Option<Option<String>>,
+        acct: Acct,
+        stored_scope: impl Fn(Acct) -> Option<Option<String>>,
     ) -> Option<ContactsAccount> {
-        let email = key_of(email);
-        let known = self.linked.contains(&email)
-            || self.modes.contains_key(&email)
-            || self.person_links.contains_key(&email)
-            || self.label_links.contains_key(&email);
-        known.then(|| self.build(&email, &stored_scope))
+        let key = acct.key();
+        let known = self.linked.contains(&key)
+            || self.modes.contains_key(&key)
+            || self.person_links.contains_key(&key)
+            || self.label_links.contains_key(&key);
+        known.then(|| self.build(&key, &stored_scope))
     }
 
     fn build(
         &self,
-        email: &str,
-        stored_scope: &impl Fn(&str) -> Option<Option<String>>,
+        key: &AcctKey,
+        stored_scope: &impl Fn(Acct) -> Option<Option<String>>,
     ) -> ContactsAccount {
-        let token = self.linked.contains(email).then(|| stored_scope(email));
-        let mode = self.modes.get(email).copied();
+        let token = self
+            .linked
+            .contains(key)
+            .then(|| stored_scope(key.as_acct()));
+        let mode = self.modes.get(key).copied();
         let scope = token.clone().flatten().flatten();
         ContactsAccount {
-            sending: sending_status(mode, self.choices.get(email).copied(), scope.as_deref()),
+            sending: sending_status(mode, self.choices.get(key).copied(), scope.as_deref()),
             signed_in: matches!(token, Some(Some(_))),
             needs_reconnect: matches!(token, Some(None)),
             mode,
-            links: self.person_links.get(email).copied().unwrap_or(0),
-            label_links: self.label_links.get(email).copied().unwrap_or(0),
-            email: email.to_string(),
+            links: self.person_links.get(key).copied().unwrap_or(0),
+            label_links: self.label_links.get(key).copied().unwrap_or(0),
+            provider: key.provider.clone(),
+            email: key.email.clone(),
         }
     }
 }
 
-/// The Google links per account, from one of the two counting queries below.
-fn link_counts(conn: &Connection, sql: &str) -> Result<BTreeMap<String, i64>> {
+/// The links per account, from one of the two counting queries below: every account provider's, the
+/// vCard files' none.
+fn link_counts(conn: &Connection, sql: &str) -> Result<BTreeMap<AcctKey, i64>> {
     let mut stmt = conn.prepare(sql)?;
     let rows = stmt
-        .query_map(params![PROVIDER], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<std::result::Result<BTreeMap<String, i64>, _>>()?;
+        .query_map(params![crate::people::PROVIDER_VCARD], |r| {
+            Ok((
+                AcctKey {
+                    provider: r.get(0)?,
+                    email: r.get(1)?,
+                },
+                r.get(2)?,
+            ))
+        })?
+        .collect::<std::result::Result<BTreeMap<AcctKey, i64>, _>>()?;
     Ok(rows)
 }
 
-const PERSON_LINKS_SQL: &str = "SELECT account, COUNT(*) FROM person_sources \
-     WHERE provider = ?1 AND account <> '' GROUP BY account";
-const LABEL_LINKS_SQL: &str = "SELECT account, COUNT(*) FROM label_sources \
-     WHERE provider = ?1 AND account <> '' GROUP BY account";
+const PERSON_LINKS_SQL: &str = "SELECT provider, account, COUNT(*) FROM person_sources \
+     WHERE provider <> ?1 AND account <> '' GROUP BY provider, account";
+const LABEL_LINKS_SQL: &str = "SELECT provider, account, COUNT(*) FROM label_sources \
+     WHERE provider <> ?1 AND account <> '' GROUP BY provider, account";
 
 #[cfg(test)]
 mod tests {
@@ -602,7 +837,10 @@ mod tests {
         assert_eq!(SOURCE_ID_PREFIX, "gcontacts:");
         assert_eq!(source_id(" Me@Example.com "), "gcontacts:me@example.com");
         assert_eq!(PM_UID_CLIENT_DATA_KEY, "pm.uid");
-        assert_eq!((PROVIDER, SERVICE), ("google", "contacts"));
+        assert_eq!(
+            (crate::people::PROVIDER_GOOGLE, SERVICE),
+            ("google", "contacts")
+        );
         for key in [SYNC_KEY, WRITING_KEY, WRITE_GRANTED_KEY, COPIED_KEY] {
             assert!(key.starts_with("contacts_"), "{key}");
         }
@@ -1023,7 +1261,7 @@ mod tests {
         crate::db::set_setting(&conn, SYNC_KEY, r#"{"a@example.com":"sometimes"}"#).unwrap();
         assert_eq!(sync_mode(&conn, "a@example.com").unwrap(), None);
         crate::db::set_setting(&conn, WRITING_KEY, "not json").unwrap();
-        assert!(writing_choices(&conn).unwrap().is_empty());
+        assert!(writing_choices_of(&conn, "google").unwrap().is_empty());
     }
 
     /// Stop syncing and switching to Copy once remove the account's sending entry, and keep the
@@ -1081,7 +1319,7 @@ mod tests {
     #[test]
     fn the_last_full_sync_is_kept_per_account() {
         let (_dir, conn) = store();
-        assert!(full_syncs(&conn).unwrap().is_empty());
+        assert!(full_syncs_of(&conn, "google").unwrap().is_empty());
         let at = |s: &str, skipped| FullSync {
             at: s.into(),
             skipped,
@@ -1093,7 +1331,7 @@ mod tests {
         )
         .unwrap();
         set_full_sync(&conn, "b@example.com", Some(at("2026-11-27T09:00:00Z", 0))).unwrap();
-        let all = full_syncs(&conn).unwrap();
+        let all = full_syncs_of(&conn, "google").unwrap();
         assert_eq!(
             all.get("a@example.com"),
             Some(&at("2026-11-28T10:00:00Z", 3))
@@ -1103,7 +1341,7 @@ mod tests {
             Some(&at("2026-11-27T09:00:00Z", 0))
         );
         set_full_sync(&conn, "a@example.com", None).unwrap();
-        let all = full_syncs(&conn).unwrap();
+        let all = full_syncs_of(&conn, "google").unwrap();
         assert_eq!(all.len(), 1);
         assert!(all.contains_key("b@example.com"));
     }
@@ -1174,7 +1412,7 @@ mod tests {
         )
         .unwrap();
         let held = format!("{READ} {WRITE}");
-        let scope_of = |email: &str| match email {
+        let scope_of = |a: Acct| match a.email {
             "live@example.com" => Some(Some(held.clone())),
             _ => None,
         };
@@ -1182,10 +1420,13 @@ mod tests {
         let shown = read.all(scope_of);
         // One account is the same answer as its row in the list, and an unknown one is none.
         assert_eq!(
-            read.one(" LIVE@example.com", scope_of).as_ref(),
+            read.one(Acct::google(" LIVE@example.com"), scope_of)
+                .as_ref(),
             shown.iter().find(|a| a.email == "live@example.com")
         );
-        assert!(read.one("nobody@example.com", scope_of).is_none());
+        assert!(read
+            .one(Acct::google("nobody@example.com"), scope_of)
+            .is_none());
         let by = |email: &str| shown.iter().find(|a| a.email == email).unwrap().clone();
         assert_eq!(
             shown.iter().map(|a| a.email.as_str()).collect::<Vec<_>>(),
@@ -1243,5 +1484,132 @@ mod tests {
         assert_eq!(json["mode"], "live");
         assert_eq!(json["sending"], "on");
         assert_eq!(serde_json::to_value(&stopped).unwrap()["mode"], Value::Null);
+    }
+
+    /// Two providers can hold one address. Every per-account setting sits under the provider's own
+    /// key, so the second provider's choices never read, overwrite or clear Google's, and Google's
+    /// stored keys and values are exactly what they were before a second provider existed.
+    #[test]
+    fn two_providers_at_one_address_never_share_a_setting() {
+        let (_dir, conn) = store();
+        let g = Acct::google("me@example.com");
+        let other = Acct::new(SECOND_PROVIDER, " Me@Example.com ");
+        set_sync_mode_for(&conn, g, Some(SyncMode::Once)).unwrap();
+        set_sync_mode_for(&conn, other, Some(SyncMode::Live)).unwrap();
+        set_writing_choice_for(&conn, other, Some(Choice::On)).unwrap();
+        mark_write_granted_for(&conn, other).unwrap();
+        set_full_sync_for(
+            &conn,
+            other,
+            Some(FullSync {
+                at: "2026-12-01T10:00:00Z".into(),
+                skipped: 2,
+            }),
+        )
+        .unwrap();
+        // Google's own keys hold Google's entry alone, in the shape they always had.
+        assert_eq!(
+            crate::db::get_setting(&conn, SYNC_KEY).unwrap().as_deref(),
+            Some(r#"{"me@example.com":"once"}"#)
+        );
+        assert_eq!(crate::db::get_setting(&conn, WRITING_KEY).unwrap(), None);
+        assert_eq!(
+            crate::db::get_setting(&conn, WRITE_GRANTED_KEY).unwrap(),
+            None
+        );
+        assert_eq!(crate::db::get_setting(&conn, COPIED_KEY).unwrap(), None);
+        assert!(!write_granted(&conn, "me@example.com").unwrap());
+        assert!(write_granted_for(&conn, other).unwrap());
+        assert_eq!(
+            sync_mode(&conn, "me@example.com").unwrap(),
+            Some(SyncMode::Once)
+        );
+        assert_eq!(sync_mode_for(&conn, other).unwrap(), Some(SyncMode::Live));
+        assert_eq!(writing_choice(&conn, "me@example.com").unwrap(), None);
+        assert_eq!(writing_choice_for(&conn, other).unwrap(), Some(Choice::On));
+        // Clearing the second provider's account leaves Google's.
+        settle_after_sign_out(&conn, "me@example.com", None).unwrap();
+        assert_eq!(sync_mode_for(&conn, other).unwrap(), Some(SyncMode::Live));
+        forget_write_grant_for(&conn, other).unwrap();
+        assert!(!write_granted_for(&conn, other).unwrap());
+        // A provider PM has no keys for is refused, never read as Google.
+        let unknown = Acct::new("nobody", "me@example.com");
+        assert!(sync_mode_for(&conn, unknown).is_err());
+        assert!(set_sync_mode_for(&conn, unknown, Some(SyncMode::Live)).is_err());
+    }
+
+    /// The connector row of an account belongs to its provider: the same address has two ids, and an
+    /// unknown provider's id is one no row has.
+    #[test]
+    fn a_connector_row_id_carries_its_provider() {
+        let g = source_id_for(Acct::google("Me@Example.com"));
+        let other = source_id_for(Acct::new(SECOND_PROVIDER, "Me@Example.com"));
+        assert_eq!(g, "gcontacts:me@example.com");
+        assert_eq!(other, "secondcontacts:me@example.com");
+        let unknown = source_id_for(Acct::new("nobody", "me@example.com"));
+        assert_ne!(unknown, g);
+        assert!(!unknown.starts_with("gcontacts:"));
+        assert_eq!(providers().collect::<Vec<_>>(), ["google", SECOND_PROVIDER]);
+    }
+
+    /// What Connectors shows keeps a provider's accounts apart: two accounts at one address are two
+    /// rows, each with its own mode, sending and link counts.
+    #[test]
+    fn the_accounts_list_keeps_two_providers_at_one_address_apart() {
+        let (_dir, conn) = store();
+        upsert_source(&conn, "me@example.com").unwrap();
+        set_sync_mode(&conn, "me@example.com", Some(SyncMode::Live)).unwrap();
+        // The second provider has no row but kept links and a mode of its own.
+        set_sync_mode_for(
+            &conn,
+            Acct::new(SECOND_PROVIDER, "me@example.com"),
+            Some(SyncMode::Once),
+        )
+        .unwrap();
+        conn.execute("INSERT INTO people(uid, display_name, sort_key) VALUES ('u1', 'Ann Example', 'ann example')", [])
+            .unwrap();
+        let person = conn.last_insert_rowid();
+        for (provider, n) in [("google", 1), (SECOND_PROVIDER, 3)] {
+            for i in 0..n {
+                conn.execute(
+                    "INSERT INTO person_sources(person_id, provider, account, external_id) \
+                     VALUES (?1, ?2, 'me@example.com', ?3)",
+                    params![person, provider, format!("{provider}/{i}")],
+                )
+                .unwrap();
+            }
+        }
+        let read = AccountsRead::read(&conn).unwrap();
+        let shown = read.all(|_| None);
+        let of = |provider: &str| {
+            shown
+                .iter()
+                .find(|a| a.provider == provider && a.email == "me@example.com")
+                .unwrap()
+        };
+        assert_eq!(shown.len(), 2);
+        assert_eq!(
+            (of("google").mode, of("google").links),
+            (Some(SyncMode::Live), 1)
+        );
+        assert_eq!(
+            (of(SECOND_PROVIDER).mode, of(SECOND_PROVIDER).links),
+            (Some(SyncMode::Once), 3)
+        );
+        // Only Google's has a row, so only it asked the keychain.
+        assert!(of("google").needs_reconnect);
+        assert!(!of(SECOND_PROVIDER).needs_reconnect);
+        assert_eq!(
+            read.one(Acct::new(SECOND_PROVIDER, "ME@example.com"), |_| None)
+                .map(|a| a.links),
+            Some(3)
+        );
+        assert!(read
+            .one(Acct::new("nobody", "me@example.com"), |_| None)
+            .is_none());
+        assert_eq!(
+            serde_json::to_value(of("google")).unwrap()["provider"],
+            "google"
+        );
     }
 }

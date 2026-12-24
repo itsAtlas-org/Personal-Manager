@@ -298,3 +298,14 @@ export function labelCoverage(rows: readonly { labels: readonly PersonLabelRef[]
   for (const [id, n] of counts) (n === rows.length ? all : some).add(id);
   return { all, some };
 }
+
+/** The labels the editor suggests that are also types the outside world has words for (vCard's
+ *  `TYPE`, Google's `type`). They are stored lowercase, as those words are, and shown capitalised. */
+const PREDEFINED_LABELS: readonly string[] = ["home", "work", "mobile"];
+
+/** A label as the screens say it: a predefined one capitalised whatever case it was stored in (an
+ *  older save kept "Home"), any other as the person wrote it. */
+export function labelWords(label: string): string {
+  const word = label.trim().toLowerCase();
+  return PREDEFINED_LABELS.includes(word) ? word.charAt(0).toUpperCase() + word.slice(1) : label;
+}

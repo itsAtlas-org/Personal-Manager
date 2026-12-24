@@ -232,12 +232,14 @@ pub struct MeetingAnswered {
 
 // --- the guest list ---------------------------------------------------------------------------------
 
-/// The addresses that are the user's own: every connected Google and Microsoft account's.
+/// The addresses that are the user's own: every connected account's that the user signs in to
+/// ([`crate::calendar::SIGNED_IN_PROVIDERS`]), never a subscription's.
 fn my_addresses(conn: &Connection) -> Result<HashSet<String>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(&format!(
         "SELECT DISTINCT account_email FROM connector_sources \
-          WHERE provider IN ('google', 'microsoft') AND account_email IS NOT NULL",
-    )?;
+          WHERE provider IN {} AND account_email IS NOT NULL",
+        crate::calendar::signed_in_providers_sql()
+    ))?;
     let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
     let mut mine = HashSet::new();
     for address in rows {

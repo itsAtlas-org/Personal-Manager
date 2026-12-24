@@ -371,6 +371,38 @@ fn a_repeated_uid_in_one_file_does_not_abort_the_import() {
     assert_eq!(again.added, 1);
 }
 
+/// An iCloud export holds each group as a card of its own (`X-ADDRESSBOOKSERVER-KIND:group`): the
+/// import adds its people and no person named after a group, and a second import adds nothing.
+#[test]
+fn an_apple_group_card_imports_as_nobody() {
+    let (_dir, conn) = store();
+    let vcf = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Book Club;;;;\r\nFN:Book Club\r\n\
+               X-ADDRESSBOOKSERVER-KIND:group\r\n\
+               X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:member-1\r\nUID:group-1\r\nEND:VCARD\r\n\
+               BEGIN:VCARD\r\nVERSION:3.0\r\nN:Example;Ramit;;;\r\nFN:Ramit Example\r\n\
+               UID:member-1\r\nEND:VCARD\r\n";
+    let result = import_text(&conn, vcf, &plain());
+    assert_eq!(result.added, 1);
+    assert_eq!(count(&conn, "SELECT COUNT(*) FROM people"), 1);
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT COUNT(*) FROM people WHERE display_name = 'Book Club'"
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT COUNT(*) FROM person_sources WHERE external_id = 'group-1'"
+        ),
+        0
+    );
+    let again = import_text(&conn, vcf, &plain());
+    assert_eq!(again.added, 0);
+    assert_eq!(count(&conn, "SELECT COUNT(*) FROM people"), 1);
+}
+
 #[test]
 fn a_folded_uid_resolves_to_the_survivor() {
     let (_dir, conn) = store();
@@ -756,6 +788,48 @@ fn a_label_cannot_inject_a_vcard_parameter() {
     // And it reads back as the label it was.
     let back = parse_vcf(vcf.as_bytes());
     assert!(back.cards[0] == card_of(&conn, id));
+}
+
+/// The suggestions the editor once saved capitalised are the same types as the lowercase ones PM
+/// saves now: both export as a `TYPE`, never as a custom `X-ABLabel`, and read back lowercase. A
+/// label of the user's own keeps its case.
+#[test]
+fn a_capitalised_suggestion_exports_as_its_type() {
+    let (_dir, conn) = store();
+    create_person(
+        &conn,
+        &PersonDraft {
+            details: vec![
+                d("email", "Home", "home@example.com"),
+                d("email", "work", "work@example.com"),
+                d("phone", "Mobile", "+44 7700 900101"),
+                d("phone", "WORK", "+44 20 7946 0105"),
+                d("address", "Home", "5 Plain Road\nLeeds"),
+                d("phone", "Godmother", "+44 20 7946 0106"),
+            ],
+            ..draft("Cap", "Example")
+        },
+    )
+    .unwrap();
+    let vcf = export_vcf(&conn, &all());
+    assert!(vcf.contains("EMAIL;TYPE=INTERNET,HOME:home@example.com\r\n"));
+    assert!(vcf.contains("EMAIL;TYPE=INTERNET,WORK:work@example.com\r\n"));
+    assert!(vcf.contains("TEL;TYPE=CELL:+44 7700 900101\r\n"));
+    assert!(vcf.contains("TEL;TYPE=WORK:+44 20 7946 0105\r\n"));
+    assert!(vcf.contains("ADR;TYPE=HOME:"));
+    assert!(vcf.contains("X-ABLabel:Godmother\r\n"));
+    assert!(!vcf.contains("X-ABLabel:Home") && !vcf.contains("X-ABLabel:Mobile"));
+    let back = parse_vcf(vcf.as_bytes());
+    let labels = |kind: &str| -> Vec<String> {
+        back.cards[0]
+            .details
+            .iter()
+            .filter(|x| x.kind == kind)
+            .map(|x| x.label.clone())
+            .collect()
+    };
+    assert_eq!(labels("email"), vec!["home", "work"]);
+    assert_eq!(labels("phone"), vec!["mobile", "work", "Godmother"]);
 }
 
 #[test]

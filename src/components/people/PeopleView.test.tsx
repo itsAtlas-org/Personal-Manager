@@ -77,7 +77,7 @@ function person(id: number, name: string, over: Partial<PersonRow> = {}): Person
     labels: [],
     starred: false,
     last_met: null,
-    google_state: null,
+    link_states: {},
     trashed_at: null,
     birthday: null,
     leap_day: null,

@@ -61,7 +61,7 @@ mod timeline_tests;
 #[cfg(test)]
 mod vcard_tests;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
@@ -432,8 +432,10 @@ pub struct PersonRow {
     pub labels: Vec<LabelRef>,
     pub starred: bool,
     pub last_met: Option<String>,
-    /// The state of the person's Google link (the first one), if any.
-    pub google_state: Option<String>,
+    /// The state of the person's link to each account provider (the first link of each), by
+    /// provider word: `{ "google": "linked" }`. A provider the person has no link to is absent, and
+    /// a vCard file's card is no link.
+    pub link_states: BTreeMap<String, String>,
     pub trashed_at: Option<String>,
     /// `YYYY-MM-DD` or `--MM-DD`: the list's upcoming-birthdays strip reads it without a second
     /// round trip per person.
@@ -1503,8 +1505,6 @@ fn query_rows(
     let sql = format!(
         "SELECT p.id, p.uid, p.display_name, p.starred, p.trashed_at, p.family_name, p.sort_key, \
                 {email}, {phone}, {company}, lm.last_met, \
-                (SELECT s.state FROM person_sources s \
-                  WHERE s.person_id = p.id AND s.provider = 'google' ORDER BY s.id LIMIT 1), \
                 p.birthday, p.leap_day \
            FROM people p \
            LEFT JOIN (SELECT ip.person_id AS pid, MAX(i.on_date) AS last_met \
@@ -1546,11 +1546,11 @@ fn query_rows(
                     labels: Vec::new(),
                     starred: r.get(3)?,
                     last_met: r.get(10)?,
-                    google_state: r.get(11)?,
+                    link_states: BTreeMap::new(),
                     trashed_at: r.get(4)?,
-                    born_on: r.get(12)?,
+                    born_on: r.get(11)?,
                     leap_day: r
-                        .get::<_, Option<String>>(13)?
+                        .get::<_, Option<String>>(12)?
                         .as_deref()
                         .and_then(LeapDay::from_word),
                 },
@@ -1587,10 +1587,33 @@ fn query_rows(
         by_person.entry(person).or_default().push(label);
     }
     drop(stmt);
+    // Each person's first link per provider, oldest row first, as the list's one-state-per-provider.
+    let mut links: HashMap<i64, BTreeMap<String, String>> = HashMap::new();
+    let mut stmt = conn.prepare(
+        "SELECT person_id, provider, state FROM person_sources \
+          WHERE person_id IS NOT NULL AND provider <> ?1 ORDER BY id",
+    )?;
+    let rows = stmt.query_map(params![PROVIDER_VCARD], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })?;
+    for row in rows {
+        let (person, provider, state) = row?;
+        links
+            .entry(person)
+            .or_default()
+            .entry(provider)
+            .or_insert(state);
+    }
+    drop(stmt);
     Ok(raws
         .into_iter()
         .map(|mut raw| {
             raw.row.labels = by_person.remove(&raw.row.id).unwrap_or_default();
+            raw.row.link_states = links.remove(&raw.row.id).unwrap_or_default();
             raw.row
         })
         .collect())
@@ -1972,7 +1995,8 @@ pub fn trash_people_in(tx: &Connection, ids: &[i64], google_delete: &[i64]) -> R
             return Err(refuse("That Google link doesn't belong to these people."));
         }
         // Nothing to delete at Google for a link that never reached it (or is already handled).
-        if provider == PROVIDER_GOOGLE && state == STATE_LINKED && has_external {
+        // (A vCard file's card has no account to delete at: only an account provider's link counts.)
+        if provider != PROVIDER_VCARD && state == STATE_LINKED && has_external {
             tx.execute(
                 "UPDATE person_sources SET state = ?2 WHERE id = ?1",
                 params![source_id, STATE_PENDING_DELETE],

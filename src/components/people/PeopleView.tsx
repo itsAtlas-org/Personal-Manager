@@ -96,7 +96,7 @@ import { PersonEditor } from "./PersonEditor";
 import { PersonRecord } from "./PersonRecord";
 import { SelectionBar } from "./SelectionBar";
 import { UndoStrip, useUndoNotices, useUndoShortcut } from "./UndoStrip";
-import { useContactsState } from "./useContactsState";
+import { sendingAddresses, useContactsState } from "./useContactsState";
 import { useContactsWrites } from "./useContactsWrites";
 import { usePeopleData } from "./usePeopleData";
 import { usePeopleDupes } from "./usePeopleDupes";
@@ -428,7 +428,7 @@ export function PeopleView({
    *  Undo, as before. A person who can't be read counts as having no such link, so nothing is
    *  ever offered, let alone sent, on a guess. */
   async function askTrash(targets: readonly PersonRow[]) {
-    const linked = targets.filter((r) => r.google_state !== null);
+    const linked = targets.filter((r) => r.link_states.google !== undefined);
     if (contacts.sending.length === 0 || linked.length === 0) {
       void toTrash(targets);
       return;
@@ -439,7 +439,9 @@ export function PeopleView({
       sources = people.flatMap((p) =>
         (p?.sources ?? []).filter(
           (s) =>
-            s.provider === "google" && s.state === "linked" && contacts.isSendingFor(s.account),
+            s.provider === "google" &&
+            s.state === "linked" &&
+            contacts.isSendingFor(s.provider, s.account),
         ),
       );
     } catch {
@@ -1065,7 +1067,13 @@ export function PeopleView({
           {contacts.statuses
             .filter((s) => s.signed_out)
             .map((s) => (
-              <Callout key={s.account} tone="warning" variant="strip" size="sm" body="ink">
+              <Callout
+                key={`${s.provider}:${s.account}`}
+                tone="warning"
+                variant="strip"
+                size="sm"
+                body="ink"
+              >
                 <span data-help="connectors-google-multiaccount">{signedOutNotice(s.account)}</span>{" "}
                 {onOpenContactsSettings && (
                   <Button
@@ -1279,7 +1287,7 @@ export function PeopleView({
           dropAccounts
             .filter((a) => !a.sending)
             .map((a) => (
-              <p key={a.account} className="mt-2 text-sm text-ink2">
+              <p key={`${a.provider}:${a.account}`} className="mt-2 text-sm text-ink2">
                 {labelStaysWords(dropping.name, a.account)}
               </p>
             ))}
@@ -1305,7 +1313,7 @@ export function PeopleView({
       {importing && (
         <ImportVcardDialog
           labels={data.labels}
-          googleAccounts={contacts.sending}
+          googleAccounts={sendingAddresses(contacts, "google")}
           onClose={() => setImporting(false)}
           onReview={() => {
             // The import has announced its change; read the snapshot now rather than wait for it.
@@ -1355,7 +1363,7 @@ export function PeopleView({
         <PersonEditor
           person={editor.person}
           section={editor.section}
-          googleAccounts={contacts.sending}
+          googleAccounts={sendingAddresses(contacts, "google")}
           onClose={() => setEditor(null)}
           onSaved={saved}
         />

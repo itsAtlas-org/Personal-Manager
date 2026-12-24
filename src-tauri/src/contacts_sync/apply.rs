@@ -23,7 +23,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use super::groups::LabelMap;
 use super::matching::{self, Index, Match, SourceRow};
-use crate::contacts_accounts::PROVIDER;
+use crate::contacts_accounts::Acct;
 use crate::error::{Error, Result};
 use crate::ingest::iso_now;
 use crate::people::card::{Card, CardDetail};
@@ -55,7 +55,7 @@ impl Stats {
 
 /// What a pass carries from one page to the next.
 pub struct Ctx<'a> {
-    pub acct: &'a str,
+    pub acct: Acct<'a>,
     /// An instant for the rows this pass writes (`ingest::iso_now`'s shape).
     pub now: String,
     /// This account's groups by resource name, to the name of the PM label each is (and the labels
@@ -375,8 +375,8 @@ fn merge_contact_full(
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, CASE WHEN ?9 THEN ?10 END, ?10)",
                 params![
                     person_id,
-                    PROVIDER,
-                    ctx.acct,
+                    ctx.acct.provider,
+                    ctx.acct.email,
                     m.resource_name,
                     m.etag,
                     snapshot,
@@ -490,8 +490,8 @@ fn create_person(tx: &Connection, ctx: &mut Ctx<'_>, m: &Mapped) -> Result<Effec
                 state, synced_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             id,
-            PROVIDER,
-            ctx.acct,
+            ctx.acct.provider,
+            ctx.acct.email,
             m.resource_name,
             m.etag,
             snapshot,
@@ -811,13 +811,16 @@ pub fn mark_absent_gone(tx: &Connection, ctx: &mut Ctx<'_>) -> Result<usize> {
           WHERE provider = ?1 AND account = ?2 AND state = ?3 AND person_id IS NOT NULL",
     )?;
     let linked = stmt
-        .query_map(params![PROVIDER, ctx.acct, STATE_LINKED], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, Option<String>>(1)?,
-                r.get::<_, Option<String>>(2)?,
-            ))
-        })?
+        .query_map(
+            params![ctx.acct.provider, ctx.acct.email, STATE_LINKED],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            },
+        )?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     drop(stmt);
     let mut marked = 0;

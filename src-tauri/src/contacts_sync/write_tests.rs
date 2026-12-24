@@ -18,10 +18,11 @@ use super::fake::{error_body, Answer, Script, Step};
 use super::outbound;
 use super::pass::{sync_account, Ctl, End, Stop};
 use super::test_support::{
-    changed, contact, groups_page, in_groups, linked_store, page, user_group, TestStore, ACCT,
+    changed, contact, groups_page, in_groups, linked_store, page, user_group, TestStore, ACCOUNT,
+    ACCT,
 };
 use crate::calendar_editing::Choice;
-use crate::contacts_accounts;
+use crate::contacts_accounts::{self, Acct};
 use crate::google::CONTACTS_SCOPE;
 use crate::people::{self, outbox, DetailDraft, Person, PersonDraft};
 use crate::people_google::plan::Verb;
@@ -150,7 +151,7 @@ impl Env {
     /// One pass, sending, at `now`.
     async fn pass(&self, steps: Vec<Step>, now: DateTime<Utc>) -> (End, Script) {
         let script = Script::new(steps);
-        let end = sync_account(&self.store, &script, ACCT, &ctl_at(now)).await;
+        let end = sync_account(&self.store, &script, ACCOUNT, &ctl_at(now)).await;
         (end, script)
     }
 
@@ -163,7 +164,7 @@ impl Env {
         let end = sync_account(
             &self.store,
             &script,
-            ACCT,
+            ACCOUNT,
             &Ctl {
                 now: long_ago(),
                 force_full: false,
@@ -295,7 +296,7 @@ async fn star_labels_and_merges_mark_the_link_and_the_syncs_own_apply_never_does
             )),
         ),
     ]);
-    let end = sync_account(&env.store, &script, ACCT, &ctl_at(Utc::now())).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert!(
@@ -403,6 +404,63 @@ async fn an_edit_goes_out_as_one_update_that_keeps_what_pm_does_not_model() {
     assert!(snapshot.contains("alex.new@example.com"));
 }
 
+/// The whole road of a capitalised label: PM holds "Mobile" (what its editor once saved), the label
+/// is edited, the update goes out with Google's own `mobile`, Google's answer comes back, and the
+/// next pass has nothing to send and nothing to ask.
+#[tokio::test]
+async fn a_capitalised_predefined_label_goes_out_as_googles_word_and_then_settles() {
+    let number = "+44 7700 900101";
+    let with_phone = |ty: &str| {
+        let mut p = alex();
+        p["phoneNumbers"] = json!([{ "value": number, "type": ty }]);
+        p
+    };
+    let env = env();
+    env.seed(vec![with_phone("work")]).await;
+    let id = env.person("people/c1");
+    env.edit(id, |d| {
+        let phone = d.details.iter_mut().find(|x| x.kind == "phone").unwrap();
+        phone.label = "Mobile".into();
+    });
+    assert!(env.dirty("people/c1"));
+
+    let answer = changed(with_phone("work"), 2, |p| {
+        p["phoneNumbers"][0]["type"] = json!("mobile")
+    });
+    let (end, script) = env
+        .pass(
+            then(vec![
+                Step::get("people/c1", Answer::Json(with_phone("work"))),
+                Step::update("people/c1", "phoneNumbers", Answer::Json(answer))
+                    .body("/phoneNumbers/0/type", json!("mobile"))
+                    .body("/phoneNumbers/0/value", json!(number)),
+            ]),
+            Utc::now(),
+        )
+        .await;
+    assert_eq!(end.stop, None);
+    script.finished();
+    assert_eq!(end.report.sent, 1);
+    assert!(!env.dirty("people/c1"));
+    assert_eq!(
+        env.n("SELECT COALESCE(json_array_length(conflicts), 0) FROM person_sources"),
+        0
+    );
+
+    // Nothing more goes out, and no "Changes to check" question appears for Mobile against mobile.
+    let (end, script) = env.pass(tail(), Utc::now()).await;
+    assert_eq!(end.stop, None);
+    script.finished();
+    assert_eq!((end.report.sent, end.report.send_failed), (0, 0));
+    assert!(!env.dirty("people/c1"));
+    assert_eq!(
+        env.n("SELECT COALESCE(json_array_length(conflicts), 0) FROM person_sources"),
+        0
+    );
+    let c = env.run(|c| super::status::changes(c, None).unwrap());
+    assert!(c.is_empty(), "no change left to check");
+}
+
 #[tokio::test]
 async fn nothing_is_sent_unless_the_account_is_sending() {
     let env = env();
@@ -420,7 +478,7 @@ async fn nothing_is_sent_unless_the_account_is_sending() {
     let script = Script::new(tail());
     let mut ctl = ctl_at(Utc::now());
     ctl.scope = Some(crate::google::CONTACTS_READONLY_SCOPE.to_string());
-    let end = sync_account(&env.store, &script, ACCT, &ctl).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert!(env.dirty("people/c1"));
@@ -532,7 +590,7 @@ async fn a_merge_made_while_the_pass_runs_is_held_before_its_send() {
     let script = Script::new(tail());
     let ctl = ctl_at(Utc::now());
     assert!(ctl.held.is_empty());
-    let end = sync_account(&env.store, &script, ACCT, &ctl).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(end.report.sent, 0);
@@ -548,7 +606,7 @@ async fn nothing_is_sent_while_a_merge_undo_strip_is_showing() {
     let script = Script::new(tail());
     let mut ctl = ctl_at(Utc::now());
     ctl.held = vec![id];
-    let end = sync_account(&env.store, &script, ACCT, &ctl).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert!(env.dirty("people/c1"));
@@ -591,7 +649,7 @@ async fn a_bulk_merge_marks_every_link_and_nothing_is_sent_until_its_undo_has_go
     let mut ctl = ctl_at(Utc::now());
     ctl.held = shelf.held_people(epoch, shown_at + Wait::from_secs(1));
     assert!(!ctl.held.is_empty());
-    let end = sync_account(&env.store, &script, ACCT, &ctl).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(end.report.sent, 0);
@@ -612,7 +670,7 @@ async fn a_bulk_merge_marks_every_link_and_nothing_is_sent_until_its_undo_has_go
             .body("/phoneNumbers/0/value", json!("555-0101")),
         Step::get("people/c3", Answer::Json(twin)),
     ]));
-    let end = sync_account(&env.store, &script, ACCT, &ctl).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     // Both marks are settled; the script allows one update only, so the second contact was read and
@@ -836,12 +894,14 @@ async fn forgetting_an_accounts_links_drops_its_owed_label_ops_and_pm_only_entri
     let source = env.source("people/c1");
     env.run(|c| people::rename_label(c, label, "Bouldering").unwrap());
     env.run(|c| outbox::add_pm_only(c, source, &["birthday".to_string()]).unwrap());
-    assert_eq!(env.run(|c| outbox::label_ops(c, ACCT).unwrap()).len(), 1);
+    assert_eq!(env.run(|c| outbox::label_ops(c, ACCOUNT).unwrap()).len(), 1);
     assert!(!env
         .run(|c| outbox::pm_only_fields(c, source).unwrap())
         .is_empty());
-    env.tx(|tx| people::sources::forget_account_links_in(tx, ACCT));
-    assert!(env.run(|c| outbox::label_ops(c, ACCT).unwrap()).is_empty());
+    env.tx(|tx| people::sources::forget_account_links_in(tx, ACCOUNT));
+    assert!(env
+        .run(|c| outbox::label_ops(c, ACCOUNT).unwrap())
+        .is_empty());
     assert!(env
         .run(|c| outbox::pm_only_fields(c, source).unwrap())
         .is_empty());
@@ -869,7 +929,7 @@ fn new_person(env: &Env, given: &str) -> i64 {
 }
 
 fn waiting_create(env: &Env, person: i64) -> i64 {
-    env.tx(|tx| outbox::add_pending_create(tx, person, ACCT));
+    env.tx(|tx| outbox::add_pending_create(tx, person, ACCOUNT));
     env.run(|c| {
         c.query_row(
             "SELECT id FROM person_sources WHERE person_id = ?1 AND state = 'pending_create'",
@@ -999,12 +1059,12 @@ async fn a_listing_taken_too_soon_after_a_create_does_not_count_as_having_looked
     .with_timezone(&Utc);
     let listed_at = |when: DateTime<Utc>| {
         env.run(|c| {
-            let mut cur = super::cursor::load(c, ACCT).unwrap();
+            let mut cur = super::cursor::load(c, ACCOUNT).unwrap();
             cur.full_at = Some(when.to_rfc3339());
-            super::cursor::store(c, ACCT, &cur).unwrap();
+            super::cursor::store(c, ACCOUNT, &cur).unwrap();
         })
     };
-    let due = |now: DateTime<Utc>| env.run(|c| outbound::lost_create_due(c, ACCT, now).unwrap());
+    let due = |now: DateTime<Utc>| env.run(|c| outbound::lost_create_due(c, ACCOUNT, now).unwrap());
     let later = sent + Duration::minutes(20);
 
     // Some other full listing, five minutes after the send: Google's feed may not have it yet.
@@ -1155,7 +1215,7 @@ async fn a_retry_that_creates_two_contacts_makes_one_new_person() {
     let end = sync_account(
         &env.store,
         &script,
-        ACCT,
+        ACCOUNT,
         &ctl_at(at + Duration::minutes(2)),
     )
     .await;
@@ -1217,7 +1277,7 @@ async fn a_ticked_delete_survives_a_failed_send_and_never_returns() {
         Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
         Step::since("s0", Answer::Json(page(vec![alex()], None, Some("s0")))),
     ]);
-    let end = sync_account(&env.store, &script, ACCT, &ctl_at(Utc::now())).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(
@@ -1271,7 +1331,7 @@ async fn switching_off_a_pending_create_never_relinks_a_late_contact() {
     let source = waiting_create(&env, id);
     let ident = ident_of(&env, id);
     // Not yet sent: simply dropped.
-    env.tx(|tx| answers::switch_person(tx, id, ACCT, false, false));
+    env.tx(|tx| answers::switch_person(tx, id, ACCOUNT, false, false));
     assert_eq!(env.n("SELECT COUNT(*) FROM person_sources"), 0);
     // Sent (the answer lost), then switched off: local only, with no id.
     let source = {
@@ -1281,7 +1341,7 @@ async fn switching_off_a_pending_create_never_relinks_a_late_contact() {
     let (end, script) = env.pass(vec![Step::create(Answer::Lost)], Utc::now()).await;
     assert_eq!(end.stop, Some(Stop::Offline));
     script.finished();
-    env.tx(|tx| answers::switch_person(tx, id, ACCT, false, false));
+    env.tx(|tx| answers::switch_person(tx, id, ACCOUNT, false, false));
     assert_eq!(
         env.text(&format!(
             "SELECT state FROM person_sources WHERE id = {source}"
@@ -1297,7 +1357,7 @@ async fn switching_off_a_pending_create_never_relinks_a_late_contact() {
             Answer::Json(page(vec![created(7, "Nia", &ident)], None, Some("s0"))),
         ),
     ]);
-    let end = sync_account(&env.store, &script, ACCT, &ctl_at(Utc::now())).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(env.state("people/c7"), "local_only");
@@ -1309,7 +1369,7 @@ async fn a_switched_back_on_person_sends_what_changed_meanwhile() {
     let env = env();
     env.seed(vec![alex()]).await;
     let id = env.person("people/c1");
-    env.tx(|tx| answers::switch_person(tx, id, ACCT, false, false));
+    env.tx(|tx| answers::switch_person(tx, id, ACCOUNT, false, false));
     assert_eq!(env.state("people/c1"), "local_only");
     // An edit while off is not marked (the link is off), and a pass sends nothing.
     env.edit(id, new_email);
@@ -1318,7 +1378,7 @@ async fn a_switched_back_on_person_sends_what_changed_meanwhile() {
     assert_eq!(end.stop, None);
     script.finished();
 
-    env.tx(|tx| answers::switch_person(tx, id, ACCT, true, false));
+    env.tx(|tx| answers::switch_person(tx, id, ACCOUNT, true, false));
     assert_eq!(env.state("people/c1"), "linked");
     assert!(env.dirty("people/c1"));
     let a2 = changed(alex(), 2, |p| {
@@ -1343,8 +1403,8 @@ async fn switching_on_a_local_only_person_never_creates_a_second_contact() {
     let env = env();
     env.seed(vec![alex()]).await;
     let id = env.person("people/c1");
-    env.tx(|tx| answers::switch_person(tx, id, ACCT, false, false));
-    env.tx(|tx| answers::switch_person(tx, id, ACCT, true, false));
+    env.tx(|tx| answers::switch_person(tx, id, ACCOUNT, false, false));
+    env.tx(|tx| answers::switch_person(tx, id, ACCOUNT, true, false));
     assert_eq!(env.n("SELECT COUNT(*) FROM person_sources"), 1);
     assert_eq!(env.state("people/c1"), "linked");
 }
@@ -1384,9 +1444,9 @@ async fn a_switch_off_tick_is_cancelled_by_switching_back_on() {
     let env = env();
     env.seed(vec![alex()]).await;
     let id = env.person("people/c1");
-    env.tx(|tx| answers::switch_person(tx, id, ACCT, false, true));
+    env.tx(|tx| answers::switch_person(tx, id, ACCOUNT, false, true));
     assert_eq!(env.state("people/c1"), "pending_delete");
-    env.tx(|tx| answers::switch_person(tx, id, ACCT, true, false));
+    env.tx(|tx| answers::switch_person(tx, id, ACCOUNT, true, false));
     assert_eq!(env.state("people/c1"), "linked");
     assert!(env.dirty("people/c1"));
     assert_eq!(
@@ -1415,7 +1475,7 @@ async fn a_restored_person_switched_back_on_gets_a_new_contact() {
     script.finished();
     env.run(|c| people::restore_people(c, &[id]).unwrap());
     // No link left but the tombstone: switching on adds a waiting create beside it.
-    env.tx(|tx| answers::switch_person(tx, id, ACCT, true, false));
+    env.tx(|tx| answers::switch_person(tx, id, ACCOUNT, true, false));
     assert_eq!(
         env.n("SELECT COUNT(*) FROM person_sources WHERE state = 'ignored'"),
         1
@@ -1443,7 +1503,7 @@ async fn a_lost_create_after_a_confirmed_delete_still_links() {
         .await;
     script.finished();
     env.run(|c| people::restore_people(c, &[id]).unwrap());
-    env.tx(|tx| answers::switch_person(tx, id, ACCT, true, false));
+    env.tx(|tx| answers::switch_person(tx, id, ACCOUNT, true, false));
     let ident = ident_of(&env, id);
     let (end, script) = env.pass(vec![Step::create(Answer::Lost)], Utc::now()).await;
     assert_eq!(end.stop, Some(Stop::Offline));
@@ -1456,7 +1516,7 @@ async fn a_lost_create_after_a_confirmed_delete_still_links() {
         Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
         Step::since("s0", Answer::Json(page(vec![found], None, Some("s0")))),
     ]);
-    let end = sync_account(&env.store, &script, ACCT, &ctl_at(Utc::now())).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(env.state("people/c9"), "linked");
@@ -1478,7 +1538,7 @@ async fn gone_contact(env: &Env) -> (i64, i64) {
             )),
         ),
     ]);
-    let end = sync_account(&env.store, &script, ACCT, &ctl_at(Utc::now())).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(env.state("people/c1"), "gone");
@@ -1496,7 +1556,7 @@ async fn keep_in_pm_only_turns_gone_into_a_tombstone() {
         Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
         Step::since("s0", Answer::Json(page(vec![alex()], None, Some("s0")))),
     ]);
-    let end = sync_account(&env.store, &script, ACCT, &ctl_at(Utc::now())).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(env.state("people/c1"), "ignored");
@@ -1619,7 +1679,7 @@ async fn linked_label_with(env: &Env, name: &str, id: &str, contacts: Vec<Value>
     let end = sync_account(
         &env.store,
         &script,
-        ACCT,
+        ACCOUNT,
         &Ctl {
             now: long_ago(),
             force_full: false,
@@ -1682,7 +1742,9 @@ async fn a_label_rename_goes_through_group_update_and_a_delete_never_deletes_peo
         .await;
     assert_eq!(end.stop, None);
     script.finished();
-    assert!(env.run(|c| outbox::label_ops(c, ACCT).unwrap()).is_empty());
+    assert!(env
+        .run(|c| outbox::label_ops(c, ACCOUNT).unwrap())
+        .is_empty());
 }
 
 #[tokio::test]
@@ -1695,7 +1757,10 @@ async fn deleting_a_label_with_sending_off_names_the_account() {
     assert_eq!((named[0].acct.as_str(), named[0].sending), (ACCT, false));
     env.run(|c| people::delete_label(c, label).unwrap());
     assert_eq!(env.n("SELECT COUNT(*) FROM contact_labels"), 0);
-    assert_eq!(env.run(|c| outbox::label_deletes_owed(c, ACCT).unwrap()), 1);
+    assert_eq!(
+        env.run(|c| outbox::label_deletes_owed(c, ACCOUNT).unwrap()),
+        1
+    );
     // With sending on, the account reads as sending.
     let env2 = self::env();
     let label2 = linked_label(&env2, "Climbing", "77").await;
@@ -1718,11 +1783,13 @@ async fn a_label_that_comes_back_before_sending_is_on_is_not_deleted_afterwards(
     ]);
     let mut ctl = ctl_at(Utc::now());
     ctl.scope = None;
-    let end = sync_account(&env.store, &script, ACCT, &ctl).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(env.n("SELECT COUNT(*) FROM contact_labels"), 1);
-    assert!(env.run(|c| outbox::label_ops(c, ACCT).unwrap()).is_empty());
+    assert!(env
+        .run(|c| outbox::label_ops(c, ACCOUNT).unwrap())
+        .is_empty());
 }
 
 #[tokio::test]
@@ -1737,14 +1804,16 @@ async fn the_label_answers_retire_their_notes() {
     ]);
     let mut ctl = ctl_at(Utc::now());
     ctl.scope = None;
-    let end = sync_account(&env.store, &script, ACCT, &ctl).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(
         env.run(|c| super::status::changes(c, None).unwrap().len()),
         1
     );
-    env.tx(|tx| answers::answer_label_deleted(tx, ACCT, label, LabelDeletedAnswer::KeepInPmOnly));
+    env.tx(|tx| {
+        answers::answer_label_deleted(tx, ACCOUNT, label, LabelDeletedAnswer::KeepInPmOnly)
+    });
     assert_eq!(
         env.run(|c| super::status::changes(c, None).unwrap().len()),
         0
@@ -1771,7 +1840,7 @@ async fn a_google_rename_onto_another_label_is_kept_or_merged() {
     ]);
     let mut ctl = ctl_at(Utc::now());
     ctl.scope = None;
-    let end = sync_account(&env.store, &script, ACCT, &ctl).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     let items = env.run(|c| super::status::changes(c, None).unwrap());
@@ -1784,12 +1853,12 @@ async fn a_google_rename_onto_another_label_is_kept_or_merged() {
             ..
         }
     ));
-    env.tx(|tx| answers::answer_label_collision(tx, ACCT, label, CollisionAnswer::KeepPmName));
+    env.tx(|tx| answers::answer_label_collision(tx, ACCOUNT, label, CollisionAnswer::KeepPmName));
     assert_eq!(
         env.run(|c| super::status::changes(c, None).unwrap().len()),
         0
     );
-    assert_eq!(env.run(|c| outbox::label_ops(c, ACCT).unwrap()).len(), 1);
+    assert_eq!(env.run(|c| outbox::label_ops(c, ACCOUNT).unwrap()).len(), 1);
     let renamed =
         json!({ "resourceName": "contactGroups/77", "etag": "ge77c", "name": "Climbing" });
     let (end, script) = env
@@ -1828,10 +1897,10 @@ async fn a_google_rename_onto_another_label_is_kept_or_merged() {
     ]);
     let mut ctl = ctl_at(Utc::now());
     ctl.scope = None;
-    let end = sync_account(&env.store, &script, ACCT, &ctl).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
-    env.tx(|tx| answers::answer_label_collision(tx, ACCT, label, CollisionAnswer::MergeThem));
+    env.tx(|tx| answers::answer_label_collision(tx, ACCOUNT, label, CollisionAnswer::MergeThem));
     assert_eq!(env.n("SELECT COUNT(*) FROM contact_labels"), 1);
     assert_eq!(
         env.n(&format!(
@@ -1958,7 +2027,7 @@ async fn a_rename_that_meets_a_stale_group_etag_survives_the_group_read_and_goes
         Some("Bouldering"),
         "the group read didn't undo PM's rename"
     );
-    assert_eq!(env.run(|c| outbox::label_ops(c, ACCT).unwrap()).len(), 1);
+    assert_eq!(env.run(|c| outbox::label_ops(c, ACCOUNT).unwrap()).len(), 1);
     assert_eq!(
         env.text("SELECT etag FROM label_sources").as_deref(),
         Some("ge77x")
@@ -1980,7 +2049,9 @@ async fn a_rename_that_meets_a_stale_group_etag_survives_the_group_read_and_goes
         .await;
     assert_eq!(end.stop, None);
     script.finished();
-    assert!(env.run(|c| outbox::label_ops(c, ACCT).unwrap()).is_empty());
+    assert!(env
+        .run(|c| outbox::label_ops(c, ACCOUNT).unwrap())
+        .is_empty());
 
     // A group Google really renamed still wins over a rename PM owed.
     let env = self::env();
@@ -1994,14 +2065,16 @@ async fn a_rename_that_meets_a_stale_group_etag_survives_the_group_read_and_goes
         Step::groups_since("gt0", Answer::Json(groups_page(vec![theirs], Some("gt0")))),
         Step::since("s0", Answer::Json(page(vec![], None, Some("s0")))),
     ]);
-    let end = sync_account(&env.store, &script, ACCT, &ctl).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(
         env.text("SELECT name FROM contact_labels").as_deref(),
         Some("Scrambling")
     );
-    assert!(env.run(|c| outbox::label_ops(c, ACCT).unwrap()).is_empty());
+    assert!(env
+        .run(|c| outbox::label_ops(c, ACCOUNT).unwrap())
+        .is_empty());
 }
 
 #[tokio::test]
@@ -2019,7 +2092,7 @@ async fn a_rename_of_a_label_adopted_with_another_case_survives_a_group_etag_cha
     let end = sync_account(
         &env.store,
         &script,
-        ACCT,
+        ACCOUNT,
         &Ctl {
             now: long_ago(),
             force_full: false,
@@ -2041,7 +2114,7 @@ async fn a_rename_of_a_label_adopted_with_another_case_survives_a_group_etag_cha
     ]);
     let mut ctl = ctl_at(Utc::now());
     ctl.scope = None;
-    let end = sync_account(&env.store, &script, ACCT, &ctl).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(
@@ -2049,7 +2122,7 @@ async fn a_rename_of_a_label_adopted_with_another_case_survives_a_group_etag_cha
         Some("Bouldering"),
         "a case-different group name is not Google renaming the group"
     );
-    assert_eq!(env.run(|c| outbox::label_ops(c, ACCT).unwrap()).len(), 1);
+    assert_eq!(env.run(|c| outbox::label_ops(c, ACCOUNT).unwrap()).len(), 1);
 }
 
 #[tokio::test]
@@ -2063,13 +2136,15 @@ async fn a_label_kept_in_pm_only_stays_with_the_people_who_carry_it() {
     ]);
     let mut ctl = ctl_at(Utc::now());
     ctl.scope = None;
-    let end = sync_account(&env.store, &script, ACCT, &ctl).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
-    env.tx(|tx| answers::answer_label_deleted(tx, ACCT, label, LabelDeletedAnswer::KeepInPmOnly));
+    env.tx(|tx| {
+        answers::answer_label_deleted(tx, ACCOUNT, label, LabelDeletedAnswer::KeepInPmOnly)
+    });
     // No group holds it any more, but the merge still reads it as PM's, so a snapshot taken while
     // the group stood can't read as Google taking it off everyone.
-    let held = env.run(|c| super::groups::label_map(c, ACCT).unwrap().held);
+    let held = env.run(|c| super::groups::label_map(c, ACCOUNT).unwrap().held);
     assert!(held.contains(&crate::people::fold::fold_key("Climbing")));
 }
 
@@ -2089,7 +2164,7 @@ async fn conflicted(env: &Env) -> (i64, i64, ConflictRef) {
     ]);
     let mut ctl = ctl_at(Utc::now());
     ctl.scope = None;
-    let end = sync_account(&env.store, &script, ACCT, &ctl).await;
+    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     let c: Vec<super::status::ChangeItem> = env.run(|c| super::status::changes(c, None).unwrap());
@@ -2198,12 +2273,12 @@ async fn the_waiting_changes_confirm_counts_pending_deletes() {
     env.edit(a, new_email);
     let source = env.source("people/c2");
     env.run(|c| people::trash_people(c, &[b], &[source]).unwrap());
-    let waiting = env.run(|c| outbound::waiting_counts(c, ACCT).unwrap());
+    let waiting = env.run(|c| outbound::waiting_counts(c, ACCOUNT).unwrap());
     // One person with changes, and one contact to delete: the delete is not also a person.
     assert_eq!((waiting.changes, waiting.deletes), (1, 1));
     // Nothing waiting for an account with nothing owed.
     assert_eq!(
-        env.run(|c| outbound::waiting_counts(c, "other@example.com").unwrap()),
+        env.run(|c| outbound::waiting_counts(c, Acct::google("other@example.com")).unwrap()),
         outbound::Waiting {
             changes: 0,
             deletes: 0,
@@ -2231,7 +2306,7 @@ async fn the_waiting_changes_confirm_counts_people_not_links() {
         env.n("SELECT COUNT(*) FROM person_sources WHERE dirty_at IS NOT NULL"),
         3
     );
-    let waiting = env.run(|c| outbound::waiting_counts(c, ACCT).unwrap());
+    let waiting = env.run(|c| outbound::waiting_counts(c, ACCOUNT).unwrap());
     assert_eq!((waiting.changes, waiting.deletes), (2, 0));
 }
 
@@ -2248,7 +2323,7 @@ async fn label_changes_are_counted_apart_from_people_and_contacts() {
     let end = sync_account(
         &env.store,
         &script,
-        ACCT,
+        ACCOUNT,
         &Ctl {
             now: long_ago(),
             force_full: false,
@@ -2273,7 +2348,7 @@ async fn label_changes_are_counted_apart_from_people_and_contacts() {
     let (renamed, deleted) = (id_of("Climbing"), id_of("Chess"));
     env.run(|c| people::rename_label(c, renamed, "Bouldering").unwrap());
     env.run(|c| people::delete_label(c, deleted).unwrap());
-    let waiting = env.run(|c| outbound::waiting_counts(c, ACCT).unwrap());
+    let waiting = env.run(|c| outbound::waiting_counts(c, ACCOUNT).unwrap());
     assert_eq!(
         (
             waiting.changes,

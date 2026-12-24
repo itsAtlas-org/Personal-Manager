@@ -320,6 +320,27 @@ fn a_label_google_has_no_place_for_is_not_an_edit() {
     }
 }
 
+/// PM's editor once saved "Mobile", where Google's own type is `mobile`: after a send the two sides
+/// hold the same label in different case, and that is no change, no send and no question, whichever
+/// side the old spelling is on. The merge compares labels folded, so an old capitalised label stays
+/// until it is edited and never loops.
+#[test]
+fn a_label_in_another_case_is_the_same_label() {
+    let number = "+44 7700 900101";
+    let old = card(&[d("phone", "Mobile", number)]);
+    let new = card(&[d("phone", "mobile", number)]);
+    // PM still holds the old spelling, Google (and the snapshot taken from it) the lowercase one.
+    quiet(&run(&new, &old, &["x"], &new, &[]), "old PM label");
+    // The snapshot holds the old spelling PM sent, and Google answers with its own word.
+    quiet(&run(&old, &old, &["x"], &new, &[]), "Google's own word");
+    quiet(&run(&old, &new, &["x"], &old, &[]), "PM saved it lowercase");
+    // A real change to the label is still one: PM moves a number from Mobile to Work.
+    let work = card(&[d("phone", "work", number)]);
+    let o = run(&new, &work, &["x"], &new, &[]);
+    assert!(o.conflicts.is_empty());
+    assert_eq!(o.send.len(), 1, "a different label is a change to send");
+}
+
 #[test]
 fn a_single_value_follows_whoever_changed_it() {
     let base = card(&[]);

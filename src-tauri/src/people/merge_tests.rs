@@ -17,6 +17,7 @@ use super::tests::{
     add_meeting, add_source, count, detail, draft, leapling, person, store, stored_leap, text,
 };
 use super::*;
+use crate::contacts_accounts::{Acct, AcctKey};
 
 fn with(given: &str, family: &str, details: Vec<DetailDraft>) -> PersonDraft {
     PersonDraft {
@@ -1147,8 +1148,9 @@ fn google_link(
     .unwrap();
 }
 
-fn sending(accts: &[&str]) -> Vec<String> {
-    accts.iter().map(|a| a.to_string()).collect()
+/// The Google accounts that are sending, by address.
+fn sending(accts: &[&str]) -> Vec<AcctKey> {
+    accts.iter().map(|a| Acct::google(a).key()).collect()
 }
 
 #[test]
@@ -1191,7 +1193,7 @@ fn a_merge_preview_counts_the_google_links_it_would_update() {
     add_source(&conn, b, "vcard", Some("card-1"), "linked", None);
 
     let count_with =
-        |sending: &[String]| merge::preview(&conn, a, b, sending).unwrap().google_links;
+        |sending: &[AcctKey]| merge::preview(&conn, a, b, sending).unwrap().google_links;
     assert_eq!(
         count_with(&sending(&["me@example.com", "other@example.com"])),
         3

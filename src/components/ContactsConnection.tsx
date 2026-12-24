@@ -53,7 +53,7 @@ import {
   Toggle,
 } from "./ui";
 import { GoogleGrantNote } from "./GoogleGrantNote";
-import { useContactsState } from "./people/useContactsState";
+import { statusOf as statusIn, useContactsState } from "./people/useContactsState";
 import { useContactsWrites } from "./people/useContactsWrites";
 import { CONNECTOR_ANCHORS } from "./settings/registry";
 
@@ -94,7 +94,7 @@ export function ContactsConnection({
   const [linkingMode, setLinkingMode] = useState<ContactsMode | null>(null);
 
   const { accounts, statuses, loaded } = contacts;
-  const statusOf = (email: string) => statuses.find((s) => s.account === email);
+  const statusOf = (a: ContactsAccount) => statusIn(statuses, a);
 
   // Each action starts with a clean note line (the shared latch already clears the error).
   function run(label: string, fn: () => Promise<void>) {
@@ -242,10 +242,10 @@ export function ContactsConnection({
       {accounts.length > 0 && (
         <ul className="mt-3 divide-y divide-rule rounded-[var(--radius)] border border-border">
           {accounts.map((a) => (
-            <li key={a.email} className="px-3 py-2">
+            <li key={`${a.provider}:${a.email}`} className="px-3 py-2">
               <AccountBlock
                 account={a}
-                status={statusOf(a.email)}
+                status={statusOf(a)}
                 busy={busy}
                 configured={configured}
                 switchingToLive={busy === `link:${a.email}` && linkingMode === "live"}

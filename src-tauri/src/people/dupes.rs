@@ -34,6 +34,7 @@ use serde::Serialize;
 use super::fold::fold_key;
 use super::merge::{differences, load_live, nothing_differs, Differs, Facts};
 use super::{in_tx, no_such_person, refuse};
+use crate::contacts_accounts::AcctKey;
 use crate::error::Result;
 
 /// The most people one group may hold before the scan skips it and says so.
@@ -69,9 +70,9 @@ pub fn load(conn: &Connection) -> Result<DupeInput> {
     load_sending(conn, &[])
 }
 
-/// [`load`], also counting each person's Google links on the accounts in `sending` (the lowercase
-/// addresses of the accounts PM is sending for now, read from the keychain before the guard).
-pub fn load_sending(conn: &Connection, sending: &[String]) -> Result<DupeInput> {
+/// [`load`], also counting each person's links on the accounts in `sending` (the accounts PM is
+/// sending for now, by provider and lowercase address, read from the keychain before the guard).
+pub fn load_sending(conn: &Connection, sending: &[AcctKey]) -> Result<DupeInput> {
     let people = load_live(conn)?;
     let mut stmt = conn.prepare("SELECT low_uid, high_uid FROM person_distinct_pairs")?;
     let distinct = stmt

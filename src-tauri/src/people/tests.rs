@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use super::sources::{retire, tombstone_snapshot};
 use super::*;
+use crate::contacts_accounts::Acct;
 
 pub(super) const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
@@ -1424,7 +1425,7 @@ fn the_list_sorts_by_first_name_last_name_and_recent_meeting() {
 }
 
 #[test]
-fn a_row_carries_its_secondary_line_labels_and_google_state() {
+fn a_row_carries_its_secondary_line_labels_and_link_states() {
     let (_d, conn) = store();
     let mut d = draft("Row", "Reader");
     d.details = vec![
@@ -1445,7 +1446,10 @@ fn a_row_carries_its_secondary_line_labels_and_google_state() {
     );
     assert_eq!(row.company.as_deref(), Some("Example Works"));
     assert_eq!(row.labels.len(), 1);
-    assert_eq!(row.google_state.as_deref(), Some("local_only"));
+    assert_eq!(
+        row.link_states.get("google").map(String::as_str),
+        Some("local_only")
+    );
 }
 
 #[test]
@@ -1753,7 +1757,7 @@ fn forgetting_an_accounts_links_deletes_only_its_links() {
     };
     let before = held(&conn);
 
-    let gone = sources::forget_account_links(&conn, "me@example.com").unwrap();
+    let gone = sources::forget_account_links(&conn, Acct::google("me@example.com")).unwrap();
     assert_eq!(
         gone,
         sources::ForgottenLinks {
@@ -1775,7 +1779,7 @@ fn forgetting_an_accounts_links_deletes_only_its_links() {
     assert_eq!(held(&conn), before);
     // Forgetting twice is a no-op.
     assert_eq!(
-        sources::forget_account_links(&conn, "me@example.com").unwrap(),
+        sources::forget_account_links(&conn, Acct::google("me@example.com")).unwrap(),
         sources::ForgottenLinks {
             people: 0,
             labels: 0
@@ -1783,11 +1787,149 @@ fn forgetting_an_accounts_links_deletes_only_its_links() {
     );
 }
 
+/// A second account provider is one more provider word, not a special case: its links are kept as
+/// tombstones at a purge as Google's are, forgetting one provider's account leaves another's at the
+/// same address, the list reports each provider's link state on its own, and a Trash delete tick
+/// works on a link of either.
+#[test]
+fn a_second_provider_is_kept_forgotten_and_listed_on_its_own() {
+    let (_dir, conn) = store();
+    let sam = person(&conn, "Sam", "Example");
+    add_source(&conn, sam, "google", Some("people/c1"), "linked", None);
+    let other_link = add_source(&conn, sam, "second", Some("card-1"), "linked", None);
+    add_source(&conn, sam, "vcard", Some("file-1"), "linked", None);
+    conn.execute(
+        "UPDATE person_sources SET state = 'local_only' WHERE id = ?1",
+        params![other_link],
+    )
+    .unwrap();
+    // The list says what each provider's link is, by word; a file's card is no link.
+    let row = &list_people(&conn, ListFilter::All, None, ListSort::First).unwrap()[0];
+    assert_eq!(row.link_states.len(), 2);
+    assert_eq!(
+        row.link_states.get("google").map(String::as_str),
+        Some("linked")
+    );
+    assert_eq!(
+        row.link_states.get("second").map(String::as_str),
+        Some("local_only")
+    );
+    // Forgetting Google's account at that address leaves the other provider's.
+    let gone = sources::forget_account_links(&conn, Acct::google("me@example.com")).unwrap();
+    assert_eq!(gone.people, 1);
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT COUNT(*) FROM person_sources WHERE provider = 'second'"
+        ),
+        1
+    );
+    // A purge keeps a tombstone for each linked provider and drops the file's card.
+    let google_again = add_source(&conn, sam, "google", Some("people/c2"), "linked", None);
+    conn.execute(
+        "UPDATE person_sources SET state = 'linked' WHERE id = ?1",
+        params![other_link],
+    )
+    .unwrap();
+    let tx = conn.unchecked_transaction().unwrap();
+    retire(&tx, &[sam]).unwrap();
+    tx.commit().unwrap();
+    for id in [google_again, other_link] {
+        let (state, snapshot): (String, Option<String>) = conn
+            .query_row(
+                "SELECT state, snapshot FROM person_sources WHERE id = ?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(state, "ignored", "{id}");
+        let snap: Value = serde_json::from_str(&snapshot.unwrap()).unwrap();
+        assert!(snap["pm_uids"].is_array(), "{id}");
+    }
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT COUNT(*) FROM person_sources WHERE provider = 'vcard'"
+        ),
+        0
+    );
+}
+
+/// The Trash's "also delete there" tick works on a link of any account provider, and a file's card
+/// has nothing to delete.
+#[test]
+fn a_trash_delete_tick_works_for_any_providers_link() {
+    let (_dir, conn) = store();
+    let sam = person(&conn, "Sam", "Example");
+    let second = add_source(&conn, sam, "second", Some("card-1"), "linked", None);
+    let file = add_source(&conn, sam, "vcard", Some("file-1"), "linked", None);
+    trash_people(&conn, &[sam], &[second, file]).unwrap();
+    let state = |id: i64| {
+        conn.query_row(
+            "SELECT state FROM person_sources WHERE id = ?1",
+            params![id],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(state(second), "pending_delete");
+    assert_eq!(state(file), "linked");
+}
+
+/// Sending is counted by provider and address together: a Google account that is sending says
+/// nothing about another provider's account at the same address.
+#[test]
+fn a_sending_account_is_a_provider_and_an_address() {
+    use crate::contacts_accounts::AcctKey;
+    let (_dir, conn) = store();
+    let sam = person(&conn, "Sam", "Example");
+    add_source(&conn, sam, "google", Some("people/c1"), "linked", None);
+    add_source(&conn, sam, "second", Some("card-1"), "linked", None);
+    let key = |provider: &str| AcctKey {
+        provider: provider.into(),
+        email: "me@example.com".into(),
+    };
+    let count_for = |sending: &[AcctKey]| outbox::links_to_update(&conn, &[sam], sending).unwrap();
+    assert_eq!(count_for(&[]), 0);
+    assert_eq!(count_for(&[key("google")]), 1);
+    assert_eq!(count_for(&[key("second")]), 1);
+    assert_eq!(count_for(&[key("google"), key("second")]), 2);
+    assert_eq!(count_for(&[key("nobody")]), 0);
+    let by_person = outbox::sendable_links_by_person(&conn, &[key("second")]).unwrap();
+    assert_eq!(by_person.get(&sam), Some(&1));
+}
+
+/// A waiting create belongs to an account of one provider: the same address under another provider
+/// is another account, so it never blocks, or is blocked by, the first.
+#[test]
+fn a_waiting_create_is_per_provider_and_address() {
+    let (_dir, conn) = store();
+    let sam = person(&conn, "Sam", "Example");
+    let tx = conn.unchecked_transaction().unwrap();
+    assert!(outbox::add_pending_create(&tx, sam, Acct::google("me@example.com")).unwrap());
+    assert!(
+        !outbox::add_pending_create(&tx, sam, Acct::google("me@example.com")).unwrap(),
+        "a second one for the same account is refused"
+    );
+    assert!(
+        outbox::add_pending_create(&tx, sam, Acct::new("second", "me@example.com")).unwrap(),
+        "another provider's account at that address is another account"
+    );
+    tx.commit().unwrap();
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT COUNT(*) FROM person_sources WHERE state = 'pending_create'"
+        ),
+        2
+    );
+}
+
 /// The `*_in` form refuses to run outside a transaction, like every other people write.
 #[test]
 fn forgetting_links_needs_a_transaction_when_called_in() {
     let (_dir, conn) = store();
-    assert!(sources::forget_account_links_in(&conn, "me@example.com").is_err());
+    assert!(sources::forget_account_links_in(&conn, Acct::google("me@example.com")).is_err());
 }
 
 #[test]

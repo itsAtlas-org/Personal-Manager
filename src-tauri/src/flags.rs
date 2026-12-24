@@ -977,9 +977,12 @@ fn one_off_moved(
         return Ok(None);
     }
     let keeps_past: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM calendar_events e JOIN calendars c ON c.id = e.calendar_id \
-           WHERE e.uid = ?1 AND e.start = ?2 AND c.provider IN ('google', 'microsoft') \
-             AND COALESCE(c.remote_id, '') NOT LIKE '%@import.calendar.google.com')",
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM calendar_events e JOIN calendars c ON c.id = e.calendar_id \
+               WHERE e.uid = ?1 AND e.start = ?2 AND c.provider IN {} \
+                 AND COALESCE(c.remote_id, '') NOT LIKE '%@import.calendar.google.com')",
+            calendar::signed_in_providers_sql()
+        ),
         params![uid, now.start],
         |r| r.get(0),
     )?;
