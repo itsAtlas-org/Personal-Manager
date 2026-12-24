@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.231.1-alpha",
+    date: "2026-12-24",
+    highlights: [
+      "Under-the-hood tidying for the people who build PM: instructions and a setup step for working on PM from a cloud session, so mods and other changes can be started away from the maintainer's computer and tried on it before they're merged. No change to how you use PM.",
+    ],
+  },
+  {
     version: "3.231.0-alpha",
     date: "2026-12-23",
     highlights: [
