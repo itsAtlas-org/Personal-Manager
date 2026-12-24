@@ -295,13 +295,19 @@ fn differences_in(
     let none = HashSet::new();
     let mut differ = Vec::new();
     for (link, person, contact, snapshot, conflicts) in links {
-        let card = snapshot.as_deref().and_then(Snap::parse).map(|s| s.card);
-        if apple && lists::member(card.as_ref().and_then(|c| c.ident.as_deref())).is_none() {
+        let snap = snapshot.as_deref().and_then(Snap::parse);
+        let snap = snap.unwrap_or_default();
+        if apple && lists::member(snap.card.ident.as_deref()).is_none() {
             continue;
         }
-        let agreed: HashSet<String> = card
-            .map(|c| c.labels.iter().map(|l| fold_key(l)).collect())
-            .unwrap_or_default();
+        let keys = |l: &[String]| -> HashSet<String> { l.iter().map(|l| fold_key(l)).collect() };
+        let agreed = keys(&snap.card.labels);
+        // Of a write with no answer nobody knows which of the two the contact says, so a label counts if it
+        // is another than either: a send that finds nothing to change sends nothing.
+        let sent = snap
+            .sent_labels
+            .map_or_else(|| agreed.clone(), |l| keys(&l));
+        let (both, either) = (&agreed & &sent, &agreed | &sent);
         let asked: HashSet<String> = conflicts
             .as_deref()
             .and_then(|t| serde_json::from_str::<Vec<Conflict>>(t).ok())
@@ -317,8 +323,8 @@ fn differences_in(
                 && !asked.contains(*key)
                 && !listed.get(*key).is_some_and(elsewhere)
         };
-        let put_on: Vec<String> = now.difference(&agreed).filter(goes).cloned().collect();
-        let taken_off = agreed.difference(now).filter(|k| listed.contains_key(*k));
+        let put_on: Vec<String> = now.difference(&both).filter(goes).cloned().collect();
+        let taken_off = either.difference(now).filter(|k| listed.contains_key(*k));
         let taken_off: Vec<String> = taken_off.filter(goes).cloned().collect();
         if !put_on.is_empty() || !taken_off.is_empty() {
             differ.push(LabelsDiffer {

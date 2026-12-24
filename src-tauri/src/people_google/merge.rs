@@ -205,6 +205,28 @@ pub fn base_after(agreed: &Card, sent: &Card, now: &Card, pm: &Card) -> (Card, V
     (base, renamed)
 }
 
+/// [`base_after`] for the star, or for one label. That is a yes or a no, so where the write changed it, what
+/// the contact says now is one of the two PM knows of, and agreed on either way: the write arrived, or it
+/// didn't. What PM says that is different is then PM's to send.
+pub fn yes_after(agreed: bool, sent: bool, now: bool) -> bool {
+    if agreed == sent {
+        agreed
+    } else {
+        now
+    }
+}
+
+/// [`yes_after`] for each of the labels.
+pub fn labels_after(agreed: &[String], sent: &[String], now: &[String]) -> Vec<String> {
+    let on = |of: &[String], key: &str| of.iter().any(|l| fold_key(l) == key);
+    let mut seen = HashSet::new();
+    let base = agreed.iter().chain(sent).filter(|name| {
+        let key = fold_key(name);
+        yes_after(on(agreed, &key), on(sent, &key), on(now, &key)) && seen.insert(key)
+    });
+    base.cloned().collect()
+}
+
 /// An item PM sent without hearing back that isn't there, and the one that is instead ([`changed_unheard`]).
 pub struct Instead {
     pub kind: String,

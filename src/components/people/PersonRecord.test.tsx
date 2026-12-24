@@ -57,9 +57,10 @@ const row: PersonRow = {
   leap_day: null,
 };
 
+const ATOP = (short: string) => ({ short, parent_id: null, inherit: true });
 const LABELS: PersonLabel[] = [
-  { id: 1, uid: "l1".padEnd(32, "0"), name: "Friends", people: 1 },
-  { id: 2, uid: "l2".padEnd(32, "0"), name: "Climbing", people: 0 },
+  { id: 1, uid: "l1".padEnd(32, "0"), name: "Friends", people: 1, own: 1, ...ATOP("Friends") },
+  { id: 2, uid: "l2".padEnd(32, "0"), name: "Climbing", people: 0, own: 0, ...ATOP("Climbing") },
 ];
 
 let nextId = 1;

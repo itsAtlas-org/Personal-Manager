@@ -138,10 +138,18 @@ fn jobs(
 }
 
 /// The names (folded) a list there has, or may have again, that the user or a delete has yet to settle: no
-/// label is given a new list by one of them.
+/// label is given a new list by one of them. Nor is one put back whose old list may still be there, by
+/// whatever name it goes now.
 fn names_taken(conn: &Connection, acct: Acct) -> Result<HashSet<String>> {
     let mut taken = outbox::lists_going(conn, acct)?;
     taken.extend(groups::names_asked_about(conn, acct)?);
+    for op in outbox::label_ops(conn, acct)?
+        .iter()
+        .filter(|o| o.is_kept())
+    {
+        let label = op.label_id.map(|id| groups::label_name(conn, id));
+        taken.extend(label.transpose()?.flatten().map(|name| fold_key(&name)));
+    }
     Ok(taken)
 }
 

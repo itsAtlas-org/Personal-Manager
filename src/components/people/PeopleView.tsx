@@ -37,6 +37,7 @@ import {
   getPerson,
   labelPeople,
   mergeIdenticalPairs,
+  previewLabelChange,
   renameLabel,
   restorePeople,
   starPeople,
@@ -59,7 +60,23 @@ import {
   writePeopleSort,
   writeStarredFirst,
 } from "../../lib/people";
+import {
+  alsoRenamedWords,
+  clashWords,
+  listed,
+  renameAlsoButton,
+  sublabelsMoveUpWords,
+} from "../../lib/labelChangeWords";
 import { mergesStillOnOffer, offerMerge, withdrawMerge } from "../../lib/mergeOffers";
+import {
+  chipNames,
+  labelRows,
+  labelsAbove,
+  labelsAddedToo,
+  labelsAddedTooFor,
+  labelsBelow,
+  namedUnder,
+} from "../../lib/peopleLabels";
 import { duplicatesButtonLabel, mergedNotice } from "../../lib/peopleMerge";
 import {
   headerExportChoices,
@@ -73,6 +90,7 @@ import { personMenuItems, personMenuLabel } from "../../lib/personMenu";
 import type { SectionId } from "../../lib/personRecord";
 import { editEntryDraft, kindNoun, newEntryDraft } from "../../lib/timeline";
 import type {
+  LabelChangePreview,
   LabelGoogleAccount,
   MergeDone,
   OwedMeeting,
@@ -95,6 +113,8 @@ import { PersonTimeline } from "./PersonTimeline";
 import { ExportMenu } from "./ExportMenu";
 import { ExportPeopleDialog } from "./ExportPeopleDialog";
 import { ImportVcardDialog } from "./ImportVcardDialog";
+import { LabelChipName } from "./LabelChipName";
+import { focusLabelRow, labelsDrawnAfter } from "./labelFocus";
 import { LabelNameDialog, LabelPicker } from "./LabelPicker";
 import { MergePeopleDialog } from "./MergePeopleDialog";
 import { MergeWithDialog } from "./MergeWithDialog";
@@ -106,6 +126,8 @@ import { SelectionBar } from "./SelectionBar";
 import { UndoStrip, useUndoNotices, useUndoShortcut } from "./UndoStrip";
 import { gateOf, sendingAddresses, useContactsState } from "./useContactsState";
 import { useContactsWrites } from "./useContactsWrites";
+import { useLabelFolds } from "./useLabelFolds";
+import { useLabelPlaces } from "./useLabelPlaces";
 import { usePeopleData } from "./usePeopleData";
 import { usePeopleDupes } from "./usePeopleDupes";
 
@@ -148,6 +170,7 @@ const EMPTY_WORDS: Record<string, string> = {
   Unlabelled: "Everyone has a label.",
   Trash: "Trash is empty.",
   Label: "Nobody has this label yet.",
+  LabelAndBelow: "Nobody has this label or one under it yet.",
 };
 
 export function PeopleView({
@@ -190,10 +213,18 @@ export function PeopleView({
   const [problem, setProblem] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{ ids: number[]; name: string } | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
-  // The people a new label goes on: none for one made from the filter list's "Add a label".
-  const [labelling, setLabelling] = useState<number[] | null>(null);
+  // The people a new label goes on: none for one made from the filter list's "Add a label" or from a
+  // label's "New sublabel…" (`under`). `initial` is what was typed in a picker's search.
+  const [labelling, setLabelling] = useState<{
+    ids: number[];
+    initial?: string;
+    under?: PersonLabel;
+  } | null>(null);
   const [renaming, setRenaming] = useState<PersonLabel | null>(null);
+  // The label being deleted, and what that does to the labels under it: `null` while PM is reading it
+  // (the button waits), "unknown" when it couldn't.
   const [dropping, setDropping] = useState<PersonLabel | null>(null);
+  const [dropPreview, setDropPreview] = useState<LabelChangePreview | "unknown" | null>(null);
   const [dropBusy, setDropBusy] = useState(false);
   // The accounts the label being deleted is a group or list in and that keep theirs in sync. It goes from
   // one that is sending and stays in the others, and the confirm says which. `null` while PM is reading
@@ -412,7 +443,44 @@ export function PeopleView({
     );
 
   const toggleLabel = (ids: number[], labelId: number, on: boolean) =>
-    void run(() => (on ? labelPeople(ids, labelId) : unlabelPeople(ids, labelId)));
+    run(() => (on ? labelPeople(ids, labelId) : unlabelPeople(ids, labelId)));
+
+  /** The same from the row menu, which has closed by the time a label under others has brought them too
+   *  (the picker says it in place). */
+  async function toggleLabelFromMenu(targets: readonly PersonRow[], labelId: number, on: boolean) {
+    const { all } = labelCoverage(targets);
+    const too = on ? labelsAddedToo(data.labels, labelId).filter((l) => !all.has(l.id)) : [];
+    const ok = await toggleLabel(
+      targets.map((r) => r.id),
+      labelId,
+      on,
+    );
+    if (ok && too.length > 0) setNote(`Also added to ${listed(too.map((l) => l.name))}.`);
+  }
+
+  // --- labels under labels ------------------------------------------------------------------------------
+  const folds = useLabelFolds(data.labels);
+  const chips = useMemo(() => chipNames(data.labels), [data.labels]);
+  const above = useMemo(
+    () => new Map(data.labels.map((l) => [l.id, labelsAbove(data.labels, l.id).map((a) => a.id)])),
+    [data.labels],
+  );
+  const linked = contacts.loaded ? contacts.accounts : null;
+  const refresh = useCallback(() => {
+    reload();
+    setBump((n) => n + 1);
+  }, [reload]);
+  const places = useLabelPlaces({
+    labels: data.labels,
+    folds,
+    linked,
+    run,
+    refresh,
+    note: setNote,
+    problem: setProblem,
+    offerUndo: (words, takeBack) =>
+      void undo.push(words, () => void run(takeBack), undefined, "people-labels"),
+  });
 
   /** Move people to Trash. `googleDelete` names the Google links the user also asked to delete at
    *  Google (P2's tick); with none, a linked person's link stays and PM sends nothing for them while
@@ -503,40 +571,83 @@ export function PeopleView({
     setDeleting(null);
   }
 
-  async function nameLabel(ids: number[], name: string) {
-    const key = foldName(name);
-    const existing = data.labels.find((l) => foldName(l.name) === key);
+  async function nameLabel(ids: number[], name: string, under?: PersonLabel) {
+    // Under a label by the menu it was asked for from, or by its name ("Friends/Hiking").
+    const named = under ? null : namedUnder(data.labels, name);
+    const whole = foldName(under ? `${under.name}/${name}` : (named?.name ?? name));
+    const existing = data.labels.find((l) => foldName(l.name) === whole);
     // A label made from the filter list has nobody to go on, so one that already exists is a
     // mistake to say, not a label to quietly reuse.
     if (ids.length === 0 && existing) throw "You already have a label with that name.";
     try {
-      const id = existing?.id ?? (await createLabel(name));
+      const id = existing?.id ?? (await (under ? createLabel(name, under.id) : createLabel(name)));
       if (ids.length > 0) await labelPeople(ids, id);
+      const parent = under ?? named?.parent;
+      if (parent && !existing) places.unfoldTo(parent);
     } finally {
-      reload();
-      setBump((n) => n + 1);
+      refresh();
     }
   }
 
+  /** What renaming a label would rename besides it. Rejects with the name that is taken, if one is. */
+  async function checkRename(label: PersonLabel, name: string) {
+    const preview = await previewLabelChange(label.id, { kind: "rename", name });
+    if (preview.clash !== null) throw clashWords(preview.clash);
+    const words = alsoRenamedWords(preview, linked);
+    return words.length > 0 ? { words, button: renameAlsoButton(preview, linked) } : null;
+  }
+
   async function renameTo(label: PersonLabel, name: string) {
+    const parent = label.parent_id === null ? goesUnder(name, label) : null;
+    setProblem(null);
     try {
       await renameLabel(label.id, name);
+      if (parent) places.wentUnder(parent);
     } finally {
-      reload();
-      setBump((n) => n + 1);
+      refresh();
     }
+  }
+
+  /** The label a name with a "/" in it, typed at the top, puts this one (or a new one) under. */
+  function goesUnder(name: string, renamed?: PersonLabel): PersonLabel | null {
+    const parent = namedUnder(data.labels, name)?.parent;
+    if (!parent || parent.id === renamed?.id) return null;
+    // Its own name typed again, or one that is there already, moves nothing; nor can it go under a label
+    // below it.
+    if (data.labels.some((l) => foldName(l.name) === foldName(name))) return null;
+    if (renamed && labelsBelow(data.labels, renamed.id).has(parent.id)) return null;
+    return parent;
+  }
+
+  /** The same in words, under the name box. */
+  function goesUnderWords(name: string, renamed?: PersonLabel): string | null {
+    const parent = goesUnder(name, renamed);
+    return parent && `It goes under ${parent.name}.`;
+  }
+
+  /** The same for a new label, with the labels its people are added to with it. */
+  function newLabelWords(ids: readonly number[], name: string): string | null {
+    const too = ids.length > 0 ? labelsAddedTooFor(data.labels, name).map((l) => l.name) : [];
+    const also =
+      too.length > 0 &&
+      `${ids.length === 1 ? "They are" : "They are all"} added to ${listed(too)} too.`;
+    return [goesUnderWords(name), also].filter(Boolean).join(" ") || null;
   }
 
   // Which accounts a label about to be deleted lives in, read as the question opens.
   const droppingId = dropping?.id ?? null;
   useEffect(() => {
     setDropAccounts(null);
+    setDropPreview(null);
     if (droppingId === null) return;
     let live = true;
     writes
       .labelAccounts(droppingId)
       .then((list) => live && setDropAccounts(Array.isArray(list) ? list : "unknown"))
       .catch(() => live && setDropAccounts("unknown"));
+    previewLabelChange(droppingId, { kind: "delete" })
+      .then((p) => live && setDropPreview(p))
+      .catch(() => live && setDropPreview("unknown"));
     return () => {
       live = false;
     };
@@ -544,6 +655,18 @@ export function PeopleView({
 
   const droppedFrom = Array.isArray(dropAccounts) ? dropAccounts : [];
   const goesFrom = droppedFrom.filter((a) => a.sending).length;
+  // What becomes of the labels under it. Unread, only that they move up is known.
+  const dropParent = data.labels.find((l) => l.id === dropping?.parent_id)?.name ?? null;
+  const sublabels = data.labels.filter((l) => l.parent_id === droppingId).length;
+  const movesUp = dropPreview
+    ? sublabelsMoveUpWords(
+        dropPreview === "unknown"
+          ? { name: null, labels: 0, sublabels, staying: 0, accounts: [], clash: null }
+          : dropPreview,
+        dropParent,
+        linked,
+      )
+    : [];
 
   /** Delete a label after the person said yes. The backend holds what it was (who carried it, Trash
    *  included, and its Google group or iCloud list) for Undo, which puts it back as it was, and calls off
@@ -551,10 +674,12 @@ export function PeopleView({
   async function confirmDeleteLabel() {
     if (!dropping) return;
     const label = dropping;
+    const after = labelsDrawnAfter(railRef.current, label.id);
     setDropBusy(true);
     setProblem(null);
     try {
       const token = await deleteLabel(label.id);
+      labelGone.current = { id: label.id, after };
       // The filter it was showing is gone with it.
       if (typeof filter === "object" && filter.Label === label.id) chooseFilter("All");
       const deleted = `Deleted the label ${label.name}.`;
@@ -581,6 +706,18 @@ export function PeopleView({
       setBump((n) => n + 1);
     }
   }
+
+  // The deleted label's row has gone, and the focus its question gave back went with it: on to the next
+  // label. Only if focus did fall to the page.
+  const railRef = useRef<HTMLElement>(null);
+  const labelGone = useRef<{ id: number; after: number[] } | null>(null);
+  useEffect(() => {
+    const gone = labelGone.current;
+    if (!gone || dropping !== null || data.labels.some((l) => l.id === gone.id)) return;
+    labelGone.current = null;
+    const at = document.activeElement;
+    if (!at || at === document.body) focusLabelRow(railRef.current, gone.after);
+  }, [data.labels, dropping]);
 
   // --- merging -----------------------------------------------------------------------------------------------
   /** A merge went through: close what led to it, show the survivor (the folded row unmounts, so
@@ -777,7 +914,11 @@ export function PeopleView({
           count: targets.length,
           trashed: targets.every((r) => r.trashed_at !== null),
           allStarred: targets.every((r) => r.starred),
-          labels: data.labels,
+          // In the sidebar's order, by the names their chips have.
+          labels: labelRows(data.labels).map(({ label: l }) => ({
+            id: l.id,
+            name: chips.get(l.id) ?? l.name,
+          })),
           carriedByAll: all,
           // Only where the selection bar, which carries Export…, is showing these people.
           canExport: checked.has(row.id),
@@ -793,8 +934,8 @@ export function PeopleView({
             void editRow(row);
           },
           star: (starred) => star(targets, starred),
-          toggleLabel: (labelId, on) => toggleLabel(ids, labelId, on),
-          newLabel: () => setLabelling(ids),
+          toggleLabel: (labelId, on) => void toggleLabelFromMenu(targets, labelId, on),
+          newLabel: () => setLabelling({ ids }),
           trash: () => void askTrash(targets),
           restore: () => void fromTrash(targets),
           askDeleteNow: () =>
@@ -831,10 +972,12 @@ export function PeopleView({
   ].sort((a, b) => accountKey(a).localeCompare(accountKey(b)));
   const dupesButton = duplicatesButtonLabel(dupes.report);
   const showDupes = dupesOpen && (dupesButton !== null || dupes.report !== null);
-  const filterName =
-    typeof filter === "object"
-      ? (data.labels.find((l) => l.id === filter.Label)?.name ?? "Label")
-      : filter;
+  const shownLabel =
+    typeof filter === "object" ? data.labels.find((l) => l.id === filter.Label) : undefined;
+  // A label's view shows the people of the labels under it too, and its words say so when it has some.
+  const shownHasBelow =
+    shownLabel !== undefined && data.labels.some((l) => l.parent_id === shownLabel.id);
+  const filterName = typeof filter === "object" ? (shownLabel?.name ?? "Label") : filter;
   const sources = importSources({
     googleLinked: contacts.accounts.some((a) => a.provider === "google"),
     appleLinked: contacts.accounts.some((a) => a.provider === "icloud"),
@@ -852,7 +995,9 @@ export function PeopleView({
       ? offersLink
         ? "Nobody here yet. Add someone, import a vCard file from your phone or iCloud, or link Google or Apple Contacts in Settings."
         : "Nobody here yet. Add someone, or import a vCard file from your phone or iCloud."
-      : EMPTY_WORDS[typeof filter === "object" ? "Label" : filter];
+      : EMPTY_WORDS[
+          typeof filter !== "object" ? filter : shownHasBelow ? "LabelAndBelow" : "Label"
+        ];
 
   // What just happened, or went wrong. Above the list; above the duplicate review while that stands
   // in the panes' place, since the header's buttons stay usable there.
@@ -980,9 +1125,7 @@ export function PeopleView({
                 setExporting(
                   headerExportChoices(
                     filter,
-                    typeof filter === "object"
-                      ? (data.labels.find((l) => l.id === filter.Label)?.name ?? null)
-                      : null,
+                    shownLabel ? { name: shownLabel.name, hasBelow: shownHasBelow } : null,
                     // A list still loading or failed shows no rows, which is not "nobody": the dialog
                     // counts it itself then, as it does for a search.
                     { count: rows.length, searching: searching || !data.settled || data.failed },
@@ -1019,14 +1162,26 @@ export function PeopleView({
         />
       )}
       <div className={showDupes ? "hidden" : "flex min-h-0 flex-1"}>
-        <aside className="w-44 shrink-0 overflow-y-auto border-r border-border">
+        {/* Wide enough for the folds and the steps in, whether or not a label is under another: a width
+            that came and went with the first of them would move the whole page. */}
+        <aside
+          ref={railRef}
+          className="flex w-56 shrink-0 flex-col overflow-y-auto border-r border-border"
+        >
           <FilterRail
             filter={filter}
             labels={data.labels}
+            folds={folds}
+            actions={{
+              newSublabel: (under) => setLabelling({ ids: [], under }),
+              rename: setRenaming,
+              putUnder: places.putUnder,
+              drop: places.drop,
+              setInherit: places.setInherit,
+              askDelete: setDropping,
+            }}
             onChange={chooseFilter}
-            onNewLabel={() => setLabelling([])}
-            onRenameLabel={setRenaming}
-            onDeleteLabel={setDropping}
+            onNewLabel={() => setLabelling({ ids: [] })}
           />
         </aside>
 
@@ -1054,8 +1209,19 @@ export function PeopleView({
               ) : (
                 <span aria-hidden className="h-5 w-5 shrink-0" />
               )}
-              <h2 className="min-w-0 truncate text-sm font-semibold text-ink">
-                {searching ? `Results for “${query.trim()}”` : filterName}
+              {/* A label goes by its chip's name: a whole path is cut short before the part that says
+                  which label it is. */}
+              <h2
+                title={shownLabel && !searching ? shownLabel.name : undefined}
+                className="relative flex min-w-0 text-sm font-semibold text-ink"
+              >
+                {shownLabel && !searching ? (
+                  <LabelChipName label={shownLabel} names={chips} />
+                ) : (
+                  <span className="min-w-0 truncate">
+                    {searching ? `Results for “${query.trim()}”` : filterName}
+                  </span>
+                )}
               </h2>
             </div>
             <div className="flex shrink-0 items-center gap-3">
@@ -1183,13 +1349,13 @@ export function PeopleView({
                     labels={data.labels}
                     targets={selected}
                     onToggle={(labelId, on) =>
-                      toggleLabel(
+                      void toggleLabel(
                         selected.map((r) => r.id),
                         labelId,
                         on,
                       )
                     }
-                    onNew={() => setLabelling(selected.map((r) => r.id))}
+                    onNew={(initial) => setLabelling({ ids: selected.map((r) => r.id), initial })}
                   />
                   {selected.length === 2 && (
                     <Button
@@ -1250,6 +1416,8 @@ export function PeopleView({
                 />
                 <PeopleList
                   rows={rows}
+                  chipNames={chips}
+                  labelsAbove={above}
                   checked={checked}
                   activeId={activeId}
                   inTrash={inTrash}
@@ -1274,8 +1442,8 @@ export function PeopleView({
               run={run}
               onEdit={(person, section) => setEditor({ person, section })}
               onStar={(starred) => star([active], starred)}
-              onToggleLabel={(labelId, on) => toggleLabel([active.id], labelId, on)}
-              onNewLabel={() => setLabelling([active.id])}
+              onToggleLabel={(labelId, on) => void toggleLabel([active.id], labelId, on)}
+              onNewLabel={(initial) => setLabelling({ ids: [active.id], initial })}
               onOpenProject={onOpenProject}
               onLogMeeting={() => setLogging({ person: active, entry: null })}
               contacts={contacts}
@@ -1301,38 +1469,49 @@ export function PeopleView({
           dialog must not reach the list's menu handler. */}
       {labelling && (
         <LabelNameDialog
-          count={labelling.length}
-          onSubmit={(name) => nameLabel(labelling, name)}
+          count={labelling.ids.length}
+          initial={labelling.initial}
+          under={labelling.under}
+          hint={labelling.under ? undefined : (name) => newLabelWords(labelling.ids, name)}
+          onSubmit={(name) => nameLabel(labelling.ids, name, labelling.under)}
           onClose={() => setLabelling(null)}
         />
       )}
       {renaming && (
         <LabelNameDialog
           count={0}
-          renaming={renaming.name}
+          renaming={renaming.short}
+          hint={renaming.parent_id === null ? (name) => goesUnderWords(name, renaming) : undefined}
+          check={(name) => checkRename(renaming, name)}
           onSubmit={(name) => renameTo(renaming, name)}
           onClose={() => setRenaming(null)}
         />
       )}
+      {places.dialogs}
       <ConfirmDialog
         open={dropping !== null}
         title={dropping ? `Delete the label ${dropping.name}?` : "Delete the label?"}
         confirmLabel="Delete label"
         danger
         busy={dropBusy}
-        confirmDisabled={dropAccounts === null}
+        confirmDisabled={dropAccounts === null || dropPreview === null}
         initialFocus="cancel"
         helpId="people-labels"
         onConfirm={() => void confirmDeleteLabel()}
         onClose={() => setDropping(null)}
       >
         <p className="mt-2 text-sm text-ink2">
-          Nobody is deleted with it: the{" "}
-          {dropping?.people === 1
-            ? "1 person who has it stays"
-            : `${dropping?.people ?? 0} people who have it stay`}
-          in PM, and you can undo this right after.
+          {/* Those on the label itself: whoever is only on one under it loses nothing. */}
+          {!dropping?.own
+            ? "Nobody is deleted with it"
+            : `Nobody is deleted with it: the ${
+                dropping.own === 1
+                  ? "1 person who has it loses the label and stays"
+                  : `${dropping.own} people who have it lose the label and stay`
+              } in PM`}
+          , and you can undo this right after.
         </p>
+        {movesUp.length > 0 && <p className="mt-2 text-sm text-ink2">{movesUp.join(" ")}</p>}
         {/* It goes from an account that is sending; from one that isn't it can't, so it stays there. */}
         {dropping &&
           droppedFrom.map((a) => (

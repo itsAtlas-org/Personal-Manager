@@ -15,6 +15,10 @@ use crate::google::CONTACTS_SCOPE;
 #[path = "two_accounts_story_tests.rs"]
 mod story;
 
+/// Labels under labels.
+#[path = "sublabels_tests.rs"]
+mod sublabels;
+
 const GOOGLE: Acct<'static> = Acct {
     provider: PROVIDER_GOOGLE,
     email: APPLE_ID,

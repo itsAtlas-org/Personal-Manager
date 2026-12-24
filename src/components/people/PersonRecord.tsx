@@ -15,7 +15,7 @@
 // (http, https or mailto); anything else, a handle or a `javascript:` string, is text with Copy.
 // There are no `tel:` links.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { copyViaHost } from "../../lib/contextMenu";
 import { useRememberedFold } from "../../lib/foldPrefs";
 import { formatDate } from "../../lib/format";
@@ -28,6 +28,7 @@ import {
   LEAP_DAY_WORDS,
 } from "../../lib/partialDate";
 import { labelWords, personCircleBackground, personInitials } from "../../lib/people";
+import { chipNames } from "../../lib/peopleLabels";
 import { isChangedElsewhere, modelFromPerson, modelToDraft } from "../../lib/personDraft";
 import {
   copiedWords,
@@ -46,6 +47,7 @@ import type { LeapDay, Person, PersonDetail, PersonLabel, PersonRow } from "../.
 import { Button, Callout, Collapsible, Popover, Skeleton } from "../ui";
 import { AddressPin } from "./AddressPin";
 import { ChangesToCheck } from "./ChangesToCheck";
+import { LabelChipName } from "./LabelChipName";
 import { LabelPicker } from "./LabelPicker";
 import { PersonProjects } from "./PersonProjects";
 import { SourcesSection } from "./SourcesSection";
@@ -58,14 +60,15 @@ interface Props {
   row: PersonRow;
   /** Moves whenever something may have changed them; the record reads again. */
   version: number;
-  /** Every label there is, for the picker. */
+  /** Every label there is, for the picker and what each chip says. */
   labels: readonly PersonLabel[];
   /** One write; the tab says its failure and reads the list again. Resolves to whether it worked. */
   run: (write: () => Promise<unknown>) => Promise<boolean>;
   onEdit: (person: Person, section?: SectionId) => void;
   onStar: (starred: boolean) => void;
   onToggleLabel: (labelId: number, on: boolean) => void;
-  onNewLabel: () => void;
+  /** Ask for a new label's name, starting from what was typed in the picker. */
+  onNewLabel: (typed: string) => void;
   onOpenProject?: (project: string) => void;
   /** The Timeline section, under Projects, drawn from the full record. When it is given it carries
    *  the "Last met" line, so the header leaves it out rather than say it twice. */
@@ -136,6 +139,7 @@ export function PersonRecord({
   const starred = person?.starred ?? row.starred;
   const trashed = (person?.trashed_at ?? row.trashed_at) !== null;
   const carried = person?.labels ?? row.labels;
+  const chips = useMemo(() => chipNames(labels), [labels]);
   const today = new Date();
 
   // Taking a chip off unmounts the button that has focus, which would drop it to the page: once the
@@ -200,19 +204,30 @@ export function PersonRecord({
           </div>
         </div>
 
-        <div
-          ref={labelsAt}
-          data-help="people-labels"
-          className="flex flex-wrap items-center gap-1.5"
-        >
+        {/* The picker comes before the chips: it hangs off its button, and one tick can put on several
+            labels at once, which would move a button after them, and the box being ticked with it. */}
+        <div ref={labelsAt} data-help="people-labels" className="flex items-start gap-1.5">
+          {!trashed && (
+            <LabelPicker
+              labels={labels}
+              targets={[{ labels: carried }]}
+              buttonLabel="Add label"
+              onToggle={onToggleLabel}
+              onNew={onNewLabel}
+            />
+          )}
           {carried.length > 0 && (
-            <ul aria-label="Labels" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+            <ul
+              aria-label="Labels"
+              className="m-0 mt-0.5 flex min-w-0 flex-1 list-none flex-wrap gap-1.5 p-0"
+            >
               {carried.map((l, i) => (
                 <li
                   key={l.id}
-                  className="inline-flex items-center gap-1 rounded-full border border-ink4 px-2 py-0.5 text-xs text-ink3"
+                  title={l.name}
+                  className="relative inline-flex max-w-full items-center gap-1 rounded-full border border-ink4 px-2 py-0.5 text-xs text-ink3"
                 >
-                  {l.name}
+                  <LabelChipName label={l} names={chips} />
                   {!trashed && (
                     <button
                       type="button"
@@ -230,15 +245,6 @@ export function PersonRecord({
                 </li>
               ))}
             </ul>
-          )}
-          {!trashed && (
-            <LabelPicker
-              labels={labels}
-              targets={[{ labels: carried }]}
-              buttonLabel="Add label"
-              onToggle={onToggleLabel}
-              onNew={onNewLabel}
-            />
           )}
         </div>
         {person && <HeaderNotes person={person} />}

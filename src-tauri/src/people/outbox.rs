@@ -281,7 +281,8 @@ pub fn sendable_links_by_person(
 pub struct LabelOp {
     /// [`OP_RENAME`], [`OP_DELETE`] or [`OP_MAKE`].
     pub kind: String,
-    /// The label (for a rename; a deleted label has no row any more).
+    /// The label (for a rename). A deleted one has no row any more, so a delete has it only once the user has
+    /// put the label back ([`keep_list`]).
     #[serde(default)]
     pub label_id: Option<i64>,
     /// The Google group, `contactGroups/<id>`, or the path of an iCloud list.
@@ -446,6 +447,20 @@ pub fn queue_label_rename_elsewhere(
 ) -> Result<()> {
     let elsewhere = |acct: AcctKey| acct.provider != renamed_in.provider;
     queue_renames(tx, label_id, from, false, elsewhere)
+}
+
+/// A label follows its parent, whose group was renamed in one account: that account is owed the label's new
+/// name, for nobody has given it there, and so are the other providers, which are owed the parent's
+/// ([`queue_label_rename_elsewhere`]). Another account of the same provider is owed neither, so there the
+/// two still go together.
+pub fn queue_label_rename_after(
+    tx: &Connection,
+    label_id: i64,
+    renamed_in: Acct,
+    from: &str,
+) -> Result<()> {
+    let theirs = |acct: AcctKey| acct.provider != renamed_in.provider || acct == renamed_in.key();
+    queue_renames(tx, label_id, from, false, theirs)
 }
 
 /// `known_now`: `from` is the name the group has this moment, whatever an owed rename was from.
@@ -803,14 +818,22 @@ pub fn note_delete_out(
     Ok(owed)
 }
 
-/// The user took back the deletion of a label whose list may have gone by now: nothing more is sent, and
+/// The user took back the deletion of `label`, whose list may have gone by now: nothing more is sent, and
 /// the list is the label's again if it is found ([`LabelOp::is_kept`]).
-pub fn keep_list(conn: &Connection, acct: Acct, external_id: &str) -> Result<()> {
+pub fn keep_list(conn: &Connection, acct: Acct, label: i64, external_id: &str) -> Result<()> {
     change_ops(conn, acct, |ops| {
         for op in ops.iter_mut().filter(|o| o.is_delete_of(external_id)) {
             op.check.get_or_insert_with(ListCheck::default).anyway = Some(false);
+            op.label_id = Some(label);
         }
     })
+}
+
+/// The label a list is kept for ([`keep_list`]).
+pub fn list_kept_for(conn: &Connection, acct: Acct, external_id: &str) -> Result<Option<i64>> {
+    let mut ops = label_ops(conn, acct)?.into_iter();
+    let kept = ops.find(|o| o.is_delete_of(external_id) && o.is_kept());
+    Ok(kept.and_then(|o| o.label_id))
 }
 
 /// Forget the changes owed for one group of an account (`kind` `None`: every kind). Used when the

@@ -335,6 +335,16 @@ export function minutesApart(theirs: string, mine: string, at: Date): number | n
   return a === null || b === null ? null : a - b;
 }
 
+/** The same for someone in the list, by their hint; null too when that names no one zone. */
+export function minutesFrom(
+  mine: string,
+  hint: ZoneHint | null | undefined,
+  at: Date,
+): number | null {
+  const theirs = hint ? theirZone(hint, at) : null;
+  return theirs ? minutesApart(theirs, mine, at) : null;
+}
+
 /** The difference between `theirs` and `mine` at `at`, or null when either zone is unknown. */
 export function timeThere(theirs: string, mine: string, at: Date): TimeThere | null {
   const minutes = minutesApart(theirs, mine, at);

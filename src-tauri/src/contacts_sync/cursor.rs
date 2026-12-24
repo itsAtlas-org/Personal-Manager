@@ -16,6 +16,8 @@
 //!   sync that made it, so PM runs the next full sync before day 6.
 //! - `groups_token` is the contact groups' own sync token.
 
+use std::collections::HashSet;
+
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -50,6 +52,10 @@ pub struct Cursor {
     /// (spec 7.5, Create): at most one such listing an hour.
     #[serde(default)]
     pub lost_full_at: Option<String>,
+    /// The labels this pass has made or given another name so far ([`super::groups::apply_groups`]), which
+    /// may read the groups more than once. The pass's own: never stored.
+    #[serde(skip)]
+    pub arrived: HashSet<i64>,
 }
 
 /// Why a full sync is run now.
@@ -178,8 +184,7 @@ mod tests {
             params: list_params_hash(),
             token: token.map(str::to_string),
             full_at: full_day.map(|d| at(d).to_rfc3339()),
-            groups_token: None,
-            lost_full_at: None,
+            ..Cursor::default()
         }
     }
 

@@ -4311,18 +4311,65 @@ export interface PlaceSearchState {
   agreed: boolean;
 }
 
-/** A label as a person carries it. */
+/** A label as a person carries it, by its whole name ("Friends/Hiking"). */
 export interface PersonLabelRef {
   id: number;
   name: string;
 }
 
-/** A label and how many people outside Trash carry it (`people::Label`). */
+/** A label, where it sits among the others, and how many people outside Trash are in it
+ *  (`people::Label`). A label with a "/" in its name and no parent is an ordinary one. */
 export interface PersonLabel {
   id: number;
   uid: string;
+  /** The whole name: "Friends/Hiking". */
   name: string;
+  /** Its own name, under its parent: "Hiking". The whole name again for one at the top. */
+  short: string;
+  /** The label it is under. */
+  parent_id: number | null;
+  /** People added to a label under this one get this one too. */
+  inherit: boolean;
+  /** How many people carry it or any label below it, each once: those a click on it shows. */
   people: number;
+  /** How many carry the label itself. */
+  own: number;
+}
+
+/** Something the user is about to do to a label (`people::labels::Change`). */
+export type LabelChange =
+  | { kind: "rename"; name: string }
+  | { kind: "move"; parent_id: number | null }
+  | { kind: "delete" };
+
+/** The lists (or Google labels) an account has for the labels a change renames. With `sending` false they
+ *  are renamed there once PM sends to the account again. */
+export interface LabelRenamedLists {
+  provider: string;
+  account: string;
+  lists: number;
+  sending: boolean;
+}
+
+/** What a change to a label would do (`people::labels::Preview`). */
+export interface LabelChangePreview {
+  /** What the label will be called, whole; null when it is to be deleted. */
+  name: string | null;
+  /** How many labels are renamed, the label itself among them. */
+  labels: number;
+  /** How many labels are directly under it. */
+  sublabels: number;
+  /** Of those, how many can't take the name they'd get when it is deleted, and keep their whole name. */
+  staying: number;
+  accounts: LabelRenamedLists[];
+  /** The whole name another label has already: the change would be refused, and nothing else is said. */
+  clash: string | null;
+}
+
+/** The people just put on a label (`people::labels::Gained`). */
+export interface LabelGained {
+  label_id: number;
+  people: number[];
 }
 
 /** One link from a person to a vCard file or a Google contact (`people::sources::SourceInfo`).

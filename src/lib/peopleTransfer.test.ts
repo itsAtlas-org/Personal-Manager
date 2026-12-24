@@ -237,9 +237,21 @@ describe("who an export covers", () => {
   });
 
   it("offers a label's people first, then everyone", () => {
-    const choices = headerExportChoices({ Label: 4 }, "Friends", { count: 3, searching: false });
+    const choicesFor = (hasBelow: boolean) =>
+      headerExportChoices(
+        { Label: 4 },
+        { name: "Friends", hasBelow },
+        { count: 3, searching: false },
+      );
+    const choices = choicesFor(false);
     expect(choices.map((c) => c.scope)).toEqual([{ Label: 4 }, "All"]);
     expect(choices[0]).toMatchObject({ label: "People labelled Friends", count: 3 });
+    // With labels under it, it covers their people too, as the list shows.
+    expect(choicesFor(true)[0]).toMatchObject({
+      scope: { Label: 4 },
+      label: "People labelled Friends, or a label under it",
+      count: 3,
+    });
     expect(choices[1].count).toBeNull();
   });
 

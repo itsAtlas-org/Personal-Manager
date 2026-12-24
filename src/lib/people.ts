@@ -94,14 +94,6 @@ export function secondaryLine(row: Pick<PersonRow, "company" | "primary">): stri
   return row.company?.trim() || row.primary?.trim() || "";
 }
 
-/** The chips a row shows and how many more there are: three is what fits beside a name. */
-export function visibleLabels(
-  labels: readonly PersonLabelRef[],
-  max = 3,
-): { shown: PersonLabelRef[]; more: number } {
-  return { shown: labels.slice(0, max), more: Math.max(0, labels.length - max) };
-}
-
 // --- birthdays -------------------------------------------------------------------------------------
 
 const MONTHS = [

@@ -34,7 +34,7 @@ use crate::error::Result;
 pub enum ExportScope {
     /// Everyone outside Trash.
     All,
-    /// Everyone outside Trash who carries the label.
+    /// Everyone outside Trash who carries the label, or one below it.
     Label(i64),
     /// These people (those in Trash are left out).
     Ids(Vec<i64>),
@@ -411,10 +411,14 @@ fn scope_ids(conn: &Connection, scope: &ExportScope) -> Result<Vec<i64>> {
             rows
         }
         ExportScope::Label(label_id) => {
-            let mut stmt = conn.prepare(
-                "SELECT p.id FROM people p JOIN person_labels pl ON pl.person_id = p.id \
-                  WHERE pl.label_id = ?1 AND p.trashed_at IS NULL ORDER BY p.sort_key, p.id",
-            )?;
+            // As the list shows the label: with everyone on the labels below it.
+            let sql = format!(
+                "SELECT p.id FROM people p WHERE p.trashed_at IS NULL AND EXISTS \
+                   (SELECT 1 FROM person_labels pl WHERE pl.person_id = p.id AND pl.label_id IN {}) \
+                  ORDER BY p.sort_key, p.id",
+                super::labels::WITHIN
+            );
+            let mut stmt = conn.prepare(&sql)?;
             let rows = stmt
                 .query_map(params![label_id], |r| r.get(0))?
                 .collect::<std::result::Result<Vec<_>, _>>()?;

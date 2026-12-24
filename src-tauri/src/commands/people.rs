@@ -290,7 +290,7 @@ pub fn star_people(
 
 // --- labels (main window) ----------------------------------------------------------------------------------------
 
-/// Every label and how many people (outside Trash) carry it.
+/// Every label, the one it is under, and how many people (outside Trash) are in it.
 #[tauri::command]
 pub fn list_labels(window: tauri::Window, state: State<'_, AppState>) -> Result<Vec<Label>> {
     require_people_main_window(&window)?;
@@ -298,23 +298,103 @@ pub fn list_labels(window: tauri::Window, state: State<'_, AppState>) -> Result<
     people::list_labels(&conn)
 }
 
-/// Add a label. Returns its id.
+/// Add a label, under `parent_id` if there is one, by its own name. With none, a name like "Friends/Hiking" puts
+/// it under "Friends", if that is a label. Returns its id.
 #[tauri::command]
 pub fn create_label(
     window: tauri::Window,
     app: AppHandle,
     state: State<'_, AppState>,
     name: String,
+    parent_id: Option<i64>,
 ) -> Result<i64> {
     require_people_main_window(&window)?;
     let conn = state.conn()?;
-    let id = people::create_label(&conn, &name)?;
+    let id = people::create_label_under(&conn, &name, parent_id)?;
     drop(conn);
     people::announce_changed(&app);
     Ok(id)
 }
 
-/// Rename a label.
+/// What renaming, moving or deleting a label would do to the others: how many labels are renamed with it, and
+/// how many lists on which accounts. The keychain first, the guard after, as for a merge's preview.
+#[tauri::command]
+pub async fn preview_label_change(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    label_id: i64,
+    change: people::labels::Change,
+) -> Result<people::labels::Preview> {
+    require_people_main_window(&window)?;
+    let sending = super::contacts_google::sending_accounts(&state)?;
+    let conn = state.conn()?;
+    people::labels::preview(&conn, label_id, &change, &sending)
+}
+
+/// Put a label under another, or at the top (no `parent_id`). It and the labels below it are renamed.
+#[tauri::command]
+pub fn move_label(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    label_id: i64,
+    parent_id: Option<i64>,
+) -> Result<()> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    people::labels::move_label(&conn, label_id, parent_id)?;
+    drop(conn);
+    people::announce_changed(&app);
+    Ok(())
+}
+
+/// Whether people added to a label under this one get this one too. Adds nobody by itself.
+#[tauri::command]
+pub fn label_inherits(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    label_id: i64,
+    on: bool,
+) -> Result<()> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    people::labels::set_inherit(&conn, label_id, on)?;
+    drop(conn);
+    people::announce_changed(&app);
+    Ok(())
+}
+
+/// How many people are on a label below this one and not on it: what [`add_people_below_label`] would add.
+#[tauri::command]
+pub fn count_people_below_label(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    label_id: i64,
+) -> Result<usize> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    people::labels::count_below(&conn, label_id)
+}
+
+/// Put everyone who is on a label below this one on it too. Returns who was put on which label, so that can be
+/// undone.
+#[tauri::command]
+pub fn add_people_below_label(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    label_id: i64,
+) -> Result<Vec<people::labels::Gained>> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    let added = people::labels::add_from_below(&conn, label_id)?;
+    drop(conn);
+    people::announce_changed(&app);
+    Ok(added)
+}
+
+/// Rename a label, and the labels below it with it. One under another is given its own name, not its parent's.
 #[tauri::command]
 pub fn rename_label(
     window: tauri::Window,
@@ -331,7 +411,7 @@ pub fn rename_label(
     Ok(())
 }
 
-/// Delete a label. Nobody is deleted with it. Returns the token [`undo_delete_label`] takes; none if the
+/// Delete a label. Nobody is deleted with it, nor any label under it: those go up to where it was. Returns the token [`undo_delete_label`] takes; none if the
 /// label had gone already.
 #[tauri::command]
 pub fn delete_label(
@@ -380,7 +460,7 @@ pub fn undo_delete_label(
     Ok(())
 }
 
-/// Put a label on people. Returns how many gained it.
+/// Put a label on people, with those it is under that ask for them. Returns how many gained it.
 #[tauri::command]
 pub fn label_people(
     window: tauri::Window,
@@ -931,6 +1011,11 @@ mod tests {
         ("star_people", Tier::Main),
         ("list_labels", Tier::Main),
         ("create_label", Tier::Main),
+        ("preview_label_change", Tier::Main),
+        ("move_label", Tier::Main),
+        ("label_inherits", Tier::Main),
+        ("count_people_below_label", Tier::Main),
+        ("add_people_below_label", Tier::Main),
         ("rename_label", Tier::Main),
         ("delete_label", Tier::Main),
         ("undo_delete_label", Tier::Main),
@@ -965,6 +1050,8 @@ mod tests {
     /// Main-window commands that only read (they announce nothing).
     const MAIN_READS: &[&str] = &[
         "list_labels",
+        "preview_label_change",
+        "count_people_below_label",
         // The address search reads the store only for its switch and consent (in `places`) and
         // writes nothing; the composer touches no store at all.
         "search_places",
@@ -1083,6 +1170,7 @@ mod tests {
         for (name, reads) in [
             ("merge_people_preview", "people::merge::preview("),
             ("people_duplicates_snapshot", "people::dupes::load_sending("),
+            ("preview_label_change", "people::labels::preview("),
         ] {
             assert!(
                 source.contains(&format!("pub async fn {name}(")),

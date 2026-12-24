@@ -48,6 +48,7 @@ const ipc = vi.hoisted(() => ({
   answerContactsLabelDeleted: vi.fn(),
   answerContactsLabelCollision: vi.fn(),
   googleAccountsOfLabel: vi.fn(),
+  previewLabelChange: vi.fn(),
 }));
 vi.mock("../../lib/ipc", () => {
   const known: Record<string, unknown> = {
@@ -226,6 +227,14 @@ beforeEach(() => {
   ipc.listContactsChangesToCheck.mockImplementation(async () => store.changes);
   ipc.trashPeople.mockResolvedValue(1);
   ipc.googleAccountsOfLabel.mockResolvedValue([]);
+  ipc.previewLabelChange.mockResolvedValue({
+    name: null,
+    labels: 0,
+    sublabels: 0,
+    staying: 0,
+    accounts: [],
+    clash: null,
+  });
   ipc.switchPersonInGoogle.mockResolvedValue(undefined);
   ipc.answerContactsConflict.mockResolvedValue(undefined);
   ipc.answerContactsDeleted.mockResolvedValue(undefined);
@@ -1326,12 +1335,21 @@ describe("Move to Trash and Google (P2)", () => {
 });
 
 describe("deleting a label that is a Google group", () => {
+  const FRIENDS: PersonLabel = {
+    id: 3,
+    uid: "l3".padEnd(32, "0"),
+    name: "Friends",
+    short: "Friends",
+    parent_id: null,
+    inherit: true,
+    people: 1,
+    own: 1,
+  };
+
   /** The question about deleting Friends, over a page with these accounts linked. */
   async function dropFriends() {
     store.rows = [row({ labels: [{ id: 3, name: "Friends" }] })];
-    ipc.listLabels.mockResolvedValue([
-      { id: 3, uid: "l3".padEnd(32, "0"), name: "Friends", people: 1 },
-    ]);
+    ipc.listLabels.mockResolvedValue([FRIENDS]);
     render(
       <ThemeProvider>
         <PeopleView />
@@ -1341,7 +1359,7 @@ describe("deleting a label that is a Google group", () => {
     await act(async () => {});
     await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Label options for Friends" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
     return within(screen.getByRole("dialog", { name: "Delete the label Friends?" }));
   }
 
@@ -1392,9 +1410,7 @@ describe("deleting a label that is a Google group", () => {
   it("says the label stays at an account that is not sending, and only that account", async () => {
     store.accounts = [account()];
     store.rows = [row({ labels: [{ id: 3, name: "Friends" }] })];
-    ipc.listLabels.mockResolvedValue([
-      { id: 3, uid: "l3".padEnd(32, "0"), name: "Friends", people: 1 },
-    ]);
+    ipc.listLabels.mockResolvedValue([FRIENDS]);
     ipc.googleAccountsOfLabel.mockResolvedValue([
       { provider: "google", account: ME, sending: true },
       { provider: "google", account: OTHER, sending: false },
@@ -1408,7 +1424,7 @@ describe("deleting a label that is a Google group", () => {
     await act(async () => {});
     await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Label options for Friends" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
     const dialog = screen.getByRole("dialog", { name: "Delete the label Friends?" });
     await waitFor(() =>
       expect(within(dialog).queryByText(/stays in Google Contacts/)).not.toBeNull(),
@@ -1425,9 +1441,7 @@ describe("deleting a label that is a Google group", () => {
   it("says an iPhone list stays in iCloud until sending is on", async () => {
     store.accounts = [account({ provider: "icloud", sending: "off" })];
     store.rows = [row({ labels: [{ id: 3, name: "Friends" }] })];
-    ipc.listLabels.mockResolvedValue([
-      { id: 3, uid: "l3".padEnd(32, "0"), name: "Friends", people: 1 },
-    ]);
+    ipc.listLabels.mockResolvedValue([FRIENDS]);
     ipc.googleAccountsOfLabel.mockResolvedValue([
       { provider: "icloud", account: ME, sending: false },
     ]);
@@ -1440,7 +1454,7 @@ describe("deleting a label that is a Google group", () => {
     await act(async () => {});
     await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Label options for Friends" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
     const dialog = screen.getByRole("dialog", { name: "Delete the label Friends?" });
     await waitFor(() =>
       expect(within(dialog).queryByText(/stays in iCloud Contacts/)).not.toBeNull(),

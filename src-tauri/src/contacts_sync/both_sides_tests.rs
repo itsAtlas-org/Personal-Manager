@@ -644,6 +644,14 @@ impl Env {
         self.run(|c| super::groups::label_by_key(c, &people::fold::fold_key(name)).unwrap())
     }
 
+    /// The id of the group called so at Google.
+    fn group(&self, name: &str) -> String {
+        self.google.with(|w| {
+            let mut live = w.groups.iter().filter(|g| !g.deleted);
+            live.find(|g| g.name == name).unwrap().id.clone()
+        })
+    }
+
     /// The people who carry a label, by their contact's number; `None` when PM has no such label.
     fn carriers(&self, name: &str) -> Option<Vec<u32>> {
         let id = self.label(name)?;
@@ -855,6 +863,38 @@ async fn a_group_delete_google_refuses_stays_owed_and_the_label_stays_deleted() 
     env.google.with(|w| w.refuse = None);
     env.quiet().await;
     assert_eq!(env.google.members("Relatives"), None);
+    assert_eq!(env.waiting(), Waiting::default());
+}
+
+/// One of the groups below a label renamed in PM is one Google won't let PM rename. The label has its new name in
+/// PM all the same, and keeps it when that group is listed again; the others go, and that one once it can.
+#[tokio::test]
+async fn a_group_google_will_not_rename_holds_up_no_other() {
+    let env = env(true).await;
+    env.google.with(|w| {
+        w.put_group("t", "Family/Tea");
+        w.put_group("g", "Family/Tea/Green");
+    });
+    env.google.flip(1, "t");
+    env.quiet().await;
+    env.google
+        .with(|w| w.refuse = Some(("PUT contactGroups/t", 400, "failedPrecondition")));
+    env.rename_label("Family", "Kin");
+    for _ in 0..2 {
+        assert_eq!(env.pass().await.stop, None);
+        // Listed again, at another version.
+        env.google.with(|w| w.put_group("t", "Family/Tea"));
+        env.google.expire(true, true);
+    }
+    for name in ["Kin", "Kin/Tea", "Kin/Tea/Green"] {
+        assert!(env.label(name).is_some(), "{name}");
+    }
+    assert_eq!(env.google.members("Kin/Tea/Green"), Some(vec![]));
+    assert_eq!(env.google.members("Family/Tea"), Some(vec![1]));
+    assert_eq!(env.waiting().labels_renamed, 1);
+    env.google.with(|w| w.refuse = None);
+    env.quiet().await;
+    assert_eq!(env.google.members("Kin/Tea"), Some(vec![1]));
     assert_eq!(env.waiting(), Waiting::default());
 }
 
@@ -1586,6 +1626,136 @@ async fn a_label_renamed_again_while_its_rename_is_out_ends_with_the_last_name()
     assert_eq!(env.label("Kin"), None);
 }
 
+/// Google's answer to a change of somebody's labels, star, note and email is lost, and the user takes it all
+/// back before the next pass, whatever a label is called by then: what is there of PM's is PM's own, and no
+/// news. What somebody did at Google since is.
+#[tokio::test]
+async fn an_update_google_never_answered_undoes_nothing_the_user_did_since() {
+    for arrived in [true, false] {
+        for renamed in [false, true] {
+            let what = format!("arrived {arrived}, renamed {renamed}");
+            let env = env(true).await;
+            env.run(|c| people::create_label(c, "Tea").unwrap());
+            env.put_on(3, "Tea");
+            let alex = env.person(1);
+            let email = |to: &str| env.save(alex, |d| d.details[0].value = to.into());
+            env.quiet().await;
+            env.google.writes();
+            env.put_on(1, "Work");
+            env.take_off(1, "Family");
+            env.star(1, true);
+            env.save(alex, |d| d.notes = "Likes tea".into());
+            email("new@example.org");
+            // The groups and the contact, then the change to it.
+            env.google.cut(Some((2, arrived)));
+            assert_eq!(env.pass().await.stop, Some(Stop::Offline), "{what}");
+            env.google.cut(None);
+            assert_eq!(env.google.writes().len(), usize::from(arrived), "{what}");
+            let there = env.google.members("Work").unwrap();
+            assert_eq!(there.contains(&1), arrived, "{what}");
+
+            env.take_off(1, "Work");
+            env.put_on(1, "Family");
+            env.star(1, false);
+            env.save(alex, |d| d.notes = String::new());
+            email("p1@example.org");
+            let work = if renamed { "Job" } else { "Work" };
+            if renamed {
+                env.rename_label("Work", work);
+            }
+            env.google.flip(1, &env.group("Tea"));
+            env.quiet().await;
+
+            assert_eq!(env.google.members(work), Some(vec![3]), "{what}");
+            assert_eq!(env.carriers(work), Some(vec![3]), "{what}");
+            assert_eq!(env.google.members("Family"), Some(vec![1, 2]), "{what}");
+            assert_eq!(env.carriers("Family"), Some(vec![1, 2]), "{what}");
+            assert_eq!(env.carriers("Tea"), Some(vec![1, 3]), "{what}");
+            let (starred, notes, mails) = env.google.with(|w| {
+                let c = w.contact(1);
+                (
+                    c.starred,
+                    c.notes.clone(),
+                    c.json()["emailAddresses"].clone(),
+                )
+            });
+            assert_eq!((starred, notes.as_str()), (false, ""), "{what}");
+            assert_eq!(mails.as_array().unwrap().len(), 1, "{what}");
+            assert_eq!(mails[0]["value"], "p1@example.org", "{what}");
+            let person = env.run(|c| people::get_person(c, alex).unwrap());
+            assert_eq!((person.starred, person.notes.as_str()), (false, ""));
+            assert_eq!(env.mails_of(alex), ["p1@example.org"], "{what}");
+            assert!(env.run(|c| super::status::changes(c, None).unwrap().is_empty()));
+            assert_eq!(env.waiting(), Waiting::default(), "{what}");
+        }
+    }
+}
+
+/// The same, with the account's lists left alone before PM hears: nothing is read of them, so what was sent is
+/// remembered, through whatever else is sent meanwhile, until they are kept in sync again.
+#[tokio::test]
+async fn a_label_google_never_answered_about_is_remembered_while_lists_are_left_alone() {
+    for arrived in [true, false] {
+        for on in [true, false] {
+            let what = format!("arrived {arrived}, put on {on}");
+            let env = env(true).await;
+            let label = if on { "Work" } else { "Family" };
+            let set = |on: bool| {
+                if on {
+                    env.put_on(1, label)
+                } else {
+                    env.take_off(1, label)
+                }
+            };
+            set(on);
+            env.google.cut(Some((2, arrived)));
+            assert_eq!(env.pass().await.stop, Some(Stop::Offline), "{what}");
+            env.google.cut(None);
+            env.lists(ListsMode::Off);
+            set(!on);
+            env.star(1, true);
+            env.quiet().await;
+            // Another change, which Google turns away.
+            env.star(1, false);
+            env.google
+                .with(|w| w.refuse = Some(("PATCH", 412, "conditionNotMet")));
+            env.pass().await;
+            env.google.with(|w| w.refuse = None);
+            env.rename_label(label, "Renamed");
+            env.lists(ListsMode::Keep);
+            env.quiet().await;
+            let who = if on { vec![3] } else { vec![1, 2] };
+            assert_eq!(env.google.members("Renamed"), Some(who.clone()), "{what}");
+            assert_eq!(env.carriers("Renamed"), Some(who), "{what}");
+            assert!(env.run(|c| super::status::changes(c, None).unwrap().is_empty()));
+        }
+    }
+}
+
+/// A change to a contact that Google turned away, or that never left, is nothing PM sent: what somebody then
+/// does at Google, though it is the same, is theirs.
+#[tokio::test]
+async fn an_update_google_turned_away_is_not_remembered_against_it() {
+    for refused in [true, false] {
+        let env = env(true).await;
+        env.put_on(1, "Work");
+        if refused {
+            env.google
+                .with(|w| w.refuse = Some(("PATCH", 412, "conditionNotMet")));
+        } else {
+            env.google.cut(Some((2, false)));
+        }
+        env.pass().await;
+        env.google.with(|w| w.refuse = None);
+        env.google.cut(None);
+        env.take_off(1, "Work");
+        env.google.flip(1, "w");
+        env.quiet().await;
+        assert_eq!(env.carriers("Work"), Some(vec![1, 3]), "{refused}");
+        assert_eq!(env.google.members("Work"), Some(vec![1, 3]), "{refused}");
+    }
+}
+
 /// Deleted before PM hears that its group was made, and made again: the group there is the new label's, with
 /// whoever is on that one. And with only a copy of the lists asked for, it comes in like any other list.
 #[tokio::test]
@@ -1908,9 +2078,12 @@ struct Label {
     /// The list's id at Google; `None` for a label that is PM's own.
     list: Option<String>,
     /// Who had it when the chapter began (both sides alike), and who was put on or taken off since:
-    /// each person once at most, by one side.
+    /// each person by one side alone, and by Google once at most.
     began: [bool; FOLK],
     flipped: [bool; FOLK],
+    /// Of those changed in PM, who the user has since changed back.
+    by_pm: [bool; FOLK],
+    back: [bool; FOLK],
     fate: Fate,
     /// Deleted in PM, it may be a label again: PM wasn't changing the account's lists for a while.
     may_be_back: bool,
@@ -1921,7 +2094,7 @@ struct Label {
 
 impl Label {
     fn after(&self, i: usize) -> bool {
-        self.began[i] != self.flipped[i]
+        self.began[i] != (self.flipped[i] && !self.back[i])
     }
 }
 
@@ -1951,7 +2124,6 @@ struct Story {
     labels: Vec<Label>,
     named: usize,
     notes: [String; FOLK],
-    noted: [bool; FOLK],
     /// The next pass is to make a contact and not hear so.
     lose_next: bool,
     given: [String; FOLK],
@@ -2126,6 +2298,14 @@ impl Story {
             .run(|c| c.query_row(sql, [self.pm[i]], |r| r.get(0)).unwrap())
     }
 
+    /// Whether someone's contact was sent to be made, and PM has heard and read nothing of it since.
+    fn is_out(&self, i: usize) -> bool {
+        let sql = "SELECT EXISTS(SELECT 1 FROM person_sources WHERE person_id = ?1 \
+                      AND state <> 'ignored' AND synced_at IS NOT NULL AND snapshot IS NULL)";
+        self.env
+            .run(|c| c.query_row(sql, [self.pm[i]], |r| r.get(0)).unwrap())
+    }
+
     /// Whether PM may send a contact's changes now, and whether it may change lists.
     fn may_send(&self) -> (bool, bool) {
         self.env.run(|c| {
@@ -2151,10 +2331,13 @@ impl Story {
         }
         let (l, i) = (self.r.below(self.labels.len()), self.r.below(FOLK));
         let at_google = self.r.below(2) == 0;
+        // In PM the user may change their mind, whatever Google has had time to answer; but not about
+        // someone whose contact PM made and hasn't heard of.
+        let again = !at_google && self.labels[l].by_pm[i] && !self.is_out(i);
         let label = &mut self.labels[l];
-        // One side, once: with both the outcome would depend on when the passes ran. A label deleted at
+        // One side: with both the outcome would depend on when the passes ran. A label deleted at
         // Google this chapter takes nothing from Google, and one deleted in PM nothing from PM.
-        if label.flipped[i]
+        if (label.flipped[i] && !again)
             || (at_google && (label.list.is_none() || label.fate == Fate::DeletedAtGoogle))
             || (!at_google && matches!(label.fate, Fate::DeletedInPm { .. }))
         {
@@ -2176,7 +2359,9 @@ impl Story {
             let Some(name) = self.name_in_pm(l) else {
                 return;
             };
-            self.labels[l].flipped[i] = true;
+            let label = &mut self.labels[l];
+            label.back[i] = label.flipped[i] && !label.back[i];
+            (label.flipped[i], label.by_pm[i]) = (true, true);
             let (on, id) = (self.labels[l].after(i), self.env.label(&name).unwrap());
             trace(|| format!("P{} on {name} ({on}), in PM", i + 1));
             let who = [self.pm[i]];
@@ -2235,6 +2420,8 @@ impl Story {
                     list,
                     began: [false; FOLK],
                     flipped: [false; FOLK],
+                    by_pm: [false; FOLK],
+                    back: [false; FOLK],
                     fate: Fate::Stays,
                     may_be_back: false,
                     earlier: Vec::new(),
@@ -2356,14 +2543,8 @@ impl Story {
         let i = self.r.below(FOLK);
         self.named += 1;
         if self.r.below(2) == 0 {
-            // Once a chapter: after a send whose answer was lost, PM rightly asks about a second one. A new
-            // contact is such a send, whatever the note is that it says.
-            let out: bool = self.env.run(|c| {
-                let sql = "SELECT EXISTS(SELECT 1 FROM person_sources WHERE person_id = ?1 \
-                              AND state <> 'ignored' AND synced_at IS NOT NULL AND snapshot IS NULL)";
-                c.query_row(sql, [self.pm[i]], |r| r.get(0)).unwrap()
-            });
-            if out || std::mem::replace(&mut self.noted[i], true) {
+            // After a create whose answer was lost, whatever its note says, PM rightly asks about a second.
+            if self.is_out(i) {
                 return;
             }
             self.notes[i] = format!("note {}", self.named);
@@ -2599,7 +2780,6 @@ impl Story {
         self.look_who_is_made_anew();
         self.holds("settled");
         let anew = std::mem::take(&mut self.anew);
-        self.noted = [false; FOLK];
         let labels = std::mem::take(&mut self.labels);
         for mut label in labels {
             let what = format!("seed {seed}: {} ({:?})", label.name, label.fate);
@@ -2661,7 +2841,7 @@ impl Story {
                 }
             }
             label.began = std::array::from_fn(|i| after.contains(&i));
-            label.flipped = [false; FOLK];
+            (label.flipped, label.by_pm, label.back) = Default::default();
             label.fate = Fate::Stays;
             label.may_be_back = false;
             label.earlier.clear();
@@ -2755,6 +2935,8 @@ async fn a_random_story(seed: u64) {
             list: Some(id),
             began: std::array::from_fn(|_| r.below(2) == 0),
             flipped: [false; FOLK],
+            by_pm: [false; FOLK],
+            back: [false; FOLK],
             fate: Fate::Stays,
             may_be_back: false,
             earlier: Vec::new(),
@@ -2780,7 +2962,6 @@ async fn a_random_story(seed: u64) {
         labels,
         named: 10,
         notes: Default::default(),
-        noted: [false; FOLK],
         lose_next: false,
         given: std::array::from_fn(|i| format!("P{i}")),
         seed,

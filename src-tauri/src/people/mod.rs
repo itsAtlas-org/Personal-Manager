@@ -40,6 +40,7 @@ pub mod export;
 pub mod fold;
 pub mod guest_matches;
 pub mod import;
+pub mod labels;
 pub mod meet;
 pub mod merge;
 pub mod outbox;
@@ -58,6 +59,8 @@ mod address_format_tests;
 mod guest_matches_tests;
 #[cfg(test)]
 mod import_tests;
+#[cfg(test)]
+mod labels_tests;
 #[cfg(test)]
 mod meet_tests;
 #[cfg(test)]
@@ -373,14 +376,24 @@ impl std::fmt::Debug for LabelRef {
     }
 }
 
-/// A label and how many people (outside Trash) carry it.
+/// A label, where it sits among the others, and how many people (outside Trash) are in it.
 #[derive(Clone, Serialize)]
 pub struct Label {
     pub id: i64,
     #[serde(rename = "uid")]
     pub ident: String,
+    /// The whole name: "Friends/Hiking".
     pub name: String,
+    /// Its own name, under its parent: "Hiking". The whole name again for one at the top.
+    pub short: String,
+    /// The label it is under.
+    pub parent_id: Option<i64>,
+    /// People added to a label under this one get this one too.
+    pub inherit: bool,
+    /// How many people carry it or any label below it, each counted once: those a click on it shows.
     pub people: i64,
+    /// How many carry the label itself.
+    pub own: i64,
 }
 
 impl std::fmt::Debug for Label {
@@ -502,6 +515,7 @@ impl std::fmt::Debug for PersonSaved {
 pub enum ListFilter {
     All,
     Starred,
+    /// Everyone on the label or on any label below it.
     Label(i64),
     Trash,
     Unlabelled,
@@ -1767,11 +1781,11 @@ fn query_rows(
         ListFilter::All => wheres.push("p.trashed_at IS NULL".into()),
         ListFilter::Starred => wheres.push("p.trashed_at IS NULL AND p.starred = 1".into()),
         ListFilter::Label(label_id) => {
-            wheres.push(
-                "p.trashed_at IS NULL AND EXISTS \
-                 (SELECT 1 FROM person_labels pl WHERE pl.person_id = p.id AND pl.label_id = ?)"
-                    .into(),
-            );
+            wheres.push(format!(
+                "p.trashed_at IS NULL AND EXISTS (SELECT 1 FROM person_labels pl \
+                  WHERE pl.person_id = p.id AND pl.label_id IN {})",
+                labels::WITHIN
+            ));
             values.push(SqlValue::Integer(label_id));
         }
         ListFilter::Unlabelled => wheres.push(
@@ -1979,13 +1993,19 @@ fn clean_label_name(name: &str) -> Result<String> {
     Ok(cleaned)
 }
 
-/// Every label with how many people (outside Trash) carry it, by name.
+/// Every label with where it sits and how many people (outside Trash) are in it, by name.
 pub fn list_labels(conn: &Connection) -> Result<Vec<Label>> {
+    let mut places = labels::places(conn)?;
     let mut stmt = conn.prepare(
-        "SELECT l.id, l.uid, l.name, \
-                (SELECT COUNT(*) FROM person_labels pl JOIN people p ON p.id = pl.person_id \
-                  WHERE pl.label_id = l.id AND p.trashed_at IS NULL) \
-           FROM contact_labels l ORDER BY l.name_key",
+        "WITH RECURSIVE within(top, id) AS (SELECT id, id FROM contact_labels UNION \
+                SELECT w.top, l.id FROM contact_labels l JOIN within w ON l.parent_id = w.id), \
+              held AS (SELECT w.top, COUNT(DISTINCT p.id) AS people, \
+                              COUNT(DISTINCT CASE WHEN w.id = w.top THEN p.id END) AS own \
+                         FROM within w JOIN person_labels pl ON pl.label_id = w.id \
+                         JOIN people p ON p.id = pl.person_id AND p.trashed_at IS NULL \
+                        GROUP BY w.top) \
+         SELECT l.id, l.uid, l.name, COALESCE(h.people, 0), COALESCE(h.own, 0) \
+           FROM contact_labels l LEFT JOIN held h ON h.top = l.id ORDER BY l.name_key",
     )?;
     let rows = stmt
         .query_map([], |r| {
@@ -1994,36 +2014,44 @@ pub fn list_labels(conn: &Connection) -> Result<Vec<Label>> {
                 ident: r.get(1)?,
                 name: r.get(2)?,
                 people: r.get(3)?,
+                own: r.get(4)?,
+                short: String::new(),
+                parent_id: None,
+                inherit: true,
             })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    Ok(rows)
+    Ok(rows
+        .into_iter()
+        .map(|mut label| {
+            if let Some(place) = places.remove(&label.id) {
+                label.short = place.short;
+                label.parent_id = place.parent;
+                label.inherit = place.inherit;
+            }
+            label
+        })
+        .collect())
 }
 
-/// Make a label. Names are unique by their folded form (Google rejects two groups with one name),
-/// so "Family" and "family" are one label: this refuses the second.
+/// Make a label by the name typed for it: "Friends/Hiking" goes under "Friends", if there is one. Names are
+/// unique by their folded form (Google rejects two groups with one name), so "Family" and "family" are one
+/// label: this refuses the second. (The page may name a parent too, so only the tests call this.)
+#[cfg(test)]
 pub fn create_label(conn: &Connection, name: &str) -> Result<i64> {
-    in_tx(conn, |tx| create_label_in(tx, name))
+    create_label_under(conn, name, None)
 }
 
-/// [`create_label`] in the caller's transaction.
+/// Make a label under the label `parent`, by a short name of its own; with none, by the name typed, which may
+/// itself put it under one ([`labels::create_in`]).
+pub fn create_label_under(conn: &Connection, name: &str, parent: Option<i64>) -> Result<i64> {
+    in_tx(conn, |tx| labels::create_in(tx, name, parent, true))
+}
+
+/// Make a label by a name nobody typed just now (a file's, or a provider's a user takes), in the caller's
+/// transaction. Under another as one typed is, where the name is exactly that.
 pub fn create_label_in(tx: &Connection, name: &str) -> Result<i64> {
-    require_transaction(tx)?;
-    let name = clean_label_name(name)?;
-    let key = fold_key(&name);
-    let taken: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM contact_labels WHERE name_key = ?1)",
-        params![key],
-        |r| r.get(0),
-    )?;
-    if taken {
-        return Err(refuse("A label with that name already exists."));
-    }
-    tx.execute(
-        "INSERT INTO contact_labels(uid, name, name_key, created_at) VALUES (?1, ?2, ?3, ?4)",
-        params![new_ident()?, name, key, now(tx)?],
-    )?;
-    Ok(tx.last_insert_rowid())
+    labels::create_in(tx, name, None, false)
 }
 
 /// [`ensure_label_in`] in a transaction of its own. The app always has one open already (an
@@ -2051,47 +2079,11 @@ pub fn ensure_label_in(tx: &Connection, name: &str) -> Result<i64> {
     }
 }
 
-/// Rename a label. Refuses a name another label already holds; changing only the case of its own
-/// name is fine. The people who carry it change too (their label name is part of the record), so
-/// their `updated_at` moves like any other label write.
+/// Rename a label, and with it every label below it (`labels`). Refuses a name another label already holds;
+/// changing only the case of its own name is fine. The people who carry it change too (their label name is
+/// part of the record), so their `updated_at` moves like any other label write.
 pub fn rename_label(conn: &Connection, label_id: i64, name: &str) -> Result<()> {
-    in_tx(conn, |tx| rename_label_in(tx, label_id, name))
-}
-
-/// [`rename_label`] in the caller's transaction.
-pub fn rename_label_in(tx: &Connection, label_id: i64, name: &str) -> Result<()> {
-    require_transaction(tx)?;
-    let name = clean_label_name(name)?;
-    let key = fold_key(&name);
-    let clash: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM contact_labels WHERE name_key = ?1 AND id <> ?2)",
-        params![key, label_id],
-        |r| r.get(0),
-    )?;
-    if clash {
-        return Err(refuse("A label with that name already exists."));
-    }
-    let was: Option<String> = tx
-        .query_row(
-            "SELECT name FROM contact_labels WHERE id = ?1",
-            params![label_id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let Some(was) = was else {
-        return Err(refuse("That label isn't in PM any more."));
-    };
-    tx.execute(
-        "UPDATE contact_labels SET name = ?2, name_key = ?3 WHERE id = ?1",
-        params![label_id, name, key],
-    )?;
-    touch_people(tx, &carriers_of(tx, label_id)?)?;
-    // Google's group is owed the new name (sent when the account is sending); the name it has now
-    // is remembered, so a listing that only moved the group's etag can't undo the rename.
-    outbox::queue_label_rename(tx, label_id, &was)?;
-    // The agreed copy of each contact's lists names labels, so it is renamed with this one.
-    crate::contacts_sync::groups::rename_agreed(tx, None, &was, &name)?;
-    Ok(())
+    in_tx(conn, |tx| labels::rename_in(tx, label_id, name))
 }
 
 /// Everyone who carries a label (in Trash or not).
@@ -2107,13 +2099,22 @@ fn carriers_of(tx: &Connection, label_id: i64) -> Result<Vec<i64>> {
 /// (`contacts_sync::label_undo`) and has one open already, so only the tests call this.
 #[cfg(test)]
 pub fn delete_label(conn: &Connection, label_id: i64) -> Result<usize> {
-    in_tx(conn, |tx| delete_label_in(tx, label_id))
+    in_tx(conn, |tx| Ok(delete_label_in(tx, label_id)?.people))
 }
 
-/// Delete a label. Never deletes a person: the people who carried it just lose it. Returns how
-/// many people carried it.
-pub fn delete_label_in(tx: &Connection, label_id: i64) -> Result<usize> {
+/// What a deleted label left behind.
+pub(crate) struct LabelGone {
+    /// How many people carried it.
+    #[allow(dead_code)] // the app says it before the delete; the tests ask
+    pub(crate) people: usize,
+    pub(crate) sublabels: Vec<labels::Sublabel>,
+}
+
+/// Delete a label. Never deletes a person: the people who carried it just lose it. Nor a label below it: its
+/// sublabels go up to where it was.
+pub(crate) fn delete_label_in(tx: &Connection, label_id: i64) -> Result<LabelGone> {
     require_transaction(tx)?;
+    let orphans = labels::orphans_of(tx, label_id)?;
     let carriers = carriers_of(tx, label_id)?;
     let key: Option<String> = tx
         .query_row(
@@ -2133,7 +2134,10 @@ pub fn delete_label_in(tx: &Connection, label_id: i64) -> Result<usize> {
         crate::contacts_sync::groups::forget_agreed(tx, None, &[key].into())?;
     }
     touch_people(tx, &carriers)?;
-    Ok(carriers.len())
+    Ok(LabelGone {
+        people: carriers.len(),
+        sublabels: orphans.settle(tx)?,
+    })
 }
 
 fn label_exists(conn: &Connection, label_id: i64) -> Result<bool> {
@@ -2144,16 +2148,42 @@ fn label_exists(conn: &Connection, label_id: i64) -> Result<bool> {
     )?)
 }
 
-/// Put a label on people. A person who already carries it is skipped; one already at
-/// [`LABELS_PER_PERSON_MAX`] labels refuses the whole call (nothing is written). Returns how many
-/// people gained the label.
+/// Put a label on people, and with it the labels it is under, as far up as they ask for it
+/// ([`labels::inherited`]). A person who already carries it is skipped; one with no room for all of them
+/// ([`LABELS_PER_PERSON_MAX`]) refuses the whole call (nothing is written). Returns how many people gained
+/// the label.
 pub fn label_people(conn: &Connection, ids: &[i64], label_id: i64) -> Result<usize> {
     in_tx(conn, |tx| label_people_in(tx, ids, label_id))
 }
 
 /// [`label_people`] in the caller's transaction.
 pub fn label_people_in(tx: &Connection, ids: &[i64], label_id: i64) -> Result<usize> {
+    Ok(label_people_saying(tx, ids, label_id)?[0].people.len())
+}
+
+/// [`label_people_in`], saying who gained which label: the label itself first, then those it is under.
+pub(crate) fn label_people_saying(
+    tx: &Connection,
+    ids: &[i64],
+    label_id: i64,
+) -> Result<Vec<labels::Gained>> {
     require_transaction(tx)?;
+    let added = put_on_label(tx, ids, label_id)?;
+    let mut gained = vec![labels::Gained {
+        label_id,
+        people: added.clone(),
+    }];
+    for label_id in labels::inherited(tx, label_id)? {
+        let people = put_on_label(tx, &added, label_id)?;
+        gained.push(labels::Gained { label_id, people });
+    }
+    touch_people(tx, &added)?;
+    outbox::mark_dirty(tx, &added)?;
+    Ok(gained)
+}
+
+/// Put one label on people. Returns those who gained it, for the caller to mark.
+fn put_on_label(tx: &Connection, ids: &[i64], label_id: i64) -> Result<Vec<i64>> {
     if !label_exists(tx, label_id)? {
         return Err(refuse("That label isn't in PM any more."));
     }
@@ -2183,12 +2213,11 @@ pub fn label_people_in(tx: &Connection, ids: &[i64], label_id: i64) -> Result<us
         )?;
         added.push(id);
     }
-    touch_people(tx, &added)?;
-    outbox::mark_dirty(tx, &added)?;
-    Ok(added.len())
+    Ok(added)
 }
 
-/// Take a label off people. Returns how many carried it.
+/// Take a label off people, and only that one: the labels it is under, and those below it, stay. Returns how
+/// many carried it.
 pub fn unlabel_people(conn: &Connection, ids: &[i64], label_id: i64) -> Result<usize> {
     in_tx(conn, |tx| unlabel_people_in(tx, ids, label_id))
 }

@@ -164,6 +164,10 @@ struct IcloudCursor {
     icloud: u32,
     #[serde(default)]
     books: Vec<BookCursor>,
+    /// The labels this pass has made or given another name so far, whichever book their lists are in
+    /// ([`groups::apply_groups`]). The pass's own: never stored.
+    #[serde(skip)]
+    arrived: HashSet<i64>,
 }
 
 /// The account's cursor; a missing, damaged or foreign one reads as the empty one.
@@ -181,7 +185,7 @@ fn load_cursor(conn: &Connection, acct: Acct) -> Result<IcloudCursor> {
         .filter(|c| c.icloud == CURSOR_VERSION)
         .unwrap_or(IcloudCursor {
             icloud: CURSOR_VERSION,
-            books: Vec::new(),
+            ..IcloudCursor::default()
         }))
 }
 
@@ -1127,7 +1131,8 @@ async fn sync_book<S: Store, T: Transport>(
         let tx = conn.unchecked_transaction()?;
         let sends_lists = contacts_accounts::sends_lists_for(&tx, acct)?
             && outbound::sending_on(&tx, acct, ctl.scope.as_deref())?;
-        let changed = groups::apply_groups(&tx, acct, &entries, sends_lists)?.changed;
+        let read = groups::apply_groups(&tx, acct, &entries, sends_lists, &mut cur.arrived)?;
+        let changed = read.changed;
         // What PM had sent of a list, and never heard about, is settled by what the list says.
         for list in listed_lists {
             groups::hear(&tx, acct, list)?;

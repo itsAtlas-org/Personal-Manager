@@ -141,7 +141,8 @@ release remain the open post-v1 work.
     PM's alone, never selected by anything that builds a card or a request). `people/zone_hint.rs` picks the one
     row that says where a person is and sends the page a zone name, or a country with the town and region,
     never a position; `src/lib/personTime.ts` works their time difference out from it, live and offline.
-    `people://changed` is emitted only by
+    `people/labels.rs` owns labels under labels: a label's `name` is its whole path
+    ("Friends/Hiking"), so moving one is renaming it and every label below it, by one path, and the sync needs no word for them. `people://changed` is emitted only by
     `people::announce_changed` (`just people-emit`). Contact values never reach a log, a panic or an
     error string, and a type holding them never derives `Debug`: CodeQL gates on it.
   - **Google Contacts** — `contacts_accounts.rs` (the per-account link, the consent and the

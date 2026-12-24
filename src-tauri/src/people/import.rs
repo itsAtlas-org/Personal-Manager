@@ -23,6 +23,7 @@
 //! the merge's own rule ([`merge::plan_details`]), so "the same email" means the same thing here
 //! and there.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
 use std::path::Path;
@@ -41,7 +42,7 @@ use super::partial_date;
 use super::sources::{merged_ident_owners, person_for_own_ident, person_for_source};
 use super::vcard::{network_of_url, VcfParse, Warning, FILE_CAP};
 use super::{
-    create_person_in, ensure_label_in, get_person_core, in_tx, new_ident, now, refuse,
+    create_person_in, ensure_label_in, get_person_core, in_tx, labels, new_ident, now, refuse,
     require_transaction, restore_people_in, update_person_in, DetailDraft, PersonDraft,
     DETAILS_MAX, LABELS_PER_PERSON_MAX, PROVIDER_VCARD, STATE_LINKED,
 };
@@ -781,7 +782,7 @@ fn label_room(tx: &Connection, person_id: i64) -> Result<bool> {
     Ok(held < LABELS_PER_PERSON_MAX as i64)
 }
 
-/// Put a label on a person unless they already carry it or hold the most a person may.
+/// Put a label, and only that one, on a person, unless they already carry it or hold the most a person may.
 fn attach_label(tx: &Connection, person_id: i64, label_id: i64) -> Result<bool> {
     let held: i64 = tx.query_row(
         "SELECT COUNT(*) FROM person_labels WHERE person_id = ?1",
@@ -796,8 +797,35 @@ fn attach_label(tx: &Connection, person_id: i64, label_id: i64) -> Result<bool> 
     if has || held >= LABELS_PER_PERSON_MAX as i64 {
         return Ok(false);
     }
-    super::label_people_in(tx, &[person_id], label_id)?;
+    super::put_on_label(tx, &[person_id], label_id)?;
+    super::touch_people(tx, &[person_id])?;
+    super::outbox::mark_dirty(tx, &[person_id])?;
     Ok(true)
+}
+
+/// Put the labels made since `newest` under the ones their names say, and put everyone who `gained` a label on
+/// those it is under too, as adding them by hand would. Once the whole file has been read: a label may come
+/// before the one it goes under.
+fn file_labels_under(tx: &Connection, newest: i64, gained: &[(i64, i64)]) -> Result<()> {
+    let made = {
+        let mut stmt = tx.prepare("SELECT id FROM contact_labels WHERE id > ?1")?;
+        let rows = stmt
+            .query_map(params![newest], |r| r.get(0))?
+            .collect::<std::result::Result<Vec<i64>, _>>()?;
+        rows
+    };
+    labels::place_new_in(tx, &made)?;
+    let mut above: HashMap<i64, Vec<i64>> = HashMap::new();
+    for &(person, label) in gained {
+        let above = match above.entry(label) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(new) => new.insert(labels::inherited(tx, label)?),
+        };
+        for &up in above.iter() {
+            attach_label(tx, person, up)?;
+        }
+    }
+    Ok(())
 }
 
 // --- the commit ---------------------------------------------------------------------------------------------------
@@ -811,6 +839,10 @@ pub fn commit_in(
     options: &ImportOptions,
 ) -> Result<ImportResult> {
     require_transaction(tx)?;
+    let newest = tx.query_row("SELECT COALESCE(MAX(id), 0) FROM contact_labels", [], |r| {
+        r.get(0)
+    })?;
+    let mut labelled: Vec<(i64, i64)> = Vec::new();
     let label_id = options
         .label
         .as_deref()
@@ -885,24 +917,29 @@ pub fn commit_in(
                 id
             }
         };
-        let mut gained = false;
+        let had = labelled.len();
         for name in &card.labels {
             // A label is made only if this person has room to carry it, so a full person never
             // leaves behind a label nobody holds.
             if label_room(tx, id)? {
                 let label = ensure_label_in(tx, name)?;
-                gained |= attach_label(tx, id, label)?;
+                if attach_label(tx, id, label)? {
+                    labelled.push((id, label));
+                }
             }
         }
         if let Some(label) = label_id {
-            gained |= attach_label(tx, id, label)?;
+            if attach_label(tx, id, label)? {
+                labelled.push((id, label));
+            }
         }
-        if gained && counted_unchanged {
+        if labelled.len() > had && counted_unchanged {
             result.unchanged -= 1;
             result.updated += 1;
         }
         result.touched.push(id);
     }
+    file_labels_under(tx, newest, &labelled)?;
     Ok(result)
 }
 

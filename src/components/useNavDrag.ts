@@ -177,7 +177,7 @@ function lineAt(
 }
 
 /** The nearest box around `el` that scrolls: the sidebar's, which a drag scrolls near its edges. */
-function scrollerOf(el: HTMLElement): HTMLElement | null {
+export function scrollerOf(el: HTMLElement): HTMLElement | null {
   for (let p = el.parentElement; p; p = p.parentElement) {
     const { overflowY } = getComputedStyle(p);
     if (overflowY === "auto" || overflowY === "scroll") return p;
@@ -186,7 +186,7 @@ function scrollerOf(el: HTMLElement): HTMLElement | null {
 }
 
 /** The click that follows a drag's release is the drag's, not the tab's. */
-function swallowNextClick(): void {
+export function swallowNextClick(): void {
   const swallow = (c: MouseEvent) => {
     c.stopPropagation();
     c.preventDefault();

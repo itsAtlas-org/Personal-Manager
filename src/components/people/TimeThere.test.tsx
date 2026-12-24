@@ -205,6 +205,8 @@ describe("the list", () => {
       <ThemeProvider>
         <PeopleList
           rows={rows}
+          chipNames={new Map()}
+          labelsAbove={new Map()}
           checked={new Set()}
           activeId={null}
           inTrash={inTrash}

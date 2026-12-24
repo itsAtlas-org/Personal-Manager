@@ -514,12 +514,15 @@ pub fn answer_label_deleted(
             };
             groups::drop_notes(tx, acct, label_id, None)?;
             let key = fold_key(&label_name(tx, label_id)?);
+            // The labels below it stay, and go up to where it was, as when it is deleted in PM.
+            let orphans = people::labels::orphans_of(tx, label_id)?;
             tx.execute(
                 "DELETE FROM contact_labels WHERE id = ?1",
                 params![label_id],
             )?;
             groups::forget_agreed(tx, None, &[key].into())?;
             people::touch_people(tx, &carriers)?;
+            orphans.settle(tx)?;
         }
     }
     Ok(())
@@ -583,7 +586,7 @@ pub struct ListAt {
 /// label that already has that name, the now-empty linked label is deleted, and the account's link
 /// moves onto the kept label (offered only when the kept label has no link on this account). Every other
 /// account's list of the linked label becomes the kept one's too, and is renamed; where the kept label has
-/// a list already, the other is deleted.
+/// a list already, the other is deleted. The labels below the linked one go under the kept one.
 pub fn answer_label_collision(
     tx: &Connection,
     acct: Acct,
@@ -706,10 +709,13 @@ pub fn answer_label_collision(
                     None => outbox::queue_merged_rename(tx, kept, linked, &list, &merged_name)?,
                 }
             }
+            // The labels below the merged one are the kept one's now, and take its name in their own.
+            let orphans = people::labels::orphans_merged(tx, label_id, kept)?;
             tx.execute(
                 "DELETE FROM contact_labels WHERE id = ?1",
                 params![label_id],
             )?;
+            orphans.settle(tx)?;
             // The kept label now has Google's group, and everyone who carries it is owed a place in
             // it: those who carried it before the merge were never members. Over-marking is safe.
             let everyone: Vec<i64> = {

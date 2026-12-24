@@ -17,6 +17,10 @@
 //! An account that was owed no delete (its lists are left alone or were copied once) has its link put back
 //! as it was, and so has a label kept in PM only.
 //!
+//! **A label under another goes back under it,** whatever that one is called by now, and the labels that were
+//! under it, which its going moved up, go back under it if they are still where that left them. Their groups
+//! follow by ordinary renames, and so does its own if its name isn't the one it had.
+//!
 //! [`LabelOp::at`]: crate::people::outbox::LabelOp::at
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -25,6 +29,7 @@ use super::groups::{self, SeenVersion};
 use crate::contacts_accounts::{Acct, AcctKey};
 use crate::error::{Error, Result};
 use crate::people::fold::fold_key;
+use crate::people::labels::{self, Spot, Sublabel};
 use crate::people::outbox::{self, OP_DELETE, OP_RENAME};
 use crate::people::{
     self, touch_people, LABELS_PER_PERSON_MAX, PROVIDER_ICLOUD, PROVIDER_VCARD, STATE_LINKED,
@@ -57,6 +62,10 @@ pub struct DeletedLabel {
     name: String,
     key: String,
     created_at: String,
+    /// Where it sat among the labels.
+    spot: Spot,
+    /// The labels directly under it, and where its going left each.
+    sublabels: Vec<Sublabel>,
     /// Everyone who carried it, in Trash or not.
     carriers: Vec<i64>,
     groups: Vec<Was>,
@@ -135,7 +144,8 @@ pub fn delete(tx: &Connection, label_id: i64) -> Result<Option<DeletedLabel>> {
         was.renamed_from = renames.next().and_then(|o| o.from);
     }
     let agreed = agreed_with(tx, &key)?;
-    people::delete_label_in(tx, label_id)?;
+    let spot = labels::spot_of(tx, label_id)?;
+    let sublabels = people::delete_label_in(tx, label_id)?.sublabels;
     for was in &mut groups {
         let Some(group) = &was.group else { continue };
         let ops = outbox::label_ops(tx, was.acct.as_acct())?;
@@ -147,6 +157,8 @@ pub fn delete(tx: &Connection, label_id: i64) -> Result<Option<DeletedLabel>> {
         name,
         key,
         created_at,
+        spot,
+        sublabels,
         carriers,
         groups,
         agreed,
@@ -158,19 +170,47 @@ pub fn delete(tx: &Connection, label_id: i64) -> Result<Option<DeletedLabel>> {
 /// is the one it becomes.
 pub fn undo(tx: &Connection, was: &DeletedLabel) -> Result<()> {
     people::require_transaction(tx)?;
-    let label = match groups::label_by_key(tx, &was.key)? {
-        Some(label) => label,
-        None => {
-            // The same row, id and all: whatever else is noted of the label by its id is of this one.
-            tx.execute(
-                "INSERT INTO contact_labels(id, uid, name, name_key, created_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![was.id, was.ident, was.name, was.key, was.created_at],
-            )?;
-            was.id
-        }
+    let (parent, name) = was.spot.now(tx)?;
+    let key = fold_key(&name);
+    // (A label that was under it may have moved up into the very name: "Tea/Tea" of a deleted "Tea".)
+    let anew = |key: &str| -> Result<Option<i64>> {
+        let there = groups::label_by_key(tx, key)?;
+        Ok(there.filter(|id| was.sublabels.iter().all(|s| s.id != *id)))
     };
+    let there = match anew(&was.key)? {
+        Some(label) => Some(label),
+        None => anew(&key)?,
+    };
+    let label = there.unwrap_or(was.id);
+    if there.is_none() {
+        // The same row, id and all: whatever else is noted of the label by its id is of this one. Its name
+        // is its own again once the labels under it have made room.
+        tx.execute(
+            "INSERT INTO contact_labels(id, uid, name, name_key, created_at, parent_id, inherit) \
+             VALUES (?1, ?2, ?3, char(31) || ?1, ?4, ?5, ?6)",
+            params![
+                was.id,
+                was.ident,
+                name,
+                was.created_at,
+                parent,
+                was.spot.inherit
+            ],
+        )?;
+    }
+    labels::reunite_in(tx, label, (parent, name), &was.sublabels)?;
+    if there.is_none() {
+        if groups::label_by_key(tx, &key)?.is_some() {
+            return Err(refuse("A label with that name already exists."));
+        }
+        tx.execute(
+            "UPDATE contact_labels SET name_key = ?2 WHERE id = ?1",
+            params![label, key],
+        )?;
+    }
     let name = groups::label_name(tx, label)?.unwrap_or_default();
+    // The group still has the name the label had, which isn't the label's if the one above it was renamed.
+    let renamed = (fold_key(&name) != was.key).then(|| was.name.clone());
     // The links that are agreed to be in the label's group again: they owe their account nothing.
     let mut settled = Vec::new();
     for group in &was.groups {
@@ -182,7 +222,10 @@ pub fn undo(tx: &Connection, was: &DeletedLabel) -> Result<()> {
             groups::agree_on(tx, *link, &name, true)?;
             settled.push(*link);
         }
-        if let (Some(_), Some(from)) = (&group.group, &group.renamed_from) {
+        if let (Some(_), Some(from)) = (
+            &group.group,
+            group.renamed_from.as_ref().or(renamed.as_ref()),
+        ) {
             outbox::queue_label_rename_for(tx, label, acct, from)?;
         }
     }
@@ -203,7 +246,7 @@ fn link_again(tx: &Connection, acct: Acct, label: i64, was: &Was) -> Result<bool
             // It is out, and may have arrived.
             Some(op) if op.at.is_some() => {
                 if acct.provider == PROVIDER_ICLOUD {
-                    outbox::keep_list(tx, acct, group)?;
+                    outbox::keep_list(tx, acct, label, group)?;
                 }
                 return Ok(false);
             }
