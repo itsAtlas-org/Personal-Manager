@@ -65,9 +65,14 @@ export function useRoutes(): UseRoutes {
     } catch {
       /* no event bridge: the lists still read on open and after every edit */
     }
+    // A row "paused where you are" is worked out from the system's time zone, which moves with no
+    // event at all (#1201). Coming back to the window reads the rows again.
+    const again = () => void reload();
+    window.addEventListener("focus", again);
     return () => {
       alive.current = false;
       gone = true;
+      window.removeEventListener("focus", again);
       off?.();
     };
   }, [reload]);

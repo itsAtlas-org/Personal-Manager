@@ -185,6 +185,12 @@ fn refuse(refusal: Refusal, detail: impl Into<String>) -> PackageError {
     }
 }
 
+/// The zip library's own words go to the log: the sentence the person reads stays PM's.
+fn not_a_zip(e: impl fmt::Display) -> PackageError {
+    eprintln!("mods: not a readable zip ({e})");
+    refuse(Refusal::NotAZip, "it isn't a readable zip")
+}
+
 /// A name from the file, quoted and escaped so it can't fake the message around it.
 pub(super) fn quote(name: &str) -> String {
     let mut out: String = name.chars().take(80).collect();
@@ -699,8 +705,7 @@ impl<'a> Archive<'a> {
         let config = Config {
             archive_offset: ArchiveOffset::Known(0),
         };
-        let mut zip = ZipArchive::with_config(config, Cursor::new(bytes))
-            .map_err(|e| refuse(Refusal::NotAZip, format!("it isn't a readable zip ({e})")))?;
+        let mut zip = ZipArchive::with_config(config, Cursor::new(bytes)).map_err(not_a_zip)?;
         if zip.len() > limits.entries {
             return Err(refuse(Refusal::TooManyEntries, "it holds too many files"));
         }
@@ -726,10 +731,7 @@ impl<'a> Archive<'a> {
     fn check_entries(&mut self) -> Result<Vec<String>, PackageError> {
         let mut names = Vec::with_capacity(self.zip.len());
         for index in 0..self.zip.len() {
-            let entry = self
-                .zip
-                .by_index_data(index)
-                .map_err(|e| refuse(Refusal::NotAZip, format!("it isn't a readable zip ({e})")))?;
+            let entry = self.zip.by_index_data(index).map_err(not_a_zip)?;
             let raw = entry.name_raw();
             let name = std::str::from_utf8(raw).map_err(|_| {
                 refuse(
@@ -2521,6 +2523,14 @@ pub(crate) mod tests {
         for bytes in [Vec::new(), b"PK".to_vec(), vec![0u8; 1024]] {
             assert_eq!(refusal(verify(&bytes, &[])), Refusal::NotAZip);
         }
+        // The whole sentence is PM's: a zip library update can't reword it.
+        assert_eq!(
+            verify(b"not a zip", &[])
+                .err()
+                .map(|e| e.to_string())
+                .as_deref(),
+            Some("This mod file was refused: it isn't a readable zip.")
+        );
     }
 
     // ---- Caps, on the bytes actually decompressed ---------------------------------------------

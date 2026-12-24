@@ -151,6 +151,7 @@ const cfg = (over: Partial<LocalLlmConfig> = {}): LocalLlmConfig => ({
   chat_routing: "local",
   background_routing: "cloud",
   has_token: false,
+  server_elsewhere: false,
   ...over,
 });
 
@@ -1321,6 +1322,22 @@ describe("disconnecting", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
     expect(clearLocalLlmEndpoint).not.toHaveBeenCalled();
+  });
+
+  // The lists call a server on another machine "Your Local AI server", so the question about them
+  // does too, and so does the battery section under it (#1202).
+  it("names the row as the lists do for a server on another machine", async () => {
+    getLocalLlmConfig.mockResolvedValue(
+      cfg({ base_url: "http://192.168.1.20:11434", server_elsewhere: true }),
+    );
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect…" }));
+    const asked = await screen.findByRole("dialog", { name: "Disconnect from your model server?" });
+    expect(asked.textContent).toContain("a list that is only Your Local AI server has nothing");
+    expect(asked.textContent).toContain("a cloud model behind Your Local AI server uses");
+    expect(document.body.textContent).toContain(
+      "Only a role whose list starts with Your Local AI server",
+    );
   });
 
   it("forgets the server once confirmed", async () => {

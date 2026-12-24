@@ -5,22 +5,26 @@
 
 import type { BackupSchedule } from "../../lib/types";
 import { formatDateTime } from "../../lib/format";
-import { BACKUP_FREQUENCY_LABEL } from "../../lib/backup";
+import { BACKUP_FREQUENCY_LABEL, type ScheduledDestination } from "../../lib/backup";
 
 export interface BackupStatusSummaryProps {
   /** `showStatus`: there is a schedule, and it either runs or has already run once. */
   show: boolean;
   schedule: BackupSchedule | null;
-  /** The destinations a scheduled run would push to. */
-  enabledDestinations: string[];
+  destinations: readonly ScheduledDestination[];
 }
 
-export function BackupStatusSummary({
-  show,
-  schedule,
-  enabledDestinations,
-}: BackupStatusSummaryProps) {
+export function BackupStatusSummary({ show, schedule, destinations }: BackupStatusSummaryProps) {
   if (!show || !schedule) return null;
+  // The destinations a scheduled run would push to, each marked if it can't be used here.
+  const named = destinations
+    .filter((d) => d.ticked)
+    .map((d) => (d.reach.note ? `${d.name} (${d.reach.note})` : d.name));
+  // A destination's own last success, so one being skipped shows. Listed where a backup has
+  // reached it, or where the schedule expects one to.
+  const stamped = destinations.filter(
+    (d) => d.lastAt || (d.ticked && schedule.frequency !== "off"),
+  );
   return (
     <div className="mt-3 max-w-sm rounded-[var(--radius-sm)] border border-border2 bg-surface p-3">
       <p className="font-mono text-xs uppercase tracking-wide text-ink3">Backup status</p>
@@ -31,7 +35,7 @@ export function BackupStatusSummary({
             {schedule.frequency === "off"
               ? "Off"
               : `${BACKUP_FREQUENCY_LABEL[schedule.frequency]} → ${
-                  enabledDestinations.length ? enabledDestinations.join(", ") : "no destination"
+                  named.length ? named.join(", ") : "no destination"
                 }`}
           </dd>
         </div>
@@ -47,6 +51,12 @@ export function BackupStatusSummary({
             {schedule.last_backup_at ? formatDateTime(schedule.last_backup_at) : "None yet"}
           </dd>
         </div>
+        {stamped.map((d) => (
+          <div key={d.name} className="flex justify-between gap-2">
+            <dt className="pl-2 text-ink4">to {d.name}</dt>
+            <dd className="text-right">{d.lastAt ? formatDateTime(d.lastAt) : "None yet"}</dd>
+          </div>
+        ))}
       </dl>
     </div>
   );

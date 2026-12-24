@@ -397,6 +397,11 @@ async fn configured_endpoint(app: &AppHandle) -> Result<Endpoint> {
 
 /// Whether a loopback server is ALSO reachable on this machine's LAN address (i.e. bound to
 /// 0.0.0.0). Best-effort: if the LAN address can't be determined, report not-exposed.
+///
+/// This is why checking a `127.0.0.1` server also asks `http://<this computer's LAN address>:<port>`
+/// for its models (#1214): the only way to learn a server is open to the network is to try it at an
+/// address the network would use. It runs when a person presses Check or first-run Connect, never
+/// by itself, and both show the answer.
 async fn probe_lan_exposure(scheme: &str, port: u16, token: Option<&str>) -> bool {
     let Some(lan_ip) = local_lan_ip() else {
         return false;
@@ -406,7 +411,7 @@ async fn probe_lan_exposure(scheme: &str, port: u16, token: Option<&str>) -> boo
         IpAddr::V4(v4) => v4.to_string(),
     };
     let url = format!("{scheme}://{host}:{port}");
-    openai_compat::probe(&url, token).await.is_ok()
+    openai_compat::probe_own_address(&url, token).await.is_ok()
 }
 
 /// This machine's primary LAN address via the "connect a UDP socket, read the local addr" trick —
@@ -435,6 +440,10 @@ pub struct LocalLlmConfig {
     pub background_routing: String,
     /// A bearer token is stored (presence only — the value never leaves Rust).
     pub has_token: bool,
+    /// The saved server is not this computer, by the test the model lists use (#1202). The webview
+    /// words the server from this and never from its own reading of the address: the two differ on
+    /// shorthand such as `127.1`.
+    pub server_elsewhere: bool,
 }
 
 #[tauri::command]
@@ -444,8 +453,12 @@ pub fn get_local_llm_config(state: State<'_, AppState>) -> Result<LocalLlmConfig
     // where this computer sits), else from the old row exactly as before.
     let routing =
         |role: Role| -> Result<String> { Ok(llm_gateway::routing_word(&conn, role)?.to_string()) };
+    let base_url = db::get_setting(&conn, LOCAL_BASE_URL_KEY)?;
     Ok(LocalLlmConfig {
-        base_url: db::get_setting(&conn, LOCAL_BASE_URL_KEY)?,
+        server_elsewhere: base_url
+            .as_deref()
+            .is_some_and(crate::commands::local_is_elsewhere_url),
+        base_url,
         chat_model: db::get_setting(&conn, LOCAL_CHAT_MODEL_KEY)?,
         background_model: db::get_setting(&conn, LOCAL_BACKGROUND_MODEL_KEY)?,
         chat_routing: routing(Role::Chat)?,

@@ -1255,10 +1255,27 @@ pub fn pick_window(
 /// the failure *shape* (never a bare error) so the Workbench UI can render "reachable / not" rather
 /// than treating an unreachable server as a user-facing exception.
 pub async fn probe(base_url: &str, token: Option<&str>) -> LocalResult<Vec<String>> {
+    probe_with(client_for(base_url), base_url, token).await
+}
+
+/// [`probe`] for one of this computer's own network addresses, which is what the exposure check asks
+/// (`local_ai::probe_lan_exposure`). Always direct, like loopback: the address is not a loopback one,
+/// so [`probe`] would hand the request, token and all, to a system proxy, which also could not say
+/// whether this computer answers there.
+pub(crate) async fn probe_own_address(
+    base_url: &str,
+    token: Option<&str>,
+) -> LocalResult<Vec<String>> {
+    probe_with(&LOCAL_HTTP_LOOPBACK, base_url, token).await
+}
+
+async fn probe_with(
+    client: &reqwest::Client,
+    base_url: &str,
+    token: Option<&str>,
+) -> LocalResult<Vec<String>> {
     let url = format!("{base_url}/v1/models");
-    let mut req = client_for(base_url)
-        .get(&url)
-        .timeout(tunables::PROBE_TIMEOUT);
+    let mut req = client.get(&url).timeout(tunables::PROBE_TIMEOUT);
     if let Some(t) = token {
         req = req.bearer_auth(t);
     }
@@ -3476,5 +3493,41 @@ mod tests {
             shown_stop(&server, "gemma4").await,
             ThoughtStop::Looping.detail(true)
         );
+    }
+
+    #[tokio::test]
+    async fn own_address_probe_child() {
+        if let Ok(address) = std::env::var("PM_OWN_ADDRESS_PROBE") {
+            let got = probe_own_address(&address, Some("token")).await;
+            assert!(got.is_err());
+        }
+    }
+
+    /// The exposure check asks this computer's own LAN address, with the saved token. A system
+    /// proxy must never be handed that (#1214). The environment names the proxy, and cannot be
+    /// changed safely inside this process, so the probe runs in a child of the test binary.
+    #[test]
+    fn a_probe_of_this_computers_own_address_never_goes_to_a_proxy() {
+        let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        proxy.set_nonblocking(true).unwrap();
+        let url = format!("http://{}", proxy.local_addr().unwrap());
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "openai_compat::tests::own_address_probe_child",
+                "--exact",
+                "--test-threads=1",
+            ])
+            // A name that resolves nowhere: only a proxy could be asked for it.
+            .env("PM_OWN_ADDRESS_PROBE", "http://pm-own-address.invalid:9")
+            .env("HTTP_PROXY", &url)
+            .env("http_proxy", &url)
+            .env_remove("NO_PROXY")
+            .env_remove("no_proxy")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{said}");
+        assert!(said.contains("1 passed"), "the child never ran: {said}");
+        assert!(proxy.accept().is_err(), "the probe went to the proxy");
     }
 }

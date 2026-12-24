@@ -714,7 +714,7 @@ export function Sidebar({
               viaDue={chatViaDue}
             />
             <ModelRow
-              role="Tasks"
+              role="Background"
               id={backgroundModel}
               local={localAi?.background_local_model ?? null}
               awaitingModel={awaitsLocalModel(localAi, "background")}
@@ -758,6 +758,10 @@ export function Sidebar({
   );
 }
 
+/** The footer rows' label column, one width so the model names line up: ten characters of its
+ *  monospace face, which is "Background". */
+const FOOTER_LABEL = "w-[10ch] shrink-0 font-mono text-ink4";
+
 /** One line of the footer model tag: role label, active model, what it is doing, fallback count. */
 function ModelRow({
   role,
@@ -800,7 +804,7 @@ function ModelRow({
       ? onBatteryRowTitle(id, parked)
       : local
         ? // "This computer" is this very row, not a cloud fallback beside the model it runs.
-          `${local} — running on this machine${id && !isThisComputerName(id) ? `; ${id} is the cloud fallback` : ""}`
+          `${local} — running on Local AI${id && !isThisComputerName(id) ? `; ${id} is the cloud fallback` : ""}`
         : id
           ? via
             ? viaTitle
@@ -810,7 +814,7 @@ function ModelRow({
           : "Using the default model";
   return (
     <div className="flex items-center gap-1.5 text-xs leading-5">
-      <span className="w-9 shrink-0 font-mono text-ink4">{role}</span>
+      <span className={FOOTER_LABEL}>{role}</span>
       {/* A role with nothing to answer it never shows the cloud model's name: that would read as
           the cloud answering, which is the one thing the Local AI switch promises it won't do. */}
       <span
@@ -879,7 +883,7 @@ function LocalRow({ status }: { status: LocalLlmStatus | null }) {
   const label = LOCAL_STATE_LABEL[state];
   return (
     <div className="flex items-center gap-1.5 text-xs leading-5">
-      <span className="w-9 shrink-0 font-mono text-ink4">Local</span>
+      <span className={FOOTER_LABEL}>Local</span>
       <span
         className="min-w-0 flex-1 truncate"
         style={{ color: `var(${LOCAL_STATE_TOKEN[state]})` }}

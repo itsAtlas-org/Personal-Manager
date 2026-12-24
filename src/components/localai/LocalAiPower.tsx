@@ -3,6 +3,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 
+import { localRowName } from "../../lib/directProviders";
 import { keepLocalOnBattery, setLocalPowerPolicy } from "../../lib/ipc";
 import {
   blockedReason,
@@ -91,10 +92,14 @@ export function LocalAiPower({
   onError,
   release: shared,
   error,
+  elsewhere = false,
 }: {
   status: LocalLlmStatus | null;
   configured: boolean;
   anyLocalRoleWithModel: boolean;
+  /** The saved server is another machine (`server_elsewhere`): the list row these sentences point at
+   *  is then "Your Local AI server". The battery is still this computer's. */
+  elsewhere?: boolean;
   onError: (message: string | null) => void;
   /** The tab's release settings (`useReleaseSettings`), shared with Model memory. Without one — a
    *  standalone render — the section reads its own. */
@@ -116,6 +121,8 @@ export function LocalAiPower({
 
   const gate = powerGate(configured, anyLocalRoleWithModel, status);
   const power = status ? powerOf(status) : null;
+  // What the role lists call the Local AI row.
+  const row = localRowName(elsewhere);
   // Set only when a role's cloud is a provider of the person's own, which keeps requests.
   const retention = directRetentionNote(power);
   // The free-key aside in the fold is for someone who has a role on Gemini; nobody else reads it.
@@ -152,8 +159,8 @@ export function LocalAiPower({
         <p className="text-xs text-ink4">
           Saves: sending requests to your cloud model {REDUCES_POWER}. Costs: what you send leaves
           this computer and {costClause(power)}, and PM asks you before the first time.
-          {retention ? ` ${retention}` : ""} Needs: a cloud key, and a job whose list starts with
-          This computer and has a cloud model after it.
+          {retention ? ` ${retention}` : ""} Needs: a cloud key, and a job whose list starts with{" "}
+          {row} and has a cloud model after it.
         </p>
         <SettingRow label="Switch to the cloud at" helpId="settings-localai-power">
           {(a11y) => (
@@ -197,7 +204,7 @@ export function LocalAiPower({
               onSelect={(r) => write({ roles: r }, () => setLocalPowerPolicy({ roles: r }))}
               label={s.label}
               detail={s.detail}
-              note={power ? scopeNote(s.value, power) : undefined}
+              note={power ? scopeNote(s.value, power, row) : undefined}
               disabled={!ready}
             />
           ))}
@@ -251,7 +258,7 @@ export function LocalAiPower({
       {/* Unfolded: why the controls are dead is a gating hint, and the doctrine never folds those.
           The controls themselves stay on screen, disabled, so what this section would do is
           visible before it can do it. */}
-      {gate !== "ready" && gate !== "loading" && <GateBlock gate={gate} power={power} />}
+      {gate !== "ready" && gate !== "loading" && <GateBlock gate={gate} power={power} row={row} />}
       {/* Said, so the disabled controls — the switch can only look "off" — aren't read as what is
           set. */}
       {gate === "loading" && <p className="mt-2 text-xs text-ink4">Reading your power settings…</p>}
@@ -317,8 +324,8 @@ export function LocalAiPower({
           between batches.
         </p>
         <p>
-          Only a role whose list starts with This computer, with a cloud model after it, ever moves.
-          A list that is only This computer never uses the cloud, on battery or not.
+          Only a role whose list starts with {row}, with a cloud model after it, ever moves. A list
+          that is only {row} never uses the cloud, on battery or not.
         </p>
         <p>
           Requests sent to the cloud are billed to the key of the cloud provider that role uses
@@ -335,9 +342,11 @@ export function LocalAiPower({
 function GateBlock({
   gate,
   power,
+  row,
 }: {
   gate: Exclude<PowerGate, "ready" | "loading">;
   power: PowerView | null;
+  row: string;
 }) {
   const title = (text: string) => <p className="mt-2 text-sm text-ink2">{text}</p>;
   const body = (text: ReactNode) => <p className="mt-1 text-xs text-ink4">{text}</p>;
@@ -380,7 +389,7 @@ function GateBlock({
       const reasons = power
         ? (["chat", "background"] as const).flatMap((role) => {
             const blocked = role === "chat" ? power.chat.blocked : power.background.blocked;
-            return blocked ? [`${blockedReason(role, blocked, power)}.`] : [];
+            return blocked ? [`${blockedReason(role, blocked, power, row)}.`] : [];
           })
         : [];
       return (
@@ -388,8 +397,8 @@ function GateBlock({
           {title("Switch to cloud on battery — not used with your roles")}
           {body(
             <>
-              {reasons.join(" ")} To let PM switch while you're on battery, put This computer above
-              a cloud model in a role's list in AI &amp; Models.
+              {reasons.join(" ")} To let PM switch while you're on battery, put {row} above a cloud
+              model in a role's list in AI &amp; Models.
             </>,
           )}
         </>

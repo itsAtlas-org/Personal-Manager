@@ -103,16 +103,16 @@ describe("the model footer's route", () => {
       background_local_model: null,
     } as unknown as LocalLlmStatus;
     renderSidebar({ chatModel: "This computer", localAi: local });
-    expect(screen.getByTitle("qwen3:8b — running on this machine")).toBeTruthy();
+    expect(screen.getByTitle("qwen3:8b — running on Local AI")).toBeTruthy();
     cleanup();
     renderSidebar({ chatModel: "Your Local AI server", localAi: local });
-    expect(screen.getByTitle("qwen3:8b — running on this machine")).toBeTruthy();
+    expect(screen.getByTitle("qwen3:8b — running on Local AI")).toBeTruthy();
     cleanup();
     // A real cloud model beside the local one is still the fallback.
     renderSidebar({ chatModel: "anthropic/claude-sonnet-4.6", localAi: local });
     expect(
       screen.getByTitle(
-        "qwen3:8b — running on this machine; anthropic/claude-sonnet-4.6 is the cloud fallback",
+        "qwen3:8b — running on Local AI; anthropic/claude-sonnet-4.6 is the cloud fallback",
       ),
     ).toBeTruthy();
   });
@@ -153,6 +153,15 @@ describe("the model footer's route", () => {
       chatViaDue: true,
     });
     expect(screen.getByText("Gemini paused").className).toContain("text-st-due");
+  });
+
+  // Settings, the Local AI tab and the "Local AI is off" box all call the second role
+  // "Background"; the footer called it "Tasks" (#1214).
+  it("names the two roles as the settings do", () => {
+    renderSidebar();
+    expect(screen.getByText("Chat")).toBeTruthy();
+    expect(screen.getByText("Background")).toBeTruthy();
+    expect(screen.queryByText("Tasks")).toBeNull();
   });
 
   it("shows no auto-switch count for a direct role, which has no fallbacks", () => {

@@ -604,7 +604,11 @@ pub fn resume_local_folder_sync(app: AppHandle) -> Result<bool> {
 /// text the ingest path produces and **trimmed identically** (`input.body.trim()`, index_only.rs), so
 /// its bytes match the string the stored chunk offsets were computed against. Shared by the reader
 /// (`fetch_index_only_body`) and the on-demand re-index (`reindex_index_only`). Never persists the body.
-async fn fetch_index_only_text(app: &AppHandle, doc_id: i64) -> Result<String> {
+/// Returns it with the location it was read from, which is what a re-index is written against.
+async fn fetch_index_only_text(
+    app: &AppHandle,
+    doc_id: i64,
+) -> Result<(String, crate::locations::Location)> {
     // The LIVE location, not the identity anchor (#710). A document reachable at two places opens
     // from whichever one is still there — which is the point of the model: the anchor is an identity,
     // and a file deleted from the account that happened to index it first must not take the copy in
@@ -633,8 +637,8 @@ async fn fetch_index_only_text(app: &AppHandle, doc_id: i64) -> Result<String> {
     if location.state == index_only::SourceState::SourceMissing {
         return Err(missing());
     }
-    let source_id = location.source_id;
-    let external_ref = location.external_ref;
+    let source_id = location.source_id.clone();
+    let external_ref = location.external_ref.clone();
     let state = app.state::<AppState>();
     // `ensure_installed` is blocking (first run installs the venv + deps) — run it on the blocking
     // pool so it never pins a tokio worker (F-41). The cloned handle reaches AppState in the closure.
@@ -697,7 +701,7 @@ async fn fetch_index_only_text(app: &AppHandle, doc_id: i64) -> Result<String> {
     if body.is_empty() {
         return Err(no_text());
     }
-    Ok(body)
+    Ok((body, location))
 }
 
 /// The reader's live fetch of an index-only body plus whether the stored chunk offsets still index it
@@ -714,7 +718,7 @@ pub struct IndexOnlyFetch {
 /// index this exact body, so the chunk overlay can decide between drawing and offering a Re-index.
 #[tauri::command]
 pub async fn fetch_index_only_body(app: AppHandle, doc_id: i64) -> Result<IndexOnlyFetch> {
-    let body = fetch_index_only_text(&app, doc_id).await?;
+    let (body, _) = fetch_index_only_text(&app, doc_id).await?;
     let state = app.state::<AppState>();
     let (source_id, stored_hash): (Option<String>, Option<String>) = {
         let conn = state.conn()?;
@@ -740,56 +744,15 @@ pub async fn fetch_index_only_body(app: AppHandle, doc_id: i64) -> Result<IndexO
 /// to the encrypted manifest so a reconcile-on-open can't revert it. Returns the exact body it embedded.
 /// The shared core of the reader's on-demand "Re-index this item" and the Rebuild-time bulk upgrade.
 pub(super) async fn reindex_index_only_core(app: &AppHandle, doc_id: i64) -> Result<String> {
-    let body = fetch_index_only_text(app, doc_id).await?;
+    let (body, location) = fetch_index_only_text(app, doc_id).await?;
     let app2 = app.clone();
     let embedded = body.clone();
     spawn_blocking_result("reindex", move || -> Result<()> {
         let state = app2.state::<AppState>();
         state.sidecar.ensure_installed()?;
-        let (source_id, external_ref, title, source_modified_at, source_content_hash): (
-            String,
-            Option<String>,
-            String,
-            Option<String>,
-            Option<String>,
-        ) = {
+        let input = {
             let conn = state.conn()?;
-            conn.query_row(
-                "SELECT source_id, external_ref, title, source_modified_at, source_content_hash \
-                 FROM documents WHERE id = ?1 AND source_type = 'index_only'",
-                params![doc_id],
-                |r| {
-                    Ok((
-                        r.get::<_, Option<String>>(0)?.unwrap_or_default(),
-                        r.get(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                    ))
-                },
-            )?
-        };
-        if source_id.is_empty() {
-            return Err(Error::Other(
-                "This item has no source pointer to re-index.".into(),
-            ));
-        }
-        let input = index_only::PointerInput {
-            source_id,
-            title,
-            external_ref,
-            source_modified_at,
-            source_content_hash,
-            body: embedded,
-            // Not used by the re-embed (it rewrites only the chunk map + summary + title); the DB's
-            // existing folder and source-metadata columns are left untouched.
-            source_parent_folder_id: None,
-            source_parent_folder_name: None,
-            source_folder_path: None,
-            source_author: None,
-            source_last_modified_by: None,
-            source_created_at: None,
-            source_size_bytes: None,
+            index_only::reindex_input(&conn, doc_id, &location, embedded)?
         };
         let gateway = {
             let conn = state.conn()?;

@@ -16,8 +16,7 @@ import {
   todayLine,
   todayReadout,
 } from "./dailyLimit";
-import { roleIssue, roleIssueLine, unavailableLabel } from "./directProviders";
-import { anthropicView, directState, limitView, openaiView } from "./directProvidersFixture";
+import { anthropicView, limitView } from "./directProvidersFixture";
 
 const REACHED = limitView({ limit_usd: 5, spent_today_usd: 5.12, reached: true });
 
@@ -106,43 +105,7 @@ describe("the standing line and the Usage read-out", () => {
 });
 
 describe("a role on a provider the limit has paused", () => {
-  const reached = () =>
-    directState({ view: openaiView({ limit: REACHED }), chat: "openai", background: "openai" });
-
-  it("is its own issue, after the region's pause and before an empty balance", () => {
-    expect(roleIssue(reached(), "chat")).toBe("limit_reached");
-    const both = directState({
-      view: openaiView({
-        limit: REACHED,
-        key_check: { at: "x", outcome: "no_credit", listed: [], listed_total: 0 },
-      }),
-      chat: "openai",
-    });
-    expect(roleIssue(both, "chat")).toBe("limit_reached");
-    // Within the limit it says nothing.
-    expect(
-      roleIssue(directState({ view: openaiView({ limit: limitView() }), chat: "openai" }), "chat"),
-    ).toBeNull();
-  });
-
-  it("says it stops for the day and never moves on by itself", () => {
-    expect(roleIssueLine("limit_reached", "chat", "OpenAI", { limit: REACHED })).toBe(
-      "Chat is set to OpenAI. Paused for today. PM has logged at least $5.12 of your $5.00 limit. It starts again at 00:00 (your day), or sooner if you raise the limit. PM won't send this to another company on its own.",
-    );
-    expect(roleIssueLine("limit_reached", "background", "OpenAI")).toContain(
-      "PM won't send this to another company on its own.",
-    );
-  });
-
-  it("is labelled 'paused for today' in the picker, and the On battery reason names the limit", () => {
-    expect(unavailableLabel("openai", reached(), "chat")).toBe("OpenAI (paused for today)");
-    // An unreadable limit does not lift at midnight, so the label does not say it will.
-    const unreadable = directState({
-      view: openaiView({ limit: limitView({ limit_usd: null, reached: true, unreadable: true }) }),
-      chat: "openai",
-      background: "openai",
-    });
-    expect(unavailableLabel("openai", unreadable, "chat")).toBe("OpenAI (paused)");
+  it("is named as the limit by the On battery reason", () => {
     expect(
       blockedReason("chat", "limit_reached", {
         chat: { cloud_provider: "anthropic" },

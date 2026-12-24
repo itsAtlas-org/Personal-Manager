@@ -39,9 +39,7 @@ vi.mock("../kit/theme", async (importOriginal) => ({
   }),
 }));
 
-import { directPickerRows } from "../lib/directProviders";
-import { openaiView } from "../lib/directProvidersFixture";
-import { ModelPicker, type ModelSource } from "./ModelPicker";
+import { ModelPicker } from "./ModelPicker";
 import { Modal } from "./ui/Modal";
 
 beforeEach(() => listModels.mockResolvedValue([]));
@@ -207,50 +205,8 @@ describe("ModelPicker and Anthropic's Mythos", () => {
   });
 });
 
-// A person who only uses their own key hasn't opted into OpenRouter, so a direct list is handed in
-// and the picker never asks OpenRouter for anything.
-describe("ModelPicker with a provider's own list", () => {
-  const view = openaiView({
-    key_check: {
-      at: "2026-11-26T10:00:00Z",
-      outcome: "ok",
-      listed: ["openai/gpt-6.2-sol"],
-      listed_total: 40,
-    },
-  });
-  const source: ModelSource = {
-    kind: "direct",
-    models: directPickerRows(view),
-    caption: "Models your OpenAI key can use.",
-  };
-
-  it("never asks OpenRouter for its catalogue, however it is opened", async () => {
-    render(<ModelPicker value="" onChange={() => {}} source={source} allowCustom={false} />);
-    fireEvent.click(screen.getByRole("button", { name: "Choose a model…" }));
-    await screen.findByText("GPT-6.2 Sol");
-    expect(listModels).not.toHaveBeenCalled();
-  });
-
-  it("lists PM's own rows with the key's caption, and marks one the key's list leaves out", async () => {
-    render(<ModelPicker value="" onChange={() => {}} source={source} allowCustom={false} />);
-    fireEvent.click(screen.getByRole("button", { name: "Choose a model…" }));
-    expect(await screen.findByText("Models your OpenAI key can use.")).toBeTruthy();
-    expect(screen.getByText("GPT-6 Luna")).toBeTruthy();
-    // Sol is in the key's list; Luna and Terra are not, and stay selectable.
-    expect(screen.getAllByText("Not in your key's list")).toHaveLength(2);
-  });
-
-  it("takes no id typed by hand, and says why", async () => {
-    render(<ModelPicker value="" onChange={() => {}} source={source} allowCustom={false} />);
-    fireEvent.click(screen.getByRole("button", { name: "Choose a model…" }));
-    fireEvent.change(await screen.findByPlaceholderText("Search models…"), {
-      target: { value: "openai/made-up" },
-    });
-    expect(screen.queryByText(/Use custom model id/)).toBeNull();
-    expect(screen.getByText("PM can only use models it knows the price of.")).toBeTruthy();
-  });
-
-  it("still takes a typed id on OpenRouter, as it always did", async () => {
+describe("ModelPicker and a typed id", () => {
+  it("takes an id that isn't in the catalogue", async () => {
     render(<ModelPicker value="" onChange={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Choose a model…" }));
     fireEvent.change(await screen.findByPlaceholderText("Search models…"), {
@@ -306,14 +262,18 @@ describe("ModelPicker when the catalogue cannot be fetched", () => {
 describe("ModelPicker as a disclosure", () => {
   it("says whether it is open, and gives focus back to the trigger on Escape and on a pick", async () => {
     const onChange = vi.fn();
-    const source: ModelSource = {
-      kind: "direct",
-      models: directPickerRows(openaiView()),
-      caption: "x",
-    };
-    render(
-      <ModelPicker value="" onChange={onChange} source={source} triggerLabel="Add a model…" />,
-    );
+    listModels.mockResolvedValue([
+      {
+        id: "vendor/one",
+        name: "Model One",
+        description: "",
+        context_length: 1000,
+        prompt_price: 1,
+        completion_price: 1,
+        input_modalities: ["text"],
+      },
+    ]);
+    render(<ModelPicker value="" onChange={onChange} triggerLabel="Add a model…" />);
     const trigger = screen.getByRole("button", { name: "Add a model…" });
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(trigger);
@@ -324,8 +284,8 @@ describe("ModelPicker as a disclosure", () => {
     expect(document.activeElement).toBe(trigger);
 
     fireEvent.click(trigger);
-    fireEvent.click(await screen.findByText("GPT-6 Luna"));
-    expect(onChange).toHaveBeenCalledWith("openai/gpt-6-luna");
+    fireEvent.click(await screen.findByText("Model One"));
+    expect(onChange).toHaveBeenCalledWith("vendor/one");
     expect(document.activeElement).toBe(trigger);
   });
 

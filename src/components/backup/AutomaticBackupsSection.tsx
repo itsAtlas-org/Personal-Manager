@@ -10,6 +10,7 @@
 
 import type { BackupSchedule } from "../../lib/types";
 import { formatDateTime } from "../../lib/format";
+import { noDestinationWarning, type ScheduledDestination } from "../../lib/backup";
 import { Button, SectionInfo, SectionLabel, Select } from "../ui";
 import type { UseBackupSchedule } from "./useBackupSchedule";
 
@@ -19,6 +20,7 @@ export interface AutomaticBackupsSectionProps {
   busy: boolean;
   protonConnected: boolean;
   gdriveGranted: boolean;
+  destinations: readonly ScheduledDestination[];
 }
 
 export function AutomaticBackupsSection({
@@ -26,6 +28,7 @@ export function AutomaticBackupsSection({
   busy,
   protonConnected,
   gdriveGranted,
+  destinations,
 }: AutomaticBackupsSectionProps) {
   const {
     schedule,
@@ -39,9 +42,9 @@ export function AutomaticBackupsSection({
     savingSchedule,
     refreshSchedule,
     passphraseStored,
-    enabledDestinations,
     doToggleDestination,
   } = state;
+  const warning = noDestinationWarning(destinations);
 
   return (
     <div className="mt-6 border-t border-border pt-4">
@@ -134,10 +137,8 @@ export function AutomaticBackupsSection({
             </p>
           )}
 
-          {freqDraft !== "off" && passphraseStored && enabledDestinations.length === 0 && (
-            <p className="text-xs text-st-due">
-              Turn on at least one destination above for scheduled backups to run.
-            </p>
+          {freqDraft !== "off" && passphraseStored && warning && (
+            <p className="text-xs text-st-due">{warning}</p>
           )}
 
           {savingSchedule && <p className="text-xs text-ink4">Saving&hellip;</p>}

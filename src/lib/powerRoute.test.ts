@@ -207,6 +207,9 @@ describe("scopeNote", () => {
     expect(scopeNote("background", partial)).toBe(
       "With your setup this moves nothing: Background work's list is only This computer, which never uses the cloud.",
     );
+    expect(scopeNote("background", partial, "Your Local AI server")).toContain(
+      "Background work's list is only Your Local AI server, which never uses the cloud.",
+    );
 
     const none = power({
       chat: movable({ blocked: "cloud_routing" }),
@@ -417,6 +420,10 @@ describe("powerSummary — one case per branch, first match wins", () => {
     );
     expect(powerSummary("not_with_roles", power())).toBe(
       "On battery, PM stays on your local model — no role's list starts with This computer and has a cloud model after it.",
+    );
+    // A server on another machine has another name in the lists, and here (#1202).
+    expect(powerSummary("not_with_roles", power(), "Your Local AI server")).toContain(
+      "no role's list starts with Your Local AI server and has a cloud model after it.",
     );
   });
 

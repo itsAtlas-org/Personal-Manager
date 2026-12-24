@@ -534,12 +534,7 @@ export function SettingsView({
             {/* Keyless start (#295): finish onboarding with no provider. PM works — chat and the
                 behind-the-scenes AI stay off (with an honest prompt) until a key or local model is
                 added in Settings. */}
-            <Button
-              variant="tertiary"
-              onClick={save}
-              disabled={saving}
-              data-help="onboarding-later"
-            >
+            <Button variant="tertiary" onClick={save} disabled={saving}>
               Set up AI later
             </Button>
             <Button variant="primary" onClick={save} disabled={!canSave}>

@@ -291,9 +291,9 @@ pub fn fault_of(loaded: &index_state::Loaded) -> Option<(String, bool)> {
     loaded.fault.then(|| {
         let problem = loaded.problem.as_deref().unwrap_or("unreadable");
         let why = if loaded.unread {
-            format!("this machine's record of the safety list couldn't be read ({problem}); it is tried again soon")
+            format!("PM couldn't read its record of the safety list on this computer ({problem})")
         } else {
-            format!("this machine's record of the safety list is damaged ({problem}); no index is taken until it is reset")
+            format!("PM's record of the safety list on this computer is damaged ({problem}); no index is taken until it is reset")
         };
         (why, loaded.unread)
     })
@@ -892,6 +892,12 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, RefreshError::RecordUnusable(_)), "{err}");
         assert!(err.is_quiet() && !err.counts_as_failure());
+        // The Mods tab's strip shows this sentence as it is.
+        let why = err.to_string();
+        assert!(
+            why.starts_with("PM's record of the safety list on this computer is damaged ("),
+            "{why}"
+        );
         assert!(record_fault_in(dir.path(), &ring).is_some());
         // Told to the schedule as a success: the next pass is six hours off, not five minutes.
         let mut s = Schedule::default();
@@ -1043,6 +1049,8 @@ mod tests {
 
     // ---- Restore --------------------------------------------------------------------------------
 
+    // Seqs are counted from the release's floor, which `MIN_INDEX_SEQ` raises with each release.
+
     fn state_at(dir: &Path, ring: &KeyRing, seq: u64, keys: &Keys) -> IndexState {
         let (bytes, sig) = signed(&good_index(seq), &keys.main);
         index_state::accept(dir, ring, &bytes, &sig, t(NOW), Origin::Fetched).state
@@ -1054,7 +1062,7 @@ mod tests {
         let ring = keys.ring();
         assert_eq!(copy_of(&IndexState::default()), None);
         let dir = tempfile::tempdir().unwrap();
-        let state = state_at(dir.path(), &ring, 5, &keys);
+        let state = state_at(dir.path(), &ring, MIN_INDEX_SEQ, &keys);
         let copy = copy_of(&state).unwrap();
         let cached = state.cached.unwrap();
         assert_eq!(B64.decode(copy.index_b64).unwrap(), cached.index);
@@ -1066,29 +1074,34 @@ mod tests {
         let keys = Keys::new();
         let ring = keys.ring();
         let backup_dir = tempfile::tempdir().unwrap();
-        let backup_state = state_at(backup_dir.path(), &ring, 5, &keys);
+        let backup_state = state_at(backup_dir.path(), &ring, MIN_INDEX_SEQ, &keys);
         let copy = copy_of(&backup_state).unwrap();
 
-        // A machine that has seen seq 9: the older backup changes nothing, and the seq stays 9.
+        // A machine that has seen a later one: the older backup changes nothing, and the seq stays.
+        let ahead_seq = MIN_INDEX_SEQ + 4;
         let ahead = tempfile::tempdir().unwrap();
-        state_at(ahead.path(), &ring, 9, &keys);
+        state_at(ahead.path(), &ring, ahead_seq, &keys);
         let out = accept_restored(ahead.path(), &ring, &copy, t(NOW)).unwrap();
         assert!(matches!(
             out.verdict,
-            Ok(Verdict::Refused(Stale::Older { seq: 5, seen: 9 }))
+            Ok(Verdict::Refused(Stale::Older { seq: MIN_INDEX_SEQ, seen }))
+            if seen == ahead_seq
         ));
-        assert_eq!(out.state.seq, 9);
-        assert_eq!(out.current.unwrap().index.seq, 9);
-        assert_eq!(index_state::load(ahead.path(), &ring).state.seq, 9);
+        assert_eq!(out.state.seq, ahead_seq);
+        assert_eq!(out.current.unwrap().index.seq, ahead_seq);
+        assert_eq!(index_state::load(ahead.path(), &ring).state.seq, ahead_seq);
 
         // A machine behind it (a fresh install restoring a backup): takes the backup's index, and
         // the restore is not a fetch, so it doesn't count as a good one.
         let behind = tempfile::tempdir().unwrap();
         let out = accept_restored(behind.path(), &ring, &copy, t(NOW)).unwrap();
         assert!(matches!(out.verdict, Ok(Verdict::Newer { .. })));
-        assert_eq!(out.state.seq, 5);
+        assert_eq!(out.state.seq, MIN_INDEX_SEQ);
         assert_eq!(out.state.last_good_fetch, None);
-        assert_eq!(index_state::load(behind.path(), &ring).state.seq, 5);
+        assert_eq!(
+            index_state::load(behind.path(), &ring).state.seq,
+            MIN_INDEX_SEQ
+        );
         // A machine at the same seq with the same bytes: the same index, nothing to do.
         let same = accept_restored(behind.path(), &ring, &copy, t(NOW)).unwrap();
         assert!(matches!(same.verdict, Ok(Verdict::Same { .. })));
@@ -1099,12 +1112,12 @@ mod tests {
         let keys = Keys::new();
         let ring = keys.ring();
         let dir = tempfile::tempdir().unwrap();
-        state_at(dir.path(), &ring, 5, &keys);
+        state_at(dir.path(), &ring, MIN_INDEX_SEQ, &keys);
         // A huge seq, signed by a key nobody trusts; and the right key's signature on other bytes.
         let stranger = Keys::new();
         let (huge, huge_sig) = signed(&good_index((1 << 53) - 1), &stranger.main);
-        let (real, real_sig) = signed(&good_index(6), &keys.main);
-        let (other, _) = signed(&good_index(7), &keys.main);
+        let (real, real_sig) = signed(&good_index(MIN_INDEX_SEQ + 1), &keys.main);
+        let (other, _) = signed(&good_index(MIN_INDEX_SEQ + 2), &keys.main);
         for (index, sig) in [
             (huge.clone(), huge_sig.clone()),
             (other, real_sig.clone()),
@@ -1117,9 +1130,12 @@ mod tests {
             };
             let out = accept_restored(dir.path(), &ring, &copy, t(NOW)).unwrap();
             assert!(out.verdict.is_err(), "{:?}", out.verdict);
-            assert_eq!(out.state.seq, 5);
+            assert_eq!(out.state.seq, MIN_INDEX_SEQ);
         }
-        assert_eq!(index_state::load(dir.path(), &ring).state.seq, 5);
+        assert_eq!(
+            index_state::load(dir.path(), &ring).state.seq,
+            MIN_INDEX_SEQ
+        );
         // Not even base64: ignored.
         let junk = ModsIndex {
             index_b64: "***".into(),
@@ -1129,10 +1145,10 @@ mod tests {
         // And the genuine newer one is still taken afterwards.
         let genuine = ModsIndex {
             index_b64: B64.encode(real),
-            signature_b64: B64.encode(signed(&good_index(6), &keys.main).1),
+            signature_b64: B64.encode(signed(&good_index(MIN_INDEX_SEQ + 1), &keys.main).1),
         };
         let out = accept_restored(dir.path(), &ring, &genuine, t(NOW)).unwrap();
-        assert_eq!(out.state.seq, 6);
+        assert_eq!(out.state.seq, MIN_INDEX_SEQ + 1);
     }
 
     // ---- Decision 9, in the build the tests run in ---------------------------------------------

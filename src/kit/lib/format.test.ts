@@ -4,6 +4,7 @@
 import { describe, it, expect } from "vitest";
 import {
   formatBytes,
+  formatClock,
   formatDate,
   formatDateFull,
   formatDateOnly,
@@ -98,6 +99,14 @@ describe("formatDateTime", () => {
 });
 
 describe("formatWhen", () => {
+  // The OS locale wrote "09/12/2026, 23:41:39" beside dates PM writes as DD-MM-YYYY (#1209).
+  it("writes the date as DD-MM-YYYY, with the year even in the current one, then the clock", () => {
+    for (const year of [2024, new Date().getFullYear()]) {
+      const iso = localIso(year, 11, 9);
+      expect(formatWhen(iso)).toBe(`09-12-${year} ${formatClock(new Date(iso))}`);
+    }
+  });
+
   it("returns an unparseable value unchanged", () => {
     expect(formatWhen("garbage")).toBe("garbage");
   });

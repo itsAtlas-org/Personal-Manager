@@ -403,6 +403,37 @@ describe("the automatic schedule saves as it changes", () => {
     expect(box.disabled).toBe(true);
   });
 
+  it("marks a ticked destination this computer can't use, and shows when each last ran", async () => {
+    getBackupSchedule.mockResolvedValue(
+      schedule({ proton_last_backup_at: "2026-03-04T12:00:00Z" }),
+    );
+    backupGdriveStatus.mockResolvedValue(gdriveStatus({ has_write_scope: false }));
+    await mountPanel();
+    expect(
+      await screen.findByText("Weekly → Proton Drive, Google Drive (no access on this computer)"),
+    ).toBeTruthy();
+    expect(screen.getByText("to Proton Drive").nextSibling?.textContent).toMatch(/^04-03/);
+    expect(screen.getByText("to Google Drive").nextSibling?.textContent).toBe("None yet");
+    // Proton still works, so scheduled backups do run.
+    expect(screen.queryByText(/scheduled backups won.t run/)).toBeNull();
+  });
+
+  it("warns when nothing ticked can be used on this computer", async () => {
+    protonStatus.mockResolvedValue({ connected: false, account: null, error: null });
+    backupGdriveStatus.mockResolvedValue(gdriveStatus({ has_write_scope: false }));
+    await mountPanel();
+    expect(await screen.findByText(/scheduled backups won.t run/)).toBeTruthy();
+    expect(screen.getByText(/Proton Drive \(not connected on this computer\)/)).toBeTruthy();
+  });
+
+  it("marks and warns about nothing while the destinations are still being checked", async () => {
+    protonCliStatus.mockReturnValue(new Promise(() => {}));
+    backupGdriveStatus.mockReturnValue(new Promise(() => {}));
+    await mountPanel();
+    expect(screen.getByText("Weekly → Proton Drive, Google Drive")).toBeTruthy();
+    expect(screen.queryByText(/scheduled backups/)).toBeNull();
+  });
+
   it("offers only Off until a passphrase is remembered, and says why", async () => {
     getBackupSchedule.mockResolvedValue(schedule({ frequency: "off", passphrase_stored: false }));
     render(<BackupSettings />);

@@ -679,6 +679,7 @@ function LocalAiTab({
         onError={(m) => setError("power", m)}
         release={release}
         error={errors.power}
+        elsewhere={config?.server_elsewhere}
       />
 
       <LocalAiLifecycle

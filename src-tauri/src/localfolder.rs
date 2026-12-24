@@ -376,6 +376,63 @@ fn walk_into(
     });
 }
 
+// --- hard links: one file, one path (#1212, pure but for one stat) ---------
+
+/// One listing per file. A hard link gives one file two paths under one id, and reconciling both in
+/// turn flipped the document's stored path (and a title that is only the file name) on every pass.
+/// Kept: the path the file's document is stored at; failing that a path some document of the folder
+/// is stored at, so a replaced file still continues it; failing that the first in path order,
+/// whatever order the disk listed them.
+fn one_path_per_file(files: Vec<LocalFile>, known: &HashMap<String, KnownItem>) -> Vec<LocalFile> {
+    let stored: std::collections::HashSet<&str> = known
+        .values()
+        .filter_map(|k| k.external_ref.as_deref())
+        .collect();
+    let rank = |f: &LocalFile| {
+        let path = f.abs_path.to_string_lossy();
+        let own = known
+            .get(&f.source_id)
+            .and_then(|k| k.external_ref.as_deref());
+        (
+            own != Some(path.as_ref()),
+            !stored.contains(path.as_ref()),
+            f.abs_path.clone(),
+        )
+    };
+    let mut kept = HashMap::new();
+    for f in &files {
+        let r = rank(f);
+        let best = kept.entry(f.source_id.clone()).or_insert_with(|| r.clone());
+        if r < *best {
+            *best = r;
+        }
+    }
+    files
+        .into_iter()
+        .filter(|f| {
+            kept.get(&f.source_id)
+                .is_some_and(|(_, _, p)| *p == f.abs_path)
+        })
+        .collect()
+}
+
+/// The watcher's half of [`one_path_per_file`]: the file as its document knows it. `file` itself,
+/// or, when the document's stored path still holds this very file, the file there: a second name is
+/// not a move. A change of letter case alone is always a rename, since on a volume that ignores
+/// case the old spelling still opens the file.
+fn at_stored_path(file: LocalFile, known: &KnownItem, folder: &LocalRoot) -> LocalFile {
+    let Some(stored) = known.external_ref.as_deref() else {
+        return file;
+    };
+    if stored.to_lowercase() == file.abs_path.to_string_lossy().to_lowercase() {
+        return file;
+    }
+    match arriving_file(Path::new(stored), folder) {
+        Some(there) if there.source_id == file.source_id => there,
+        _ => file,
+    }
+}
+
 // --- the mtime→hash reconcile decision (pure) ------------------------------
 
 /// The persisted view of one already-indexed local item the reconcile needs: where it was, when, and
@@ -2145,6 +2202,7 @@ fn gather_folder(state: &AppState, key: &str, walker: &WalkWith<'_>) -> Result<O
     }
     let before: std::collections::HashSet<String> = known.keys().cloned().collect();
     let (files, truncated) = walker(&root, &scope.exclude);
+    let files = one_path_per_file(files, &known);
     // Path continuity (#1211): a file replaced since the last pass, or while PM was closed, is its
     // document's file under a new id. Before the total is counted and the reconcile runs, so the old
     // id is not swept as missing and the new one not ingested beside it. Withheld when the walk is
@@ -2508,7 +2566,7 @@ async fn reconcile_present_file(
     // ReEmbed, and once it is full-body indexed the flag self-clears so later walks no-op again.
     // Before the early return below, and for the same reason the cloud engines refresh before their
     // `needs_body` gate: the item that needs no work is exactly the one whose recorded facts drift.
-    // A file moved between tracked folders, or renamed in place, changes not one byte of content —
+    // A file moved between subfolders, or renamed in place, changes not one byte of content —
     // so the walk takes the unchanged-mtime path and the stored folder, size and created columns
     // would never move again. Writes nothing when nothing differs (see `refresh_source_facts`), so a
     // fifteen-minute poll over a settled folder still touches no pages.
@@ -2740,7 +2798,7 @@ async fn build_local_pointer(
 /// What the filesystem says about a local file right now, for the freshness refresh (#708).
 ///
 /// The local counterpart of the cloud drivers' `refresh_facts`, and reachable on the path where
-/// nothing needs re-reading: a file that is moved between tracked folders, or renamed, changes none
+/// nothing needs re-reading: a file that is moved between subfolders, or renamed, changes none
 /// of its content, so the reconcile takes its unchanged-mtime early return and the stored folder
 /// columns would otherwise never move again.
 ///
@@ -3396,8 +3454,8 @@ fn gone_arrival_is_a_removal(change: FsChange) -> FsChange {
 ///
 /// An arrival is a [`FsChange::Arrived`], or a directory renamed in from somewhere the walk of its new
 /// folder never entered: ANOTHER tracked folder (the case [`rename_local_dir`] hands to
-/// [`remove_local_dir`]: re-keying those items into this folder is the walk's job), or a subfolder of
-/// the same one the walk skips (an excluded one, a dot-folder, an ignored name, below the depth cap),
+/// [`remove_local_dir`]: the walk of this folder indexes those files as new documents), or a subfolder
+/// of the same one the walk skips (an excluded one, a dot-folder, an ignored name, below the depth cap),
 /// where `rename_local_dir` finds nothing to repoint. Only when the path is a real directory now (a
 /// symlink is not: the walk never follows one), the walk would enter it ([`walk_enters_dir`]), and it
 /// holds something the walk could index: an empty one ("New folder" in a file manager), or one holding
@@ -3498,6 +3556,11 @@ async fn reconcile_arrival(
             }
         }
     };
+    // An event under a second name of the file (a hard link) leaves the document where it is.
+    let file = match &known {
+        Some(known) => at_stored_path(file.clone(), known, folder),
+        None => file.clone(),
+    };
     let changed = adopted
         || plan_changes_the_list(&plan_file(
             known.as_ref(),
@@ -3505,7 +3568,7 @@ async fn reconcile_arrival(
             None,
         ));
     let outcome =
-        reconcile_present_file(app, &folder.root, file, known.as_ref(), &mut batch.flusher).await;
+        reconcile_present_file(app, &folder.root, &file, known.as_ref(), &mut batch.flusher).await;
     settle(changed, outcome)
 }
 
@@ -3580,10 +3643,10 @@ async fn remove_local_path(
 /// resolve them (it just wouldn't run for up to 15 minutes).
 ///
 /// A subtree that moved BETWEEN tracked roots, or one whose source wasn't strictly below its root, is
-/// handed to [`remove_local_dir`] instead: re-keying every item into the other folder's
-/// `local:<key>:` namespace is the walk's job, and it does it correctly. [`dir_arrival`] counts that
-/// move as an arrival, so the processor runs the destination folder's walk once the watcher goes quiet
-/// (a minute on at the latest).
+/// handed to [`remove_local_dir`] instead. Nothing carries a document from one folder's `local:<key>:`
+/// namespace into another's: the old documents go "Source missing", and the destination's walk indexes
+/// the files as new ones. [`dir_arrival`] counts that move as an arrival, so the processor runs that
+/// walk once the watcher goes quiet (a minute on at the latest).
 async fn rename_local_dir(
     app: &AppHandle,
     from: &Path,
@@ -3988,7 +4051,7 @@ mod tests {
         assert_eq!(refreshed.size_bytes, Some(1), "the rest still refreshes");
 
         // A .md states nothing, so there is nothing to clobber and the disk's answer still lands —
-        // which is what keeps a file moved between tracked folders from going stale (#708).
+        // which is what keeps a file moved between subfolders from going stale (#708).
         let refreshed = local_facts_for_refresh(&notes, Some("2026-08-02".into()));
         assert!(refreshed.created_at.is_some());
         assert!(refreshed.parent_folder_name.is_some());
@@ -5248,6 +5311,75 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![holders[0].source_id.clone()]
         );
+    }
+
+    #[test]
+    fn a_hard_linked_file_stays_at_its_documents_path() {
+        // One file at two names (#1212): listed twice, each pass moved the document to the other
+        // name and back. The second name sorts first, so path order alone would not keep it.
+        let (_store, state, tracked, path, old, doc) = filed_file("notes.txt");
+        let root = tracked.path();
+        let folder = folder_at(root);
+        let key = track(&state, root);
+        let link = path.with_file_name("a-second-name.txt");
+        std::fs::hard_link(&path, &link).unwrap();
+        for _ in 0..2 {
+            let w = gather_folder(&state, &key, &walk)
+                .unwrap()
+                .expect("tracked");
+            assert_eq!(w.files.len(), 1, "{:?}", w.files);
+            assert_eq!((&w.files[0].abs_path, &w.files[0].source_id), (&path, &old));
+            assert_eq!(w.plan, WalkPlan::default(), "nothing is swept");
+        }
+        assert_eq!((id_of(&state, doc), documents(&state)), (old.clone(), 1));
+
+        // The watcher, told about the second name, stays with the first too.
+        let known = {
+            let conn = state.conn().unwrap();
+            known_item(&conn, &old).unwrap().unwrap()
+        };
+        let seen = arriving(&folder, &link);
+        assert_eq!(at_stored_path(seen.clone(), &known, &folder).abs_path, path);
+
+        // Once the first name has gone it is a rename like any other.
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(at_stored_path(seen, &known, &folder).abs_path, link);
+        let w = gather_folder(&state, &key, &walk)
+            .unwrap()
+            .expect("tracked");
+        assert_eq!(w.files.len(), 1);
+        assert_eq!(w.files[0].abs_path, link);
+
+        // A file PM has never seen, under two names, is one file: the first name in path order.
+        std::fs::write(root.join("new-b.txt"), "New. Invented.\n").unwrap();
+        std::fs::hard_link(root.join("new-b.txt"), root.join("new-a.txt")).unwrap();
+        let w = gather_folder(&state, &key, &walk)
+            .unwrap()
+            .expect("tracked");
+        let names: Vec<_> = w.files.iter().map(|f| f.rel_path.as_str()).collect();
+        assert_eq!(names.len(), 2, "{names:?}");
+        assert!(names.contains(&"new-a.txt"), "{names:?}");
+    }
+
+    #[test]
+    fn a_file_moved_between_two_tracked_folders_is_a_new_file_and_a_missing_one() {
+        // Nothing carries a document across (#1212 item 3): each folder's ids are its own.
+        let (_store, state, tracked, path, old, doc) = filed_file("notes.txt");
+        let other = tempfile::tempdir().unwrap();
+        let from = track(&state, tracked.path());
+        let to = track(&state, other.path());
+        std::fs::rename(&path, other.path().join("notes.txt")).unwrap();
+
+        let arrived = gather_folder(&state, &to, &walk).unwrap().expect("tracked");
+        assert!(arrived.adopted.is_empty() && arrived.known.is_empty());
+        assert_eq!(arrived.files.len(), 1);
+        assert_ne!(arrived.files[0].source_id, old);
+
+        let left = gather_folder(&state, &from, &walk)
+            .unwrap()
+            .expect("tracked");
+        assert_eq!(left.plan.sweep, std::slice::from_ref(&old));
+        assert_eq!(id_of(&state, doc), old);
     }
 
     #[test]

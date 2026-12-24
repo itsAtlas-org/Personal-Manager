@@ -242,7 +242,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "sidebar-models": {
     title: "Models in use",
-    body: "The models PM is currently using — 'Chat' for your conversations and 'Tasks' for background work (sorting and learning). Each row names whatever will actually answer: if you have pointed that role at a model on your own machine, that is the name you see, and the cloud model behind it becomes the fallback. A row that says 'pick a model' is set to use a model on your own machine and has none right now (Local AI is off, or its model was cleared when you switched it off), so nothing answers it until you pick one. A '+N' badge means N more models behind it in that role's list can answer if the first one can't. 'Local' below them is your own model server's connection. Click to change any of it in Settings. On battery, a row can say 'on battery': PM has moved that role to your cloud model under your On battery setting, and the row names the cloud model answering. 'kept local' means you asked PM to stay on this machine anyway.",
+    body: "The models PM is currently using — 'Chat' for your conversations and 'Background' for the work PM does on its own (sorting and learning). Each row names whatever will actually answer: if you have pointed that role at a model on your own machine, that is the name you see, and the cloud model behind it becomes the fallback. A row that says 'pick a model' is set to use a model on your own machine and has none right now (Local AI is off, or its model was cleared when you switched it off), so nothing answers it until you pick one. A '+N' badge means N more models behind it in that role's list can answer if the first one can't. 'Local' below them is your own model server's connection. Click to change any of it in Settings. On battery, a row can say 'on battery': PM has moved that role to your cloud model under your On battery setting, and the row names the cloud model answering. 'kept local' means you asked PM to stay on this machine anyway.",
   },
   "sidebar-search": {
     title: "Search",
@@ -279,16 +279,6 @@ export const HELP: Record<string, HelpEntry> = {
   "panel-reopen": {
     title: "Show the panel",
     body: "This panel is tucked away. Click to open it again at its narrowest width, then drag its edge to make it wider.",
-  },
-
-  // Onboarding
-  "onboarding-later": {
-    title: "Set up AI later",
-    body: "Finishes setup without an AI provider. PM still works, but chat and the behind-the-scenes AI stay off until you add a key or a local model in Settings.",
-  },
-  "onboarding-local-url": {
-    title: "Your local AI address",
-    body: "Where the AI server on your own computer can be reached, such as Ollama at http://localhost:11434. Connect checks that PM can reach it.",
   },
 
   // Teach (entity resolution)
@@ -702,7 +692,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-role-route": {
     title: "The order of the list",
-    body: "PM tries a role's models top to bottom, and a model that isn't in the list is never used. It goes on to the next row only when it knows the one above didn't charge for this request: a key that is turned away, a service that is busy, a model that has gone. If a reply had already started, or PM can't tell, it stops and asks you. A daily limit stops a request and doesn't move it to another company's paid model on its own; this computer is the one row it moves on to. Rows from OpenRouter that sit together go out as one request. A mod only uses the OpenRouter rows, and only when your first cloud row is OpenRouter. Every move has a button and is announced; there is no dragging.",
+    body: "PM tries a role's models top to bottom, and a model that isn't in the list is never used. It goes on to the next row only when it knows the one above didn't charge for this request: a key that is turned away, a service that is busy, a model that has gone. If a reply had already started, or PM can't tell, it stops and asks you. A daily limit stops a request and doesn't move it to another company's paid model on its own; your Local AI row is the one row it moves on to. Rows from OpenRouter that sit together go out as one request. A mod only uses the OpenRouter rows, and only when your first cloud row is OpenRouter. Every move has a button and is announced; there is no dragging.",
   },
   "settings-background-key": {
     title: "Background API key",
@@ -715,11 +705,11 @@ export const HELP: Record<string, HelpEntry> = {
   // that provider's models, with the provider's own terms, and says so (settings-direct-keys).
   "settings-chat-models": {
     title: "Chat model",
-    body: "The models that answer your chats, in the order PM tries them. Add one from the picker: for OpenRouter, search the models PM can actually use, compare the input → output price per million tokens, sort by price, and use the tags (Free, Reasoning, Vision, Coding…). That list is OpenRouter's, filtered to models offering zero data retention, which PM asks for on every request. For a provider you added with your own key, the picker is PM's own list of that provider's models, with prices. This computer can be a row too. Several models make a way out: when one isn't working, PM tries the next. PM is never locked to one model.",
+    body: "The models that answer your chats, in the order PM tries them. Add one from the picker: for OpenRouter, search the models PM can actually use, compare the input → output price per million tokens, sort by price, and use the tags (Free, Reasoning, Vision, Coding…). That list is OpenRouter's, filtered to models offering zero data retention, which PM asks for on every request. For a provider you added with your own key, the picker is PM's own list of that provider's models, with prices. Your Local AI row can be in the list too. Several models make a way out: when one isn't working, PM tries the next. PM is never locked to one model.",
   },
   "settings-background-models": {
     title: "Background model",
-    body: "Which model does PM's behind-the-scenes work: the Focus briefing, the sorting proposals in Review, the Learning You profile, chat titles and summaries, and the AI a mod asks for. It can differ from your chat model; free models work well here. Chain several OpenRouter models so background work keeps going when a free model's daily cap is reached, or put another provider or this computer behind it. The list works the same way as Chat's.",
+    body: "Which model does PM's behind-the-scenes work: the Focus briefing, the sorting proposals in Review, the Learning You profile, chat titles and summaries, and the AI a mod asks for. It can differ from your chat model; free models work well here. Chain several OpenRouter models so background work keeps going when a free model's daily cap is reached, or put another provider or your Local AI row behind it. The list works the same way as Chat's.",
   },
   "settings-indexing-speed": {
     title: "Indexing speed",
@@ -754,11 +744,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-localai-roles": {
     title: "Assign roles",
-    body: "Choose which local model each job uses. Where this computer sits in each job's list is set in AI & Models: as the first row it is tried first, and the next row answers when your server can't (it isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model). Each line says what will really happen with your keys and server as they are. The On battery section is separate: it can move a job whose first row is this computer onto the cloud row after it while the battery is low, and asks before it first does.",
+    body: "Choose which local model each job uses. Where your Local AI row sits in each job's list is set in AI & Models: as the first row it is tried first, and the next row answers when your server can't (it isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model). Each line says what will really happen with your keys and server as they are. The On battery section is separate: it can move a job whose first row is your Local AI row onto the cloud row after it while the battery is low, and asks before it first does.",
   },
   "settings-localai-power": {
     title: "On battery",
-    body: 'When your laptop is on battery and the charge falls to the level you choose, PM can send new requests from your local model to your cloud model instead. That reduces power use by not running inference on your GPU. You choose what moves — chat, background work, or both — and only a role whose list starts with This computer, with a cloud model after it, ever moves. PM waits a minute before acting on any change, comes back to your local model about a minute after you plug in, and asks you before it first moves anything — once for what it asks about, and once more only if something else could move later. A reply that has started always finishes where it began. "Keep using local until I quit PM" keeps your own model for the rest of the session and is never saved. On battery PM can also hand your graphics card\'s memory back after a quiet spell — set in this section — which saves power even when nothing moves to the cloud.',
+    body: 'When your laptop is on battery and the charge falls to the level you choose, PM can send new requests from your local model to your cloud model instead. That reduces power use by not running inference on your GPU. You choose what moves — chat, background work, or both — and only a role whose list starts with your Local AI row, with a cloud model after it, ever moves. PM waits a minute before acting on any change, comes back to your local model about a minute after you plug in, and asks you before it first moves anything — once for what it asks about, and once more only if something else could move later. A reply that has started always finishes where it began. "Keep using local until I quit PM" keeps your own model for the rest of the session and is never saved. On battery PM can also hand your graphics card\'s memory back after a quiet spell — set in this section — which saves power even when nothing moves to the cloud.',
   },
   "settings-localai-lifecycle": {
     title: "Model memory",

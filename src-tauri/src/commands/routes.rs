@@ -127,8 +127,9 @@ struct World {
 }
 
 /// Whether a saved Local AI address is a server on another machine, by the loopback test
-/// `llm_gateway::local_offer_from` makes. A blank address is nothing to be elsewhere.
-fn local_is_elsewhere_url(base: &str) -> bool {
+/// `llm_gateway::local_offer_from` makes. A blank address is nothing to be elsewhere. The Local AI
+/// tab is sent this answer too (`local_ai::LocalLlmConfig`), so it names the row as the lists do.
+pub(crate) fn local_is_elsewhere_url(base: &str) -> bool {
     let base = base.trim();
     !base.is_empty() && !crate::openai_compat::host_is_loopback_literal(base)
 }

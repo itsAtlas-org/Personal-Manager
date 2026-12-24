@@ -51,6 +51,7 @@ vi.mock("../../lib/ipc", () => ({
       chat_model: " qwen3:8b ",
       background_model: null,
       base_url: "http://192.168.1.20:11434",
+      server_elsewhere: true,
     }),
   routeStatus: () => {
     seen.statusCalls += 1;

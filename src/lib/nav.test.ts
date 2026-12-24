@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { ACUTE, MARK_ABOVE } from "../components/mods/modFixtures";
 import type { MenuItem } from "./contextMenu";
 import { HELP } from "./help";
+import type { ModStanding } from "./modsTypes";
 import {
   adoptLegacy,
   CORE_NAV,
@@ -754,6 +755,33 @@ describe("mods' own tabs", () => {
       expect(entry.helpId).toBe(MOD_TAB_HELP_ID);
       expect(HELP[entry.helpId]).toBeDefined();
     }
+  });
+
+  it("gives a mod whose files are missing no tab, and hands back its place when they return", () => {
+    const tool = row("acme.tool", "Acme Tool");
+    const entriesFor = (kind: "running" | "files-missing") => [
+      ...CORE_NAV,
+      ...modNavEntries([{ ...tool, state: { kind } as ModStanding }]),
+    ];
+    const there = entriesFor("running");
+    const gone = entriesFor("files-missing");
+    const mine: NavPlacement = { hidden: [], pinned: [], order: ["mods", "mod:acme.tool"] };
+
+    for (const placement of [mine, { hidden: ["mod:acme.tool"], pinned: [] }]) {
+      const resolved = resolveNav(gone, placement, STANDARD);
+      const anywhere = [...resolved.shown, ...resolved.hidden, ...resolved.dormant];
+      expect(ids(anywhere)).not.toContain("mod:acme.tool");
+      // A link to it still lands on its panel, which says what is missing.
+      expect(isReachable("mod:acme.tool", gone, resolved, true)).toBe(true);
+    }
+
+    // Moving another tab meanwhile, then putting it back, forgets nothing about this one.
+    const at = navMoveFrame(gone, mine, STANDARD, "calendar")!.from.index;
+    const moved = moveEntry(mine, gone, STANDARD, "calendar", { pinned: false, index: 0 });
+    const back = moveEntry(moved, gone, STANDARD, "calendar", { pinned: false, index: at });
+    expect(ids(resolveNav(there, back, STANDARD).shown)).toEqual(
+      ids(resolveNav(there, mine, STANDARD).shown),
+    );
   });
 
   it("keeps a steady order (by label, then id) and one entry per mod", () => {

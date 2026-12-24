@@ -83,10 +83,9 @@ describe("isLoopback", () => {
   });
 
   it("words where a model runs from it", () => {
-    expect(whereOf("http://127.0.0.1:11434")).toBe("on this computer");
+    expect(whereOf(false)).toBe("on this computer");
     // The model lists name a server on another machine "Your Local AI server"; so does this.
-    expect(whereOf("http://192.168.1.20:11434")).toBe("on your Local AI server");
-    expect(whereOf(null)).toBe("on your Local AI server");
+    expect(whereOf(true)).toBe("on your Local AI server");
   });
 });
 
@@ -143,6 +142,7 @@ const cfg = (over: Partial<LocalLlmConfig> = {}): LocalLlmConfig => ({
   chat_routing: "cloud",
   background_routing: "cloud",
   has_token: false,
+  server_elsewhere: false,
   ...over,
 });
 
@@ -475,10 +475,18 @@ describe("standing — where the user stands, first match wins", () => {
       "Chat and background work run on qwen2.5:7b, on this computer, and never use the cloud.",
     );
     const lan = both("qwen2.5:7b", "local_then_cloud", "local-then-cloud");
-    lan.config = cfg({ ...lan.config, base_url: "http://192.168.1.20:11434" });
+    lan.config = cfg({
+      ...lan.config,
+      base_url: "http://192.168.1.20:11434",
+      server_elsewhere: true,
+    });
     expect(standing(lan)).toBe(
       "Chat and background work run on qwen2.5:7b, on your Local AI server, with your cloud model as a fallback.",
     );
+    // The backend's word wins over the address parser: it reads `127.1` as another machine, and so
+    // do the lists beside this line (#1202).
+    lan.config = cfg({ ...lan.config, base_url: "http://127.1:11434", server_elsewhere: true });
+    expect(standing(lan)).toContain("on your Local AI server");
   });
 
   it("says a list that asks the cloud first asks the cloud first, with this computer behind it", () => {

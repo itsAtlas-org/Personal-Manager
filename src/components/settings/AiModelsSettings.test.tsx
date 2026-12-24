@@ -11,14 +11,21 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { costSummary, setOpenRouterKey, setOpenRouterBackgroundKey, getLocalAiSwitch } = vi.hoisted(
-  () => ({
-    costSummary: vi.fn(),
-    setOpenRouterKey: vi.fn(),
-    setOpenRouterBackgroundKey: vi.fn(),
-    getLocalAiSwitch: vi.fn(),
-  }),
-);
+const {
+  costSummary,
+  setOpenRouterKey,
+  setOpenRouterBackgroundKey,
+  getLocalAiSwitch,
+  getLocalLlmConfig,
+  routeStatus,
+} = vi.hoisted(() => ({
+  costSummary: vi.fn(),
+  setOpenRouterKey: vi.fn(),
+  setOpenRouterBackgroundKey: vi.fn(),
+  getLocalAiSwitch: vi.fn(),
+  getLocalLlmConfig: vi.fn(),
+  routeStatus: vi.fn(),
+}));
 
 const SETTINGS = {
   chat_models: [],
@@ -43,8 +50,11 @@ vi.mock("../../lib/ipc", async (importOriginal) => ({
   getSettings: () => Promise.resolve(SETTINGS),
   settingsDefaults: () => Promise.resolve(SETTINGS),
   getLocalAiSwitch: () => getLocalAiSwitch(),
+  getLocalLlmConfig: () => getLocalLlmConfig(),
   setOpenRouterKey: (key: string) => setOpenRouterKey(key),
   setOpenRouterBackgroundKey: (key: string) => setOpenRouterBackgroundKey(key),
+  routeStatus: () => routeStatus(),
+  onRouteChanged: () => Promise.resolve(() => {}),
 }));
 // The primitives read the theme; the ThemeProvider itself pulls in IPC.
 vi.mock("../../kit/theme", async (importOriginal) => ({
@@ -52,6 +62,7 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
   useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
 }));
 
+import { orRow, routeView } from "../../lib/routeFixture";
 import { AiModelsSettings } from "./AiModelsSettings";
 
 /** An empty Usage payload in the shape the backend sends (types.ts `CostSummary`). */
@@ -71,8 +82,10 @@ const EMPTY_SUMMARY = {
 beforeEach(() => {
   costSummary.mockReturnValue(new Promise(() => {}));
   getLocalAiSwitch.mockRejectedValue(new Error("not in this test"));
+  getLocalLlmConfig.mockRejectedValue(new Error("not in this test"));
   setOpenRouterKey.mockResolvedValue(undefined);
   setOpenRouterBackgroundKey.mockResolvedValue(undefined);
+  routeStatus.mockRejectedValue(new Error("not in this test"));
 });
 
 afterEach(() => {
@@ -419,5 +432,54 @@ describe("the Usage tab's honest figures", () => {
       "Models on this computer are listed with their request count. They don't cost anything.",
     );
     expect(screen.queryByText(/aren't counted here/)).toBeNull();
+  });
+});
+
+// The rows' "No key saved" is Rust's answer about the lists, and saving an OpenRouter key emits no
+// event: without a read of the lists after the save, they kept saying it until the tab was reopened.
+describe("the model rows after an OpenRouter key is saved (#1208)", () => {
+  it.each([
+    ["main", 0],
+    ["background", 1],
+  ] as const)("stop saying No key saved once the %s key is stored", async (_name, box) => {
+    let stored = false;
+    const view = () => {
+      const status = stored ? { kind: "ready" as const } : { kind: "no_key" as const };
+      return routeView([orRow("vendor/model", { status })]);
+    };
+    routeStatus.mockImplementation(() => Promise.resolve({ chat: view(), background: view() }));
+    setOpenRouterKey.mockImplementation(async () => {
+      stored = true;
+    });
+    setOpenRouterBackgroundKey.mockImplementation(async () => {
+      stored = true;
+    });
+    render(<AiModelsSettings />);
+    await waitFor(() => expect(screen.getAllByText("No key saved")).toHaveLength(2));
+    await saveIn(box, "sk-or-v1-first");
+    await waitFor(() => expect(screen.queryByText("No key saved")).toBeNull());
+  });
+});
+
+// The pointer under the lists names the row to add, and the lists call a server on another machine
+// "Your Local AI server" (#1202).
+describe("the pointer to the Local AI row", () => {
+  it.each([
+    [false, "To use a model on your own computer, add This computer to a list above."],
+    [true, "To use a model on your own server, add Your Local AI server to a list above."],
+  ])("names it as the lists do (elsewhere: %s)", async (server_elsewhere, sentence) => {
+    getLocalAiSwitch.mockResolvedValue({
+      on: true,
+      chat_needs_model: false,
+      background_needs_model: false,
+      server_saved: true,
+    });
+    getLocalLlmConfig.mockResolvedValue({
+      chat_model: null,
+      background_model: null,
+      server_elsewhere,
+    });
+    render(<AiModelsSettings />);
+    await waitFor(() => expect(document.body.textContent).toContain(sentence));
   });
 });

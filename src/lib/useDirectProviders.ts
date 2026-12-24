@@ -48,6 +48,17 @@ export function useDirectProviders(enabled = true): UseDirectProviders {
     };
   }, [reload, enabled]);
 
+  // Where this computer is decides whether a free key may be used (region.rs), and nothing in PM
+  // changes when the system's time zone does: without this the card and the chip kept saying "free"
+  // until a send was refused (#1201). Moving the zone takes a trip to the system's settings, so
+  // coming back to the window is when to ask.
+  useEffect(() => {
+    if (!enabled) return;
+    const again = () => void reload();
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [enabled, reload]);
+
   // A daily-limit pause lifts at midnight with nothing else changing, so read again then: the chip
   // and the card would otherwise keep saying "Paused for today" into the next day.
   useEffect(() => {

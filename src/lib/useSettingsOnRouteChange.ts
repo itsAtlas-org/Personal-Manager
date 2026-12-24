@@ -7,7 +7,8 @@ import { getSettings, onRouteChanged } from "./ipc";
 import type { Settings } from "./types";
 
 /** Keeps the app's settings snapshot current when a model list or a row's health changes
- *  (`route://changed`: a chat or background walk that marked rows not working, or a list edit).
+ *  (`route://changed`: a chat or background walk that marked rows not working, or a list edit), and
+ *  when the window comes back to the front.
  *  The sidebar footer's model name and "+N" are read from that snapshot (`footerRow`), and `useRoutes`
  *  is mounted only inside Settings and onboarding, so without this the footer waited for Settings to
  *  be opened and closed.
@@ -42,6 +43,10 @@ export function useSettingsOnRouteChange(setSettings: (s: Settings) => void): vo
       };
       getSettings().then(done, () => done());
     };
+    // The route's terms in the snapshot (the chat chip's and the footer's "free" or "paused") are
+    // worked out from the system's time zone, which moves with no event at all (#1201). Coming back
+    // to the window reads them again.
+    window.addEventListener("focus", reread);
     let off: (() => void) | undefined;
     try {
       void Promise.resolve(onRouteChanged(reread))
@@ -55,6 +60,7 @@ export function useSettingsOnRouteChange(setSettings: (s: Settings) => void): vo
     }
     return () => {
       gone = true;
+      window.removeEventListener("focus", reread);
       off?.();
     };
   }, []);

@@ -262,7 +262,7 @@ describe("every status is said in words", () => {
     [claudeRow({ status: { kind: "paused_region" } }), "Paused where you are"],
     [claudeRow({ status: { kind: "paused_limit" } }), "Paused for today"],
     [localRow({ status: { kind: "local_off" } }), "Local AI is off"],
-    [localRow({ status: { kind: "no_local_model" } }), "No model chosen on this computer"],
+    [localRow({ status: { kind: "no_local_model" } }), "No model chosen in Local AI"],
   ];
   for (const [row, text] of cases) {
     it(`${row.status.kind}: ${text}`, () => {

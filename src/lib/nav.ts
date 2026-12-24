@@ -78,6 +78,9 @@ export interface NavEntryDef {
   defaultShown: (depth: Depth) => boolean;
   /** A capability the entry needs to exist at all. Off means nowhere: sidebar, Ctrl K and menus. */
   requires?: "devMode";
+  /** A mod whose files aren't on this computer: nowhere to be seen, like a capability that is off,
+   *  but still counted when an order is written, so its place is there when it comes back. */
+  absent?: boolean;
   /** Entries in one group pin, hide and show as one. */
   group?: string;
   /** Other views that light this entry, as an open project lights Focus. */
@@ -231,9 +234,12 @@ export function modTabLabel(navTab: string | null, name: string): string {
 
 /** The tabs installed mods contribute, in a steady order (by label, then id), after PM's own. A mod
  *  that names no tab contributes none. Every installed mod with a tab has one, whatever its
- *  standing: a paused or waiting mod's tab says so and offers the way back (ModTab). */
+ *  standing: a paused or waiting mod's tab says so and offers the way back (ModTab). The exception
+ *  is a mod whose files are missing (a restored backup, say): its entry is `absent` until they are
+ *  installed again. */
 export function modNavEntries(
-  rows: readonly (Pick<ModInfo, "id" | "name" | "navTab"> & Partial<Pick<ModInfo, "pending">>)[],
+  rows: readonly (Pick<ModInfo, "id" | "name" | "navTab"> &
+    Partial<Pick<ModInfo, "pending" | "state">>)[],
 ): NavEntryDef[] {
   const seen = new Set<string>();
   const out: NavEntryDef[] = [];
@@ -248,6 +254,7 @@ export function modNavEntries(
       source: "mod",
       helpId: MOD_TAB_HELP_ID,
       hideable: true,
+      ...(row.state?.kind === "files-missing" ? { absent: true } : {}),
       // A placeholder (PM is still installing the mod) shows by the old tab's rule, so a Minimal-Depth
       // user doesn't see the tab flicker in and then hide once the mod lands: the installed-hidden rule
       // (`placementAfterPilotLanded`) runs only after landing. A landed mod's tab is "always".
@@ -263,7 +270,7 @@ export function modNavEntries(
 // --- the resolver (pure) -------------------------------------------------------------------------
 
 function available(entry: NavEntryDef, ctx: NavContext): boolean {
-  return entry.requires === undefined || ctx[entry.requires];
+  return !entry.absent && (entry.requires === undefined || ctx[entry.requires]);
 }
 
 /** `entries` in the user's `order`: the ones it lists first, as it lists them, then the rest in the
@@ -335,6 +342,9 @@ export function isReachable(
 ): boolean {
   if (isModView(view) && !modsKnown) return true;
   if (!isModView(view) && !entries.some((e) => e.id === view)) return true;
+  // A mod that is still installed but has no files has no tab, yet a link to it (a Calendar dot)
+  // lands on its panel, which says what is missing and offers the way back.
+  if (entries.some((e) => e.id === view && e.absent)) return true;
   return [...resolved.shown, ...resolved.hidden].some((e) => e.id === view);
 }
 
