@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  inlineText,
   markerKind,
   nextToken,
   noteSchema as S,
@@ -178,5 +179,53 @@ describe("markers", () => {
     expect(nextToken("iii.")).toBe("iv.");
     expect(nextToken("[x]")).toBe("[]");
     expect(nextToken("- [x]")).toBe("- [ ]");
+  });
+});
+
+describe("markers in table cells", () => {
+  const notes = [
+    "| a     | b     |\n| ----- | ----- |\n| [ ] c | [x] d |",
+    "| [X] a  | [ ] |\n| ------ | --- |\n| [ ]  c | • d |",
+    "| 1. a | •   |\n| ---- | --- |\n| 2.   | c   |",
+    "| a                    |\n| -------------------- |\n| [ ] **bold** and [x] |",
+    // Not boxes: no space after, escaped, or not at the start.
+    "| [ ]x | [x](https://example.org) | a [ ] b |\n| ---- | ------------------------ | ------- |",
+  ];
+
+  it("come back byte for byte, in new notes and in old ones that held the text", () => {
+    for (const note of notes) {
+      expect(serializeNote(parseNote(note))).toBe(note);
+      expect(roundTrips(note)).toBe(true);
+    }
+  });
+
+  it("holds a cell's [ ] as a box, and leaves look-alikes and prose as text", () => {
+    const boxes = (note: string) => {
+      let n = 0;
+      parseNote(note).descendants((node) => {
+        if (node.type === S.nodes.cell_box) n++;
+        return true;
+      });
+      return n;
+    };
+    expect(boxes(notes[0])).toBe(2);
+    expect(boxes(notes[4])).toBe(0);
+    expect(boxes("[ ] a line\n. [ ] an item")).toBe(0);
+  });
+
+  it("writes a space between a box and the text put after it", () => {
+    const cell = S.nodes.table_header.create(null, [S.nodes.cell_box.create(), S.text("milk")]);
+    expect(inlineText(cell)).toBe("[ ] milk");
+  });
+});
+
+describe("a cell holding only marker-like text", () => {
+  it("is written back byte for byte when something else changes", () => {
+    for (const lone of ["10.", "2024.", "•"]) {
+      const w = Math.max(3, lone.length);
+      const note = `x\n| ${lone.padEnd(w)} |\n| ${"-".repeat(w)} |`;
+      expect(serializeNote(parseNote(note))).toBe(note);
+      expect(parseNote(note).child(1).textContent).toBe(lone);
+    }
   });
 });

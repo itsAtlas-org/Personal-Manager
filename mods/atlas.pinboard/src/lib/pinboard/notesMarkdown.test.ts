@@ -304,3 +304,27 @@ describe("fenced code is not a list — it is a picture of one", () => {
     expect(toggleTaskAt(note, 2)).toBeNull();
   });
 });
+
+describe("checklistItems — boxes in table cells", () => {
+  it("takes each cell's box in order, with the rest of the cell as its title", () => {
+    const note = [
+      "[] before",
+      "| [x] **one** | plain |",
+      "| ----------- | ----- |",
+      "| [ ] two \\| 2 | [ ] three |",
+      "| [ ]         | [ ]x |",
+      "[] after",
+    ].join("\n");
+    expect(checklistItems(note)).toEqual([
+      { title: "before", checked: false },
+      { title: "one", checked: true },
+      { title: "two | 2", checked: false },
+      { title: "three", checked: false },
+      { title: "after", checked: false },
+    ]);
+  });
+
+  it("leaves a fenced table alone", () => {
+    expect(checklistItems("```\n| [ ] a |\n| --- |\n```")).toEqual([]);
+  });
+});

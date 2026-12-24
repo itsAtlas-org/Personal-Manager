@@ -32,6 +32,8 @@ import {
   toggleMark,
   wrapIn,
   lift,
+  joinTextblockBackward,
+  joinTextblockForward,
 } from "prosemirror-commands";
 import { keymap } from "prosemirror-keymap";
 import { InputRule, inputRules } from "prosemirror-inputrules";
@@ -59,6 +61,14 @@ import {
   serializeNote,
   toggleToken,
 } from "../lib/pinboard/richNote";
+import {
+  cellBoxes,
+  cellBoxRule,
+  deleteCellBox,
+  loneBulletRule,
+  pastMarker,
+  toggleCellMarkers,
+} from "../lib/pinboard/richCells";
 import { isRomanToken } from "../lib/pinboard/notesMarkdown";
 import { LEAVE_NOTE_HINT, leaveArmedAfter } from "../lib/pinboard/leaveNote";
 import { TABLE_ACTIONS, type Align, type TableAction } from "../lib/pinboard/noteTables";
@@ -130,8 +140,7 @@ function toggleList(kind: "bullet" | "number" | "checkbox"): Command {
   return (state, dispatch, view) => {
     const item = itemAt(state);
     if (item) {
-      if (isKind(item.node.attrs.token as string, kind))
-        return liftListItem(S.nodes.list_item)(state, dispatch);
+      if (isKind(item.node.attrs.token as string, kind)) return liftItem(state, dispatch);
       return setTokens(() => KIND_TOKEN[kind])(state, dispatch);
     }
     if (!wrapInList(S.nodes.list)(state)) return false;
@@ -159,12 +168,47 @@ const enterInList: Command = (state, dispatch) => {
   if (!item || !state.selection.empty) return false;
   const para = state.selection.$from.parent;
   if (para.content.size === 0 && state.selection.$from.node(-1) === item.node) {
-    return liftListItem(S.nodes.list_item)(state, dispatch);
+    return liftItem(state, dispatch);
   }
   const token = item.node.attrs.token as string;
   return splitListItem(S.nodes.list_item, { token: nextToken(token), gap: item.node.attrs.gap })(
     state,
     dispatch,
+  );
+};
+
+/** `liftListItem`, for every key that takes an item out a level. A nested item's following siblings
+ *  end up under it, and when it already has a list of its own the library tries to give it a second
+ *  one, which the note can't hold (it threw). So they go onto that list first: every line stays in
+ *  its order and at its depth. */
+const liftItem: Command = (state, dispatch) => {
+  const liftOne = liftListItem(S.nodes.list_item);
+  const { $from, $to } = state.selection;
+  const range = $from.blockRange($to, (n) => n.firstChild?.type === S.nodes.list_item);
+  const last = range && range.parent.child(range.endIndex - 1);
+  if (
+    !range ||
+    $from.node(range.depth - 1).type !== S.nodes.list_item ||
+    range.endIndex === range.parent.childCount ||
+    last?.lastChild?.type !== S.nodes.list
+  )
+    return liftOne(state, dispatch);
+  const following = range.parent.content.cut(
+    range.end - range.$from.start(range.depth),
+    range.parent.content.size,
+  );
+  // Just inside the end of the item's own list, which closes before the item does.
+  const moved = state.tr
+    .delete(range.end, range.$from.end(range.depth))
+    .insert(range.end - 2, following);
+  return liftOne(
+    state.apply(moved),
+    dispatch &&
+      ((tr) => {
+        for (const step of tr.steps) moved.step(step);
+        moved.setSelection(Selection.fromJSON(moved.doc, tr.selection.toJSON()));
+        dispatch(moved.scrollIntoView());
+      }),
   );
 };
 
@@ -174,15 +218,99 @@ const backspaceInList: Command = (state, dispatch) => {
   const { $from, empty } = state.selection;
   if (!empty || $from.parentOffset > 0 || !itemAt(state)) return false;
   if ($from.node(-1).type !== S.nodes.list_item || $from.index(-1) !== 0) return false;
-  return liftListItem(S.nodes.list_item)(state, dispatch);
+  return liftItem(state, dispatch);
+};
+
+/** Join the two lists that meet at `pos`, when they are lists of one kind. */
+function joinLists(tr: Transaction, pos: number): void {
+  const { nodeBefore, nodeAfter } = tr.doc.resolve(pos);
+  if (nodeBefore?.type !== S.nodes.list || nodeAfter?.type !== S.nodes.list) return;
+  const kind = (item: PMNode) => {
+    const k = markerKind(item.attrs.token as string);
+    return k === "dash" ? "bullet" : k === "ticked" ? "task" : k;
+  };
+  if (kind(nodeBefore.lastChild!) === kind(nodeAfter.firstChild!)) tr.join(pos);
+}
+
+/** Where the note's `index`-th top-level block starts. */
+function blockStart(doc: PMNode, index: number): number {
+  let pos = 0;
+  for (let i = 0; i < index; i++) pos += doc.child(i).nodeSize;
+  return pos;
+}
+
+/** Run a text-joining command, then join the lists it brought together after block `index`. */
+function joinThen(join: Command, index: number): Command {
+  return (state, dispatch, view) =>
+    join(
+      state,
+      dispatch &&
+        ((tr) => {
+          if (index + 1 < tr.doc.childCount) joinLists(tr, blockStart(tr.doc, index + 1));
+          dispatch(tr.scrollIntoView());
+        }),
+      view,
+    );
+}
+
+/** Backspace at the start of the line under a list: the line goes, its text onto the end of the item
+ *  above. ProseMirror's own Backspace wraps the line in a new list item instead, which put a bullet
+ *  back each time one had just been taken off. */
+const backspaceAfterList: Command = (state, dispatch, view) => {
+  const { $from, empty } = state.selection;
+  if (!empty || $from.parentOffset > 0 || $from.depth !== 1) return false;
+  const index = $from.index(0);
+  if ($from.parent.type !== S.nodes.paragraph || index === 0) return false;
+  if (state.doc.child(index - 1).type !== S.nodes.list) return false;
+  return joinThen(joinTextblockBackward, index - 1)(state, dispatch, view);
+};
+
+/** Delete at the end of an item pulls the next line's text up into it, marker and all gone; on an
+ *  empty line above a list it removes the line. */
+const deleteAroundList: Command = (state, dispatch, view) => {
+  const { $from, empty } = state.selection;
+  if (!empty || $from.parentOffset < $from.parent.content.size) return false;
+  const index = $from.index(0);
+  if ($from.depth === 1) {
+    const next = state.doc.maybeChild(index + 1);
+    if ($from.parent.type !== S.nodes.paragraph || $from.parent.content.size > 0) return false;
+    if (next?.type !== S.nodes.list) return false;
+    if (dispatch) {
+      const at = $from.before(1);
+      const tr = state.tr.delete(at, $from.after(1));
+      tr.setSelection(Selection.near(tr.doc.resolve(at), 1));
+      joinLists(tr, at);
+      dispatch(tr.scrollIntoView());
+    }
+    return true;
+  }
+  if ($from.node(1).type !== S.nodes.list) return false;
+  const after = Selection.findFrom(state.doc.resolve($from.after()), 1, true)?.$head;
+  if (after?.parent.type !== S.nodes.paragraph || after.index(0) > index + 1) return false;
+  if (after.depth > 1 && after.node(1).type !== S.nodes.list) return false;
+  return joinThen(joinTextblockForward, index)(state, dispatch, view);
 };
 
 // --- tables --------------------------------------------------------------------------------------
 
+/** `goToNextCell`, selecting the cell's text but not its marker. */
+function nextCell(dir: -1 | 1): Command {
+  return (state, dispatch) =>
+    goToNextCell(dir)(
+      state,
+      dispatch &&
+        ((tr) => {
+          const past = pastMarker(state.apply(tr));
+          if (past) tr.setSelection(past.map(tr.doc, tr.mapping.slice(tr.steps.length)));
+          dispatch(tr);
+        }),
+    );
+}
+
 /** Tab in a table: the next cell, and a new row from the last one — as Tab did in the text. */
 const tabInTable: Command = (state, dispatch) => {
   if (!isInTable(state)) return false;
-  if (goToNextCell(1)(state, dispatch)) return true;
+  if (nextCell(1)(state, dispatch)) return true;
   if (!dispatch) return true;
   addRowAfter(state, (tr) => {
     const next = state.apply(tr);
@@ -203,6 +331,7 @@ const enterInTable: Command = (state, dispatch) => {
   if (!dispatch) return true;
   const rect = selectedRect(state);
   const last = rect.table.lastChild!;
+  // A box counts as something in the row (its `leafText`), so a row of boxes is not thrown away.
   if (rect.top === rect.map.height - 1 && rect.map.height > 1 && last.textContent === "") {
     const tablePos = rect.tableStart - 1;
     const rowEnd = tablePos + rect.table.nodeSize - 1;
@@ -279,7 +408,9 @@ function arrowInTable(dir: 1 | -1): Command {
     if (next == null) return leaveTable(state, dispatch, $cell.before(-1), table, dir);
     if (!dispatch) return true;
     const target = state.doc.nodeAt(tableStart + next)!;
-    const at = tableStart + next + 1 + Math.min($head.parentOffset, target.content.size);
+    const boxed = target.firstChild?.type === S.nodes.cell_box ? 1 : 0;
+    const offset = Math.max(boxed, Math.min($head.parentOffset, target.content.size));
+    const at = tableStart + next + 1 + offset;
     dispatch(state.tr.setSelection(TextSelection.create(state.doc, at)).scrollIntoView());
     return true;
   };
@@ -290,7 +421,10 @@ function arrowInTable(dir: 1 | -1): Command {
  *  Anywhere else in the table Enter adds a row (`enterInTable`). */
 const lineAboveTable: Command = (state, dispatch) => {
   const { $from, empty } = state.selection;
-  if (!empty || $from.parentOffset !== 0 || !isInTable(state)) return false;
+  if (!empty || !isInTable(state)) return false;
+  // The start of a cell's text, which is after its box if it has one.
+  const boxed = $from.parent.firstChild?.type === S.nodes.cell_box ? 1 : 0;
+  if ($from.parentOffset > boxed) return false;
   const rect = selectedRect(state);
   if (rect.top !== 0 || rect.left !== 0) return false;
   const tablePos = rect.tableStart - 1;
@@ -514,6 +648,8 @@ function markRule(re: RegExp, mark: () => ReturnType<typeof S.marks.strong.creat
 
 const rules = inputRules({
   rules: [
+    cellBoxRule,
+    loneBulletRule,
     markerRule(/^([.*])\s$/, (m) => m[1]),
     markerRule(/^([-+])\s$/, (m) => m[1]),
     markerRule(/^(\d+\.)\s$/, (m) => m[1]),
@@ -547,6 +683,54 @@ const rules = inputRules({
 });
 
 // --- the list item's drawn marker ----------------------------------------------------------------
+
+/** Draw `el` as a checkbox, ticked or not. */
+function drawBox(el: HTMLElement, ticked: boolean) {
+  el.setAttribute("role", "checkbox");
+  el.setAttribute("aria-checked", String(ticked));
+  el.setAttribute("aria-label", ticked ? "Done" : "Not done");
+}
+
+/** A table cell's box. A click ticks it; from the keyboard, type "[x] " or "[] " after it. */
+class CellBoxView implements NodeView {
+  dom: HTMLElement;
+  constructor(
+    private node: PMNode,
+    view: EditorView,
+    getPos: () => number | undefined,
+  ) {
+    this.dom = document.createElement("span");
+    this.dom.contentEditable = "false";
+    this.dom.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const pos = getPos();
+      if (pos == null) return;
+      const state = this.node.attrs.state === " " ? "x" : " ";
+      view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...this.node.attrs, state }));
+    });
+    this.draw();
+  }
+  private draw() {
+    const ticked = this.node.attrs.state !== " ";
+    this.dom.className = `pm-rich-marker pm-rich-cellbox pm-rich-${ticked ? "ticked" : "task"}`;
+    drawBox(this.dom, ticked);
+  }
+  update(node: PMNode) {
+    if (node.type !== this.node.type) return false;
+    this.node = node;
+    this.draw();
+    return true;
+  }
+  // The press is the box's own, not the start of a cell selection; a right-click still reaches the
+  // table's menu.
+  stopEvent(e: Event) {
+    return e.type === "mousedown" && (e as MouseEvent).button === 0;
+  }
+  ignoreMutation() {
+    return true;
+  }
+}
 
 /** A list item drawn as its marker (a bullet, a dash, a number, a checkbox you can tick) beside its
  *  text. The marker is not editable; the token behind it is what the note's text keeps. */
@@ -588,9 +772,7 @@ class ItemView implements NodeView {
     this.marker.textContent =
       kind === "bullet" ? "•" : kind === "dash" ? "–" : kind === "number" ? token : "";
     if (kind === "task" || kind === "ticked") {
-      this.marker.setAttribute("role", "checkbox");
-      this.marker.setAttribute("aria-checked", String(kind === "ticked"));
-      this.marker.setAttribute("aria-label", kind === "ticked" ? "Done" : "Not done");
+      drawBox(this.marker, kind === "ticked");
     } else {
       this.marker.removeAttribute("role");
       this.marker.removeAttribute("aria-checked");
@@ -653,9 +835,9 @@ const FORMAT: Record<RichFormat, Command> = {
   bold: toggleMark(S.marks.strong),
   italic: toggleMark(S.marks.em),
   heading: headingToggle(),
-  bullet: toggleList("bullet"),
-  number: toggleList("number"),
-  checkbox: toggleList("checkbox"),
+  bullet: chainCommands(toggleCellMarkers("bullet"), toggleList("bullet")),
+  number: chainCommands(toggleCellMarkers("number"), toggleList("number")),
+  checkbox: chainCommands(toggleCellMarkers("checkbox"), toggleList("checkbox")),
 };
 
 // Escape then Tab leaves the note (#1234). Tab is the list's and the table's, so on its own it would
@@ -708,15 +890,18 @@ const keys = keymap({
   // A line break inside a list item would split the note's line; Shift+Enter leaves the list
   // instead, the way an unmarked line under a list item always did.
   "Shift-Enter": chainCommands(
-    (state, dispatch) => (itemAt(state) ? liftListItem(S.nodes.list_item)(state, dispatch) : false),
+    (state, dispatch) => (itemAt(state) ? liftItem(state, dispatch) : false),
     baseKeymap.Enter,
   ),
   Tab: unlessLeaving(chainCommands(tabInTable, sinkListItem(S.nodes.list_item), tabHasJob)),
-  "Shift-Tab": unlessLeaving(
-    chainCommands(goToNextCell(-1), liftListItem(S.nodes.list_item), lift, tabHasJob),
+  "Shift-Tab": unlessLeaving(chainCommands(nextCell(-1), liftItem, lift, tabHasJob)),
+  Backspace: chainCommands(
+    deleteSelectedTable,
+    backspaceInList,
+    backspaceAfterList,
+    deleteCellBox(-1),
   ),
-  Backspace: chainCommands(deleteSelectedTable, backspaceInList),
-  Delete: deleteSelectedTable,
+  Delete: chainCommands(deleteSelectedTable, deleteCellBox(1), deleteAroundList),
 });
 
 export const RichNoteEditor = memo(
@@ -781,11 +966,13 @@ export const RichNoteEditor = memo(
           keymap(baseKeymap),
           tableEditing(),
           headerRow,
+          cellBoxes,
           placeholder(prompt),
           new Plugin({
             props: {
               nodeViews: {
                 list_item: (node, view, getPos) => new ItemView(node, view, getPos),
+                cell_box: (node, view, getPos) => new CellBoxView(node, view, getPos),
               },
               handleDOMEvents: {
                 focus: () => {

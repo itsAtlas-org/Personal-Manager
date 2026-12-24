@@ -3,6 +3,23 @@
 The Pinboard's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.0.4
+
+- Backspace now leaves a list the way it does in Google Docs. The first press at the start of an item
+  takes off its box or bullet (a nested item moves out a level first), and the next removes the line
+  and puts the cursor at the end of the item above. Before, the bullet came straight back. Delete at
+  the end of an item now pulls the next line up into it.
+- Boxes, bullets and numbers work in table cells. The list buttons and their shortcuts act on the
+  cell with the cursor, or on every cell you have selected, and typing [] at the start of a cell
+  makes a box you can tick. "To tasks" takes those boxes too. A cell holds one marker, saved as
+  ordinary text ("[ ] milk"), so the note still reads as a table everywhere else. A cell that already
+  began with "[ ] " now shows it as a box. A number a cell starts with stays yours ("2024. Budget"
+  keeps its year): the buttons treat numbers as a list only when the cells count 1, 2, 3.
+- Backspace and Shift+Tab on a nested item with its own items under it and more below no longer do
+  nothing.
+- In a note with formatting the document view can't keep, the list buttons no longer break a table:
+  they work on the cell with the cursor, or leave the table as it is.
+
 ## 1.0.3
 
 - The Pinboard no longer draws its name a second time. PM's bar above it is its title, and its tools
