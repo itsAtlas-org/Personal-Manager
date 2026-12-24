@@ -23,7 +23,7 @@ use tauri::Manager;
 
 use crate::commands_dev::DevRetrievalExplain;
 use crate::error::Result;
-use crate::openrouter::ChatMessage;
+use crate::openrouter::{background_user_message, ChatMessage};
 
 /// How many scored rows to hand the model. The top of the ranking is what explains a symptom;
 /// bounding it caps token cost on a large-k run.
@@ -153,10 +153,11 @@ pub fn build_messages(
             role: "system".into(),
             content: system,
         },
-        ChatMessage {
-            role: "user".into(),
-            content: user,
-        },
+        background_user_message(
+            &user,
+            "Reply with only a short plain-text diagnosis; recommend a change, never claim to have \
+             made one.",
+        ),
     ]
 }
 
@@ -275,6 +276,14 @@ mod tests {
         assert!(sys.contains("whole"));
         // And it must not leak PM internals — it's told to use only the given state.
         assert!(sys.contains("Use ONLY the state below"));
+    }
+
+    /// #787: the data rule closes the user message, after the chunk previews.
+    #[test]
+    fn the_diagnostic_request_closes_with_the_data_guard() {
+        use crate::openrouter::guard_pin::{assert_guard_closes, HOSTILE};
+        let e = explain(6, true, vec![row(0, "A note", true, false)]);
+        assert_guard_closes(&build_messages(HOSTILE, "q", &e));
     }
 
     #[test]

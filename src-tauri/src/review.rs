@@ -500,10 +500,12 @@ fn build_messages(
             role: "system".into(),
             content: system,
         },
-        ChatMessage {
-            role: "user".into(),
-            content: user,
-        },
+        openrouter::background_user_message(
+            &user,
+            "Reply with only the JSON object {\"proposals\": [{\"index\": number, \"project\": \
+             string, \"tags\": string[], \"importance\": \"high\"|\"medium\"|\"low\"|null, \
+             \"reasoning\": string}]}, one entry per document.",
+        ),
     ]
 }
 
@@ -712,6 +714,18 @@ fn same_tags(a: &[String], b: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #787: the data rule and the reply's shape close the user message, after every document.
+    #[test]
+    fn the_filing_request_closes_with_the_data_guard() {
+        use crate::openrouter::guard_pin::{assert_guard_closes, HOSTILE};
+        let docs = [DocInput {
+            title: "Notes",
+            body: HOSTILE,
+            folder: None,
+        }];
+        assert_guard_closes(&build_messages(&docs, &[], &[], None));
+    }
 
     /// A throwaway encrypted store, mirroring `commands`'s test fixture.
     fn temp_db() -> (tempfile::TempDir, Connection) {
@@ -1185,9 +1199,10 @@ mod tests {
     fn absent_or_blank_folder_adds_nothing() {
         let none = build_messages(&[doc("t", "b", None)], &projects(), &tags(), None);
         let blank = build_messages(&[doc("t", "b", Some("   "))], &projects(), &tags(), None);
+        // The blank line is the one before PM's closing line.
         assert_eq!(
-            none[1].content,
-            "=== Document 1 ===\nTitle: t\n\nDocument:\nb\n"
+            crate::openrouter::guard_pin::above_the_guard(&none[1]),
+            "=== Document 1 ===\nTitle: t\n\nDocument:\nb\n\n"
         );
         assert_eq!(
             blank[1].content, none[1].content,
@@ -1214,7 +1229,8 @@ mod tests {
     fn body_is_truncated_to_the_excerpt_cap() {
         let long = "x".repeat(EXCERPT_CHARS * 2);
         let m = build_messages(&[doc("t", &long, None)], &projects(), &tags(), None);
-        assert!(m[1].content.matches('x').count() == EXCERPT_CHARS);
+        let body = crate::openrouter::guard_pin::above_the_guard(&m[1]);
+        assert!(body.matches('x').count() == EXCERPT_CHARS);
     }
 
     /// Every document in a batch is numbered and separated, so the model can address each by index.

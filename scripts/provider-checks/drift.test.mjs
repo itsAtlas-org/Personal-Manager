@@ -49,7 +49,10 @@ import { assertPublic } from "./report.mjs";
 quiet();
 
 const SOURCES = loadSources();
+// Google's page of 24-12-2026 has no Argon section at all, so the committed row for it is a real
+// finding ("no row"). Left out here so that each test reports only what the test itself changed.
 const CATALOGUE = loadCatalogue();
+for (const p of CATALOGUE.providers) p.models = p.models.filter((m) => m.wire !== "gemini-4-argon");
 const PAGES = SOURCES.drift.pages;
 const U = {
   anthropic: PAGES["anthropic-pricing"].url,
@@ -69,7 +72,8 @@ const A_RET = text("anthropic-retention.md.txt");
 const O_DATA = text("openai-data.md.txt");
 const G_TERMS = text("gemini-terms.html.txt");
 
-const TODAY = "2026-11-27";
+// The day Google's excerpt was fetched; the other pages' are from 27-11 and carry no dated step.
+const TODAY = "2026-12-24";
 const NO_SLEEP = async () => {};
 
 /** Run the whole check on the fixtures, with some pages replaced. */
@@ -90,7 +94,7 @@ const one = (r, id) => {
 /** Replace `from` with `to` only inside the Gemini section whose id is `id`. */
 function inSection(page, id, from, to) {
   const parts = page.split(/^## /m);
-  const i = parts.findIndex((p) => p.includes(`{% id="${id}" %}`));
+  const i = parts.findIndex((p) => p.includes(`{#${id}}`));
   if (i < 0) throw new Error(`no section ${id}`);
   parts[i] = drifted(parts[i], from, to);
   return parts.join("## ");
@@ -116,7 +120,7 @@ function orEdit(id, patch) {
   return JSON.stringify(j);
 }
 
-describe("the fixtures reproduce what the pages said on 2026-11-27", () => {
+describe("the fixtures reproduce what the pages said (27-11-2026; Google's on 24-12-2026)", () => {
   it("every catalogue model is found on its vendor's page with the catalogue's own prices: nothing to report", async () => {
     const r = await run();
     assert.equal(r.status, "ok");
@@ -124,13 +128,14 @@ describe("the fixtures reproduce what the pages said on 2026-11-27", () => {
     assert.deepEqual(r.unchecked ?? [], []);
   });
 
-  it("the only notices are the two Gemini steps due on 2026-12-01, and OpenRouter being 10% over Google for 3.8 Flash", async () => {
+  it("the only notices are the 3.8 Flash step due on 2027-01-01, and OpenRouter differing from Google", async () => {
     const r = await run();
     const got = r.notices.map((n) => `${n.id}:${n.model ?? ""}:${n.date ?? ""}`).sort();
+    // Carbon: OpenRouter's excerpt predates its step of 01-12.
     assert.deepEqual(got, [
       "cross-check-only:gemini-3.8-flash:",
-      "price-step-due:gemini-4-argon:2026-12-01",
-      "price-step-due:gemini-4-carbon:2026-12-01",
+      "cross-check-only:gemini-4-carbon:",
+      "price-step-due:gemini-3.8-flash:2027-01-01",
     ]);
   });
 
@@ -151,15 +156,8 @@ describe("the fixtures reproduce what the pages said on 2026-11-27", () => {
     }
   });
 
-  it("is the same on each side of both dated steps (Google bills by Pacific date, so its page lags a UTC day)", async () => {
-    for (const today of [
-      "2026-11-30",
-      "2026-12-01",
-      "2026-12-02",
-      "2026-12-31",
-      "2027-01-01",
-      "2027-01-02",
-    ]) {
+  it("is the same on each side of the dated step (Google bills by Pacific date, so its page lags a UTC day)", async () => {
+    for (const today of ["2026-12-01", "2026-12-02", "2026-12-31", "2027-01-01", "2027-01-02"]) {
       const r = await run({}, { today });
       assert.deepEqual(r.findings, [], today);
     }
@@ -209,15 +207,19 @@ describe("the parsers read columns by header text", () => {
     assert.equal(openai.rows.get("gpt-6.2-sol").in[0].value, 2, "not the batch table's 1");
   });
 
-  it("Gemini: dated prices as a schedule, the long-context tier, free tier, cache storage, and the Batch tab is never read", () => {
+  it("Gemini: dated prices as a schedule, the long-context tier, free tier, cache storage, and the Batch table is never read", () => {
     const carbon = gemini.rows.get("gemini-4-carbon");
-    assert.deepEqual(carbon.in, [
-      { value: 2, until: "2026-11-30" },
-      { value: 4, from: "2026-12-01" },
-    ]);
-    assert.equal(effective(carbon.in, "2026-11-30"), 2);
-    assert.equal(effective(carbon.in, "2026-12-01"), 4);
+    assert.equal(carbon.name, "Gemini Carbon");
+    assert.deepEqual(carbon.in, [{ value: 4 }]);
     assert.equal(carbon.free, false);
+    assert.deepEqual(gemini.rows.get("gemini-3.8-flash").in, [
+      { value: 0.75, until: "2026-12-31" },
+      { value: 1.5, from: "2027-01-01" },
+    ]);
+    assert.deepEqual(gemini.rows.get("gemini-4-neon").out, [{ value: 15 }]);
+    // A section with no "Standard" line (the Live models) is skipped, or it would be a new model.
+    assert.ok(!gemini.rows.has("gemini-4-live"));
+    assert.deepEqual(carbon.extra, []);
     assert.equal(gemini.rows.get("gemini-4-hydrogen").free, true);
     const pro = gemini.rows.get("gemini-3.1-pro-preview");
     assert.deepEqual(pro.long, { in: 4, cached: 0.4, write: null, out: 18 });
@@ -291,7 +293,7 @@ describe("the authority rule", () => {
         "| gpt-6-luna | $0.10 | $0.50 | $0.01 |",
         "| gpt-6-luna | $0.10 | $0.50 | $0.05 |",
       ),
-      [U.gemini]: inSection(GEMINI, "gemini-4-hydrogen", "* $0.075 ", "* $0.15 "),
+      [U.gemini]: inSection(GEMINI, "gemini-4-hydrogen", "$0.075 ", "$0.15 "),
     });
     const cached = r.findings.filter((f) => f.fields.field === "price_cached_in");
     assert.deepEqual(cached.map((f) => f.provider).sort(), ["anthropic", "gemini", "openai"]);
@@ -497,12 +499,19 @@ describe("a page that was restructured is an alert, never silence", () => {
     assert.ok(!r.findings.some((f) => f.id === "price-drift"));
   });
 
-  it("OpenAI's Standard section moving, and Gemini's Standard tab being renamed, are each found", async () => {
+  it("the committed catalogue differs from the page in one thing: the Argon row Google took off it", async () => {
+    // Delete this, and the filter at the top, with the row in direct_models.json.
+    const r = await run({}, { catalogue: loadCatalogue() });
+    assert.deepEqual(ids(r), ["source-unparsable"]);
+    assert.match(r.findings[0].fields.what, /gemini-4-argon/);
+  });
+
+  it("OpenAI's Standard section moving, and Gemini's Standard line being renamed, are each found", async () => {
     const o = await run({
       [U.openai]: drifted(OPENAI, "### Standard pricing data", "### Standard prices"),
     });
     assert.equal(one(o, "source-unparsable").fields.what, "no Standard pricing section");
-    const g = await run({ [U.gemini]: GEMINI.split('title="Standard"').join('title="Default"') });
+    const g = await run({ [U.gemini]: GEMINI.split("\nStandard\n").join("\nDefault\n") });
     assert.equal(one(g, "source-unparsable").provider, "gemini");
   });
 
@@ -554,13 +563,13 @@ describe("a price column or row PM does not know on a model PM lists", () => {
     assert.deepEqual(r.findings, []);
   });
 
-  it("Gemini: a new Feature row with a price in a catalogue model's Standard tab", async () => {
+  it("Gemini: a new Feature row with a price in a catalogue model's Standard table", async () => {
     const r = await run({
       [U.gemini]: inSection(
         GEMINI,
         "gemini-4-hydrogen",
-        "  * Used to improve our products",
-        "  * Thinking price\n  * Free of charge\n  * $3.00\n\n  ---\n\n  * Used to improve our products",
+        "Used to improve our products",
+        "Thinking price\n\n</td>\n<td>\n\nFree of charge\n\n</td>\n<td>\n\n$3.00\n\n</td>\n</tr>\n<tr>\n<td>\n\nUsed to improve our products",
       ),
     });
     const f = one(r, "new-price-dimension");
@@ -577,15 +586,15 @@ describe("a price column or row PM does not know on a model PM lists", () => {
         "Paid Tier, per 1M tokens in EUR",
       ),
     });
-    assert.equal(r.findings.filter((f) => f.id === "new-price-dimension").length, 8);
+    assert.equal(r.findings.filter((f) => f.id === "new-price-dimension").length, 7);
   });
 
   it("BATCH prices are not compared: PM never calls a batch API, so a batch change cannot raise its costs", async () => {
     const r = await run({
       [U.gemini]: drifted(
         GEMINI,
-        "$1.00 through November 30, 2026.",
-        "$9.00 through November 30, 2026.",
+        "$0.375 through December 31, 2026.",
+        "$9.00 through December 31, 2026.",
       ),
       [U.openai]: drifted(
         OPENAI,
@@ -628,8 +637,8 @@ describe("new models, free tier and cache storage", () => {
     const g = await run({
       [U.gemini]: drifted(
         GEMINI,
-        "## Gemini 4 Hydrogen",
-        `${GEMINI.slice(GEMINI.indexOf("## Gemini 4 Hydrogen"), GEMINI.indexOf("## Gemini 3.8 Flash")).replace(/gemini-4-hydrogen/g, "gemini-4-helium")}## Gemini 4 Hydrogen`,
+        "## Gemini Hydrogen",
+        `${GEMINI.slice(GEMINI.indexOf("## Gemini Hydrogen"), GEMINI.indexOf("## Gemini 4 Live")).replace(/gemini-4-hydrogen/g, "gemini-4-helium")}## Gemini Hydrogen`,
       ),
     });
     assert.equal(one(g, "new-model").fields.model, "gemini-4-helium");
@@ -640,8 +649,8 @@ describe("new models, free tier and cache storage", () => {
       [U.gemini]: inSection(
         GEMINI,
         "gemini-4-neon",
-        "* Input price\n  * Not available",
-        "* Input price\n  * Free of charge",
+        "Input price\n\n</th>\n<th>\n\nNot available",
+        "Input price\n\n</th>\n<th>\n\nFree of charge",
       ),
     });
     assert.deepEqual(one(r, "free-tier-changed").fields, {
@@ -677,10 +686,7 @@ describe("dated price steps", () => {
           .map((n) => `${n.model}@${n.date}`)
           .sort(),
       );
-    assert.deepEqual(await due("2026-11-17"), [
-      "gemini-4-argon@2026-12-01",
-      "gemini-4-carbon@2026-12-01",
-    ]);
+    assert.deepEqual(await due("2026-11-17"), ["gemini-4-carbon@2026-12-01"]);
     assert.deepEqual(await due("2026-11-16"), []);
     assert.deepEqual(await due("2026-12-18"), ["gemini-3.8-flash@2027-01-01"]);
     assert.deepEqual(await due("2026-12-17"), []);
@@ -700,7 +706,7 @@ describe("dated price steps", () => {
       m.price_changes = [];
     const after = await run({}, { today: "2026-12-02", catalogue: forgot });
     const drift = after.findings.filter((f) => f.id === "price-drift");
-    assert.equal(drift.length, 6, "input, cached and output of Carbon and Argon");
+    assert.equal(drift.length, 3, "input, cached and output of Carbon");
     assert.ok(drift.every((f) => f.fields.listed === 2 * f.fields.catalogue));
     // ...and the 3.8 Flash step that is still ahead is announced by the vendor, for input, cached and
     // output alike, and missing here.
@@ -715,18 +721,18 @@ describe("dated price steps", () => {
         "price-step-differs@2027-01-01:price_out",
       ],
     );
-    const before = await run({}, { today: "2026-11-27", catalogue: forgot });
+    // Before the day only the step still ahead is forgotten: the page no longer dates Carbon's.
+    const early = structuredClone(CATALOGUE);
+    for (const m of early.providers.find((p) => p.provider === "gemini").models)
+      if (m.wire === "gemini-3.8-flash") m.price_changes = [];
+    const before = await run({}, { catalogue: early });
     assert.ok(
       ids(before).every((id) => id === "price-step-differs"),
       ids(before).join(),
     );
     const steps = new Set(before.findings.map((f) => `${f.fields.model}@${f.fields.date}`));
-    assert.deepEqual([...steps].sort(), [
-      "gemini-3.8-flash@2027-01-01",
-      "gemini-4-argon@2026-12-01",
-      "gemini-4-carbon@2026-12-01",
-    ]);
-    assert.equal(before.findings.length, 9, "each step is found for input, cached and output");
+    assert.deepEqual([...steps], ["gemini-3.8-flash@2027-01-01"]);
+    assert.equal(before.findings.length, 3, "the step is found for input, cached and output");
   });
 
   it("a step changed only on the CACHED or OUTPUT price is found before its day, while the input still matches", async () => {
@@ -781,17 +787,18 @@ describe("dated price steps", () => {
 
   it("a vendor that moves a step's date, or announces a different price for it, is found before the day", async () => {
     const date = await run({
-      [U.gemini]: drifted(
+      [U.gemini]: inSection(
         GEMINI,
-        "$4.00 starting December 1, 2026.",
-        "$4.00 starting December 8, 2026.",
+        "gemini-3.8-flash",
+        "$1.50 starting January 1, 2027.",
+        "$1.50 starting January 8, 2027.",
       ),
     });
     assert.deepEqual(
       date.findings
         .map((f) => `${f.id}@${f.fields.date}:${f.fields.listed}/${f.fields.catalogue}`)
         .sort(),
-      ["price-step-differs@2026-12-01:none/4", "price-step-differs@2026-12-08:4/none"],
+      ["price-step-differs@2027-01-01:none/1.5", "price-step-differs@2027-01-08:1.5/none"],
     );
     const price = await run({
       [U.gemini]: inSection(
@@ -1331,15 +1338,15 @@ describe("tests that used to pass for free", () => {
     });
     assert.equal(one(two, "new-model").fields.model, "gpt-6-codex-mini", "two suffix parts");
     const hydrogen = GEMINI.slice(
-      GEMINI.indexOf("## Gemini 4 Hydrogen"),
-      GEMINI.indexOf("## Gemini 3.8 Flash"),
+      GEMINI.indexOf("## Gemini Hydrogen"),
+      GEMINI.indexOf("## Gemini 4 Live"),
     );
     for (const wire of ["gemini-4-carbon-preview", "gemini-4.1-helium"]) {
       const g = await run({
         [U.gemini]: drifted(
           GEMINI,
-          "## Gemini 4 Hydrogen",
-          `${hydrogen.replace(/gemini-4-hydrogen/g, wire)}## Gemini 4 Hydrogen`,
+          "## Gemini Hydrogen",
+          `${hydrogen.replace(/gemini-4-hydrogen/g, wire)}## Gemini Hydrogen`,
         ),
       });
       assert.equal(one(g, "new-model").fields.model, wire);

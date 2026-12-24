@@ -467,6 +467,53 @@ pub fn ensure_named(conn: &Connection, name_as_given: &str) -> Result<()> {
     Ok(())
 }
 
+/// Give a project row that has no tag registry row one, so `@`, the pickers and `projects.list` offer
+/// it. A project first named on a milestone or a task before [`ensure_named`] did that was left with
+/// its `projects` row alone, and with no documents nothing else ever registered it. Run at every open
+/// of a store: a registered project is not looked at again, so a second run changes nothing.
+///
+/// Only the registry row, never the whole of [`ensure_named`]: an entity minted here would need the
+/// rules file rewritten, or the next open would roll it back and mint it again. As there, an alias
+/// registers the project it means, and the row itself is left as it is. The inbox and a blank name
+/// get nothing.
+pub fn register_unlisted(conn: &Connection) -> Result<()> {
+    // A spelling its entity calls canonical goes first, so it wins over another casing of it.
+    let mut stmt = conn.prepare(
+        "SELECT p.name FROM projects p \
+         WHERE NOT EXISTS (SELECT 1 FROM tags t \
+                           WHERE t.kind = 'project' AND t.norm = lower(trim(p.name))) \
+         ORDER BY EXISTS (SELECT 1 FROM entities e \
+                          WHERE e.type = 'project' AND e.canonical_name = p.name) DESC, p.name",
+    )?;
+    let names = stmt
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    if names.is_empty() {
+        return Ok(());
+    }
+    // SQLite's `lower()` folds ASCII only, so "CAFÉ" is told from "Café" here.
+    let mut listed = conn
+        .prepare("SELECT name FROM tags WHERE kind = 'project'")?
+        .query_map([], |r| r.get::<_, String>(0))?
+        .map(|n| n.map(|n| n.trim().to_lowercase()))
+        .collect::<std::result::Result<std::collections::HashSet<_>, _>>()?;
+    for name in names {
+        // Not `tasks::find_existing_project`: it answers a row's own name with that name.
+        let meant = match crate::entities::resolve_project(conn, &name, false)? {
+            Some(id) => crate::entities::canonical_name(conn, id)?,
+            None => name,
+        };
+        let meant = meant.trim();
+        if meant.is_empty() || meant.eq_ignore_ascii_case(UNSORTED) {
+            continue;
+        }
+        if listed.insert(meant.to_lowercase()) {
+            crate::tags::intern(conn, crate::tags::KIND_PROJECT, meant)?;
+        }
+    }
+    Ok(())
+}
+
 /// Bump a project's `last_touched` to now, creating a bare row if needed. Called when the
 /// user engages a project outside document ingest — sends a message in its scoped chat, or
 /// edits its milestones — so that engagement counts toward the focus view's "active" date
@@ -948,10 +995,12 @@ fn build_messages(
             role: "system".into(),
             content: system,
         },
-        ChatMessage {
-            role: "user".into(),
-            content: user,
-        },
+        openrouter::background_user_message(
+            &user,
+            "Reply with only the JSON object {\"size\": \"quick\"|\"standard\"|\"large\"|null, \
+             \"blocked_by\": string|null, \"deadline\": \"YYYY-MM-DD\"|null, \"reasoning\": \
+             string}.",
+        ),
     ]
 }
 
@@ -1022,6 +1071,13 @@ pub fn document_samples(conn: &Connection, project: &str) -> Result<Vec<String>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #787: the data rule and the reply's shape close the user message, after the samples.
+    #[test]
+    fn the_triage_request_closes_with_the_data_guard() {
+        use crate::openrouter::guard_pin::{assert_guard_closes, HOSTILE};
+        assert_guard_closes(&build_messages("Atlas", &[HOSTILE.to_string()], &[]));
+    }
 
     #[test]
     fn rekey_pinboard_project_rewrites_only_matching_bindings_and_preserves_the_rest() {
@@ -1676,6 +1732,80 @@ mod tests {
             .query_row("SELECT count(*) FROM projects", [], |r| r.get(0))
             .unwrap();
         assert_eq!(count, 2);
+    }
+
+    /// A project named on a milestone or a task before `ensure_named` registered it has its row alone,
+    /// so `@` could not offer it. The open-time step registers it, and nothing else.
+    #[test]
+    fn a_project_with_only_its_row_is_registered_for_mentions() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        conn.execute_batch(
+            "INSERT INTO projects(name) VALUES ('Atlas'), ('atlas'), ('Unsorted'), ('unsorted '), ('  ');
+             INSERT INTO projects(name, archived_at) VALUES ('Shelved', '2026-01-02T03:04:05.000Z');",
+        )
+        .unwrap();
+        let registry = |conn: &Connection| -> Vec<(String, i64)> {
+            crate::tags::list_all(conn)
+                .unwrap()
+                .into_iter()
+                .map(|t| (t.name, t.documents))
+                .collect()
+        };
+        assert!(registry(&conn).is_empty());
+        let entities = |conn: &Connection| -> i64 {
+            conn.query_row("SELECT count(*) FROM entities", [], |r| r.get(0))
+                .unwrap()
+        };
+        let entities_before = entities(&conn);
+
+        register_unlisted(&conn).unwrap();
+
+        // One per project: the other casing, the inbox and the blank row make none.
+        let expected = vec![("Atlas".to_string(), 0), ("Shelved".to_string(), 0)];
+        assert_eq!(registry(&conn), expected);
+        let pinned = crate::tags::resolve_mentions(&conn, &["atlas".into()]).unwrap();
+        assert_eq!(pinned.len(), 1);
+        assert_eq!(pinned[0].name, "Atlas");
+
+        let writes = conn.total_changes();
+        register_unlisted(&conn).unwrap();
+        assert_eq!(conn.total_changes(), writes, "a second run writes nothing");
+        assert_eq!(registry(&conn), expected);
+        assert_eq!(archived_names(&conn).unwrap(), vec!["Shelved".to_string()]);
+        assert_eq!(entities(&conn), entities_before, "no entity is minted");
+    }
+
+    /// Another casing that SQLite's `lower()` can't fold is the same project all the same.
+    #[test]
+    fn a_row_in_another_accented_casing_is_not_a_second_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        crate::tags::intern(&conn, crate::tags::KIND_PROJECT, "Café").unwrap();
+        conn.execute("INSERT INTO projects(name) VALUES ('CAFÉ')", [])
+            .unwrap();
+        register_unlisted(&conn).unwrap();
+        assert_eq!(crate::tags::project_names(&conn).unwrap(), vec!["Café"]);
+    }
+
+    /// A row under another name for a project registers that project, never the variant.
+    #[test]
+    fn a_row_named_by_an_alias_registers_the_project_it_means() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let id = crate::entities::resolve_project(&conn, "Personal Manager", true)
+            .unwrap()
+            .unwrap();
+        crate::entities::add_alias(&conn, id, "PM").unwrap();
+        conn.execute("INSERT INTO projects(name) VALUES ('PM')", [])
+            .unwrap();
+
+        register_unlisted(&conn).unwrap();
+
+        assert_eq!(
+            crate::tags::project_names(&conn).unwrap(),
+            vec!["Personal Manager".to_string()]
+        );
     }
 
     /// F-19: a project with milestones but ZERO documents still appears in the overview — so it shows in

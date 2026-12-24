@@ -1021,6 +1021,8 @@ impl AppState {
         // through the rebuilt aliases).
         self.reconcile_entity_rules();
         self.reconcile_index_only();
+        // After both, so it reads the aliases they rebuilt.
+        self.register_unlisted_projects();
         // Repair chat vault files stripped by the pre-3.81.2 organisation-write bug. Runs on every
         // open, launch included, so an affected store is healed during ordinary use, before the user
         // can reach any surface that would make the damage permanent and well before anyone reaches
@@ -1037,6 +1039,15 @@ impl AppState {
         // Remove the people who have been in Trash for 30 days (E4). After unlock by construction:
         // `conn()` refuses on a locked vault, so a store that is still shut is never touched.
         self.purge_expired_people();
+    }
+
+    /// Register any project that only has its row ([`projects::register_unlisted`]). Best-effort like
+    /// every open-time step: a failure is logged and never blocks the open.
+    fn register_unlisted_projects(&self) {
+        let Ok(conn) = self.conn() else { return };
+        if let Err(e) = projects::register_unlisted(&conn) {
+            eprintln!("projects: registering document-less projects skipped ({e})");
+        }
     }
 
     /// Purge the people trashed more than 30 days ago, keeping only a Google tombstone of ids
@@ -2675,6 +2686,29 @@ mod tests {
                 .as_deref(),
             Some("true"),
             "D7's default is written down"
+        );
+    }
+
+    /// A project that only has its row is registered whichever way the store opened.
+    #[test]
+    fn opening_a_store_registers_a_project_that_only_has_its_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let sidecar = SidecarManager::new(SidecarPaths {
+            source_dir: dir.path().join("sidecar"),
+            venv_dir: dir.path().join("runtime").join("venv"),
+        });
+        let key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let conn = db::open(&dir.path().join("pm.sqlite"), key).unwrap();
+        conn.execute("INSERT INTO projects(name) VALUES ('Atlas')", [])
+            .unwrap();
+        let state = AppState::new(Some(conn), None, sidecar, None, None);
+
+        state.after_store_open();
+
+        let conn = state.conn().unwrap();
+        assert_eq!(
+            tags::project_names(&conn).unwrap(),
+            vec!["Atlas".to_string()]
         );
     }
 

@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.233.2-alpha",
+    date: "2026-12-24",
+    highlights: [
+      "A project you first named on a milestone or a task, with nothing filed in it yet, now shows up when you type @.",
+      "Small local models are less likely to lose the thread on long background jobs. PM now ends each request with what to send back, and a reminder that your text is only something to read.",
+    ],
+  },
+  {
     version: "3.233.1-alpha",
     date: "2026-12-24",
     highlights: [

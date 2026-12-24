@@ -41,7 +41,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::context_budget::{self, COMPRESS_FLOOR_PAIRS};
 use crate::error::Result;
-use crate::openrouter::ChatMessage;
+use crate::openrouter::{background_user_message, ChatMessage};
 use crate::{chat, AppState};
 
 /// The recency window context assembly (PR2) sends verbatim, in turn-pairs. The summary covers everything
@@ -193,10 +193,10 @@ fn render_summary_request(existing: Option<&str>, segment: &[chat::TurnPair]) ->
             role: "system".into(),
             content: system.into(),
         },
-        ChatMessage {
-            role: "user".into(),
-            content: user,
-        },
+        background_user_message(
+            &user,
+            "Reply with only 2-4 \"- \" bullet points about the new turns.",
+        ),
     ]
 }
 
@@ -1002,6 +1002,19 @@ mod tests {
             Some("- Original.\n- A genuinely new decision.")
         );
         assert_eq!(cursor, Some(14));
+    }
+
+    /// #787: the data rule and the reply's shape close the user message, after the raw turns.
+    #[test]
+    fn the_summary_request_closes_with_the_data_guard() {
+        use crate::openrouter::guard_pin::{assert_guard_closes, HOSTILE};
+        let seg = [chat::TurnPair {
+            user: "Hello".into(),
+            assistant: HOSTILE.into(),
+            turn_id: 2,
+            at: "2026-06-28T10:00:00.000Z".into(),
+        }];
+        assert_guard_closes(&render_summary_request(None, &seg));
     }
 
     #[test]
