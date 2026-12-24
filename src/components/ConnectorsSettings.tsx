@@ -9,6 +9,7 @@ import { Button, Collapsible, SectionInfo, SectionLabel, SegmentedControl, Setti
 import { clearJustJoinedVault, justJoinedVault } from "../lib/joinedVault";
 import { connectorFoldKey, useRememberedFold } from "../lib/foldPrefs";
 import { CONNECTOR_ANCHORS } from "./settings/registry";
+import { AppleAccountConnection } from "./AppleAccountConnection";
 import { CalendarConnection } from "./CalendarConnection";
 import { CloudDriveConnection } from "./CloudDriveConnection";
 import { ContactsConnection } from "./ContactsConnection";
@@ -228,15 +229,19 @@ function MicrosoftProvider() {
   );
 }
 
-/** The **Apple** provider group — placeholders only for now. Apple/iCloud connectors land later;
- *  meanwhile an Apple (or any) calendar can be added below as a no-sign-in subscription. */
+/** The **Apple (iCloud)** provider group: the Apple accounts linked with an app-specific password, and
+ *  below them the public-link calendar, the option that needs no password. Calendars through the
+ *  account come later. The fold is stored under "Apple", its name before iCloud joined it. */
 function AppleProvider() {
   return (
     <ConnectorGroup
-      title="Apple"
+      title="Apple (iCloud)"
+      foldName="Apple"
       id={CONNECTOR_ANCHORS.apple}
-      blurb="Apple has no desktop sign-in, so add an Apple/iCloud calendar by its public link — no account needed. iCloud Drive is coming later."
+      blurb="Link an Apple account to bring its contacts into People, with an app-specific password you make at Apple. A calendar can be added by its public link, with no password. iCloud Drive is coming later."
     >
+      <AppleAccountConnection />
+      <Divider />
       <IcsFeedSubscription provider="apple" />
       <Divider />
       <ComingSoonRow name="iCloud Drive" detail="Apple — coming later." />
@@ -333,16 +338,19 @@ function ConnectorGroup({
   title,
   blurb,
   id,
+  foldName = title,
   children,
 }: {
   title: string;
+  /** What the fold is remembered under, when the title has changed since. */
+  foldName?: string;
   blurb?: string;
   /** The group's anchor ({@link CONNECTOR_ANCHORS}), for a deep link that lands on it. */
   id?: string;
   children: ReactNode;
 }) {
   const { minimal } = useDepth();
-  const [open, setOpen] = useRememberedFold(connectorFoldKey(title), !minimal);
+  const [open, setOpen] = useRememberedFold(connectorFoldKey(foldName), !minimal);
   const group = (
     <Collapsible
       className="mt-4 rounded-[var(--radius)] border border-border p-3"

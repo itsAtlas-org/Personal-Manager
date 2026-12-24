@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.226.0-alpha",
+    date: "2026-12-23",
+    highlights: [
+      "Link your Apple account to bring Apple Contacts into People. Make an app-specific password for PM at account.apple.com, then paste it in Settings → Connectors → Apple (iCloud), or start from People → Import….",
+      "Choose Copy once or Keep in sync, just as with Google, and the lists you made on your iPhone arrive as labels in PM. For now PM only reads iCloud: nothing you change in PM is sent there.",
+      "Remove PM data now names the Apple accounts still linked or copied, and reminds you to delete PM's password at account.apple.com, since Apple can't be told to cancel it.",
+    ],
+  },
+  {
     version: "3.225.2-alpha",
     date: "2026-12-23",
     highlights: [

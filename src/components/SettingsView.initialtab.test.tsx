@@ -48,6 +48,7 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
   contactsGoogleStatus: () => Promise.resolve([]),
   contactsSyncStatus: () => Promise.resolve([]),
   listContactsChangesToCheck: () => Promise.resolve([]),
+  icloudAccountsStatus: () => Promise.resolve([]),
   onPeopleChanged: () => Promise.resolve(() => {}),
 }));
 // The Connectors page's other services stand in as their names: the Contacts block is the real one.
@@ -206,7 +207,17 @@ describe("a deep link into Connectors", () => {
     expect(within(group).getByText("Google sign-in")).toBeTruthy();
   });
 
-  it("has an anchor on the Microsoft and Apple groups for their contacts to come", async () => {
+  it("lands on Apple's Contacts block, its group unfolded under the name it has always had", async () => {
+    writeFold(connectorFoldKey("Apple"), true);
+    connectors(CONNECTOR_ANCHORS.appleContacts);
+    const block = await anchor(CONNECTOR_ANCHORS.appleContacts);
+    await waitFor(() => expect(block.classList.contains("pm-locate")).toBe(true));
+    expect(block.closest("[inert]")).toBeNull();
+    expect(document.getElementById(CONNECTOR_ANCHORS.apple)!.contains(block)).toBe(true);
+    expect(within(block).getByRole("button", { name: "Link an Apple account" })).toBeTruthy();
+  });
+
+  it("has an anchor on the Microsoft and Apple groups", async () => {
     connectors();
     for (const id of [CONNECTOR_ANCHORS.microsoft, CONNECTOR_ANCHORS.apple]) {
       expect((await anchor(id)).textContent).toContain(
@@ -230,9 +241,9 @@ describe("App's way in", () => {
       /<SettingsView\s+onboarding=\{false\}\s+initialTab=\{settingsTab\}\s+initialSection=\{settingsSection\}/,
     );
     expect(app).toMatch(/onEditList=\{\(\) => openSettings\("ai", "sec-ai-route-chat"\)\}/);
-    // People's way into Google Contacts unfolds the Google group, then opens on the anchor given.
+    // People's way into Contacts unfolds the provider's group, then opens on the anchor given.
     expect(app).toMatch(
-      /onOpenContactsSettings=\{\(anchor\) => \{[\s\S]*?writeFold\(connectorFoldKey\("Google"\), true\);\s*openSettings\("connectors", anchor\);\s*\}\}/,
+      /onOpenContactsSettings=\{\(anchor\) => \{[\s\S]*?anchor === CONNECTOR_ANCHORS\.appleContacts \? "Apple" : "Google";\s*writeFold\(connectorFoldKey\(group\), true\);\s*openSettings\("connectors", anchor\);\s*\}\}/,
     );
   });
 

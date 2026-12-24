@@ -233,6 +233,23 @@ fn holder_of(conn: &Connection, idx: &mut Index, ident: &str) -> Result<Option<(
         .map(|trashed| (survivor, trashed)))
 }
 
+/// The person an earlier vCard import made or matched by this UID, and whether they are in Trash:
+/// the import keeps each card's UID as its source's external id.
+fn earlier_import_of(conn: &Connection, ident: &str) -> Result<Option<(i64, bool)>> {
+    let Some(id) = sources::person_for_source(conn, crate::people::PROVIDER_VCARD, "", ident)?
+    else {
+        return Ok(None);
+    };
+    Ok(conn
+        .query_row(
+            "SELECT trashed_at IS NOT NULL FROM people WHERE id = ?1",
+            params![id],
+            |r| r.get::<_, bool>(0),
+        )
+        .optional()?
+        .map(|trashed| (id, trashed)))
+}
+
 /// Whether a tombstone of this account holds `ident`: one still attached to its person goes by that
 /// person's own uids, a stripped one by its `pm_uids`.
 fn tombstone_holds(conn: &Connection, idx: &mut Index, acct: Acct, ident: &str) -> Result<bool> {
@@ -287,7 +304,14 @@ pub fn find(conn: &Connection, acct: Acct, m: &Mapped, idx: &mut Index) -> Resul
     let Some(ident) = m.ident.as_deref() else {
         return Ok(Match::New);
     };
-    let holder = holder_of(conn, idx, ident)?;
+    let holder = match holder_of(conn, idx, ident)? {
+        Some(found) => Some(found),
+        // An Apple card's id is Apple's own unless PM wrote it, so an earlier vCard import is the one
+        // other place its UID can have been seen (a file exported from icloud.com carries them).
+        // Ids only, never a name or a number.
+        None if acct.provider == crate::people::PROVIDER_ICLOUD => earlier_import_of(conn, ident)?,
+        None => None,
+    };
     let live_outside_trash = holder.is_some_and(|(_, trashed)| !trashed);
     if !live_outside_trash && tombstone_holds(conn, idx, acct, ident)? {
         return Ok(Match::Tombstone);

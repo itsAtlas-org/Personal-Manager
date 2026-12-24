@@ -24,6 +24,7 @@ mod conversations;
 // in front of a reply, and the not-working card (`crate::offers`) asks it too.
 pub(crate) mod direct_keys;
 mod export;
+mod icloud;
 mod keys;
 mod organise;
 mod people;
@@ -51,6 +52,7 @@ pub use contacts_google::*;
 pub use conversations::*;
 pub use direct_keys::*;
 pub use export::*;
+pub use icloud::*;
 pub use keys::*;
 pub use organise::*;
 pub use people::*;

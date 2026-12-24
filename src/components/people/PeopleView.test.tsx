@@ -220,7 +220,7 @@ describe("the list", () => {
     await view({ onOpenContactsSettings: vi.fn() });
     expect(
       screen.getByText(
-        "Nobody here yet. Add someone, import a vCard file from your phone or iCloud, or link Google Contacts in Settings.",
+        "Nobody here yet. Add someone, import a vCard file from your phone or iCloud, or link Google or Apple Contacts in Settings.",
       ),
     ).toBeTruthy();
     // Nobody to tick: no box that ticks everyone.
@@ -241,6 +241,7 @@ describe("the list", () => {
     store.rows = [];
     ipc.contactsGoogleStatus.mockResolvedValue([
       {
+        provider: "google",
         email: "me@example.com",
         mode: "live",
         signed_in: true,
@@ -1123,11 +1124,24 @@ describe("Import…", () => {
     const open = vi.fn();
     await view({ onOpenContactsSettings: open });
     await openMenu();
-    expect(choices()).toEqual(["From a vCard file…", "Link Google Contacts… Opens Settings"]);
+    expect(choices()).toEqual([
+      "From a vCard file…",
+      "Link Google Contacts… Opens Settings",
+      "Link Apple Contacts… Opens Settings",
+    ]);
     fireEvent.click(within(menu()!).getByRole("button", { name: /^Link Google Contacts…/ }));
     await act(async () => {});
     expect(open).toHaveBeenCalledWith("sec-connectors-google");
     // A pick closes the menu.
+    expect(menu()).toBeNull();
+  });
+
+  it("lands on Apple's Contacts block, with nothing to set up first", async () => {
+    const open = vi.fn();
+    await view({ onOpenContactsSettings: open });
+    await openMenu();
+    fireEvent.click(within(menu()!).getByRole("button", { name: /^Link Apple Contacts…/ }));
+    expect(open).toHaveBeenCalledWith("sec-connectors-apple-contacts");
     expect(menu()).toBeNull();
   });
 
@@ -1144,6 +1158,7 @@ describe("Import…", () => {
   it("names Google Contacts' settings, not a link, once an account is linked", async () => {
     ipc.contactsGoogleStatus.mockResolvedValue([
       {
+        provider: "google",
         email: "me@example.com",
         mode: "live",
         signed_in: true,
@@ -1157,7 +1172,11 @@ describe("Import…", () => {
     const open = vi.fn();
     await view({ onOpenContactsSettings: open });
     await openMenu();
-    expect(choices()).toEqual(["From a vCard file…", "Google Contacts settings… Opens Settings"]);
+    expect(choices()).toEqual([
+      "From a vCard file…",
+      "Google Contacts settings… Opens Settings",
+      "Link Apple Contacts… Opens Settings",
+    ]);
     fireEvent.click(within(menu()!).getByRole("button", { name: /^Google Contacts settings…/ }));
     await act(async () => {});
     expect(open).toHaveBeenCalledWith("sec-connectors-contacts");

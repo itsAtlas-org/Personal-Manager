@@ -70,6 +70,7 @@ const status = (over: Partial<ContactsSyncStatus> = {}): ContactsSyncStatus => (
   signed_out: false,
   changes_to_check: 0,
   skipped: 0,
+  skipped_lists: 0,
   offline: false,
   backing_off: false,
   syncing: false,
@@ -384,6 +385,20 @@ describe("linking a new account", () => {
     fireEvent.click(screen.getByRole("button", { name: "Link a Google account" }));
     await act(async () => {});
     expect(ipc.linkGoogleContacts).toHaveBeenLastCalledWith("live", undefined);
+  });
+
+  // The one contacts read covers every provider; an Apple account (even at the same address) is
+  // drawn in Apple's own block, never here, and doesn't make this one say "Link another account".
+  it("leaves Apple's accounts to Apple's block", async () => {
+    const apple = account({ provider: "icloud", email: "ramit@example.org" });
+    await show([apple], [status({ provider: "icloud", account: "ramit@example.org" })]);
+    expect(screen.queryByText("ramit@example.org")).toBeNull();
+    expect(screen.queryByRole("listitem")).toBeNull();
+    expect(screen.getByRole("button", { name: "Link a Google account" })).toBeTruthy();
+    cleanup();
+    await show([account(), account({ provider: "icloud" })]);
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: `Actions for ${ME}` })).toHaveLength(1);
   });
 
   it("points at the sign-in set-up when there is no Google client yet", async () => {

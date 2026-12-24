@@ -217,7 +217,7 @@ interface Props {
   betterFit: boolean;
   /** A connected Google account predates the Sheets permission — same quiet dot, same row. */
   sheetsNudge: boolean;
-  /** Google signed PM out of Contacts for an account: the same quiet dot, same row. */
+  /** A contacts account (Google's or Apple's) signed PM out: the same quiet dot, same row. */
   contactsNudge?: boolean;
   /** Active (primary) models, shown in the footer tag; null → using the default. */
   chatModel: string | null;
@@ -750,7 +750,7 @@ export function Sidebar({
             <AttentionDot label="A Google account needs reconnecting to index Sheets" />
           )}
           {!betterFit && !sheetsNudge && contactsNudge && (
-            <AttentionDot label="Google signed PM out of Contacts for an account" />
+            <AttentionDot label="A contacts account needs reconnecting" />
           )}
         </button>
       </div>

@@ -366,6 +366,9 @@ export interface WipeReport {
   /** Connected Microsoft account emails — no programmatic revoke, so the user finishes at
    *  account.microsoft.com (the UI links there). */
   microsoftAccounts: string[];
+  /** Linked Apple IDs (iCloud). PM deleted its copy of each app-specific password, but Apple has no
+   *  revoke call, so the user deletes it at account.apple.com (the UI links there). */
+  appleAccounts: string[];
   /** The Google account the backups go to, when PM deleted its sign-in but left its grant at Google
    *  so the backups stay restorable; the UI links to myaccount.google.com/permissions. */
   googleKeptForBackups: string[];
@@ -1451,6 +1454,42 @@ export interface ForgotContactsLinks {
   forgotten: { people: number; labels: number };
 }
 
+// --- Apple (iCloud) accounts (Rust `icloud_accounts`, `commands::icloud`) ---
+
+/** One Apple ID as Connectors shows it. The app-specific password is never here: only whether PM has one. */
+export interface AppleAccount {
+  /** Lowercased. */
+  apple_id: string;
+  /** The Apple ID has a Contacts row. */
+  contacts: boolean;
+  /** The keychain holds a password PM can read. */
+  has_password: boolean;
+  /** A row is there and the password isn't (a restore, a joined vault), or Apple refused it: type a
+   *  new app-specific password for the same Apple ID. */
+  needs_reconnect: boolean;
+}
+
+/** What a link or a reconnect did: the Apple ID and its Contacts part as the account block reads it. */
+export interface LinkedApple {
+  apple: AppleAccount;
+  contacts: ContactsAccount;
+}
+
+/** What stopping Contacts or unlinking did to PM's copy of the password. Apple has no revoke call, so
+ *  when the copy is deleted the page says to delete the password at account.apple.com too. */
+export interface AppleRelease {
+  /** PM's copy of the app-specific password is gone from the keychain. */
+  password_deleted: boolean;
+  /** It stays because another iCloud service of this Apple ID (Calendar) still uses it. */
+  kept_for_other_service: boolean;
+}
+
+/** What Forget this account's links did to an Apple account. */
+export interface ForgotAppleLinks {
+  release: AppleRelease;
+  forgotten: { people: number; labels: number };
+}
+
 /** One account's sync state (`contacts_sync::status::AccountStatus`): what the status line reads. */
 export interface ContactsSyncStatus {
   /** The provider's word, as on the account. */
@@ -1465,9 +1504,11 @@ export interface ContactsSyncStatus {
   /** Items in "Changes to check" for the account. */
   changes_to_check: number;
   /** Contacts the last complete full sync could not take (no room on the person, a value PM
-   *  refuses). Kept after a Copy once lets go of its sign-in, so a copy that left some out never
-   *  reads as whole. */
+   *  refuses), and for an Apple account the cards PM has gone on without since. Kept after a Copy
+   *  once lets go of its sign-in, so a copy that left some out never reads as whole. */
   skipped: number;
+  /** Lists Apple never gave, so PM went on without them (never Google's). */
+  skipped_lists: number;
   /** The last pass couldn't reach Google ("Offline, last synced 09:14"). */
   offline: boolean;
   /** Waiting out a rate limit or a failure before the next try. */
@@ -4153,7 +4194,7 @@ export interface PersonLabel {
  *  Never holds the contact's own copy. */
 export interface PersonSource {
   id: number;
-  provider: "vcard" | "google";
+  provider: "vcard" | "google" | "icloud";
   /** The account the link belongs to (a lowercased address); empty for a file. */
   account: string;
   state: string;

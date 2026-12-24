@@ -121,9 +121,9 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
       <p className="mt-1 text-xs text-ink4">
         {scoped ? (
           <>
-            iCloud has no desktop sign-in, so add an Apple calendar by its public iCal/ICS link — no
-            account needed. Read-only; powers your agenda, schedule questions in chat, and the “Due
-            soon” status when an event names a project.
+            Add an Apple calendar by its public iCal/ICS link, with no password and no account.
+            Read-only; powers your agenda, schedule questions in chat, and the “Due soon” status
+            when an event names a project.
           </>
         ) : (
           <>

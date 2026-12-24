@@ -52,6 +52,9 @@ mod cost;
 // The daily spend limit a person sets per provider, and the one check both cloud dispatch functions
 // make before anything is sent.
 mod daily_limit;
+// PM's own DAV client for Apple (iCloud): reads only (PROPFIND, REPORT, GET), one transport, and the
+// one rule for where the app-specific password may go.
+mod dav;
 mod db;
 // The providers a person can reach with their own key (opt-in, off by default), the table each
 // one is a row of, and the bundled list of the models PM offers on them with their prices.
@@ -81,6 +84,9 @@ mod google;
 // Best-effort hardware scan (#296): RAM/CPU/disk via sysinfo, GPU/VRAM hand-rolled per-OS. Every
 // probe nulls its field on failure rather than erroring.
 mod hardware;
+// Apple (iCloud) accounts: the app-specific password's keychain item, the Contacts connector row and the
+// settings keys around it, link validation, status and unlink.
+mod icloud_accounts;
 mod ics;
 mod index_only;
 mod ingest;
@@ -142,6 +148,8 @@ mod pathguard;
 mod paths;
 mod people;
 mod people_google;
+// Apple (iCloud) Contacts, the pure core: a card from iCloud's address book as a person or a list.
+mod people_icloud;
 mod photos;
 mod pinboard_legacy;
 /// The Calendar in a window of its own (#1039).
@@ -2270,6 +2278,14 @@ pub fn run() {
             commands::add_people_to_google,
             commands::retry_google_create,
             commands::google_accounts_of_label,
+            commands::icloud_accounts_status,
+            commands::link_icloud_account,
+            commands::relink_icloud_account,
+            commands::stop_icloud_contacts,
+            commands::unlink_icloud_account,
+            commands::forget_icloud_contacts_links,
+            commands::switch_icloud_contacts_to_copy_once,
+            commands::sync_icloud_contacts_now,
             commands::calendar_overview,
             commands::request_calendar_access,
             commands::set_calendar_selected,

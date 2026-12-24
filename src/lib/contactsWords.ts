@@ -10,6 +10,7 @@
 // never logged and never put in an error: the screens render them as React text.
 
 import { formatClockIso, formatDateFull } from "./format";
+import { canSend, contactsBookName, providerCompany, providerName } from "./contactsProvider";
 import { formatPartial } from "./partialDate";
 import type {
   ContactChange,
@@ -73,13 +74,60 @@ export const SENDING_WORDS: Record<ContactsSending, string> = {
   needs_consent: "Needs Google's permission again",
 };
 
+// --- The same sentences for an Apple account ---------------------------------------------------------
+
+const APPLE_MODE_WORDS = {
+  once: {
+    label: MODE_WORDS.once.label,
+    detail:
+      "PM copies your iCloud contacts now and then deletes its copy of the password. Nothing in PM changes iCloud. Contact photos and a few rare fields stay in iCloud.",
+  },
+  live: {
+    label: MODE_WORDS.live.label,
+    detail:
+      "PM checks iCloud every 15 minutes while it's open, and when you open People or come back to the window.",
+  },
+} as const;
+
+/** The two modes' words for a provider. */
+export const modeWords = (provider: string) =>
+  provider === "icloud" ? APPLE_MODE_WORDS : MODE_WORDS;
+
+/** Under "Keep in sync" on an Apple account that was copied once: PM deleted the password. */
+export const APPLE_LIVE_NEEDS_PASSWORD = "Needs an app-specific password again.";
+
+export const APPLE_CONTACTS_BLURB =
+  "Copy your iCloud contacts into People once, or keep them in sync. PM keeps its own copy, so you can stop syncing at any time and keep everyone. PM only reads iCloud: nothing you change in PM is sent there.";
+
+export const APPLE_STOP_CONFIRM =
+  "PM stops syncing with iCloud Contacts and deletes its copy of the password. Your people stay in PM, linked to their iCloud contacts in case you sync again, and iCloud keeps its copy, photos included.";
+
+export const APPLE_FORGET_CONFIRM =
+  "PM stops syncing this account and forgets which iCloud contact each person is. If you link it again, every contact comes in as a new person, including people you deleted in PM.";
+
+export const APPLE_UNLINK_CONFIRM =
+  "PM stops syncing with iCloud and deletes its copy of the app-specific password. Your people stay in PM, linked to their iCloud contacts in case you link this account again.";
+
+const DELETE_AT_APPLE =
+  "Delete “PM” at account.apple.com → Sign-In and Security → App-Specific Passwords so it stops working.";
+
+/** Apple can't be told that PM is done with a password, so the user deletes it there. Under the
+ *  account it is about. */
+export const APPLE_PASSWORD_DELETED = `PM has deleted its copy of the password. ${DELETE_AT_APPLE}`;
+
+/** The same where nothing else says which account it is about. */
+export const applePasswordDeletedFor = (appleId: string) =>
+  `PM has deleted its copy of the password for ${appleId}. ${DELETE_AT_APPLE}`;
+
 /** The signed-out sentence, on the account and as the People notice (spec 7.2). */
-export const signedOutWords = (acct: string) =>
-  `Google signed PM out of Contacts for ${acct}. Reconnect to keep syncing. Your people are safe in PM.`;
+export const signedOutWords = (acct: string, provider = "google") =>
+  provider === "icloud"
+    ? `Apple signed PM out of Contacts for ${acct}. Reconnect with a new app-specific password to keep syncing. Your people are safe in PM.`
+    : `Google signed PM out of Contacts for ${acct}. Reconnect to keep syncing. Your people are safe in PM.`;
 
 /** The short form the People tab's notice uses (spec 9.1). */
-export const signedOutNotice = (acct: string) =>
-  `Google signed PM out of Contacts for ${acct}. Reconnect.`;
+export const signedOutNotice = (acct: string, provider = "google") =>
+  `${providerCompany(provider)} signed PM out of Contacts for ${acct}. Reconnect.`;
 
 /** Whether an account needs its sign-in again: Google signed it out, or a restored store brought
  *  its row without the sign-in. */
@@ -91,8 +139,14 @@ export const needsReconnect = (a: ContactsAccount, s?: ContactsSyncStatus) =>
 export const isSending = (a: ContactsAccount, s?: ContactsSyncStatus) =>
   a.signed_in && a.mode === "live" && a.sending === "on" && !needsReconnect(a, s);
 
-/** The contacts a complete sync could not take, in a sentence of its own. */
-const leftOutWords = (n: number) => `PM couldn't take ${n} ${n === 1 ? "contact" : "contacts"}.`;
+/** The contacts PM could not take, and the lists it could not read, in a sentence of their own;
+ *  "" for none. */
+function leftOutWords(s: ContactsSyncStatus): string {
+  const contacts = `take ${s.skipped} ${s.skipped === 1 ? "contact" : "contacts"}`;
+  const lists = `read ${s.skipped_lists} ${s.skipped_lists === 1 ? "list" : "lists"}`;
+  const said = [s.skipped > 0 && contacts, s.skipped_lists > 0 && lists].filter(Boolean);
+  return said.length > 0 ? `PM couldn't ${said.join(" or ")}.` : "";
+}
 
 /**
  * The account's status line, never folded. `null` when there is nothing to say yet (a link with no
@@ -100,24 +154,33 @@ const leftOutWords = (n: number) => `PM couldn't take ${n} ${n === 1 ? "contact"
  * machine, and a date is DD-MM-YYYY.
  */
 export function statusLine(a: ContactsAccount, s?: ContactsSyncStatus): string | null {
-  if (needsReconnect(a, s)) return signedOutWords(a.email);
+  if (needsReconnect(a, s)) return signedOutWords(a.email, a.provider);
   if (a.mode === null) return null;
   const at = s?.last_synced_at ?? null;
-  // What the last complete sync left out is said beside the date: a copy that dropped contacts must
-  // not read as whole, and a Copy once has no sign-in left to try them again with ("Copy again").
-  const left = s && s.skipped > 0 ? `. ${leftOutWords(s.skipped)}` : "";
-  if (a.mode === "once") return at ? `Copied on ${formatDateFull(at)}${left}` : "Not copied yet";
+  // What the sync left out is said beside the date: a copy that dropped contacts must not read as
+  // whole, and a Copy once has no sign-in left to try them again with ("Copy again").
+  const out = s ? leftOutWords(s) : "";
+  const left = out && `. ${out}`;
+  // Why Apple's last pass stopped, in the backend's fixed words (a list PM couldn't read, a listing
+  // cut short, cards left for the next pass). Google's own sentence is shown by its block.
+  const why = a.provider === "icloud" && s?.error ? s.error : null;
+  if (a.mode === "once") {
+    // A date and a reason together: an earlier copy stands, and copying again has stopped.
+    const copied = at ? `Copied on ${formatDateFull(at)}${left}` : "Not copied yet";
+    return why ? `${copied}${copied.endsWith(".") ? "" : "."} ${why}` : copied;
+  }
   if (s?.offline) return at ? `Offline, last synced ${formatClockIso(at)}` : "Offline";
   if (s?.syncing) return "Syncing…";
-  if (s?.backing_off) return "Google asked PM to slow down. PM tries again soon.";
+  if (s?.backing_off)
+    return why ?? `${providerCompany(a.provider)} asked PM to slow down. PM tries again soon.`;
   return at ? `Synced ${formatClockIso(at)}${left}` : "Not synced yet";
 }
 
 /** The sentence that says an account "isn't syncing": links kept with no sign-in. */
 export const notSyncingWords = (a: ContactsAccount) =>
-  `${a.links} ${a.links === 1 ? "person stays" : "people stay"} linked to their Google ${
-    a.links === 1 ? "contact" : "contacts"
-  }, and PM isn't syncing them.`;
+  `${a.links} ${a.links === 1 ? "person stays" : "people stay"} linked to their ${providerName(
+    a.provider,
+  )} ${a.links === 1 ? "contact" : "contacts"}, and PM isn't syncing them.`;
 
 /**
  * Turning sending on with changes waiting asks first (E21, I-16): the account and the counts. The
@@ -172,7 +235,7 @@ export type SourceRowKind =
  *  each, with the controls its kind has. */
 export function sourceKind(s: PersonSource, a: ContactsAccount | undefined): SourceRowKind {
   if (s.provider === "vcard") return "file";
-  if (s.provider !== "google") return "other";
+  if (s.provider !== "google" && s.provider !== "icloud") return "other";
   switch (s.state) {
     case "pending_create":
       // Not sent yet reads "Waiting to send"; sent and not yet seen reads "Checking".
@@ -200,15 +263,18 @@ export function sourceKind(s: PersonSource, a: ContactsAccount | undefined): Sou
 /** The row's sentence. `time` is formatted by the caller's clock rules via {@link formatClockIso}. */
 export function sourceWords(s: PersonSource, kind: SourceRowKind): string {
   const acct = s.account;
+  const book = contactsBookName(s.provider);
   switch (kind) {
     case "synced":
       return s.synced_at
-        ? `In Google Contacts (${acct}), synced ${formatClockIso(s.synced_at)}`
-        : `In Google Contacts (${acct})`;
+        ? `In ${book} (${acct}), synced ${formatClockIso(s.synced_at)}`
+        : `In ${book} (${acct})`;
     case "copied":
-      return `Copied from Google Contacts (${acct}) on ${formatDateFull(s.synced_at ?? s.created_at)}`;
+      return `Copied from ${book} (${acct}) on ${formatDateFull(s.synced_at ?? s.created_at)}`;
     case "not_syncing":
-      return `Not syncing (${acct})`;
+      return s.provider === "icloud"
+        ? `Not syncing with iCloud (${acct})`
+        : `Not syncing (${acct})`;
     case "unsent":
       return "Waiting to send to Google.";
     case "checking":
@@ -216,7 +282,7 @@ export function sourceWords(s: PersonSource, kind: SourceRowKind): string {
     case "waiting_delete":
       return "Waiting to delete in Google.";
     case "gone":
-      return `This contact was deleted in Google Contacts${
+      return `This contact was deleted in ${book}${
         s.synced_at ? ` on ${formatDateFull(s.synced_at)}` : ""
       }. PM keeps them until you decide.`;
     default:
@@ -322,9 +388,9 @@ export function conflictValue(c: Pick<ContactConflict, "field" | "attribute">, v
   return "something else";
 }
 
-/** "Birthday: in PM 15 April, in Google 16 April". */
-export const conflictLine = (c: ContactConflict) =>
-  `${fieldWords(c)}: in PM ${conflictValue(c, c.pm)}, in Google ${conflictValue(c, c.google)}`;
+/** "Birthday: in PM 15 April, in Google 16 April". `google` is the provider's side, whichever it is. */
+export const conflictLine = (c: ContactConflict, provider = "google") =>
+  `${fieldWords(c)}: in PM ${conflictValue(c, c.pm)}, in ${providerName(provider)} ${conflictValue(c, c.google)}`;
 
 /** A stable key for a conflict: its own field, item and attribute. */
 export const conflictKey = (c: Pick<ContactConflict, "field" | "item_key" | "attribute">) =>
@@ -339,14 +405,18 @@ export const offersKeepBoth = (c: Pick<ContactConflict, "item_key" | "attribute"
 /** "Keep PM's", or "Keep PM's (in PM only)" while the account isn't sending. */
 export const keepPmWords = (sending: boolean) => (sending ? "Keep PM's" : "Keep PM's (in PM only)");
 
-export const labelDeletedWords = (name: string) =>
-  `The label ${name} was deleted in Google Contacts`;
+export const labelDeletedWords = (name: string, provider = "google") =>
+  `The label ${name} was deleted in ${contactsBookName(provider)}`;
 
 export const labelCollidesWords = (googleName: string) => `${googleName} is already a label in PM`;
 
 /** The label-delete confirm's note for an account that is not sending (spec 7.5, Labels). */
-export const labelStaysWords = (label: string, acct: string) =>
-  `${label} stays in Google Contacts for ${acct}, and will come back as a label on the next sync unless you turn sending on.`;
+export const labelStaysWords = (label: string, acct: string, provider = "google") =>
+  canSend(provider)
+    ? `${label} stays in ${contactsBookName(provider)} for ${acct}, and will come back as a label on the next sync unless you turn sending on.`
+    : // PM never changes this account, and an unchanged list is read again only when PM reads the
+      // whole address book (a Copy again, or Keep in sync's weekly full read), not at every sync.
+      `${label} stays in ${contactsBookName(provider)} for ${acct}, because PM doesn't change it there, and it can come back as a label the next time PM reads all of its contacts.`;
 
 // --- The import's Google tick (P1, spec 9.2) --------------------------------------------------------
 

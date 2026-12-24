@@ -33,7 +33,7 @@ export const isStalePreview = (err: unknown): boolean =>
 
 /** One way in that Import… offers. */
 export interface ImportSource {
-  key: "vcard" | "google";
+  key: "vcard" | "google" | "icloud";
   label: string;
   /** A quieter second line, for a choice that leaves People. */
   hint: string | null;
@@ -43,12 +43,13 @@ export interface ImportSource {
   opens: "file" | "settings";
 }
 
-/** What Import… offers. Google's choice is only there when the tab can open Settings, and it says
- *  what it does: a linked account in Keep in sync isn't imported, it syncs, so once one is linked
- *  the choice names its settings instead of a link. Apple and Microsoft join here, one entry each,
- *  once they have a contacts connector; until then nothing is offered for them. */
+/** What Import… offers. An account's choice is only there when the tab can open Settings, and it
+ *  says what it does: a linked account in Keep in sync isn't imported, it syncs, so once one is
+ *  linked the choice names its settings instead of a link. Microsoft joins here once it has a
+ *  contacts connector; until then nothing is offered for it. */
 export function importSources(state: {
   googleLinked: boolean;
+  appleLinked: boolean;
   canOpenSettings: boolean;
 }): ImportSource[] {
   const sources: ImportSource[] = [
@@ -58,6 +59,12 @@ export function importSources(state: {
     sources.push({
       key: "google",
       label: state.googleLinked ? "Google Contacts settings…" : "Link Google Contacts…",
+      hint: "Opens Settings",
+      opens: "settings",
+    });
+    sources.push({
+      key: "icloud",
+      label: state.appleLinked ? "Apple Contacts settings…" : "Link Apple Contacts…",
       hint: "Opens Settings",
       opens: "settings",
     });

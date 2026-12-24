@@ -29,6 +29,10 @@
 //   6. No other module both holds a People API URL and can send something other than a read.
 //   7. Deny by default: only the modules on MAY_NAME_ADDRESS_BOOK name the address book at all,
 //      so a module that builds a model's context without calling a gateway can't slip past rule 4.
+//   8. Apple (iCloud) is read only: the DAV client (`dav/`) names no method that changes anything.
+//      Rules 4, 5 and 7 cover it too: the DAV client, the iCloud host, the Apple account code and
+//      the Apple commands are as off-limits to a model path, a mod and the MCP server as Google's
+//      (INVARIANTS.md I-40, I-42).
 // And the gate checks its own lists against the code, so a new or renamed write command can't
 // quietly fall outside it: the commands contacts_google.rs defines, the wrappers ipc.ts declares and
 // the names eslint.config.js restricts must all be the ones listed here.
@@ -78,7 +82,24 @@ export const ACCOUNT_COMMANDS = [
   "list_contacts_changes_to_check",
 ];
 
+/** The Apple (iCloud) account commands (`commands/icloud.rs`): link, reconnect, stop, unlink, status and
+ *  a read now. PM only reads iCloud, so none writes anything to it; they are listed so a new command in
+ *  the module has to be sorted in here, and kept off every model path like the rest. */
+export const ICLOUD_COMMANDS = [
+  "icloud_accounts_status",
+  "link_icloud_account",
+  "relink_icloud_account",
+  "stop_icloud_contacts",
+  "unlink_icloud_account",
+  "forget_icloud_contacts_links",
+  "switch_icloud_contacts_to_copy_once",
+  "sync_icloud_contacts_now",
+];
+
 const COMMANDS_RS = "src-tauri/src/commands/contacts_google.rs";
+const ICLOUD_COMMANDS_RS = "src-tauri/src/commands/icloud.rs";
+/** The DAV client for Apple (iCloud): PROPFIND, REPORT and GET, nothing else (rule 8). */
+const DAV_DIR = "src-tauri/src/dav/";
 const LIB_RS = "src-tauri/src/lib.rs";
 const IPC_TS = "src/lib/ipc.ts";
 const ESLINT_CONFIG = "eslint.config.js";
@@ -88,6 +109,10 @@ const WIRE_TAKEN_BY = "src-tauri/src/contacts_sync/mod.rs";
 /** What the write path is made of, for "it calls no model". */
 const WRITE_PATH = (path) =>
   path === COMMANDS_RS ||
+  path === ICLOUD_COMMANDS_RS ||
+  path === "src-tauri/src/icloud_accounts.rs" ||
+  path.startsWith(DAV_DIR) ||
+  path.startsWith("src-tauri/src/people_icloud/") ||
   path.startsWith("src-tauri/src/contacts_sync/") ||
   path.startsWith("src-tauri/src/people_google/") ||
   path === "src-tauri/src/people/outbox.rs";
@@ -126,6 +151,8 @@ const ADDRESS_BOOK = [
   [/\bcontacts_wire\b/, "the contacts sender's wire"],
   [/\bcontacts_sync\b/, "the Google Contacts sync"],
   [/\bpeople_google\b/, "the Google Contacts core"],
+  [/\bpeople_icloud\b/, "the Apple Contacts core"],
+  [/\bicloud_accounts\b/, "the Apple (iCloud) accounts"],
   [/\bpeople::/, "the address book (E13)"],
   [/\bcommands::people\b/, "the address book's commands (E13)"],
 ];
@@ -138,27 +165,51 @@ const ADDRESS_BOOK = [
 export const MAY_NAME_ADDRESS_BOOK = [
   ["src-tauri/src/people/", "the address book itself"],
   ["src-tauri/src/people_google/", "the Google Contacts core: mapping, merge and request plans"],
-  ["src-tauri/src/contacts_sync/", "the Google Contacts sync"],
+  [
+    "src-tauri/src/people_icloud/",
+    "the Apple Contacts core: an iCloud card as a person or a list, no network and no model",
+  ],
+  ["src-tauri/src/contacts_sync/", "the Google and Apple Contacts sync"],
   ["src-tauri/src/contacts_accounts.rs", "the accounts' links and sync settings"],
+  [
+    "src-tauri/src/icloud_accounts.rs",
+    "the Apple accounts: the app-specific password's keychain item, the Contacts row and its settings",
+  ],
   ["src-tauri/src/commands/people.rs", "the address book's own commands"],
   ["src-tauri/src/commands/contacts_google.rs", "the Google Contacts commands"],
+  [
+    "src-tauri/src/commands/icloud.rs",
+    "the Apple account commands (link, reconnect, stop, unlink)",
+  ],
   ["src-tauri/src/commands/mod.rs", "declares the command modules and re-exports them"],
   ["src-tauri/src/lib.rs", "names every module and registers every command"],
   ["src-tauri/src/db/migrations.rs", "the schema's own words in SQL comments, no contact value"],
 ];
+
+/** The Apple host's pattern, which rule 4 reads in shipped code only (see where it is used). */
+const ICLOUD_HOST = /icloud\.com/;
+const SHIPPED_ONLY = new Set([ICLOUD_HOST]);
 
 /** What a model path (or a mod, or the MCP server) must never name. */
 const FORBIDDEN_ON_MODEL_PATH = [
   ...ADDRESS_BOOK,
   [/\bauthorized_send(_with)?\b/, "an authorised Google request"],
   [/people\.googleapis\.com|\bPEOPLE_API\b/, "the Google People API"],
+  [ICLOUD_HOST, "the Apple (iCloud) host"],
+  [/\bdav::/, "the DAV client"],
+  [/\bpeople_icloud\b/, "the Apple Contacts core"],
   ...COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
+  ...ICLOUD_COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
 ];
 
 /** A People API URL, and what could send something other than a read with it. */
 const PEOPLE_API = /people\.googleapis\.com|\bPEOPLE_API\b/;
 const CAN_WRITE =
   /\b(authorized_send(_with)?|valid_access_token|refresh_now)\b|\.(patch|delete|post|put)\(/;
+
+/** A WebDAV or HTTP method that changes something, as a string literal or a reqwest call. */
+const DAV_WRITE_METHOD =
+  /"(?:PUT|DELETE|POST|PATCH|PROPPATCH|MKCOL|MKCALENDAR|MOVE|COPY|LOCK|UNLOCK)"|\.(?:put|delete|post|patch)\(|Method::(?:PUT|DELETE|POST|PATCH)\b/;
 
 /** A People API request plan in hand (it carries its own URL), and sending an authorised request. */
 const PLAN_USE = /\bpeople_google\b/;
@@ -319,7 +370,9 @@ export function scan(root) {
     // Same length, same lines: the scrub blanks the allowed name, so a report's line is right.
     const text = scrub ? raw.replace(scrub, (m) => " ".repeat(m.length)) : raw;
     for (const [re, what] of FORBIDDEN_ON_MODEL_PATH) {
-      const at = where(path, text, re);
+      // The host is read in what ships: a test may spell an iCloud address (a public-link calendar
+      // subscription's, say) and reach nothing.
+      const at = where(path, SHIPPED_ONLY.has(re) ? shipped(text) : text, re);
       if (at) {
         problems.push(
           `${at} ${why} and names ${what}; nothing a model's output passes through may reach ` +
@@ -432,10 +485,51 @@ export function scan(root) {
       }
     }
   }
+  // The Apple account commands: the module defines exactly the commands listed, none of them is a
+  // plain `pub fn` the commands glob would re-export, and lib.rs registers each.
+  const apple = sources.get(ICLOUD_COMMANDS_RS);
+  if (apple === undefined) {
+    problems.push(`${ICLOUD_COMMANDS_RS} is missing`);
+  } else {
+    const defined = [
+      ...shipped(apple).matchAll(/#\[tauri::command\]\s*pub\s+(?:async\s+)?fn\s+(\w+)/g),
+    ].map((m) => m[1]);
+    if (!sameSet(defined, ICLOUD_COMMANDS)) {
+      problems.push(
+        `${ICLOUD_COMMANDS_RS} defines the commands [${defined.join(", ")}] but this fence lists ` +
+          `[${ICLOUD_COMMANDS.join(", ")}]; add a new command to ICLOUD_COMMANDS`,
+      );
+    }
+    for (const m of shipped(apple).matchAll(/^pub\s+(?:async\s+)?fn\s+(\w+)/gm)) {
+      if (!defined.includes(m[1])) {
+        problems.push(
+          `${ICLOUD_COMMANDS_RS}:${lineOf(apple, m.index)} has a plain \`pub fn ${m[1]}\`, which the ` +
+            `commands glob re-exports; make it \`pub(crate)\` or narrower`,
+        );
+      }
+    }
+  }
   const lib = sources.get(LIB_RS) ?? "";
-  for (const command of COMMANDS) {
+  for (const command of [...COMMANDS, ...ICLOUD_COMMANDS]) {
     if (!new RegExp(`commands::${command}\\b`).test(lib)) {
       problems.push(`${LIB_RS} doesn't register \`commands::${command}\``);
+    }
+  }
+
+  // 8. PM only reads iCloud: the DAV client names no method that changes anything. Sending arrives
+  //    as a separately named function that this rule, and the fence's lists, learn on purpose.
+  for (const [path, text] of rust) {
+    if (!path.startsWith(DAV_DIR)) continue;
+    const code = shipped(text)
+      .split("\n")
+      .map((line) => (line.trimStart().startsWith("//") ? "" : line))
+      .join("\n");
+    const at = where(path, code, DAV_WRITE_METHOD);
+    if (at) {
+      problems.push(
+        `${at} is the DAV client and names a method that changes things; it reads only ` +
+          `(PROPFIND, REPORT, GET)`,
+      );
     }
   }
   const ipc = sources.get(IPC_TS) ?? "";

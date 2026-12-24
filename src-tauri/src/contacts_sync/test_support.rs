@@ -78,6 +78,12 @@ impl TestStore {
         *self.switch_after.lock().unwrap() = Some(self.calls.load(Ordering::SeqCst) + n);
     }
 
+    /// The store is the one the passes began in again (the vault was switched back).
+    pub fn switch_back(&self) {
+        *self.switch_after.lock().unwrap() = None;
+        self.epoch.store(self.began_in, Ordering::SeqCst);
+    }
+
     /// Look at the store directly (no epoch check), as a test's assertions do.
     pub fn read<T>(&self, f: impl FnOnce(&Connection) -> T) -> T {
         f(&self.conn.lock().unwrap())

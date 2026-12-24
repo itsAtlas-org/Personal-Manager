@@ -90,9 +90,9 @@ pub const DETAIL_KINDS: [&str; 12] = [
     "custom",
     "location",
 ];
-/// `person_sources.provider` (and `label_sources.provider`). `icloud` comes later.
+/// `person_sources.provider` (and `label_sources.provider`).
 #[allow(dead_code)] // the sync names the members; a test pins the list's width (I-12)
-pub const PROVIDERS: [&str; 2] = [PROVIDER_VCARD, PROVIDER_GOOGLE];
+pub const PROVIDERS: [&str; 3] = [PROVIDER_VCARD, PROVIDER_GOOGLE, PROVIDER_ICLOUD];
 /// `person_sources.state`.
 #[allow(dead_code)] // the sync names the members; a test pins the list's width (I-12)
 pub const SOURCE_STATES: [&str; 6] = [
@@ -141,6 +141,9 @@ impl LeapDay {
 pub const PROVIDER_VCARD: &str = "vcard";
 /// A Google contact.
 pub const PROVIDER_GOOGLE: &str = "google";
+/// An Apple (iCloud) contact, read over CardDAV. Not `apple`, which already means a public-link
+/// calendar subscription.
+pub const PROVIDER_ICLOUD: &str = "icloud";
 pub const STATE_LINKED: &str = "linked";
 pub const STATE_PENDING_CREATE: &str = "pending_create";
 /// The user ticked "Also delete them from Google" and Google's delete is not confirmed yet.

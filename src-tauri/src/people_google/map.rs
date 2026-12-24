@@ -454,27 +454,32 @@ fn decode_entities(text: &str) -> String {
 
 // --- reading a Person ----------------------------------------------------------------------------
 
-/// What one Google Person is, for the callers of the sync: its ids, its state, and its card.
+/// What one contact is, for the callers of the sync: its ids, its state, and its card. A Google Person
+/// maps to one here ([`read_person`]), and so does an Apple card (`people_icloud::map`), whose fields
+/// are noted below where they mean something else; the merge and the apply path don't know which.
 pub struct Mapped {
-    /// `people/c<digits>`.
+    /// Google: `people/c<digits>`. Apple: the card's path in the address book.
     pub resource_name: String,
     /// The CONTACT source's id: stable across a change of resource name.
     pub contact_id: Option<String>,
-    /// The CONTACT source's etag: the one PM sends and stores.
+    /// The CONTACT source's etag: the one PM sends and stores. Apple: the card's version.
     pub etag: Option<String>,
-    /// `metadata.previousResourceNames`: a contact whose resource name changed.
+    /// `metadata.previousResourceNames`: a contact whose resource name changed. Apple: none.
     pub previous_names: Vec<String>,
-    /// `metadata.deleted`: an entry in an incremental listing for a contact that is gone.
+    /// `metadata.deleted`: an entry in an incremental listing for a contact that is gone. Apple: a 404
+    /// entry of a change list.
     pub deleted: bool,
-    /// The `pm.uid` PM put on the contact when it created it.
+    /// The `pm.uid` PM put on the contact when it created it. Apple: the card's `UID`, which is PM's
+    /// own id for a card PM wrote and Apple's for the rest.
     pub ident: Option<String>,
     /// The contact as a card; `None` for a deleted entry, and for a contact with nothing to call
     /// it by (no name, nickname, company, email or phone).
     pub card: Option<Card>,
-    /// Whether the contact is in Google's Starred group.
+    /// Whether the contact is in Google's Starred group. Apple: never (favourites aren't in CardDAV).
     pub starred: bool,
     /// The user groups the contact is in (resource names); the caller resolves them to labels
-    /// through `label_sources`. `myContacts` and every other system group are left out.
+    /// through `label_sources`. `myContacts` and every other system group are left out. Apple: the
+    /// paths of the list cards that name the contact's `UID`.
     pub groups: Vec<String>,
     /// A listed contact with exactly 100 emails or numbers may have been cut (the list call caps
     /// at 100): fetch it with `people.get` before merging, and never merge a capped copy.

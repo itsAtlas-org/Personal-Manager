@@ -134,6 +134,9 @@ pub struct Report {
     /// Items the outbound pass could not send (Google refused one, or it couldn't be read): each
     /// stays waiting, and the account backs off its ladder.
     pub send_failed: usize,
+    /// A throttled pass whose server said how long to wait (Apple's Retry-After, capped): the account
+    /// waits at least this long, whatever its ladder says.
+    pub wait: Option<std::time::Duration>,
 }
 
 /// How a pass ended: what it did, and why it stopped early if it did.

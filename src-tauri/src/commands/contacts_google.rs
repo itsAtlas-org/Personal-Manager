@@ -88,12 +88,17 @@ fn account_from(read: &AccountsRead, email: &str) -> Result<ContactsAccount> {
 /// The store changed (another vault opened) while Google's page was open: nothing may be saved for
 /// the store the user started in, so the sign-in is dropped in fixed words.
 fn require_same_store(state: &AppState, epoch: u64) -> Result<()> {
+    store_unchanged(state, epoch, "Google")
+}
+
+/// [`require_same_store`] for any provider's page or check, naming whoever the user was waiting on.
+pub(super) fn store_unchanged(state: &AppState, epoch: u64, who: &str) -> Result<()> {
     if state.store_epoch() == epoch {
         Ok(())
     } else {
-        Err(Error::Other(
-            "The vault changed while Google was asking, so PM didn't keep the sign-in.".into(),
-        ))
+        Err(Error::Other(format!(
+            "The vault changed while {who} was asking, so PM didn't keep the sign-in."
+        )))
     }
 }
 
@@ -608,7 +613,9 @@ pub async fn list_contacts_changes_to_check(
 }
 
 /// The sync status of every account, read under one short guard.
-fn read_sync_status(app: &AppHandle) -> Result<Vec<contacts_sync::status::AccountStatus>> {
+pub(super) fn read_sync_status(
+    app: &AppHandle,
+) -> Result<Vec<contacts_sync::status::AccountStatus>> {
     let state = app.state::<AppState>();
     let conn = state.conn()?;
     let epoch = state.store_epoch();
@@ -777,12 +784,13 @@ pub async fn answer_contacts_deleted(
 ) -> Result<()> {
     require_people_main_window(&window)?;
     if answer == contacts_sync::answers::DeletedAnswer::AddBack {
-        let acct: String = state.conn()?.query_row(
-            "SELECT account FROM person_sources WHERE id = ?1",
+        // The source's own provider: an Apple link at an address that sends to Google sends nothing.
+        let (provider, acct): (String, String) = state.conn()?.query_row(
+            "SELECT provider, account FROM person_sources WHERE id = ?1",
             rusqlite::params![source_id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        require_sending(&state, &acct)?;
+        require_sending_for(&state, Acct::new(&provider, &acct))?;
     }
     {
         let conn = state.conn()?;
@@ -800,6 +808,7 @@ pub async fn answer_contacts_label_deleted(
     window: tauri::Window,
     app: AppHandle,
     state: State<'_, AppState>,
+    provider: String,
     email: String,
     label_id: i64,
     answer: contacts_sync::answers::LabelDeletedAnswer,
@@ -810,7 +819,7 @@ pub async fn answer_contacts_label_deleted(
         let tx = conn.unchecked_transaction()?;
         contacts_sync::answers::answer_label_deleted(
             &tx,
-            Acct::google(&contacts_accounts::key_of(&email)),
+            Acct::new(&provider, &contacts_accounts::key_of(&email)),
             label_id,
             answer,
         )?;
@@ -826,6 +835,7 @@ pub async fn answer_contacts_label_collision(
     window: tauri::Window,
     app: AppHandle,
     state: State<'_, AppState>,
+    provider: String,
     email: String,
     label_id: i64,
     answer: contacts_sync::answers::CollisionAnswer,
@@ -836,7 +846,7 @@ pub async fn answer_contacts_label_collision(
         let tx = conn.unchecked_transaction()?;
         contacts_sync::answers::answer_label_collision(
             &tx,
-            Acct::google(&contacts_accounts::key_of(&email)),
+            Acct::new(&provider, &contacts_accounts::key_of(&email)),
             label_id,
             answer,
         )?;
@@ -978,8 +988,10 @@ pub(crate) fn contacts_wire(
     app: &AppHandle,
     acct: Acct<'_>,
 ) -> std::result::Result<impl PeopleWire, WireError> {
-    // This sender speaks Google's API. Another provider's account has its own, which arrives with
-    // it: until then its turn has no wire, and is skipped like any account that can't be reached.
+    // This sender speaks Google's API. An Apple account is read over CardDAV by its own pass
+    // (`contacts_sync::pass_icloud`, through the DAV client), which never asks for this wire, and
+    // nothing sends to iCloud yet; any other provider's turn has no wire and is skipped like an
+    // account that can't be reached.
     if acct.provider != crate::people::PROVIDER_GOOGLE {
         return Err(WireError::Failed);
     }
@@ -1552,6 +1564,7 @@ mod tests {
         let note = |at: &str| contacts_accounts::FullSync {
             at: at.to_string(),
             skipped: 3,
+            given_up: Default::default(),
         };
         let put = |who: &str, at: &str| {
             contacts_accounts::set_full_sync(&conn, who, Some(note(at))).unwrap()
