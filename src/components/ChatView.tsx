@@ -27,7 +27,7 @@ import { scrollBehavior, useDepth } from "../theme";
 import { useDevMode } from "../lib/capabilities";
 import { useReader } from "../lib/reader";
 import { Markdown } from "../lib/markdown";
-import { citationTarget, linkCitations } from "../lib/chatMarkdown";
+import { citationTarget, linkCitations, readCitations } from "../lib/chatMarkdown";
 import { saveAnswerAsNote } from "../lib/chatNote";
 import { copyViaHost, openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { chatMessageMenuItems } from "../lib/chatMessageMenu";
@@ -219,16 +219,34 @@ function StreamAnnouncer({ streaming }: { streaming: string | null }) {
   );
 }
 
-/** The documents an answer drew from, under the assistant bubble. Each item carries a
- *  ref so a clicked `[n]` marker can scroll to + briefly highlight its source. */
+/** What stands in for the list under an answer that cited nothing: how much PM looked through, so
+ *  "none cited" can't be read as "nothing was searched". */
+function uncitedLine(citations: Citation[]): string {
+  const chats = citations.filter((c) => c.is_chat).length;
+  const files = citations.length - chats;
+  const found = [
+    files && `${files} ${files === 1 ? "file" : "files"}`,
+    chats && `${chats} ${chats === 1 ? "chat" : "chats"}`,
+  ]
+    .filter(Boolean)
+    .join(" and ");
+  return `Looked through ${found}, ${citations.length === 1 ? "not cited" : "none cited"}.`;
+}
+
+/** The sources an answer cited, under the assistant bubble, each with the number it had in the
+ *  prompt, so it still matches its `[n]` in the answer. Each item carries a ref so a clicked marker
+ *  can scroll to + briefly highlight it. */
 function Sources({
   citations,
+  cited,
   itemRefs,
   flash,
   onOpenChatCitation,
   onCitationOpened,
 }: {
   citations: Citation[];
+  /** The numbers the answer cites, 1 to `citations.length`, in order. */
+  cited: number[];
   itemRefs: RefObject<(HTMLLIElement | null)[]>;
   flash: number | null;
   onOpenChatCitation?: (conversationId: number, turnId: number | null) => void;
@@ -238,18 +256,29 @@ function Sources({
   // A document citation opens the shared reader onto that document (mounted at app scope), so the user
   // can see what the answer drew from without leaving the conversation.
   const { openReaderById } = useReader();
+  if (cited.length === 0) {
+    return (
+      <p className="px-1 text-xs text-ink4" data-help="chat-sources">
+        {uncitedLine(citations)}
+      </p>
+    );
+  }
   return (
     <div className="flex justify-start" data-help="chat-sources">
       <div className="max-w-[80%] text-xs text-ink4">
         <span className="mr-2 font-medium text-ink3">Sources</span>
         <ol className="mt-1 flex flex-col gap-0.5">
-          {citations.map((c, i) => {
+          {cited.map((n) => {
+            const i = n - 1;
+            const c = citations[i];
             // A chat citation reads "from [chat], DATE" and opens the archived conversation at the
             // cited turn; a document citation opens that document in the reader (card 7E PR3).
             const chatLink = c.is_chat && c.conversation_id != null && onOpenChatCitation;
             return (
               <li
                 key={`${c.document_id}-${i}`}
+                // The list's own numbering, as read aloud, is the one shown.
+                value={n}
                 ref={(el) => {
                   itemRefs.current[i] = el;
                 }}
@@ -257,9 +286,9 @@ function Sources({
                   chatLink ? "Open this chat at the cited turn" : (c.source_path ?? c.vault_path)
                 }
                 className="rounded-[var(--radius-sm)] px-1 transition-colors duration-500 motion-reduce:transition-none"
-                style={flash === i + 1 ? { background: "var(--accent-soft)" } : undefined}
+                style={flash === n ? { background: "var(--accent-soft)" } : undefined}
               >
-                <span className="text-ink4">[{i + 1}]</span>{" "}
+                <span className="text-ink4">[{n}]</span>{" "}
                 {chatLink ? (
                   <button
                     type="button"
@@ -300,7 +329,8 @@ function Sources({
  *  Deliberately unobtrusive: no prompt, no nag, no reward for answering. A rating that has to be
  *  coaxed is worse than no rating, because it is a judgement about being asked rather than about the
  *  answer. Only shown on answers that actually retrieved something — there is nothing to judge the
- *  relevance of otherwise. */
+ *  relevance of otherwise. Whether the answer cited any of it makes no difference: retrieval that
+ *  found nothing worth citing is exactly what this is for. */
 function useAnswerRating(messageId: number, enabled: boolean) {
   const [rating, setRating] = useState<AnswerRating | null>(null);
 
@@ -651,11 +681,16 @@ const MessageBlock = memo(function MessageBlock({
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
   const [flash, setFlash] = useState<number | null>(null);
 
+  // What retrieval gave this answer (everything PM looked through), and which of it was cited.
   const citations = message.role === "assistant" ? (message.citations ?? []) : [];
-  const showSources = atLeast("standard") && citations.length > 0;
+  const grounded = atLeast("standard") && citations.length > 0;
+  const { cited } = useMemo(
+    () => readCitations(message.content, citations.length),
+    [message.content, citations.length],
+  );
   const keepable =
     message.role === "assistant" && atLeast("standard") && message.content.trim() !== "";
-  const { rating, choose: chooseRating } = useAnswerRating(message.id, showSources);
+  const { rating, choose: chooseRating } = useAnswerRating(message.id, grounded);
   const { state: noteState, save: saveNote } = useSaveAnswer(message);
 
   // The answer's menu: a right-click anywhere on its block, or the Menu key / Shift+F10 on a control
@@ -668,7 +703,7 @@ const MessageBlock = memo(function MessageBlock({
       "Answer",
       chatMessageMenuItems(message.content, {
         save: noteState === "idle" || noteState === "error" ? () => void saveNote() : undefined,
-        rate: showSources ? { current: rating, choose: chooseRating } : undefined,
+        rate: grounded ? { current: rating, choose: chooseRating } : undefined,
       }),
       { withFallback: true },
     );
@@ -703,13 +738,14 @@ const MessageBlock = memo(function MessageBlock({
         role={message.role}
         content={message.content}
         markdown={message.role === "assistant"}
-        citationCount={showSources ? citations.length : 0}
-        onCite={showSources ? jumpToSource : undefined}
+        citationCount={grounded ? citations.length : 0}
+        onCite={grounded ? jumpToSource : undefined}
         knownTags={message.role === "user" ? knownTags : undefined}
       />
-      {showSources && (
+      {grounded && (
         <Sources
           citations={citations}
+          cited={cited}
           itemRefs={itemRefs}
           flash={flash}
           onOpenChatCitation={onOpenChatCitation}
@@ -718,7 +754,7 @@ const MessageBlock = memo(function MessageBlock({
           }}
         />
       )}
-      {showSources && <AnswerRatingControls rating={rating} choose={chooseRating} />}
+      {grounded && <AnswerRatingControls rating={rating} choose={chooseRating} />}
       {showPrompt && message.role === "assistant" && prompt && prompt.length > 0 && (
         <PromptPanel messages={prompt} />
       )}

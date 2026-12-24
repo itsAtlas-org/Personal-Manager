@@ -2,7 +2,97 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { CITE_HREF_PREFIX, citationTarget, linkCitations } from "./chatMarkdown";
+import { CITE_HREF_PREFIX, citationTarget, linkCitations, readCitations } from "./chatMarkdown";
+
+const cited = (content: string, count: number) => readCitations(content, count).cited;
+
+describe("readCitations", () => {
+  it("names each cited source once, in number order, keeping its number", () => {
+    expect(cited("Third [3], then first [1], then third again [3].", 6)).toEqual([1, 3]);
+    expect(cited("Both [1][2].", 3)).toEqual([1, 2]);
+    expect(cited("I am a large language model.", 6)).toEqual([]);
+    expect(cited("Cited [1] but nothing was retrieved.", 0)).toEqual([]);
+  });
+
+  it("reads a group or a range, and links each number inside its brackets", () => {
+    expect(readCitations("Both [1, 3].", 3)).toEqual({
+      text: "Both \\[[1](#pm-cite-1), [3](#pm-cite-3)\\].",
+      cited: [1, 3],
+    });
+    expect(cited("All [1-3].", 4)).toEqual([1, 2, 3]);
+    expect(cited("All [2–4].", 4)).toEqual([2, 3, 4]);
+    expect(linkCitations("All [1-3].", 4)).toBe("All \\[[1](#pm-cite-1)-[3](#pm-cite-3)\\].");
+  });
+
+  it("ignores numbers beyond the list, on their own or in a group", () => {
+    expect(readCitations("See [7].", 2)).toEqual({ text: "See [7].", cited: [] });
+    expect(readCitations("See [2, 9].", 2)).toEqual({
+      text: "See \\[[2](#pm-cite-2), 9\\].",
+      cited: [2],
+    });
+    expect(readCitations("Years [2019, 2024].", 6).text).toBe("Years [2019, 2024].");
+    expect(cited("Scored [1-10].", 6)).toEqual([]);
+  });
+
+  it("reads an interval or a date as text, not a citation", () => {
+    for (const text of ["in [0, 1]", "since [2024-12]", "down [3-1]"]) {
+      expect(readCitations(text, 6), text).toEqual({ text, cited: [] });
+    }
+  });
+
+  it("counts nothing inside code", () => {
+    for (const text of [
+      "```\nxs[1]\n```",
+      "~~~\n```\nxs[1]\n~~~",
+      "````md\n```\nxs[1]\n```\n````",
+      "> ```\n> xs[1]\n> ```",
+      "- ```js\n  xs[1]\n  ```",
+      "Code:\n\n    xs[1]\n\n    ys[1]",
+      // Indented code needs no blank line under a block that has ended.
+      "## Example\n    xs[1]",
+      "Example\n---\n    xs[1]",
+      "- - -\n\n    xs[1]",
+      "```\na\n```\n    xs[1]",
+      "use `xs[1]` here",
+      "a span ``with ` inside [1]`` here",
+      "a span `over two\nlines [1]` here",
+    ]) {
+      expect(readCitations(text, 1), text).toEqual({ text, cited: [] });
+    }
+  });
+
+  it("still counts what follows code, or only looks like it", () => {
+    for (const text of [
+      "```inline fence``` then [1]",
+      "> ```\n> unclosed quote\n\nafter [1]",
+      "- a point\n\n    carried on [1]",
+      "A paragraph\n    wrapped [1]",
+      "one stray ` backtick\n- then [1] ` another",
+      "an escaped \\` then [1] `",
+    ]) {
+      expect(cited(text, 1), text).toEqual([1]);
+    }
+  });
+
+  it("leaves escaped brackets and the model's own web links as they are", () => {
+    for (const text of [
+      "written \\[1]",
+      "[1](https://example.org/a)",
+      "[1](mailto:a@example.org)",
+    ]) {
+      expect(readCitations(text, 2), text).toEqual({ text, cited: [] });
+    }
+  });
+
+  it("keeps a marker after an exclamation mark a link, not an image", () => {
+    expect(linkCitations("Done![1]", 1)).toBe("Done\\![[1]](#pm-cite-1)");
+    expect(cited("Done\\![1]", 1)).toEqual([1]);
+  });
+
+  it("counts only whole markers in a reply that stops half way", () => {
+    expect(cited("One [1] and two [2", 2)).toEqual([1]);
+  });
+});
 
 describe("linkCitations", () => {
   it("rewrites an in-range marker to an in-page link keeping the literal label", () => {
