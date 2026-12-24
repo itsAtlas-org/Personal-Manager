@@ -71,6 +71,7 @@ const THEME = {
   accent: "mono",
   colorblind: false,
   depth: "standard",
+  reduceMotion: false,
   autoLocation: "",
 };
 vi.mock("../../kit/theme", async (importOriginal) => ({
@@ -340,6 +341,7 @@ describe("ModFrame", () => {
       accent: "mono",
       colorblind: false,
       depth: "standard",
+      reduceMotion: false,
     });
     root.removeAttribute("style");
   });
@@ -1019,6 +1021,21 @@ describe("ModFrame events", () => {
     await settle();
     expect(modThemeChanged).toHaveBeenCalledTimes(2);
     root.style.removeProperty("--bg");
+  });
+
+  it("posts PM's theme when Reduced motion is switched, with nothing else moving", async () => {
+    const { rerender } = mount();
+    await theFrame();
+    await settle();
+    THEME.reduceMotion = true;
+    try {
+      rerender(<ModFrame modId="acme.tool" name="Acme Tool" tier="second" />);
+      await settle();
+      expect(modThemeChanged).toHaveBeenCalledTimes(1);
+      expect(modThemeChanged.mock.calls[0]![1]).toMatchObject({ reduceMotion: true });
+    } finally {
+      THEME.reduceMotion = false;
+    }
   });
 
   it("posts no theme once its frame is gone", async () => {

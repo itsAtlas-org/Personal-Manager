@@ -3,6 +3,21 @@
 The Pinboard's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.0.5
+
+- The keyboard reaches the cards. Tab stops at one card, then what is inside it, and the arrow keys,
+  Home and End go from card to card, top to bottom and left to right. Enter opens a folder or starts
+  typing in a card.
+- Shift+F10 or the Menu key opens a card's menu on the card itself, and Esc puts you back on it, after
+  a right-click too. Deleting a card moves you to the next one.
+- A card's menu can now move it into a folder. Opened from the keyboard or a screen reader, it can
+  also move the card left, right, up or down one square and make it wider, narrower, taller or
+  shorter. A card inside an open folder has a menu for the keyboard, with Move out to the board. Undo
+  takes any of these back.
+- A card the keyboard is in is drawn on top of any card lying over it, also while you type in it.
+- With PM's Reduced motion setting on, the Pinboard's animations now rest, as they already did with
+  your system's setting.
+
 ## 1.0.4
 
 - Backspace now leaves a list the way it does in Google Docs. The first press at the start of an item

@@ -48,6 +48,7 @@ import {
   boardExtent,
   clampRect,
   COLS,
+  fileInto,
   findFreeRect,
   FOLDER_H,
   FOLDER_W,
@@ -795,7 +796,7 @@ export function usePinboard(viewport: BoardSpace = { cols: COLS, rows: ROWS }) {
    *  optional so every caller has to say what it means — `null` (unknown) files into nothing,
    *  which is the safe reading. */
   const dropWidget = useCallback(
-    (id: string, rect: Rect, pointer: CellPoint | null) => {
+    (id: string, rect: Rect, pointer: CellPoint | null, options?: { fold?: boolean }) => {
       change((b) => ({
         ...b,
         widgets: resolveDrop(
@@ -806,7 +807,20 @@ export function usePinboard(viewport: BoardSpace = { cols: COLS, rows: ROWS }) {
           boundsRef.current.rows,
           makeId,
           pointer,
+          options,
         ),
+      }));
+    },
+    [change],
+  );
+
+  /** Put a card into a folder by name, as the card menu does: the drop's filing, with no pointer to
+   *  aim. */
+  const fileWidget = useCallback(
+    (id: string, folderId: string) => {
+      change((b) => ({
+        ...b,
+        widgets: fileInto(b.widgets, id, folderId, boundsRef.current.cols, boundsRef.current.rows),
       }));
     },
     [change],
@@ -1053,6 +1067,7 @@ export function usePinboard(viewport: BoardSpace = { cols: COLS, rows: ROWS }) {
     updateWidget,
     moveWidget,
     dropWidget,
+    fileWidget,
     removeWidget,
     raiseWidget,
     raiseChild,

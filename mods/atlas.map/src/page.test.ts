@@ -218,6 +218,10 @@ describe("the page's markup and stylesheet", () => {
       styleCss.indexOf("@media (prefers-reduced-motion: no-preference)"),
     );
     expect((guarded.match(/animation:/g) ?? []).length).toBe(animated.length);
+    // PM's own setting rests both, whatever the system's says.
+    expect(styleCss).toMatch(
+      /:root\[data-reduced-motion="on"\] \.skel,\s*:root\[data-reduced-motion="on"\] \.pulse\s*\{\s*animation: none;/,
+    );
   });
 
   it("draws a keyboard focus ring on every control", () => {

@@ -283,7 +283,8 @@ describe("the real mods/atlas.map", () => {
     // reaches users in the Map's next version (the published one is rebuilt from its recorded commit),
     // and the change that causes it edits these, saying why. The dependency batch of 22-12-2026 moved
     // app.js once more with no source change: Vite 8.4.4 (rolldown 1.5) names, orders and prints the
-    // same code differently (hex literals among it), here and in the inlined worker.
+    // same code differently (hex literals among it), here and in the inlined worker. Map 1.1.2 moved
+    // app.js and style.css: its own theme reader and stylesheet now follow PM's Reduced motion.
     const sha = (f) =>
       createHash("sha256")
         .update(readFileSync(join(MAP, "dist", "app", f)))
@@ -294,11 +295,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "654164f958f22dc5b679facdca449e93006afebbb61eb6c728f045cbb0e8f5f8",
-      "assets/style.css": "f3d6e76e1c6d23bb8cac77b3c91996475ae7b6dd488594ca6a35a9f562d028c1",
+      "assets/app.js": "60c25c46a1abfb248267ca2474812602262ebecc3742deced0a364e320d2c693",
+      "assets/style.css": "6ced0635ddce0956038955ba48cf573c0d237d2908eec163d662387eab1c844f",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "eaa416493de6d5ad9a8d8946335c8271993301a0c442f8a6e7f212153a68af94",
+      "2895ee5e8e16ab9c41e4d647e3bd2307d4bc9b1962021b698c097e87df375574",
     );
   }, 60_000);
 

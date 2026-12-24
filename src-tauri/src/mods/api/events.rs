@@ -909,7 +909,7 @@ fn short_text<'a>(theme: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 /// The theme snapshot PM's page posted, rebuilt from exactly the fields `theme.get` answers with
-/// (`modTheme.ts`): custom properties (names that start `--`, text values) and five axes. Anything
+/// (`modTheme.ts`): custom properties (names that start `--`, text values) and six axes. Anything
 /// else in what the page sent is left out, and a snapshot that doesn't have the shape is refused.
 fn theme_payload(theme: &Value) -> Option<Value> {
     let vars = theme["vars"].as_object()?;
@@ -927,6 +927,7 @@ fn theme_payload(theme: &Value) -> Option<Value> {
         "accent": short_text(theme, "accent")?,
         "colorblind": theme["colorblind"].as_bool()?,
         "depth": short_text(theme, "depth")?,
+        "reduceMotion": theme["reduceMotion"].as_bool()?,
     }))
 }
 

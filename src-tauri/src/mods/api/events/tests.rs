@@ -1334,6 +1334,7 @@ fn theme() -> Value {
     json!({
         "vars": { "--bg": "oklch(1 0 0)", "--ink": "#000" },
         "mode": "dark", "system": "slate", "accent": "mono", "colorblind": false, "depth": "flat",
+        "reduceMotion": true,
     })
 }
 
@@ -1354,7 +1355,7 @@ fn a_theme_change_goes_to_the_one_session_the_page_named_and_is_rebuilt() {
     assert_eq!(
         got,
         [want],
-        "rebuilt from the five fields and the vars, nothing else"
+        "rebuilt from the six fields and the vars, nothing else"
     );
     assert!(b.rec.all().is_empty(), "another frame is told its own");
     // A mod that never asked for storage isn't told, and the page isn't told it wasn't.
@@ -1373,13 +1374,15 @@ fn a_theme_that_isnt_the_snapshot_shape_is_refused_whole() {
         json!([]),
         json!({}),
         json!({ "vars": [] }),
-        json!({ "vars": { "bg": "x" }, "mode": "dark", "system": "s", "accent": "a", "colorblind": false, "depth": "d" }),
-        json!({ "vars": { "--bg": 1 }, "mode": "dark", "system": "s", "accent": "a", "colorblind": false, "depth": "d" }),
-        json!({ "vars": {}, "mode": 1, "system": "s", "accent": "a", "colorblind": false, "depth": "d" }),
-        json!({ "vars": {}, "mode": "dark", "system": "s", "accent": "a", "colorblind": "no", "depth": "d" }),
-        json!({ "vars": {}, "mode": "dark", "system": "s", "accent": "a", "colorblind": false }),
-        json!({ "vars": {}, "mode": "", "system": "s", "accent": "a", "colorblind": false, "depth": "d" }),
-        json!({ "vars": {}, "mode": "x".repeat(65), "system": "s", "accent": "a", "colorblind": false, "depth": "d" }),
+        json!({ "vars": { "bg": "x" }, "mode": "dark", "system": "s", "accent": "a", "colorblind": false, "depth": "d", "reduceMotion": false }),
+        json!({ "vars": { "--bg": 1 }, "mode": "dark", "system": "s", "accent": "a", "colorblind": false, "depth": "d", "reduceMotion": false }),
+        json!({ "vars": {}, "mode": 1, "system": "s", "accent": "a", "colorblind": false, "depth": "d", "reduceMotion": false }),
+        json!({ "vars": {}, "mode": "dark", "system": "s", "accent": "a", "colorblind": "no", "depth": "d", "reduceMotion": false }),
+        json!({ "vars": {}, "mode": "dark", "system": "s", "accent": "a", "colorblind": false, "reduceMotion": false }),
+        json!({ "vars": {}, "mode": "", "system": "s", "accent": "a", "colorblind": false, "depth": "d", "reduceMotion": false }),
+        json!({ "vars": {}, "mode": "x".repeat(65), "system": "s", "accent": "a", "colorblind": false, "depth": "d", "reduceMotion": false }),
+        json!({ "vars": {}, "mode": "dark", "system": "s", "accent": "a", "colorblind": false, "depth": "d" }),
+        json!({ "vars": {}, "mode": "dark", "system": "s", "accent": "a", "colorblind": false, "depth": "d", "reduceMotion": "on" }),
     ];
     for theme in bad {
         assert_eq!(

@@ -28,6 +28,8 @@ export interface MapTheme {
   /** The colour-blind-safe project palette is on. */
   colorblind: boolean;
   depth: Depth;
+  /** PM's own Reduced motion setting. The system's is a media query the stylesheet reads itself. */
+  reduceMotion: boolean;
 }
 
 /** What the page wears until PM answers (and wears for good if it never does). */
@@ -36,6 +38,7 @@ export const DEFAULT_THEME: MapTheme = {
   mode: "dark",
   colorblind: false,
   depth: "standard",
+  reduceMotion: false,
 };
 
 /** The most properties and the longest name and value taken from a snapshot. PM sets about thirty. */
@@ -49,7 +52,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 /** The theme a `theme.get` answer or a `theme.changed` payload means, or null when it is not one. A
  *  property that is not a plain custom property with a short text value is left out; a mode that is
- *  not `light` is dark (PM resolves it, so only these two exist); an unknown depth is the middle one. */
+ *  not `light` is dark (PM resolves it, so only these two exist); an unknown depth is the middle one;
+ *  Reduced motion is off unless PM says so (a PM older than mod API 1.1 sends nothing). */
 export function readTheme(raw: unknown): MapTheme | null {
   if (!isRecord(raw) || !isRecord(raw.vars)) return null;
   const vars: Record<string, string> = {};
@@ -66,6 +70,7 @@ export function readTheme(raw: unknown): MapTheme | null {
     mode: raw.mode === "light" ? "light" : "dark",
     colorblind: raw.colorblind === true,
     depth: raw.depth === "min" || raw.depth === "power" ? raw.depth : "standard",
+    reduceMotion: raw.reduceMotion === true,
   };
 }
 
@@ -81,7 +86,8 @@ export interface ThemeTarget {
 
 /**
  * Put `theme` on `root`: its custom properties (and none of an earlier theme's that this one no longer
- * has), the mode for the browser's own controls and scrollbars, and `data-mode` for the stylesheet.
+ * has), the mode for the browser's own controls and scrollbars, and `data-mode` and
+ * `data-reduced-motion` for the stylesheet.
  * Returns the names now set, to pass back as `previous` next time.
  */
 export function applyTheme(
@@ -98,6 +104,8 @@ export function applyTheme(
   root.style.colorScheme = theme.mode;
   root.dataset.mode = theme.mode;
   root.dataset.depth = theme.depth;
+  if (theme.reduceMotion) root.dataset.reducedMotion = "on";
+  else delete root.dataset.reducedMotion;
   return now;
 }
 

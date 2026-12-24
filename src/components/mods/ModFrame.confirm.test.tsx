@@ -46,6 +46,7 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
     accent: "mono",
     colorblind: false,
     depth: "standard",
+    reduceMotion: false,
     autoLocation: "",
   }),
 }));

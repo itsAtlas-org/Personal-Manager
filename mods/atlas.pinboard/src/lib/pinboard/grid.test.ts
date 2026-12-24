@@ -7,6 +7,7 @@ import {
   boardExtent,
   CELL,
   clampRect,
+  fileInto,
   FOLDER_MIN,
   folderAtPointer,
   isFileable,
@@ -18,6 +19,7 @@ import {
   resolveDrop,
   SCROLLBAR_PX,
   spaceOf,
+  stepRect,
 } from "./grid";
 import type { Rect, Widget } from "./types";
 
@@ -491,5 +493,56 @@ describe("besideRect", () => {
     const b = note("b", { x: 7, y: 0, w: 7, h: 5 });
     const c = note("c", { x: 0, y: 5, w: 7, h: 5 });
     expect(besideRect([a, b, c], a.rect, 7, 5, 40)).toBeNull();
+  });
+});
+
+describe("the keyboard's steps and filing (#1197)", () => {
+  const min = { w: 4, h: 3 };
+  const at: Rect = { x: 2, y: 2, w: 7, h: 5 };
+
+  it("moves or resizes by one square", () => {
+    expect(stepRect(at, "left", 40, 20, min)).toEqual({ ...at, x: 1 });
+    expect(stepRect(at, "right", 40, 20, min)).toEqual({ ...at, x: 3 });
+    expect(stepRect(at, "up", 40, 20, min)).toEqual({ ...at, y: 1 });
+    expect(stepRect(at, "down", 40, 20, min)).toEqual({ ...at, y: 3 });
+    expect(stepRect(at, "wider", 40, 20, min)).toEqual({ ...at, w: 8 });
+    expect(stepRect(at, "narrower", 40, 20, min)).toEqual({ ...at, w: 6 });
+    expect(stepRect(at, "taller", 40, 20, min)).toEqual({ ...at, h: 6 });
+    expect(stepRect(at, "shorter", 40, 20, min)).toEqual({ ...at, h: 4 });
+  });
+
+  it("hands back the same rect where a step has nowhere to go", () => {
+    const corner: Rect = { x: 0, y: 0, ...min };
+    for (const step of ["left", "up", "narrower", "shorter"] as const) {
+      expect(stepRect(corner, step, 40, 20, min)).toBe(corner);
+    }
+    const far: Rect = { x: 36, y: 17, ...min };
+    for (const step of ["right", "down", "wider", "taller"] as const) {
+      expect(stepRect(far, step, 40, 20, min)).toBe(far);
+    }
+  });
+
+  it("does not fold onto a twin when told not to", () => {
+    const widgets = [note("a", { ...at, x: 1 }), note("b", at)];
+    const out = resolveDrop(widgets, "a", at, 44, 28, stubId, null, { fold: false });
+    expect(out.map((w) => w.id)).toEqual(["a", "b"]);
+    expect(out[0].rect).toEqual(at);
+  });
+
+  it("files a card by name, clear of the cards already in the folder", () => {
+    const inside = note("c", { x: 0, y: 0, w: 7, h: 5 });
+    const widgets = [note("a", at), folder("f", { x: 20, y: 0, w: 3, h: 3 }, [inside])];
+    const [filed] = fileInto(widgets, "a", "f", 44, 28);
+    expect(filed.children!.map((c) => c.id)).toEqual(["c", "a"]);
+    expect(rectsOverlap(filed.children![1].rect, inside.rect)).toBe(false);
+  });
+
+  it("files nothing that can't be filed", () => {
+    const widgets = [
+      folder("f", { x: 0, y: 0, w: 3, h: 3 }, []),
+      folder("g", { x: 9, y: 0, w: 3, h: 3 }, []),
+    ];
+    expect(fileInto(widgets, "f", "g", 44, 28)).toBe(widgets);
+    expect(fileInto(widgets, "gone", "g", 44, 28)).toBe(widgets);
   });
 });

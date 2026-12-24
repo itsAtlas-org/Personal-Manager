@@ -291,6 +291,25 @@ function placeInFolder(siblings: Widget[], size: Rect, cols: number, rows: numbe
   return findFreeRect(siblings, size.w, size.h, cols, rows);
 }
 
+/** The board with card `id` put into folder `folderId`, laid out clear of the cards already there.
+ *  The same array comes back when that can't be done (the card can't be filed, or either is gone). */
+export function fileInto(
+  widgets: Widget[],
+  id: string,
+  folderId: string,
+  cols: number,
+  rows: number,
+): Widget[] {
+  const moving = widgets.find((w) => w.id === id);
+  const folder = widgets.find((w) => w.id === folderId && w.kind === "folder");
+  if (!moving || !folder || !isFileable(moving.kind)) return widgets;
+  const kids = folder.children ?? [];
+  const filed: Widget = { ...moving, rect: placeInFolder(kids, moving.rect, cols, rows) };
+  return widgets
+    .filter((w) => w.id !== id)
+    .map((w) => (w.id === folder.id ? { ...w, children: [...kids, filed] } : w));
+}
+
 /**
  * Resolve where a just-moved widget `id` lands at cell-`rect`, returning the next widget list. A
  * drop at the rect the widget already has is a click and changes nothing (the same array comes
@@ -303,6 +322,8 @@ function placeInFolder(siblings: Widget[], size: Rect, cols: number, rows: numbe
  *      stacked, and folding them would destroy both shells and merge their notes; and a task list
  *      never goes into a folder at all ({@link isFileable}).
  *   3. Else a plain move.
+ * `fold: false` leaves out 2: a one-square step from the keyboard is on its way somewhere, and passing
+ * over a twin must not turn the two into a folder.
  * Pure: `makeId` is supplied so the function stays deterministic and unit-testable.
  */
 export function resolveDrop(
@@ -313,6 +334,7 @@ export function resolveDrop(
   rows: number,
   makeId: () => string,
   pointer: CellPoint | null,
+  { fold = true }: { fold?: boolean } = {},
 ): Widget[] {
   const moving = widgets.find((w) => w.id === id);
   if (!moving) return widgets;
@@ -334,14 +356,10 @@ export function resolveDrop(
 
   // 1) Pointer over a folder → file it in. (Never fires for a moving folder — no nesting.)
   const folder = folderAtPointer(widgets, id, pointer);
-  if (folder) {
-    const kids = folder.children ?? [];
-    const filed: Widget = { ...moving, rect: placeInFolder(kids, moving.rect, cols, rows) };
-    return rest.map((w) => (w.id === folder.id ? { ...w, children: [...kids, filed] } : w));
-  }
+  if (folder) return fileInto(widgets, id, folder.id, cols, rows);
 
   // 2) Exact-rect twin → fold the two identically-placed widgets into a new folder.
-  const twin = !isFileable(moving.kind)
+  const twin = !(fold && isFileable(moving.kind))
     ? undefined
     : rest.find(
         (w) =>
@@ -391,4 +409,45 @@ export function resolveDrop(
     return widgets;
   }
   return widgets.map((w) => (w.id === id ? { ...w, rect: landing } : w));
+}
+
+// --- the keyboard's one-square steps (pure) -------------------------------------------------------
+
+/** A move or a resize by one grid square, as the card menu offers them. */
+export type Step = "left" | "right" | "up" | "down" | "wider" | "narrower" | "taller" | "shorter";
+
+/** `r` after one `step`, held to the same limits as a drag: a move stays on the board, and a resize
+ *  grows from the top-left corner as far as the board's edge and shrinks to `min`. Returns `r` itself
+ *  when the step has nowhere to go. */
+export function stepRect(r: Rect, step: Step, cols: number, rows: number, min: Min): Rect {
+  const size = (now: number, by: number, lo: number, room: number) =>
+    Math.max(lo, Math.min(now + by, room));
+  let next: Rect;
+  switch (step) {
+    case "left":
+      next = clampRect({ ...r, x: r.x - 1 }, cols, rows, min);
+      break;
+    case "right":
+      next = clampRect({ ...r, x: r.x + 1 }, cols, rows, min);
+      break;
+    case "up":
+      next = clampRect({ ...r, y: r.y - 1 }, cols, rows, min);
+      break;
+    case "down":
+      next = clampRect({ ...r, y: r.y + 1 }, cols, rows, min);
+      break;
+    case "wider":
+      next = { ...r, w: size(r.w, 1, min.w, cols - r.x) };
+      break;
+    case "narrower":
+      next = { ...r, w: size(r.w, -1, min.w, cols - r.x) };
+      break;
+    case "taller":
+      next = { ...r, h: size(r.h, 1, min.h, rows - r.y) };
+      break;
+    case "shorter":
+      next = { ...r, h: size(r.h, -1, min.h, rows - r.y) };
+      break;
+  }
+  return next.x === r.x && next.y === r.y && next.w === r.w && next.h === r.h ? r : next;
 }

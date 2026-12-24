@@ -142,7 +142,9 @@ describe("PinboardView right-click", () => {
   it("offers a card's own actions on the card, and Duplicate copies it", async () => {
     const { tile, container } = await mount();
     const grip = tile.querySelector("[data-help]") ?? tile;
-    // The header's bar, not its title field (which keeps the system menu).
+    // The header's bar, not its title field (which keeps the system menu). A right-click presses first,
+    // which is how the menu knows it was the mouse.
+    fireEvent.pointerDown(grip.closest("[data-widget-id]")!, { button: 2 });
     fireEvent.contextMenu(grip.closest("[data-widget-id]")!, { clientX: 5, clientY: 5 });
     expect(screen.getByRole("menu", { name: "Plan" })).toBeTruthy();
     expect(items()).toEqual([
