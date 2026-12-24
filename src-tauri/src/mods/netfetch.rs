@@ -393,10 +393,16 @@ impl SystemHops {
         Self { https_only: true }
     }
 
+    /// Plain http allowed, for a caller whose own rule decides which URLs may use it (the address
+    /// search: a service on this computer or a private network). The hop's `check` still runs first.
+    pub(crate) const fn allowing_plain_http() -> Self {
+        Self { https_only: false }
+    }
+
     /// Plain http, so a test can talk to a loopback server it owns. Not in a build.
     #[cfg(test)]
     pub(crate) fn plain_http_for_tests() -> Self {
-        Self { https_only: false }
+        Self::allowing_plain_http()
     }
 }
 

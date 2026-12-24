@@ -10,13 +10,16 @@
 // field: a label is the person's own word ("Spotify", "Godmother"), never a closed list. Kinds whose
 // label IS the content (a relationship, a custom field's name) are always the free field.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { composeAddress } from "../../lib/ipc";
 import { labelWords } from "../../lib/people";
 import { hasDates, type EditorRow, type Problems } from "../../lib/personDraft";
-import type { PersonDetailKind } from "../../lib/types";
-import { Button, Input, Select, Textarea } from "../ui";
+import { OSM_CREDIT, oneLine, pinLine } from "../../lib/places";
+import type { PersonDetailKind, PlaceMatch } from "../../lib/types";
+import { Button, Input, Select } from "../ui";
 import { PartialDateFields } from "./PartialDateFields";
 import { PhoneField } from "./PhoneField";
+import { PlaceField } from "./PlaceField";
 
 /** The labels each kind suggests, as they are stored: the predefined ones lowercase (the words vCard
  *  and Google use), drawn capitalised by `labelWords`. */
@@ -63,6 +66,62 @@ export function DetailRow({ row, name, problems, first, last, onChange, onMove, 
   const at = (field: string) => problems[`row:${row.key}:${field}`];
   const suggestions = SUGGESTIONS[row.kind];
   const [otherPicked, setOtherPicked] = useState(false);
+  // The row as it is now, for an answer that arrives after a keystroke (the composed text of a flat).
+  const latest = useRef(row);
+  useEffect(() => {
+    latest.current = row;
+  });
+
+  /** A pick fills an address from the match: its parts (the flat kept, a PO box gone), the text Rust
+   *  composes from them, and the pin. The page never writes the address itself. */
+  async function pickAddress(m: PlaceMatch) {
+    const flat = row.flat.trim();
+    const parts: Record<string, string> = { ...m.parts };
+    if (flat) parts.extended = flat;
+    let text = m.text;
+    if (flat) {
+      try {
+        text = await composeAddress(parts);
+      } catch {
+        // Rust composes it again on Save.
+      }
+    }
+    onChange({ parts, value: text, storedValue: text, place: m.pin });
+  }
+
+  /** A flat typed on an address that has parts is its `extended` part: the text is composed again
+   *  (by Rust), and what that makes isn't a hand edit. */
+  function changeFlat(flat: string) {
+    onChange({ flat });
+    const parts = row.parts;
+    if (!parts || row.value.trim() !== row.storedValue.trim()) return;
+    const next: Record<string, string> = { ...parts };
+    if (flat.trim()) next.extended = flat.trim();
+    else delete next.extended;
+    const was = row.value;
+    Promise.resolve()
+      .then(() => composeAddress(next))
+      .then(
+        (text) => {
+          const now = latest.current;
+          // Only if the person hasn't moved on since: the flat or the text.
+          if (now.flat === flat && now.value === was && typeof text === "string") {
+            onChange({ value: text, storedValue: text });
+          }
+        },
+        () => undefined,
+      );
+  }
+
+  /** A hand edit of an address's text is the person's own words: the parts and any pin picked
+   *  describe the old text, so they go (and the flat field, which was one of the parts). */
+  function editAddressText(value: string) {
+    onChange({
+      value,
+      ...(row.parts ? { parts: null, flat: "" } : {}),
+      ...(row.place ? { place: null } : {}),
+    });
+  }
   // aria-disabled, not disabled, on the arrows (below): a row that reaches the end of its kind would
   // otherwise disable the very button that has focus, and focus would fall to the page.
 
@@ -204,15 +263,33 @@ export function DetailRow({ row, name, problems, first, last, onChange, onMove, 
     );
   } else if (row.kind === "address") {
     body = (
-      <div className="min-w-48 flex-1">
-        <Textarea
-          rows={3}
-          aria-label={name}
+      <div data-help="people-address" className="flex min-w-48 flex-1 flex-col gap-2">
+        <PlaceField
+          name={name}
+          multiline
           placeholder="Street, town, postcode, country"
           value={row.value}
-          onChange={(e) => onChange({ value: e.target.value })}
+          onText={editAddressText}
+          onPick={pickAddress}
+          error={err("value")}
         />
-        {err("value")}
+        <div className="flex flex-col gap-1">
+          {/* A visible name for the box, which a placeholder stops being once something is typed. */}
+          <span className="text-xs text-ink3" aria-hidden="true">
+            Flat, floor or unit
+          </span>
+          <Input
+            aria-label={`${name} flat, floor or unit`}
+            placeholder="Flat, floor or unit"
+            value={row.flat}
+            onChange={(e) => changeFlat(e.target.value)}
+          />
+        </div>
+        {row.place && (
+          <p className="text-xs text-ink3">
+            {pinLine(row.place)}. {OSM_CREDIT}
+          </p>
+        )}
       </div>
     );
   } else {
@@ -220,6 +297,23 @@ export function DetailRow({ row, name, problems, first, last, onChange, onMove, 
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         {row.kind === "phone" ? (
           <PhoneField row={row} name={name} onChange={onChange} />
+        ) : row.kind === "location" ? (
+          <>
+            <PlaceField
+              name={name}
+              multiline={false}
+              placeholder={VALUE_WORDS.location ?? "Value"}
+              value={row.value}
+              // A place's pin is for the words it was picked with: edit them and it goes.
+              onText={(value) => onChange({ value, ...(row.place ? { place: null } : {}) })}
+              onPick={(m) => onChange({ value: oneLine(m.text), place: m.pin })}
+            />
+            {row.place && (
+              <p className="text-xs text-ink3">
+                {pinLine(row.place)}. {OSM_CREDIT}
+              </p>
+            )}
+          </>
         ) : (
           <div className="min-w-40">
             <Input

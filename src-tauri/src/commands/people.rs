@@ -16,23 +16,33 @@
 //! may come from the main window or the pop-out Calendar, where an event's "Log who you met" opens
 //! the same card and its guest field offers People; everything else is the main window's. A table in the tests pins every command's
 //! tier.
+//!
+//! The address commands are the main window's too: `compose_address` is pure (no network, no
+//! person read), `pin_address` writes one detail's pin, and `search_places` is the one command here
+//! that sends anything out: the text of one field, to the address search service in Settings, only
+//! after this computer's yes for that service (`crate::places`).
 
 use std::time::Instant;
 
+use serde::Serialize;
+use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
 
 use crate::blocking::spawn_blocking_result;
 use crate::calendar::Attendee;
 use crate::error::{Error, Result};
+use crate::people::address_format::{self, PlaceMatch};
 use crate::people::dupes::DupesReport;
 use crate::people::export::{ExportDone, ExportScope};
 use crate::people::import::{ImportOptions, ImportPreview, ImportResult};
 use crate::people::meet::{EventGuests, MeetingAnswer, MeetingAnswered, OwedMeeting, PersonRef};
 use crate::people::merge::{MergeChoices, MergeDone, MergePreview};
+use crate::people::place::PlaceDraft;
 use crate::people::timeline::{InteractionDraft, TimelineCursor, TimelinePage};
 use crate::people::{
     self, Label, ListFilter, ListSort, Person, PersonDraft, PersonRow, PersonSaved,
 };
+use crate::places::{self, Lookup};
 use crate::AppState;
 
 use super::shared::{require_people_main_window, require_people_window};
@@ -88,6 +98,83 @@ pub fn people_guest_matches(
     require_people_window(&window)?;
     let conn = state.conn()?;
     people::guest_matches::guest_matches(&conn, &query, limit)
+}
+
+// --- finding an address (main window) ------------------------------------------------------------------------
+
+/// What a press of Find came to: the page shows the disclosure, the dropdown, or the quiet failure
+/// from the status alone. Never the typed text, an address or any of the reply.
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum PlaceSearch {
+    /// Settings has the address search off.
+    Off,
+    /// This computer hasn't said yes yet; `host` is where the search would go.
+    NeedsConsent {
+        host: String,
+    },
+    /// Nothing was typed.
+    Empty,
+    /// No matches could be had: `unreachable`, `refused` or `unreadable`.
+    Failed {
+        why: String,
+    },
+    Found {
+        matches: Vec<PlaceMatch>,
+    },
+}
+
+/// Search the address service for the text in an address field (one request, after the once-per-
+/// computer yes, never as you type). Reads the store only for the switch and the yes, and drops the
+/// guard before the network.
+#[tauri::command]
+pub async fn search_places(
+    window: tauri::Window,
+    app: AppHandle,
+    text: String,
+    lang: Option<String>,
+) -> Result<PlaceSearch> {
+    require_people_main_window(&window)?;
+    Ok(match places::lookup(&app, &text, lang.as_deref()).await? {
+        Lookup::Off => PlaceSearch::Off,
+        Lookup::NeedsConsent { host } => PlaceSearch::NeedsConsent { host },
+        Lookup::Empty => PlaceSearch::Empty,
+        Lookup::Failed(e) => PlaceSearch::Failed {
+            why: e.word().to_string(),
+        },
+        Lookup::Found(found) => PlaceSearch::Found {
+            matches: found.iter().map(address_format::match_of).collect(),
+        },
+    })
+}
+
+/// The text an address's parts make, the way its country writes it (the one composer, so the page
+/// never composes). Reads and writes nothing.
+#[tauri::command]
+pub fn compose_address(window: tauri::Window, parts: Value) -> Result<String> {
+    require_people_main_window(&window)?;
+    people::compose_address(&parts)
+}
+
+/// Find on map: pin a saved address or place to a picked match. With `parts` ("Use this address")
+/// the row's parts and the text composed from them are replaced too, a normal edit; without, only
+/// the pin is stored and nothing Google or iCloud holds changes.
+#[tauri::command]
+pub fn pin_address(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    detail_id: i64,
+    pin: PlaceDraft,
+    parts: Option<Value>,
+) -> Result<()> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    people::pin_address(&conn, id, detail_id, &pin, parts.as_ref())?;
+    drop(conn);
+    people::announce_changed(&app);
+    Ok(())
 }
 
 // --- people (main window) ---------------------------------------------------------------------------------------
@@ -785,6 +872,9 @@ mod tests {
         ("get_person", Tier::Read),
         ("search_people", Tier::Read),
         ("people_guest_matches", Tier::Read),
+        ("search_places", Tier::Main),
+        ("compose_address", Tier::Main),
+        ("pin_address", Tier::Main),
         ("create_person", Tier::Main),
         ("update_person", Tier::Main),
         ("trash_people", Tier::Main),
@@ -825,6 +915,10 @@ mod tests {
     /// Main-window commands that only read (they announce nothing).
     const MAIN_READS: &[&str] = &[
         "list_labels",
+        // The address search reads the store only for its switch and consent (in `places`) and
+        // writes nothing; the composer touches no store at all.
+        "search_places",
+        "compose_address",
         "people_duplicates_snapshot",
         "merge_people_preview",
         // The import's preview and the export write nothing in the store: the file is the write.

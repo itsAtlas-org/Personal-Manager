@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.230.0-alpha",
+    date: "2026-12-23",
+    highlights: [
+      'Addresses and "where they are now" places in a person\'s editor have a Find button. It looks the place up in OpenStreetMap and lists up to six matches. Pick one and PM fills in the street, town, postcode and country, written the way that country writes addresses. The first time, PM says exactly what Find sends and to whom, and asks.',
+      'Every address has its own "Flat, floor or unit" box, which stays put when you pick a match. A picked address shows how exactly it\'s pinned on the map, to the building or the town, and Find on map pins an address you already have without changing it.',
+      "Turn Find off, or point it at another address search service, in Settings → Connectors → Address search.",
+    ],
+  },
+  {
     version: "3.229.0-alpha",
     date: "2026-12-23",
     highlights: [

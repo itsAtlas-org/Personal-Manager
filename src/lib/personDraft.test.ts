@@ -121,6 +121,83 @@ describe("model and draft", () => {
     expect(modelToDraft(model).details[0].parts).toBeNull();
   });
 
+  it("reads an address's flat from its extended part, and sends it back as that part", () => {
+    const p = person([
+      detail(5, "address", "1 Example Road\nFlat 9\nLeeds", {
+        parts: { street: "1 Example Road", extended: "Flat 9", city: "Leeds" },
+      }),
+    ]);
+    const model = modelFromPerson(p);
+    expect(model.rows[0].flat).toBe("Flat 9");
+    // Untouched, the flat is the part it was.
+    expect(modelToDraft(model).details[0].parts).toEqual({
+      street: "1 Example Road",
+      extended: "Flat 9",
+      city: "Leeds",
+    });
+    model.rows[0].flat = "  Flat 10 ";
+    expect(modelToDraft(model).details[0].parts?.extended).toBe("Flat 10");
+    model.rows[0].flat = "";
+    expect(modelToDraft(model).details[0].parts).toEqual({
+      street: "1 Example Road",
+      city: "Leeds",
+    });
+  });
+
+  it("keeps a flat on a free-text address as a line after its first, and the address stays text", () => {
+    const model = modelFromPerson(person([detail(5, "address", "1 Example Road\nLeeds")]));
+    model.rows[0].flat = "Flat 4";
+    const sent = modelToDraft(model).details[0];
+    expect(sent.value).toBe("1 Example Road\nFlat 4\nLeeds");
+    expect(sent.parts).toBeNull();
+  });
+
+  it("drops the parts of an address whose text was edited, whatever its flat says", () => {
+    const model = modelFromPerson(
+      person([detail(5, "address", "1 Example Road", { parts: { street: "1 Example Road" } })]),
+    );
+    model.rows[0].value = "Somewhere else";
+    model.rows[0].flat = "Flat 4";
+    const sent = modelToDraft(model).details[0];
+    expect(sent.parts).toBeNull();
+    // The text is the person's own words: the page doesn't add the flat to them.
+    expect(sent.value).toBe("Somewhere else");
+  });
+
+  it("sends a pin only from the row it was picked on, and only for an address or a place", () => {
+    const pin = { lat: 51.5, lon: -0.12, precision: "building" as const, country_code: "GB" };
+    const address = blankRow("address");
+    address.value = "10 Downing Street";
+    address.place = pin;
+    const place = blankRow("location");
+    place.value = "Lisbon";
+    place.place = pin;
+    const phone = blankRow("phone");
+    phone.value = "555-0101";
+    phone.place = pin;
+    const model = modelFromPerson(null);
+    model.given = "Ben";
+    model.rows = [address, place, phone];
+    const out = modelToDraft(model).details;
+    expect(out[0].place).toEqual(pin);
+    expect(out[1].place).toEqual(pin);
+    expect("place" in out[2]).toBe(false);
+    // No pin picked: the key isn't there at all (Rust keeps the stored one).
+    address.place = null;
+    expect("place" in modelToDraft(model).details[0]).toBe(false);
+  });
+
+  it("says a flat with no address is a row to complete, in words for an address", () => {
+    const model = modelFromPerson(null);
+    model.given = "Ben";
+    const row = blankRow("address");
+    row.flat = "Flat 4";
+    model.rows = [row];
+    expect(validateModel(model)[`row:${row.key}:value`]).toBe(
+      "Add the address, or remove this row.",
+    );
+  });
+
   it("leaves out a blank row, as the backend does, and sends a new row without an id", () => {
     const model = modelFromPerson(null);
     model.given = "Ben";

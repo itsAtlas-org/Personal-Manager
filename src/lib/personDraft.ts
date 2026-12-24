@@ -21,7 +21,15 @@ import {
   type DateMode,
 } from "./partialDate";
 import { SECTION_KINDS, type SectionId } from "./personRecord";
-import type { LeapDay, Person, PersonDetailDraft, PersonDetailKind, PersonDraft } from "./types";
+import { insertFlatLine } from "./places";
+import type {
+  LeapDay,
+  Person,
+  PersonDetailDraft,
+  PersonDetailKind,
+  PersonDraft,
+  PlaceDraft,
+} from "./types";
 
 /** Said under the birthday when it is 29 February and the choice is still open. */
 export const LEAP_DAY_NEEDED = "Choose which day to mark the birthday in other years.";
@@ -78,8 +86,16 @@ export interface EditorRow {
   isCurrent: boolean;
   /** What the stored row had, so keys the editor draws no field for survive a save. */
   parts: Record<string, string> | null;
-  /** The stored value, to tell whether an address was edited. */
+  /** The text the address's parts were last composed into (what they were stored with, until a pick
+   *  or a flat change asks Rust to compose them again), to tell whether the text was then edited by
+   *  hand: only a hand edit drops the parts and the pin. */
   storedValue: string;
+  /** An address's "Flat, floor or unit": the `extended` part when the address has parts, else a line
+   *  put after the first line of its text on Save. Not on "where they are now" rows. */
+  flat: string;
+  /** A pin picked in this editing session (Find): it travels with the next Save. A saved row's own
+   *  pin isn't held here, Rust keeps it until the text or parts change. */
+  place: PlaceDraft | null;
   /** The stored dates, for kinds the editor draws no date control for. */
   storedFrom: string | null;
   storedTo: string | null;
@@ -133,6 +149,8 @@ export function blankRow(kind: PersonDetailKind): EditorRow {
     isCurrent: false,
     parts: null,
     storedValue: "",
+    flat: "",
+    place: null,
     storedFrom: null,
     storedTo: null,
     country: null,
@@ -193,6 +211,8 @@ export function modelFromPerson(person: Person | null): EditorModel {
         isCurrent: d.is_current,
         parts,
         storedValue: d.value,
+        flat: d.kind === "address" ? (parts?.extended ?? "") : "",
+        place: null,
         storedFrom: d.from_date,
         storedTo: d.to_date,
         country: null,
@@ -260,7 +280,9 @@ export function validateModel(model: EditorModel): Problems {
             ? "Add the company, or remove this row."
             : r.kind === "school"
               ? "Add the school, or remove this row."
-              : "Add the place, or remove this row.";
+              : r.kind === "address"
+                ? "Add the address, or remove this row."
+                : "Add the place, or remove this row.";
     }
     if (hasLabel(r.kind)) single(at("label"), "label", r.label);
     single(at("title"), r.kind === "school" ? "field of study" : "job title", r.title);
@@ -292,6 +314,7 @@ function holdsMore(r: EditorRow): boolean {
   const any = (f: DateFields) =>
     f.day.trim() !== "" || f.month.trim() !== "" || f.year.trim() !== "";
   if (r.kind === "location") return any(r.from);
+  if (r.kind === "address") return r.flat.trim() !== "";
   if (r.kind !== "work" && r.kind !== "school") return false;
   return (
     r.title.trim() !== "" || r.department.trim() !== "" || any(r.from) || any(r.to) || r.isCurrent
@@ -326,10 +349,22 @@ function draftOf(r: EditorRow): PersonDetailDraft {
       else delete next[k];
     }
     parts = Object.keys(next).length > 0 ? next : null;
-  } else if (r.kind === "address" && value.trim() !== r.storedValue.trim()) {
-    // The structured parts describe the text they were read from. Once the text is edited they no
-    // longer do, and the text is the person's own: it stands alone.
-    parts = null;
+  } else if (r.kind === "address") {
+    if (parts !== null && value.trim() !== r.storedValue.trim()) {
+      // The structured parts describe the text they were read from. Once the text is edited they no
+      // longer do, and the text is the person's own: it stands alone.
+      parts = null;
+    } else if (parts !== null) {
+      // Untouched text: the flat field is the `extended` part. Rust composes the text again when it
+      // changed (the stored text never depends on the page).
+      const next = { ...parts };
+      if (r.flat.trim()) next.extended = r.flat.trim();
+      else delete next.extended;
+      parts = next;
+    } else {
+      // Free text: the flat is a line of its own after the first one, and the address stays text.
+      value = insertFlatLine(value, r.flat);
+    }
   }
 
   const spans = hasDates(r.kind);
@@ -344,6 +379,9 @@ function draftOf(r: EditorRow): PersonDetailDraft {
     from_date: from,
     to_date: to,
     is_current: r.isCurrent,
+    // A pin only goes with a row that still reads as the place it was picked for: the row's own
+    // edits (a hand edit of the text) clear it as they happen, so what is here is current.
+    ...(r.place && (r.kind === "address" || r.kind === "location") ? { place: r.place } : {}),
   };
 }
 

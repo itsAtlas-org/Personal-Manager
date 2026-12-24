@@ -6,6 +6,12 @@
 //! [`MAX_DEVICES`] entries, newest last. A device is opted in only while its credential is listed.
 //! The location commands read it before every read, so the webview's toggle is never the authority.
 //!
+//! **One record shape, two records.** The address search's "yes, send my search to the service"
+//! (`place_lookup`, [`PLACES`]) is the same per-computer record under its own key and its own
+//! credential domain, so one record's entry is no use in the other. [`Kind`] names a record; the
+//! module-level [`is_on`], [`switch`] and [`SETTING`] are the location check's own, unchanged, and
+//! [`all_off`] empties every record at a restore.
+//!
 //! **Never the raw device id.** An entry is `tab::device::credential("pm-travel-location-v1",
 //! <device id>)`, the domain-separated SHA-256 the Mods disclaimer and developer mode use under
 //! their own domains. The raw id seeds those records' credentials, so a raw copy in a row that a
@@ -26,21 +32,83 @@ use crate::db;
 use crate::error::Result;
 use crate::mods::tab::device;
 
-/// The `settings` key.
-pub(crate) const SETTING: &str = "travel_location";
-
 /// Most devices one vault remembers.
 pub(crate) const MAX_DEVICES: usize = 32;
 
 const FORMAT: u32 = 1;
 
-/// The domain this record's credentials are made under (the disclaimer's and developer mode's
-/// differ).
-const CREDENTIAL_DOMAIN: &str = "pm-travel-location-v1";
+/// One per-computer record: its `settings` key and the domain its credentials are made under (the
+/// disclaimer's, developer mode's and each other record's differ).
+#[derive(Clone, Copy)]
+pub(crate) struct Kind {
+    setting: &'static str,
+    credential_domain: &'static str,
+}
 
-/// What the record holds for `device` in place of its id (module doc).
+/// The travel check's location read.
+pub(crate) const LOCATION: Kind = Kind {
+    setting: "travel_location",
+    credential_domain: "pm-travel-location-v1",
+};
+
+/// The address search: this computer may send what is typed in an address field to the search
+/// service when Find is pressed.
+pub(crate) const PLACES: Kind = Kind {
+    setting: "place_lookup",
+    credential_domain: "pm-place-lookup-v1",
+};
+
+/// Every record this module keeps, for the restore's reset.
+const ALL: [Kind; 2] = [LOCATION, PLACES];
+
+/// The location record's `settings` key (the tests name it; the code reads it through [`LOCATION`]).
+#[cfg(test)]
+pub(crate) const SETTING: &str = LOCATION.setting;
+
+impl Kind {
+    /// The `settings` key.
+    #[cfg(test)]
+    pub(crate) const fn setting(self) -> &'static str {
+        self.setting
+    }
+
+    /// What the record holds for `device` in place of its id (module doc).
+    pub(crate) fn credential(self, device: &str) -> String {
+        device::credential(self.credential_domain, device)
+    }
+
+    /// Whether `device` (its raw id, [`device::device_id`]) is opted in, in the store `conn` reaches.
+    pub(crate) fn is_on(self, conn: &Connection, device: &str) -> Result<bool> {
+        Ok(listed(
+            db::get_setting(conn, self.setting)?.as_deref(),
+            &self.credential(device),
+        ))
+    }
+
+    /// Opt every device out: an empty record.
+    fn all_off(self, conn: &Connection) -> Result<()> {
+        db::set_setting(conn, self.setting, &with_device(None, "", false))
+    }
+
+    /// Switch `device` on or off in this vault, in one transaction (two devices of a shared vault
+    /// switching together don't lose one another's answer), and say what it is now, read back.
+    pub(crate) fn switch(self, conn: &Connection, device: &str, on: bool) -> Result<bool> {
+        let tx = conn.unchecked_transaction()?;
+        let next = with_device(
+            db::get_setting(&tx, self.setting)?.as_deref(),
+            &self.credential(device),
+            on,
+        );
+        db::set_setting(&tx, self.setting, &next)?;
+        tx.commit()?;
+        self.is_on(conn, device)
+    }
+}
+
+/// What the location record holds for `device` in place of its id (module doc).
+#[cfg(test)]
 pub(crate) fn credential(device: &str) -> String {
-    device::credential(CREDENTIAL_DOMAIN, device)
+    LOCATION.credential(device)
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -82,34 +150,27 @@ pub(crate) fn with_device(stored: Option<&str>, credential: &str, on: bool) -> S
     serde_json::to_string(&Record { v: FORMAT, devices }).unwrap_or_default()
 }
 
-/// Whether `device` (its raw id, [`device::device_id`]) is opted in, in the store `conn` reaches.
+/// Whether `device` (its raw id, [`device::device_id`]) has the location read on, in the store
+/// `conn` reaches.
 pub(crate) fn is_on(conn: &Connection, device: &str) -> Result<bool> {
-    Ok(listed(
-        db::get_setting(conn, SETTING)?.as_deref(),
-        &credential(device),
-    ))
+    LOCATION.is_on(conn, device)
 }
 
-/// Opt every device out: an empty record. The restore's reset only
+/// Opt every device out of every record this module keeps: empty records. The restore's reset only
 /// (`backup::adopt_mods::reset_for_adopt`): a backup comes from another computer or from this one
 /// at another time, and this computer's id survives a restore onto it, so without this a restore
-/// would quietly switch location back on here.
+/// would quietly switch location back on here, and let the address search send again with no new
+/// yes.
 pub(crate) fn all_off(conn: &Connection) -> Result<()> {
-    db::set_setting(conn, SETTING, &with_device(None, "", false))
+    for kind in ALL {
+        kind.all_off(conn)?;
+    }
+    Ok(())
 }
 
-/// Switch `device` on or off in this vault, in one transaction (two devices of a shared vault
-/// switching together don't lose one another's answer), and say what it is now, read back.
+/// Switch `device` on or off for the location read in this vault, and say what it is now.
 pub(crate) fn switch(conn: &Connection, device: &str, on: bool) -> Result<bool> {
-    let tx = conn.unchecked_transaction()?;
-    let next = with_device(
-        db::get_setting(&tx, SETTING)?.as_deref(),
-        &credential(device),
-        on,
-    );
-    db::set_setting(&tx, SETTING, &next)?;
-    tx.commit()?;
-    is_on(conn, device)
+    LOCATION.switch(conn, device, on)
 }
 
 #[cfg(test)]
@@ -210,6 +271,47 @@ mod tests {
         // The old raw form (an id where a credential belongs) names nobody.
         let raw = format!(r#"{{"v":1,"devices":["{A}"]}}"#);
         assert!(!listed(Some(&raw), &c));
+    }
+
+    #[test]
+    fn the_address_search_has_its_own_record_and_its_own_credentials() {
+        let (_dir, conn) = store();
+        assert_eq!(PLACES.setting(), "place_lookup");
+        assert_ne!(PLACES.setting(), LOCATION.setting());
+        assert!(!PLACES.is_on(&conn, A).unwrap());
+        assert!(PLACES.switch(&conn, A, true).unwrap());
+        assert!(PLACES.is_on(&conn, A).unwrap());
+        // Another computer, and the location read on this one, are unaffected.
+        assert!(!PLACES.is_on(&conn, B).unwrap());
+        assert!(!is_on(&conn, A).unwrap());
+        // And the other way round.
+        assert!(switch(&conn, B, true).unwrap());
+        assert!(!PLACES.is_on(&conn, B).unwrap());
+        // One record's entry is no use in the other.
+        assert_ne!(PLACES.credential(A), credential(A));
+        let places_row = db::get_setting(&conn, PLACES.setting()).unwrap().unwrap();
+        assert!(!places_row.contains(&credential(A)), "{places_row}");
+        assert!(!places_row.contains(A), "{places_row}");
+    }
+
+    #[test]
+    fn a_restores_reset_empties_every_record_here() {
+        let (_dir, conn) = store();
+        assert!(switch(&conn, A, true).unwrap());
+        assert!(PLACES.switch(&conn, A, true).unwrap());
+        assert!(PLACES.switch(&conn, B, true).unwrap());
+        all_off(&conn).unwrap();
+        for device in [A, B] {
+            assert!(!is_on(&conn, device).unwrap());
+            assert!(!PLACES.is_on(&conn, device).unwrap());
+        }
+        assert_eq!(row(&conn).as_deref(), Some(r#"{"v":1,"devices":[]}"#));
+        assert_eq!(
+            db::get_setting(&conn, PLACES.setting()).unwrap().as_deref(),
+            Some(r#"{"v":1,"devices":[]}"#)
+        );
+        // A yes given afterwards is this computer's own, and works.
+        assert!(PLACES.switch(&conn, A, true).unwrap());
     }
 
     #[test]

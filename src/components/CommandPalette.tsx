@@ -36,6 +36,8 @@ interface Props {
   onOpenSettings: () => void;
   /** Settings → Connectors, on the Apple (iCloud) accounts. */
   onOpenAppleAccounts?: () => void;
+  /** Settings → Connectors, on the address search (Find in People). */
+  onOpenAddressSearch?: () => void;
 }
 
 type ItemKind = "project" | "person" | "file" | "conversation" | "event" | "goto";
@@ -119,6 +121,7 @@ export function CommandPalette({
   onNavigate,
   onOpenSettings,
   onOpenAppleAccounts,
+  onOpenAddressSearch,
 }: Props) {
   const { showPower } = useDepth();
   // The tabs to offer under "Go to": the sidebar's, in its order, then any the user hid there —
@@ -158,6 +161,7 @@ export function CommandPalette({
     onNavigate,
     onOpenSettings,
     onOpenAppleAccounts,
+    onOpenAddressSearch,
   });
   cbRef.current = {
     onClose,
@@ -168,6 +172,7 @@ export function CommandPalette({
     onNavigate,
     onOpenSettings,
     onOpenAppleAccounts,
+    onOpenAddressSearch,
   };
   const q = normalizeQuery(query);
   // People are searched by the user's own words: `normalizeQuery` drops every "@" (the chat's pin
@@ -311,6 +316,18 @@ export function CommandPalette({
         search: "apple icloud carddav caldav calendar contacts settings go to",
         activate: () => {
           cbRef.current.onOpenAppleAccounts?.();
+          cbRef.current.onClose();
+        },
+      },
+      {
+        id: "goto:address-search",
+        kind: "goto",
+        label: "Address search",
+        sublabel: "Settings",
+        searchOnly: true,
+        search: "address search openstreetmap photon find map settings go to",
+        activate: () => {
+          cbRef.current.onOpenAddressSearch?.();
           cbRef.current.onClose();
         },
       },

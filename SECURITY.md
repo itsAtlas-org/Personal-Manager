@@ -25,7 +25,17 @@ for that account, also writes the changes you make in PM; when you link it, PM a
 sign-in service, openidconnect.googleapis.com, which account signed in), a read-only sync of the
 contacts and calendars of an Apple (iCloud) account you link (PM talks only to Apple's own iCloud
 hosts, `contacts.icloud.com`, `caldav.icloud.com` and the `*.icloud.com` servers they send PM on to,
-with an app-specific password you made for PM), a read-only sync of the
+with an app-specific password you made for PM), the address search in
+People (only when you press Find, and only after this computer has said yes once: one request to
+a Photon server, komoot's free public one at photon.komoot.io unless you set another in Settings,
+carrying the text of that one address or place box, a language code, the fixed user agent
+`PM-places/1` and your IP address, never a name, another detail, an id or an account; https to a
+public host, or http only to this computer or a private network for a server of your own, no
+redirect, a five-second limit, a reply read to 256 KB, at most one request a second; komoot
+publishes no privacy or retention terms for that server, so PM can say what it sends but not what
+komoot keeps; the map position of a place you pick stays in your own data and is never sent to
+Google or Apple, while the address itself is a contact detail like any other, sent to Google only
+if you turned on sending changes), a read-only sync of the
 cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
 own cloud. PM itself has no
 telemetry, analytics, or crash reporting, and switches off the usage reporting of the libraries in

@@ -50,6 +50,8 @@ mod both_sides_tests;
 #[cfg(test)]
 mod fake;
 #[cfg(test)]
+mod place_tests;
+#[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod tests;

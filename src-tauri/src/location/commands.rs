@@ -30,7 +30,7 @@ pub(crate) fn may_read_from(label: &str) -> bool {
 }
 
 /// This device's raw id (`data_dir/mods-device-id`, minted on first use). Blocking: a small file.
-fn this_device(app: &AppHandle) -> Result<String> {
+pub(crate) fn this_device(app: &AppHandle) -> Result<String> {
     let dir = crate::paths::data_dir(app)?;
     device::device_id(&dir)
         .map_err(|e| Error::Other(format!("PM couldn't read this device's record: {e}")))

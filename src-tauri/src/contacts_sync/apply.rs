@@ -779,9 +779,25 @@ pub(super) fn edit_item(
     make_primary: bool,
     stamp: &str,
 ) -> Result<()> {
+    // The pin (PM's own column, never sent) goes with any change of the text or the parts but a
+    // change of the flat alone. A change to the other fields of the row (its label, dates) keeps it.
+    let held: Option<(String, Option<String>, Option<String>)> = tx
+        .query_row(
+            "SELECT value, parts, place FROM person_details WHERE id = ?1 AND person_id = ?2",
+            params![id, person_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let pin = held.and_then(|(value, parts, place)| {
+        let parts: Option<serde_json::Value> = parts.and_then(|t| serde_json::from_str(&t).ok());
+        let pinnable = to.kind == "address" || to.kind == "location";
+        (pinnable && people::place::survives(&value, parts.as_ref(), &to.value, to.parts.as_ref()))
+            .then_some(place)
+            .flatten()
+    });
     tx.execute(
         "UPDATE person_details SET label = ?3, value = ?4, parts = ?5, from_date = ?6, \
-                to_date = ?7, is_current = ?8, updated_at = ?9 \
+                to_date = ?7, is_current = ?8, updated_at = ?9, place = ?10 \
           WHERE id = ?1 AND person_id = ?2",
         params![
             id,
@@ -792,7 +808,8 @@ pub(super) fn edit_item(
             to.from_date,
             to.to_date,
             to.is_current,
-            stamp
+            stamp,
+            pin
         ],
     )?;
     if make_primary {

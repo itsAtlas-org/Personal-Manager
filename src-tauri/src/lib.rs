@@ -155,6 +155,7 @@ mod people_google;
 mod people_icloud;
 mod photos;
 mod pinboard_legacy;
+mod places;
 /// The Calendar in a window of its own (#1039).
 mod popout;
 // The On battery policy (#432): the pure latch and settings parsers in `power`, the per-OS reading of
@@ -2110,6 +2111,11 @@ pub fn run() {
             location::commands::get_travel_location,
             location::commands::set_travel_location,
             location::commands::location_zone,
+            // The address search (Find in People): its switch, service address and this computer's
+            // yes. Main window only; the search itself is `commands::search_places`.
+            places::get_place_search,
+            places::set_place_search,
+            places::set_place_lookup,
             settings::get_pref,
             settings::set_pref,
             settings::app_lock_status,
@@ -2254,6 +2260,9 @@ pub fn run() {
             commands::export_people,
             commands::search_people,
             commands::people_guest_matches,
+            commands::search_places,
+            commands::compose_address,
+            commands::pin_address,
             commands::list_timeline,
             commands::add_interaction,
             commands::update_interaction,

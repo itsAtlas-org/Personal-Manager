@@ -405,6 +405,69 @@ fn nothing_differs_pairs_merge_in_one_action() {
     );
 }
 
+/// Someone synced from Google before addresses followed their country's order, and the same person
+/// arriving from iCloud since: one address, the same parts, written two ways. That is not a
+/// difference, or linking Apple would leave every such pair to be reviewed by hand.
+#[test]
+fn one_address_written_in_two_orders_is_no_difference() {
+    let (_d, conn) = store();
+    let ann = |address: DetailDraft| {
+        let details = vec![detail("email", "ann@example.org"), address];
+        create_person(&conn, &with("Ann", "Lee", details)).unwrap()
+    };
+    let home = || DetailDraft {
+        parts: Some(json!({
+            "street": "Unter den Linden 77", "city": "Berlin", "postal_code": "10117",
+            "country": "Germany"
+        })),
+        ..labelled("address", "as composed", "home")
+    };
+    let before = ann(home());
+    conn.execute(
+        "UPDATE person_details SET value = ?1 WHERE kind = 'address'",
+        ["Unter den Linden 77\nBerlin 10117\nGermany"],
+    )
+    .unwrap();
+    let since = ann(home());
+    let address = |id: i64| {
+        let p = get_person(&conn, id).unwrap();
+        let all: Vec<String> = p
+            .details
+            .into_iter()
+            .filter(|d| d.kind == "address")
+            .map(|d| d.value)
+            .collect();
+        assert_eq!(all.len(), 1);
+        all[0].clone()
+    };
+    assert_ne!(address(before), address(since), "written two ways");
+    let r = report(&conn);
+    assert_eq!(r.pairs.len(), 1);
+    assert!(r.pairs[0].nothing_differs);
+    let (done, _) = merge::merge_identical_pairs(&conn, &[(before, since)]).unwrap();
+    assert_eq!(done.merged, 1);
+    assert_eq!(
+        address(before),
+        "Unter den Linden 77\nBerlin 10117\nGermany"
+    );
+}
+
+/// Free text is the person's own words, so another spelling of it is still something to lose.
+#[test]
+fn two_spellings_of_a_free_text_address_still_differ() {
+    let (_d, conn) = store();
+    for address in ["1 Example Road\nLeeds", "1 example road\nLEEDS"] {
+        let details = vec![
+            detail("email", "ann@example.org"),
+            detail("address", address),
+        ];
+        create_person(&conn, &with("Ann", "Lee", details)).unwrap();
+    }
+    let r = report(&conn);
+    assert_eq!(r.pairs.len(), 1);
+    assert!(!r.pairs[0].nothing_differs);
+}
+
 #[test]
 fn identical_pairs_follow_a_chain_of_copies_to_one_person() {
     let (_d, conn) = store();

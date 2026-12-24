@@ -1228,9 +1228,14 @@ fn parse_card_date(raw: &str, omit_year: Option<&str>) -> Option<String> {
         .map(PartialDate::to_iso)
 }
 
-/// The text of an address from its parts: the street, the extra line and the PO box, then the city,
-/// region and postcode on one line, then the country. Public so the Google mapping composes an
-/// address's text the same way a file's does.
+/// The text of an address from its parts, one part per line, in the order the address's country
+/// writes it (`address_format`: the postcode before the town in Germany, on its own line in the UK,
+/// the state kept in the US). An address with no country, or one the table can't read, is written the
+/// old way: the street, the extra line and the PO box, then the city, region and postcode on one
+/// line, then the country. This is the one composer: a file's import, Google's and iCloud's
+/// mapping, the merge, the editor's save and `search_places` all call it, so the text PM writes and
+/// the text a sync would compose from the same parts never disagree. Public so the Google mapping
+/// composes an address's text the same way a file's does.
 pub fn address_value(parts: &Map<String, Value>) -> String {
     let get = |k: &str| {
         parts
@@ -1240,6 +1245,9 @@ pub fn address_value(parts: &Map<String, Value>) -> String {
             .unwrap_or("")
             .to_string()
     };
+    if let Some(row) = super::address_format::by_name(&get("country")) {
+        return super::address_format::compose(row, parts);
+    }
     let area = [get("city"), get("region"), get("postal_code")]
         .into_iter()
         .filter(|s| !s.is_empty())
