@@ -16,6 +16,7 @@ import { hasDates, type EditorRow, type Problems } from "../../lib/personDraft";
 import type { PersonDetailKind } from "../../lib/types";
 import { Button, Input, Select, Textarea } from "../ui";
 import { PartialDateFields } from "./PartialDateFields";
+import { PhoneField } from "./PhoneField";
 
 /** The labels each kind suggests, as they are stored: the predefined ones lowercase (the words vCard
  *  and Google use), drawn capitalised by `labelWords`. */
@@ -37,7 +38,6 @@ const ARROW_END =
 /** Placeholders and the word each kind's value field is known by. */
 const VALUE_WORDS: Partial<Record<PersonDetailKind, string>> = {
   email: "name@example.com",
-  phone: "Phone number",
   web: "Link or handle",
   nickname: "Nickname",
   former_name: "Former name",
@@ -218,14 +218,18 @@ export function DetailRow({ row, name, problems, first, last, onChange, onMove, 
   } else {
     body = (
       <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <div className="min-w-40">
-          <Input
-            aria-label={name}
-            placeholder={VALUE_WORDS[row.kind] ?? "Value"}
-            value={row.value}
-            onChange={(e) => onChange({ value: e.target.value })}
-          />
-        </div>
+        {row.kind === "phone" ? (
+          <PhoneField row={row} name={name} onChange={onChange} />
+        ) : (
+          <div className="min-w-40">
+            <Input
+              aria-label={name}
+              placeholder={VALUE_WORDS[row.kind] ?? "Value"}
+              value={row.value}
+              onChange={(e) => onChange({ value: e.target.value })}
+            />
+          </div>
+        )}
         {err("value")}
         {hasDates(row.kind) && (
           <div className="flex flex-col gap-1 text-xs text-ink3">

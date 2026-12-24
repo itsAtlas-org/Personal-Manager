@@ -18,6 +18,7 @@ import { LeapDayChoice } from "./LeapDayChoice";
 import { PartialDateFields } from "./PartialDateFields";
 import { DetailRow } from "./DetailRow";
 import { errorWords } from "../../lib/people";
+import { loadPhoneLib, savedPhone, zoneCountry } from "../../lib/phoneNumber";
 import {
   chooseAccount,
   readAddToGoogle,
@@ -106,9 +107,38 @@ interface Props {
   /** The Google accounts PM is sending for. A new person can be added to one (P1): with none, the
    *  tick isn't drawn and the person is a standalone PM person. */
   googleAccounts?: readonly string[];
+  /** The user's IANA zone: a new phone number starts with that zone's country beside it. */
+  zone?: string | null;
 }
 
-export function PersonEditor({ person, section, onClose, onSaved, googleAccounts = [] }: Props) {
+/** The phone numbers of a model in the form they are saved in: international, for a number that has
+ *  a country (the one shown, or the one its "+" names). A number with none, and one that was never
+ *  touched (its row carries no country), keeps its text. The phone library loads only when there is
+ *  one to rewrite, and if it can't load the numbers are saved as typed: a save is never held up. */
+async function withSavedPhones(model: EditorModel): Promise<EditorModel> {
+  const todo = model.rows.filter((r) => r.kind === "phone" && r.country && r.value.trim() !== "");
+  if (todo.length === 0) return model;
+  try {
+    const lib = await loadPhoneLib();
+    return {
+      ...model,
+      rows: model.rows.map((r) =>
+        todo.includes(r) ? { ...r, value: savedPhone(lib, r.value, r.country) } : r,
+      ),
+    };
+  } catch {
+    return model;
+  }
+}
+
+export function PersonEditor({
+  person,
+  section,
+  onClose,
+  onSaved,
+  googleAccounts = [],
+  zone,
+}: Props) {
   const writes = useContactsWrites();
   // P1: the Add dialog starts with "In Google Contacts" ticked the first time, then follows the last
   // choice on this device; with more than one account the select defaults to the last one used.
@@ -137,9 +167,30 @@ export function PersonEditor({ person, section, onClose, onSaved, googleAccounts
 
   const patch = (p: Partial<EditorModel>) => setModel((m) => ({ ...m, ...p }));
   const patchRow = (key: number, p: Partial<EditorRow>) =>
-    setModel((m) => ({ ...m, rows: m.rows.map((r) => (r.key === key ? { ...r, ...p } : r)) }));
+    setModel((m) => ({
+      ...m,
+      rows: m.rows.map((r) => {
+        if (r.key !== key) return r;
+        const next = { ...r, ...p };
+        // A number saved before countries existed has none. Its first edit gives it the country of
+        // the time zone, as a new number gets, so it is saved in international form like the rest.
+        // Only the first edit: choosing "No country" afterwards must stick.
+        const saved = initial.rows.find((i) => i.key === key);
+        const firstEdit =
+          next.kind === "phone" &&
+          !next.country &&
+          r.country === null &&
+          saved?.country === null &&
+          saved.value === r.value &&
+          p.value !== undefined &&
+          p.value !== r.value;
+        return firstEdit ? { ...next, country: zoneCountry(zone) } : next;
+      }),
+    }));
   const addRow = (kind: PersonDetailKind) => {
     const row = blankRow(kind);
+    // A new number starts with the country of PM's time zone; none when the zone has none.
+    if (kind === "phone") row.country = zoneCountry(zone);
     focusKey.current = row.key;
     setModel((m) => ({ ...m, rows: [...m.rows, row] }));
   };
@@ -184,7 +235,14 @@ export function PersonEditor({ person, section, onClose, onSaved, googleAccounts
     if (Object.keys(validateModel(model)).length > 0) return;
     setBusy(true);
     try {
-      const draft = modelToDraft(model);
+      const saving = await withSavedPhones(model);
+      // The international form is a little longer than what was typed: check it still fits.
+      if (Object.keys(validateModel(saving)).length > 0) {
+        setModel(saving);
+        setBusy(false);
+        return;
+      }
+      const draft = modelToDraft(saving);
       if (person) {
         await updatePerson(person.id, draft, base);
         onSaved(person.id, false);

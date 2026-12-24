@@ -83,6 +83,9 @@ export interface EditorRow {
   /** The stored dates, for kinds the editor draws no date control for. */
   storedFrom: string | null;
   storedTo: string | null;
+  /** A phone's country (an ISO code) once one is shown or picked, else null: a number saved before
+   *  countries existed carries none, and a null leaves its text exactly as it is on Save. */
+  country: string | null;
 }
 
 export interface EditorModel {
@@ -132,6 +135,7 @@ export function blankRow(kind: PersonDetailKind): EditorRow {
     storedValue: "",
     storedFrom: null,
     storedTo: null,
+    country: null,
   };
 }
 
@@ -191,6 +195,7 @@ export function modelFromPerson(person: Person | null): EditorModel {
         storedValue: d.value,
         storedFrom: d.from_date,
         storedTo: d.to_date,
+        country: null,
       };
     }),
   };

@@ -1480,6 +1480,48 @@ fn a_query_of_three_digits_also_matches_phone_numbers() {
 }
 
 #[test]
+fn a_number_typed_the_national_way_finds_one_saved_in_international_form() {
+    let (_d, conn) = store();
+    let mut d = draft("Dial", "Tone");
+    d.details = vec![detail("phone", "+44 20 7946 0000")];
+    create_person(&conn, &d).unwrap();
+    let mut e = draft("Ring", "Back");
+    e.details = vec![detail("phone", "+44 20 7946 0999")];
+    create_person(&conn, &e).unwrap();
+    let found = |q: &str| names(&search_people(&conn, q, 10).unwrap());
+    // Typed with spaces (the query judged as a whole), run together (one word), and in part.
+    assert_eq!(found("020 7946 0000"), ["Dial Tone"]);
+    assert_eq!(found("02079460000"), ["Dial Tone"]);
+    assert_eq!(found("0207946"), ["Dial Tone", "Ring Back"]);
+    assert_eq!(found("(020) 7946-0000"), ["Dial Tone"]);
+    // Dialled from abroad with "00", and a name beside the number.
+    assert_eq!(found("00 44 20 7946 0000"), ["Dial Tone"]);
+    assert_eq!(found("dial 02079460000"), ["Dial Tone"]);
+    // The international form still finds it, and so do digits from its middle.
+    assert_eq!(found("+44 20 7946 0000"), ["Dial Tone"]);
+    assert_eq!(found("7946 0000"), ["Dial Tone"]);
+    // Too few digits are left without the zero to be worth matching.
+    assert!(found("02079").is_empty());
+    assert!(found("020 7946 0001").is_empty());
+    // A number stored the national way is found as before.
+    let mut f = draft("Old", "Form");
+    f.details = vec![detail("phone", "020 7946 0123")];
+    create_person(&conn, &f).unwrap();
+    assert_eq!(found("020 7946 0123"), ["Old Form"]);
+}
+
+#[test]
+fn trunkless_needs_a_leading_zero_and_six_digits_left() {
+    assert_eq!(trunkless("02079460000").as_deref(), Some("2079460000"));
+    assert_eq!(trunkless("00442079460000").as_deref(), Some("442079460000"));
+    assert_eq!(trunkless("0207946").as_deref(), Some("207946"));
+    assert_eq!(trunkless("020794"), None);
+    assert_eq!(trunkless("2079460000"), None);
+    assert_eq!(trunkless("+442079460000"), None);
+    assert_eq!(trunkless("0000000"), None);
+}
+
+#[test]
 fn a_phone_search_combines_with_a_label_filter() {
     let (_d, conn) = store();
     let mut d = draft("Dial", "Tone");

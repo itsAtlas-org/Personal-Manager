@@ -553,6 +553,29 @@ fn the_preview_counts_who_is_already_here_and_who_looks_like_them() {
 }
 
 #[test]
+fn the_preview_reads_a_bracketed_trunk_zero_as_the_finder_does() {
+    let (_dir, conn) = store();
+    for (given, phone) in [("Ada", "+44 20 7946 0101"), ("Bo", "+44 (0)20 7946 0102")] {
+        create_person(
+            &conn,
+            &PersonDraft {
+                details: vec![d("phone", "", phone)],
+                ..draft(given, "Example")
+            },
+        )
+        .unwrap();
+    }
+    let vcf = "BEGIN:VCARD\nFN:Card One\nTEL:+44 (0)20 7946 0101\nEND:VCARD\n\
+               BEGIN:VCARD\nFN:Card Two\nTEL:+44 20 7946 0102\nEND:VCARD\n\
+               BEGIN:VCARD\nFN:Card Three\nTEL:+44 (0)20 7946 0103\nEND:VCARD\n";
+    let parsed = prepare(parse_vcf(vcf.as_bytes()));
+    let counts = preview_counts(&conn, &parsed.cards).unwrap();
+    // Each way round the "(0)" is the same number, so the count agrees with Possible duplicates;
+    // the third number is nobody's.
+    assert_eq!(counts.look_alike, 2);
+}
+
+#[test]
 fn new_people_get_a_source_row_the_label_and_their_own_categories() {
     let (_dir, conn) = store();
     let vcf = "BEGIN:VCARD\nUID:src-1\nFN:Eve Example\nCATEGORIES:Friends,Book club\nEND:VCARD\n\

@@ -152,6 +152,60 @@ fn the_finder_gives_each_reason_apart() {
 }
 
 #[test]
+fn a_trunk_zero_in_brackets_is_the_same_number() {
+    let phone = |p: &str| vec![detail("phone", p)];
+    let pair =
+        |a: &str, b: &str| reasons_for(with("Ann", "Lee", phone(a)), with("Bea", "Cho", phone(b)));
+    // The UK, German and Swiss ways of writing it, against the international form (the German and
+    // Swiss numbers are libphonenumber's own examples).
+    assert_eq!(
+        pair("+44 (0)20 7946 0000", "+44 20 7946 0000"),
+        [Reason::Phone]
+    );
+    assert_eq!(pair("+49 (0)30 123456", "+49 30 123456"), [Reason::Phone]);
+    assert_eq!(
+        pair("+41 (0)21 234 56 78", "+41 21 234 56 78"),
+        [Reason::Phone]
+    );
+    // Run together, and against the national form, which matched before.
+    assert_eq!(pair("+44(0)2079460000", "+442079460000"), [Reason::Phone]);
+    assert_eq!(
+        pair("+44 (0)20 7946 0000", "020 7946 0000"),
+        [Reason::Phone]
+    );
+    // Italy keeps its zero: written either way, it is still the number with the zero.
+    assert_eq!(
+        pair("+39 (0)2 1234 5678", "+39 02 1234 5678"),
+        [Reason::Phone]
+    );
+    assert_eq!(pair("+39 02 1234 5678", "02 1234 5678"), [Reason::Phone]);
+    assert!(pair("+39 02 1234 5678", "+39 2 1234 5678").is_empty());
+    // A different number is still a different number.
+    assert!(pair("+44 (0)20 7946 0000", "+44 20 7946 0999").is_empty());
+}
+
+#[test]
+fn every_phone_of_a_person_is_compared_even_two_ending_alike() {
+    // Two numbers of one person that end in the same nine digits share the finder's group: the
+    // second must still be compared, not dropped behind the first. (No area 555 exists in either
+    // country.)
+    assert_eq!(
+        reasons_for(
+            with(
+                "Ann",
+                "Lee",
+                vec![
+                    detail("phone", "+1 555 010 0123"),
+                    detail("phone", "+7 555 010 0123")
+                ]
+            ),
+            with("Bea", "Cho", vec![detail("phone", "+7 555 010 0123")])
+        ),
+        [Reason::Phone]
+    );
+}
+
+#[test]
 fn a_distinct_pair_and_a_trashed_person_are_skipped() {
     let (_d, conn) = store();
     let a = person(&conn, "Sam", "Reed");
