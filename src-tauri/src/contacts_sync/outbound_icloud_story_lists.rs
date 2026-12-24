@@ -382,10 +382,10 @@ impl Tale {
             assert!(club.list(book).is_none(), "{what} made twice");
             let (label, called) = club.label(store).expect("a label");
             assert_eq!(new.name, called, "{what}");
-            for uid in &new.members {
-                let person = who(uid).and_then(|i| self.cast[i].pm);
+            for member in &new.members {
+                let person = who(member).and_then(|i| self.cast[i].pm);
                 let on = person.is_some_and(|p| carries(store, p, label));
-                assert!(on, "{what}: {uid} put on a new list");
+                assert!(on, "{what}: {member} put on a new list");
             }
             return;
         };
@@ -406,11 +406,11 @@ impl Tale {
             BTreeSet::from_iter(new.members),
             BTreeSet::from_iter(was.members),
         );
-        for uid in new.symmetric_difference(&was) {
-            let i = who(uid);
+        for member in new.symmetric_difference(&was) {
+            let i = who(member);
             let asked =
                 i.is_some_and(|i| club.flipped.get(&i) == Some(&true) || club.unsure.contains(&i));
-            assert!(asked, "{what}: {uid} moved, and nobody asked for it");
+            assert!(asked, "{what}: {member} moved, and nobody asked for it");
         }
     }
 

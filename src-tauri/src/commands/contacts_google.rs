@@ -2244,7 +2244,7 @@ mod tests {
                 .1
                 .clone()
         };
-        for (name, account, asked) in [
+        for (name, built, asked) in [
             (
                 "switch_person_in_google",
                 "Acct::google(&email)",
@@ -2268,7 +2268,7 @@ mod tests {
         ] {
             let body = body(name);
             assert!(body.contains("contacts_accounts::key_of(&email)"), "{name}");
-            assert!(body.contains(account), "{name}: {account}");
+            assert!(body.contains(built), "{name}: {built}");
             assert!(body.contains(asked), "{name}: {asked}");
         }
         let source = include_str!("contacts_google.rs");
