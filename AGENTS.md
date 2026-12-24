@@ -138,7 +138,10 @@ release remain the open post-v1 work.
     tool names them (INVARIANTS.md I-17). `people/address_format.rs` is the table of how each country writes
     an address (generated once from OpenCage's address-formatting data, MIT) behind `vcard::address_value`, the
     one composer every path calls, and `people/place.rs` the pin an address can carry (`person_details.place`,
-    PM's alone, never selected by anything that builds a card or a request). `people://changed` is emitted only by
+    PM's alone, never selected by anything that builds a card or a request). `people/zone_hint.rs` picks the one
+    row that says where a person is and sends the page a zone name, or a country with the town and region,
+    never a position; `src/lib/personTime.ts` works their time difference out from it, live and offline.
+    `people://changed` is emitted only by
     `people::announce_changed` (`just people-emit`). Contact values never reach a log, a panic or an
     error string, and a type holding them never derives `Debug`: CodeQL gates on it.
   - **Google Contacts** — `contacts_accounts.rs` (the per-account link, the consent and the

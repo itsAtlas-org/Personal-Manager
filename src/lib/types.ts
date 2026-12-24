@@ -4378,6 +4378,21 @@ export interface Person {
   sources: PersonSource[];
   /** The names of the projects they are linked to. */
   projects: string[];
+  /** Where on the clock they are (`people::zone_hint`); null with no address or place. */
+  zone_hint?: ZoneHint | null;
+}
+
+/** What Rust reads of where a person is, for their time difference: a zone name from an address's
+ *  pin, else a country with the town and region as written. Never a position. */
+export interface ZoneHint {
+  /** A current "where they are now" entry, their home address, or their first address. */
+  source: "now" | "home" | "address";
+  detail_id: number;
+  zone: string | null;
+  /** ISO 3166-1 alpha-2, or empty. */
+  country: string;
+  /** The town, then the region, as written. */
+  areas: string[];
 }
 
 /** An account kept in sync, and what it has no box for (`contacts_sync::stored_where::Account`). */
@@ -4450,6 +4465,7 @@ export interface PersonRow {
   birthday: string | null;
   /** The 29 February answer, so the strip needs no second trip. */
   leap_day: LeapDay | null;
+  zone_hint?: ZoneHint | null;
 }
 
 /** One detail to save (`people::DetailDraft`). A detail that carries its `id` is updated in
@@ -4562,6 +4578,7 @@ export interface OwedKnownGuest {
   display_name: string;
   email: string;
   reply: GuestReply | null;
+  zone_hint?: ZoneHint | null;
 }
 
 /** A guest PM doesn't know: listed under "Not in People yet", unticked unless they accepted a small

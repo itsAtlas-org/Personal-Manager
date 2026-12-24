@@ -707,6 +707,8 @@ fn only_the_writers_and_the_records_read_name_the_column() {
             "db/migrations.rs",
             "people/merge.rs",
             "people/mod.rs",
+            // The time difference: a pin becomes a zone name, and no position leaves it.
+            "people/zone_hint.rs",
         ],
         "a new file names the pin's column: does it build a card or a request?"
     );

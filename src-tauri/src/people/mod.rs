@@ -50,6 +50,7 @@ pub mod sources;
 pub mod timeline;
 pub mod unreadable;
 pub mod vcard;
+pub mod zone_hint;
 
 #[cfg(test)]
 mod address_format_tests;
@@ -69,6 +70,8 @@ mod tests;
 mod timeline_tests;
 #[cfg(test)]
 mod vcard_tests;
+#[cfg(test)]
+mod zone_hint_tests;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -424,6 +427,8 @@ pub struct Person {
     pub timeline: timeline::TimelinePage,
     pub sources: Vec<SourceInfo>,
     pub projects: Vec<String>,
+    /// Where on the clock they are, for the record. Only [`get_person`] fills it, like the pins.
+    pub zone_hint: Option<zone_hint::ZoneHint>,
 }
 
 impl std::fmt::Debug for Person {
@@ -463,6 +468,8 @@ pub struct PersonRow {
     pub born_on: Option<String>,
     /// The 29 February answer, read with the birthday so the strip needs no second trip (E22).
     pub leap_day: Option<LeapDay>,
+    /// Where on the clock they are: a zone name or a country and town, never a position.
+    pub zone_hint: Option<zone_hint::ZoneHint>,
 }
 
 impl std::fmt::Debug for PersonRow {
@@ -1526,6 +1533,7 @@ pub fn get_person(conn: &Connection, id: i64) -> Result<Person> {
             d.place = place::from_text(Some(&text));
         }
     }
+    person.zone_hint = zone_hint::hints(conn, &[id], &zone_hint::today(conn))?.remove(&id);
     Ok(person)
 }
 
@@ -1659,6 +1667,7 @@ pub(crate) fn get_person_core(conn: &Connection, id: i64) -> Result<Person> {
         },
         sources: sources::sources_of(conn, id)?,
         projects,
+        zone_hint: None,
     })
 }
 
@@ -1840,6 +1849,7 @@ fn query_rows(
                         .get::<_, Option<String>>(12)?
                         .as_deref()
                         .and_then(LeapDay::from_word),
+                    zone_hint: None,
                 },
             })
         })?
@@ -1896,11 +1906,14 @@ fn query_rows(
             .or_insert(state);
     }
     drop(stmt);
+    let ids: Vec<i64> = raws.iter().map(|raw| raw.row.id).collect();
+    let mut hints = zone_hint::hints(conn, &ids, &zone_hint::today(conn))?;
     Ok(raws
         .into_iter()
         .map(|mut raw| {
             raw.row.labels = by_person.remove(&raw.row.id).unwrap_or_default();
             raw.row.link_states = links.remove(&raw.row.id).unwrap_or_default();
+            raw.row.zone_hint = hints.remove(&raw.row.id);
             raw.row
         })
         .collect())

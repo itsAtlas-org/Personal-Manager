@@ -50,6 +50,7 @@ import { LabelPicker } from "./LabelPicker";
 import { PersonProjects } from "./PersonProjects";
 import { SourcesSection } from "./SourcesSection";
 import { ClosingLine, HeaderNotes, OwnNote, StoredNote, StoredWhereProvider } from "./StoredNotes";
+import { PersonTimeLine } from "./TimeThere";
 import { gateOf, NO_CONTACTS, sourcesWorthShowing, type ContactsState } from "./useContactsState";
 
 interface Props {
@@ -172,6 +173,7 @@ export function PersonRecord({
           <div className="min-w-0 flex-1">
             <h2 className="break-words font-head text-lg font-semibold text-ink">{name}</h2>
             {person && <NameLines person={person} today={today} lastMet={!timeline} />}
+            {person && !trashed && <PersonTimeLine person={person} run={run} />}
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {!trashed && (

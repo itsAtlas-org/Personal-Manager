@@ -46,6 +46,7 @@ use super::timeline::{
     clean_entry, clip, insert_entry, instant, EventLink, InteractionDraft, ENTRY_PEOPLE_MAX,
     START_MAX,
 };
+use super::zone_hint::{self, ZoneHint};
 use super::{
     create_person_in, in_tx, no_such_person, now, refuse, require_transaction, restore_people_in,
     DetailDraft, PersonDraft, PROMPT_ANSWERS, VALUE_MAX,
@@ -126,6 +127,8 @@ pub struct KnownGuest {
     pub email: String,
     /// What they answered the invite.
     pub reply: Option<Reply>,
+    /// Where on the clock they are, as on the list's row.
+    pub zone_hint: Option<ZoneHint>,
 }
 
 /// A guest PM doesn't know. Unticked unless they accepted a small meeting that names the user, so
@@ -372,6 +375,7 @@ fn split_guests(
                         display_name,
                         email: g.email.clone(),
                         reply: g.reply,
+                        zone_hint: None,
                     });
                 }
             },
@@ -382,6 +386,11 @@ fn split_guests(
                 trashed_id: hit.trashed,
             }),
         }
+    }
+    let ids: Vec<i64> = known.iter().map(|g| g.id).collect();
+    let mut hints = zone_hint::hints(conn, &ids, &zone_hint::today(conn))?;
+    for g in &mut known {
+        g.zone_hint = hints.remove(&g.id);
     }
     Ok((known, unknown))
 }

@@ -16,10 +16,13 @@ import { answerMeeting, getPerson } from "../../lib/ipc";
 import { foldGuests, guestKey, guestLine, personKey, refsFor, replyWord } from "../../lib/meetings";
 import { forgetDraft, keepDraft, restoreDraft } from "../../lib/meetingDrafts";
 import { errorWords } from "../../lib/people";
+import { theirZone } from "../../lib/personTime";
 import type { MeetingAnswer, OwedMeeting, PersonRow } from "../../lib/types";
 import { useDepth } from "../../theme";
 import { Button, Callout, Textarea } from "../ui";
 import { PersonPicker } from "./PersonPicker";
+import { GuestTime } from "./TimeThere";
+import { useZoneClock } from "./useZoneClock";
 
 interface Props {
   meeting: OwedMeeting;
@@ -61,6 +64,8 @@ export function MeetCard({
   // Depth reveals, never re-lays-out: the address under a known guest and every guest's reply word
   // are meta, so Minimal leaves them out.
   const { showMeta } = useDepth();
+  // Their time beside each guest PM knows, at every Depth: it is what you want before writing.
+  const clock = useZoneClock();
   // What was ticked, picked and written before the dialog last closed (clicking a guest's name
   // opens their record and closes it), kept in memory by `meetingDrafts`; else a fresh card.
   const [kept] = useState(() => restoreDraft(meeting));
@@ -175,7 +180,7 @@ export function MeetCard({
           {meeting.known.map((g) => {
             const id = `${base}-k${g.id}`;
             return (
-              <li key={g.id} className="flex items-center gap-2 text-sm text-ink2">
+              <li key={g.id} className="flex flex-wrap items-center gap-2 text-sm text-ink2">
                 <input
                   id={id}
                   type="checkbox"
@@ -184,11 +189,19 @@ export function MeetCard({
                   disabled={off}
                   onChange={() => toggle(personKey(g.id))}
                   aria-label={`${g.display_name} was there`}
-                  aria-describedby={replyWord(g.reply) ? `${id}-reply` : undefined}
+                  aria-describedby={
+                    [
+                      replyWord(g.reply) && `${id}-reply`,
+                      g.zone_hint && theirZone(g.zone_hint, clock.now) && `${id}-time`,
+                    ]
+                      .filter(Boolean)
+                      .join(" ") || undefined
+                  }
                 />
                 {name(g.id, g.display_name)}
                 {showMeta && <span className="min-w-0 truncate text-xs text-ink3">{g.email}</span>}
                 <ReplyWord id={`${id}-reply`} reply={g.reply} show={showMeta} />
+                <GuestTime id={`${id}-time`} hint={g.zone_hint} clock={clock} />
               </li>
             );
           })}
@@ -198,8 +211,9 @@ export function MeetCard({
       {extra.length > 0 && (
         <ul aria-label="Other people" className="m-0 flex list-none flex-col gap-1 p-0">
           {extra.map((p) => (
-            <li key={p.id} className="flex items-center gap-2 text-sm text-ink2">
+            <li key={p.id} className="flex flex-wrap items-center gap-2 text-sm text-ink2">
               <span className="min-w-0 break-words">{p.display_name}</span>
+              <GuestTime hint={p.zone_hint} clock={clock} />
               <Button
                 variant="tertiary"
                 size="xs"

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The pin an address or a "where they are now" entry can carry: where on the map it is and how
-//! exact that is (`person_details.place`, v67), kept in PM alone, for the World Map when
-//! it comes.
+//! exact that is (`person_details.place`, v67), kept in PM alone: for the person's time
+//! difference ([`super::zone_hint`]), and the World Map when it comes.
 //!
 //! A pin is a separate column, never part of `parts`: nothing that builds a card, a vCard or a
 //! Google or iCloud request selects the column (they name their own), so a position can't leak to
