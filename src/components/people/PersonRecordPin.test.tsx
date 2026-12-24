@@ -331,6 +331,21 @@ describe("Find on map", () => {
     expect(screen.getByRole("combobox", { name: /on map/ })).toBeTruthy();
   });
 
+  it("keeps the focus its arrow keys need while it searches, and searches once", async () => {
+    await show(person([detail({})]));
+    const box = screen.getByRole("combobox", { name: /on map/ }) as HTMLButtonElement;
+    box.focus();
+    fireEvent.click(box);
+    // A disabled button drops focus, so it only says it is busy.
+    expect(box.disabled).toBe(false);
+    expect(box.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(box);
+    await tick();
+    expect(ipc.searchPlaces).toHaveBeenCalledTimes(1);
+    expect(box.getAttribute("aria-disabled")).toBeNull();
+    expect(document.activeElement).toBe(box);
+  });
+
   it("asks once first on a computer that hasn't said yes", async () => {
     ipc.getPlaceSearch.mockResolvedValue(state({ agreed: false }));
     await show(person([detail({})]));

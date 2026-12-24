@@ -79,7 +79,16 @@ export function FindPanel({ find, id, label, fieldRef, sends = "typed" }: Props)
           )}
           <p>PM asks once on this computer.</p>
           <div className="flex gap-2">
-            <Button ref={agreeRef} variant="secondary" size="xs" onClick={find.agree}>
+            <Button
+              ref={agreeRef}
+              variant="secondary"
+              size="xs"
+              onClick={() => {
+                // This button goes with the question; the arrow keys that pick a match are the field's.
+                fieldRef.current?.focus();
+                find.agree();
+              }}
+            >
               Find
             </Button>
             <Button

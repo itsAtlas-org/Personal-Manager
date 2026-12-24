@@ -600,7 +600,11 @@ export function AppleAccountConnection() {
                 : { kind: "contacts", appleId, mode, ask: true };
             void addContacts(appleId, mode, retry);
           }}
-          onCancel={closeStep}
+          onCancel={() => {
+            // A refusal belongs to the step that got it.
+            setError(null);
+            closeStep();
+          }}
         />
       ) : (
         loaded && (
@@ -802,7 +806,7 @@ function PasswordStep({
             </li>
             <li>Type your Apple Account email and paste the password.</li>
           </ol>
-          <label className="text-xs text-ink3">
+          <label className="flex flex-col gap-1 text-xs text-ink3">
             Apple Account email
             <Input
               ref={idField}
@@ -814,7 +818,7 @@ function PasswordStep({
               onChange={(e) => setAppleId(e.target.value)}
             />
           </label>
-          <label className="text-xs text-ink3">
+          <label className="flex flex-col gap-1 text-xs text-ink3">
             App-specific password
             <Input
               ref={secretField}
@@ -829,7 +833,7 @@ function PasswordStep({
       )}
       {step.kind === "new" && (
         <fieldset className="flex flex-wrap items-center gap-3 text-xs text-ink2">
-          <legend className="px-2 text-xs text-ink4">Use it for</legend>
+          <legend className="text-xs text-ink4">Use it for</legend>
           {(
             [
               ["Calendar", useCalendar, setUseCalendar],
@@ -851,7 +855,7 @@ function PasswordStep({
       )}
       {asksMode && (
         <fieldset className="flex flex-col gap-1">
-          <legend className="px-2 text-xs text-ink4">How should PM use your contacts?</legend>
+          <legend className="text-xs text-ink4">How should PM use your contacts?</legend>
           {(["once", "live"] as const).map((m) => (
             <RadioChoice
               key={m}

@@ -112,7 +112,11 @@ export function PlaceField({ name, multiline, value, placeholder, onText, onPick
             size="sm"
             aria-label={`Find ${name}`}
             disabled={value.trim() === "" || find.phase === "busy"}
-            onClick={find.press}
+            onClick={() => {
+              // The matches are picked with the field's keys, and this button is disabled meanwhile.
+              fieldRef.current?.focus();
+              find.press();
+            }}
           >
             Find
           </Button>

@@ -259,6 +259,8 @@ describe("Find on an address", () => {
     await tick();
     expect(ipc.setPlaceLookup).toHaveBeenCalledWith(true);
     expect(ipc.searchPlaces).toHaveBeenCalledTimes(1);
+    // The question took its button with it: the arrow keys that pick a match are the box's.
+    expect(document.activeElement).toBe(field());
     expect(ipc.searchPlaces.mock.calls[0][0]).toBe("10 Downing Street London");
     // The yes is remembered for the next press.
     expect(matches()).toHaveLength(2);
@@ -273,6 +275,15 @@ describe("Find on an address", () => {
     const ask = screen.getByRole("group", { name: /before the first search/ });
     expect(ask.textContent).toContain("maps.example.org");
     expect(ask.textContent).not.toContain("komoot");
+  });
+
+  it("puts focus in the box when Find is pressed, where the arrow keys pick a match", async () => {
+    await newAddress();
+    screen.getByRole("button", { name: /^Find Address 1$/ }).focus();
+    await find();
+    expect(document.activeElement).toBe(field());
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(matches()[0].getAttribute("aria-selected")).toBe("true");
   });
 
   it("shows the matches in a listbox under the box, two lines each, with the footer", async () => {

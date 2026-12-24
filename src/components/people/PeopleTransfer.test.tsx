@@ -24,7 +24,9 @@ const ipc = vi.hoisted(() => ({
   commitVcardImport: vi.fn(),
   discardVcardPreview: vi.fn(),
   exportPeople: vi.fn(),
+  peopleTableRows: vi.fn(),
   peopleDuplicatesSnapshot: vi.fn(),
+  searchPeople: vi.fn(),
 }));
 vi.mock("../../lib/ipc", () => {
   const known: Record<string, unknown> = {
@@ -142,6 +144,7 @@ beforeEach(() => {
   ipc.listLabels.mockResolvedValue(LABELS);
   ipc.peopleDuplicatesSnapshot.mockResolvedValue(null);
   ipc.discardVcardPreview.mockResolvedValue(undefined);
+  ipc.peopleTableRows.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -537,6 +540,12 @@ async function view() {
 }
 const tick = (name: string) =>
   fireEvent.click(screen.getByRole("checkbox", { name: `Select ${name}` }));
+/** Export… opens a menu; this takes its file choice, which opens the dialog. */
+function exportToFile(within_: Pick<typeof screen, "getByRole"> = screen) {
+  fireEvent.click(within_.getByRole("button", { name: "Export…" }));
+  fireEvent.click(screen.getByRole("button", { name: /^To a vCard file/ }));
+}
+
 /** Import… is a menu now: its first choice is the vCard file, which opens the picker as before. */
 async function importFromFile() {
   fireEvent.click(screen.getByRole("button", { name: "Import…" }));
@@ -582,7 +591,7 @@ describe("in the People tab", () => {
   it("exports everyone from the header, counted from the list", async () => {
     ipc.exportPeople.mockResolvedValue(null);
     await view();
-    fireEvent.click(screen.getByRole("button", { name: "Export…" }));
+    exportToFile();
     expect(screen.getByRole("dialog", { name: "Export 3 people" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await act(async () => {});
@@ -594,7 +603,7 @@ describe("in the People tab", () => {
     ipc.exportPeople.mockResolvedValue(null);
     await view();
     ipc.listPeople.mockImplementation(async (f: PeopleFilter) => answer(f));
-    fireEvent.click(screen.getByRole("button", { name: "Export…" }));
+    exportToFile();
     await act(async () => {});
     expect(screen.getByRole("dialog", { name: "Export 3 people" })).toBeTruthy();
     expect(screen.queryByText("There is nobody here to export.")).toBeNull();
@@ -609,7 +618,7 @@ describe("in the People tab", () => {
       }),
     );
     await act(async () => {});
-    fireEvent.click(screen.getByRole("button", { name: "Export…" }));
+    exportToFile();
     await act(async () => {});
     expect(screen.getByRole("dialog", { name: "Export 1 person" })).toBeTruthy();
     const mine = screen.getByRole("radio", { name: /People labelled Friends/ }) as HTMLInputElement;
@@ -644,7 +653,7 @@ describe("in the People tab", () => {
     tick("Ada Example");
     tick("Cal Placeholder");
     const bar = within(screen.getByRole("region", { name: "Selected people" }));
-    fireEvent.click(bar.getByRole("button", { name: "Export…" }));
+    exportToFile(bar);
     expect(screen.getByRole("dialog", { name: "Export 2 people" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await act(async () => {});
@@ -667,5 +676,222 @@ describe("in the People tab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await act(async () => {});
     expect(ipc.exportPeople).toHaveBeenCalledWith({ Ids: [1, 2] }, false);
+  });
+});
+
+describe("copy as table", () => {
+  const tableRow = (name: string) => ({
+    name,
+    phones: ["+44 20 7946 0000"],
+    emails: [],
+    companies: [],
+    titles: [],
+    addresses: [],
+    birthday: null,
+    labels: [],
+  });
+  const names = new Map(PEOPLE.map((p) => [p.id, p.display_name]));
+  let written: Record<string, string>;
+
+  // jsdom has no execCommand: this one does what a webview does, firing `copy` for the page to fill.
+  function webview(works: boolean) {
+    written = {};
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: vi.fn(() => {
+        if (!works) return false;
+        const event = new Event("copy", { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "clipboardData", {
+          value: { setData: (type: string, data: string) => (written[type] = data) },
+        });
+        document.body.dispatchEvent(event);
+        return true;
+      }),
+    });
+  }
+
+  beforeEach(() => {
+    ipc.listPeople.mockImplementation(async (f: PeopleFilter) => answer(f));
+    ipc.listLabels.mockResolvedValue(LABELS);
+    ipc.peopleTableRows.mockImplementation(async (ids: number[]) =>
+      ids.map((id) => tableRow(names.get(id)!)),
+    );
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(document, "execCommand");
+  });
+
+  const item = () => screen.getByRole("button", { name: /^Copy as table/ }) as HTMLButtonElement;
+  async function openMenu(scope: Pick<typeof screen, "getByRole"> = screen) {
+    fireEvent.click(scope.getByRole("button", { name: "Export…" }));
+    await act(async () => {});
+  }
+
+  it("copies everyone the list shows, in its order, as a table and as text", async () => {
+    webview(true);
+    await view();
+    await openMenu();
+    expect(item().textContent).toContain("3 people shown");
+    fireEvent.click(item());
+    await act(async () => {});
+    expect(ipc.peopleTableRows).toHaveBeenCalledWith([1, 2, 3]);
+    expect(written["text/plain"]).toBe(
+      "Name\tPhone\nAda Example\t+44 20 7946 0000\nBen Sample\t+44 20 7946 0000\nCal Placeholder\t+44 20 7946 0000",
+    );
+    expect(written["text/html"]).toContain("<table>");
+    expect(screen.getByText("Copied 3 people as a table.")).toBeTruthy();
+    // The menu closed, and nothing was written to a file.
+    expect(screen.queryByRole("button", { name: /^Copy as table/ })).toBeNull();
+    expect(ipc.exportPeople).not.toHaveBeenCalled();
+  });
+
+  it("copies only the ticked people, from the header and from the selection bar", async () => {
+    webview(true);
+    await view();
+    tick("Cal Placeholder");
+    tick("Ada Example");
+    const bar = within(screen.getByRole("region", { name: "Selected people" }));
+    await openMenu(bar);
+    fireEvent.click(item());
+    await act(async () => {});
+    expect(ipc.peopleTableRows).toHaveBeenLastCalledWith([1, 3]);
+    expect(screen.getByText("Copied 2 people as a table.")).toBeTruthy();
+
+    ipc.peopleTableRows.mockClear();
+    fireEvent.click(screen.getAllByRole("button", { name: "Export…" })[0]);
+    await act(async () => {});
+    expect(item().textContent).toContain("2 people ticked");
+    expect(ipc.peopleTableRows).toHaveBeenLastCalledWith([1, 3]);
+  });
+
+  it("says so when the clipboard refuses", async () => {
+    webview(false);
+    await view();
+    await openMenu();
+    fireEvent.click(item());
+    await act(async () => {});
+    expect(screen.getByText("PM couldn't copy the table. Nothing was copied.")).toBeTruthy();
+    expect(screen.queryByText(/^Copied/)).toBeNull();
+  });
+
+  it("says so when the people can't be read", async () => {
+    webview(true);
+    ipc.peopleTableRows.mockRejectedValue("The read failed.");
+    await view();
+    await openMenu();
+    fireEvent.click(item());
+    await act(async () => {});
+    expect(screen.getByText("PM couldn't copy the table. Nothing was copied.")).toBeTruthy();
+    expect(written).toEqual({});
+  });
+
+  it("is greyed out with nobody to copy", async () => {
+    ipc.listPeople.mockResolvedValue([]);
+    await view();
+    await openMenu();
+    expect(item().disabled).toBe(true);
+    expect(item().textContent).toContain("Nobody to copy");
+    expect(ipc.peopleTableRows).not.toHaveBeenCalled();
+  });
+
+  it("doesn't say there is nobody while the list is still being read", async () => {
+    ipc.listPeople.mockReturnValue(new Promise(() => {}));
+    await view();
+    await openMenu();
+    expect(item().disabled).toBe(true);
+    expect(item().textContent).toContain("Reading your people…");
+    expect(ipc.peopleTableRows).not.toHaveBeenCalled();
+  });
+
+  it("says the list couldn't be read, not that there is nobody", async () => {
+    ipc.listPeople.mockRejectedValue("The list failed.");
+    await view();
+    await openMenu();
+    expect(item().disabled).toBe(true);
+    expect(item().textContent).toContain("PM couldn't read your people");
+  });
+
+  it("copies in the order Starred first draws", async () => {
+    webview(true);
+    ipc.listPeople.mockResolvedValue([
+      PEOPLE[0],
+      PEOPLE[1],
+      row(3, "Cal Placeholder", { starred: true }),
+    ]);
+    await view();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Starred first" }));
+    await openMenu();
+    fireEvent.click(item());
+    await act(async () => {});
+    expect(ipc.peopleTableRows).toHaveBeenLastCalledWith([3, 1, 2]);
+  });
+
+  it("copies what a search shows", async () => {
+    webview(true);
+    ipc.searchPeople.mockResolvedValue([PEOPLE[1]]);
+    await view();
+    vi.useFakeTimers();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "ben" } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    vi.useRealTimers();
+    await openMenu();
+    expect(item().textContent).toContain("1 person shown");
+    fireEvent.click(item());
+    await act(async () => {});
+    expect(ipc.peopleTableRows).toHaveBeenLastCalledWith([2]);
+  });
+
+  it("counts the people actually copied", async () => {
+    webview(true);
+    // One of the three went to Trash since the list was read.
+    ipc.peopleTableRows.mockResolvedValue([tableRow("Ada Example"), tableRow("Ben Sample")]);
+    await view();
+    await openMenu();
+    fireEvent.click(item());
+    await act(async () => {});
+    expect(screen.getByText("Copied 2 people as a table.")).toBeTruthy();
+  });
+
+  it("uses the async clipboard when the copy event doesn't answer", async () => {
+    webview(false);
+    const write = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal(
+      "ClipboardItem",
+      class {
+        constructor(readonly parts: Record<string, Blob>) {}
+      },
+    );
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write } });
+    await view();
+    await openMenu();
+    fireEvent.click(item());
+    await act(async () => {});
+    expect(write).toHaveBeenCalledOnce();
+    expect(Object.keys(write.mock.calls[0][0][0].parts)).toEqual(["text/html", "text/plain"]);
+    expect(screen.getByText("Copied 3 people as a table.")).toBeTruthy();
+    Reflect.deleteProperty(navigator, "clipboard");
+    vi.unstubAllGlobals();
+  });
+
+  // The duplicate review replaces the panes, and the header's Export… stays.
+  it("still says what happened while Possible duplicates is open", async () => {
+    webview(true);
+    ipc.peopleDuplicatesSnapshot.mockResolvedValue({
+      pairs: [],
+      cards: [],
+      hidden: 1,
+      skipped: [],
+      cut_short: false,
+      scanned: 3,
+    });
+    await view();
+    fireEvent.click(screen.getByRole("button", { name: "Possible duplicates" }));
+    await act(async () => {});
+    await openMenu();
+    fireEvent.click(item());
+    await act(async () => {});
+    expect(screen.getByText("Copied 3 people as a table.").closest(".hidden")).toBeNull();
   });
 });

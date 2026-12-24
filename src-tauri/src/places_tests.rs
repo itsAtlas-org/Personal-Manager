@@ -110,6 +110,15 @@ fn a_city_and_a_county_of_the_same_name_say_which_is_which() {
         subtitle_of(&found[1], &title_of(&found[1], "")),
         "Region · Portugal"
     );
+    // A garden or a square is as exact as a town on the map, and isn't called one.
+    let body = collection(&[feature(
+        r#"{"type":"locality","name":"Example Garden","city":"London","countrycode":"GB"}"#,
+        "-0.1",
+        "51.5",
+    )]);
+    let garden = &parse(&body).unwrap()[0];
+    assert_eq!(precision_of(garden), "city");
+    assert_eq!(subtitle_of(garden, "Example Garden"), "London");
 }
 
 #[test]

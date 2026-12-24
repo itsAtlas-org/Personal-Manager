@@ -182,7 +182,9 @@ pub fn subtitle_of(p: &Place, title: &str) -> String {
     push(&p.country);
     let place = parts.join(", ");
     let kind = match precision_of(p) {
-        "city" => "Town",
+        // Photon's "city" is any town or village. A district or a locality is as exact on the map, but
+        // may be a garden or a square: its line says where it is instead.
+        "city" if p.kind == "city" => "Town",
         "region" => "Region",
         "country" => "Country",
         "postcode" => "Postcode area",

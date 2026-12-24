@@ -128,7 +128,10 @@ function FindOnMap({ person, d, run }: Omit<Props, "trashed">) {
               size="xs"
               // The visible words come first, so "click Find on map" finds it; the address is said after.
               aria-label={`Find on map, ${labelWords(d.label) || "address"}`}
-              disabled={find.phase === "busy"}
+              // Not `disabled` while it looks: that would drop the focus the arrow keys need, and a
+              // second press does nothing anyway.
+              aria-disabled={find.phase === "busy" || undefined}
+              className="aria-disabled:cursor-not-allowed aria-disabled:text-ink4"
               onClick={find.press}
               // The combobox pattern, as on an editor's address box: the button keeps focus and says
               // which match is highlighted.

@@ -677,6 +677,8 @@ describe("an Apple account's calendars", () => {
     expect(ipc.syncCalendar).not.toHaveBeenCalled();
     await press("Cancel");
     expect(document.activeElement).toBe(turnOn);
+    // The refusal goes with the step it was about.
+    expect(screen.queryByText("Apple refused the password PM has.")).toBeNull();
 
     await press("Turn on Calendar");
     type("App-specific password", PASSWORD);

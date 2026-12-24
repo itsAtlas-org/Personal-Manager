@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.231.0-alpha",
+    date: "2026-12-23",
+    highlights: [
+      "People: the Export… button now also has Copy as table. It copies the people you've ticked, or everyone the list shows, ready to paste into a spreadsheet, a document or a Pinboard note.",
+    ],
+  },
+  {
     version: "3.230.0-alpha",
     date: "2026-12-23",
     highlights: [

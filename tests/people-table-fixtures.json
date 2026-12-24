@@ -1,0 +1,15 @@
+{
+  "rows": [
+    {
+      "name": "Ada Example",
+      "phones": ["+44 20 7946 0000"],
+      "emails": ["ada@example.org"],
+      "companies": ["A | B <c>"],
+      "titles": [],
+      "addresses": ["1 Example Street\nExampleton"],
+      "birthday": "1990-04-05",
+      "labels": []
+    }
+  ],
+  "html": "<meta charset=\"utf-8\"><google-sheets-html-origin><table><tbody><tr><th sdnum=\"0;0;@\" style='mso-number-format:\"\\@\"' data-sheets-value=\"{&quot;1&quot;:2,&quot;2&quot;:&quot;Name&quot;}\">Name</th><th sdnum=\"0;0;@\" style='mso-number-format:\"\\@\"' data-sheets-value=\"{&quot;1&quot;:2,&quot;2&quot;:&quot;Phone&quot;}\">Phone</th><th sdnum=\"0;0;@\" style='mso-number-format:\"\\@\"' data-sheets-value=\"{&quot;1&quot;:2,&quot;2&quot;:&quot;Email&quot;}\">Email</th><th sdnum=\"0;0;@\" style='mso-number-format:\"\\@\"' data-sheets-value=\"{&quot;1&quot;:2,&quot;2&quot;:&quot;Company&quot;}\">Company</th><th sdnum=\"0;0;@\" style='mso-number-format:\"\\@\"' data-sheets-value=\"{&quot;1&quot;:2,&quot;2&quot;:&quot;Address&quot;}\">Address</th><th sdnum=\"0;0;@\" style='mso-number-format:\"\\@\"' data-sheets-value=\"{&quot;1&quot;:2,&quot;2&quot;:&quot;Birthday&quot;}\">Birthday</th></tr><tr><td sdnum=\"0;0;@\" style='mso-number-format:\"\\@\"' data-sheets-value=\"{&quot;1&quot;:2,&quot;2&quot;:&quot;Ada Example&quot;}\">Ada Example</td><td sdnum=\"0;0;@\" style='mso-number-format:\"\\@\"' data-sheets-value=\"{&quot;1&quot;:2,&quot;2&quot;:&quot;+44 20 7946 0000&quot;}\">+44 20 7946 0000</td><td sdnum=\"0;0;@\" style='mso-number-format:\"\\@\"' data-sheets-value=\"{&quot;1&quot;:2,&quot;2&quot;:&quot;ada@example.org&quot;}\">ada@example.org</td><td sdnum=\"0;0;@\" style='mso-number-format:\"\\@\"' data-sheets-value=\"{&quot;1&quot;:2,&quot;2&quot;:&quot;A | B &lt;c&gt;&quot;}\">A | B &lt;c&gt;</td><td sdnum=\"0;0;@\" style='mso-number-format:\"\\@\"' data-sheets-value=\"{&quot;1&quot;:2,&quot;2&quot;:&quot;1 Example Street, Exampleton&quot;}\">1 Example Street, Exampleton</td><td sdnum=\"0;0;@\" style='mso-number-format:\"\\@\"' data-sheets-value=\"{&quot;1&quot;:2,&quot;2&quot;:&quot;05-04-1990&quot;}\">05-04-1990</td></tr></tbody></table></google-sheets-html-origin>"
+}
