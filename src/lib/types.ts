@@ -1476,6 +1476,8 @@ export interface AppleAccount {
   apple_id: string;
   /** The Apple ID has a Contacts row. */
   contacts: boolean;
+  /** The Apple ID has a Calendar row. */
+  calendar: boolean;
   /** The keychain holds a password PM can read. */
   has_password: boolean;
   /** A row is there and the password isn't (a restore, a joined vault), or Apple refused it: type a
@@ -1486,8 +1488,14 @@ export interface AppleAccount {
 /** What a link or a reconnect did: the Apple ID and its Contacts part as the account block reads it. */
 export interface LinkedApple {
   apple: AppleAccount;
-  contacts: ContactsAccount;
+  /** Null when only the calendars are linked. */
+  contacts: ContactsAccount | null;
 }
+
+/** What adding a service with the password PM already holds came to (`turn_on_icloud_calendar`,
+ *  `add_icloud_contacts`). `refused`: Apple refused that password; else PM has none. Either way the
+ *  page asks for one. */
+export type WithHeld<T> = ({ outcome: "on" } & T) | { outcome: "needs_password"; refused: boolean };
 
 /** What stopping Contacts or unlinking did to PM's copy of the password. Apple has no revoke call, so
  *  when the copy is deleted the page says to delete the password at account.apple.com too. */
@@ -1784,6 +1792,13 @@ export interface IcsFeedInfo {
   label: string;
   /** `apple` | `outlook` | `google` | `other`. */
   provider: string;
+}
+
+/** A subscription that shows what a linked iCloud calendar already shows. */
+export interface FeedDuplicate {
+  feed_id: string;
+  calendar_name: string;
+  apple_id: string;
 }
 
 // --- Shared detached-sync types (index-only connectors: Drive / OneDrive / local folders) ---
@@ -3055,7 +3070,8 @@ export interface CalendarWriteLanded {
   calendar_id: string;
 }
 
-/** The `calendar://synced` event: calendars whose events a sync or a change check just wrote. */
+/** The `calendar://synced` event: calendars whose events a sync or a change check just wrote. None
+ *  when no event was, but an account's state or a calendar's Quiet changed: read them again too. */
 export interface CalendarSynced {
   calendar_ids: string[];
 }

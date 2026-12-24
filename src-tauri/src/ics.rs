@@ -87,18 +87,7 @@ fn parse_within_capped(
     // cancelled instance still shows and a moved one renders twice (its new slot plus
     // the master's original slot). The override VEVENT itself still renders normally
     // (or, if STATUS:CANCELLED, drops out in `expand_vevent`).
-    let mut overrides: HashMap<String, HashSet<i64>> = HashMap::new();
-    for block in &blocks {
-        let Some((params, value)) = find_prop(block, "RECURRENCE-ID") else {
-            continue;
-        };
-        let uid = find(block, "UID").unwrap_or("").to_string();
-        let all_day = param(params, "VALUE") == Some("DATE")
-            || (!value.contains('T') && value.trim().len() == 8);
-        if let Some(inst) = parse_any(value, param(params, "TZID"), all_day, tz) {
-            overrides.entry(uid).or_default().insert(inst.timestamp());
-        }
-    }
+    let overrides = overridden(&blocks, tz);
 
     let mut out = Vec::new();
     for block in &blocks {
@@ -136,25 +125,193 @@ fn unfold(text: &str) -> Vec<String> {
 /// TERMINATED. A block still open at the end of the body is dropped by the `cur.take()` below, so
 /// an unterminated tail is the one signal that a cut-off feed leaves behind — the events it lost
 /// can't even be counted.
+///
+/// A component inside the event (a `VALARM`) is left out: its lines are the alarm's, not the
+/// event's, and Apple gives each alarm its own `UID`, `DESCRIPTION` and sometimes `ATTENDEE`, which
+/// would otherwise be read as the event's whenever the alarm comes first.
 fn vevents(lines: &[String]) -> (Vec<Vec<String>>, bool) {
     let mut blocks = Vec::new();
     let mut cur: Option<Vec<String>> = None;
+    let mut nested = 0usize;
     for l in lines {
         match l.as_str() {
-            "BEGIN:VEVENT" => cur = Some(Vec::new()),
+            "BEGIN:VEVENT" => {
+                cur = Some(Vec::new());
+                nested = 0;
+            }
             "END:VEVENT" => {
                 if let Some(b) = cur.take() {
                     blocks.push(b);
                 }
             }
+            l if cur.is_some() && is_prop(l, "BEGIN") => nested += 1,
+            l if cur.is_some() && is_prop(l, "END") => nested = nested.saturating_sub(1),
             _ => {
                 if let Some(b) = cur.as_mut() {
-                    b.push(l.clone());
+                    if nested == 0 {
+                        b.push(l.clone());
+                    }
                 }
             }
         }
     }
     (blocks, cur.is_none())
+}
+
+/// What a stored calendar object is to PM: whether it can be read at all, and its event's UID. Not
+/// readable means cut short (no `END:VCALENDAR`, or an event left open), not a calendar, or an event
+/// whose start PM can't parse: PM keeps the version it has rather than take the event for gone. An
+/// object with no event in it (a to-do) is readable, and simply mirrors nothing.
+pub struct ObjectFacts {
+    pub uid: Option<String>,
+    /// Event starts and ends that name a zone PM doesn't know, which are read in the user's zone.
+    pub unknown_zones: usize,
+    /// Repeating events whose rule PM can't follow: only their first occurrence is shown.
+    pub unread_rules: usize,
+}
+
+pub fn read_object(text: &str, tz: ChronoTz) -> Option<ObjectFacts> {
+    let lines = unfold(text);
+    let has = |name: &str| lines.iter().any(|l| l.eq_ignore_ascii_case(name));
+    let (blocks, terminated) = vevents(&lines);
+    if !has("BEGIN:VCALENDAR") || !has("END:VCALENDAR") || !terminated {
+        return None;
+    }
+    let starts_read = blocks.iter().all(|block| {
+        find_prop(block, "DTSTART").is_some_and(|(params, value)| {
+            let all_day = param(params, "VALUE") == Some("DATE")
+                || (!value.contains('T') && value.trim().len() == 8);
+            parse_any(value, param(params, "TZID"), all_day, tz).is_some()
+        })
+    });
+    if !starts_read {
+        return None;
+    }
+    let uid = blocks
+        .iter()
+        .find_map(|b| find(b, "UID"))
+        .filter(|u| !u.is_empty())
+        .map(str::to_string);
+    let unknown_zones = blocks
+        .iter()
+        .flat_map(|b| [find_prop(b, "DTSTART"), find_prop(b, "DTEND")])
+        .filter_map(|p| param(p?.0, "TZID"))
+        .filter(|zone| zone.parse::<ChronoTz>().is_err())
+        .count();
+    let unread_rules = blocks
+        .iter()
+        .filter(|b| b.iter().any(|l| is_prop(l, "RRULE")))
+        .filter(|b| {
+            find_prop(b, "DTSTART").is_some_and(|(params, value)| {
+                let all_day = param(params, "VALUE") == Some("DATE")
+                    || (!value.contains('T') && value.trim().len() == 8);
+                rule_set(b, tz, all_day).is_none()
+            })
+        })
+        .count();
+    Some(ObjectFacts {
+        uid,
+        unknown_zones,
+        unread_rules,
+    })
+}
+
+/// The events of many calendar objects (each a whole `VCALENDAR` of one event and its changed
+/// occurrences), between `win_start` and `win_end`, as one calendar's listing: what a CalDAV
+/// calendar mirrors. The same caps as a feed's apply **across** the objects, and `false` says
+/// something was left out. Your own entry on a guest list is marked `is_self` when its address is one
+/// of `own_addresses` (lowercased, without `mailto:`), which a feed never knows.
+pub fn parse_objects<'a>(
+    objects: impl IntoIterator<Item = &'a str>,
+    calendar_id: &str,
+    win_start: DateTime<Utc>,
+    win_end: DateTime<Utc>,
+    tz: ChronoTz,
+    own_addresses: &[String],
+) -> (Vec<CalendarEvent>, bool) {
+    let mut out: Vec<CalendarEvent> = Vec::new();
+    let mut blocks_seen = 0usize;
+    let mut complete = true;
+    for text in objects {
+        let (blocks, terminated) = vevents(&unfold(text));
+        complete &= terminated;
+        blocks_seen += blocks.len();
+        if blocks_seen > MAX_VEVENTS || out.len() >= MAX_EVENTS {
+            complete = false;
+            break;
+        }
+        let blocks: Vec<Vec<String>> = blocks.into_iter().map(mailto_attendees).collect();
+        let overrides = overridden(&blocks, tz);
+        for block in &blocks {
+            out.extend(expand_vevent(
+                block,
+                calendar_id,
+                win_start,
+                win_end,
+                tz,
+                &overrides,
+            ));
+            if out.len() >= MAX_EVENTS {
+                break;
+            }
+        }
+    }
+    if out.len() >= MAX_EVENTS {
+        out.truncate(MAX_EVENTS);
+        complete = false;
+    }
+    for event in &mut out {
+        for guest in &mut event.attendees {
+            guest.is_self = guest.email.as_deref().is_some_and(|e| {
+                let e = e.trim().to_lowercase();
+                own_addresses.contains(&e)
+            });
+        }
+    }
+    (out, complete)
+}
+
+/// An `ATTENDEE` whose value is a server's own address for the person (`urn:uuid:…`, a principal
+/// path), with the email in `EMAIL=`, written as a `mailto:` one so the guest has an address.
+fn mailto_attendees(block: Vec<String>) -> Vec<String> {
+    block
+        .into_iter()
+        .map(|line| {
+            if !is_prop(&line, "ATTENDEE") {
+                return line;
+            }
+            let Some(at) = value_colon(&line) else {
+                return line;
+            };
+            let (head, value) = (&line[..at], &line[at + 1..]);
+            if value.to_ascii_lowercase().starts_with("mailto:") {
+                return line;
+            }
+            let params = head.split_once(';').map_or("", |(_, p)| p);
+            match param(params, "EMAIL") {
+                Some(email) => format!("{head}:mailto:{email}"),
+                None => line,
+            }
+        })
+        .collect()
+}
+
+/// The instants each UID's `RECURRENCE-ID` blocks override, for [`expand_vevent`] to skip on the
+/// series master.
+fn overridden(blocks: &[Vec<String>], tz: ChronoTz) -> HashMap<String, HashSet<i64>> {
+    let mut overrides: HashMap<String, HashSet<i64>> = HashMap::new();
+    for block in blocks {
+        let Some((params, value)) = find_prop(block, "RECURRENCE-ID") else {
+            continue;
+        };
+        let uid = find(block, "UID").unwrap_or("").to_string();
+        let all_day = param(params, "VALUE") == Some("DATE")
+            || (!value.contains('T') && value.trim().len() == 8);
+        if let Some(inst) = parse_any(value, param(params, "TZID"), all_day, tz) {
+            overrides.entry(uid).or_default().insert(inst.timestamp());
+        }
+    }
+    overrides
 }
 
 /// Turn one VEVENT into its in-window occurrences (one for a single event, many for a
@@ -204,12 +361,19 @@ fn expand_vevent(
         .or_else(|| dur.and_then(|d| start_anchor.checked_add_signed(d)))
         .unwrap_or(start_anchor);
 
-    let mut starts: Vec<DateTime<Utc>> = if block.iter().any(|l| is_prop(l, "RRULE")) {
-        expand_rrule(block, win_start, win_end, tz, all_day)
-    } else if start_anchor <= win_end && effective_end >= win_start {
-        vec![start_anchor]
+    // A series PM can't expand still shows its first occurrence, which DTSTART always names.
+    let expanded = if block.iter().any(|l| is_prop(l, "RRULE")) {
+        match rule_set(block, tz, all_day) {
+            Some(set) => Some(occurrences(set, win_start, win_end, tz, all_day)),
+            None => first_is_out(block, start_anchor, tz, all_day).then(Vec::new),
+        }
     } else {
-        Vec::new()
+        None
+    };
+    let mut starts: Vec<DateTime<Utc>> = match expanded {
+        Some(starts) => starts,
+        None if start_anchor <= win_end && effective_end >= win_start => vec![start_anchor],
+        None => Vec::new(),
     };
 
     // Drop occurrences the series' own RECURRENCE-ID overrides have moved/cancelled — but only
@@ -235,12 +399,23 @@ fn expand_vevent(
         }
         .to_string(),
     );
-    let organizer = find_prop(block, "ORGANIZER").map(|(params, val)| {
-        param(params, "CN").map(unescape).unwrap_or_else(|| {
-            val.trim_start_matches("mailto:")
-                .trim_start_matches("MAILTO:")
-                .to_string()
-        })
+    let organizer = find_prop(block, "ORGANIZER").and_then(|(params, val)| {
+        let address = val
+            .trim_start_matches("mailto:")
+            .trim_start_matches("MAILTO:");
+        // A server's own address for the person (iCloud's principal path, a `urn:uuid:`) names nobody
+        // to a reader; their email may be beside it.
+        let servers_own = address.starts_with('/')
+            || ["urn:", "http:", "https:"].iter().any(|scheme| {
+                address
+                    .get(..scheme.len())
+                    .is_some_and(|head| head.eq_ignore_ascii_case(scheme))
+            });
+        param(params, "CN")
+            .map(unescape)
+            .filter(|name| !name.trim().is_empty())
+            .or_else(|| (!servers_own).then(|| address.to_string()))
+            .or_else(|| param(params, "EMAIL").map(str::to_string))
     });
     let attendees = ics_attendees(block);
     let has_rrule = block.iter().any(|l| is_prop(l, "RRULE"));
@@ -314,22 +489,11 @@ fn expand_vevent(
         .collect()
 }
 
-/// Expand an `RRULE` to its UTC occurrence-starts within the window. Feeds the
-/// DTSTART/RRULE/EXRULE/EXDATE/RDATE lines to `rrule` so it resolves the timezone and DST
-/// itself; a floating DTSTART is first pinned to the user's zone so it doesn't fall
-/// back to the machine's. A parse failure retries with the DTSTART pinned to its
-/// resolved UTC instant (so a DST-ambiguous DTSTART doesn't drop the whole series),
-/// and only then degrades to "no occurrences".
-///
-/// An `all_day` series is re-anchored on the way out, so its occurrences land in the same
-/// value space as every other all-day start (see the mapping at the tail).
-fn expand_rrule(
-    block: &[String],
-    win_start: DateTime<Utc>,
-    win_end: DateTime<Utc>,
-    tz: ChronoTz,
-    all_day: bool,
-) -> Vec<DateTime<Utc>> {
+/// A repeating block's rule as `rrule` takes it, or `None` for one PM can't follow (the caller then
+/// shows its first occurrence). The lines go through [`rrule_spec`], so the crate meets no zone or
+/// date form of the block's own; a spec it still refuses is retried with the DTSTART pinned to its
+/// UTC instant, for a DTSTART in a DST gap or overlap, which the crate won't place.
+fn rule_set(block: &[String], tz: ChronoTz, all_day: bool) -> Option<rrule::RRuleSet> {
     // Only expand a day-or-coarser FREQ. Sub-daily frequencies (SECONDLY/MINUTELY/
     // HOURLY) — or an unrecognisable rule — force the iterator to walk a huge number
     // of pre-window occurrences before reaching the agenda window (a CPU hang on sync
@@ -337,28 +501,35 @@ fn expand_rrule(
     // meaningless in a day-level agenda. Allowlist, not denylist, so an unknown or
     // future sub-daily pattern is refused rather than risked.
     if !rrule_freq_is_expandable(block) {
-        return Vec::new();
+        return None;
     }
 
     // With the block's EXRULEs when they're safe to walk, then without: EXRULEs the crate can't take
-    // (an UNTIL of the wrong type, say) cost the series only the dates they'd exclude, never the
-    // whole series.
+    // cost the series only the dates they'd exclude, never the whole series.
     let exrule_choices: &[bool] = if exrules_are_walkable(block) {
         &[true, false]
     } else {
         &[false]
     };
-    let Some(set) = exrule_choices.iter().find_map(|&with_exrules| {
-        build_rrule_spec(block, tz, with_exrules)
-            .parse::<rrule::RRuleSet>()
-            .ok()
-            .or_else(|| {
-                rrule_spec_utc_fallback(block, tz, with_exrules).and_then(|s| s.parse().ok())
-            })
-    }) else {
-        return Vec::new();
-    };
+    exrule_choices.iter().find_map(|&with_exrules| {
+        [false, true].iter().find_map(|&pinned| {
+            rrule_spec(block, tz, all_day, with_exrules, pinned)?
+                .parse()
+                .ok()
+        })
+    })
+}
 
+/// A rule's UTC occurrence-starts within the window. An `all_day` series is re-anchored on the way
+/// out, so its occurrences land in the same value space as every other all-day start (see the
+/// mapping at the tail).
+fn occurrences(
+    set: rrule::RRuleSet,
+    win_start: DateTime<Utc>,
+    win_end: DateTime<Utc>,
+    tz: ChronoTz,
+    all_day: bool,
+) -> Vec<DateTime<Utc>> {
     let after = win_start.with_timezone(&rrule::Tz::UTC);
     let before = win_end.with_timezone(&rrule::Tz::UTC);
     // Cap returned occurrences by the window span with generous headroom for a daily
@@ -396,9 +567,10 @@ const MAX_TIMES_PER_DAY: usize = 24;
 
 /// Whether one RRULE or EXRULE line is safe to walk from a DTSTART far before the window: a
 /// day-or-coarser FREQ (DAILY/WEEKLY/MONTHLY/YEARLY) making at most [`MAX_TIMES_PER_DAY`] starts a
-/// day. See `expand_rrule` for why this is an allowlist.
+/// day. See `rule_set` for why this is an allowlist.
 fn rule_is_walkable(line: &str) -> bool {
-    let value = line.split_once(':').map_or("", |(_, v)| v);
+    // Read where the expansion reads it: a rule hidden behind a quoted ":" would pass as another one.
+    let value = value_colon(line).map_or("", |at| &line[at + 1..]);
     let part = |name: &str| {
         value.split(';').find_map(|p| {
             let (k, v) = p.split_once('=')?;
@@ -434,73 +606,148 @@ fn exrules_are_walkable(block: &[String]) -> bool {
         && exrules.iter().all(|l| rule_is_walkable(l))
 }
 
-/// The DTSTART/RRULE/EXDATE/RDATE lines joined for `rrule`, and the EXRULEs when `with_exrules`,
-/// pinning a *floating* DTSTART (timed, no `Z`, no `TZID`) to the user's zone so `rrule` resolves it
-/// like `parse_any` does — not in the machine's local zone. EXRULE is honoured because the crate's
-/// `exrule` feature is on; without it the crate dropped the line and the occurrences it excludes
-/// showed up.
-fn build_rrule_spec(block: &[String], tz: ChronoTz, with_exrules: bool) -> String {
-    block
-        .iter()
-        .map(|l| canonical_prop_line(l))
-        .filter(|l| {
-            is_prop(l, "DTSTART")
-                || is_prop(l, "RRULE")
-                || (with_exrules && is_prop(l, "EXRULE"))
-                || is_prop(l, "EXDATE")
-                || is_prop(l, "RDATE")
-        })
-        .map(|l| pin_floating_dtstart(&l, tz))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// If `line` is a floating (timed, no `Z`, no `TZID`) DTSTART, add `;TZID=<user zone>`;
-/// otherwise return it unchanged.
-fn pin_floating_dtstart(line: &str, tz: ChronoTz) -> String {
-    if !is_prop(line, "DTSTART") {
-        return line.to_string();
-    }
-    let Some(colon) = line.find(':') else {
-        return line.to_string();
-    };
-    let (head, value) = (&line[..colon], &line[colon + 1..]);
-    let is_timed = value.contains('T');
-    let has_z = value.trim_end().ends_with('Z');
-    let has_tzid = head.to_ascii_uppercase().contains("TZID=");
-    if is_timed && !has_z && !has_tzid {
-        format!("{head};TZID={}:{value}", tz.name())
-    } else {
-        line.to_string()
-    }
-}
-
-/// A fallback spec whose DTSTART is pinned to its resolved UTC instant, for the rare
-/// DTSTART that lands in a DST gap and makes the primary parse fail. Loses cross-DST
-/// wall-clock stability but keeps the series instead of dropping it entirely.
-fn rrule_spec_utc_fallback(block: &[String], tz: ChronoTz, with_exrules: bool) -> Option<String> {
+/// The block's repeat, written again for `rrule` (its DTSTART, RRULE, EXDATE and RDATE lines, and the
+/// EXRULEs when `with_exrules`) with every date in it already read by PM's own rules
+/// ([`parse_any`]). The crate refuses a whole rule over one zone name it doesn't know, a quoted one,
+/// or an UNTIL that isn't in UTC, and reads a time with no zone in this computer's zone rather than
+/// the user's; so it is never handed the block's own words for a date:
+///
+/// - **DTSTART** keeps its wall time and its zone, so a series stays at 09:00 across a clock change:
+///   the user's zone for a floating time or a zone PM doesn't know. `pinned` writes it as its UTC
+///   instant instead (see [`rule_set`]), which loses that but keeps the series.
+/// - **EXDATE, RDATE and UNTIL** are instants, or dates for an all-day series ([`rule_date`]).
+fn rrule_spec(
+    block: &[String],
+    tz: ChronoTz,
+    all_day: bool,
+    with_exrules: bool,
+    pinned: bool,
+) -> Option<String> {
     let (params, value) = find_prop(block, "DTSTART")?;
-    let all_day =
-        param(params, "VALUE") == Some("DATE") || (!value.contains('T') && value.trim().len() == 8);
-    let anchor = parse_any(value, param(params, "TZID"), all_day, tz)?;
-    let dtstart = if all_day {
-        format!(
-            "DTSTART;VALUE=DATE:{}",
-            anchor.with_timezone(&tz).format("%Y%m%d")
-        )
-    } else {
-        format!("DTSTART:{}", anchor.format("%Y%m%dT%H%M%SZ"))
+    let value = value.trim();
+    let zone = series_zone(params, value, all_day, tz);
+    let written = |at: DateTime<Utc>| {
+        if all_day {
+            at.with_timezone(&tz).format("%Y%m%d").to_string()
+        } else {
+            at.format("%Y%m%dT%H%M%SZ").to_string()
+        }
     };
-    let rest = block.iter().map(|l| canonical_prop_line(l)).filter(|l| {
-        ["RRULE", "EXDATE", "RDATE"].iter().any(|p| is_prop(l, p))
-            || (with_exrules && is_prop(l, "EXRULE"))
-    });
-    Some(
-        std::iter::once(dtstart)
-            .chain(rest)
-            .collect::<Vec<_>>()
-            .join("\n"),
-    )
+    let mut lines = vec![if all_day || pinned || value.ends_with('Z') {
+        let anchor = written(parse_any(value, None, all_day, zone)?);
+        let kind = if all_day { ";VALUE=DATE" } else { "" };
+        format!("DTSTART{kind}:{anchor}")
+    } else {
+        format!("DTSTART;TZID={}:{value}", zone.name())
+    }];
+    for name in ["RRULE", "EXRULE"] {
+        if name == "EXRULE" && !with_exrules {
+            continue;
+        }
+        for (_, rule) in find_props(block, name) {
+            let parts: Vec<String> = rule
+                .split(';')
+                .map(|part| match until_of(part, all_day, zone) {
+                    Some(until) => format!("UNTIL={}", written(until)),
+                    None => part.to_string(),
+                })
+                .collect();
+            lines.push(format!("{name}:{}", parts.join(";")));
+        }
+    }
+    for name in ["EXDATE", "RDATE"] {
+        let dates: Vec<String> = rule_dates(block, name, all_day, zone)
+            .into_iter()
+            .map(written)
+            .collect();
+        if !dates.is_empty() {
+            lines.push(format!("{name}:{}", dates.join(",")));
+        }
+    }
+    Some(lines.join("\n"))
+}
+
+/// The zone a series' wall times are in: its DTSTART's, or the user's for an all-day or floating one
+/// and for a zone PM doesn't know, as [`parse_any`] reads them.
+fn series_zone(params: &str, value: &str, all_day: bool, tz: ChronoTz) -> ChronoTz {
+    if all_day {
+        tz
+    } else if value.trim().ends_with('Z') {
+        ChronoTz::UTC
+    } else {
+        param(params, "TZID")
+            .and_then(|t| t.parse().ok())
+            .unwrap_or(tz)
+    }
+}
+
+/// One date of an EXDATE, RDATE or UNTIL, in a series whose own times are in `zone`: as
+/// [`parse_any`] reads it, with the series' zone for a date that names none PM knows. An all-day
+/// series takes the day out of whatever form it is given in, a timed one a bare date as its midnight,
+/// and a PERIOD counts from its start.
+fn rule_date(
+    value: &str,
+    tzid: Option<&str>,
+    all_day: bool,
+    zone: ChronoTz,
+) -> Option<DateTime<Utc>> {
+    let v = value.split('/').next()?.trim();
+    if !all_day {
+        return if v.contains('T') {
+            parse_any(v, tzid, false, zone)
+        } else {
+            parse_any(&format!("{v}T000000"), tzid, false, zone)
+        };
+    }
+    // Midnight UTC is how some calendars write a bare date, so its day is the day it says; any other
+    // instant is a local midnight in UTC, and its day is the user's.
+    if v.contains('T') && v.ends_with('Z') && !v.ends_with("T000000Z") {
+        let at = parse_any(v, None, false, zone)?;
+        return all_day_anchor(at.with_timezone(&zone).date_naive(), zone);
+    }
+    parse_any(v.get(..8)?, None, true, zone)
+}
+
+/// Every date the block's `name` lines (EXDATE or RDATE) hold; one PM can't read is left out.
+fn rule_dates(block: &[String], name: &str, all_day: bool, zone: ChronoTz) -> Vec<DateTime<Utc>> {
+    find_props(block, name)
+        .into_iter()
+        .flat_map(|(params, value)| {
+            let tzid = param(params, "TZID");
+            value
+                .split(',')
+                .filter_map(|v| rule_date(v, tzid, all_day, zone))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The end an `UNTIL=…` part of a rule names (`None` for another part, or one PM can't read). RFC
+/// 5545 has it in UTC for a timed series; a file that gives a bare date means the whole of that day.
+fn until_of(part: &str, all_day: bool, zone: ChronoTz) -> Option<DateTime<Utc>> {
+    let (key, value) = part.split_once('=')?;
+    if !key.trim().eq_ignore_ascii_case("UNTIL") {
+        return None;
+    }
+    let value = value.trim();
+    if all_day || value.contains('T') {
+        rule_date(value, None, all_day, zone)
+    } else {
+        parse_any(&format!("{value}T235959"), None, false, zone)
+    }
+}
+
+/// Whether a series whose rule PM can't follow has no first occurrence to show either: it was taken
+/// out, or the rule ends before it starts (which the crate refuses, and is a series with nothing in
+/// it).
+fn first_is_out(block: &[String], start: DateTime<Utc>, tz: ChronoTz, all_day: bool) -> bool {
+    let zone = find_prop(block, "DTSTART").map_or(tz, |(p, v)| series_zone(p, v, all_day, tz));
+    rule_dates(block, "EXDATE", all_day, zone).contains(&start)
+        || find_props(block, "RRULE")
+            .iter()
+            .flat_map(|(_, rule)| rule.split(';'))
+            .filter_map(|part| until_of(part, all_day, zone))
+            .any(|until| until < start)
 }
 
 /// Parse an RFC 5545 DURATION value (`P1DT2H`, `-PT30M`, `P2W`) to a `chrono::Duration`.
@@ -660,15 +907,8 @@ fn series_start(params: &str, value: &str, all_day: bool, tz: ChronoTz) -> Optio
             .ok()
             .map(SeriesStart::AllDay);
     }
-    let (wall, zone) = match v.strip_suffix('Z') {
-        Some(utc) => (utc, ChronoTz::UTC),
-        None => (
-            v,
-            param(params, "TZID")
-                .and_then(|t| t.parse::<ChronoTz>().ok())
-                .unwrap_or(tz),
-        ),
-    };
+    let zone = series_zone(params, v, false, tz);
+    let wall = v.strip_suffix('Z').unwrap_or(v);
     let local = NaiveDateTime::parse_from_str(wall, "%Y%m%dT%H%M%S").ok()?;
     Some(SeriesStart::Timed { local, zone })
 }
@@ -716,7 +956,7 @@ fn find_props<'a>(block: &'a [String], name: &str) -> Vec<(&'a str, &'a str)> {
     block
         .iter()
         .filter_map(|line| {
-            let colon = line.find(':')?;
+            let colon = value_colon(line)?;
             let (head, value) = (&line[..colon], &line[colon + 1..]);
             let (prop, params) = match head.find(';') {
                 Some(i) => (&head[..i], &head[i + 1..]),
@@ -727,10 +967,30 @@ fn find_props<'a>(block: &'a [String], name: &str) -> Vec<(&'a str, &'a str)> {
         .collect()
 }
 
+/// Where `wanted` first stands outside a quoted parameter value. Quotes that never close are no
+/// quotes: the first `wanted` anywhere is the one.
+fn unquoted(s: &str, wanted: char) -> Option<usize> {
+    let mut quoted = false;
+    for (i, c) in s.char_indices() {
+        if c == '"' {
+            quoted = !quoted;
+        } else if c == wanted && !quoted {
+            return Some(i);
+        }
+    }
+    s.find(wanted).filter(|_| quoted)
+}
+
+/// Where a property's value starts: the first `:` outside a quoted parameter (`CN="Me: home"`), or
+/// the first of all when every one is inside quotes.
+fn value_colon(line: &str) -> Option<usize> {
+    unquoted(line, ':').or_else(|| line.find(':'))
+}
+
 /// The (parameters, value) of property `name`: `NAME;p=v:value` → `("p=v", "value")`.
 fn find_prop<'a>(block: &'a [String], name: &str) -> Option<(&'a str, &'a str)> {
     block.iter().find_map(|line| {
-        let colon = line.find(':')?;
+        let colon = value_colon(line)?;
         let (head, value) = (&line[..colon], &line[colon + 1..]);
         let (prop, params) = match head.find(';') {
             Some(i) => (&head[..i], &head[i + 1..]),
@@ -755,26 +1015,23 @@ fn is_prop(line: &str, name: &str) -> bool {
     }
 }
 
-/// `line` with its property NAME upper-cased; parameters and value untouched (a `TZID=Europe/London`
-/// value IS case-sensitive, so only the name may be folded).
-///
-/// Load-bearing, not cosmetic: the `rrule` crate parses the spec string we hand it and does NOT
-/// share RFC 5545's case-insensitivity. Finding a lowercase feed's `rrule:` without canonicalising
-/// it would only trade a silently-dropped event for a rejected spec — so recognition and
-/// normalisation have to travel together.
-fn canonical_prop_line(line: &str) -> String {
-    match line.find([';', ':']) {
-        Some(i) => format!("{}{}", line[..i].to_ascii_uppercase(), &line[i..]),
-        None => line.to_string(),
-    }
-}
-
-/// A named parameter from a property's parameter string (`TZID=Europe/London`).
+/// A named parameter from a property's parameter string (`TZID=Europe/London`), without the quotes a
+/// value with a `;`, `:` or `,` in it is wrapped in (and any other value may be).
 fn param<'a>(params: &'a str, key: &str) -> Option<&'a str> {
-    params.split(';').find_map(|p| {
-        let (k, v) = p.split_once('=')?;
-        k.eq_ignore_ascii_case(key).then_some(v)
-    })
+    let mut rest = params;
+    loop {
+        let end = unquoted(rest, ';');
+        let one = &rest[..end.unwrap_or(rest.len())];
+        if let Some((k, v)) = one.split_once('=') {
+            if k.eq_ignore_ascii_case(key) {
+                return Some(match v.strip_prefix('"') {
+                    Some(inner) => inner.split('"').next().unwrap_or(inner),
+                    None => v,
+                });
+            }
+        }
+        rest = &rest[end? + 1..];
+    }
 }
 
 /// ICS `ATTENDEE` lines → the shared [`Attendee`] shape (empty when the VEVENT lists none).
@@ -874,9 +1131,9 @@ mod tests {
     #[test]
     fn a_lowercase_rrule_still_expands() {
         // Recognising a lowercase `rrule:` is only half of it: the `rrule` crate parses the spec we
-        // hand it and does NOT share RFC 5545's case-insensitivity, so finding the property without
-        // canonicalising its name would just trade a dropped event for a rejected spec — one
-        // instance instead of the series, which is the quieter of the two failures.
+        // hand it and does NOT share RFC 5545's case-insensitivity, so finding the property and
+        // handing it over under the feed's own name would just trade a dropped event for a rejected
+        // spec — one instance instead of the series, which is the quieter of the two failures.
         let feed = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nuid:r\r\nsummary:Weekly\r\n\
                     dtstart:20260601T090000Z\r\nrrule:FREQ=WEEKLY;COUNT=3\r\nEND:VEVENT\r\n\
                     END:VCALENDAR";
@@ -902,10 +1159,14 @@ mod tests {
         ));
         assert!(!is_prop("DTSTARTX:20260601", "DTSTART"));
         assert!(!is_prop("DTSTART", "DTSTART"), "a bare name has no value");
-        // The name folds; a TZID VALUE must not (Europe/London is case-sensitive).
+        // What the crate is handed has the names as it knows them (it doesn't fold their case).
+        let lines = block(&[
+            "dtstart;tzid=Europe/London:20260601T090000",
+            "rrule:FREQ=DAILY",
+        ]);
         assert_eq!(
-            canonical_prop_line("dtstart;TZID=Europe/London:20260601T090000"),
-            "DTSTART;TZID=Europe/London:20260601T090000"
+            rrule_spec(&lines, ChronoTz::UTC, false, true, false).as_deref(),
+            Some("DTSTART;TZID=Europe/London:20260601T090000\nRRULE:FREQ=DAILY")
         );
     }
 
@@ -987,6 +1248,41 @@ mod tests {
         let (s, e) = window();
         let events = parse_feed_within(feed, "f", s, e, ChronoTz::UTC);
         assert!(events.is_empty(), "sub-daily recurrence should be skipped");
+        // The same rule behind a quoted parameter that spells a harmless one: the guard and the
+        // expansion must read the same value.
+        let hidden = feed.replace(
+            "RRULE:FREQ=SECONDLY",
+            "RRULE;X-A=\"a:FREQ=DAILY;\":FREQ=SECONDLY",
+        );
+        assert!(parse_feed_within(&hidden, "f", s, e, ChronoTz::UTC).is_empty());
+    }
+
+    /// An all-day series whose EXDATE or UNTIL is midnight UTC means the day written, wherever the user
+    /// is; a local midnight written in UTC means the user's day.
+    #[test]
+    fn an_all_day_series_reads_midnight_utc_as_the_day_it_says() {
+        use chrono_tz::America::New_York;
+        let days = |rule: &str, exdate: &str| {
+            let feed = format!(
+                "BEGIN:VEVENT\nUID:x\nSUMMARY:Leave\nDTSTART;VALUE=DATE:20261102\n\
+                 DTEND;VALUE=DATE:20261103\n{rule}\n{exdate}\nEND:VEVENT"
+            );
+            let (s, e) = (
+                Utc.with_ymd_and_hms(2026, 11, 1, 0, 0, 0).unwrap(),
+                Utc.with_ymd_and_hms(2026, 12, 1, 0, 0, 0).unwrap(),
+            );
+            let events = parse_feed_within(&feed, "f", s, e, New_York);
+            events
+                .into_iter()
+                .map(|ev| ev.start[..10].to_string())
+                .collect::<Vec<_>>()
+        };
+        let four = ["2026-11-02", "2026-11-03", "2026-11-05", "2026-11-06"];
+        for exdate in ["EXDATE:20261104T000000Z", "EXDATE:20261104T050000Z"] {
+            assert_eq!(days("RRULE:FREQ=DAILY;COUNT=5", exdate), four, "{exdate}");
+            let until = "RRULE:FREQ=DAILY;UNTIL=20261106T000000Z";
+            assert_eq!(days(until, exdate), four, "{exdate}, UNTIL");
+        }
     }
 
     #[test]
@@ -1449,13 +1745,253 @@ mod tests {
         let every_minute = (0..60).map(|n| n.to_string()).collect::<Vec<_>>().join(",");
         for unwalkable in [
             "EXRULE:FREQ=SECONDLY".to_string(),
+            "EXRULE;X-A=\"a:FREQ=DAILY;\":FREQ=SECONDLY".to_string(),
             format!("EXRULE:FREQ=DAILY;BYHOUR=0,1,2,3;BYMINUTE={every_minute}"),
-            // A floating UNTIL on a floating start is RFC 5545's own form, and the crate refuses it.
-            "EXRULE:FREQ=WEEKLY;BYDAY=SA,SU;UNTIL=20261231T090000".to_string(),
+            "EXRULE:FREQ=WEEKLY;BYDAY=XX".to_string(),
         ] {
             let feed = feed.replace("EXRULE:FREQ=WEEKLY;BYDAY=SA,SU", &unwalkable);
-            let feed = feed.replace("DTSTART:20261005T090000Z", "DTSTART:20261005T090000");
             assert_eq!(count(&feed), 14, "{unwalkable}");
+        }
+        // A floating UNTIL on a floating start is RFC 5545's own form. The crate refuses it, so PM
+        // writes it as an instant.
+        let floating = feed
+            .replace("BYDAY=SA,SU", "BYDAY=SA,SU;UNTIL=20261231T090000")
+            .replace("DTSTART:20261005T090000Z", "DTSTART:20261005T090000");
+        assert_eq!(count(&floating), 10);
+    }
+
+    /// The starts a one-VEVENT feed expands to in November and December 2026, for a user in `tz`.
+    fn starts_of(lines: &[&str], tz: ChronoTz) -> Vec<String> {
+        let feed = format!("BEGIN:VEVENT\nUID:q\n{}\nEND:VEVENT", lines.join("\n"));
+        let s = Utc.with_ymd_and_hms(2026, 11, 1, 0, 0, 0).unwrap();
+        let e = Utc.with_ymd_and_hms(2026, 12, 31, 0, 0, 0).unwrap();
+        parse_feed_within(&feed, "f", s, e, tz)
+            .into_iter()
+            .map(|ev| ev.start)
+            .collect()
+    }
+
+    /// A repeating event whose dates PM reads another way than the `rrule` crate does still shows:
+    /// a zone that isn't IANA's (Outlook and Exchange write Windows names), a quoted one, an
+    /// exception in another zone's name. Each used to make the crate refuse the rule, and the whole
+    /// series vanished from a listing that called itself complete.
+    #[test]
+    fn a_series_with_a_zone_pm_does_not_know_keeps_its_occurrences() {
+        let berlin = chrono_tz::Europe::Berlin;
+        // 09:00 in Berlin's winter is 08:00 UTC. The second of three is taken out.
+        let want = ["2026-11-02T08:00:00Z", "2026-11-16T08:00:00Z"];
+        for (start, exception) in [
+            (
+                "DTSTART;TZID=W. Europe Standard Time:20261102T090000",
+                "EXDATE;TZID=W. Europe Standard Time:20261109T090000",
+            ),
+            (
+                "DTSTART;TZID=Europe/Berlin:20261102T090000",
+                "EXDATE;TZID=W. Europe Standard Time:20261109T090000",
+            ),
+            (
+                "DTSTART;TZID=\"Europe/Berlin\":20261102T090000",
+                "EXDATE;TZID=\"Europe/Berlin\":20261109T090000",
+            ),
+            (
+                "DTSTART;TZID=\"W. Europe Standard Time\":20261102T090000",
+                "EXDATE:20261109T080000Z",
+            ),
+            // No zone at all: the user's, for the exception as for the start, whatever this
+            // computer's is.
+            ("DTSTART:20261102T090000", "EXDATE:20261109T090000"),
+        ] {
+            assert_eq!(
+                starts_of(&[start, "RRULE:FREQ=WEEKLY;COUNT=3", exception], berlin),
+                want,
+                "{start} {exception}"
+            );
+        }
+        // An exception with no zone is read in the series' own, not the user's.
+        assert_eq!(
+            starts_of(
+                &[
+                    "DTSTART;TZID=Asia/Tokyo:20261102T090000",
+                    "RRULE:FREQ=WEEKLY;COUNT=2",
+                    "EXDATE:20261109T090000"
+                ],
+                berlin
+            ),
+            ["2026-11-02T00:00:00Z"]
+        );
+        // The series keeps its wall time when the clocks change: 09:00 in Berlin's summer is 07:00
+        // UTC, and it starts there.
+        assert_eq!(
+            starts_of(
+                &[
+                    "DTSTART;TZID=W. Europe Standard Time:20261019T090000",
+                    "RRULE:FREQ=WEEKLY;COUNT=3"
+                ],
+                berlin
+            ),
+            ["2026-11-02T08:00:00Z"]
+        );
+        // An added date in such a zone is kept too, and one given as a period by its start.
+        assert_eq!(
+            starts_of(
+                &[
+                    "DTSTART;TZID=W. Europe Standard Time:20261102T090000",
+                    "RRULE:FREQ=WEEKLY;COUNT=1",
+                    "RDATE;TZID=W. Europe Standard Time:20261104T090000",
+                    "RDATE;VALUE=PERIOD:20261105T080000Z/PT1H"
+                ],
+                berlin
+            ),
+            [
+                "2026-11-02T08:00:00Z",
+                "2026-11-04T08:00:00Z",
+                "2026-11-05T08:00:00Z"
+            ]
+        );
+    }
+
+    /// RFC 5545 wants a timed series' UNTIL in UTC, and the crate insists; real files write a date
+    /// (that whole day counts) or a time with no `Z` (the series' own zone).
+    #[test]
+    fn an_until_that_is_a_date_or_has_no_z_ends_the_series_where_it_says() {
+        let paris = chrono_tz::Europe::Paris;
+        let start = "DTSTART;TZID=Europe/Paris:20261102T090000";
+        for until in ["20261104", "20261104T090000", "20261104T080000Z"] {
+            let rule = format!("RRULE:FREQ=DAILY;UNTIL={until}");
+            assert_eq!(
+                starts_of(&[start, &rule], paris),
+                [
+                    "2026-11-02T08:00:00Z",
+                    "2026-11-03T08:00:00Z",
+                    "2026-11-04T08:00:00Z"
+                ],
+                "{until}"
+            );
+        }
+        // An all-day series ends on its date, whatever form that is given in.
+        for until in ["20261104", "20261104T000000Z", "20261104T235959"] {
+            let rule = format!("RRULE:FREQ=DAILY;UNTIL={until}");
+            assert_eq!(
+                starts_of(
+                    &[
+                        "DTSTART;VALUE=DATE:20261102",
+                        &rule,
+                        "EXDATE;VALUE=DATE:20261103"
+                    ],
+                    paris
+                ),
+                ["2026-11-02", "2026-11-04"],
+                "{until}"
+            );
+        }
+        // One that ends before it starts has no occurrence, and isn't given one.
+        assert!(starts_of(&[start, "RRULE:FREQ=DAILY;UNTIL=20261001T000000Z"], paris).is_empty());
+    }
+
+    /// A rule PM can't follow still has its first occurrence, which is shown (and counted for the
+    /// log); before, the event was silently missing.
+    #[test]
+    fn a_rule_pm_cannot_follow_shows_the_first_occurrence() {
+        let start = "DTSTART:20261102T090000Z";
+        let first = ["2026-11-02T09:00:00Z"];
+        for rule in [
+            "RRULE:FREQ=WEEKLY;BYDAY=XX",
+            "RRULE:FREQ=WEEKLY;X-ODD=1",
+            "RRULE:FREQ=HOURLY",
+        ] {
+            assert_eq!(
+                starts_of(&[start, rule], ChronoTz::UTC),
+                first,
+                "{rule} shows its first"
+            );
+            let object = format!(
+                "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:q\n{start}\n{rule}\nEND:VEVENT\nEND:VCALENDAR"
+            );
+            let facts = read_object(&object, ChronoTz::UTC).unwrap();
+            assert_eq!(facts.unread_rules, 1, "{rule} is counted");
+        }
+        // Unless that one was taken out.
+        assert!(starts_of(
+            &[
+                start,
+                "RRULE:FREQ=WEEKLY;BYDAY=XX",
+                "EXDATE:20261102T090000Z"
+            ],
+            ChronoTz::UTC
+        )
+        .is_empty());
+        let fine = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:q\nDTSTART:20261102T090000Z\n\
+                    RRULE:FREQ=WEEKLY\nEND:VEVENT\nEND:VCALENDAR";
+        assert_eq!(
+            read_object(fine, ChronoTz::UTC).unwrap().unread_rules,
+            0,
+            "an ordinary rule isn't"
+        );
+    }
+
+    /// A parameter's quotes are its wrapping: they aren't part of the value, and a `;` or `:` inside
+    /// them ends nothing.
+    #[test]
+    fn a_quoted_parameter_is_read_whole_and_without_its_quotes() {
+        assert_eq!(
+            param("CN=\"Smith; Jo\";PARTSTAT=ACCEPTED", "PARTSTAT"),
+            Some("ACCEPTED")
+        );
+        assert_eq!(
+            param("CN=\"Smith; Jo\";PARTSTAT=ACCEPTED", "CN"),
+            Some("Smith; Jo")
+        );
+        assert_eq!(param("TZID=\"Europe/Paris\"", "tzid"), Some("Europe/Paris"));
+        assert_eq!(param("CN=Ada Lovelace", "CN"), Some("Ada Lovelace"));
+        // Quotes that never close are read as they were: nothing after them is lost.
+        assert_eq!(param("CN=\"Jo;ROLE=CHAIR", "ROLE"), Some("CHAIR"));
+        assert_eq!(param("CN=Jo", "ROLE"), None);
+
+        let guests = ics_attendees(&block(&[
+            "ATTENDEE;CN=\"Jo: home\";PARTSTAT=DECLINED:mailto:jo@example.org",
+        ]));
+        assert_eq!(guests[0].name.as_deref(), Some("Jo: home"));
+        assert_eq!(guests[0].email.as_deref(), Some("jo@example.org"));
+        assert_eq!(guests[0].response.as_deref(), Some("declined"));
+        // 09:00 in Paris, whoever is reading.
+        assert_eq!(
+            starts_of(
+                &["DTSTART;TZID=\"Europe/Paris\":20261102T090000"],
+                ChronoTz::UTC
+            ),
+            ["2026-11-02T08:00:00Z"]
+        );
+    }
+
+    /// The organiser is a name or an address, never a server's own path for the person.
+    #[test]
+    fn an_organizer_known_only_by_a_server_path_is_not_shown_as_one() {
+        let organizer = |line: &str| {
+            let feed = format!("BEGIN:VEVENT\nUID:o\nDTSTART:20260615T090000Z\n{line}\nEND:VEVENT");
+            let (s, e) = window();
+            parse_feed_within(&feed, "f", s, e, ChronoTz::UTC)
+                .remove(0)
+                .organizer
+        };
+        for (line, want) in [
+            (
+                "ORGANIZER;CN=\"Jo: home\":mailto:jo@example.org",
+                Some("Jo: home"),
+            ),
+            ("ORGANIZER:mailto:jo@example.org", Some("jo@example.org")),
+            ("ORGANIZER:jo@example.org", Some("jo@example.org")),
+            (
+                "ORGANIZER;EMAIL=jo@example.org:/1234/principal/",
+                Some("jo@example.org"),
+            ),
+            (
+                "ORGANIZER;CN=\"\":mailto:jo@example.org",
+                Some("jo@example.org"),
+            ),
+            ("ORGANIZER:/1234/principal/", None),
+            ("ORGANIZER:urn:uuid:1234", None),
+        ] {
+            assert_eq!(organizer(line).as_deref(), want, "{line}");
         }
     }
 
@@ -1630,5 +2166,113 @@ mod tests {
         assert!(!got[0].is_self);
         assert!(!got[0].organizer);
         assert!(!got[0].optional, "CHAIR is required, not optional");
+    }
+
+    /// An alarm's lines are the alarm's: Apple writes a UID, a description and sometimes a guest on
+    /// each, and one listed before the event's own properties must not be read as the event's.
+    #[test]
+    fn an_alarm_inside_an_event_is_not_the_event() {
+        let text = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nBEGIN:VALARM\r\nUID:alarm-1\r\n\
+                    DESCRIPTION:Reminder\r\nDURATION:PT5M\r\nATTENDEE:mailto:alarm@example.org\r\n\
+                    END:VALARM\r\nUID:event-1\r\nSUMMARY:Dentist\r\nDTSTART:20260615T090000Z\r\n\
+                    END:VEVENT\r\nEND:VCALENDAR\r\n";
+        let (s, e) = window();
+        let events = parse_feed_within(text, "f", s, e, ChronoTz::UTC);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].uid.as_deref(), Some("event-1"));
+        assert_eq!(events[0].description, None);
+        assert_eq!(events[0].end, None);
+        assert!(events[0].attendees.is_empty());
+        assert_eq!(
+            read_object(text, ChronoTz::UTC).unwrap().uid.as_deref(),
+            Some("event-1")
+        );
+    }
+
+    #[test]
+    fn many_objects_are_one_listing_with_your_own_entry_marked() {
+        let object = |uid: &str, extra: &str| {
+            format!(
+                "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nSUMMARY:{uid}\r\n\
+                 DTSTART:20260615T090000Z\r\n{extra}END:VEVENT\r\nEND:VCALENDAR\r\n"
+            )
+        };
+        let a = object("a", "ATTENDEE:mailto:Me@Example.org\r\n");
+        let b = object(
+            "b",
+            "ATTENDEE;CN=\"Me: home\";EMAIL=me@example.org:urn:uuid:1234\r\n\
+             ATTENDEE:mailto:other@example.org\r\n",
+        );
+        let (s, e) = window();
+        let own = ["me@example.org".to_string()];
+        let (events, complete) = parse_objects([a.as_str(), &b], "c", s, e, ChronoTz::UTC, &own);
+        assert!(complete);
+        let guests: Vec<(Option<&str>, bool)> = events
+            .iter()
+            .flat_map(|ev| ev.attendees.iter())
+            .map(|g| (g.email.as_deref(), g.is_self))
+            .collect();
+        assert_eq!(
+            guests,
+            [
+                (Some("Me@Example.org"), true),
+                (Some("me@example.org"), true),
+                (Some("other@example.org"), false)
+            ]
+        );
+        assert_eq!(events[0].calendar_id, "c");
+        // A file cut short says the listing isn't the whole.
+        let (_, complete) = parse_objects(
+            ["BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:z\r\n"],
+            "c",
+            s,
+            e,
+            ChronoTz::UTC,
+            &[],
+        );
+        assert!(!complete);
+    }
+
+    /// The occurrence cap is one for the whole calendar, not one per file.
+    #[test]
+    fn the_event_cap_runs_across_objects() {
+        let daily = |uid: &str| {
+            format!(
+                "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nDTSTART:19000101T090000Z\r\n\
+                 RRULE:FREQ=DAILY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+            )
+        };
+        let files = [daily("a"), daily("b"), daily("c")];
+        let from = Utc.with_ymd_and_hms(1900, 1, 1, 0, 0, 0).unwrap();
+        let to = Utc.with_ymd_and_hms(2030, 1, 1, 0, 0, 0).unwrap();
+        let (events, complete) = parse_objects(
+            files.iter().map(String::as_str),
+            "c",
+            from,
+            to,
+            ChronoTz::UTC,
+            &[],
+        );
+        assert_eq!(events.len(), MAX_EVENTS);
+        assert!(!complete);
+    }
+
+    #[test]
+    fn an_object_pm_cannot_read_is_told_apart_from_one_with_nothing_to_show() {
+        let wrap = |body: &str| format!("BEGIN:VCALENDAR\r\n{body}END:VCALENDAR\r\n");
+        let event = |lines: &str| wrap(&format!("BEGIN:VEVENT\r\nUID:u\r\n{lines}END:VEVENT\r\n"));
+        let tz = ChronoTz::UTC;
+        assert!(read_object(&wrap("BEGIN:VTODO\r\nEND:VTODO\r\n"), tz).is_some());
+        assert!(read_object(&event("DTSTART:20260615T090000Z\r\n"), tz).is_some());
+        let odd = read_object(&event("DTSTART;TZID=Custom:20260615T090000\r\n"), tz).unwrap();
+        assert_eq!(odd.unknown_zones, 1);
+        for unreadable in [
+            "<html/>".to_string(),
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u\r\n".to_string(),
+            event(""),
+            event("DTSTART:soon\r\n"),
+        ] {
+            assert!(read_object(&unreadable, tz).is_none(), "{unreadable:?}");
+        }
     }
 }

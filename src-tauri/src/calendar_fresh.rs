@@ -43,6 +43,151 @@ const BACKOFF_MAX: Duration = Duration::from_secs(15 * 60);
 pub struct Freshness {
     calendars: HashMap<String, CalendarFresh>,
     last_check: Option<Instant>,
+    /// Apple's side of the change check.
+    pub icloud: Watch,
+}
+
+/// The shortest gap between two iCloud change checks. The webview asks every two minutes and on
+/// focus; Apple throttles and publishes no limits, so focus alone must not turn into a stream.
+pub const ICLOUD_MIN_GAP: Duration = Duration::from_secs(30);
+
+/// What PM knows about keeping iCloud calendars fresh, in memory only. iCloud has no "what changed
+/// since" across calendars: one request lists every calendar's version, and a calendar is read again
+/// when its version isn't the one last applied.
+///
+/// A failure is the account's (Apple is busy, or its calendar list can't be read) or one calendar's,
+/// and is kept by the id of whose it is: a calendar that fails waits on its own while the others go
+/// on. Only a throttle holds back the full sync too, which is what finds a moved account again.
+#[derive(Default)]
+pub struct Watch {
+    /// The version each calendar had when its changes were last applied whole.
+    seen: HashMap<String, String>,
+    /// The failures in a row of an account (by Apple ID) or a calendar (by its id).
+    waiting: HashMap<String, Waiting>,
+    /// How many times in a row an account's calendar home gave no answer at all.
+    silent: HashMap<String, u32>,
+    last_check: Option<Instant>,
+}
+
+/// One run of failures.
+struct Waiting {
+    failures: u32,
+    /// When to ask again.
+    until: Instant,
+    /// Apple asked PM to wait, rather than answering wrongly.
+    throttled: bool,
+}
+
+/// How many times in a row a calendar home may give no answer before PM looks for it from the start.
+/// (Offline, the look costs the one request the home would have.)
+const SILENT_HOME: u32 = 3;
+
+impl Watch {
+    /// Whether a check may run now: none ran in the last [`ICLOUD_MIN_GAP`]. Notes this one as run.
+    pub fn begin_check(&mut self, now: Instant) -> bool {
+        if self
+            .last_check
+            .is_some_and(|last| now.saturating_duration_since(last) < ICLOUD_MIN_GAP)
+        {
+            return false;
+        }
+        self.last_check = Some(now);
+        true
+    }
+
+    /// Whether the change check may ask for this account or calendar now (it isn't waiting out a
+    /// failure).
+    pub fn may_ask(&self, id: &str, now: Instant) -> bool {
+        self.waiting.get(id).is_none_or(|w| now >= w.until)
+    }
+
+    /// Whether Apple asked PM to leave this account alone for now, which every sync keeps to.
+    pub fn throttled(&self, account: &str, now: Instant) -> bool {
+        self.waiting
+            .get(account)
+            .is_some_and(|w| w.throttled && now < w.until)
+    }
+
+    /// Whether `calendar_id` has moved since it was last applied. An empty version (iCloud gave
+    /// none) always has.
+    pub fn moved(&self, calendar_id: &str, version: &str) -> bool {
+        version.is_empty() || self.seen.get(calendar_id).is_none_or(|v| v != version)
+    }
+
+    /// Everything `version` stands for is in the mirror. Only ever called after that.
+    pub fn applied(&mut self, calendar_id: &str, version: &str) {
+        self.seen
+            .insert(calendar_id.to_string(), version.to_string());
+    }
+
+    /// An account or a calendar failed in a way of its own: the change check waits before asking
+    /// for it again, doubling each time ([`backoff`]).
+    pub fn failed(&mut self, id: &str, now: Instant) {
+        self.wait(id, now, Duration::ZERO, false);
+    }
+
+    /// Apple is busy: wait before asking this account for anything again, doubling each time and
+    /// never less than its Retry-After.
+    pub fn busy(&mut self, account: &str, now: Instant, retry_after: Option<Duration>) {
+        self.wait(account, now, retry_after.unwrap_or_default(), true);
+    }
+
+    fn wait(&mut self, id: &str, now: Instant, at_least: Duration, throttled: bool) {
+        let failures = self
+            .waiting
+            .get(id)
+            .map_or(0, |w| w.failures)
+            .saturating_add(1);
+        self.waiting.insert(
+            id.to_string(),
+            Waiting {
+                failures,
+                until: now + backoff(failures).max(at_least),
+                throttled,
+            },
+        );
+    }
+
+    /// An account's whole turn got through, or a calendar was read: its run of failures is over.
+    /// Never called for an account because one request of its turn succeeded: Apple can give the
+    /// list and refuse the calendars, and the wait would then never grow.
+    pub fn answered(&mut self, id: &str) {
+        self.waiting.remove(id);
+    }
+
+    /// The account's calendar home gave no answer.
+    pub fn home_silent(&mut self, account: &str) {
+        let n = self.silent.entry(account.to_string()).or_default();
+        *n = n.saturating_add(1);
+    }
+
+    /// The account's calendar home answered, whatever it said.
+    pub fn home_answered(&mut self, account: &str) {
+        self.silent.remove(account);
+    }
+
+    /// Whether the home has been silent long enough to look for it from the start.
+    pub fn look_for_home(&self, account: &str) -> bool {
+        self.silent.get(account).is_some_and(|n| *n >= SILENT_HOME)
+    }
+
+    /// The account was just linked or reconnected, or its calendars turned on: Apple has answered,
+    /// so nothing PM waited for, of the account or of its calendars (their ids start with
+    /// `calendars`), holds the next sync back.
+    pub fn start_over(&mut self, account: &str, calendars: &str) {
+        self.waiting
+            .retain(|id, _| id != account && !id.starts_with(calendars));
+        self.silent.remove(account);
+    }
+
+    /// Every wait is over, as if that much time had passed. The counts of failures stay.
+    #[cfg(test)]
+    pub fn wait_out(&mut self) {
+        let now = Instant::now();
+        for w in self.waiting.values_mut() {
+            w.until = now;
+        }
+    }
 }
 
 #[derive(Default)]
@@ -404,5 +549,80 @@ mod tests {
         f.keep_only(&HashSet::from(["a"]));
         assert_eq!(f.plan("b", now), Plan::Fetch);
         assert_eq!(f.plan("a", now), Plan::Check(t("2026-10-10T09:59:00Z")));
+    }
+
+    /// iCloud: a calendar is read until its version has been applied, again when it moves, and
+    /// always when iCloud gives no version.
+    #[test]
+    fn an_icloud_calendar_moves_until_its_version_is_applied() {
+        let mut w = Watch::default();
+        assert!(w.moved("c", "v1"));
+        assert!(w.moved("c", "v1"), "asking doesn't note it");
+        w.applied("c", "v1");
+        assert!(!w.moved("c", "v1"));
+        assert!(w.moved("c", "v2"));
+        w.applied("c", "");
+        assert!(w.moved("c", ""));
+    }
+
+    /// iCloud: an account backs off by itself, never for less than Apple asked, and an answer ends
+    /// the run.
+    #[test]
+    fn a_busy_apple_account_waits_and_an_answer_ends_it() {
+        let now = Instant::now();
+        let mut w = Watch::default();
+        let after = |secs: u64| now + Duration::from_secs(secs);
+        assert!(w.may_ask("a", now));
+        w.busy("a", now, None);
+        assert!(!w.may_ask("a", after(29)) && w.may_ask("a", after(30)));
+        assert!(w.may_ask("b", now), "another account isn't held");
+        w.busy("a", now, None);
+        assert!(!w.may_ask("a", after(59)) && w.may_ask("a", after(60)));
+        w.busy("a", now, Some(Duration::from_secs(300)));
+        assert!(!w.may_ask("a", after(299)) && w.may_ask("a", after(300)));
+        w.answered("a");
+        assert!(w.may_ask("a", now));
+        w.busy("a", now, None);
+        assert!(w.may_ask("a", after(30)), "the count started again");
+
+        assert!(w.begin_check(now));
+        assert!(!w.begin_check(now + Duration::from_secs(29)));
+        assert!(w.begin_check(now + ICLOUD_MIN_GAP));
+    }
+
+    /// iCloud: a failure that isn't a throttle holds the check back and not the full sync, one
+    /// calendar's holds back nothing else, and linking again clears both.
+    #[test]
+    fn only_a_throttle_holds_the_full_sync_and_a_calendar_waits_alone() {
+        let now = Instant::now();
+        let mut w = Watch::default();
+        let (cal, other) = ("icloudcal:a:home", "icloudcal:b:home");
+        w.failed("a", now);
+        w.failed(cal, now);
+        w.failed(other, now);
+        assert!(!w.may_ask("a", now) && !w.throttled("a", now));
+        assert!(!w.may_ask(cal, now));
+        assert!(w.may_ask("icloudcal:a:work", now));
+        w.busy("a", now, None);
+        assert!(w.throttled("a", now) && !w.throttled("a", now + Duration::from_secs(60)));
+        w.start_over("a", "icloudcal:a:");
+        assert!(w.may_ask("a", now) && w.may_ask(cal, now));
+        assert!(
+            !w.may_ask(other, now),
+            "another account's calendar waits on"
+        );
+    }
+
+    /// iCloud: a home that gives no answer is looked for from the start after a few times in a row.
+    #[test]
+    fn a_silent_home_is_looked_for_after_a_few_times() {
+        let mut w = Watch::default();
+        for _ in 0..SILENT_HOME {
+            assert!(!w.look_for_home("a"));
+            w.home_silent("a");
+        }
+        assert!(w.look_for_home("a") && !w.look_for_home("b"));
+        w.home_answered("a");
+        assert!(!w.look_for_home("a"));
     }
 }

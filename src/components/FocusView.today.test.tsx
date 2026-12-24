@@ -16,6 +16,7 @@ vi.mock("../lib/ipc", () => {
     calendarOverview: vi.fn(async () => ({ calendars: [], accounts: [] })),
     listCalendarEvents: vi.fn(async () => []),
     checkGoogleCalendars: vi.fn(async () => {}),
+    checkIcloudCalendars: vi.fn(async () => {}),
   };
   return new Proxy(known, {
     has: () => true,

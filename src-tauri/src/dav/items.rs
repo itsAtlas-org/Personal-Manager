@@ -19,6 +19,10 @@
 //! - **A 503 or 504 to one card's GET** is that card's failure, marked [`Items::busy`] because only
 //!   the caller knows whether Apple is giving other cards. More than [`FEW`] of them, a 429, or a 503
 //!   to a multiget is Apple asking PM to wait, and ends the call.
+//! - **An event file that gets no answer at all** is that file's failure too, up to [`SILENT_FEW`]:
+//!   one Apple's servers hang on would otherwise read as no connection in every pass. A multiget that
+//!   gets none (one of its files may be the one) is read file by file, as when it fails. Any more,
+//!   and any card, is the connection's.
 //! - **`%40` and `@`**: a path naming an address may be listed in one form and served in the other,
 //!   so a GET that answers 404 is tried once more in the other form.
 //!
@@ -36,6 +40,9 @@ use super::{href, xml};
 pub const BATCH: usize = 50;
 /// How many cards may fail in one go and still be those cards' own trouble. More is Apple's.
 pub const FEW: usize = 10;
+/// How many event files may get no answer in one go and still be those files' own trouble, and how
+/// many multigets may go unanswered before that. Each costs a whole request timeout, so few.
+const SILENT_FEW: usize = 3;
 
 /// One card that was read.
 pub struct Item {
@@ -111,15 +118,51 @@ pub async fn read_items<T: Transport>(
     collection: &Url,
     listed: &[String],
 ) -> Result<Items, DavError> {
+    read(client, Kind::Card, collection, listed).await
+}
+
+/// [`read_items`] for a calendar's event files: calendar-multiget, sent with no `Depth` header
+/// (RFC 4791 section 7.9).
+pub async fn read_objects<T: Transport>(
+    client: &Client<T>,
+    collection: &Url,
+    listed: &[String],
+) -> Result<Items, DavError> {
+    read(client, Kind::Object, collection, listed).await
+}
+
+/// Which multiget reads a collection's items.
+#[derive(Clone, Copy)]
+enum Kind {
+    Card,
+    Object,
+}
+
+async fn read<T: Transport>(
+    client: &Client<T>,
+    kind: Kind,
+    collection: &Url,
+    listed: &[String],
+) -> Result<Items, DavError> {
     let wanted = items_in(collection, listed);
     let mut out = Items::default();
     let mut singles: Vec<String> = Vec::new();
+    // Whether one more request without an answer is still an event file's own trouble.
+    let files_own = |silent: &mut usize| {
+        *silent += 1;
+        matches!(kind, Kind::Object) && *silent <= SILENT_FEW
+    };
+    let mut silent = 0;
     for batch in wanted.chunks(BATCH) {
         let mut left: BTreeMap<String, &String> = batch
             .iter()
             .map(|path| (href::comparable(path), path))
             .collect();
-        if let Some(answer) = multiget(client, collection, batch).await? {
+        let answer = match multiget(client, kind, collection, batch).await {
+            Err(DavError::Offline) if files_own(&mut silent) => None,
+            other => other?,
+        };
+        if let Some(answer) = answer {
             for r in answer.responses {
                 let Some(path) = href::path_on(collection, &r.href) else {
                     continue;
@@ -135,7 +178,10 @@ pub async fn read_items<T: Transport>(
                         out.gone.push(asked.clone());
                         left.remove(&key);
                     }
-                } else if let Some(data) = r.props.address_data {
+                } else if let Some(data) = match kind {
+                    Kind::Card => r.props.address_data,
+                    Kind::Object => r.props.calendar_data,
+                } {
                     out.read.push(Item {
                         path: asked.clone(),
                         etag: r.props.etag,
@@ -153,8 +199,13 @@ pub async fn read_items<T: Transport>(
                 .cloned(),
         );
     }
+    let mut silent = 0;
     for path in singles {
-        match single(client, collection, &path).await? {
+        let one = match single(client, collection, &path).await {
+            Err(DavError::Offline) if files_own(&mut silent) => Single::Failed,
+            other => other?,
+        };
+        match one {
             Single::Read(item) => out.read.push(item),
             Single::Gone => out.gone.push(path),
             Single::Failed => out.failed.push(path),
@@ -174,14 +225,15 @@ pub async fn read_items<T: Transport>(
 /// leaves the others worth trying one by one. `Err` for what ends the pass.
 async fn multiget<T: Transport>(
     client: &Client<T>,
+    kind: Kind,
     collection: &Url,
     batch: &[String],
 ) -> Result<Option<xml::Multistatus>, DavError> {
-    let body = xml::multiget_request(batch);
-    let read = Read::Report {
-        depth: Some(Depth::Zero),
-        items: true,
+    let (body, depth) = match kind {
+        Kind::Card => (xml::multiget_request(batch), Some(Depth::Zero)),
+        Kind::Object => (xml::calendar_multiget_request(batch), None),
     };
+    let read = Read::Report { depth, items: true };
     match client.read(read, collection, Some(&body)).await {
         Ok(answer) if answer.is_multistatus() => Ok(xml::parse_multistatus(&answer.body).ok()),
         Ok(_) => Ok(None),
@@ -671,6 +723,44 @@ mod tests {
             Some(DavError::Busy(Some(std::time::Duration::from_secs(20))))
         );
         assert_eq!(c.transport().seen().len(), 1);
+    }
+
+    /// An event file that never answers, by GET or in a multiget naming it, is that file's trouble
+    /// while there are only a few; more are the connection's, and so is a card's.
+    #[tokio::test]
+    async fn a_silent_event_file_is_its_own_trouble_until_there_are_more_than_a_few() {
+        let names: Vec<String> = (0..SILENT_FEW + 2).map(|i| format!("e{i}")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        // The first `silent` files never answer, nor does a multiget with one; the rest are read.
+        let calendar_with = |silent: usize| {
+            client(ScriptedHops::new(move |seen| {
+                let asked = seen.path() + seen.body.as_deref().unwrap_or_default();
+                if (0..silent).any(|i| asked.contains(&format!("/e{i}.vcf"))) {
+                    return Err(DavError::Offline);
+                }
+                Ok(if seen.method == "REPORT" {
+                    reply(400, &[], "")
+                } else {
+                    reply(200, &[], &card("any"))
+                })
+            }))
+        };
+        let read = read_objects(&calendar_with(SILENT_FEW), &book(), &paths(&refs))
+            .await
+            .unwrap();
+        assert_eq!((read.failed.len(), read.read.len()), (SILENT_FEW, 2));
+        assert_eq!(read.busy, 0);
+        let gone = read_objects(&calendar_with(SILENT_FEW + 1), &book(), &paths(&refs)).await;
+        assert_eq!(gone.err(), Some(DavError::Offline));
+        // With no connection at all, the multigets alone say so.
+        let many: Vec<String> = (0..BATCH * 10).map(|i| format!("m{i}")).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        let offline = client(ScriptedHops::new(|_| Err(DavError::Offline)));
+        let none = read_objects(&offline, &book(), &paths(&many)).await;
+        assert_eq!(none.err(), Some(DavError::Offline));
+        assert_eq!(offline.transport().seen().len(), SILENT_FEW + 1);
+        let card = read_items(&calendar_with(1), &book(), &paths(&refs)).await;
+        assert_eq!(card.err(), Some(DavError::Offline));
     }
 
     #[tokio::test]

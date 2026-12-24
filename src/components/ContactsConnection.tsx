@@ -498,7 +498,14 @@ export function AccountBlock({
   onLists,
   onRemove,
   menuRef,
+  title,
+  passwordHeld = false,
 }: {
+  /** Shown in place of the address, where the block around this one already names the account
+   *  (Apple's, which holds Calendar too). */
+  title?: string;
+  /** Apple's copied account whose password PM kept for the calendars: Keep in sync asks for none. */
+  passwordHeld?: boolean;
   account: ContactsAccount;
   status: ContactsSyncStatus | undefined;
   busy: string | null;
@@ -536,7 +543,9 @@ export function AccountBlock({
   return (
     <div>
       <div className="flex items-center justify-between gap-2">
-        <span className="min-w-0 truncate text-sm text-ink">{a.email}</span>
+        <span className={`min-w-0 truncate text-sm ${title ? "text-ink2" : "text-ink"}`}>
+          {title ?? a.email}
+        </span>
         <div className="flex shrink-0 items-center gap-1">
           {reconnect && (
             <Button
@@ -668,7 +677,9 @@ export function AccountBlock({
                 ? switchingToLive
                   ? waitingFor
                   : apple
-                    ? APPLE_LIVE_NEEDS_PASSWORD
+                    ? passwordHeld
+                      ? undefined
+                      : APPLE_LIVE_NEEDS_PASSWORD
                     : LIVE_SIGNS_IN_AGAIN
                 : undefined
             }

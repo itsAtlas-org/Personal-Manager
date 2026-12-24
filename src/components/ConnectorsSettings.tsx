@@ -229,16 +229,16 @@ function MicrosoftProvider() {
   );
 }
 
-/** The **Apple (iCloud)** provider group: the Apple accounts linked with an app-specific password, and
- *  below them the public-link calendar, the option that needs no password. Calendars through the
- *  account come later. The fold is stored under "Apple", its name before iCloud joined it. */
+/** The **Apple (iCloud)** provider group: the Apple accounts linked with an app-specific password
+ *  (calendars and contacts), and below them the public-link calendar, the option that needs no
+ *  password. The fold is stored under "Apple", its name before iCloud joined it. */
 function AppleProvider() {
   return (
     <ConnectorGroup
       title="Apple (iCloud)"
       foldName="Apple"
       id={CONNECTOR_ANCHORS.apple}
-      blurb="Link an Apple account to bring its contacts into People, with an app-specific password you make at Apple. A calendar can be added by its public link, with no password. iCloud Drive is coming later."
+      blurb="Link an Apple account to show its calendars (read-only) and bring its contacts into People, with an app-specific password you make at Apple. A calendar can also be added by its public link, with no password. iCloud Drive is coming later."
     >
       <AppleAccountConnection />
       <Divider />

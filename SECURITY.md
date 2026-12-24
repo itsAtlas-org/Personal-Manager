@@ -23,9 +23,9 @@ event changes you make to Google), a read of the contacts of a Google account yo
 (PM talks to Google's People API, people.googleapis.com, and, only if you turn on sending changes
 for that account, also writes the changes you make in PM; when you link it, PM also asks Google's
 sign-in service, openidconnect.googleapis.com, which account signed in), a read-only sync of the
-contacts of an Apple (iCloud) account you link for People (PM talks only to Apple's own iCloud hosts,
-`contacts.icloud.com` and the `*.icloud.com` servers it sends PM on to, with an app-specific password
-you made for PM), a read-only sync of the
+contacts and calendars of an Apple (iCloud) account you link (PM talks only to Apple's own iCloud
+hosts, `contacts.icloud.com`, `caldav.icloud.com` and the `*.icloud.com` servers they send PM on to,
+with an app-specific password you made for PM), a read-only sync of the
 cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
 own cloud. PM itself has no
 telemetry, analytics, or crash reporting, and switches off the usage reporting of the libraries in
@@ -129,12 +129,12 @@ path, in a mod or on that socket may name the address book, the People API or th
 address book without a reasoned entry on its allow-list (INVARIANTS.md I-40, I-17). Reports of a
 way around any of that are in scope.
 
-**Apple (iCloud) Contacts.** Apple has no sign-in a desktop app can use, so you link an Apple account
+**Apple (iCloud) Contacts and Calendar.** Apple has no sign-in a desktop app can use, so you link an Apple account
 with your Apple Account email and an **app-specific password** you make at account.apple.com
 (Sign-In and Security, App-Specific Passwords). **That password can't be narrowed:** per Apple, an app
 holding one can access the mail, contacts and calendars you keep in iCloud (see
 support.apple.com/en-us/102654), so a stolen copy opens all of that, iCloud Mail included. PM reads your contacts
-with it and sends nothing to iCloud. PM keeps the password only in the OS keychain, as
+and your calendars with it and sends nothing to iCloud. PM keeps the password only in the OS keychain, as
 `icloud_app_password::<apple id>` (never the database, a backup, an export or a log), holds it in memory
 as a redacting secret, and sends it only to `https://` hosts on port 443 at `icloud.com` or a subdomain
 of it: a redirect anywhere else is refused, not followed. It reaches PM's Rust code once, when you

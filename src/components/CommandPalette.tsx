@@ -308,7 +308,7 @@ export function CommandPalette({
         label: "Apple (iCloud) accounts",
         sublabel: "Settings",
         searchOnly: true,
-        search: "apple icloud carddav contacts settings go to",
+        search: "apple icloud carddav caldav calendar contacts settings go to",
         activate: () => {
           cbRef.current.onOpenAppleAccounts?.();
           cbRef.current.onClose();

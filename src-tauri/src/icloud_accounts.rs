@@ -18,12 +18,16 @@
 //! [`PAUSED_KEY`] and [`LISTS_KEY`]. The
 //! Apple ID is the key everywhere, so an Apple ID that is also a Google address never meets Google's
 //! entry for it. Reading is all there is for now: PM sends nothing to iCloud, so the writing keys are
-//! only here for the account to be complete. (The Calendar service, its rows and its `icloudcal:` ids,
-//! come with the calendar PR and share the password.)
+//! only here for the account to be complete.
 //!
-//! **Linking validates first.** Discovery runs against `contacts.icloud.com` before anything is saved,
-//! with no lock held ([`check_credentials`]); only a success saves the password and the rows. A refused
-//! password saves nothing. **Status needs no network:** linked, signed out (the row is `unreachable`) or
+//! The Calendar service is a `connector_sources` row `icloudcal:<apple id>` (service `calendar`) with
+//! its calendars in the same `calendars` table as every provider's, read-only, and its calendar home
+//! in the row's cursor ([`crate::calendar_icloud`]). It has no settings keys of its own, and shares
+//! the password.
+//!
+//! **Linking validates first.** Discovery runs against each service being linked before anything is
+//! saved, with no lock held ([`check_credentials`], [`find_calendars`]); only a success saves the
+//! password and the rows. A refused password saves nothing. **Status needs no network:** linked, signed out (the row is `unreachable`) or
 //! needing a password again (a restored or joined vault has rows and no password).
 //!
 //! Nothing here reads or writes a contact. The password never leaves the keychain and the DAV client
@@ -34,6 +38,8 @@ use std::collections::BTreeMap;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
+use crate::calendar::{self, SERVICE as CALENDAR};
+use crate::calendar_icloud;
 use crate::contacts_accounts::{self, Acct, SyncMode, SERVICE as CONTACTS};
 use crate::dav::{self, DavError};
 use crate::error::{Error, Result};
@@ -45,6 +51,9 @@ pub const PROVIDER: &str = crate::people::PROVIDER_ICLOUD;
 /// The id prefix of a Contacts connector row: `icloudcontacts:<apple id>`. A one-way door, like the
 /// keychain prefix in `secrets` (a table test pins both).
 pub const CONTACTS_ID_PREFIX: &str = "icloudcontacts:";
+/// The id prefix of a Calendar connector row: `icloudcal:<apple id>`, and so of its calendars' ids.
+/// The same kind of one-way door.
+pub const CALENDAR_ID_PREFIX: &str = "icloudcal:";
 
 /// `settings` key: `{ "<apple id>": "once" | "live" }`. An account that isn't listed is not synced.
 pub const SYNC_KEY: &str = "icloud_contacts_sync";
@@ -175,14 +184,10 @@ pub fn read_password(apple_id: &str) -> Result<Option<Secret>> {
         .map(|stored| stored.app_password))
 }
 
-/// Whether the keychain holds a readable password, with no network. A keychain error reads as none.
-pub fn has_password(apple_id: &str) -> bool {
-    read_password(apple_id).ok().flatten().is_some()
-}
-
-/// Whether the keychain may hold a password already, asked just before a link or reconnect saves its
-/// own. One that can't say may be holding another vault's, so it counts: a link that then fails must
-/// not delete it ([`password_left_unused`]).
+/// Whether the keychain may hold a password, with no network. One that can't say (locked, say) may be
+/// holding it, so it counts: what Connectors shows must not ask for a new password then (a sync that
+/// couldn't read it says so as an error), and a link that then fails must not delete one that may be
+/// another vault's ([`password_left_unused`]).
 pub fn may_have_password(apple_id: &str) -> bool {
     may_hold(&read_password(apple_id))
 }
@@ -232,12 +237,118 @@ pub async fn check_credentials(apple_id: &str, password: &Secret) -> Result<()> 
     check_with(&client).await
 }
 
-async fn check_with<T: dav::client::Transport>(client: &dav::Client<T>) -> Result<()> {
+/// [`check_credentials`] for a password PM already holds, where a refusal is an answer (the user is
+/// asked for a new one) and not an error: `false` when Apple refused it.
+pub async fn opens_contacts(apple_id: &str, password: &Secret) -> Result<bool> {
+    let client = dav::Client::new(apple_id, dav::Auth::AppPassword(password.clone()))?;
+    accepted(&client).await
+}
+
+async fn accepted<T: dav::client::Transport>(client: &dav::Client<T>) -> Result<bool> {
     match dav::discover::contacts(client).await {
-        Ok(_) => Ok(()),
-        Err(DavError::SignedOut) => Err(refused()),
+        Ok(_) => Ok(true),
+        Err(DavError::SignedOut) => Ok(false),
         Err(e) => Err(e.into()),
     }
+}
+
+async fn check_with<T: dav::client::Transport>(client: &dav::Client<T>) -> Result<()> {
+    if accepted(client).await? {
+        Ok(())
+    } else {
+        Err(refused())
+    }
+}
+
+/// The account's calendar home and calendars, found with `password` before anything is saved.
+/// Network, so no lock may be held.
+pub async fn find_calendars(
+    apple_id: &str,
+    password: &Secret,
+) -> Result<(calendar_icloud::Account, calendar_icloud::Listing)> {
+    opens_calendars(apple_id, password)
+        .await?
+        .ok_or_else(refused)
+}
+
+/// [`find_calendars`] for a password PM already holds: `None` when Apple refused it.
+pub async fn opens_calendars(
+    apple_id: &str,
+    password: &Secret,
+) -> Result<Option<(calendar_icloud::Account, calendar_icloud::Listing)>> {
+    let client = dav::Client::new(apple_id, dav::Auth::AppPassword(password.clone()))?;
+    match calendar_icloud::discover_calendars(&client, apple_id).await {
+        Ok(found) => Ok(Some(found)),
+        Err(DavError::SignedOut) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+// --- the Calendar row and its calendars -----------------------------------------------------------------
+
+/// The `connector_sources.id` (and `calendars.source_id`) of an Apple ID's calendars.
+pub fn calendar_source_id(apple_id: &str) -> String {
+    format!(
+        "{CALENDAR_ID_PREFIX}{}",
+        contacts_accounts::key_of(apple_id)
+    )
+}
+
+/// What turning Calendar on writes to the store, in the caller's one guard: the account's row (reset
+/// to `ok`), its calendar home and its calendars, each new one ticked. Turning it on again keeps the
+/// ticks, the quiet marks and the kinds.
+pub fn record_calendar_link(
+    conn: &Connection,
+    apple_id: &str,
+    account: &calendar_icloud::Account,
+    listing: &calendar_icloud::Listing,
+) -> Result<()> {
+    let id = contacts_accounts::key_of(apple_id);
+    let source = calendar_source_id(&id);
+    calendar::upsert_source(conn, &source, PROVIDER, Some(&id), &id)?;
+    calendar_icloud::save_account(conn, &source, account)?;
+    register_calendar_list(conn, &source, listing)
+}
+
+/// Bring the account's `calendars` rows to what iCloud lists now. Only a complete listing removes
+/// one.
+pub fn register_calendar_list(
+    conn: &Connection,
+    source_id: &str,
+    listing: &calendar_icloud::Listing,
+) -> Result<()> {
+    let items: Vec<_> = listing
+        .calendars
+        .iter()
+        .map(|c| calendar::RawCalendarInput {
+            remote_id: c.input.remote_id.clone(),
+            name: c.input.name.clone(),
+            color: c.input.color.clone(),
+            is_primary: c.input.is_primary,
+            facts: c.input.facts.clone(),
+        })
+        .collect();
+    calendar::register_calendars(conn, source_id, PROVIDER, &items, listing.complete, |_| {
+        true
+    })?;
+    Ok(())
+}
+
+/// Whether the Apple ID's calendars are linked.
+pub fn has_calendar(conn: &Connection, apple_id: &str) -> Result<bool> {
+    let n: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM connector_sources \
+          WHERE provider = ?1 AND account_email = ?2 AND service = ?3",
+        params![PROVIDER, contacts_accounts::key_of(apple_id), CALENDAR],
+        |r| r.get(0),
+    )?;
+    Ok(n > 0)
+}
+
+/// The store half of removing the Apple ID's calendars: the calendars, their events, PM's copy of
+/// their files and the row. Nothing changes in iCloud.
+pub fn settle_calendar_removed(conn: &Connection, apple_id: &str) -> Result<()> {
+    calendar::remove_source(conn, &calendar_source_id(apple_id))
 }
 
 // --- the Contacts row and its settings ------------------------------------------------------------------
@@ -262,17 +373,39 @@ pub fn record_link(conn: &Connection, apple_id: &str, mode: SyncMode) -> Result<
 }
 
 /// Reconnect after a refused or lost password: the account's rows are `ok` again. Returns whether
-/// the account has a Contacts row at all, which is what a reconnect needs (an account with no row is
-/// linked, not reconnected).
+/// the account has any row at all, which is what a reconnect needs (an account with no row is linked,
+/// not reconnected). A paused Contacts stays paused: the password may have been typed for the
+/// calendars, and only linking Contacts ([`record_link`]) asks for its sync again.
 pub fn mark_reconnected(conn: &Connection, apple_id: &str) -> Result<bool> {
     let changed = conn.execute(
         "UPDATE connector_sources SET state = 'ok' \
           WHERE provider = ?1 AND account_email = ?2",
         params![PROVIDER, contacts_accounts::key_of(apple_id)],
     )?;
-    // Typing a new password asks for the account to work again, so a pause doesn't outlast it.
-    contacts_accounts::set_paused_for(conn, acct(apple_id), None)?;
     Ok(changed > 0)
+}
+
+/// What a reconnect writes to the store, in the caller's one guard: the account's rows are `ok` again
+/// and, when its calendars were asked for with the new password (`found`), their home, your addresses
+/// and the calendar list are what Apple says now. An account can move to another host, and the old
+/// one refuses the new password too, so going on with it would ask for a reconnect again at once.
+/// Calendars removed while Apple answered stay removed. Returns whether there was a row to reconnect.
+pub fn record_reconnect(
+    conn: &Connection,
+    apple_id: &str,
+    found: Option<&(calendar_icloud::Account, calendar_icloud::Listing)>,
+) -> Result<bool> {
+    if !mark_reconnected(conn, apple_id)? {
+        return Ok(false);
+    }
+    if let Some((account, listing)) = found {
+        if has_calendar(conn, apple_id)? {
+            let source = calendar_source_id(apple_id);
+            calendar_icloud::save_account(conn, &source, account)?;
+            register_calendar_list(conn, &source, listing)?;
+        }
+    }
+    Ok(true)
 }
 
 /// Whether any iCloud service of this Apple ID other than `service` still has a row: the password
@@ -370,9 +503,10 @@ pub fn settle_copy_finished(conn: &Connection, apple_id: &str) -> Result<()> {
 }
 
 /// The store half of unlinking the Apple account: every iCloud row of the Apple ID goes (each
-/// service's), and the Contacts settings settle as in [`settle_contacts_stopped`]. People and links
-/// are never touched.
+/// service's, the calendars and their events with Calendar's), and the Contacts settings settle as
+/// in [`settle_contacts_stopped`]. People and links are never touched.
 pub fn settle_unlinked(conn: &Connection, apple_id: &str) -> Result<()> {
+    settle_calendar_removed(conn, apple_id)?;
     conn.execute(
         "DELETE FROM connector_sources WHERE provider = ?1 AND account_email = ?2",
         params![PROVIDER, contacts_accounts::key_of(apple_id)],
@@ -392,7 +526,9 @@ pub struct AppleAccount {
     pub apple_id: String,
     /// The Apple ID has a Contacts row.
     pub contacts: bool,
-    /// The keychain holds a password PM can read.
+    /// The Apple ID has a Calendar row.
+    pub calendar: bool,
+    /// The keychain holds a password, or wouldn't say ([`may_have_password`]).
     pub has_password: bool,
     /// A row is there and the password isn't (a restore, a joined vault, a keychain that lost it), or
     /// Apple refused it: type a new app-specific password for the same Apple ID.
@@ -402,8 +538,9 @@ pub struct AppleAccount {
 /// The store's half of the Apple accounts, read under the DB guard; the keychain's half is asked after
 /// the guard is released ([`Self::all`]), because a keychain can wait on an unlock prompt.
 pub struct AppleRead {
-    /// Per Apple ID: has a Contacts row, and some row is `unreachable` (Apple refused it).
-    rows: BTreeMap<String, (bool, bool)>,
+    /// Per Apple ID: has a Contacts row, has a Calendar row, and some row is `unreachable` (Apple
+    /// refused it).
+    rows: BTreeMap<String, (bool, bool, bool)>,
 }
 
 impl AppleRead {
@@ -421,11 +558,12 @@ impl AppleRead {
                 ))
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let mut rows: BTreeMap<String, (bool, bool)> = BTreeMap::new();
+        let mut rows: BTreeMap<String, (bool, bool, bool)> = BTreeMap::new();
         for (apple_id, service, state) in found {
             let entry = rows.entry(apple_id).or_default();
             entry.0 |= service == CONTACTS;
-            entry.1 |= state == "unreachable";
+            entry.1 |= service == CALENDAR;
+            entry.2 |= state == "unreachable";
         }
         Ok(AppleRead { rows })
     }
@@ -435,11 +573,12 @@ impl AppleRead {
     pub fn all(&self, has_password: impl Fn(&str) -> bool) -> Vec<AppleAccount> {
         self.rows
             .iter()
-            .map(|(apple_id, (contacts, refused))| {
+            .map(|(apple_id, (contacts, calendar, refused))| {
                 let has = has_password(apple_id);
                 AppleAccount {
                     apple_id: apple_id.clone(),
                     contacts: *contacts,
+                    calendar: *calendar,
                     has_password: has,
                     needs_reconnect: !has || *refused,
                 }
@@ -696,6 +835,40 @@ mod tests {
         assert_eq!(state, "ok");
     }
 
+    /// Reconnecting for the calendars isn't asking for the contacts: paused ones stay paused. Linking
+    /// Contacts is, and ends the pause.
+    #[test]
+    fn a_reconnect_leaves_paused_contacts_paused() {
+        let (_dir, conn) = store();
+        let this = acct(ID);
+        record_link(&conn, ID, SyncMode::Live).unwrap();
+        let since = Some("2026-12-01T09:00:00Z".to_string());
+        contacts_accounts::set_paused_for(&conn, this, since).unwrap();
+        assert!(record_reconnect(&conn, ID, None).unwrap());
+        assert!(contacts_accounts::paused_since_for(&conn, this)
+            .unwrap()
+            .is_some());
+        record_link(&conn, ID, SyncMode::Live).unwrap();
+        assert!(contacts_accounts::paused_since_for(&conn, this)
+            .unwrap()
+            .is_none());
+    }
+
+    /// A keychain that won't answer may still hold the password, so PM asks for no new one; a
+    /// refusal does, whatever the keychain says.
+    #[test]
+    fn a_keychain_that_wont_answer_asks_for_no_new_password() {
+        let (_dir, conn) = store();
+        record_link(&conn, ID, SyncMode::Live).unwrap();
+        let locked = |_: &str| may_hold(&Err(Error::Other("locked".into())));
+        let one = AppleRead::read(&conn).unwrap().one(ID, locked).unwrap();
+        assert!(one.has_password && !one.needs_reconnect);
+        conn.execute("UPDATE connector_sources SET state = 'unreachable'", [])
+            .unwrap();
+        let one = AppleRead::read(&conn).unwrap().one(ID, locked).unwrap();
+        assert!(one.needs_reconnect);
+    }
+
     #[test]
     fn the_password_stays_while_another_service_of_the_apple_id_uses_it() {
         let (_dir, conn) = store();
@@ -831,12 +1004,14 @@ mod tests {
                 AppleAccount {
                     apple_id: ID.into(),
                     contacts: true,
+                    calendar: false,
                     has_password: true,
                     needs_reconnect: false
                 },
                 AppleAccount {
                     apple_id: "sam@example.org".into(),
                     contacts: true,
+                    calendar: false,
                     has_password: false,
                     needs_reconnect: true
                 },
@@ -907,6 +1082,10 @@ mod tests {
         );
         assert!(said.contains("revokes every app-specific password"));
         assert!(!said.contains("secret words"));
+        // For a password PM holds, the refusal is an answer; being offline still isn't one.
+        assert!(!accepted(&c).await.unwrap());
+        let gone = client(ScriptedHops::new(|_| Err(DavError::Offline)));
+        assert!(accepted(&gone).await.is_err());
         // Offline and a throttle are not a refusal.
         let c = client(ScriptedHops::new(|_| Err(DavError::Offline)));
         let said = check_with(&c).await.err().unwrap().to_string();
@@ -944,6 +1123,7 @@ mod tests {
         let account = serde_json::to_value(AppleAccount {
             apple_id: ID.into(),
             contacts: true,
+            calendar: true,
             has_password: true,
             needs_reconnect: false,
         })
@@ -957,8 +1137,65 @@ mod tests {
         fields.sort_unstable();
         assert_eq!(
             fields,
-            ["apple_id", "contacts", "has_password", "needs_reconnect"]
+            [
+                "apple_id",
+                "calendar",
+                "contacts",
+                "has_password",
+                "needs_reconnect"
+            ]
         );
+    }
+
+    /// The Calendar service: its row and calendars beside Contacts, one password between them, and
+    /// unlinking takes the calendars' events too.
+    #[tokio::test]
+    async fn calendar_shares_the_password_and_unlinking_takes_its_events() {
+        let server = crate::calendar_icloud::fake::Server::default();
+        server.add_calendar("home", "Home", &["VEVENT"]);
+        let (account, listing) =
+            calendar_icloud::discover_calendars(&server.client(), " Ramit@Example.org ")
+                .await
+                .unwrap();
+        let (_dir, conn) = store();
+        record_link(&conn, ID, SyncMode::Live).unwrap();
+        assert!(!has_calendar(&conn, ID).unwrap());
+        record_calendar_link(&conn, ID, &account, &listing).unwrap();
+        assert_eq!(
+            calendar_source_id(" Ramit@Example.org "),
+            format!("icloudcal:{ID}")
+        );
+        assert_eq!(
+            calendar::account_email_of(&calendar_source_id(ID)).unwrap(),
+            ID
+        );
+        assert!(has_calendar(&conn, ID).unwrap());
+        assert!(others_use_password(&conn, ID, CONTACTS).unwrap());
+        assert!(others_use_password(&conn, ID, CALENDAR).unwrap());
+        let one = AppleRead::read(&conn).unwrap().one(ID, |_| true).unwrap();
+        assert!(one.contacts && one.calendar && !one.needs_reconnect);
+        // Turning it on again keeps the choices made on a calendar.
+        let id = format!("icloudcal:{ID}:home");
+        calendar::set_calendar_quiet(&conn, &id, true).unwrap();
+        record_calendar_link(&conn, ID, &account, &listing).unwrap();
+        assert!(calendar::calendar_by_id(&conn, &id).unwrap().unwrap().quiet);
+        conn.execute(
+            "INSERT INTO calendar_events(id, calendar_id, summary, start, all_day) \
+             VALUES ('e', ?1, 'Dentist', '2026-12-01T10:00:00Z', 0)",
+            params![id],
+        )
+        .unwrap();
+        // Contacts stopped: the calendars still use the password.
+        settle_contacts_stopped(&conn, ID).unwrap();
+        assert!(!others_use_password(&conn, ID, CALENDAR).unwrap());
+        assert!(!password_left_unused(Some(&conn), ID, false));
+        settle_unlinked(&conn, ID).unwrap();
+        for table in ["connector_sources", "calendars", "calendar_events"] {
+            let n: i64 = conn
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(n, 0, "{table}");
+        }
     }
 
     /// A link that saved a password and then failed lets it go again, unless it was there before or a

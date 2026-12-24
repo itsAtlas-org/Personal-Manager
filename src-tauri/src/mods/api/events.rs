@@ -69,8 +69,8 @@
 //! mutation, so what is announced is what was done, not what is true by then.
 //!
 //! **`calendar.synced` is a bare signal too** (experimental, PR C3). It fires only from
-//! `announce_synced`, the one seam the Calendar views' own `calendar://synced` comes through: when a
-//! sync or a change check wrote events, and when the user ticks or unticks a calendar (unticking
+//! `announce_synced`, the one seam that puts events on the Calendar views' own `calendar://synced`:
+//! when a sync or a change check wrote some, and when the user ticks or unticks a calendar (unticking
 //! prunes that calendar's events, so a frame needs to hear it). An event the user edits in PM, or a
 //! calendar they only mute (the quiet toggle), does not raise it, so a frame that wants those
 //! re-reads when it is shown. It carries nothing; the frame asks `calendar.agenda` again.

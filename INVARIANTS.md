@@ -475,6 +475,12 @@ and sends through `google_io`. AI editing (Stage 4) is a deliberate design of
 its own, with the user approving each change before it is sent, and it changes this entry and the
 fence on purpose rather than routing around them.
 
+**Apple (iCloud) calendars are read-only.** `calendar_icloud.rs` asks through `dav::Client`, which
+has PROPFIND, REPORT and GET and no write verb, so there is nothing for the fence to guard yet: an
+iCloud row's `edit_block` is the read-only one, and the change-check command writes only PM's mirror
+and its own copy of the event files. Writing to iCloud would be a new write path that changes this
+entry and the fence on purpose.
+
 ### I-23 · Nothing in the page parses HTML or writes an HTML string into it — **Enforced**
 
 No code in `src/` hands text to an HTML parser (`DOMParser`, `createContextualFragment`,
