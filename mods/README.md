@@ -130,11 +130,16 @@ frame and says how many in `missed`, which is the cue to ask again.
 Settings > Developer lists every call and event live, with the permission each needs, the version it
 arrived in and its limits. That table is PM's own answer, so it is not copied here.
 
-### API 1.0 and its window
+### The API version and its window
 
-This PM serves mod API 1.0. A mod built for an older major version that is still in the window runs,
-marked "built for an older PM"; one built only for a major before the window is parked until it is
-updated. Calls marked experimental are outside that promise.
+This PM serves mod API 1.1. The one addition over 1.0 is `reduceMotion` in the theme (`theme.get` and
+`theme.changed`): `true` while PM's own Reduced motion setting is on. An older PM sends no such field,
+so read a missing one as `false`, and keep honouring `prefers-reduced-motion` for the system's
+setting. A mod that works without it keeps `"min": "1.0"`.
+
+A mod built for an older major version that is still in the window runs, marked "built for an older
+PM"; one built only for a major before the window is parked until it is updated. Calls marked
+experimental are outside that promise.
 
 ### Saving before PM takes the page down
 

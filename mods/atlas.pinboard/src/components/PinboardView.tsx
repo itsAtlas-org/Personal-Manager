@@ -15,7 +15,12 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { openContextMenu, wantsAppMenu, type MenuItem } from "../../../../src/kit/lib/contextMenu";
+import {
+  inEditable,
+  openContextMenu,
+  wantsAppMenu,
+  type MenuItem,
+} from "../../../../src/kit/lib/contextMenu";
 import { formatDateOnly } from "../../../../src/kit/lib/format";
 import { runMutation } from "../../../../src/kit/lib/runMutation";
 import {
@@ -32,7 +37,27 @@ import {
   updateMilestone,
 } from "../lib/pm";
 import { SIZE_WARN_AT, SizeMeter } from "./SizeMeter";
-import { boardExtent, CELL, folderAtPointer, spaceOf, type BoardSpace } from "../lib/pinboard/grid";
+import {
+  boardExtent,
+  CELL,
+  folderAtPointer,
+  isFileable,
+  minSize,
+  resolveDrop,
+  spaceOf,
+  type BoardSpace,
+} from "../lib/pinboard/grid";
+import {
+  askedByKey,
+  cardElement,
+  enterCard,
+  lastInputWasKey,
+  readingOrder,
+  useCardStops,
+  useInputModality,
+  type CardStops,
+} from "../lib/pinboard/cardFocus";
+import { folderNames, stepItems, stepSentence } from "../lib/pinboard/cardMenu";
 import { measureSpace } from "../lib/pinboard/measure";
 import {
   applyLineMarker,
@@ -208,6 +233,9 @@ const NBSP = String.fromCharCode(0xa0);
 const sameSpace = (a: BoardSpace, b: BoardSpace) =>
   a.cols === b.cols && a.rows === b.rows && a.barCols === b.barCols && a.barRows === b.barRows;
 
+/** The hidden sentence that says how the keyboard gets round the cards. */
+const CARD_KEYS_ID = "board-card-keys";
+
 /**
  * A board canvas: the ruled grid every widget is positioned against, sized in cells. Shared by the
  * main board and a folder's overlay board so the two can't drift apart — `ref` is what turns a
@@ -222,13 +250,19 @@ const BoardSurface = forwardRef<
     dragging?: boolean;
     className?: string;
     dataHelp?: string;
+    /** What a screen reader calls the group of cards. */
+    label: string;
     children: ReactNode;
   }
->(function BoardSurface({ bounds, dragging, className, dataHelp, children }, ref) {
+>(function BoardSurface({ bounds, dragging, className, dataHelp, label, children }, ref) {
   return (
     <div
       ref={ref}
       data-help={dataHelp}
+      // Said once, on the way in: how to get from one card to the next.
+      role="group"
+      aria-label={label}
+      aria-describedby={CARD_KEYS_ID}
       className={`relative rounded-[var(--radius)] border border-border ${
         dragging ? "select-none" : ""
       } ${className ?? ""}`}
@@ -268,6 +302,9 @@ function WidgetTile({
   showPower,
   onStartDrag,
   dimmed,
+  keys,
+  onEnter,
+  onContextMenu,
   children,
 }: {
   widget: Widget;
@@ -276,10 +313,18 @@ function WidgetTile({
   onStartDrag: (e: ReactPointerEvent, w: Widget, mode: DragMode) => void;
   /** Drawn already this round, inside a game folder — recedes but stays, and stays fully usable. */
   dimmed?: boolean;
+  /** The surface's Tab stop and arrow keys (`useCardStops`). */
+  keys: CardStops["cardProps"];
+  /** Enter on the card: what a click on it does. */
+  onEnter: (card: HTMLElement) => void;
+  onContextMenu?: (e: ReactMouseEvent<HTMLDivElement>) => void;
   children: ReactNode;
 }) {
   return (
     <div
+      // Which card a right-click landed on (the board's menu), its Tab stop and its keys.
+      {...keys(widget.id, onEnter)}
+      onContextMenu={onContextMenu}
       data-help={
         widget.kind === "note"
           ? "pinboard-note"
@@ -289,9 +334,7 @@ function WidgetTile({
               ? "pinboard-tasklist"
               : "pinboard-folder"
       }
-      aria-label={dimmed ? "Already drawn this round" : undefined}
-      // Which card a right-click landed on (the board's menu).
-      data-widget-id={widget.id}
+      aria-label={dimmed ? `${cardLabel(widget)}, already drawn this round` : cardLabel(widget)}
       className={`absolute flex flex-col overflow-hidden rounded-[var(--radius-sm)] border shadow-sm transition-shadow hover:shadow-md motion-reduce:transition-none ${
         dimmed ? "opacity-60 saturate-[0.4]" : ""
       }`}
@@ -391,6 +434,7 @@ export function PinboardView() {
     updateWidget,
     moveWidget,
     dropWidget,
+    fileWidget,
     removeWidget,
     raiseWidget,
     raiseChild,
@@ -547,12 +591,27 @@ export function PinboardView() {
     onPointerCell: trackDropFolder,
   });
 
+  // The cards' one Tab stop, and the way from card to card (#1197).
+  useInputModality();
+  const cardIds = useMemo(() => readingOrder(board.widgets), [board.widgets]);
+  const stops = useCardStops(boardRef, cardIds, {
+    whenEmpty: () => document.querySelector<HTMLElement>('[data-help="pinboard-add-note"]'),
+  });
+  const pickCard = stops.pick;
+
   // Add buttons remember the new widget so it can be scrolled into view (a note placed on a lower
-  // row would otherwise be created off-screen).
-  const handleAddNote = useCallback(() => setPendingScrollId(addNote()), [addNote]);
-  const handleAddTimeline = useCallback(() => setPendingScrollId(addTimeline()), [addTimeline]);
-  const handleAddFolder = useCallback(() => setPendingScrollId(addFolder()), [addFolder]);
-  const handleAddTaskList = useCallback(() => setPendingScrollId(addTaskList()), [addTaskList]);
+  // row would otherwise be created off-screen), and make it the card Tab reaches.
+  const showNew = useCallback(
+    (id: string) => {
+      setPendingScrollId(id);
+      pickCard(id);
+    },
+    [pickCard],
+  );
+  const handleAddNote = useCallback(() => showNew(addNote()), [addNote, showNew]);
+  const handleAddTimeline = useCallback(() => showNew(addTimeline()), [addTimeline, showNew]);
+  const handleAddFolder = useCallback(() => showNew(addFolder()), [addFolder, showNew]);
+  const handleAddTaskList = useCallback(() => showNew(addTaskList()), [addTaskList, showNew]);
 
   // What the board just did that has no card of its own to show it — today, the result of turning a
   // note into a task list. Shown in the header (a live region, so it is read out too) and cleared after
@@ -686,16 +745,60 @@ export function PinboardView() {
     setPendingDelete(null);
   }, [pendingDelete, dontAskAgain, removeWidget]);
 
+  // Opening a folder. From the keyboard, focus follows into a folder opened in place (an overlay is a
+  // dialog, which takes focus itself), and comes back to the folder's card when it is closed.
+  const { focusNext } = stops;
+  const intoPanel = useRef(false);
+  const inlinePanelRef = useRef<HTMLDivElement>(null);
+  const openFolder = (w: Widget) => {
+    intoPanel.current = lastInputWasKey();
+    setExpanded({ id: w.id, view: playsGame(w) ? "play" : "cards" });
+  };
+  useEffect(() => {
+    if (!intoPanel.current || !expanded) return;
+    intoPanel.current = false;
+    const panel = inlinePanelRef.current;
+    (panel?.querySelector<HTMLElement>("[data-widget-id]") ?? panel)?.focus();
+  });
+  const closeFolderByUser = useCallback(() => {
+    if (lastInputWasKey() && expanded) focusNext(expanded.id);
+    closeFolder();
+  }, [expanded, focusNext, closeFolder]);
+
+  // Escape closes a folder opened in place (an overlay is a dialog, which does that itself), unless it
+  // belongs to a field or to something outside the panel. On the window: a picker open in the panel
+  // (the games, a date) stops the key at the document first, so one Escape closes only the picker.
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || inEditable(e.target)) return;
+      if (!inlinePanelRef.current?.contains(e.target as Node)) return;
+      e.preventDefault();
+      closeFolderByUser();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [expanded, closeFolderByUser]);
+
   // Right-click (#1038). On the board's empty grid: a new card where you clicked, and undo/redo. On a
   // card: its own actions. Text you type into (a note's words, a title) keeps the system menu, and a
-  // note's table has its own (RichNoteEditor). A card inside an open folder has no menu of its own.
+  // note's table has its own (RichNoteEditor). A card inside an open folder has a menu for the
+  // keyboard alone (`onChildMenu`).
   const onBoardMenu = (e: ReactMouseEvent) => {
     if (!wantsAppMenu(e) || load !== "ready") return;
     const target = e.target as Element;
     const tile = target.closest<HTMLElement>("[data-widget-id]");
     if (tile && boardRef.current?.contains(tile)) {
       const w = board.widgets.find((x) => x.id === tile.dataset.widgetId);
-      if (w) openContextMenu(e, cardLabel(w), cardMenu(w));
+      if (!w) return;
+      // The menu gives focus back to what has it now, so make that the card. Unless focus is inside
+      // it already, by key or in text being typed (a right-click on a button can focus the button,
+      // which is not where the person was).
+      const at = document.activeElement;
+      if (!tile.contains(at) || !(lastInputWasKey() || inEditable(at))) {
+        tile.focus({ preventScroll: true });
+      }
+      openContextMenu(e, cardLabel(w), cardMenu(w, askedByKey(e)));
       return;
     }
     // Only the grid itself (or the scroller's margin round it): never a folder's open panel.
@@ -706,31 +809,93 @@ export function PinboardView() {
       y: Math.max(0, Math.floor((e.clientY - box.top) / CELL)),
     };
     openContextMenu(e, "Pinboard", [
-      { label: "New note here", onSelect: () => setPendingScrollId(addNote(at)) },
-      { label: "New timeline here", onSelect: () => setPendingScrollId(addTimeline(at)) },
+      { label: "New note here", onSelect: () => showNew(addNote(at)) },
+      { label: "New timeline here", onSelect: () => showNew(addTimeline(at)) },
       {
         label: "New task list here",
-        onSelect: () => setPendingScrollId(addTaskList(undefined, undefined, false, at)),
+        onSelect: () => showNew(addTaskList(undefined, undefined, false, at)),
       },
-      { label: "New folder here", onSelect: () => setPendingScrollId(addFolder(at)) },
+      { label: "New folder here", onSelect: () => showNew(addFolder(at)) },
       { kind: "separator" },
       { label: "Undo", hint: `${MOD}Z`, disabled: !canUndo, onSelect: undo },
       { label: "Redo", hint: IS_MAC ? "⌘⇧Z" : "Ctrl+Y", disabled: !canRedo, onSelect: redo },
     ]);
   };
 
-  const cardMenu = (w: Widget): MenuItem[] => {
-    const rename = () =>
-      boardRef.current
-        ?.querySelector<HTMLInputElement>(`[data-widget-id="${w.id}"] input`)
-        ?.select();
+  const renameIn = (card: HTMLElement | null) => {
+    const title = card?.querySelector<HTMLInputElement>("input");
+    title?.focus();
+    title?.select();
+  };
+
+  const colourItems = (w: Widget): MenuItem[] =>
+    w.kind === "note"
+      ? [
+          {
+            kind: "swatches",
+            label: "Colour",
+            options: NOTE_COLORS.map((c) => ({
+              name: TINT_NAME[c] ?? c.replace("st-", ""),
+              color: c,
+              active: w.color === c,
+              onSelect: () => updateWidget(w.id, { color: c }),
+            })),
+          },
+        ]
+      : [];
+
+  // One square at a time, through the drag's own writers, so undo, saving, snapping and the board's
+  // edges hold. A step never folds two cards together: it may be passing over one.
+  const stepBoard = (w: Widget, kind: "move" | "resize", next: Rect) => {
+    raiseWidget(w.id);
+    focusNext(w.id);
+    if (kind === "resize") {
+      moveWidget(w.id, next);
+      announce(stepSentence(cardLabel(w), kind, next));
+      return;
+    }
+    const options = { fold: false };
+    const { cols, rows } = boardBounds;
+    const after = resolveDrop(board.widgets, w.id, next, cols, rows, () => "", null, options);
+    dropWidget(w.id, next, null, options);
+    announce(
+      after === board.widgets
+        ? `${cardLabel(w)} can\u2019t go there: another folder is in the way.`
+        : stepSentence(cardLabel(w), kind, after.find((x) => x.id === w.id)?.rect ?? next),
+    );
+  };
+
+  /** "Move into …", a row for each folder on the board: the drag's filing, without the aim. */
+  const fileItems = (w: Widget): MenuItem[] => {
+    if (!isFileable(w.kind)) return [];
+    const byId = new Map(board.widgets.map((x) => [x.id, x]));
+    const folders = readingOrder(board.widgets.filter((x) => x.kind === "folder")).map((id) =>
+      byId.get(id)!,
+    );
+    const names = folderNames(folders);
+    const rows: MenuItem[] = folders.map((folder, i) => ({
+      label: `Move into ${names[i]}`,
+      onSelect: () => {
+        fileWidget(w.id, folder.id);
+        focusNext(folder.id);
+        announce(`${cardLabel(w)} moved into ${names[i]}.`);
+      },
+    }));
+    return rows.length > 0 ? [{ kind: "separator" }, ...rows] : [];
+  };
+
+  /** `byKey` adds the move and size rows: a mouse drags instead, and the menu is long without them. */
+  const cardMenu = (w: Widget, byKey: boolean): MenuItem[] => {
+    const rename = () => renameIn(cardElement(boardRef.current, w.id));
+    const steps = byKey
+      ? stepItems(w.rect, boardBounds, minSize(w.kind), (kind, next) => stepBoard(w, kind, next))
+      : [];
     if (w.kind === "folder")
       return [
-        {
-          label: "Open",
-          onSelect: () => setExpanded({ id: w.id, view: playsGame(w) ? "play" : "cards" }),
-        },
+        { label: "Open", onSelect: () => openFolder(w) },
         { label: "Rename", onSelect: rename },
+        { kind: "separator" },
+        ...steps,
         { kind: "separator" },
         // A folder's ✕ does the same: its cards go back onto the board, and nothing is lost.
         { label: "Ungroup", onSelect: () => removeWidget(w.id) },
@@ -744,23 +909,45 @@ export function PinboardView() {
           if (copy) setPendingScrollId(copy);
         },
       },
-      ...(w.kind === "note"
-        ? [
-            {
-              kind: "swatches" as const,
-              label: "Colour",
-              options: NOTE_COLORS.map((c) => ({
-                name: TINT_NAME[c] ?? c.replace("st-", ""),
-                color: c,
-                active: w.color === c,
-                onSelect: () => updateWidget(w.id, { color: c }),
-              })),
-            },
-          ]
-        : []),
+      ...colourItems(w),
+      { kind: "separator" },
+      ...steps,
+      ...fileItems(w),
       { kind: "separator" },
       { label: "Delete", danger: true, onSelect: () => requestDelete(w.id) },
     ];
+  };
+
+  // The menu of a card inside an open folder. Keyboard only: a right-click there has never had one.
+  // `place` is the folder's own board (the overlay), where the card can also be moved and resized.
+  const onChildMenu: ChildMenu = (e, folderId, child, place) => {
+    if (!askedByKey(e) || !wantsAppMenu(e)) return;
+    const card = e.currentTarget;
+    const name = cardLabel(child);
+    const steps = place
+      ? stepItems(child.rect, place.bounds, minSize(child.kind), (kind, next) => {
+          raiseChild(folderId, child.id);
+          place.focusNext(child.id);
+          updateWidget(child.id, { rect: next });
+          announce(stepSentence(name, kind, next));
+        })
+      : [];
+    openContextMenu(e, name, [
+      { label: "Rename", onSelect: () => renameIn(card) },
+      ...colourItems(child),
+      { kind: "separator" },
+      ...steps,
+      { kind: "separator" },
+      {
+        label: "Move out to the board",
+        onSelect: () => {
+          popOutChild(folderId, child.id);
+          announce(`${name} moved out to the board.`);
+        },
+      },
+      { kind: "separator" },
+      { label: "Delete", danger: true, onSelect: () => requestDelete(child.id) },
+    ]);
   };
 
   // An opened folder's overlay is 80% of the board (now window-sized), clamped to the scrim's own box
@@ -908,6 +1095,7 @@ export function PinboardView() {
           bounds={boardBounds}
           dragging={!!draggingId}
           dataHelp="pinboard-board"
+          label="Cards"
         >
           {/* A failed load leaves the SAME empty board on screen as a fresh install, so it must say
               which one this is. "Add a note to start planning" would be two lies at once: that the
@@ -958,6 +1146,8 @@ export function PinboardView() {
               px={draggingId === w.id && livePx ? livePx : rectToPx(w.rect)}
               showPower={showPower}
               onStartDrag={startDrag}
+              keys={stops.cardProps}
+              onEnter={(card) => (w.kind === "folder" ? openFolder(w) : enterCard(card))}
             >
               {/* The widget owns its own header + body, so note-specific controls (Ingest) can sit
                   in the top bar while their state stays inside the memoised body. */}
@@ -999,7 +1189,7 @@ export function PinboardView() {
                   // A game folder's tile plays; a plain one opens its cards. Either way this is the
                   // ONLY opener on the board, which is exactly why the game's own bar carries a way
                   // back to the cards — see FolderPanelHeader.
-                  onOpen={() => setExpanded({ id: w.id, view: playsGame(w) ? "play" : "cards" })}
+                  onOpen={() => openFolder(w)}
                 />
               )}
             </WidgetTile>
@@ -1032,7 +1222,7 @@ export function PinboardView() {
             ((expandedFolder.expandMode ?? "inline") === "overlay" ? (
               <Modal
                 open
-                onClose={closeFolder}
+                onClose={closeFolderByUser}
                 // The one dialog that names itself with `label` rather than `labelledBy`: its title
                 // is an editable <input>, not a heading, so there is no element whose text stays
                 // the name. Falls back to the placeholder the input shows when it is empty.
@@ -1062,11 +1252,16 @@ export function PinboardView() {
                   docStatus={docStatus}
                   onIngested={refreshDocs}
                   onMakeTaskList={requestTaskList}
-                  onClose={closeFolder}
+                  onClose={closeFolderByUser}
+                  onCardMenu={onChildMenu}
+                  notice={notice}
                 />
               </Modal>
             ) : (
               <div
+                ref={inlinePanelRef}
+                // Focusable for a folder whose face has no card to go to (its game).
+                tabIndex={-1}
                 className="absolute z-30 flex flex-col overflow-hidden rounded-[var(--radius)] border border-border2 bg-panel shadow-2xl"
                 style={{
                   left: Math.max(
@@ -1095,11 +1290,17 @@ export function PinboardView() {
                   docStatus={docStatus}
                   onIngested={refreshDocs}
                   onMakeTaskList={requestTaskList}
-                  onClose={closeFolder}
+                  onClose={closeFolderByUser}
+                  onCardMenu={onChildMenu}
                 />
               </div>
             ))}
         </BoardSurface>
+        {/* Hidden outright: it is read as the board's description either way, and takes no room. */}
+        <p id={CARD_KEYS_ID} hidden>
+          Arrow keys go from card to card. Enter opens a card, and Shift+F10 or the Menu key opens
+          its menu.
+        </p>
       </div>
 
       {/* Deleting a card is the one thing on the board you can't get back by dragging. Ctrl+Z covers
@@ -1398,6 +1599,7 @@ function WidgetHeader({
 }) {
   return (
     <div
+      data-card-header=""
       onPointerDown={onStartDrag}
       className={`flex shrink-0 items-center justify-between gap-1 border-b border-rule px-2 py-1 ${
         onStartDrag ? "cursor-grab touch-none active:cursor-grabbing" : ""
@@ -2156,9 +2358,9 @@ function FolderGlyph() {
  * The bar both expanded-folder presentations share: editable title, the dice, the Cards / Play
  * choice, the In place / Overlay choice, and close.
  *
- * THIS BAR IS THE WAY BACK. A game folder's tile plays instead of opening, and the tile is the only
- * opener on the board — there is no context menu and no keyboard route to a widget — so without the
- * Cards switch here a folder that had been given a game would have no path left to its own notes.
+ * THIS BAR IS THE WAY BACK. A game folder's tile plays instead of opening, and a click on the tile
+ * and Open in its menu both do what the tile does — so without the Cards switch here a folder that
+ * had been given a game would have no path left to its own notes.
  * That is why the header renders on the game face too. The presentation toggle stays put beside it:
  * a game folder is still a folder, and taking away its In place / Overlay choice would be lifting
  * one thing at the cost of another. The title is `flex-1 min-w-0 truncate`, so it is what gives.
@@ -2244,12 +2446,17 @@ function FolderBoard({
   onIngested,
   onMakeTaskList,
   onClose,
+  onCardMenu,
+  notice,
   face,
   onFace,
 }: {
   folder: Widget;
   face: FolderFace;
   onFace: (face: FolderFace) => void;
+  onCardMenu: ChildMenu;
+  /** What the board just said, so it is also said from inside this dialog. */
+  notice: string;
   showPower: boolean;
   onChange: (id: string, patch: Partial<Widget>) => void;
   onDelete: (id: string) => void;
@@ -2298,6 +2505,15 @@ function FolderBoard({
   const bounds = useMemo(() => boardExtent(measured, children), [measured, children]);
   const boundsRef = useRef(bounds);
   boundsRef.current = bounds;
+
+  const cardIds = useMemo(() => readingOrder(children), [children]);
+  const { cardProps, focusNext } = useCardStops(surfaceRef, cardIds, {
+    drawn: face,
+    whenEmpty: () =>
+      surfaceRef.current
+        ?.closest('[role="dialog"]')
+        ?.querySelector<HTMLElement>('[aria-label="Close folder"]'),
+  });
 
   // Stable, so the memoised card bodies survive the per-tick re-renders of a drag.
   const popOut = useCallback(
@@ -2379,6 +2595,7 @@ function FolderBoard({
           bounds={bounds}
           dragging={!!draggingId}
           dataHelp="pinboard-folder-board"
+          label="Cards in this folder"
         >
           {children.length === 0 && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -2395,6 +2612,9 @@ function FolderBoard({
               showPower={showPower}
               onStartDrag={startDrag}
               dimmed={isSpent(folder, c.id)}
+              keys={cardProps}
+              onEnter={enterCard}
+              onContextMenu={(e) => onCardMenu(e, folder.id, c, { bounds, focusNext })}
             >
               {c.kind === "note" ? (
                 <NoteBody
@@ -2434,9 +2654,21 @@ function FolderBoard({
           ))}
         </BoardSurface>
       </div>
+      {/* The header's live line is behind this dialog, where a screen reader won't hear it. */}
+      <span aria-live="polite" className="sr-only">
+        {notice}
+      </span>
     </div>
   );
 }
+
+/** Opens the menu of a card inside an open folder, from that card's `contextmenu`. */
+type ChildMenu = (
+  e: ReactMouseEvent<HTMLElement>,
+  folderId: string,
+  child: Widget,
+  place?: { bounds: { cols: number; rows: number }; focusNext: (id: string) => void },
+) => void;
 
 /** The expanded folder view IN PLACE: editable title, a presentation toggle, and a grid of the
  *  contained cards — each the SAME NoteBody/TimelineBody, so children edit/ingest just like board
@@ -2459,6 +2691,7 @@ function FolderPanel({
   onIngested,
   onMakeTaskList,
   onClose,
+  onCardMenu,
 }: {
   folder: Widget;
   face: FolderFace;
@@ -2474,8 +2707,20 @@ function FolderPanel({
   onIngested: () => void;
   onMakeTaskList: (id: string) => void;
   onClose: () => void;
+  onCardMenu: ChildMenu;
 }) {
   const children = folder.children ?? [];
+  // The cards are laid out in a grid here, so their reading order is the list's own.
+  const panelRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const { cardProps } = useCardStops(
+    gridRef,
+    children.map((c) => c.id),
+    {
+      drawn: `${face}:${children.length === 0}`,
+      whenEmpty: () => panelRef.current?.querySelector<HTMLElement>('[aria-label="Close folder"]'),
+    },
+  );
   // Stable, so a card body's memo isn't defeated by a fresh arrow on every render.
   const popOut = useCallback(
     (childId: string) => onPopOut(folder.id, childId),
@@ -2532,7 +2777,7 @@ function FolderPanel({
     );
   }
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div ref={panelRef} className="flex h-full min-h-0 flex-col">
       <FolderPanelHeader
         folder={folder}
         face={face}
@@ -2548,16 +2793,19 @@ function FolderPanel({
              576px wide: on any window past 1024px it squeezed three ~175px cards in, which is what
              pushed each card's ✕ out of sight. The panel's width doesn't depend on the window, so
              neither should its column count. */
-          <div className="grid grid-cols-2 gap-3">
+          <div ref={gridRef} className="grid grid-cols-2 gap-3">
             {children.map((c) => (
               <div
                 key={c.id}
+                {...cardProps(c.id, enterCard)}
+                onContextMenu={(e) => onCardMenu(e, folder.id, c)}
                 // A card already drawn this round recedes but stays: the whole point of the round is
-                // that you can still see what you've been given. `aria-describedby` isn't available
-                // on a plain div the card owns, so the state is said in plain words instead —
+                // that you can still see what you've been given. It is said in the card's name too:
                 // dimming alone reaches nobody who can't see it.
-                aria-label={isSpent(folder, c.id) ? "Already drawn this round" : undefined}
-                className={`flex h-64 flex-col overflow-hidden rounded-[var(--radius-sm)] border ${
+                aria-label={
+                  isSpent(folder, c.id) ? `${cardLabel(c)}, already drawn this round` : cardLabel(c)
+                }
+                className={`flex h-64 shrink-0 flex-col overflow-hidden rounded-[var(--radius-sm)] border ${
                   isSpent(folder, c.id) ? "opacity-60 saturate-[0.4]" : ""
                 }`}
                 style={tintStyle(c.color)}

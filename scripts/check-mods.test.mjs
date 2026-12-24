@@ -516,7 +516,7 @@ describe("rustConstants", () => {
   it("reads the three constants out of the real Rust source", () => {
     const c = rustConstants(realRoot);
     expect(c.permissions).toEqual(PERMISSIONS);
-    expect(c.api).toEqual([1, 0]);
+    expect(c.api).toEqual([1, 1]);
   });
 
   it("throws, loudly, when a constant is renamed", () => {

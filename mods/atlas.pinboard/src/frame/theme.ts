@@ -7,10 +7,11 @@
 // `--…` custom property PM set on its root, and the axes a mod may branch on).
 //
 // What the provider is given: a blob of the axes (system, mode, accent, depth, colour-blind palette,
-// and the text size and density the variables show), so `useTheme()` and `useDepth()` read as they do
-// in PM; and PM's own variables, which the provider sets on the root after its own so the page looks as
-// PM does even where the axes cannot say how (the contrast level). The frame writes nothing back: `set`
-// is a no-op, the theme is PM's.
+// PM's Reduced motion setting, and the text size and density the variables show), so `useTheme()` and
+// `useDepth()` read as they do in PM, and the provider stamps `data-reduced-motion` on the root; and
+// PM's own variables, which the provider sets on the root after its own so the page looks as PM does
+// even where the axes cannot say how (the contrast level). The frame writes nothing back: `set` is a
+// no-op, the theme is PM's.
 //
 // A snapshot is read defensively (PM is trusted, but a value about to reach the CSSOM is checked for its
 // shape first): a custom property that is not a plain `--name` with a short text value is left out, and
@@ -67,6 +68,8 @@ export function readSnapshot(raw: unknown): Snapshot | null {
     accent: text(raw.accent),
     depth: raw.depth === "min" || raw.depth === "power" ? raw.depth : "standard",
     colorblind: raw.colorblind === true,
+    // A PM older than mod API 1.1 sends none: off, and the system's own setting still counts.
+    reduceMotion: raw.reduceMotion === true,
     fontScale,
     density: vars["--tap-min"] === "44px" ? "comfortable" : "standard",
     legibleFont: (vars["--ui"] ?? "").includes("Atkinson"),

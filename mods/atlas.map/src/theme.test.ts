@@ -41,6 +41,7 @@ const theme = (over: Partial<MapTheme> = {}): MapTheme => ({
   mode: "light",
   colorblind: true,
   depth: "power",
+  reduceMotion: false,
   ...over,
 });
 
@@ -53,13 +54,23 @@ describe("readTheme", () => {
       accent: "mono",
       colorblind: true,
       depth: "power",
+      reduceMotion: true,
     });
     expect(read).toEqual({
       vars: { "--bg": "oklch(0.2 0 0)", "--radius": "12px" },
       mode: "light",
       colorblind: true,
       depth: "power",
+      reduceMotion: true,
     });
+  });
+
+  // A PM older than mod API 1.1 sends none, so the system's own setting is all there is.
+  it("takes Reduced motion only when it is exactly true", () => {
+    expect(readTheme({ vars: {}, reduceMotion: true })?.reduceMotion).toBe(true);
+    for (const reduceMotion of [false, "true", 1, null, undefined]) {
+      expect(readTheme({ vars: {}, reduceMotion })?.reduceMotion).toBe(false);
+    }
   });
 
   it.each([
@@ -156,6 +167,14 @@ describe("applyTheme", () => {
     applyTheme(root, theme({ mode: "dark" }));
     expect(root.style.colorScheme).toBe("dark");
     expect(root.dataset.mode).toBe("dark");
+  });
+
+  it("stamps PM's Reduced motion on the root, and takes it off again", () => {
+    const root = target();
+    applyTheme(root, theme({ reduceMotion: true }));
+    expect(root.dataset.reducedMotion).toBe("on");
+    applyTheme(root, theme({ reduceMotion: false }));
+    expect(root.dataset.reducedMotion).toBeUndefined();
   });
 
   it("applies the default theme without a property", () => {

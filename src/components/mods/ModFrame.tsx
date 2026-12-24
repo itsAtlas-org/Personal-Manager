@@ -735,12 +735,12 @@ function SealedFrame({ modId, name, tier, onClosed, about }: ModFrameProps) {
       observer.disconnect();
     };
   }, [session]);
-  const { mode, system, accent, colorblind, depth } = theme;
+  const { mode, system, accent, colorblind, depth, reduceMotion } = theme;
   useEffect(() => {
     // A task after this render, so the provider's own effect has applied the root by then.
     const timer = setTimeout(() => themeCheck.current(), 0);
     return () => clearTimeout(timer);
-  }, [session, mode, system, accent, colorblind, depth]);
+  }, [session, mode, system, accent, colorblind, depth, reduceMotion]);
 
   const onLoad = () => {
     const live = liveRef.current;

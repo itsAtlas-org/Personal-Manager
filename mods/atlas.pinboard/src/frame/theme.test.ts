@@ -34,11 +34,20 @@ describe("readSnapshot", () => {
       accent: "mono",
       depth: "power",
       colorblind: true,
+      reduceMotion: false,
       fontScale: "large",
       density: "comfortable",
       legibleFont: true,
     });
     expect(snap?.vars["--bg"]).toBe("oklch(0.2 0 0)");
+  });
+
+  // A PM older than mod API 1.1 sends none, so the system's own setting is all there is.
+  it("takes Reduced motion only when it is exactly true", () => {
+    const reduced = (reduceMotion: unknown) =>
+      JSON.parse(readSnapshot({ vars: {}, reduceMotion })?.blob ?? "{}").reduceMotion;
+    expect(reduced(true)).toBe(true);
+    for (const other of [false, "true", 1, null, undefined]) expect(reduced(other)).toBe(false);
   });
 
   it("leaves out a variable that is not a plain custom property with a short text value", () => {

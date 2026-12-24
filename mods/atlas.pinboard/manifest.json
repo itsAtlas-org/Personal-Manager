@@ -2,7 +2,7 @@
   "id": "atlas.pinboard",
   "name": "Pinboard",
   "description": "Notes, task lists, timelines and folders on one free board, with your dated entries on the Calendar.",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "apiVersion": {
     "min": "1.0",
     "target": "1.0"
@@ -68,7 +68,7 @@
       {
         "id": "pinboard-board",
         "title": "Your planning board",
-        "body": "A free space to think. Add notes, timelines, task lists and folders, then drag them anywhere and resize from the bottom-right corner — they snap to a grid and stay where you put them between visits. Cards are free to overlap; to file one into a folder, drop it with your mouse pointer over the folder. Ctrl+Z (⌘Z on a Mac) undoes what you last did here — a deletion, a colour, a move, or the last few seconds of typing — and Ctrl+Y (or Ctrl/⌘+Shift+Z) puts it back; the trail is kept for this visit, not saved between them. Right-click the empty board to add a card where you clicked, or a card to rename, duplicate, colour or delete it; Shift+right-click gives your system's own menu. The board is saved on this device, encrypted with the rest of your data, and is separate from your indexed documents."
+        "body": "A free space to think. Add notes, timelines, task lists and folders, then drag them anywhere and resize from the bottom-right corner — they snap to a grid and stay where you put them between visits. Cards are free to overlap; to file one into a folder, drop it with your mouse pointer over the folder. Ctrl+Z (⌘Z on a Mac) undoes what you last did here — a deletion, a colour, a move, or the last few seconds of typing — and Ctrl+Y (or Ctrl/⌘+Shift+Z) puts it back; the trail is kept for this visit, not saved between them. Right-click the empty board to add a card where you clicked. Right-click a card for its menu: rename, duplicate, colour, move it into a folder, or delete it; Shift+right-click gives your system's own menu. With the keyboard, Tab reaches one card and the arrow keys, Home and End go from card to card; Enter opens it or starts typing in it, and Shift+F10 or the Menu key opens its menu, where you can also move or resize it a square at a time. The board is saved on this device, encrypted with the rest of your data, and is separate from your indexed documents."
       },
       {
         "id": "pinboard-add-note",
@@ -103,7 +103,7 @@
       {
         "id": "pinboard-folder",
         "title": "A folder",
-        "body": "A group of notes and timelines, kept in one tile so the board stays tidy. It shows how many cards are inside; click it to open them, and give it a title like any other card. Drag a card onto it — pointer over the folder — to file that card away. Folders don't go inside folders: drag one onto another and they simply stack, each keeping its own cards. Task lists stay on the board too and never file into a folder. The ✕ ungroups the folder, spilling its cards back onto the board rather than deleting them. Once open, 'In place' shows the cards as a compact grid beside the folder, and 'Overlay' opens the folder's own pinboard over the middle of the screen, where the cards keep their real shape and size. Give a folder a game with the dice in its top bar and the tile changes: it shows that game's face and how many cards are still in, and clicking it plays instead of opening. 'Cards' in the top bar is always the way back to the notes."
+        "body": "A group of notes and timelines, kept in one tile so the board stays tidy. It shows how many cards are inside; click it to open them, and give it a title like any other card. Drag a card onto it — pointer over the folder — to file that card away. Folders don't go inside folders: drag one onto another and they simply stack, each keeping its own cards. Task lists stay on the board too and never file into a folder. The ✕ ungroups the folder, spilling its cards back onto the board rather than deleting them. With the keyboard, Enter on the folder opens it and Esc closes it; a card inside has a menu of its own on Shift+F10 or the Menu key, with Move out to the board. Once open, 'In place' shows the cards as a compact grid beside the folder, and 'Overlay' opens the folder's own pinboard over the middle of the screen, where the cards keep their real shape and size. Give a folder a game with the dice in its top bar and the tile changes: it shows that game's face and how many cards are still in, and clicking it plays instead of opening. 'Cards' in the top bar is always the way back to the notes."
       },
       {
         "id": "pinboard-folder-game",

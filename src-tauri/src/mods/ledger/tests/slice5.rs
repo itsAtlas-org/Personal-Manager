@@ -571,7 +571,7 @@ fn an_update_that_needs_a_newer_pm_is_recorded_and_announced_once() {
     w.installed("1.0.0");
     let new = built("1.1.0", |_| {});
     let mut entry = entry_for(&new.verified, &new.sha);
-    entry["api"] = json!("1.1-1.1");
+    entry["api"] = json!("1.2-1.2");
     let index = index_listing(entry, json!([]));
     let pass = w.ledger().plan_pass(&index, list_now()).unwrap();
     assert!(pass.downloads.is_empty(), "nothing is downloaded for it");
@@ -581,13 +581,13 @@ fn an_update_that_needs_a_newer_pm_is_recorded_and_announced_once() {
             id: "atlas.map".into(),
             name: w.name(),
             version: "1.1.0".into(),
-            needs_api: "1.1".into(),
+            needs_api: "1.2".into(),
         }]
     );
     let record = w.with_conn(|c| read_waiting(c).unwrap());
     let record = record.get("atlas.map").unwrap();
     assert_eq!(record.kind, WaitingKind::NewerPm);
-    assert_eq!(record.needs_api.as_deref(), Some("1.1"));
+    assert_eq!(record.needs_api.as_deref(), Some("1.2"));
     let second = w.ledger().plan_pass(&index, list_now()).unwrap();
     assert!(second.notices.is_empty() && second.downloads.is_empty());
     assert_eq!(w.sql::<String>("SELECT version FROM mods"), "1.0.0");

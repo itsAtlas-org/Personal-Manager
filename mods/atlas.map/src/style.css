@@ -511,6 +511,12 @@ input[type="number"] {
   }
 }
 
+/* PM's own Reduced motion setting rests them too, whatever the system says (theme.ts). */
+:root[data-reduced-motion="on"] .skel,
+:root[data-reduced-motion="on"] .pulse {
+  animation: none;
+}
+
 .nav {
   position: absolute;
   right: 1rem;

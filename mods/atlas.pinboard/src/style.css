@@ -130,6 +130,25 @@ body {
   outline-offset: 2px;
 }
 
+/* A card (#1197) is ringed for the keyboard only, and then drawn on top of any card lying over it,
+ * without moving it on the board. It stays on top while focus is inside it, so nobody types in a
+ * hidden card. `data-by-mouse` is set while the mouse was used last, and `data-key-focus` on a card
+ * the keyboard went into (both lib/pinboard/cardFocus). */
+:root:not([data-by-mouse]) [data-widget-id]:focus-visible,
+[data-widget-id][data-key-focus]:focus-within {
+  z-index: 10;
+}
+:root[data-by-mouse] [data-widget-id]:focus-visible {
+  outline: none;
+}
+
+/* A card's menu has a row for each folder on the board, so it can be taller than a small window:
+ * then it scrolls rather than leaving rows off the screen. */
+[role="menu"] {
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
+}
+
 /* A pinboard note's live-preview editor (NoteEditor, CodeMirror). Its classes come from
    lib/pinboard/livePreview: `pm-cm-<kind>` for each mark. Sizes follow `.pm-markdown` above, so a
    note reads the same as its ingested copy does in the reader. */

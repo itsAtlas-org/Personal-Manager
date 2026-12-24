@@ -3,6 +3,11 @@
 The Document Map's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.1.2
+
+- With PM's Reduced motion setting on, the Document Map's loading shimmer and pulsing dot now rest,
+  as they already did with your system's setting.
+
 ## 1.1.1
 
 - The Document Map no longer draws its name a second time: PM's bar above it is its title. Its

@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.234.0-alpha",
+    date: "2026-12-24",
+    highlights: [
+      "PM's Reduced motion setting now reaches the Pinboard and the Document Map, so they hold still too once you have their latest versions.",
+    ],
+  },
+  {
     version: "3.233.2-alpha",
     date: "2026-12-24",
     highlights: [

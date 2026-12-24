@@ -205,6 +205,29 @@ describe("boot", () => {
     expect(document.documentElement.style.getPropertyValue("--bg")).toBe("oklch(0.2 0 0)");
   });
 
+  it("stamps PM's Reduced motion on the root, and takes it off when PM switches it off", async () => {
+    const stamp = () => document.documentElement.dataset.reducedMotion;
+    const pm = await memoryPm({
+      seed: { board: BOARD },
+      answers: { ...answers, "theme.get": { ...THEME, reduceMotion: true } },
+    });
+    await start(pm);
+    await act(async () => void (await pm.settle()));
+    expect(stamp()).toBe("on");
+    for (const [sent, expected] of [
+      [{ ...THEME, reduceMotion: false }, undefined],
+      [{ ...THEME, reduceMotion: true }, "on"],
+      // A PM older than mod API 1.1 sends no field.
+      [THEME, undefined],
+    ] as const) {
+      await act(async () => {
+        pm.emit("theme.changed", sent);
+        await pm.settle();
+      });
+      expect(stamp()).toBe(expected);
+    }
+  });
+
   it("reads its preferences before the first draw: a turned-off nag is off at once, and flipping it saves the key", async () => {
     const pm = await memoryPm({ seed: { board: BOARD, prefs: { confirmDelete: false } }, answers });
     await start(pm);

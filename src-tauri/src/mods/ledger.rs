@@ -2145,8 +2145,8 @@ mod tests {
         ));
         assert!(matches!(
             refused(pkg("1.0.0", |m| m["apiVersion"] =
-                serde_json::json!({"min": "1.1", "target": "1.1"}))),
-            LedgerError::Refused(Refusal::NeedsNewerPm { min: (1, 1) })
+                serde_json::json!({"min": "1.2", "target": "1.2"}))),
+            LedgerError::Refused(Refusal::NeedsNewerPm { min: (1, 2) })
         ));
         let unsigned = signed_package(|_, _| {});
         assert!(matches!(

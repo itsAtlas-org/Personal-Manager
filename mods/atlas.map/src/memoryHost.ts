@@ -130,6 +130,7 @@ export function memoryHost(options: MemoryHostOptions): MemoryHost {
     accent: "mono",
     colorblind: false,
     depth: "standard",
+    reduceMotion: false,
   };
 
   const embedded = () =>

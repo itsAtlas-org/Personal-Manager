@@ -9,14 +9,18 @@
 // - `vars`: every CSS custom property PM's theme sets on the root element (`--bg`, `--ink`, `--accent`,
 //   `--head`, `--radius`, the density sizes…), exactly as applied, so the mod sees what PM shows.
 // - The axes a mod may branch on: the resolved mode (never `system`/`auto`), the system, the accent,
-//   the colour-blind palette and the depth.
+//   the colour-blind palette, the depth, and `reduceMotion` (PM's own Reduced motion setting, since
+//   mod API 1.1; the system's setting is a media query the frame reads for itself).
 //
 // Nothing else on the root (its other styles, its classes, its data attributes) and nothing from the
 // rest of the page reaches a mod.
 
 import type { ThemeState } from "../../theme/ThemeContext";
 
-export type ModThemeAxes = Pick<ThemeState, "mode" | "system" | "accent" | "colorblind" | "depth">;
+export type ModThemeAxes = Pick<
+  ThemeState,
+  "mode" | "system" | "accent" | "colorblind" | "depth" | "reduceMotion"
+>;
 
 export interface ModTheme extends ModThemeAxes {
   vars: Record<string, string>;
@@ -37,5 +41,6 @@ export function themeSnapshot(root: HTMLElement, theme: ModThemeAxes): ModTheme 
     accent: theme.accent,
     colorblind: theme.colorblind,
     depth: theme.depth,
+    reduceMotion: theme.reduceMotion,
   };
 }
