@@ -3497,9 +3497,8 @@ mod tests {
 
     #[tokio::test]
     async fn own_address_probe_child() {
-        if std::env::var("PM_OWN_ADDRESS_PROBE").is_ok() {
-            // A name that resolves nowhere: only a proxy could be asked for it.
-            let got = probe_own_address("http://pm-own-address.invalid:9", Some("token")).await;
+        if let Ok(address) = std::env::var("PM_OWN_ADDRESS_PROBE") {
+            let got = probe_own_address(&address, Some("token")).await;
             assert!(got.is_err());
         }
     }
@@ -3518,7 +3517,8 @@ mod tests {
                 "--exact",
                 "--test-threads=1",
             ])
-            .env("PM_OWN_ADDRESS_PROBE", "1")
+            // A name that resolves nowhere: only a proxy could be asked for it.
+            .env("PM_OWN_ADDRESS_PROBE", "http://pm-own-address.invalid:9")
             .env("HTTP_PROXY", &url)
             .env("http_proxy", &url)
             .env_remove("NO_PROXY")
