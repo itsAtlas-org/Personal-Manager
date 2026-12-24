@@ -24,6 +24,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.235.1-alpha",
+    date: "2026-12-24",
+    release: true,
+    highlights: [
+      "People grows up. Labels can sit under other labels, as deep as you like. Phone numbers carry their country and lay themselves out as you type. Find looks an address up with komoot's search of OpenStreetMap places and fills it in the way that country writes it. Where PM can tell from someone's address or where they are now, it shows how far ahead or behind you they are. Every row has a tick box, Starred first keeps your favourites at the top, and Export has Copy as table for a spreadsheet, a document or a Pinboard note.",
+      "Link your Apple account in Settings › Connectors › Apple (iCloud), with an app-specific password you make for PM. Your iCloud calendars show in PM, read-only. Your Apple contacts can be copied in once or kept in sync, and PM sends your changes to iCloud only if you turn that on. Sending is brand new, so save a copy of your contacts from iCloud.com before you switch it on (a PM backup can't put iCloud back), and check your first change on your iPhone.",
+      "Every contacts account you keep in sync, Google or Apple, now has a Sync switch to pause it, a choice of what happens to its lists, and one Remove… choice. A person's record says when a detail isn't in all of PM, Google and iCloud. If a contact's details changed in two places, PM asks instead of writing over them. And linking Google Contacts, which could stop with “leave every box ticked”, should work now.",
+      "Focus shows Today's tasks under the briefing, where you can tick them off, edit them or add one. The briefing now takes in your tasks and the week ahead in your calendar, so those go to the model that writes it (make a calendar Quiet to keep it out). It gives clock times, and on an empty day it says so instead of holding on to an old one.",
+      "The Calendar has one top bar for every view. Hide done is now Show done, under Options, and so are the All or All-day choice, the hours and the Agenda's layout. New events and tasks come from one add button, with more choices behind its arrow. In the sidebar, hold a tab for a second until it lifts, then drag it into place.",
+      "The Sources under a chat reply list only what the reply cited, under the same numbers as in the text. If it cited nothing, PM just says how many files it looked through. A project with only a milestone or a task in it now shows up when you type @.",
+      "The Pinboard works from the keyboard: the arrow keys go from card to card, and Shift+F10 opens a card's menu to move, resize or file it. Boxes and lists work inside table cells. PM's Reduced motion setting now reaches the Pinboard and the Document Map too. PM downloads their latest versions by itself.",
+      "Three things to know when you update. The next time PM needs its document engine it sets it up again, once, which needs the internet; Documents offers Set it up now. If you share your vault with another account on this computer, update PM there too: once this version has opened the vault, PM 3.221.0 can't open it. The same goes for restoring a new backup on another computer. And before you change your vault's passphrase, share the vault or make it private, let imports and syncs finish and have a recent backup, and don't add files, chat or save notes while it runs: a file written during the change can end up unreadable. The fix is on its way.",
+      "And quieter fixes: backups say when a destination can't be reached and when each last received one, watched folders cope with a file that has two names, AI & Models updates without reopening, each model on your own key explains its Effort choice, the numbers in Usage & cost no longer run together, and the parts PM is built on are up to date.",
+    ],
+  },
+  {
     version: "3.235.0-alpha",
     date: "2026-12-24",
     highlights: [

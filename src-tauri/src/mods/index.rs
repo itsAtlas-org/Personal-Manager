@@ -93,7 +93,7 @@ pub const COMMENT_TAG: &str = "pmindex";
 /// Document Map 1.1.1). Only a fetched or restored index is held to it; one this machine already
 /// holds stays in force (`index_state::check_cache`). A dev build's hand-made index
 /// (`PM_MODS_INDEX_URL`) is fetched like any other, so it needs a seq at or above this too.
-pub const MIN_INDEX_SEQ: u64 = 6;
+pub const MIN_INDEX_SEQ: u64 = 7;
 /// The highest seq: the largest integer every JSON reader holds exactly.
 pub const MAX_SEQ: u64 = (1 << 53) - 1;
 
