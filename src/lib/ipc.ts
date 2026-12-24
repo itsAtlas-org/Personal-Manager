@@ -99,10 +99,15 @@ import type {
   ContactDeletedAnswer,
   ContactLabelCollisionAnswer,
   ContactLabelDeletedAnswer,
+  AppleAccount,
+  AppleRelease,
   ContactsAccount,
+  ContactsListsMode,
   ContactsMode,
+  LinkedApple,
   ContactsSyncStatus,
   ContactsWaitingChanges,
+  ForgotAppleLinks,
   LabelGoogleAccount,
   EditingStatus,
   Entity,
@@ -113,6 +118,7 @@ import type {
   GoogleDisconnect,
   LinkedContacts,
   IcsFeedInfo,
+  FeedDuplicate,
   ImageData,
   Importance,
   IndexOnlyFetch,
@@ -169,6 +175,9 @@ import type {
   MeetingAnswered,
   OwedMeeting,
   PeopleGuestMatch,
+  PlaceDraft,
+  PlaceSearch,
+  PlaceSearchState,
   PersonRef,
   TimelineCursor,
   TimelinePage,
@@ -176,6 +185,7 @@ import type {
   MergeDone,
   PeopleExportDone,
   PeopleExportScope,
+  PeopleTableRow,
   PeopleFilter,
   PeopleImportOptions,
   PeopleImportPreview,
@@ -253,6 +263,7 @@ import type {
   SeriesChoices,
   SeriesScope,
   SplitAction,
+  WithHeld,
   WriteOutcome,
 } from "./types";
 
@@ -1410,6 +1421,44 @@ export const searchPeople = (query: string, limit: number) =>
 export const peopleGuestMatches = (query: string, limit: number) =>
   invoke<PeopleGuestMatch[]>("people_guest_matches", { query, limit });
 
+// --- People: finding an address (the address search) ---
+//
+// One request to a Photon server, only when Find is pressed and only after this computer has said yes
+// once (`setPlaceLookup`). Rust makes it; the page only sees the answer's status and the matches. The
+// text is composed in Rust too (`composeAddress`): the page never writes an address.
+
+/** Find: search the address service for the text in an address or "where they are now" field. The
+ *  answer says whether to show the disclosure, the dropdown or the quiet failure; it never carries the
+ *  typed text. `lang` is the page's language ("en-GB"). */
+export const searchPlaces = (text: string, lang: string | null) =>
+  invoke<PlaceSearch>("search_places", { text, lang });
+
+/** The text an address's parts make, the way its country writes it. Reads and writes nothing. */
+export const composeAddress = (parts: Record<string, string>) =>
+  invoke<string>("compose_address", { parts });
+
+/** Find on map: pin a saved address or place to a picked match. With `parts` ("Use this address")
+ *  the row's parts and the text composed from them are replaced too, a normal edit that is sent when
+ *  sending is on; without, only the pin is stored and nothing Google or Apple holds changes. */
+export const pinAddress = (
+  id: number,
+  detailId: number,
+  pin: PlaceDraft,
+  parts: Record<string, string> | null,
+) => invoke<void>("pin_address", { id, detailId, pin, parts });
+
+/** The address search's switch, service address and this computer's yes. */
+export const getPlaceSearch = () => invoke<PlaceSearchState>("get_place_search");
+
+/** Save the switch and the service address (blank is the default). A refused address rejects with
+ *  words for the field and changes nothing. */
+export const setPlaceSearch = (on: boolean, service: string) =>
+  invoke<PlaceSearchState>("set_place_search", { on, service });
+
+/** Say yes (or take it back) to sending a search to the service from this computer. Resolves to what
+ *  it is now, read back. */
+export const setPlaceLookup = (on: boolean) => invoke<boolean>("set_place_lookup", { on });
+
 /** One page of a person's timeline, newest first. Pass the last page's `next` as `before` for the
  *  following page; `limit` defaults to 20 and is capped at 100. Main window only. */
 export const listTimeline = (
@@ -1509,6 +1558,10 @@ export const discardVcardPreview = (previewId: string) =>
  *  backend opens the save dialog. Resolves to `null` when it is cancelled. */
 export const exportPeople = (scope: PeopleExportScope, timeline: boolean) =>
   invoke<PeopleExportDone | null>("export_people", { scope, timeline });
+
+/** These people's rows for "Copy as table", in the order asked for. */
+export const peopleTableRows = (ids: number[]) =>
+  invoke<PeopleTableRow[]>("people_table_rows", { ids });
 
 /** Fire after any people write, from any surface. The People tab debounces its refetch. */
 export const onPeopleChanged = (handler: () => void): Promise<UnlistenFn> =>
@@ -1610,6 +1663,84 @@ export const stopContactsSyncing = (email: string) =>
 export const forgetContactsLinks = (email: string) =>
   invoke<ForgotContactsLinks>("forget_contacts_links", { email });
 
+/** Turn an account's Sync to Paused or back On, for either provider. Paused: nothing is read or
+ *  sent, and everything stays. On: read at once. `holdSending` leaves sending Paused on the way back
+ *  (changes waited and the user said "Not now"). */
+export const pauseContactsSyncing = (
+  provider: string,
+  email: string,
+  paused: boolean,
+  holdSending = false,
+) => invoke<ContactsAccount>("pause_contacts_syncing", { provider, email, paused, holdSending });
+
+/** What an account does with its lists, for either provider. Choosing `"once"` again copies them
+ *  again. A Copy once contacts account takes `"keep"` (copy the lists too) or `"off"`. `holdSending`
+ *  leaves sending Paused (`"keep"` would send label changes, and the user said "Not now"). */
+export const chooseContactsLists = (
+  provider: string,
+  email: string,
+  mode: ContactsListsMode,
+  holdSending = false,
+) => invoke<ContactsAccount>("choose_contacts_lists", { provider, email, mode, holdSending });
+
+// Apple (iCloud) accounts. Every command is the main window's, and the ones that sign in or out are the
+// vault owner's. PM reads iCloud and sends nothing to it. The app-specific password goes in as the
+// argument of `linkIcloudAccount` / `relinkIcloudAccount` once and is never returned: no answer holds it,
+// and the page clears its field right after the call and never stores it.
+
+/** The Apple IDs PM has a row for, each with whether PM holds a password for it and whether it needs a
+ *  new one. Reads the store and the keychain; no network. */
+export const icloudAccountsStatus = () => invoke<AppleAccount[]>("icloud_accounts_status");
+
+/** Link an Apple account for Contacts (in the chosen mode), Calendar (`calendar`), or both; `mode`
+ *  null leaves Contacts out. Apple is asked first; nothing is saved unless it accepts the Apple ID and
+ *  app-specific password. */
+export const linkIcloudAccount = (
+  appleId: string,
+  appSecret: string,
+  mode: ContactsMode | null,
+  calendar = false,
+) => invoke<LinkedApple>("link_icloud_account", { appleId, appSecret, mode, calendar });
+
+/** Reconnect an Apple account that PM already has a row for (a restored vault, a revoked password):
+ *  a new app-specific password for the same Apple ID. */
+export const relinkIcloudAccount = (appleId: string, appSecret: string) =>
+  invoke<LinkedApple>("relink_icloud_account", { appleId, appSecret });
+
+/** Turn Calendar on for an Apple account already linked, with the password PM holds. Its calendars
+ *  are listed, ticked; follow with `syncCalendar` for their events. */
+export const turnOnIcloudCalendar = (appleId: string) =>
+  invoke<WithHeld<{ apple: AppleAccount }>>("turn_on_icloud_calendar", { appleId });
+
+/** Add Contacts, in the chosen mode, to an Apple account whose password PM already holds. */
+export const addIcloudContacts = (appleId: string, mode: ContactsMode) =>
+  invoke<WithHeld<LinkedApple>>("add_icloud_contacts", { appleId, mode });
+
+/** Remove an Apple account's calendars from PM. Nothing changes in iCloud. */
+export const removeIcloudCalendars = (appleId: string) =>
+  invoke<AppleRelease>("remove_icloud_calendars", { appleId });
+
+/** Stop an Apple account's Contacts: every link stays ("Not syncing"). PM's copy of the password goes
+ *  unless another iCloud service of the Apple ID uses it. */
+export const stopIcloudContacts = (appleId: string) =>
+  invoke<AppleRelease>("stop_icloud_contacts", { appleId });
+
+/** Unlink the Apple account: its rows, settings and PM's copy of the password. People and links stay. */
+export const unlinkIcloudAccount = (appleId: string) =>
+  invoke<AppleRelease>("unlink_icloud_account", { appleId });
+
+/** Forget an Apple account's links: it stops syncing first, then the links go. Nobody is deleted. */
+export const forgetIcloudContactsLinks = (appleId: string) =>
+  invoke<ForgotAppleLinks>("forget_icloud_contacts_links", { appleId });
+
+/** Switch an Apple account from Keep in sync to Copy once: PM's copy of the password goes, links stay. */
+export const switchIcloudContactsToCopyOnce = (appleId: string) =>
+  invoke<AppleRelease>("switch_icloud_contacts_to_copy_once", { appleId });
+
+/** Read one Apple account's contacts now, and answer with the sync state it left. */
+export const syncIcloudContactsNow = (appleId: string) =>
+  invoke<ContactsSyncStatus[]>("sync_icloud_contacts_now", { appleId });
+
 /** Every account's sync state: mode, last synced, signed out, changes to check, offline or backing
  *  off. Reads the store and what the sync remembers; no network. Main window only. */
 export const contactsSyncStatus = () => invoke<ContactsSyncStatus[]>("contacts_sync_status");
@@ -1634,9 +1765,10 @@ export const listContactsChangesToCheck = () =>
 // fence). Main window only.
 
 /** How many changes (and deletes among them) wait to be sent for an account: turning sending on
- *  with any waiting asks first, and the confirm counts the deletes. */
-export const contactsWaitingChanges = (email: string) =>
-  invoke<ContactsWaitingChanges>("contacts_waiting_changes", { email });
+ *  with any waiting asks first, and the confirm counts the deletes. `listsKept` asks what would wait
+ *  if the account's lists were kept in sync from now on, before that is chosen. */
+export const contactsWaitingChanges = (email: string, listsKept = false) =>
+  invoke<ContactsWaitingChanges>("contacts_waiting_changes", { email, listsKept });
 
 /** Answer a "same field changed" question: Keep PM's, Use Google's, or Keep both. */
 export const answerContactsConflict = (
@@ -1652,17 +1784,19 @@ export const answerContactsDeleted = (sourceId: number, answer: ContactDeletedAn
 
 /** Answer "the label X was deleted in Google Contacts". */
 export const answerContactsLabelDeleted = (
+  provider: string,
   email: string,
   labelId: number,
   answer: ContactLabelDeletedAnswer,
-) => invoke<void>("answer_contacts_label_deleted", { email, labelId, answer });
+) => invoke<void>("answer_contacts_label_deleted", { provider, email, labelId, answer });
 
 /** Answer "{google name} is already a label in PM": keep PM's name, or merge them. */
 export const answerContactsLabelCollision = (
+  provider: string,
   email: string,
   labelId: number,
   answer: ContactLabelCollisionAnswer,
-) => invoke<void>("answer_contacts_label_collision", { email, labelId, answer });
+) => invoke<void>("answer_contacts_label_collision", { provider, email, labelId, answer });
 
 /** Switch "In Google Contacts" for one person on one account; off may also delete the contact at
  *  Google (the tick). Switching on is for an account that is sending. */
@@ -1705,6 +1839,10 @@ export const addIcsFeed = (label: string, url: string, provider?: "apple" | "out
 /** Remove a feed and its synced events. */
 export const removeIcsFeed = (id: string) => invoke<void>("remove_ics_feed", { id });
 
+/** The subscriptions showing the same events as a linked iCloud calendar. Reads PM's own copy; no
+ *  network, and nothing is removed. */
+export const listDuplicateFeeds = () => invoke<FeedDuplicate[]>("list_duplicate_feeds");
+
 /** Save the user's BYO Google "Desktop app" client credentials (keychain only). */
 export const setGoogleClient = (clientId: string, clientSecret: string) =>
   invoke<void>("set_google_client", { clientId, clientSecret });
@@ -1723,6 +1861,10 @@ export const syncCalendar = () => invoke<number>("sync_calendar");
  *  again: the cheap check run every ~30 s while PM is on screen. Skips (returns at once) while a
  *  sync is running, or within 10 s of the last check. */
 export const checkGoogleCalendars = () => invoke<CalendarCheck>("check_google_calendars");
+
+/** The same for iCloud calendars, every 2 minutes: one request per Apple account, and only a calendar
+ *  that moved is read again. Skips while a sync is running, or within 30 s of the last check. */
+export const checkIcloudCalendars = () => invoke<CalendarCheck>("check_icloud_calendars");
 
 /** Upcoming events in the mirror, for the focus-view agenda. Each carries `ended`: the agenda widens
  *  the strict gate to also list events that finished earlier today so the view can grey them. */

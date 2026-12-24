@@ -475,6 +475,12 @@ and sends through `google_io`. AI editing (Stage 4) is a deliberate design of
 its own, with the user approving each change before it is sent, and it changes this entry and the
 fence on purpose rather than routing around them.
 
+**Apple (iCloud) calendars are read-only.** `calendar_icloud.rs` asks through `dav::Client`, which
+has PROPFIND, REPORT and GET and no write verb, so there is nothing for the fence to guard yet: an
+iCloud row's `edit_block` is the read-only one, and the change-check command writes only PM's mirror
+and its own copy of the event files. Writing to iCloud would be a new write path that changes this
+entry and the fence on purpose.
+
 ### I-23 · Nothing in the page parses HTML or writes an HTML string into it — **Enforced**
 
 No code in `src/` hands text to an HTML parser (`DOMParser`, `createContextualFragment`,
@@ -1132,7 +1138,16 @@ Another table that holds anything a client may read is added to the strip and th
 build offers the section only on an operating system whose live test passed
 (`mcp::commands::OFFERED_OSES`, now Linux only; a debug build always offers it).
 
-### I-40 · Contact writes to Google have one path, and nothing on a model path reaches it — **Enforced**
+### I-40 · Contact writes to a linked account have one path per provider, and nothing on a model path reaches it — **Enforced**
+
+**Per provider.** The paragraphs below are Google's. Apple (iCloud) Contacts are linked the same way and
+guarded by the same fence, and today PM only reads them: `dav/` has no write verb at all (PROPFIND,
+REPORT and GET), so there is no Apple write path yet. When one arrives it is a separately named
+function that only the iCloud contacts sender may call, with the same rule as Google's: the fence
+names it, nothing on a model path or in a mod reaches it, and a dev build refuses it outside
+`PM_CONTACTS_WRITE_ALLOW`. Until then the fence already keeps `dav::`, the `icloud.com` host,
+`people_icloud`, `icloud_accounts` and the Apple commands off every model path, mod and the MCP
+server, and holds the Apple files to the address-book allow-list. The app-specific password is I-42's.
 
 PM changes the user's real Google Contacts (Contacts PR B: updates, creates, deletes and label
 changes under their own sign-in) through one path. `contacts_io::Sender`, private to
@@ -1236,6 +1251,38 @@ cannot prove unbilled must therefore stop, not try the next thing.
 asks `Billing`, never the class, and a daily limit never walks to another company's paid row. A new
 way to add a row to a list goes through `route::edit` (one writer, which refuses a row the entry
 gate refuses and clears what PM remembers as not working), never around it.
+
+### I-42 · The Apple app-specific password lives in the keychain, in Rust, and goes only to iCloud — **Enforced**
+
+Apple has no sign-in a desktop app can use, so an Apple account is the Apple Account email and an
+app-specific password the user makes at account.apple.com. That password lives only in the keychain
+under `icloud_app_password::<apple id>` (one item per Apple ID, `{"v":1,"app_password":"…"}`, shared by
+every iCloud service of the account), is held in Rust as a `Secret` (never `Debug`-printed), goes only
+to `https://*.icloud.com:443` through the DAV client's hop rule, and never reaches the webview after the
+link call, a log or an error. It crosses into Rust once, as the argument (`app_secret`) of the link and
+reconnect commands, and no command returns it. The rule that decides where it may go is
+`dav::href::credentials_allowed`, checked on every request and every redirect hop: a host outside it is
+refused, not followed without credentials. HTTP Basic is built in one place, the real transport in
+`dav/client.rs`; a source test in that file fails if any other Rust file names it. A reply's body
+never reaches an error or a log: the DAV client's errors are fixed words, and an `Answer` keeps a body
+only for a 2xx, a 207 or a 404 and has no `Debug`. Linking asks Apple first, with no lock held, and
+saves nothing unless Apple accepts the password. Unlinking deletes PM's copy (the keychain item first,
+under the key's refresh lock, then the rows) only when no other iCloud service of the Apple ID still
+uses it, and says to delete the password at Apple too: Apple has no revoke call. A restored or joined
+vault has the rows and no password, and shows Reconnect. `commands/icloud.rs`'s tier test, the host-rule
+tests in `dav/`, the keychain-key and wipe tests and the contacts write fence (I-40) keep this true.
+
+**Why.** An app-specific password cannot be narrowed: it opens the account's iCloud Calendar and
+Contacts and, per Apple, can also open iCloud Mail. A leak of it is a leak of that. Each way it could
+leak is small and plausible on its own: a redirect to another host that gets the same header, a reply
+body quoted in an error "to help", a command that echoes its argument back, a second client built
+"just for this one call".
+
+**Co-signers.** A new iCloud service (Calendar) shares the one password and its refcount through
+`icloud_accounts::others_use_password` and the same `token_key_for` arm, and its network goes through
+`dav::Client`, never a client of its own. A new command that signs in or out is main-window and vault
+owner, in the tier table. Anything that wants the password for another purpose is a deliberate design
+of its own that changes this entry on purpose.
 
 ---
 

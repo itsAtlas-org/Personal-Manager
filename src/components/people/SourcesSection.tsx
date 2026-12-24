@@ -18,14 +18,17 @@ import {
   didntKeepWords,
   sourceKind,
   sourceWords,
+  turnOnWords,
+  type SendGate,
   type SourceRowKind,
 } from "../../lib/contactsWords";
+import { canSend } from "../../lib/contactsProvider";
 import { sourceLine } from "../../lib/personRecord";
 import type { Person, PersonSource } from "../../lib/types";
 import { Button, ConfirmDialog, Toggle } from "../ui";
 import { DeletedRow } from "./ChangesToCheck";
 import { GoogleDeleteTick } from "./GoogleDeleteTick";
-import type { ContactsState } from "./useContactsState";
+import { gateOf, sendingAddresses, type ContactsState } from "./useContactsState";
 import { useContactsWrites } from "./useContactsWrites";
 
 interface Props {
@@ -36,17 +39,20 @@ interface Props {
   run: (write: () => Promise<unknown>) => Promise<boolean>;
 }
 
-/** The Google links worth a row: a tombstone is hidden when the account has a live link, and only
- *  one is kept of several. */
+/** The account links worth a row: a tombstone is hidden when the account has a live link, and only
+ *  one is kept of several. An account is its provider and address together, so a Google account and
+ *  another provider's at the same address never hide each other's rows. */
 function visible(sources: readonly PersonSource[]): PersonSource[] {
-  const google = sources.filter((s) => s.provider === "google");
-  const live = new Set(google.filter((s) => s.state !== "ignored").map((s) => s.account));
+  const linked = sources.filter((s) => s.provider !== "vcard");
+  const accountOf = (s: PersonSource) => `${s.provider}:${s.account}`;
+  const live = new Set(linked.filter((s) => s.state !== "ignored").map(accountOf));
   const seen = new Set<string>();
   const out: PersonSource[] = [];
   for (const s of sources) {
-    if (s.provider === "google" && s.state === "ignored") {
-      if (live.has(s.account) || seen.has(s.account)) continue;
-      seen.add(s.account);
+    if (s.provider !== "vcard" && s.state === "ignored") {
+      const key = accountOf(s);
+      if (live.has(key) || seen.has(key)) continue;
+      seen.add(key);
     }
     out.push(s);
   }
@@ -63,11 +69,14 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
   const [pending, setPending] = useState(false);
   const box = useRef<HTMLUListElement>(null);
 
-  const accountOf = (acct: string) => contacts.accounts.find((a) => a.email === acct);
+  const accountOf = (provider: string, acct: string) =>
+    contacts.accounts.find((a) => a.provider === provider && a.email === acct);
   const rows = visible(person.sources);
   // A sending account the person has no link on: the row that turns Google on for them (P1).
   const linked = new Set(rows.filter((s) => s.provider === "google").map((s) => s.account));
-  const offers = trashed ? [] : contacts.sending.filter((acct) => !linked.has(acct));
+  const offers = trashed
+    ? []
+    : sendingAddresses(contacts, "google").filter((acct) => !linked.has(acct));
 
   /** After a row's own write, focus must not drop to the page if its control went with it. Resolves
    *  to whether the write was attempted: another answer in flight means it was not. */
@@ -86,7 +95,9 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
 
   // The delete tick is for a link that exists in Google and an account that is sending.
   const offersDelete =
-    switching !== null && switching.state === "linked" && contacts.isSendingFor(switching.account);
+    switching !== null &&
+    switching.state === "linked" &&
+    contacts.isSendingFor(switching.provider, switching.account);
 
   // A create still waiting to be sent: there is no copy in Google to keep (spec 7.5).
   const unsent = switching !== null && switching.state === "pending_create" && switching.dirty;
@@ -97,7 +108,7 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
   async function confirmOff() {
     if (!switching) return;
     const s = switching;
-    const withTick = tick && s.state === "linked" && contacts.isSendingFor(s.account);
+    const withTick = tick && s.state === "linked" && contacts.isSendingFor(s.provider, s.account);
     setBusy(true);
     const ran = await act(() => writes.switchPerson(person.id, s.account, false, withTick));
     setBusy(false);
@@ -117,8 +128,8 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
         {rows.map((s) => {
           // A link on an account Contacts doesn't know (or before it has read) is drawn as the
           // plain line, never as a state PM can't vouch for.
-          const acct = accountOf(s.account);
-          const kind = s.provider === "google" && !acct ? "other" : sourceKind(s, acct);
+          const acct = accountOf(s.provider, s.account);
+          const kind = s.provider !== "vcard" && !acct ? "other" : sourceKind(s, acct);
           return (
             <li key={s.id} className="flex flex-col gap-1">
               {kind === "file" || kind === "other" ? (
@@ -127,18 +138,22 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
                 <DeletedRow
                   name={null}
                   account={s.account}
+                  provider={s.provider}
                   at={s.synced_at}
-                  canAddBack={contacts.isSendingFor(s.account)}
+                  gate={gateOf(contacts, s.provider, s.account)}
                   busy={trashed || pending}
                   onAnswer={(a) => void act(() => writes.answerDeleted(s.id, a))}
                 />
+              ) : !canSend(s.provider) ? (
+                // PM only reads iCloud: no switch, only what is true of the link.
+                <span>{sourceWords(s, kind)}</span>
               ) : (
                 <GoogleRow
                   source={s}
                   kind={kind}
                   trashed={trashed}
                   pending={pending}
-                  canSwitchOn={contacts.isSendingFor(s.account)}
+                  gate={gateOf(contacts, s.provider, s.account)}
                   onSwitchOn={() => switchOn(s.account)}
                   onSwitchOff={() => {
                     setTick(false);
@@ -206,7 +221,7 @@ function GoogleRow({
   kind,
   trashed,
   pending,
-  canSwitchOn,
+  gate,
   onSwitchOn,
   onSwitchOff,
   onRetry,
@@ -216,7 +231,8 @@ function GoogleRow({
   trashed: boolean;
   /** Another answer is on its way: every control waits for it. */
   pending: boolean;
-  canSwitchOn: boolean;
+  /** What to turn on before the switch can go on. */
+  gate: SendGate;
   onSwitchOn: () => void;
   onSwitchOff: () => void;
   onRetry: () => void;
@@ -227,10 +243,11 @@ function GoogleRow({
   // No switch: a copy (nothing syncs), a link whose account isn't signed in, and a create that was
   // sent and isn't found yet (its switch waits, disabled, until it links or Retry is offered; then
   // switching it off gives the create up).
-  const staysOn = kind === "synced" || kind === "unsent";
+  const staysOn = kind === "synced" || kind === "paused" || kind === "unsent";
   const off =
     kind === "waiting_delete" ||
     (kind === "not_syncing" && (source.state === "local_only" || source.state === "ignored"));
+  const cantGoOn = off && gate !== "open";
   const checking = kind === "checking";
   const canGiveUp = checking && source.retry === true;
   const hasSwitch = staysOn || off || checking;
@@ -251,12 +268,12 @@ function GoogleRow({
         <Toggle
           checked={staysOn || checking}
           ariaLabel={label}
-          disabled={trashed || pending || (checking && !canGiveUp) || (off && !canSwitchOn)}
+          disabled={trashed || pending || (checking && !canGiveUp) || cantGoOn}
           title={
             checking && !canGiveUp
               ? "Checking whether Google has it."
-              : off && !canSwitchOn
-                ? `Turn on sending for ${acct} to switch this on.`
+              : cantGoOn
+                ? `${turnOnWords(gate)} for ${acct} to switch this on.`
                 : undefined
           }
           onChange={() => (staysOn || checking ? onSwitchOff() : onSwitchOn())}

@@ -16,10 +16,17 @@
 /** The interval the check aims for while PM is on screen. */
 export const CHECK_EVERY_MS = 30_000;
 
-/** The wait before the next check: {@link CHECK_EVERY_MS}, give or take a quarter. `random` is in
- *  [0, 1); passed in so the spread can be tested. */
-export function nextCheckDelay(random: number = Math.random()): number {
-  return Math.round(CHECK_EVERY_MS * (0.75 + 0.5 * random));
+/** iCloud's interval: Apple throttles and publishes no limits, so it is asked far less often than
+ *  Google (`check_icloud_calendars`). */
+export const ICLOUD_CHECK_EVERY_MS = 120_000;
+
+/** The wait before the next check: `every` ({@link CHECK_EVERY_MS} unless said), give or take a
+ *  quarter. `random` is in [0, 1); passed in so the spread can be tested. */
+export function nextCheckDelay(
+  random: number = Math.random(),
+  every: number = CHECK_EVERY_MS,
+): number {
+  return Math.round(every * (0.75 + 0.5 * random));
 }
 
 /** Whether a check should run now: only while the window is on screen. */

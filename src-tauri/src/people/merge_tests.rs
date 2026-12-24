@@ -17,6 +17,7 @@ use super::tests::{
     add_meeting, add_source, count, detail, draft, leapling, person, store, stored_leap, text,
 };
 use super::*;
+use crate::contacts_accounts::{Acct, AcctKey};
 
 fn with(given: &str, family: &str, details: Vec<DetailDraft>) -> PersonDraft {
     PersonDraft {
@@ -148,6 +149,60 @@ fn the_finder_gives_each_reason_apart() {
     assert!(reasons_for(draft("Ann", "Lee"), draft("Bea", "Cho")).is_empty());
     // Initials are not enough for "similar".
     assert!(reasons_for(draft("S", "Reed"), draft("Samuel", "Reed")).is_empty());
+}
+
+#[test]
+fn a_trunk_zero_in_brackets_is_the_same_number() {
+    let phone = |p: &str| vec![detail("phone", p)];
+    let pair =
+        |a: &str, b: &str| reasons_for(with("Ann", "Lee", phone(a)), with("Bea", "Cho", phone(b)));
+    // The UK, German and Swiss ways of writing it, against the international form (the German and
+    // Swiss numbers are libphonenumber's own examples).
+    assert_eq!(
+        pair("+44 (0)20 7946 0000", "+44 20 7946 0000"),
+        [Reason::Phone]
+    );
+    assert_eq!(pair("+49 (0)30 123456", "+49 30 123456"), [Reason::Phone]);
+    assert_eq!(
+        pair("+41 (0)21 234 56 78", "+41 21 234 56 78"),
+        [Reason::Phone]
+    );
+    // Run together, and against the national form, which matched before.
+    assert_eq!(pair("+44(0)2079460000", "+442079460000"), [Reason::Phone]);
+    assert_eq!(
+        pair("+44 (0)20 7946 0000", "020 7946 0000"),
+        [Reason::Phone]
+    );
+    // Italy keeps its zero: written either way, it is still the number with the zero.
+    assert_eq!(
+        pair("+39 (0)2 1234 5678", "+39 02 1234 5678"),
+        [Reason::Phone]
+    );
+    assert_eq!(pair("+39 02 1234 5678", "02 1234 5678"), [Reason::Phone]);
+    assert!(pair("+39 02 1234 5678", "+39 2 1234 5678").is_empty());
+    // A different number is still a different number.
+    assert!(pair("+44 (0)20 7946 0000", "+44 20 7946 0999").is_empty());
+}
+
+#[test]
+fn every_phone_of_a_person_is_compared_even_two_ending_alike() {
+    // Two numbers of one person that end in the same nine digits share the finder's group: the
+    // second must still be compared, not dropped behind the first. (No area 555 exists in either
+    // country.)
+    assert_eq!(
+        reasons_for(
+            with(
+                "Ann",
+                "Lee",
+                vec![
+                    detail("phone", "+1 555 010 0123"),
+                    detail("phone", "+7 555 010 0123")
+                ]
+            ),
+            with("Bea", "Cho", vec![detail("phone", "+7 555 010 0123")])
+        ),
+        [Reason::Phone]
+    );
 }
 
 #[test]
@@ -348,6 +403,69 @@ fn nothing_differs_pairs_merge_in_one_action() {
         get_person(&conn, d).is_ok(),
         "the pair that differs is left alone"
     );
+}
+
+/// Someone synced from Google before addresses followed their country's order, and the same person
+/// arriving from iCloud since: one address, the same parts, written two ways. That is not a
+/// difference, or linking Apple would leave every such pair to be reviewed by hand.
+#[test]
+fn one_address_written_in_two_orders_is_no_difference() {
+    let (_d, conn) = store();
+    let ann = |address: DetailDraft| {
+        let details = vec![detail("email", "ann@example.org"), address];
+        create_person(&conn, &with("Ann", "Lee", details)).unwrap()
+    };
+    let home = || DetailDraft {
+        parts: Some(json!({
+            "street": "Unter den Linden 77", "city": "Berlin", "postal_code": "10117",
+            "country": "Germany"
+        })),
+        ..labelled("address", "as composed", "home")
+    };
+    let before = ann(home());
+    conn.execute(
+        "UPDATE person_details SET value = ?1 WHERE kind = 'address'",
+        ["Unter den Linden 77\nBerlin 10117\nGermany"],
+    )
+    .unwrap();
+    let since = ann(home());
+    let address = |id: i64| {
+        let p = get_person(&conn, id).unwrap();
+        let all: Vec<String> = p
+            .details
+            .into_iter()
+            .filter(|d| d.kind == "address")
+            .map(|d| d.value)
+            .collect();
+        assert_eq!(all.len(), 1);
+        all[0].clone()
+    };
+    assert_ne!(address(before), address(since), "written two ways");
+    let r = report(&conn);
+    assert_eq!(r.pairs.len(), 1);
+    assert!(r.pairs[0].nothing_differs);
+    let (done, _) = merge::merge_identical_pairs(&conn, &[(before, since)]).unwrap();
+    assert_eq!(done.merged, 1);
+    assert_eq!(
+        address(before),
+        "Unter den Linden 77\nBerlin 10117\nGermany"
+    );
+}
+
+/// Free text is the person's own words, so another spelling of it is still something to lose.
+#[test]
+fn two_spellings_of_a_free_text_address_still_differ() {
+    let (_d, conn) = store();
+    for address in ["1 Example Road\nLeeds", "1 example road\nLEEDS"] {
+        let details = vec![
+            detail("email", "ann@example.org"),
+            detail("address", address),
+        ];
+        create_person(&conn, &with("Ann", "Lee", details)).unwrap();
+    }
+    let r = report(&conn);
+    assert_eq!(r.pairs.len(), 1);
+    assert!(!r.pairs[0].nothing_differs);
 }
 
 #[test]
@@ -1147,8 +1265,9 @@ fn google_link(
     .unwrap();
 }
 
-fn sending(accts: &[&str]) -> Vec<String> {
-    accts.iter().map(|a| a.to_string()).collect()
+/// The Google accounts that are sending, by address.
+fn sending(accts: &[&str]) -> Vec<AcctKey> {
+    accts.iter().map(|a| Acct::google(a).key()).collect()
 }
 
 #[test]
@@ -1191,7 +1310,7 @@ fn a_merge_preview_counts_the_google_links_it_would_update() {
     add_source(&conn, b, "vcard", Some("card-1"), "linked", None);
 
     let count_with =
-        |sending: &[String]| merge::preview(&conn, a, b, sending).unwrap().google_links;
+        |sending: &[AcctKey]| merge::preview(&conn, a, b, sending).unwrap().google_links;
     assert_eq!(
         count_with(&sending(&["me@example.com", "other@example.com"])),
         3

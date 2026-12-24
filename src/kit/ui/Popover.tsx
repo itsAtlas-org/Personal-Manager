@@ -211,7 +211,7 @@ export function Popover({
         // `z-30` would emit BOTH, and which one wins is decided by their order in the generated
         // stylesheet rather than in this list. Exactly one z-utility must ever be produced.
         escapeClipping
-          ? // Placed from measured coords, so no directional utilities — and invisible rather than
+          ? // Placed from measured coords, so no directional utilities — and unseen rather than
             // unmounted for the measuring frame, since an unmounted panel has nothing to measure.
             "fixed z-[60]"
           : cn(
@@ -219,7 +219,9 @@ export function Popover({
               side === "top" ? "bottom-full mb-1" : "mt-1",
               align === "right" ? "right-0" : "left-0",
             ),
-        escapeClipping && !pos && "invisible",
+        // Unseen, not `invisible`: a hidden element can't take focus, and a panel's `autoFocus` runs
+        // in this frame.
+        escapeClipping && !pos && "opacity-0",
         panelClassName,
       )}
       style={escapeClipping ? { left: pos?.left ?? 0, top: pos?.top ?? 0 } : undefined}

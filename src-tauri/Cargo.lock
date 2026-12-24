@@ -3037,7 +3037,7 @@ dependencies = [
 
 [[package]]
 name = "pm"
-version = "3.225.1-alpha"
+version = "3.231.0-alpha"
 dependencies = [
  "argon2",
  "async-io",
@@ -3063,6 +3063,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-io-kit",
  "open",
+ "quick-xml",
  "regex",
  "reqwest 0.12.28",
  "ring",

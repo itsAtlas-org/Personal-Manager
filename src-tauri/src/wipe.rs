@@ -114,6 +114,10 @@ pub struct WipeReport {
     /// Connected Microsoft account emails — there's no programmatic revoke for PM's public client, so
     /// the UI links the user to account.microsoft.com to finish removing the grant.
     pub microsoft_accounts: Vec<String>,
+    /// Linked Apple IDs (iCloud): PM deletes its copy of each app-specific password, but Apple has no
+    /// revoke call, so the UI links the user to account.apple.com to delete the password there too.
+    /// One entry per Apple ID, however many iCloud services it had.
+    pub apple_accounts: Vec<String>,
     /// The Google account the backups go to, when PM deleted its sign-in but deliberately left its
     /// grant at Google (see [`plan_google_tokens`]); the UI links to myaccount.google.com.
     pub google_kept_for_backups: Vec<String>,
@@ -172,7 +176,8 @@ struct OauthAccount {
     token_key: String,
     /// The account email (for the per-account Google client keys / the Microsoft manual list).
     email: String,
-    /// `google` grants are revoked; `microsoft` grants are only deleted locally + reported.
+    /// `google` grants are revoked; `microsoft` grants and `icloud` passwords are only deleted locally
+    /// + reported.
     provider: Provider,
 }
 
@@ -180,6 +185,8 @@ struct OauthAccount {
 enum Provider {
     Google,
     Microsoft,
+    /// An app-specific password: no revoke call exists, one keychain item per Apple ID.
+    Icloud,
 }
 
 /// Everything the keychain teardown needs, gathered from the open store up front — but nothing is
@@ -301,14 +308,18 @@ fn enumerate_oauth_accounts(conn: &rusqlite::Connection) -> Result<Vec<OauthAcco
         let Some(token_key) = secrets::token_key_for(&provider, &service, &email) else {
             continue;
         };
+        // Exhaustive on the providers that hold a token key: a new one must say what its wipe does,
+        // never fall into Microsoft's by default.
+        let provider = match provider.as_str() {
+            "google" => Provider::Google,
+            "microsoft" => Provider::Microsoft,
+            "icloud" => Provider::Icloud,
+            _ => continue,
+        };
         out.push(OauthAccount {
             token_key,
             email,
-            provider: if provider == "google" {
-                Provider::Google
-            } else {
-                Provider::Microsoft
-            },
+            provider,
         });
     }
     Ok(out)
@@ -565,6 +576,73 @@ fn pointed_vault_verdict(
     }
 }
 
+/// The connected accounts sorted by what the wipe does with each: Google's are revoked and deleted,
+/// Microsoft's and Apple's only deleted (and named for the user to finish by hand).
+struct SplitAccounts {
+    /// `(token key, email)` of every Google sign-in.
+    google: Vec<(String, String)>,
+    microsoft_token_keys: Vec<String>,
+    /// Each Apple ID's password key once, however many iCloud services it had.
+    apple_token_keys: Vec<String>,
+}
+
+/// Sort `accounts`, recording the Microsoft and Apple accounts the finish screen names, one entry
+/// per account. `copied_apple_ids` are the Apple IDs whose Contacts mode is still recorded with no
+/// row (a finished Copy once): PM deleted its password then, but the password still works at Apple
+/// until the user deletes it, so the finish screen names them too, and their key is wiped again
+/// (absent is success). Pure, so it is table-tested.
+fn split_accounts(
+    accounts: Vec<OauthAccount>,
+    copied_apple_ids: Vec<String>,
+    report: &mut WipeReport,
+) -> SplitAccounts {
+    let mut split = SplitAccounts {
+        google: Vec::new(),
+        microsoft_token_keys: Vec::new(),
+        apple_token_keys: Vec::new(),
+    };
+    for a in accounts {
+        match a.provider {
+            Provider::Google => split.google.push((a.token_key, a.email)),
+            Provider::Microsoft => {
+                if !report.microsoft_accounts.contains(&a.email) {
+                    report.microsoft_accounts.push(a.email);
+                }
+                split.microsoft_token_keys.push(a.token_key);
+            }
+            Provider::Icloud => {
+                if !report.apple_accounts.contains(&a.email) {
+                    report.apple_accounts.push(a.email);
+                }
+                if !split.apple_token_keys.contains(&a.token_key) {
+                    split.apple_token_keys.push(a.token_key);
+                }
+            }
+        }
+    }
+    for apple_id in copied_apple_ids {
+        // The same mapping as a row's (`enumerate_oauth_accounts`): one key per Apple ID.
+        let Some(key) = secrets::token_key_for("icloud", "contacts", &apple_id) else {
+            continue;
+        };
+        if !report.apple_accounts.contains(&apple_id) {
+            report.apple_accounts.push(apple_id);
+        }
+        if !split.apple_token_keys.contains(&key) {
+            split.apple_token_keys.push(key);
+        }
+    }
+    split
+}
+
+/// The Apple IDs whose Contacts mode the store still records (a finished Copy once keeps its mode
+/// with no row). Best-effort: a store that can't say names none.
+fn recorded_apple_ids(conn: &rusqlite::Connection) -> Vec<String> {
+    crate::contacts_accounts::sync_modes_of(conn, "icloud")
+        .map(|modes| modes.into_keys().collect())
+        .unwrap_or_default()
+}
+
 /// Gather (but do not yet act on) everything the keychain teardown needs, while the store is still
 /// open. Best-effort: a locked / forgotten-passphrase vault has no connection, and that user must
 /// still be able to erase their secrets, so no store just means no per-account tokens to enumerate —
@@ -577,12 +655,13 @@ fn plan_keychain_wipe(
 ) -> KeychainWipePlan {
     // An unreadable backup setting stays an error here (`Err`), never "no backups": it decides which
     // grants may be revoked, and a revoke can't be undone.
-    let (accounts, backup) = match state.conn() {
+    let (accounts, copied_apple_ids, backup) = match state.conn() {
         Ok(conn) => (
             enumerate_oauth_accounts(&conn).unwrap_or_default(),
+            recorded_apple_ids(&conn),
             crate::backup::schedule::gdrive_account(&conn),
         ),
-        Err(_) => (Vec::new(), Ok(None)),
+        Err(_) => (Vec::new(), Vec::new(), Ok(None)),
     };
     // Every vault whose key this profile has cached (`vault_key::<id>`) — not just the current
     // one. The keychain can't be enumerated, so a key survives unless the wipe can NAME it, and
@@ -612,19 +691,11 @@ fn plan_keychain_wipe(
             .map(|m| m.vault_id),
     );
 
-    let mut google = Vec::new();
-    let mut microsoft_token_keys = Vec::new();
-    for a in accounts {
-        match a.provider {
-            Provider::Google => google.push((a.token_key, a.email)),
-            Provider::Microsoft => {
-                if !report.microsoft_accounts.contains(&a.email) {
-                    report.microsoft_accounts.push(a.email);
-                }
-                microsoft_token_keys.push(a.token_key);
-            }
-        }
-    }
+    let SplitAccounts {
+        google,
+        microsoft_token_keys,
+        apple_token_keys,
+    } = split_accounts(accounts, copied_apple_ids, report);
     let google = plan_google_tokens(
         google,
         match &backup {
@@ -640,6 +711,7 @@ fn plan_keychain_wipe(
     }
     token_keys.extend(google.unrevoked.iter().cloned());
     token_keys.extend(microsoft_token_keys);
+    token_keys.extend(apple_token_keys);
 
     KeychainWipePlan {
         token_keys,
@@ -1855,6 +1927,90 @@ mod tests {
             .filter(|a| a.provider == Provider::Microsoft)
             .count();
         assert_eq!((google, microsoft), (2, 2));
+    }
+
+    /// An Apple ID's Contacts and Calendar rows name ONE keychain item. The wipe classifies it as Apple's
+    /// (never Microsoft's, which is what any unknown provider with a token key used to become), names
+    /// the Apple ID once for the finish screen, and keeps one key.
+    #[test]
+    fn an_apple_password_is_wiped_once_and_named_for_the_finish_screen() {
+        let conn = conn_with_accounts(&[
+            ("icloud", "contacts", "ramit@example.org"),
+            ("icloud", "calendar", "ramit@example.org"),
+            ("icloud", "contacts", "sam@example.org"),
+            ("google", "contacts", "ramit@example.org"),
+            ("microsoft", "calendar", "ramit@example.org"),
+            // A public-link subscription is `apple`, which holds no secret.
+            ("apple", "calendar", "e@example.org"),
+        ]);
+        let accounts = enumerate_oauth_accounts(&conn).unwrap();
+        assert_eq!(accounts.len(), 5);
+        assert_eq!(
+            accounts
+                .iter()
+                .filter(|a| a.provider == Provider::Icloud)
+                .count(),
+            3
+        );
+        let mut report = WipeReport::default();
+        // A finished Copy once has no row (and PM deleted its password), but its password still works
+        // at Apple: it is named too. One that also has a row is named once.
+        let copied = vec!["kim@example.org".to_string(), "sam@example.org".to_string()];
+        let split = split_accounts(accounts, copied, &mut report);
+        assert_eq!(
+            split.apple_token_keys,
+            vec![
+                "icloud_app_password::ramit@example.org".to_string(),
+                "icloud_app_password::sam@example.org".to_string(),
+                "icloud_app_password::kim@example.org".to_string()
+            ]
+        );
+        assert_eq!(
+            report.apple_accounts,
+            vec![
+                "ramit@example.org".to_string(),
+                "sam@example.org".to_string(),
+                "kim@example.org".to_string()
+            ]
+        );
+        // The other providers are where they were: Google is revoked, Microsoft is named.
+        assert_eq!(split.google.len(), 1);
+        assert_eq!(
+            report.microsoft_accounts,
+            vec!["ramit@example.org".to_string()]
+        );
+        assert_eq!(split.microsoft_token_keys.len(), 1);
+        // (That the keychain list itself holds each key once is pinned in secrets::tests.)
+        // The report names them in the shape the frontend reads.
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["appleAccounts"].as_array().unwrap().len(), 3);
+    }
+
+    /// The Apple IDs a finished Copy once left behind are read from its recorded mode; Google's modes
+    /// at the same addresses are not Apple's.
+    #[test]
+    fn a_finished_apple_copy_is_found_by_its_recorded_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(
+            &dir.path().join("pm.sqlite"),
+            "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+        )
+        .unwrap();
+        assert!(recorded_apple_ids(&conn).is_empty());
+        let apple = crate::contacts_accounts::Acct::new("icloud", "kim@example.org");
+        crate::contacts_accounts::set_sync_mode_for(
+            &conn,
+            apple,
+            Some(crate::contacts_accounts::SyncMode::Once),
+        )
+        .unwrap();
+        crate::contacts_accounts::set_sync_mode(
+            &conn,
+            "google-person@example.org",
+            Some(crate::contacts_accounts::SyncMode::Once),
+        )
+        .unwrap();
+        assert_eq!(recorded_apple_ids(&conn), vec!["kim@example.org"]);
     }
 
     /// Remove PM data finds a linked Contacts account the way it finds every other: from its

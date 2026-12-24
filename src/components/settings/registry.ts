@@ -33,15 +33,18 @@ import {
 /** The Connected apps section's anchor id, in Data & Security. */
 export const MCP_SECTION_ID = "sec-data-apps";
 
-/** Anchors on the Connectors page: the provider groups, and Google's Contacts block. Connectors has
- *  no rail sub-nav, so these are only places a deep link lands (People's Import… lands on Google
- *  Contacts, or on the Google group while its sign-in isn't set up). Microsoft and Apple have theirs
- *  ready for the day they have a contacts connector. */
+/** Anchors on the Connectors page: the provider groups, and each provider's Contacts block.
+ *  Connectors has no rail sub-nav, so these are only places a deep link lands (People's Import… lands
+ *  on Google Contacts, or on the Google group while its sign-in isn't set up; on Apple Contacts for
+ *  Apple). Microsoft has its group's ready for the day it has a contacts connector. */
 export const CONNECTOR_ANCHORS = {
   google: "sec-connectors-google",
   googleContacts: "sec-connectors-contacts",
   microsoft: "sec-connectors-microsoft",
   apple: "sec-connectors-apple",
+  appleContacts: "sec-connectors-apple-contacts",
+  /** Address search (Find in People): the switch, the service address and this computer's yes. */
+  addressSearch: "sec-connectors-address",
 } as const;
 
 export type SettingsTab =

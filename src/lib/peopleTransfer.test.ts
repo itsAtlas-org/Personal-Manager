@@ -150,6 +150,18 @@ describe("the preview", () => {
     expect(ignoredLine([])).toBeNull();
   });
 
+  it("names an iCloud group in plain words, not as property names", () => {
+    const line = ignoredLine([
+      { name: "X-ADDRESSBOOKSERVER-KIND", count: 2 },
+      { name: "X-ADDRESSBOOKSERVER-MEMBER", count: 3 },
+      { name: "KIND", count: 1 },
+    ]);
+    expect(line).toBe(
+      "Left out, because PM doesn't keep them: lists of people (2), list members (3), group and place cards (1).",
+    );
+    expect(line).not.toMatch(/X-ADDRESSBOOKSERVER/);
+  });
+
   it("caps the left-out list and says how many more", () => {
     const many = ["LOGO", "SOUND", "KEY", "SOURCE", "GEO", "TZ", "PRODID", "FBURL"].map((name) => ({
       name,
@@ -248,7 +260,7 @@ describe("what Import… offers", () => {
   it("always offers the vCard file first, opening the file dialog", () => {
     for (const googleLinked of [false, true]) {
       for (const canOpenSettings of [false, true]) {
-        const [first] = importSources({ googleLinked, canOpenSettings });
+        const [first] = importSources({ googleLinked, appleLinked: false, canOpenSettings });
         expect(first).toEqual({
           key: "vcard",
           label: "From a vCard file…",
@@ -259,18 +271,34 @@ describe("what Import… offers", () => {
     }
   });
 
-  it("offers Google only where Settings can be opened", () => {
-    expect(keys(importSources({ googleLinked: false, canOpenSettings: false }))).toEqual(["vcard"]);
-    expect(keys(importSources({ googleLinked: true, canOpenSettings: false }))).toEqual(["vcard"]);
-    expect(keys(importSources({ googleLinked: false, canOpenSettings: true }))).toEqual([
-      "vcard",
-      "google",
-    ]);
+  it("offers Google and Apple only where Settings can be opened", () => {
+    const closed = { appleLinked: false, canOpenSettings: false };
+    expect(keys(importSources({ googleLinked: false, ...closed }))).toEqual(["vcard"]);
+    expect(keys(importSources({ googleLinked: true, ...closed }))).toEqual(["vcard"]);
+    expect(
+      keys(importSources({ googleLinked: false, appleLinked: false, canOpenSettings: true })),
+    ).toEqual(["vcard", "google", "icloud"]);
+  });
+
+  it("words Apple's choice by whether an Apple account is linked, whatever Google's is", () => {
+    const apple = (appleLinked: boolean) =>
+      importSources({ googleLinked: !appleLinked, appleLinked, canOpenSettings: true }).find(
+        (s) => s.key === "icloud",
+      )!;
+    expect(apple(false)).toEqual({
+      key: "icloud",
+      label: "Link Apple Contacts…",
+      hint: "Opens Settings",
+      opens: "settings",
+    });
+    expect(apple(true).label).toBe("Apple Contacts settings…");
   });
 
   it("offers a link with no account linked, and the settings once one is: a synced account isn't imported", () => {
     const google = (googleLinked: boolean) =>
-      importSources({ googleLinked, canOpenSettings: true }).find((s) => s.key === "google")!;
+      importSources({ googleLinked, appleLinked: false, canOpenSettings: true }).find(
+        (s) => s.key === "google",
+      )!;
     expect(google(false)).toEqual({
       key: "google",
       label: "Link Google Contacts…",

@@ -148,6 +148,65 @@ describe("CommandPalette's Go to", () => {
     ]);
   });
 
+  // A place reached by name: not one of the tabs, so not in the list until something is typed.
+  it("finds the Apple (iCloud) accounts by name, and only by name", async () => {
+    expect(await gotoLabels()).not.toContain("Apple (iCloud) accounts");
+    cleanup();
+    const onClose = vi.fn();
+    const onOpenAppleAccounts = vi.fn();
+    const { getByRole, findByRole } = render(
+      <CommandPalette
+        onClose={onClose}
+        onOpenProject={noop}
+        onOpenConversation={noop}
+        onOpenEvent={noop}
+        onOpenPerson={noop}
+        onNavigate={noop}
+        onOpenSettings={noop}
+        onOpenAppleAccounts={onOpenAppleAccounts}
+      />,
+    );
+    await waitFor(() => expect(listDocuments).toHaveBeenCalled());
+    for (const typed of ["apple", "iCloud", "carddav"]) {
+      fireEvent.change(getByRole("combobox"), { target: { value: typed } });
+      expect(await findByRole("option", { name: /Apple \(iCloud\) accounts/ })).toBeTruthy();
+    }
+    fireEvent.click(await findByRole("option", { name: /Apple \(iCloud\) accounts/ }));
+    expect(onOpenAppleAccounts).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("finds the address search by what it is, and opens it rather than Settings at large", async () => {
+    expect(await gotoLabels()).not.toContain("Address search");
+    cleanup();
+    const onClose = vi.fn();
+    const onOpenSettings = vi.fn();
+    const onOpenAddressSearch = vi.fn();
+    const { getByRole, findByRole, queryByRole } = render(
+      <CommandPalette
+        onClose={onClose}
+        onOpenProject={noop}
+        onOpenConversation={noop}
+        onOpenEvent={noop}
+        onOpenPerson={noop}
+        onNavigate={noop}
+        onOpenSettings={onOpenSettings}
+        onOpenAddressSearch={onOpenAddressSearch}
+      />,
+    );
+    await waitFor(() => expect(listDocuments).toHaveBeenCalled());
+    for (const typed of ["address", "OpenStreetMap", "photon"]) {
+      fireEvent.change(getByRole("combobox"), { target: { value: typed } });
+      expect(await findByRole("option", { name: /Address search/ })).toBeTruthy();
+    }
+    // The words lead to one place: Settings on its own no longer answers to them.
+    expect(queryByRole("option", { name: /^Settings/ })).toBeNull();
+    fireEvent.click(await findByRole("option", { name: /Address search/ }));
+    expect(onOpenAddressSearch).toHaveBeenCalledTimes(1);
+    expect(onOpenSettings).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves out what Minimal leaves out, as it did", async () => {
     gates.depth = "min";
     expect(await gotoLabels()).toEqual([
@@ -357,7 +416,7 @@ describe("CommandPalette", () => {
       labels: [],
       starred: false,
       last_met: null,
-      google_state: null,
+      link_states: {},
       trashed_at: null,
       birthday: null,
       leap_day: null,
@@ -415,7 +474,7 @@ describe("CommandPalette", () => {
         labels: [],
         starred: false,
         last_met: null,
-        google_state: null,
+        link_states: {},
         trashed_at: null,
         birthday: null,
         leap_day: null,

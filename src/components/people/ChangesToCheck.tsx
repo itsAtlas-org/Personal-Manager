@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// "Changes to check (N)": everything Google Contacts left for the user to decide (spec 7.3, 7.4,
-// 7.5). On the People tab it lists them all; on a person's record, that person's. Nothing resolves
+// "Changes to check (N)": everything a linked address book (Google Contacts, iCloud) left for the
+// user to decide (spec 7.3, 7.4, 7.5). On the People tab it lists them all; on a person's record,
+// that person's. Nothing resolves
 // silently, however old: a field both sides changed (Keep PM's, Use Google's, and Keep both for a
 // whole item), a contact deleted in Google (Keep in PM only, Move to Trash, Add back to Google), a
 // label deleted in Google and a Google rename onto another label's name.
@@ -23,7 +24,10 @@ import {
   labelCollidesWords,
   labelDeletedWords,
   offersKeepBoth,
+  turnOnWords,
+  type SendGate,
 } from "../../lib/contactsWords";
+import { canSend, contactsBookName, providerName } from "../../lib/contactsProvider";
 import { formatDateFull } from "../../lib/format";
 import { errorWords } from "../../lib/people";
 import type {
@@ -42,8 +46,9 @@ const REFOCUS_WINDOW_MS = 5000;
 interface Props {
   /** What waits: the whole list on the People tab, one person's on their record. */
   changes: readonly ContactChange[];
-  /** Whether PM is sending for an account (Keep PM's reads "in PM only" and Add back is off if not). */
-  isSendingFor: (acct: string) => boolean;
+  /** What an account waits for before PM sends for it: Keep PM's says when its value goes, or that it
+   *  stays in PM, and Add back is off until it is `"open"`. */
+  gateFor: (provider: string, acct: string) => SendGate;
   /** Name the person on each row: the People tab does, a record does not. */
   showPerson: boolean;
   /** An answer went through: the owner reads the state again. */
@@ -56,7 +61,7 @@ interface Props {
 
 export function ChangesToCheck({
   changes,
-  isSendingFor,
+  gateFor,
   showPerson,
   onAnswered,
   onProblem,
@@ -136,12 +141,17 @@ export function ChangesToCheck({
             {c.kind === "conflicts" && (
               <>
                 {showPerson && <p className="font-medium text-ink">{c.person_name}</p>}
+                {/* One question per account: a person in two address books names which this is. */}
+                <p className="text-xs text-ink3">
+                  {contactsBookName(c.provider)} ({c.account})
+                </p>
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
                   {c.conflicts.map((k) => (
                     <ConflictRow
                       key={conflictKey(k)}
                       conflict={k}
-                      sending={isSendingFor(c.account)}
+                      provider={c.provider}
+                      gate={gateFor(c.provider, c.account)}
                       busy={busy}
                       onAnswer={(a) =>
                         void answer(() =>
@@ -161,8 +171,9 @@ export function ChangesToCheck({
               <DeletedRow
                 name={showPerson ? c.person_name : null}
                 account={c.account}
+                provider={c.provider}
                 at={c.deleted_at}
-                canAddBack={isSendingFor(c.account)}
+                gate={gateFor(c.provider, c.account)}
                 busy={busy}
                 onAnswer={(a) => void answer(() => writes.answerDeleted(c.source_id, a))}
               />
@@ -170,7 +181,7 @@ export function ChangesToCheck({
             {c.kind === "label_deleted" && (
               <>
                 <p>
-                  {labelDeletedWords(c.label_name)}{" "}
+                  {labelDeletedWords(c.label_name, c.provider)}{" "}
                   <span className="text-xs text-ink3">({c.account})</span>
                 </p>
                 <div
@@ -184,7 +195,12 @@ export function ChangesToCheck({
                     disabled={busy}
                     onClick={() =>
                       void answer(() =>
-                        writes.answerLabelDeleted(c.account, c.label_id, "delete_in_pm"),
+                        writes.answerLabelDeleted(
+                          c.provider,
+                          c.account,
+                          c.label_id,
+                          "delete_in_pm",
+                        ),
                       )
                     }
                   >
@@ -196,7 +212,12 @@ export function ChangesToCheck({
                     disabled={busy}
                     onClick={() =>
                       void answer(() =>
-                        writes.answerLabelDeleted(c.account, c.label_id, "keep_in_pm_only"),
+                        writes.answerLabelDeleted(
+                          c.provider,
+                          c.account,
+                          c.label_id,
+                          "keep_in_pm_only",
+                        ),
                       )
                     }
                   >
@@ -209,7 +230,10 @@ export function ChangesToCheck({
               <>
                 <p>
                   {labelCollidesWords(c.google_name)}{" "}
-                  <span className="text-xs text-ink3">({c.account})</span>
+                  {/* The provider too: one address can be a Google account and an Apple one. */}
+                  <span className="text-xs text-ink3">
+                    ({contactsBookName(c.provider)}, {c.account})
+                  </span>
                 </p>
                 <div
                   role="group"
@@ -222,7 +246,12 @@ export function ChangesToCheck({
                     disabled={busy}
                     onClick={() =>
                       void answer(() =>
-                        writes.answerLabelCollision(c.account, c.label_id, "keep_pm_name"),
+                        writes.answerLabelCollision(
+                          c.provider,
+                          c.account,
+                          c.label_id,
+                          "keep_pm_name",
+                        ),
                       )
                     }
                   >
@@ -235,7 +264,12 @@ export function ChangesToCheck({
                       disabled={busy}
                       onClick={() =>
                         void answer(() =>
-                          writes.answerLabelCollision(c.account, c.label_id, "merge_them"),
+                          writes.answerLabelCollision(
+                            c.provider,
+                            c.account,
+                            c.label_id,
+                            "merge_them",
+                          ),
                         )
                       }
                     >
@@ -259,29 +293,31 @@ function rowKey(c: ContactChange): string {
     case "deleted":
       return `d${c.source_id}`;
     case "label_deleted":
-      return `ld${c.account}:${c.label_id}`;
+      return `ld${c.provider}:${c.account}:${c.label_id}`;
     case "label_collides":
-      return `lc${c.account}:${c.label_id}`;
+      return `lc${c.provider}:${c.account}:${c.label_id}`;
   }
 }
 
 function ConflictRow({
   conflict,
-  sending,
+  provider,
+  gate,
   busy,
   onAnswer,
 }: {
   conflict: ContactConflict;
-  sending: boolean;
+  provider: string;
+  gate: SendGate;
   busy: boolean;
   onAnswer: (a: ContactConflictAnswer) => void;
 }) {
   return (
     <li className="flex flex-col gap-1">
-      <p className="break-words">{conflictLine(conflict)}</p>
+      <p className="break-words">{conflictLine(conflict, provider)}</p>
       <div role="group" aria-label={fieldWords(conflict)} className="flex flex-wrap gap-2">
         <Button variant="secondary" size="xs" disabled={busy} onClick={() => onAnswer("keep_pm")}>
-          {keepPmWords(sending)}
+          {keepPmWords(gate)}
         </Button>
         <Button
           variant="secondary"
@@ -289,7 +325,7 @@ function ConflictRow({
           disabled={busy}
           onClick={() => onAnswer("use_google")}
         >
-          Use Google's
+          {`Use ${providerName(provider)}'s`}
         </Button>
         {offersKeepBoth(conflict) && (
           <Button
@@ -310,15 +346,18 @@ function ConflictRow({
 export function DeletedRow({
   name,
   account,
+  provider,
   at,
-  canAddBack,
+  gate,
   busy,
   onAnswer,
 }: {
   name: string | null;
   account: string;
+  provider: string;
   at: string | null;
-  canAddBack: boolean;
+  /** What to turn on before they can be added back. */
+  gate: SendGate;
   busy: boolean;
   onAnswer: (a: ContactDeletedAnswer) => void;
 }) {
@@ -326,12 +365,13 @@ export function DeletedRow({
     <>
       {name !== null && <p className="font-medium text-ink">{name}</p>}
       <p>
-        This contact was deleted in Google Contacts{at ? ` on ${formatDateFull(at)}` : ""}. PM keeps
-        them until you decide. <span className="text-xs text-ink3">({account})</span>
+        This contact was deleted in {contactsBookName(provider)}
+        {at ? ` on ${formatDateFull(at)}` : ""}. PM keeps them until you decide.{" "}
+        <span className="text-xs text-ink3">({account})</span>
       </p>
       <div
         role="group"
-        aria-label={`Deleted in Google: ${name ?? account}`}
+        aria-label={`Deleted in ${providerName(provider)}: ${name ?? account}`}
         className="flex flex-wrap items-center gap-2"
       >
         <Button
@@ -350,15 +390,22 @@ export function DeletedRow({
         >
           Move to Trash
         </Button>
-        <Button
-          variant="secondary"
-          size="xs"
-          disabled={busy || !canAddBack}
-          onClick={() => onAnswer("add_back")}
-        >
-          Add back to Google
-        </Button>
-        {!canAddBack && <span className="text-xs text-ink3">Turn on sending to add back</span>}
+        {/* PM only reads iCloud: there is nothing to add them back with. */}
+        {canSend(provider) && (
+          <>
+            <Button
+              variant="secondary"
+              size="xs"
+              disabled={busy || gate !== "open"}
+              onClick={() => onAnswer("add_back")}
+            >
+              Add back to Google
+            </Button>
+            {gate !== "open" && (
+              <span className="text-xs text-ink3">{`${turnOnWords(gate)} to add back`}</span>
+            )}
+          </>
+        )}
       </div>
     </>
   );

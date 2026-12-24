@@ -32,6 +32,7 @@
 //! Not model-path code: nothing here may be named from `chat`, `briefing`, `mods` or the MCP tools
 //! (E13; the fence that fails the build on it is `scripts/check-contacts-write-fence.mjs`, I-40).
 
+pub mod address_format;
 pub mod card;
 pub mod dupes;
 pub mod export;
@@ -42,10 +43,13 @@ pub mod meet;
 pub mod merge;
 pub mod outbox;
 pub mod partial_date;
+pub mod place;
 pub mod sources;
 pub mod timeline;
 pub mod vcard;
 
+#[cfg(test)]
+mod address_format_tests;
 #[cfg(test)]
 mod guest_matches_tests;
 #[cfg(test)]
@@ -55,13 +59,15 @@ mod meet_tests;
 #[cfg(test)]
 mod merge_tests;
 #[cfg(test)]
+mod pin_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod timeline_tests;
 #[cfg(test)]
 mod vcard_tests;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
@@ -90,9 +96,9 @@ pub const DETAIL_KINDS: [&str; 12] = [
     "custom",
     "location",
 ];
-/// `person_sources.provider` (and `label_sources.provider`). `icloud` comes later.
+/// `person_sources.provider` (and `label_sources.provider`).
 #[allow(dead_code)] // the sync names the members; a test pins the list's width (I-12)
-pub const PROVIDERS: [&str; 2] = [PROVIDER_VCARD, PROVIDER_GOOGLE];
+pub const PROVIDERS: [&str; 3] = [PROVIDER_VCARD, PROVIDER_GOOGLE, PROVIDER_ICLOUD];
 /// `person_sources.state`.
 #[allow(dead_code)] // the sync names the members; a test pins the list's width (I-12)
 pub const SOURCE_STATES: [&str; 6] = [
@@ -141,6 +147,9 @@ impl LeapDay {
 pub const PROVIDER_VCARD: &str = "vcard";
 /// A Google contact.
 pub const PROVIDER_GOOGLE: &str = "google";
+/// An Apple (iCloud) contact, read over CardDAV. Not `apple`, which already means a public-link
+/// calendar subscription.
+pub const PROVIDER_ICLOUD: &str = "icloud";
 pub const STATE_LINKED: &str = "linked";
 pub const STATE_PENDING_CREATE: &str = "pending_create";
 /// The user ticked "Also delete them from Google" and Google's delete is not confirmed yet.
@@ -153,6 +162,7 @@ pub const STATE_LOCAL_ONLY: &str = "local_only";
 const KIND_EMAIL: &str = "email";
 const KIND_PHONE: &str = "phone";
 const KIND_ADDRESS: &str = "address";
+const KIND_LOCATION: &str = "location";
 const KIND_WORK: &str = "work";
 const KIND_NICKNAME: &str = "nickname";
 const KIND_DATE: &str = "date";
@@ -303,6 +313,9 @@ pub struct DetailDraft {
     pub from_date: Option<String>,
     pub to_date: Option<String>,
     pub is_current: bool,
+    /// A pin picked in this editing session (Find), for an address or a "where they are now" row.
+    /// `None` is not "no pin": a saved row keeps the pin it has until its text or parts change.
+    pub place: Option<place::PlaceDraft>,
 }
 
 impl std::fmt::Debug for DetailDraft {
@@ -325,6 +338,10 @@ pub struct Detail {
     pub to_date: Option<String>,
     pub is_current: bool,
     pub position: i64,
+    /// Where it is on the map, for an address or a "where they are now" row. Only [`get_person`]
+    /// fills it (the record's pin line): [`get_person_core`], which every sync and export reads
+    /// through, leaves it `None`, so a pin never rides toward Google or Apple.
+    pub place: Option<place::PlacePin>,
 }
 
 impl std::fmt::Debug for Detail {
@@ -432,8 +449,10 @@ pub struct PersonRow {
     pub labels: Vec<LabelRef>,
     pub starred: bool,
     pub last_met: Option<String>,
-    /// The state of the person's Google link (the first one), if any.
-    pub google_state: Option<String>,
+    /// The state of the person's link to each account provider (the first link of each), by
+    /// provider word: `{ "google": "linked" }`. A provider the person has no link to is absent, and
+    /// a vCard file's card is no link.
+    pub link_states: BTreeMap<String, String>,
     pub trashed_at: Option<String>,
     /// `YYYY-MM-DD` or `--MM-DD`: the list's upcoming-birthdays strip reads it without a second
     /// round trip per person.
@@ -617,6 +636,7 @@ struct CleanDetail {
     from_date: Option<String>,
     to_date: Option<String>,
     is_current: bool,
+    place: Option<place::PlaceDraft>,
 }
 
 struct CleanDraft {
@@ -662,6 +682,33 @@ fn clean_parts(value: &Value, multiline: bool, depth: usize) -> Result<Value> {
         }
         other => other.clone(),
     })
+}
+
+/// The pin a draft row carries, checked (kept only for an address or a "where they are now" row; for
+/// any other kind it is nothing). The date is the writer's, so only the shape is checked here.
+fn clean_pin(d: &DetailDraft) -> Result<Option<place::PlaceDraft>> {
+    let Some(pin) = &d.place else { return Ok(None) };
+    if d.kind != KIND_ADDRESS && d.kind != KIND_LOCATION {
+        return Ok(None);
+    }
+    place::pin_from_draft(pin, "")?;
+    Ok(Some(pin.clone()))
+}
+
+/// The text a country writes for an address's parts (`vcard::address_value`, the one composer).
+fn composed_from(parts: &Value) -> Option<String> {
+    let text = vcard::address_value(parts.as_object()?);
+    (!text.is_empty()).then_some(text)
+}
+
+/// `parts` composed under the one composer, from a draft's JSON: strings cleaned, anything that
+/// isn't an object refused. Pure: reads nothing, writes nothing (`compose_address`).
+pub fn compose_address(parts: &Value) -> Result<String> {
+    let cleaned = clean_parts(parts, true, 0)?;
+    if !cleaned.is_object() {
+        return Err(refuse("An address's parts must be an object."));
+    }
+    Ok(composed_from(&cleaned).unwrap_or_default())
 }
 
 /// A date field: blank means none; otherwise it must be a real date of the shape `normalise` takes.
@@ -767,6 +814,7 @@ fn clean_draft(draft: &PersonDraft) -> Result<CleanDraft> {
             from_date: clean_date("from date", &d.from_date, partial_date::normalise_dated)?,
             to_date: clean_date("to date", &d.to_date, partial_date::normalise_dated)?,
             is_current: d.is_current,
+            place: clean_pin(d)?,
         });
     }
     Ok(CleanDraft {
@@ -950,6 +998,34 @@ pub(crate) fn recompose_display_name(tx: &Connection, person_id: i64) -> Result<
 
 // --- create and update ----------------------------------------------------------------------------------
 
+/// The pin the editor picked for this row in this save, as the column's text (`None`: it picked
+/// none). The day is the store clock's, never the page's.
+fn new_pin(d: &CleanDetail, stamp: &str) -> Result<Option<String>> {
+    d.place
+        .as_ref()
+        .map(|p| place::pin_from_draft(p, stamp).map(|pin| place::to_text(&pin)))
+        .transpose()
+}
+
+/// A stored detail as an update reads it before the save.
+struct OldDetail {
+    id: i64,
+    kind: String,
+    value: String,
+    parts: Option<Value>,
+    place: Option<String>,
+}
+
+/// An address with parts reads as its country writes it. A save that changed an address's parts
+/// (or made them) puts the composed text in, so the stored text never depends on the page's.
+fn recompose(d: &mut CleanDetail) {
+    if d.kind == KIND_ADDRESS {
+        if let Some(text) = d.parts.as_ref().and_then(composed_from) {
+            d.value = text;
+        }
+    }
+}
+
 fn insert_detail(
     tx: &Connection,
     person_id: i64,
@@ -958,10 +1034,11 @@ fn insert_detail(
     stamp: &str,
 ) -> Result<()> {
     let key = value_key(&d.kind, &d.value, d.parts.as_ref());
+    let pin = new_pin(d, stamp)?;
     tx.execute(
         "INSERT INTO person_details(person_id, kind, label, value, parts, from_date, to_date, \
-                                    is_current, position, value_key, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
+                                    is_current, position, value_key, created_at, updated_at, place) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12)",
         params![
             person_id,
             d.kind,
@@ -973,7 +1050,8 @@ fn insert_detail(
             d.is_current,
             position,
             key,
-            stamp
+            stamp,
+            pin
         ],
     )?;
     Ok(())
@@ -1008,6 +1086,8 @@ pub fn create_person_in(tx: &Connection, draft: &PersonDraft) -> Result<i64> {
     if clean.details.iter().any(|d| d.id.is_some()) {
         return Err(refuse("A new person can't reuse another person's details."));
     }
+    let mut clean = clean;
+    clean.details.iter_mut().for_each(recompose);
     let display = if clean.display_name.is_empty() {
         compose_display_name(&clean.name, &ordered_pairs(&clean.details))
     } else {
@@ -1109,23 +1189,57 @@ pub fn update_person_in(
     if trashed_at.is_some() {
         return Err(refuse("That person is in Trash. Restore them to edit."));
     }
-    let clean = clean_draft(draft)?;
+    let mut clean = clean_draft(draft)?;
     // A save that changes a field Google holds marks the person's Google link for sending; one that
     // changes only PM's own fields (where you met) does not.
     let watch = outbox::Watch::begin(tx, &[id])?;
 
-    // The old details, in display order, to learn whether the old name was ever typed.
-    let old_details: Vec<(i64, String, String)> = {
+    // The old details, in display order, to learn whether the old name was ever typed, whether an
+    // address's parts changed (its text is then composed here) and whether its pin stays.
+    let old_rows: Vec<OldDetail> = {
         let mut stmt = tx.prepare(
-            "SELECT id, kind, value FROM person_details WHERE person_id = ?1 \
+            "SELECT id, kind, value, parts, place FROM person_details WHERE person_id = ?1 \
               ORDER BY kind, position, id",
         )?;
         let rows = stmt
-            .query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .query_map(params![id], |r| {
+                let parts: Option<String> = r.get(3)?;
+                Ok(OldDetail {
+                    id: r.get(0)?,
+                    kind: r.get(1)?,
+                    value: r.get(2)?,
+                    parts: parts.and_then(|t| serde_json::from_str(&t).ok()),
+                    place: r.get(4)?,
+                })
+            })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         rows
     };
+    let old_details: Vec<(i64, String, String)> = old_rows
+        .iter()
+        .map(|d| (d.id, d.kind.clone(), d.value.clone()))
+        .collect();
     let old_ids: HashSet<i64> = old_details.iter().map(|(i, _, _)| *i).collect();
+    // A row's pin after this save, and its text when its parts changed: decided before the display
+    // name is composed, which reads the text.
+    let mut pins: Vec<Option<String>> = Vec::with_capacity(clean.details.len());
+    let stamp = now(tx)?;
+    for d in &mut clean.details {
+        let old = d.id.and_then(|i| old_rows.iter().find(|o| o.id == i));
+        let parts_changed = old.is_none_or(|o| {
+            place::parts_pairs(o.parts.as_ref(), true) != place::parts_pairs(d.parts.as_ref(), true)
+        });
+        if parts_changed {
+            recompose(d);
+        }
+        let kept = old.and_then(|o| {
+            let same_kind = o.kind == d.kind && (d.kind == KIND_ADDRESS || d.kind == KIND_LOCATION);
+            (same_kind && place::survives(&o.value, o.parts.as_ref(), &d.value, d.parts.as_ref()))
+                .then(|| o.place.clone())
+                .flatten()
+        });
+        pins.push(new_pin(d, &stamp)?.or(kept));
+    }
     if clean
         .details
         .iter()
@@ -1182,20 +1296,24 @@ pub fn update_person_in(
         ],
     )?;
 
-    let stamp = now(tx)?;
     let kept: HashSet<i64> = clean.details.iter().filter_map(|d| d.id).collect();
     for old in &old_ids {
         if !kept.contains(old) {
             tx.execute("DELETE FROM person_details WHERE id = ?1", params![old])?;
         }
     }
-    for (d, position) in clean.details.iter().zip(positions(&clean.details)) {
+    for ((d, position), pin) in clean
+        .details
+        .iter()
+        .zip(positions(&clean.details))
+        .zip(&pins)
+    {
         match d.id {
             Some(detail_id) => {
                 tx.execute(
                     "UPDATE person_details SET kind = ?2, label = ?3, value = ?4, parts = ?5, \
                             from_date = ?6, to_date = ?7, is_current = ?8, position = ?9, \
-                            updated_at = ?10 \
+                            updated_at = ?10, place = ?12 \
                       WHERE id = ?1 AND person_id = ?11",
                     params![
                         detail_id,
@@ -1208,7 +1326,8 @@ pub fn update_person_in(
                         d.is_current,
                         position,
                         stamp,
-                        id
+                        id,
+                        pin
                     ],
                 )?;
             }
@@ -1243,6 +1362,93 @@ pub fn update_person(
     Ok(saved)
 }
 
+/// Find on map: pin a saved address or "where they are now" row to a picked place, in the caller's
+/// transaction.
+///
+/// With `replace` None only the pin is stored: the text and parts stay as they are, so nothing
+/// Google or iCloud holds changes and nothing is sent (the pin is PM's alone). With `replace`
+/// (Use this address) the parts and the text composed from them replace the row's, a normal edit
+/// that is sent when sending is on. Refuses a row that isn't this person's address or place, and a
+/// person in Trash.
+pub fn pin_address_in(
+    tx: &Connection,
+    person_id: i64,
+    detail_id: i64,
+    pin: &place::PlaceDraft,
+    replace: Option<&Value>,
+) -> Result<()> {
+    require_transaction(tx)?;
+    let trashed: Option<Option<String>> = tx
+        .query_row(
+            "SELECT trashed_at FROM people WHERE id = ?1",
+            params![person_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match trashed {
+        None => return Err(no_such_person()),
+        Some(Some(_)) => return Err(refuse("That person is in Trash. Restore them to edit.")),
+        Some(None) => {}
+    }
+    let kind: Option<String> = tx
+        .query_row(
+            "SELECT kind FROM person_details WHERE id = ?1 AND person_id = ?2",
+            params![detail_id, person_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(kind) = kind else {
+        return Err(refuse("A detail doesn't belong to this person."));
+    };
+    if kind != KIND_ADDRESS && kind != KIND_LOCATION {
+        return Err(refuse("Only an address or a place can be pinned."));
+    }
+    let stamp = now(tx)?;
+    let text = place::to_text(&place::pin_from_draft(pin, &stamp)?);
+    let Some(parts) = replace else {
+        tx.execute(
+            "UPDATE person_details SET place = ?2, updated_at = ?3 WHERE id = ?1",
+            params![detail_id, text, stamp],
+        )?;
+        touch_people(tx, &[person_id])?;
+        return Ok(());
+    };
+    if kind != KIND_ADDRESS {
+        return Err(refuse("Only an address has parts to replace."));
+    }
+    let parts = clean_parts(parts, true, 0)?;
+    if !parts.is_object() || parts.to_string().len() > PARTS_MAX_BYTES {
+        return Err(refuse("An address's parts aren't usable."));
+    }
+    let Some(value) = composed_from(&parts) else {
+        return Err(refuse("An address needs something in it."));
+    };
+    check_len(KIND_ADDRESS, &value)?;
+    let watch = outbox::Watch::begin(tx, &[person_id])?;
+    tx.execute(
+        "UPDATE person_details SET value = ?2, parts = ?3, place = ?4, updated_at = ?5 \
+          WHERE id = ?1",
+        params![detail_id, value, parts.to_string(), text, stamp],
+    )?;
+    rekey_person(tx, person_id)?;
+    touch_people(tx, &[person_id])?;
+    watch.finish(tx)?;
+    Ok(())
+}
+
+/// [`pin_address_in`] in a transaction of its own.
+pub fn pin_address(
+    conn: &Connection,
+    person_id: i64,
+    detail_id: i64,
+    pin: &place::PlaceDraft,
+    replace: Option<&Value>,
+) -> Result<()> {
+    in_tx(conn, |tx| {
+        pin_address_in(tx, person_id, detail_id, pin, replace)
+    })
+}
+
 // --- reading one person -----------------------------------------------------------------------------------
 
 fn labels_of(conn: &Connection, id: i64) -> Result<Vec<LabelRef>> {
@@ -1266,6 +1472,21 @@ fn labels_of(conn: &Connection, id: i64) -> Result<Vec<LabelRef>> {
 pub fn get_person(conn: &Connection, id: i64) -> Result<Person> {
     let mut person = get_person_core(conn, id)?;
     person.timeline = timeline::first_page(conn, id)?;
+    // The pins, for the record's pin line. This is the only read of the `place` column that builds
+    // a person for a screen; the sync's and the export's read (`get_person_core`) never selects it.
+    let mut stmt = conn.prepare(
+        "SELECT id, place FROM person_details WHERE person_id = ?1 AND place IS NOT NULL",
+    )?;
+    let pins = stmt
+        .query_map(params![id], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    for (detail_id, text) in pins {
+        if let Some(d) = person.details.iter_mut().find(|d| d.id == detail_id) {
+            d.place = place::from_text(Some(&text));
+        }
+    }
     Ok(person)
 }
 
@@ -1359,6 +1580,7 @@ pub(crate) fn get_person_core(conn: &Connection, id: i64) -> Result<Person> {
                 to_date: r.get(6)?,
                 is_current: r.get(7)?,
                 position: r.get(8)?,
+                place: None,
             })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -1421,6 +1643,34 @@ fn phone_shaped(text: &str) -> Option<String> {
     }
 }
 
+/// Digits a phone query must keep once its leading zeros are off for [`trunkless`] to try them:
+/// fewer would turn up numbers that only share a short run.
+const TRUNKLESS_DIGITS_MIN: usize = 6;
+
+/// A phone query's digits without the zeros it starts with: the trunk prefix of a number typed the
+/// national way ("020 7946 0000" is "2079460000"), which a number saved in international form
+/// ("+44 20 7946 0000", keyed "+442079460000") doesn't hold. None when the query doesn't start with
+/// a zero or too few digits would be left. It covers every country whose trunk prefix is 0, and a
+/// number dialled from abroad with "00"; Russia's 8 isn't one of them.
+fn trunkless(digits: &str) -> Option<String> {
+    let rest = digits.trim_start_matches('0');
+    (rest.len() < digits.len() && rest.len() >= TRUNKLESS_DIGITS_MIN).then(|| rest.to_string())
+}
+
+/// The match of a phone query's digits against the phone half, and its trunkless form beside it,
+/// with their parameters pushed in order.
+fn phone_match(phones: &str, digits: String, params: &mut Vec<SqlValue>) -> String {
+    let trunk_off = trunkless(&digits);
+    params.push(SqlValue::Text(digits));
+    match trunk_off {
+        Some(rest) => {
+            params.push(SqlValue::Text(rest));
+            format!("instr({phones}, ?) > 0 OR instr({phones}, ?) > 0")
+        }
+        None => format!("instr({phones}, ?) > 0"),
+    }
+}
+
 /// The SQL that ANDs the query's folded words over `people.search_key` (aliased `p`), with its
 /// parameters pushed in order. Empty when the query holds no word.
 fn search_clause(query: &str, params: &mut Vec<SqlValue>) -> String {
@@ -1437,8 +1687,8 @@ fn search_clause(query: &str, params: &mut Vec<SqlValue>) -> String {
         params.push(SqlValue::Text(word.to_string()));
         match phone_shaped(word) {
             Some(digits) => {
-                params.push(SqlValue::Text(digits));
-                clauses.push(format!("(instr({TEXT}, ?) > 0 OR instr({PHONES}, ?) > 0)"));
+                let phone = phone_match(PHONES, digits, params);
+                clauses.push(format!("(instr({TEXT}, ?) > 0 OR {phone})"));
             }
             None => clauses.push(format!("instr({TEXT}, ?) > 0")),
         }
@@ -1449,8 +1699,8 @@ fn search_clause(query: &str, params: &mut Vec<SqlValue>) -> String {
     // phone. The per-word match stays as the other branch, so a name and a number still combine.
     if words.len() > 1 {
         if let Some(digits) = phone_shaped(&words.join(" ")) {
-            params.push(SqlValue::Text(digits));
-            return format!("(({joined}) OR instr({PHONES}, ?) > 0)");
+            let phone = phone_match(PHONES, digits, params);
+            return format!("(({joined}) OR {phone})");
         }
     }
     joined
@@ -1503,8 +1753,6 @@ fn query_rows(
     let sql = format!(
         "SELECT p.id, p.uid, p.display_name, p.starred, p.trashed_at, p.family_name, p.sort_key, \
                 {email}, {phone}, {company}, lm.last_met, \
-                (SELECT s.state FROM person_sources s \
-                  WHERE s.person_id = p.id AND s.provider = 'google' ORDER BY s.id LIMIT 1), \
                 p.birthday, p.leap_day \
            FROM people p \
            LEFT JOIN (SELECT ip.person_id AS pid, MAX(i.on_date) AS last_met \
@@ -1546,11 +1794,11 @@ fn query_rows(
                     labels: Vec::new(),
                     starred: r.get(3)?,
                     last_met: r.get(10)?,
-                    google_state: r.get(11)?,
+                    link_states: BTreeMap::new(),
                     trashed_at: r.get(4)?,
-                    born_on: r.get(12)?,
+                    born_on: r.get(11)?,
                     leap_day: r
-                        .get::<_, Option<String>>(13)?
+                        .get::<_, Option<String>>(12)?
                         .as_deref()
                         .and_then(LeapDay::from_word),
                 },
@@ -1587,10 +1835,33 @@ fn query_rows(
         by_person.entry(person).or_default().push(label);
     }
     drop(stmt);
+    // Each person's first link per provider, oldest row first, as the list's one-state-per-provider.
+    let mut links: HashMap<i64, BTreeMap<String, String>> = HashMap::new();
+    let mut stmt = conn.prepare(
+        "SELECT person_id, provider, state FROM person_sources \
+          WHERE person_id IS NOT NULL AND provider <> ?1 ORDER BY id",
+    )?;
+    let rows = stmt.query_map(params![PROVIDER_VCARD], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })?;
+    for row in rows {
+        let (person, provider, state) = row?;
+        links
+            .entry(person)
+            .or_default()
+            .entry(provider)
+            .or_insert(state);
+    }
+    drop(stmt);
     Ok(raws
         .into_iter()
         .map(|mut raw| {
             raw.row.labels = by_person.remove(&raw.row.id).unwrap_or_default();
+            raw.row.link_states = links.remove(&raw.row.id).unwrap_or_default();
             raw.row
         })
         .collect())
@@ -1766,6 +2037,8 @@ pub fn rename_label_in(tx: &Connection, label_id: i64, name: &str) -> Result<()>
     // Google's group is owed the new name (sent when the account is sending); the name it has now
     // is remembered, so a listing that only moved the group's etag can't undo the rename.
     outbox::queue_label_rename(tx, label_id, &was)?;
+    // The agreed copy of each contact's lists names labels, so it is renamed with this one.
+    crate::contacts_sync::groups::rename_agreed(tx, None, &was, &name)?;
     Ok(())
 }
 
@@ -1788,12 +2061,23 @@ pub fn delete_label(conn: &Connection, label_id: i64) -> Result<usize> {
 pub fn delete_label_in(tx: &Connection, label_id: i64) -> Result<usize> {
     require_transaction(tx)?;
     let carriers = carriers_of(tx, label_id)?;
+    let key: Option<String> = tx
+        .query_row(
+            "SELECT name_key FROM contact_labels WHERE id = ?1",
+            params![label_id],
+            |r| r.get(0),
+        )
+        .optional()?;
     // Before the row goes: its links to Google's groups go with it, and the group is owed a delete.
     outbox::queue_label_delete(tx, label_id)?;
     tx.execute(
         "DELETE FROM contact_labels WHERE id = ?1",
         params![label_id],
     )?;
+    // The agreed copy of each contact's lists names labels, so this one goes from it too.
+    if let Some(key) = key {
+        crate::contacts_sync::groups::forget_agreed(tx, None, &[key].into())?;
+    }
     touch_people(tx, &carriers)?;
     Ok(carriers.len())
 }
@@ -1972,7 +2256,8 @@ pub fn trash_people_in(tx: &Connection, ids: &[i64], google_delete: &[i64]) -> R
             return Err(refuse("That Google link doesn't belong to these people."));
         }
         // Nothing to delete at Google for a link that never reached it (or is already handled).
-        if provider == PROVIDER_GOOGLE && state == STATE_LINKED && has_external {
+        // (A vCard file's card has no account to delete at: only an account provider's link counts.)
+        if provider != PROVIDER_VCARD && state == STATE_LINKED && has_external {
             tx.execute(
                 "UPDATE person_sources SET state = ?2 WHERE id = ?1",
                 params![source_id, STATE_PENDING_DELETE],

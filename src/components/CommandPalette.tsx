@@ -34,6 +34,10 @@ interface Props {
   onOpenPerson: (uid: string) => void;
   onNavigate: (view: View) => void;
   onOpenSettings: () => void;
+  /** Settings → Connectors, on the Apple (iCloud) accounts. */
+  onOpenAppleAccounts?: () => void;
+  /** Settings → Connectors, on the address search (Find in People). */
+  onOpenAddressSearch?: () => void;
 }
 
 type ItemKind = "project" | "person" | "file" | "conversation" | "event" | "goto";
@@ -45,6 +49,8 @@ interface PaletteItem {
   sublabel?: string;
   /** Lowercased haystack the query is matched against. */
   search: string;
+  /** Offered only once something is typed: a place reached by name, not one of the tabs. */
+  searchOnly?: boolean;
   activate: () => void;
 }
 
@@ -114,6 +120,8 @@ export function CommandPalette({
   onOpenPerson,
   onNavigate,
   onOpenSettings,
+  onOpenAppleAccounts,
+  onOpenAddressSearch,
 }: Props) {
   const { showPower } = useDepth();
   // The tabs to offer under "Go to": the sidebar's, in its order, then any the user hid there —
@@ -152,6 +160,8 @@ export function CommandPalette({
     onOpenPerson,
     onNavigate,
     onOpenSettings,
+    onOpenAppleAccounts,
+    onOpenAddressSearch,
   });
   cbRef.current = {
     onClose,
@@ -161,6 +171,8 @@ export function CommandPalette({
     onOpenPerson,
     onNavigate,
     onOpenSettings,
+    onOpenAppleAccounts,
+    onOpenAddressSearch,
   };
   const q = normalizeQuery(query);
   // People are searched by the user's own words: `normalizeQuery` drops every "@" (the chat's pin
@@ -295,6 +307,30 @@ export function CommandPalette({
           cbRef.current.onClose();
         },
       },
+      {
+        id: "goto:apple-accounts",
+        kind: "goto",
+        label: "Apple (iCloud) accounts",
+        sublabel: "Settings",
+        searchOnly: true,
+        search: "apple icloud carddav caldav calendar contacts settings go to",
+        activate: () => {
+          cbRef.current.onOpenAppleAccounts?.();
+          cbRef.current.onClose();
+        },
+      },
+      {
+        id: "goto:address-search",
+        kind: "goto",
+        label: "Address search",
+        sublabel: "Settings",
+        searchOnly: true,
+        search: "address search openstreetmap photon find map settings go to",
+        activate: () => {
+          cbRef.current.onOpenAddressSearch?.();
+          cbRef.current.onClose();
+        },
+      },
     ];
 
     return [...projectItems, ...fileItems, ...convItems, ...gotoItems];
@@ -358,6 +394,7 @@ export function CommandPalette({
   // natural order so the palette doubles as a browse-everything list.
   const { groups, flat } = useMemo(() => {
     const scored = items
+      .filter((item) => q !== "" || !item.searchOnly)
       .map((item) => ({ item, score: q ? fuzzyScore(q, item.search) : 0 }))
       .filter((s): s is { item: PaletteItem; score: number } => s.score !== null);
     if (q) scored.sort((a, b) => b.score - a.score);

@@ -27,7 +27,7 @@ import {
   isLeapDayBirthday,
   LEAP_DAY_WORDS,
 } from "../../lib/partialDate";
-import { personCircleBackground, personInitials } from "../../lib/people";
+import { labelWords, personCircleBackground, personInitials } from "../../lib/people";
 import { isChangedElsewhere, modelFromPerson, modelToDraft } from "../../lib/personDraft";
 import {
   copiedWords,
@@ -44,11 +44,12 @@ import {
 } from "../../lib/personRecord";
 import type { LeapDay, Person, PersonDetail, PersonLabel, PersonRow } from "../../lib/types";
 import { Button, Callout, Collapsible, Popover, Skeleton } from "../ui";
+import { AddressPin } from "./AddressPin";
 import { ChangesToCheck } from "./ChangesToCheck";
 import { LabelPicker } from "./LabelPicker";
 import { PersonProjects } from "./PersonProjects";
 import { SourcesSection } from "./SourcesSection";
-import { NO_CONTACTS, sourcesWorthShowing, type ContactsState } from "./useContactsState";
+import { gateOf, NO_CONTACTS, sourcesWorthShowing, type ContactsState } from "./useContactsState";
 
 interface Props {
   /** The list's row for them: the header until their full record arrives. */
@@ -254,7 +255,7 @@ export function PersonRecord({
             changes={contacts.changes.filter(
               (c) => c.kind === "conflicts" && c.person_id === person.id,
             )}
-            isSendingFor={contacts.isSendingFor}
+            gateFor={(provider, acct) => gateOf(contacts, provider, acct)}
             showPerson={false}
             onAnswered={() => {
               contacts.reload();
@@ -393,7 +394,7 @@ function Sections({
         <RecordSection id="contact">
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
             {detailsOfKinds(person, SECTION_KINDS.contact).map((d) => (
-              <ContactLine key={d.id} d={d} />
+              <ContactLine key={d.id} d={d} person={person} trashed={trashed} run={run} />
             ))}
           </ul>
         </RecordSection>
@@ -469,6 +470,7 @@ function Sections({
               <li key={d.id} className="break-words text-sm text-ink2">
                 {d.value}
                 {rangeText(d) !== "" && <span className="text-ink3"> ({rangeText(d)})</span>}
+                <AddressPin person={person} d={d} trashed={trashed} run={run} />
               </li>
             ))}
           </ul>
@@ -619,15 +621,25 @@ function Pair({ name, value }: { name: string; value: string }) {
 }
 
 /** One email, phone, address or web value. An address shows as written, line breaks and all. */
-function ContactLine({ d }: { d: PersonDetail }) {
+function ContactLine({
+  d,
+  person,
+  trashed,
+  run,
+}: {
+  d: PersonDetail;
+  person: Person;
+  trashed: boolean;
+  run: Props["run"];
+}) {
   const href =
     d.kind === "email" ? mailTarget(d.value) : d.kind === "web" ? linkTarget(d.value) : null;
   return (
     <li className="flex items-baseline gap-2 text-sm">
       <span className="w-24 shrink-0 break-words text-xs text-ink3">
-        {d.label || KIND_WORD[d.kind]}
+        {labelWords(d.label) || KIND_WORD[d.kind]}
       </span>
-      <span className="min-w-0 flex-1 break-words text-ink2">
+      <div className="min-w-0 flex-1 break-words text-ink2">
         {href ? (
           <button
             type="button"
@@ -639,7 +651,8 @@ function ContactLine({ d }: { d: PersonDetail }) {
         ) : (
           <span className="whitespace-pre-line">{d.value}</span>
         )}
-      </span>
+        {d.kind === "address" && <AddressPin person={person} d={d} trashed={trashed} run={run} />}
+      </div>
       <Button
         variant="tertiary"
         size="xs"

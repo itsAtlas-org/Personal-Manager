@@ -23,7 +23,7 @@
 //! (`crate::calendar_write`) and `commands::calendar_edit`, which writes Google's reply back here
 //! with [`apply_write_effect`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::types::ValueRef;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -740,6 +740,108 @@ fn default_feed_provider() -> String {
     "other".to_string()
 }
 
+/// A subscription that shows what a linked iCloud calendar already shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FeedDuplicate {
+    pub feed_id: String,
+    pub calendar_name: String,
+    pub apple_id: String,
+}
+
+/// Fewest events a subscription and a calendar must share before PM calls them the same: one or two
+/// in common can be invitations that reached two calendars.
+const SAME_CALENDAR_MIN: usize = 3;
+/// And the share of each side's events, in percent, that must be in the other. A public link publishes
+/// the whole calendar, so both are near 100; the slack is for a change one side hasn't read yet and an
+/// event one side couldn't use.
+const SAME_CALENDAR_PERCENT: usize = 90;
+
+/// The subscriptions that are public links to iCloud (the link's host, not the `apple` tag, which is
+/// only where it was added from). Only such a feed can be the same calendar as a linked one; another
+/// that shows the same events (a club's, whose events were once imported into iCloud) goes on
+/// getting changes iCloud never will.
+pub fn icloud_feed_ids(feeds: &[IcsFeed]) -> HashSet<String> {
+    feeds
+        .iter()
+        .filter(|f| {
+            reqwest::Url::parse(&f.url).is_ok_and(|url| {
+                url.host_str()
+                    .is_some_and(|h| h == "icloud.com" || h.ends_with(".icloud.com"))
+            })
+        })
+        .map(|f| f.id.clone())
+        .collect()
+}
+
+/// The subscriptions among `feeds` ([`icloud_feed_ids`]) that show the same events as a linked iCloud
+/// calendar, compared by iCal UID over PM's own mirror (no network). Both directions must agree, so a
+/// calendar that merely shares some events with a subscription isn't one. A calendar whose account
+/// Apple has refused is left out (its events have stopped updating, and the subscription may be all
+/// that still does), and so is a quiet one: removing the subscription would take its events out of
+/// reminders and the briefing.
+pub fn feed_duplicates(conn: &Connection, feeds: &HashSet<String>) -> Result<Vec<FeedDuplicate>> {
+    // Asked at every sync: nothing to look at costs nothing.
+    if feeds.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT c.id, c.name, s.account_email FROM calendars c \
+           JOIN connector_sources s ON s.id = c.source_id \
+          WHERE c.provider = 'icloud' AND c.selected = 1 AND c.quiet = 0 \
+            AND s.state <> 'unreachable' AND s.account_email IS NOT NULL",
+    )?;
+    let icloud = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    if icloud.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT uid FROM calendar_events \
+          WHERE calendar_id = ?1 AND uid IS NOT NULL AND uid <> ''",
+    )?;
+    let mut uids_of = |calendar_id: &str| -> Result<HashSet<String>> {
+        let uids = stmt
+            .query_map([calendar_id], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        Ok(uids)
+    };
+    let icloud = icloud
+        .into_iter()
+        .map(|(id, name, apple_id)| Ok((uids_of(&id)?, name, apple_id)))
+        .collect::<Result<Vec<_>>>()?;
+    let mut found = Vec::new();
+    for feed_id in feeds {
+        // A feed's one calendar has the feed's id.
+        let feed = uids_of(feed_id)?;
+        // The calendar sharing most with it, where more than one passes.
+        let best = icloud
+            .iter()
+            .filter_map(|(other, name, apple_id)| {
+                let shared = feed.intersection(other).count();
+                let larger = feed.len().max(other.len());
+                (shared >= SAME_CALENDAR_MIN && shared * 100 >= larger * SAME_CALENDAR_PERCENT)
+                    .then_some((shared, name, apple_id))
+            })
+            .max_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(a.1)));
+        if let Some((_, name, apple_id)) = best {
+            found.push(FeedDuplicate {
+                feed_id: feed_id.clone(),
+                calendar_name: name.clone(),
+                apple_id: apple_id.clone(),
+            });
+        }
+    }
+    found.sort_by(|a, b| a.feed_id.cmp(&b.feed_id));
+    Ok(found)
+}
+
 /// An ICS feed without its secret URL, for display.
 #[derive(Clone, Serialize)]
 pub struct IcsFeedInfo {
@@ -806,12 +908,31 @@ pub fn build_feed(label: &str, url: &str, provider: &str) -> Result<IcsFeed> {
     })
 }
 
+/// The `provider` tags of an iCal subscription (a public or secret link, read whole at every sync).
+/// `apple` here is a subscription link, never a signed-in Apple account.
+pub const FEED_PROVIDERS: [&str; 3] = ["apple", "outlook", "other"];
+
+/// The providers of an account the user signs in to, as opposed to a subscription: its address is
+/// the user's own (who they are on a guest list), and its calendars keep their past events. Every
+/// query that asks reads this one list.
+pub const SIGNED_IN_PROVIDERS: [&str; 3] = ["google", "microsoft", "icloud"];
+
+/// [`SIGNED_IN_PROVIDERS`] as an SQL list, `('google', 'microsoft', 'icloud')`. Built from constants only, so
+/// it is safe in a query's text.
+pub fn signed_in_providers_sql() -> String {
+    let quoted: Vec<String> = SIGNED_IN_PROVIDERS
+        .iter()
+        .map(|p| format!("'{p}'"))
+        .collect();
+    format!("({})", quoted.join(", "))
+}
+
 /// A subscription's provider tag, from the webview: only the subscription tags pass. The tag becomes
 /// the source's `provider`, and "google" or "microsoft" there would list a read-only feed among the
 /// OAuth accounts that calendar editing and the sign-in teardowns act on.
 fn feed_provider(provider: &str) -> Result<String> {
     match provider.trim() {
-        p @ ("apple" | "outlook" | "other") => Ok(p.to_string()),
+        p if FEED_PROVIDERS.contains(&p) => Ok(p.to_string()),
         "" => Ok("other".to_string()),
         other => Err(Error::Other(format!(
             "Unknown calendar subscription type \"{}\".",
@@ -953,7 +1074,7 @@ pub const EARLIEST: &str = "1900-01-01T00:00:00Z";
 
 /// A band's request as the instants an iCal feed is expanded between: from [`EARLIEST`] when the
 /// band has no start. A feed is never asked for an open end (repeats without one would never stop).
-fn feed_window(
+pub(crate) fn feed_window(
     band: &Band,
 ) -> Result<(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>)> {
     let (from, to) = band.request();
@@ -1400,12 +1521,12 @@ pub fn google_account_id(email: &str) -> String {
     format!("gcal:{email}")
 }
 
-/// Recover the account email from a calendar source id (`gcal:<email>` / `outlook:<email>`). Returns
-/// `None` for an ICS subscription id (`ics:<hex>`, no account).
+/// Recover the account email from a calendar source id (`gcal:<email>`, `outlook:<email>` or
+/// `icloudcal:<apple id>`). Returns `None` for an ICS subscription id (`ics:<hex>`, no account).
 pub fn account_email_of(source_id: &str) -> Option<String> {
     let (prefix, rest) = source_id.split_once(':')?;
     match prefix {
-        "gcal" | "outlook" => Some(rest.to_string()),
+        "gcal" | "outlook" | "icloudcal" => Some(rest.to_string()),
         _ => None,
     }
 }
@@ -1590,7 +1711,7 @@ pub fn remove_source(conn: &Connection, id: &str) -> Result<()> {
         .map(|c| c.id)
         .collect();
     let tx = conn.unchecked_transaction()?;
-    forget_history(&tx, &calendars)?;
+    forget_history(&tx, Forget::These(&calendars))?;
     tx.execute(
         "DELETE FROM calendar_events WHERE calendar_id IN \
          (SELECT id FROM calendars WHERE source_id = ?1)",
@@ -1768,7 +1889,7 @@ pub fn prune_calendars_not_in(conn: &Connection, source_id: &str, keep: &[String
         .filter(|c| !keep.contains(&c.id))
         .map(|c| c.id)
         .collect();
-    forget_history(conn, &stale)?;
+    forget_history(conn, Forget::These(&stale))?;
     for id in stale {
         conn.execute(
             "DELETE FROM calendar_events WHERE calendar_id = ?1",
@@ -2342,26 +2463,12 @@ pub fn prune_unselected(conn: &Connection, keep: &[String]) -> Result<()> {
         .join(",");
     let sql = format!("DELETE FROM calendar_events WHERE calendar_id NOT IN ({placeholders})");
     conn.execute(&sql, rusqlite::params_from_iter(keep))?;
-    let sql = format!(
-        "DELETE FROM settings WHERE substr(key, 1, {len}) = '{HISTORY_PREFIX}' \
-           AND substr(key, {from}) NOT IN ({placeholders})",
-        len = HISTORY_PREFIX.len(),
-        from = HISTORY_PREFIX.len() + 1,
-    );
-    conn.execute(&sql, rusqlite::params_from_iter(keep))?;
-    Ok(())
+    forget_history(conn, Forget::AllBut(keep))
 }
 
 pub fn clear_all_events(conn: &Connection) -> Result<()> {
     conn.execute("DELETE FROM calendar_events", [])?;
-    conn.execute(
-        &format!(
-            "DELETE FROM settings WHERE substr(key, 1, {}) = '{HISTORY_PREFIX}'",
-            HISTORY_PREFIX.len()
-        ),
-        [],
-    )?;
-    Ok(())
+    forget_history(conn, Forget::All)
 }
 
 // --- history: what PM knows of each calendar's past (crate::calendar_history) ---
@@ -2544,12 +2651,10 @@ pub fn clear_unlisted_uid_rows(
     until: Option<chrono::DateTime<chrono::Utc>>,
 ) -> Result<usize> {
     let ids: std::collections::HashSet<&str> = listed.iter().map(|e| e.id.as_str()).collect();
-    let mut uids: Vec<(&str, bool)> = listed
+    let uids: std::collections::HashSet<(&str, bool)> = listed
         .iter()
         .filter_map(|e| Some((e.uid.as_deref()?, e.recurring)))
         .collect();
-    uids.sort_unstable();
-    uids.dedup();
     let in_reach = |start: &str, recurring: bool| {
         calendar_history::start_instant(start).is_some_and(|at| {
             until.is_none_or(|u| at < u) && (recurring || one_offs_from.is_some_and(|f| at >= f))
@@ -2557,40 +2662,154 @@ pub fn clear_unlisted_uid_rows(
     };
     let tx = conn.unchecked_transaction()?;
     let mut removed = 0;
-    {
-        let mut stmt = tx.prepare(
-            "SELECT id, start FROM calendar_events \
-             WHERE calendar_id = ?1 AND uid = ?2 AND recurring = ?3",
-        )?;
-        for (uid, recurring) in uids {
-            let stored: Vec<(String, String)> = stmt
-                .query_map(params![calendar_id, uid, recurring as i64], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })?
-                .collect::<rusqlite::Result<_>>()?;
-            let gone = stored
-                .iter()
-                .filter(|(id, start)| !ids.contains(id.as_str()) && in_reach(start, recurring))
-                .map(|(id, _)| id);
-            for id in gone {
-                tx.execute(
-                    "DELETE FROM calendar_events WHERE id = ?1 AND calendar_id = ?2",
-                    params![id, calendar_id],
-                )?;
-                removed += 1;
-            }
+    for row in rows_with_uid(&tx, calendar_id)? {
+        if uids.contains(&(row.uid.as_str(), row.recurring))
+            && !ids.contains(row.id.as_str())
+            && in_reach(&row.start, row.recurring)
+        {
+            tx.execute(
+                "DELETE FROM calendar_events WHERE id = ?1 AND calendar_id = ?2",
+                params![row.id, calendar_id],
+            )?;
+            removed += 1;
         }
     }
     tx.commit()?;
     Ok(removed)
 }
 
-/// Forget what PM knew of these calendars' history, beside removing their rows.
-fn forget_history(conn: &Connection, calendar_ids: &[String]) -> Result<()> {
-    for id in calendar_ids {
-        db::delete_setting(conn, &history_key(id))?;
+/// Which calendars [`forget_history`] forgets.
+#[derive(Clone, Copy)]
+enum Forget<'a> {
+    These(&'a [String]),
+    AllBut(&'a [String]),
+    All,
+}
+
+/// Forget what PM knew of calendars' history, beside removing their rows: the history markers, and
+/// PM's copy of an iCloud calendar's event files. Every path that clears a calendar's events comes
+/// through here. A token kept for a copy whose events are gone would mirror nothing back, and
+/// unticking keeps the calendar row, so the copy's cascade doesn't cover it.
+fn forget_history(conn: &Connection, which: Forget<'_>) -> Result<()> {
+    const TABLES: [&str; 2] = ["icloud_calendar_objects", "icloud_calendar_state"];
+    match which {
+        Forget::These(ids) => {
+            for id in ids {
+                db::delete_setting(conn, &history_key(id))?;
+                for table in TABLES {
+                    conn.execute(
+                        &format!("DELETE FROM {table} WHERE calendar_id = ?1"),
+                        params![id],
+                    )?;
+                }
+            }
+        }
+        Forget::AllBut(keep) => {
+            let placeholders = std::iter::repeat_n("?", keep.len())
+                .collect::<Vec<_>>()
+                .join(",");
+            let sql = format!(
+                "DELETE FROM settings WHERE substr(key, 1, {len}) = '{HISTORY_PREFIX}' \
+                   AND substr(key, {from}) NOT IN ({placeholders})",
+                len = HISTORY_PREFIX.len(),
+                from = HISTORY_PREFIX.len() + 1,
+            );
+            conn.execute(&sql, rusqlite::params_from_iter(keep))?;
+            for table in TABLES {
+                conn.execute(
+                    &format!("DELETE FROM {table} WHERE calendar_id NOT IN ({placeholders})"),
+                    rusqlite::params_from_iter(keep),
+                )?;
+            }
+        }
+        Forget::All => {
+            conn.execute(
+                &format!(
+                    "DELETE FROM settings WHERE substr(key, 1, {}) = '{HISTORY_PREFIX}'",
+                    HISTORY_PREFIX.len()
+                ),
+                [],
+            )?;
+            for table in TABLES {
+                conn.execute(&format!("DELETE FROM {table}"), [])?;
+            }
+        }
     }
     Ok(())
+}
+
+/// Remove this calendar's mirrored rows of the iCal UIDs `uids` that `keep` (row ids) doesn't name,
+/// starting before `until` (any date when `None`): for a source that says which events changed or
+/// went, so that absence is known event by event and needs no listing to speak for it. Returns how
+/// many rows it removed.
+pub fn clear_uid_rows(
+    conn: &Connection,
+    calendar_id: &str,
+    uids: &[String],
+    keep: &std::collections::HashSet<String>,
+    until: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<usize> {
+    let uids: std::collections::HashSet<&str> = uids.iter().map(String::as_str).collect();
+    let mut removed = 0;
+    for row in rows_with_uid(conn, calendar_id)? {
+        let in_reach = until.is_none_or(|until| {
+            calendar_history::start_instant(&row.start).is_none_or(|at| at < until)
+        });
+        if uids.contains(row.uid.as_str()) && in_reach && !keep.contains(&row.id) {
+            removed += conn.execute(
+                "DELETE FROM calendar_events WHERE id = ?1 AND calendar_id = ?2",
+                params![row.id, calendar_id],
+            )?;
+        }
+    }
+    Ok(removed)
+}
+
+/// Make the mirrored rows of the iCal UIDs `uids` before `until` exactly `events`, what those events
+/// are now: each row written, and any other of theirs removed ([`clear_uid_rows`]). In the caller's
+/// transaction, so an event that changed is never missing between its old rows and its new ones.
+pub fn replace_uid_rows(
+    conn: &Connection,
+    calendar_id: &str,
+    uids: &[String],
+    events: &[CalendarEvent],
+    until: chrono::DateTime<chrono::Utc>,
+) -> Result<()> {
+    let now = chrono::Utc::now();
+    for e in events {
+        upsert_event(conn, &stored_form(e), now)?;
+    }
+    let keep = events.iter().map(|e| e.id.clone()).collect();
+    clear_uid_rows(conn, calendar_id, uids, &keep, Some(until))?;
+    Ok(())
+}
+
+/// A mirrored row's identity, for clearing by iCal UID.
+pub struct UidRow {
+    pub id: String,
+    pub uid: String,
+    pub start: String,
+    pub recurring: bool,
+}
+
+/// Every row of the calendar that has an iCal UID. Read once and matched in memory: asking UID by
+/// UID costs a pass over the calendar's rows each time, which is seconds at a few thousand events.
+pub fn rows_with_uid(conn: &Connection, calendar_id: &str) -> Result<Vec<UidRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, uid, start, recurring FROM calendar_events \
+          WHERE calendar_id = ?1 AND uid IS NOT NULL",
+    )?;
+    let rows = stmt
+        .query_map(params![calendar_id], |r| {
+            Ok(UidRow {
+                id: r.get(0)?,
+                uid: r.get(1)?,
+                start: r.get(2)?,
+                recurring: r.get::<_, i64>(3)? != 0,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
 }
 
 /// What the mirror holds of one changed event in `calendar_id`, for
@@ -5560,6 +5779,18 @@ mod tests {
         }
     }
 
+    /// The signed-in providers are one list, and none of them is a subscription tag.
+    #[test]
+    fn the_signed_in_providers_are_one_list_and_never_a_subscription() {
+        assert_eq!(
+            signed_in_providers_sql(),
+            "('google', 'microsoft', 'icloud')"
+        );
+        for p in SIGNED_IN_PROVIDERS {
+            assert!(!FEED_PROVIDERS.contains(&p), "{p}");
+        }
+    }
+
     #[test]
     fn default_lengths_round_trip_and_none_removes_one() {
         let dir = tempfile::tempdir().unwrap();
@@ -5801,5 +6032,180 @@ mod tests {
         clear_account_settings(&conn).unwrap();
         assert!(default_lengths(&conn).unwrap().is_empty());
         assert!(auto_meets(&conn).unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod feed_duplicate_tests {
+    use super::*;
+
+    const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    const ID: &str = "ramit@example.org";
+
+    fn store() -> (tempfile::TempDir, Connection) {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        (dir, conn)
+    }
+
+    /// One calendar of `source`, holding an event for each UID.
+    fn calendar(conn: &Connection, source: &str, provider: &str, id: &str, uids: &[String]) {
+        conn.execute(
+            "INSERT OR IGNORE INTO connector_sources(id, provider, service, label, account_email) \
+             VALUES (?1, ?2, 'calendar', ?1, ?3)",
+            params![source, provider, ID],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO calendars(id, source_id, provider, name) VALUES (?1, ?2, ?3, ?1)",
+            params![id, source, provider],
+        )
+        .unwrap();
+        for (n, uid) in uids.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO calendar_events(id, calendar_id, summary, start, all_day, uid) \
+                 VALUES (?1, ?2, 'e', '2026-11-20T09:00:00Z', 0, ?3)",
+                params![format!("{id}:{n}"), id, uid],
+            )
+            .unwrap();
+        }
+    }
+
+    fn uids(range: std::ops::Range<usize>) -> Vec<String> {
+        range.map(|n| format!("uid-{n}")).collect()
+    }
+
+    const ICLOUD: &str = "icloudcal:ramit@example.org";
+
+    fn matched(feed: &[String], theirs: &[String]) -> Vec<FeedDuplicate> {
+        let (_dir, conn) = store();
+        calendar(&conn, "ics:aa", "apple", "ics:aa", feed);
+        calendar(&conn, ICLOUD, "icloud", "icloudcal:home", theirs);
+        links(&conn, &["ics:aa"])
+    }
+
+    /// What is pointed out when `ids` are the subscriptions that link to iCloud.
+    fn links(conn: &Connection, ids: &[&str]) -> Vec<FeedDuplicate> {
+        let ids = ids.iter().map(|id| id.to_string()).collect();
+        feed_duplicates(conn, &ids).unwrap()
+    }
+
+    #[test]
+    fn only_a_link_to_icloud_counts_as_one() {
+        let feed = |id: &str, url: &str| IcsFeed {
+            id: id.into(),
+            label: "Club".into(),
+            url: url.into(),
+            provider: "apple".into(),
+        };
+        let ids = icloud_feed_ids(&[
+            feed("ics:a", "https://p42-caldav.icloud.com/published/2/made-up"),
+            feed("ics:b", "https://ICLOUD.com/made-up"),
+            feed("ics:c", "https://club.example.org/fixtures.ics"),
+            feed("ics:d", "https://noticloud.com/a.ics"),
+            feed("ics:e", "https://icloud.com.example.org/a.ics"),
+            feed("ics:f", "not a link"),
+        ]);
+        let mut ids: Vec<_> = ids.into_iter().collect();
+        ids.sort();
+        assert_eq!(ids, ["ics:a", "ics:b"]);
+    }
+
+    #[test]
+    fn repeats_count_once_and_every_link_to_the_calendar_is_pointed_out() {
+        let (_dir, conn) = store();
+        // Three events, one of them repeating twenty times: three to compare, not twenty-two.
+        let mut theirs = uids(0..3);
+        theirs.extend(std::iter::repeat_n("uid-0".to_string(), 19));
+        calendar(&conn, ICLOUD, "icloud", "icloudcal:home", &theirs);
+        calendar(&conn, "ics:aa", "apple", "ics:aa", &uids(0..3));
+        calendar(&conn, "ics:bb", "other", "ics:bb", &theirs);
+        let found = links(&conn, &["ics:aa", "ics:bb"]);
+        let feeds: Vec<_> = found.iter().map(|d| d.feed_id.as_str()).collect();
+        assert_eq!(feeds, ["ics:aa", "ics:bb"]);
+        // A series alone is one event: too few to tell.
+        let one = std::iter::repeat_n("uid-0".to_string(), 20).collect::<Vec<_>>();
+        assert!(matched(&one, &one).is_empty());
+    }
+
+    #[test]
+    fn a_link_matching_two_calendars_names_the_one_that_shares_most() {
+        let (_dir, conn) = store();
+        calendar(&conn, ICLOUD, "icloud", "icloudcal:less", &uids(0..19));
+        calendar(&conn, ICLOUD, "icloud", "icloudcal:most", &uids(0..20));
+        calendar(&conn, "ics:aa", "apple", "ics:aa", &uids(0..20));
+        let found = links(&conn, &["ics:aa"]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].calendar_name, "icloudcal:most");
+        // A quiet calendar is left out: its events stay out of reminders, the link's don't.
+        conn.execute(
+            "UPDATE calendars SET quiet = 1 WHERE id = 'icloudcal:most'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(links(&conn, &["ics:aa"])[0].calendar_name, "icloudcal:less");
+    }
+
+    #[test]
+    fn a_link_to_a_linked_calendar_is_pointed_out() {
+        let found = matched(&uids(0..20), &uids(0..20));
+        assert_eq!(
+            found,
+            vec![FeedDuplicate {
+                feed_id: "ics:aa".into(),
+                calendar_name: "icloudcal:home".into(),
+                apple_id: ID.into(),
+            }]
+        );
+        // One side a read behind: 19 of 20 either way is still the same calendar.
+        assert_eq!(matched(&uids(0..20), &uids(1..20)).len(), 1);
+        assert_eq!(matched(&uids(1..20), &uids(0..20)).len(), 1);
+        assert_eq!(matched(&uids(0..3), &uids(0..3)).len(), 1);
+    }
+
+    #[test]
+    fn calendars_that_only_share_events_are_not_the_same() {
+        // A few in common.
+        assert!(matched(&uids(0..20), &uids(15..35)).is_empty());
+        // Just under the share, from either side.
+        assert!(matched(&uids(0..20), &uids(3..23)).is_empty());
+        assert!(matched(&uids(0..10), &uids(0..20)).is_empty());
+        assert!(matched(&uids(0..20), &uids(0..10)).is_empty());
+        // Too few to tell.
+        assert!(matched(&uids(0..2), &uids(0..2)).is_empty());
+        assert!(matched(&[], &uids(0..5)).is_empty());
+    }
+
+    #[test]
+    fn only_a_subscription_is_offered_and_only_against_a_calendar_that_still_updates() {
+        let (_dir, conn) = store();
+        let all = uids(0..5);
+        // A Google calendar with the same events, at the Apple account's own address.
+        calendar(&conn, "gcal:ramit@example.org", "google", "gcal:home", &all);
+        calendar(&conn, ICLOUD, "icloud", "icloudcal:home", &all);
+        assert!(links(&conn, &["ics:aa"]).is_empty());
+        calendar(&conn, "ics:aa", "other", "ics:aa", &all);
+        assert_eq!(links(&conn, &["ics:aa"]).len(), 1);
+        // Not a link to iCloud.
+        assert!(links(&conn, &[]).is_empty());
+        conn.execute(
+            "UPDATE connector_sources SET state = 'unreachable' WHERE id = ?1",
+            params![ICLOUD],
+        )
+        .unwrap();
+        assert!(links(&conn, &["ics:aa"]).is_empty());
+        // A partial sync leaves it updating.
+        conn.execute(
+            "UPDATE connector_sources SET state = 'error' WHERE id = ?1",
+            params![ICLOUD],
+        )
+        .unwrap();
+        assert_eq!(links(&conn, &["ics:aa"]).len(), 1);
+        conn.execute(
+            "UPDATE calendars SET selected = 0 WHERE id = 'icloudcal:home'",
+            [],
+        )
+        .unwrap();
+        assert!(links(&conn, &["ics:aa"]).is_empty());
     }
 }

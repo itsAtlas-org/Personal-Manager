@@ -20,7 +20,7 @@ use chrono::{DateTime, Duration, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use crate::contacts_accounts;
+use crate::contacts_accounts::{self, Acct};
 use crate::error::Result;
 use crate::people_google::plan::list_params_hash;
 
@@ -136,11 +136,11 @@ impl Cursor {
 
 /// The account's cursor: a missing row, an empty or damaged value, or another version reads as the
 /// empty cursor (a full sync).
-pub fn load(conn: &Connection, acct: &str) -> Result<Cursor> {
+pub fn load(conn: &Connection, acct: Acct) -> Result<Cursor> {
     let text: Option<Option<String>> = conn
         .query_row(
             "SELECT cursor FROM connector_sources WHERE id = ?1",
-            params![contacts_accounts::source_id(acct)],
+            params![contacts_accounts::source_id_for(acct)],
             |r| r.get(0),
         )
         .optional()?;
@@ -153,11 +153,11 @@ pub fn load(conn: &Connection, acct: &str) -> Result<Cursor> {
 
 /// Store the account's cursor. A row that isn't there (the account was stopped meanwhile) is left
 /// alone: the next link starts from nothing.
-pub fn store(conn: &Connection, acct: &str, cursor: &Cursor) -> Result<()> {
+pub fn store(conn: &Connection, acct: Acct, cursor: &Cursor) -> Result<()> {
     let text = serde_json::to_string(cursor).unwrap_or_default();
     conn.execute(
         "UPDATE connector_sources SET cursor = ?2 WHERE id = ?1",
-        params![contacts_accounts::source_id(acct), text],
+        params![contacts_accounts::source_id_for(acct), text],
     )?;
     Ok(())
 }
@@ -238,7 +238,7 @@ mod tests {
         for bad in ["not json", "{\"v\":99,\"token\":\"x\"}", "[]"] {
             conn.execute("UPDATE connector_sources SET cursor = ?1", params![bad])
                 .unwrap();
-            let read = load(&conn, "me@example.com").unwrap();
+            let read = load(&conn, Acct::google("me@example.com")).unwrap();
             assert!(read.token.is_none(), "{bad}");
         }
     }
@@ -251,9 +251,9 @@ mod tests {
         c.token = Some("tok".into());
         c.full_at = Some(at(3).to_rfc3339());
         c.groups_token = Some("g".into());
-        store(&conn, "me@example.com", &c).unwrap();
-        assert!(load(&conn, "me@example.com").unwrap() == c);
+        store(&conn, Acct::google("me@example.com"), &c).unwrap();
+        assert!(load(&conn, Acct::google("me@example.com")).unwrap() == c);
         // A stopped account has no row: storing is a no-op, not an error.
-        store(&conn, "gone@example.com", &c).unwrap();
+        store(&conn, Acct::google("gone@example.com"), &c).unwrap();
     }
 }

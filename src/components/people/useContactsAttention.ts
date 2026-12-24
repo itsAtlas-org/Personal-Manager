@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What the app shell needs to know about Google Contacts, from one cheap read of the sync's state
-// (no network): how many "Changes to check" wait (they join the owed meetings in the People
-// badge, spec 3.1), which accounts Google signed out (the Settings attention dot), and the nudge
-// that makes the backend read from Google when it is due. That nudge is asked on opening the People
+// What the app shell needs to know about the linked contacts accounts (Google's and Apple's), from
+// one cheap read of the sync's state (no network): how many "Changes to check" wait (they join the
+// owed meetings in the People badge, spec 3.1), which accounts signed PM out (the Settings attention
+// dot, worded for any provider), and the nudge that makes the backend read when it is due. That nudge is asked on opening the People
 // tab and whenever the window gains focus, at most once a minute here (the backend throttles too),
 // and only when an account keeps in sync, so a PM with no linked account never calls it.
 //
@@ -28,7 +28,7 @@ export const peopleBadgeCount = (owedMeetings: number, contactsChanges: number) 
 export interface ContactsAttention {
   /** Items waiting in "Changes to check", across every account. */
   changes: number;
-  /** The accounts Google has signed out of Contacts. */
+  /** The accounts that signed PM out of Contacts (any provider's). */
   signedOut: string[];
   /** Read again now. Stable. */
   reload: () => void;

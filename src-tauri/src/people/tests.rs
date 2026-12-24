@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use super::sources::{retire, tombstone_snapshot};
 use super::*;
+use crate::contacts_accounts::Acct;
 
 pub(super) const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
@@ -376,7 +377,9 @@ fn invisible_bidi_characters_never_reach_a_name() {
         DetailDraft {
             kind: "address".into(),
             value: "1 Example Road\nLeeds\u{2028}".into(),
-            parts: Some(json!({"street": "1 Example\u{202e} Road", "extra_key": "kept"})),
+            parts: Some(
+                json!({"street": "1 Example\u{202e} Road", "city": "Leeds\u{2028}", "extra_key": "kept"}),
+            ),
             ..Default::default()
         },
     ];
@@ -1424,7 +1427,7 @@ fn the_list_sorts_by_first_name_last_name_and_recent_meeting() {
 }
 
 #[test]
-fn a_row_carries_its_secondary_line_labels_and_google_state() {
+fn a_row_carries_its_secondary_line_labels_and_link_states() {
     let (_d, conn) = store();
     let mut d = draft("Row", "Reader");
     d.details = vec![
@@ -1445,7 +1448,10 @@ fn a_row_carries_its_secondary_line_labels_and_google_state() {
     );
     assert_eq!(row.company.as_deref(), Some("Example Works"));
     assert_eq!(row.labels.len(), 1);
-    assert_eq!(row.google_state.as_deref(), Some("local_only"));
+    assert_eq!(
+        row.link_states.get("google").map(String::as_str),
+        Some("local_only")
+    );
 }
 
 #[test]
@@ -1473,6 +1479,48 @@ fn a_query_of_three_digits_also_matches_phone_numbers() {
         "two digits never reach the phone numbers"
     );
     assert!(found("0199").is_empty());
+}
+
+#[test]
+fn a_number_typed_the_national_way_finds_one_saved_in_international_form() {
+    let (_d, conn) = store();
+    let mut d = draft("Dial", "Tone");
+    d.details = vec![detail("phone", "+44 20 7946 0000")];
+    create_person(&conn, &d).unwrap();
+    let mut e = draft("Ring", "Back");
+    e.details = vec![detail("phone", "+44 20 7946 0999")];
+    create_person(&conn, &e).unwrap();
+    let found = |q: &str| names(&search_people(&conn, q, 10).unwrap());
+    // Typed with spaces (the query judged as a whole), run together (one word), and in part.
+    assert_eq!(found("020 7946 0000"), ["Dial Tone"]);
+    assert_eq!(found("02079460000"), ["Dial Tone"]);
+    assert_eq!(found("0207946"), ["Dial Tone", "Ring Back"]);
+    assert_eq!(found("(020) 7946-0000"), ["Dial Tone"]);
+    // Dialled from abroad with "00", and a name beside the number.
+    assert_eq!(found("00 44 20 7946 0000"), ["Dial Tone"]);
+    assert_eq!(found("dial 02079460000"), ["Dial Tone"]);
+    // The international form still finds it, and so do digits from its middle.
+    assert_eq!(found("+44 20 7946 0000"), ["Dial Tone"]);
+    assert_eq!(found("7946 0000"), ["Dial Tone"]);
+    // Too few digits are left without the zero to be worth matching.
+    assert!(found("02079").is_empty());
+    assert!(found("020 7946 0001").is_empty());
+    // A number stored the national way is found as before.
+    let mut f = draft("Old", "Form");
+    f.details = vec![detail("phone", "020 7946 0123")];
+    create_person(&conn, &f).unwrap();
+    assert_eq!(found("020 7946 0123"), ["Old Form"]);
+}
+
+#[test]
+fn trunkless_needs_a_leading_zero_and_six_digits_left() {
+    assert_eq!(trunkless("02079460000").as_deref(), Some("2079460000"));
+    assert_eq!(trunkless("00442079460000").as_deref(), Some("442079460000"));
+    assert_eq!(trunkless("0207946").as_deref(), Some("207946"));
+    assert_eq!(trunkless("020794"), None);
+    assert_eq!(trunkless("2079460000"), None);
+    assert_eq!(trunkless("+442079460000"), None);
+    assert_eq!(trunkless("0000000"), None);
 }
 
 #[test]
@@ -1753,7 +1801,7 @@ fn forgetting_an_accounts_links_deletes_only_its_links() {
     };
     let before = held(&conn);
 
-    let gone = sources::forget_account_links(&conn, "me@example.com").unwrap();
+    let gone = sources::forget_account_links(&conn, Acct::google("me@example.com")).unwrap();
     assert_eq!(
         gone,
         sources::ForgottenLinks {
@@ -1775,7 +1823,7 @@ fn forgetting_an_accounts_links_deletes_only_its_links() {
     assert_eq!(held(&conn), before);
     // Forgetting twice is a no-op.
     assert_eq!(
-        sources::forget_account_links(&conn, "me@example.com").unwrap(),
+        sources::forget_account_links(&conn, Acct::google("me@example.com")).unwrap(),
         sources::ForgottenLinks {
             people: 0,
             labels: 0
@@ -1783,19 +1831,201 @@ fn forgetting_an_accounts_links_deletes_only_its_links() {
     );
 }
 
+/// A second account provider is one more provider word, not a special case: its links are kept as
+/// tombstones at a purge as Google's are, forgetting one provider's account leaves another's at the
+/// same address, the list reports each provider's link state on its own, and a Trash delete tick
+/// works on a link of either.
+#[test]
+fn a_second_provider_is_kept_forgotten_and_listed_on_its_own() {
+    let (_dir, conn) = store();
+    let sam = person(&conn, "Sam", "Example");
+    add_source(&conn, sam, "google", Some("people/c1"), "linked", None);
+    let other_link = add_source(&conn, sam, "second", Some("card-1"), "linked", None);
+    add_source(&conn, sam, "vcard", Some("file-1"), "linked", None);
+    conn.execute(
+        "UPDATE person_sources SET state = 'local_only' WHERE id = ?1",
+        params![other_link],
+    )
+    .unwrap();
+    // The list says what each provider's link is, by word; a file's card is no link.
+    let row = &list_people(&conn, ListFilter::All, None, ListSort::First).unwrap()[0];
+    assert_eq!(row.link_states.len(), 2);
+    assert_eq!(
+        row.link_states.get("google").map(String::as_str),
+        Some("linked")
+    );
+    assert_eq!(
+        row.link_states.get("second").map(String::as_str),
+        Some("local_only")
+    );
+    // Forgetting Google's account at that address leaves the other provider's.
+    let gone = sources::forget_account_links(&conn, Acct::google("me@example.com")).unwrap();
+    assert_eq!(gone.people, 1);
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT COUNT(*) FROM person_sources WHERE provider = 'second'"
+        ),
+        1
+    );
+    // A purge keeps a tombstone for each linked provider and drops the file's card.
+    let google_again = add_source(&conn, sam, "google", Some("people/c2"), "linked", None);
+    conn.execute(
+        "UPDATE person_sources SET state = 'linked' WHERE id = ?1",
+        params![other_link],
+    )
+    .unwrap();
+    let tx = conn.unchecked_transaction().unwrap();
+    retire(&tx, &[sam]).unwrap();
+    tx.commit().unwrap();
+    for id in [google_again, other_link] {
+        let (state, snapshot): (String, Option<String>) = conn
+            .query_row(
+                "SELECT state, snapshot FROM person_sources WHERE id = ?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(state, "ignored", "{id}");
+        let snap: Value = serde_json::from_str(&snapshot.unwrap()).unwrap();
+        assert!(snap["pm_uids"].is_array(), "{id}");
+    }
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT COUNT(*) FROM person_sources WHERE provider = 'vcard'"
+        ),
+        0
+    );
+}
+
+/// The Trash's "also delete there" tick works on a link of any account provider, and a file's card
+/// has nothing to delete.
+#[test]
+fn a_trash_delete_tick_works_for_any_providers_link() {
+    let (_dir, conn) = store();
+    let sam = person(&conn, "Sam", "Example");
+    let second = add_source(&conn, sam, "second", Some("card-1"), "linked", None);
+    let file = add_source(&conn, sam, "vcard", Some("file-1"), "linked", None);
+    trash_people(&conn, &[sam], &[second, file]).unwrap();
+    let state = |id: i64| {
+        conn.query_row(
+            "SELECT state FROM person_sources WHERE id = ?1",
+            params![id],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(state(second), "pending_delete");
+    assert_eq!(state(file), "linked");
+}
+
+/// Sending is counted by provider and address together: a Google account that is sending says
+/// nothing about another provider's account at the same address.
+#[test]
+fn a_sending_account_is_a_provider_and_an_address() {
+    use crate::contacts_accounts::AcctKey;
+    let (_dir, conn) = store();
+    let sam = person(&conn, "Sam", "Example");
+    add_source(&conn, sam, "google", Some("people/c1"), "linked", None);
+    add_source(&conn, sam, "second", Some("card-1"), "linked", None);
+    let key = |provider: &str| AcctKey {
+        provider: provider.into(),
+        email: "me@example.com".into(),
+    };
+    let count_for = |sending: &[AcctKey]| outbox::links_to_update(&conn, &[sam], sending).unwrap();
+    assert_eq!(count_for(&[]), 0);
+    assert_eq!(count_for(&[key("google")]), 1);
+    assert_eq!(count_for(&[key("second")]), 1);
+    assert_eq!(count_for(&[key("google"), key("second")]), 2);
+    assert_eq!(count_for(&[key("nobody")]), 0);
+    let by_person = outbox::sendable_links_by_person(&conn, &[key("second")]).unwrap();
+    assert_eq!(by_person.get(&sam), Some(&1));
+}
+
+/// A waiting create belongs to an account of one provider: the same address under another provider
+/// is another account, so it never blocks, or is blocked by, the first.
+#[test]
+fn a_waiting_create_is_per_provider_and_address() {
+    let (_dir, conn) = store();
+    let sam = person(&conn, "Sam", "Example");
+    let tx = conn.unchecked_transaction().unwrap();
+    assert!(outbox::add_pending_create(&tx, sam, Acct::google("me@example.com")).unwrap());
+    assert!(
+        !outbox::add_pending_create(&tx, sam, Acct::google("me@example.com")).unwrap(),
+        "a second one for the same account is refused"
+    );
+    assert!(
+        outbox::add_pending_create(&tx, sam, Acct::new("second", "me@example.com")).unwrap(),
+        "another provider's account at that address is another account"
+    );
+    tx.commit().unwrap();
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT COUNT(*) FROM person_sources WHERE state = 'pending_create'"
+        ),
+        2
+    );
+}
+
 /// The `*_in` form refuses to run outside a transaction, like every other people write.
 #[test]
 fn forgetting_links_needs_a_transaction_when_called_in() {
     let (_dir, conn) = store();
-    assert!(sources::forget_account_links_in(&conn, "me@example.com").is_err());
+    assert!(sources::forget_account_links_in(&conn, Acct::google("me@example.com")).is_err());
 }
 
 #[test]
 fn the_consts_are_the_spec_vocabulary() {
     assert_eq!(DETAIL_KINDS.len(), 12);
     assert!(DETAIL_KINDS.contains(&"former_name") && DETAIL_KINDS.contains(&"location"));
-    assert_eq!(PROVIDERS, ["vcard", "google"]);
+    assert_eq!(PROVIDERS, ["vcard", "google", "icloud"]);
     assert_eq!(SOURCE_STATES.len(), 6);
     assert_eq!(INTERACTION_KINDS, ["met", "call", "message", "note"]);
     assert_eq!(PROMPT_ANSWERS, ["logged", "skipped", "series_skipped"]);
+}
+
+#[test]
+fn table_rows_follow_the_order_asked_for_and_leave_out_trash() {
+    let (_dir, conn) = store();
+    let mut d = draft("Ada", "Example");
+    d.born_on = Some("--04-15".into());
+    d.details = vec![
+        detail("phone", "+44 20 7946 0000"),
+        detail("phone", "+1 555 0100"),
+        detail("email", "ada@example.org"),
+        detail("address", "1 Example Street\nExampleton"),
+        DetailDraft {
+            parts: Some(json!({ "title": "Engineer" })),
+            is_current: true,
+            ..detail("work", "Example Ltd")
+        },
+        DetailDraft {
+            parts: Some(json!({ "title": "Intern" })),
+            is_current: false,
+            ..detail("work", "Old Sample Co")
+        },
+    ];
+    let ada = create_person(&conn, &d).unwrap();
+    let ben = person(&conn, "Ben", "Sample");
+    let gone = person(&conn, "Cal", "Placeholder");
+    let friends = create_label(&conn, "Friends").unwrap();
+    label_people(&conn, &[ada], friends).unwrap();
+    trash_people(&conn, &[gone], &[]).unwrap();
+
+    let rows = crate::people::export::table_rows(&conn, &[ben, gone, 9999, ada]).unwrap();
+    assert_eq!(
+        rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["Ben Sample", "Ada Example"]
+    );
+    let a = &rows[1];
+    assert_eq!(a.phones, ["+44 20 7946 0000", "+1 555 0100"]);
+    assert_eq!(a.emails, ["ada@example.org"]);
+    assert_eq!(a.addresses, ["1 Example Street\nExampleton"]);
+    // A job that ended isn't their company now.
+    assert_eq!(a.companies, ["Example Ltd"]);
+    assert_eq!(a.titles, ["Engineer"]);
+    assert_eq!(a.birthday.as_deref(), Some("--04-15"));
+    assert_eq!(a.labels, ["Friends"]);
 }

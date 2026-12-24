@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   ACCOUNT_COMMANDS,
+  ICLOUD_COMMANDS,
   MAY_NAME_ADDRESS_BOOK,
   scan,
   WRITE_COMMANDS,
@@ -33,10 +34,18 @@ function fixture(extra = {}) {
   const wrappers = WRITE_COMMANDS.map(
     ([c, w]) => `export const ${w} = (id: string) =>\n  invoke<void>("${c}", { id });\n`,
   );
+  const icloudCommands = ICLOUD_COMMANDS.map((c) => `#[tauri::command]\npub async fn ${c}() {}\n`);
   const files = {
     "src-tauri/src/lib.rs":
       `mod contacts_sync;\nmod llm_gateway;\n` +
-      WRITE_COMMANDS.map(([c]) => `commands::${c},\n`).join(""),
+      [...WRITE_COMMANDS.map(([c]) => c), ...ICLOUD_COMMANDS]
+        .map((c) => `commands::${c},\n`)
+        .join(""),
+    "src-tauri/src/commands/icloud.rs": `use crate::icloud_accounts;\n${icloudCommands.join("")}`,
+    "src-tauri/src/icloud_accounts.rs": `const HOST: &str = "https://contacts.icloud.com/";`,
+    "src-tauri/src/calendar_icloud.rs": `pub use crate::icloud_accounts::client_for;`,
+    "src-tauri/src/calendar_icloud/tests.rs": `use crate::icloud_accounts;`,
+    "src-tauri/src/dav/client.rs": `const M: &[&str] = &["PROPFIND", "REPORT", "GET"];\n// PUT and DELETE come later\n#[cfg(test)]\nmod tests { fn t() { let _ = "DELETE"; } }`,
     "src-tauri/src/commands/contacts_google.rs":
       `use crate::contacts_sync;\n${commands.join("")}` +
       `pub(crate) fn contacts_wire() {}\n` +
@@ -44,6 +53,7 @@ function fixture(extra = {}) {
       `#[cfg(test)]\nmod tests { fn t() { let _ = "people.googleapis.com"; } }\n`,
     "src-tauri/src/contacts_sync/mod.rs": `fn wire() { crate::commands::contacts_wire(); }`,
     "src-tauri/src/people_google/plan.rs": `const API: &str = "https://people.googleapis.com/v1";\nenum Verb { Post }`,
+    "src-tauri/src/people_icloud/map.rs": `use crate::people::card::CardDetail;`,
     "src-tauri/src/contacts_accounts.rs": `const ME_URL: &str = "https://people.googleapis.com/v1/people/me";`,
     "src-tauri/src/people/outbox.rs": `pub fn mark_dirty() {}`,
     "src-tauri/src/commands/people.rs": `use crate::people::list_people;`,
@@ -348,6 +358,117 @@ describe("contacts write fence", () => {
         "eslint.config.js": `const CONTACTS_WRITES = {\n  regex: "(^|/)ipc$",\n  importNames: ["answerContactsConflict"],\n};`,
       }),
     ).toMatch(/eslint\.config\.js restricts the imports \[answerContactsConflict\]/);
+  });
+
+  it("keeps the Apple (iCloud) client, host, account code and commands off every model path and mod", () => {
+    const briefing = (body) =>
+      problems({ "src-tauri/src/briefing.rs": `use crate::openrouter::complete;\n${body}` });
+    expect(briefing(`use crate::dav::Client;`)).toMatch(
+      /briefing\.rs:2 is on a model path .* names the DAV client/,
+    );
+    expect(briefing(`let u = "https://contacts.icloud.com/";`)).toMatch(
+      /names the Apple \(iCloud\) host/,
+    );
+    expect(briefing(`use crate::people_icloud::map;`)).toMatch(/names the Apple Contacts core/);
+    expect(briefing(`use crate::icloud_accounts::has_password;`)).toMatch(
+      /names the Apple \(iCloud\) accounts/,
+    );
+    expect(briefing(`link_icloud_account(app)`)).toMatch(/names the `link_icloud_account` command/);
+    expect(
+      problems({ "src-tauri/src/mods/net.rs": `fn f() { let _ = "caldav.icloud.com"; }` }),
+    ).toMatch(/net\.rs:1 is a mod's or the MCP server's Rust and names the Apple \(iCloud\) host/);
+    expect(problems({ "src-tauri/src/mcp_shim/t.rs": `use crate::dav::discover;` })).toMatch(
+      /t\.rs:1 is a mod's or the MCP server's Rust and names the DAV client/,
+    );
+    // A test may spell an iCloud address (a public-link subscription's) and reach nothing.
+    expect(
+      problems({
+        "src-tauri/src/briefing.rs": `use crate::openrouter::complete;\n#[cfg(test)]\nmod t { fn f() { let _ = "p1-caldav.icloud.com"; } }`,
+      }),
+    ).toBe("");
+  });
+
+  it("denies the Apple account code to every module off the allow-list", () => {
+    expect(
+      problems({ "src-tauri/src/new_helper.rs": `use crate::icloud_accounts::acct;` }),
+    ).toMatch(
+      /new_helper\.rs:1 names the Apple \(iCloud\) accounts but is not on MAY_NAME_ADDRESS_BOOK/,
+    );
+    // The Apple Contacts core too, like Google's: a module that isn't a model path by the matcher is
+    // still kept off it.
+    expect(
+      problems({ "src-tauri/src/new_helper.rs": `use crate::people_icloud::map::read_person;` }),
+    ).toMatch(/new_helper\.rs:1 names the Apple Contacts core but is not on MAY_NAME_ADDRESS_BOOK/);
+    expect(
+      problems({ "src-tauri/src/contacts_sync/new_part.rs": `use crate::people_icloud::map;` }),
+    ).toBe("");
+    expect(
+      problems({ "src-tauri/src/wipe.rs": `// see icloud_accounts for the keys\nfn f() {}` }),
+    ).toBe("");
+    expect(MAY_NAME_ADDRESS_BOOK.map(([entry]) => entry)).toEqual(
+      expect.arrayContaining([
+        "src-tauri/src/icloud_accounts.rs",
+        "src-tauri/src/commands/icloud.rs",
+      ]),
+    );
+  });
+
+  it("refuses a model call on the Apple write path", () => {
+    for (const path of [
+      "src-tauri/src/icloud_accounts.rs",
+      "src-tauri/src/commands/icloud.rs",
+      "src-tauri/src/calendar_icloud.rs",
+      "src-tauri/src/dav/items.rs",
+    ]) {
+      expect(problems({ [path]: `use crate::openrouter::chat;` })).toMatch(
+        /is on the contacts write path and calls a model/,
+      );
+    }
+  });
+
+  it("keeps the DAV client read only", () => {
+    for (const body of [
+      `fn f() { client.request("PUT", url); }`,
+      `const M: &str = "DELETE";`,
+      `fn f(c: C) { c.put(u); }`,
+      `fn f(c: C) { c.delete(u); }`,
+      `let m = Method::POST;`,
+      `const M: &str = "PROPPATCH";`,
+    ]) {
+      expect(problems({ "src-tauri/src/dav/client.rs": body })).toMatch(
+        /dav\/client\.rs:1 is the DAV client and names a method that changes things/,
+      );
+    }
+    // Reads, comments and test code are fine.
+    expect(
+      problems({
+        "src-tauri/src/dav/client.rs": `// PUT later\nconst M: &str = "PROPFIND";\n#[cfg(test)]\nmod tests { fn t() { let _ = "PUT"; } }`,
+      }),
+    ).toBe("");
+  });
+
+  it("fails when the Apple commands drift from the fence's list, or aren't registered", () => {
+    const listed = ICLOUD_COMMANDS.map((c) => `#[tauri::command]\npub async fn ${c}() {}\n`).join(
+      "",
+    );
+    expect(
+      problems({
+        "src-tauri/src/commands/icloud.rs": `${listed}#[tauri::command]\npub async fn wipe_icloud() {}\n`,
+      }),
+    ).toMatch(/commands\/icloud\.rs defines the commands \[.*wipe_icloud.*\] but this fence lists/);
+    expect(
+      problems({ "src-tauri/src/commands/icloud.rs": `${listed}pub fn sneaky() {}\n` }),
+    ).toMatch(/has a plain `pub fn sneaky`/);
+    expect(problems({ "src-tauri/src/commands/icloud.rs": null })).toMatch(
+      /commands\/icloud\.rs is missing/,
+    );
+    expect(
+      problems({
+        "src-tauri/src/lib.rs": `mod llm_gateway;\n${ICLOUD_COMMANDS.slice(1)
+          .map((c) => `commands::${c},\n`)
+          .join("")}`,
+      }),
+    ).toMatch(/doesn't register `commands::icloud_accounts_status`/);
   });
 
   it("fails when too few model-path modules are found, which means the matching broke", () => {

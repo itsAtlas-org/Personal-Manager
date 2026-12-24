@@ -19,6 +19,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { openContextMenu, wantsAppMenu } from "../../lib/contextMenu";
+import { canSend } from "../../lib/contactsProvider";
 import { labelStaysWords, signedOutNotice } from "../../lib/contactsWords";
 import {
   addInteraction,
@@ -58,6 +59,7 @@ import { duplicatesButtonLabel, mergedNotice } from "../../lib/peopleMerge";
 import {
   headerExportChoices,
   importSources,
+  peopleCount,
   selectionExportChoice,
   type ExportChoice,
   type ImportSource,
@@ -85,6 +87,7 @@ import { GoogleDeleteTick } from "./GoogleDeleteTick";
 import { EntryDialog } from "./EntryDialog";
 import { OwedList } from "./OwedList";
 import { PersonTimeline } from "./PersonTimeline";
+import { ExportMenu } from "./ExportMenu";
 import { ExportPeopleDialog } from "./ExportPeopleDialog";
 import { ImportVcardDialog } from "./ImportVcardDialog";
 import { LabelNameDialog, LabelPicker } from "./LabelPicker";
@@ -96,7 +99,7 @@ import { PersonEditor } from "./PersonEditor";
 import { PersonRecord } from "./PersonRecord";
 import { SelectionBar } from "./SelectionBar";
 import { UndoStrip, useUndoNotices, useUndoShortcut } from "./UndoStrip";
-import { useContactsState } from "./useContactsState";
+import { gateOf, sendingAddresses, useContactsState } from "./useContactsState";
 import { useContactsWrites } from "./useContactsWrites";
 import { usePeopleData } from "./usePeopleData";
 import { usePeopleDupes } from "./usePeopleDupes";
@@ -284,6 +287,11 @@ export function PeopleView({
       setImporting(true);
       return;
     }
+    // Apple has no client to set up first: its Contacts block always offers a link.
+    if (source.key === "icloud") {
+      onOpenContactsSettings?.(CONNECTOR_ANCHORS.appleContacts);
+      return;
+    }
     // The read this menu-open started, so a click that beats it waits for that answer rather than
     // guessing from an earlier one.
     void (googleSetUp.current ?? Promise.resolve(false)).then((setUp) =>
@@ -428,7 +436,7 @@ export function PeopleView({
    *  Undo, as before. A person who can't be read counts as having no such link, so nothing is
    *  ever offered, let alone sent, on a guess. */
   async function askTrash(targets: readonly PersonRow[]) {
-    const linked = targets.filter((r) => r.google_state !== null);
+    const linked = targets.filter((r) => r.link_states.google !== undefined);
     if (contacts.sending.length === 0 || linked.length === 0) {
       void toTrash(targets);
       return;
@@ -439,7 +447,9 @@ export function PeopleView({
       sources = people.flatMap((p) =>
         (p?.sources ?? []).filter(
           (s) =>
-            s.provider === "google" && s.state === "linked" && contacts.isSendingFor(s.account),
+            s.provider === "google" &&
+            s.state === "linked" &&
+            contacts.isSendingFor(s.provider, s.account),
         ),
       );
     } catch {
@@ -701,6 +711,17 @@ export function PeopleView({
     setDeletingEntry(null);
   }
 
+  // --- Copy as table -----------------------------------------------------------------------------------------
+  function copiedTable(people: number) {
+    setProblem(null);
+    setNote(`Copied ${peopleCount(people)} as a table.`);
+  }
+
+  function tableNotCopied() {
+    setNote(null);
+    setProblem("PM couldn't copy the table. Nothing was copied.");
+  }
+
   // --- selecting ---------------------------------------------------------------------------------------------
   function extendTo(id: number, from: number | null) {
     const span = idsBetween(rows, from, id);
@@ -814,20 +835,51 @@ export function PeopleView({
       ? (data.labels.find((l) => l.id === filter.Label)?.name ?? "Label")
       : filter;
   const sources = importSources({
-    googleLinked: contacts.accounts.length > 0,
+    googleLinked: contacts.accounts.some((a) => a.provider === "google"),
+    appleLinked: contacts.accounts.some((a) => a.provider === "icloud"),
     canOpenSettings: onOpenContactsSettings !== undefined,
   });
-  // The "or link Google" clause follows the Import… menu: only where Settings can be opened, and not
-  // once an account is linked (an empty list then is a sync still to land, not a link still to make).
-  const offersGoogleLink =
-    sources.some((s) => s.key === "google") && contacts.loaded && contacts.accounts.length === 0;
+  // The "or link an account" clause follows the Import… menu: only where Settings can be opened, and
+  // not once an account is linked (an empty list then is a sync still to land, not a link to make).
+  const offersLink =
+    sources.some((s) => s.opens === "settings") &&
+    contacts.loaded &&
+    contacts.accounts.length === 0;
   const emptyWords = searching
     ? `Nobody matches “${query.trim()}”.`
     : filter === "All"
-      ? offersGoogleLink
-        ? "Nobody here yet. Add someone, import a vCard file from your phone or iCloud, or link Google Contacts in Settings."
+      ? offersLink
+        ? "Nobody here yet. Add someone, import a vCard file from your phone or iCloud, or link Google or Apple Contacts in Settings."
         : "Nobody here yet. Add someone, or import a vCard file from your phone or iCloud."
       : EMPTY_WORDS[typeof filter === "object" ? "Label" : filter];
+
+  // What just happened, or went wrong. Above the list; above the duplicate review while that stands
+  // in the panes' place, since the header's buttons stay usable there.
+  const notices = (
+    <>
+      {note && (
+        <Callout tone="info" variant="strip" size="sm" body="ink" live>
+          {note}
+        </Callout>
+      )}
+      {(problem || (data.failed && !data.loading)) && (
+        <Callout tone="danger" variant="strip" size="sm">
+          <span>{problem ?? "PM couldn't read your people just now."}</span>{" "}
+          {problem ? (
+            // A failed write isn't repeated for you: the list is already re-read, so the
+            // message only needs to go away.
+            <Button variant="tertiary" size="xs" onClick={() => setProblem(null)}>
+              Dismiss
+            </Button>
+          ) : (
+            <Button variant="tertiary" size="xs" onClick={reload}>
+              Try again
+            </Button>
+          )}
+        </Callout>
+      )}
+    </>
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
@@ -910,12 +962,20 @@ export function PeopleView({
           {/* Nothing in Trash is exported, so its view has no Export…; every other view offers
               everyone, and a label's view offers that label's people first. */}
           {!inTrash && (
-            <Button
-              variant="secondary"
+            <ExportMenu
               size="md"
-              className="shrink-0"
-              data-help="people-export"
-              onClick={() =>
+              // Those ticked, else what the list shows now. A list still loading or failed isn't
+              // "what it shows".
+              ids={
+                selected.length > 0
+                  ? selected.map((r) => r.id)
+                  : data.settled && !data.failed
+                    ? rows.map((r) => r.id)
+                    : []
+              }
+              unready={data.failed ? "failed" : data.settled ? undefined : "reading"}
+              ticked={selected.length > 0}
+              onVcard={() =>
                 setExporting(
                   headerExportChoices(
                     filter,
@@ -928,9 +988,9 @@ export function PeopleView({
                   ),
                 )
               }
-            >
-              Export…
-            </Button>
+              onCopied={copiedTable}
+              onFailed={tableNotCopied}
+            />
           )}
           {dupesButton && (
             <Button
@@ -947,6 +1007,7 @@ export function PeopleView({
         </div>
       </header>
 
+      {showDupes && notices}
       {showDupes && (
         <DuplicatePeoplePanel
           report={dupes.report}
@@ -1039,39 +1100,39 @@ export function PeopleView({
               People in Trash are deleted for good after 30 days.
             </p>
           )}
-          {note && (
-            <Callout tone="info" variant="strip" size="sm" body="ink" live>
-              {note}
-            </Callout>
-          )}
-          {(problem || (data.failed && !data.loading)) && (
-            <Callout tone="danger" variant="strip" size="sm">
-              <span>{problem ?? "PM couldn't read your people just now."}</span>{" "}
-              {problem ? (
-                // A failed write isn't repeated for you: the list is already re-read, so the
-                // message only needs to go away.
-                <Button variant="tertiary" size="xs" onClick={() => setProblem(null)}>
-                  Dismiss
-                </Button>
-              ) : (
-                <Button variant="tertiary" size="xs" onClick={reload}>
-                  Try again
-                </Button>
-              )}
-            </Callout>
-          )}
+          {!showDupes && notices}
 
-          {/* Google signed PM out of Contacts for an account: syncing waits, nothing in PM changes. */}
+          {/* A provider signed PM out of Contacts for an account: syncing waits, nothing in PM changes. */}
           {contacts.statuses
             .filter((s) => s.signed_out)
             .map((s) => (
-              <Callout key={s.account} tone="warning" variant="strip" size="sm" body="ink">
-                <span data-help="connectors-google-multiaccount">{signedOutNotice(s.account)}</span>{" "}
+              <Callout
+                key={`${s.provider}:${s.account}`}
+                tone="warning"
+                variant="strip"
+                size="sm"
+                body="ink"
+              >
+                <span
+                  data-help={
+                    canSend(s.provider)
+                      ? "connectors-google-multiaccount"
+                      : "settings-apple-contacts"
+                  }
+                >
+                  {signedOutNotice(s.account, s.provider)}
+                </span>{" "}
                 {onOpenContactsSettings && (
                   <Button
                     variant="tertiary"
                     size="xs"
-                    onClick={() => onOpenContactsSettings(CONNECTOR_ANCHORS.googleContacts)}
+                    onClick={() =>
+                      onOpenContactsSettings(
+                        s.provider === "icloud"
+                          ? CONNECTOR_ANCHORS.appleContacts
+                          : CONNECTOR_ANCHORS.googleContacts,
+                      )
+                    }
                   >
                     Open Contacts in Settings
                   </Button>
@@ -1080,7 +1141,7 @@ export function PeopleView({
             ))}
           <ChangesToCheck
             changes={contacts.changes}
-            isSendingFor={contacts.isSendingFor}
+            gateFor={(provider, acct) => gateOf(contacts, provider, acct)}
             showPerson
             onAnswered={() => {
               contacts.reload();
@@ -1145,14 +1206,14 @@ export function PeopleView({
                       Merge…
                     </Button>
                   )}
-                  <Button
-                    variant="secondary"
+                  <ExportMenu
                     size="xs"
-                    data-help="people-export"
-                    onClick={() => setExporting([selectionExportChoice(selected.map((r) => r.id))])}
-                  >
-                    Export…
-                  </Button>
+                    ids={selected.map((r) => r.id)}
+                    ticked
+                    onVcard={() => setExporting([selectionExportChoice(selected.map((r) => r.id))])}
+                    onCopied={copiedTable}
+                    onFailed={tableNotCopied}
+                  />
                   <Button variant="danger" size="xs" onClick={() => void askTrash(selected)}>
                     Move to Trash
                   </Button>
@@ -1279,8 +1340,8 @@ export function PeopleView({
           dropAccounts
             .filter((a) => !a.sending)
             .map((a) => (
-              <p key={a.account} className="mt-2 text-sm text-ink2">
-                {labelStaysWords(dropping.name, a.account)}
+              <p key={`${a.provider}:${a.account}`} className="mt-2 text-sm text-ink2">
+                {labelStaysWords(dropping.name, a.account, a.provider)}
               </p>
             ))}
       </ConfirmDialog>
@@ -1305,7 +1366,7 @@ export function PeopleView({
       {importing && (
         <ImportVcardDialog
           labels={data.labels}
-          googleAccounts={contacts.sending}
+          googleAccounts={sendingAddresses(contacts, "google")}
           onClose={() => setImporting(false)}
           onReview={() => {
             // The import has announced its change; read the snapshot now rather than wait for it.
@@ -1355,7 +1416,8 @@ export function PeopleView({
         <PersonEditor
           person={editor.person}
           section={editor.section}
-          googleAccounts={contacts.sending}
+          googleAccounts={sendingAddresses(contacts, "google")}
+          zone={zone}
           onClose={() => setEditor(null)}
           onSaved={saved}
         />

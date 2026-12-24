@@ -1,16 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Sending PM's changes to Google (spec 7.5): the outbound pass, which runs before the read in each
-//! account's pass. One request at a time ("send mutate requests for the same user sequentially"),
-//! in this order: every waiting delete, every label change PM owes, then each person whose Google
-//! link is marked for sending, a created person last of their own turn.
+//! Sending PM's changes to Google (spec 7.5): the outbound half of each account's pass, in two steps
+//! with the reading of the contact groups between them ([`super::pass`] says why).
+//! [`run_group_deletes`] sends the labels PM deleted; [`run`] sends the rest, before the people are
+//! listed: every waiting delete, every label PM renamed, then each person whose Google link is marked
+//! for sending, a created person last of their own turn. One request at a time ("send mutate
+//! requests for the same user sequentially").
 //!
 //! **The gate.** Nothing is sent unless the account's sending is On (its mode, its choice, and the
 //! scope its token holds: [`contacts_accounts::sending_status`]), the link isn't `local_only`, no
 //! merge Undo strip for the person is still showing, and the person isn't in Trash. A waiting delete
 //! is the one thing sent for a person in Trash, and it goes before any update. `dirty_at` is a
-//! column, so what waits survives a restart.
+//! column, so what waits survives a restart. A pause, a stop or another Lists choice made while the
+//! pass runs ends it at its next send or merge ([`choices::still_wanted`]): what it read of the lists,
+//! or left unread, was for the choice it began with.
 //!
 //! **Update** (R1, R2, R3). The contact is read fresh; the three-way merge runs against the stored
 //! snapshot (a change Google made meanwhile merges in or becomes a conflict, never overwritten);
@@ -34,20 +38,21 @@
 //! No contact value, token or response body reaches an error or a log: every [`Stop`] is fixed
 //! words, and a reply's body is parsed here for the data it carries and dropped.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use super::apply::{self, Ctx, Merged, Stats};
+use super::choices;
 use super::cursor;
 use super::groups;
 use super::matching;
 use super::pass::{parse_json, stop_for, Ctl, Report, Stop, Store};
 use super::wire::{PeopleWire, Reply, WireError};
 use crate::calendar_editing::EditingStatus;
-use crate::contacts_accounts::{self, PROVIDER};
+use crate::contacts_accounts::{self, Acct, ListsChoice};
 use crate::error::Result;
 use crate::ingest::iso_now;
 use crate::people::card::Card;
@@ -83,10 +88,15 @@ enum Item {
 
 /// Whether PM may send for `acct` now: Keep in sync, the choice On, and a token that holds the write
 /// scope.
-pub fn sending_on(conn: &Connection, acct: &str, scope: Option<&str>) -> Result<bool> {
+pub fn sending_on(conn: &Connection, acct: Acct, scope: Option<&str>) -> Result<bool> {
+    // The rule is Google's (its scope). Apple's sending is a switch of PM's own that doesn't exist
+    // yet, so an Apple account never sends, whatever its settings hold.
+    if acct.provider != crate::people::PROVIDER_GOOGLE {
+        return Ok(false);
+    }
     Ok(contacts_accounts::sending_status(
-        contacts_accounts::sync_mode(conn, acct)?,
-        contacts_accounts::writing_choice(conn, acct)?,
+        contacts_accounts::sync_mode_for(conn, acct)?,
+        contacts_accounts::writing_choice_for(conn, acct)?,
         scope,
     ) == EditingStatus::On)
 }
@@ -100,7 +110,7 @@ struct Cand {
 
 /// The sources an account is owed: waiting deletes first, then marked links, then creates. A person
 /// in Trash is out (a waiting delete excepted), and so is one whose merge Undo strip is showing.
-fn candidates(conn: &Connection, acct: &str, held: &[i64]) -> Result<Vec<Cand>> {
+fn candidates(conn: &Connection, acct: Acct, held: &[i64]) -> Result<Vec<Cand>> {
     let mut stmt = conn.prepare(
         "SELECT s.id, s.person_id, s.state, s.external_id \
            FROM person_sources s LEFT JOIN people p ON p.id = s.person_id \
@@ -114,8 +124,8 @@ fn candidates(conn: &Connection, acct: &str, held: &[i64]) -> Result<Vec<Cand>> 
     let rows = stmt
         .query_map(
             params![
-                PROVIDER,
-                acct,
+                acct.provider,
+                acct.email,
                 STATE_PENDING_DELETE,
                 STATE_LINKED,
                 STATE_PENDING_CREATE
@@ -143,17 +153,34 @@ fn candidates(conn: &Connection, acct: &str, held: &[i64]) -> Result<Vec<Cand>> 
 
 /// Whether the account has anything to send and may send it: the scheduler runs a pass for it at
 /// the next tick rather than at the next 15 minutes.
-pub fn has_work(conn: &Connection, acct: &str, scope: Option<&str>, held: &[i64]) -> Result<bool> {
-    if !sending_on(conn, acct, scope)? {
+pub fn has_work(conn: &Connection, acct: Acct, scope: Option<&str>, held: &[i64]) -> Result<bool> {
+    if !sending_now(conn, acct, scope)? {
         return Ok(false);
     }
-    Ok(!candidates(conn, acct, held)?.is_empty() || !outbox::label_ops(conn, acct)?.is_empty())
+    Ok(!candidates(conn, acct, held)?.is_empty() || !owed_ops(conn, acct)?.is_empty())
+}
+
+/// Whether a send may go out this moment: sending is On and the account's Sync isn't Paused.
+fn sending_now(conn: &Connection, acct: Acct, scope: Option<&str>) -> Result<bool> {
+    Ok(
+        sending_on(conn, acct, scope)?
+            && contacts_accounts::paused_since_for(conn, acct)?.is_none(),
+    )
+}
+
+/// The group renames and deletes PM would send: none while the account's lists are left alone or
+/// copied once (they stay queued, for when the lists are kept in sync again).
+fn owed_ops(conn: &Connection, acct: Acct) -> Result<Vec<LabelOp>> {
+    if !contacts_accounts::sends_lists_for(conn, acct)? {
+        return Ok(Vec::new());
+    }
+    outbox::label_ops(conn, acct)
 }
 
 /// What waits to be sent for an account: what the confirm before turning sending on counts (E21).
 /// Counts everything marked, whether or not sending is on, and counts people in Trash (their
 /// changes wait for a restore).
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Waiting {
     /// People with a marked link or an unsent create (spec 9.4): a person with two marked links on
     /// the account counts once, and a contact waiting to be deleted is counted in `deletes` only.
@@ -166,33 +193,50 @@ pub struct Waiting {
     pub labels_deleted: usize,
 }
 
-pub fn waiting_counts(conn: &Connection, acct: &str) -> Result<Waiting> {
-    let marked: i64 = conn.query_row(
-        "SELECT COUNT(DISTINCT person_id) FROM person_sources WHERE provider = ?1 AND account = ?2 \
-            AND state IN (?3, ?4) AND dirty_at IS NOT NULL",
-        params![PROVIDER, acct, STATE_LINKED, STATE_PENDING_CREATE],
-        |r| r.get(0),
+pub fn waiting_counts(conn: &Connection, acct: Acct) -> Result<Waiting> {
+    counts(conn, acct, &owed_ops(conn, acct)?, BTreeSet::new())
+}
+
+/// [`waiting_counts`] with these label changes owed, and `people` waiting beside those marked (each
+/// person once).
+pub(super) fn counts(
+    conn: &Connection,
+    acct: Acct,
+    ops: &[LabelOp],
+    mut people: BTreeSet<i64>,
+) -> Result<Waiting> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT person_id FROM person_sources WHERE provider = ?1 AND account = ?2 \
+            AND state IN (?3, ?4) AND dirty_at IS NOT NULL AND person_id IS NOT NULL",
     )?;
+    for id in stmt.query_map(
+        params![
+            acct.provider,
+            acct.email,
+            STATE_LINKED,
+            STATE_PENDING_CREATE
+        ],
+        |r| r.get::<_, i64>(0),
+    )? {
+        people.insert(id?);
+    }
     let deletes: i64 = conn.query_row(
         "SELECT COUNT(*) FROM person_sources WHERE provider = ?1 AND account = ?2 AND state = ?3",
-        params![PROVIDER, acct, STATE_PENDING_DELETE],
+        params![acct.provider, acct.email, STATE_PENDING_DELETE],
         |r| r.get(0),
     )?;
-    let labels_renamed = outbox::label_ops(conn, acct)?
-        .iter()
-        .filter(|o| o.kind == OP_RENAME)
-        .count();
+    let of_kind = |kind: &str| ops.iter().filter(|o| o.kind == kind).count();
     Ok(Waiting {
-        changes: marked as usize,
+        changes: people.len(),
         deletes: deletes as usize,
-        labels_renamed,
-        labels_deleted: outbox::label_deletes_owed(conn, acct)?,
+        labels_renamed: of_kind(OP_RENAME),
+        labels_deleted: of_kind(OP_DELETE),
     })
 }
 
 /// Whether a create PM sent has gone unanswered for 15 minutes with no complete listing since: the
 /// next pass lists everything once, to find it by its `pm.uid` (spec 7.5).
-pub fn lost_create_due(conn: &Connection, acct: &str, now: DateTime<Utc>) -> Result<bool> {
+pub fn lost_create_due(conn: &Connection, acct: Acct, now: DateTime<Utc>) -> Result<bool> {
     let listed = cursor::load(conn, acct)?
         .full_at
         .as_deref()
@@ -204,9 +248,10 @@ pub fn lost_create_due(conn: &Connection, acct: &str, now: DateTime<Utc>) -> Res
             AND dirty_at IS NULL AND synced_at IS NOT NULL",
     )?;
     let sent = stmt
-        .query_map(params![PROVIDER, acct, STATE_PENDING_CREATE], |r| {
-            r.get::<_, String>(0)
-        })?
+        .query_map(
+            params![acct.provider, acct.email, STATE_PENDING_CREATE],
+            |r| r.get::<_, String>(0),
+        )?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(sent
         .iter()
@@ -237,39 +282,76 @@ fn tally(report: &mut Report, item: Item) {
     }
 }
 
-/// Send what PM owes `acct`. Stops (with a [`Stop`]) on what stops the whole account: no network, a
-/// rate limit, a sign-in Google refused, the People API off. Anything that is wrong with one item is
-/// counted in `report` and the pass goes on to the next.
+/// Whether the pass may send its next item. A pause, a stop or another Lists choice made since it
+/// began ends the pass ([`Stop::Stopped`]); sending switched off ends only its sends.
+fn may_send<S: Store>(store: &S, acct: Acct<'_>, ctl: &Ctl, began: &ListsChoice) -> Res<bool> {
+    still_wanted(store, acct, began)?;
+    store.with(|c| sending_now(c, acct, ctl.scope.as_deref()))
+}
+
+/// Stop here if the account isn't what it was when the pass began ([`choices::still_wanted`]).
+fn still_wanted<S: Store>(store: &S, acct: Acct<'_>, began: &ListsChoice) -> Res<()> {
+    if store.with(|c| choices::still_wanted(c, acct, began))? {
+        Ok(())
+    } else {
+        Err(Stop::Stopped)
+    }
+}
+
+/// Delete the Google groups of the labels PM deleted: the first step of a pass, before the groups are
+/// read. A listing that named one still standing would bring back the label the user deleted. One
+/// Google refuses stays owed, and its group is not read back meanwhile ([`groups::apply_groups`]).
+pub async fn run_group_deletes<S: Store, W: PeopleWire>(
+    store: &S,
+    wire: &W,
+    acct: Acct<'_>,
+    ctl: &Ctl,
+    began: &ListsChoice,
+    report: &mut Report,
+) -> Res<()> {
+    let ops = store.with(|c| owed_ops(c, acct))?;
+    for op in ops.iter().filter(|o| o.kind == OP_DELETE) {
+        if !may_send(store, acct, ctl, began)? {
+            return Ok(());
+        }
+        tally(report, delete_group(store, wire, acct, op).await?);
+    }
+    Ok(())
+}
+
+/// Send everything else PM owes `acct`, once its groups have been read. `began` is the Lists choice
+/// the pass read them (or left them) by. Stops (with a [`Stop`]) on what stops the whole account: no
+/// network, a rate limit, a sign-in Google refused, the People API off. Anything that is wrong with
+/// one item is counted in `report` and the pass goes on to the next.
 pub async fn run<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
-    acct: &str,
+    acct: Acct<'_>,
     ctl: &Ctl,
+    began: &ListsChoice,
     report: &mut Report,
 ) -> Res<()> {
-    let scope = ctl.scope.as_deref();
-    if !store.with(|c| sending_on(c, acct, scope))? {
+    if !may_send(store, acct, ctl, began)? {
         return Ok(());
     }
-    let (work, ops) =
-        store.with(|c| Ok((candidates(c, acct, &ctl.held)?, outbox::label_ops(c, acct)?)))?;
+    let (work, ops) = store.with(|c| Ok((candidates(c, acct, &ctl.held)?, owed_ops(c, acct)?)))?;
     let (deletes, rest): (Vec<Cand>, Vec<Cand>) = work
         .into_iter()
         .partition(|w| w.state == STATE_PENDING_DELETE);
     for cand in deletes {
-        if !store.with(|c| sending_on(c, acct, scope))? {
+        if !may_send(store, acct, ctl, began)? {
             return Ok(());
         }
         tally(report, delete_one(store, wire, &cand).await?);
     }
-    for op in ops {
-        if !store.with(|c| sending_on(c, acct, scope))? {
+    for op in ops.iter().filter(|o| o.kind == OP_RENAME) {
+        if !may_send(store, acct, ctl, began)? {
             return Ok(());
         }
-        tally(report, group_op(store, wire, acct, &op).await?);
+        tally(report, rename_group(store, wire, acct, op).await?);
     }
     for cand in rest {
-        if !store.with(|c| sending_on(c, acct, scope))? {
+        if !may_send(store, acct, ctl, began)? {
             return Ok(());
         }
         // A merge made since the list was read has its Undo strip showing: this one stays marked for
@@ -278,9 +360,9 @@ pub async fn run<S: Store, W: PeopleWire>(
             continue;
         }
         let item = if cand.state == STATE_PENDING_CREATE {
-            create_one(store, wire, acct, &cand).await?
+            create_one(store, wire, acct, began, &cand).await?
         } else {
-            update_one(store, wire, acct, &cand).await?
+            update_one(store, wire, acct, began, &cand).await?
         };
         tally(report, item);
     }
@@ -393,32 +475,35 @@ fn still(conn: &Connection, source_id: i64, state: &str) -> Result<bool> {
 
 // --- labels -------------------------------------------------------------------------------------------------
 
-/// One label change PM owes Google: a rename (`contactGroups.update`, with the group's etag) or a
-/// delete (`contactGroups.delete` with `deleteContacts=false`, always).
-async fn group_op<S: Store, W: PeopleWire>(
+/// Delete the group of a label PM deleted (`contactGroups.delete` with `deleteContacts=false`,
+/// always). One Google no longer has is as good as deleted; anything else leaves the delete owed.
+async fn delete_group<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
-    acct: &str,
+    acct: Acct<'_>,
     op: &LabelOp,
 ) -> Res<Item> {
-    let finish = |store: &S| store.with(|c| outbox::finish_label_op(c, acct, op));
-    if op.kind == OP_DELETE {
-        let Ok(del) = plan::delete_group(&op.external_id) else {
-            finish(store)?;
-            return Ok(Item::Done);
-        };
+    if let Ok(del) = plan::delete_group(&op.external_id) {
         let Some(reply) = send(wire, &del).await? else {
             return Ok(Item::Failed);
         };
-        return match reply.verdict {
-            Verdict::Ok | Verdict::Gone => {
-                finish(store)?;
-                Ok(Item::Done)
-            }
-            _ => refusal(&reply),
-        };
+        if !matches!(reply.verdict, Verdict::Ok | Verdict::Gone) {
+            return refusal(&reply);
+        }
     }
-    // A rename: the label's name now, and the etag of the group as PM last read it.
+    store.with(|c| outbox::finish_label_op(c, acct, op))?;
+    Ok(Item::Done)
+}
+
+/// Rename the group of a label PM renamed (`contactGroups.update`, with the group's etag).
+async fn rename_group<S: Store, W: PeopleWire>(
+    store: &S,
+    wire: &W,
+    acct: Acct<'_>,
+    op: &LabelOp,
+) -> Res<Item> {
+    let finish = |store: &S| store.with(|c| outbox::finish_label_op(c, acct, op));
+    // The label's name now, and the etag of the group as PM last read it.
     let named = store.with(|c| {
         Ok(match op.label_id {
             Some(id) => c
@@ -427,7 +512,7 @@ async fn group_op<S: Store, W: PeopleWire>(
                        JOIN label_sources s ON s.label_id = l.id \
                       WHERE l.id = ?1 AND s.provider = ?2 AND s.account = ?3 \
                         AND s.external_id = ?4",
-                    params![id, PROVIDER, acct, op.external_id],
+                    params![id, acct.provider, acct.email, op.external_id],
                     |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
                 )
                 .optional()?,
@@ -457,7 +542,7 @@ async fn group_op<S: Store, W: PeopleWire>(
                 c.execute(
                     "UPDATE label_sources SET etag = ?4 \
                       WHERE provider = ?1 AND account = ?2 AND external_id = ?3",
-                    params![PROVIDER, acct, op.external_id, new_etag],
+                    params![acct.provider, acct.email, op.external_id, new_etag],
                 )?;
                 outbox::finish_label_op(c, acct, op)
             })?;
@@ -480,12 +565,14 @@ async fn group_op<S: Store, W: PeopleWire>(
 async fn make_groups<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
-    acct: &str,
+    acct: Acct<'_>,
+    began: &ListsChoice,
     names: &[String],
     groups: &mut BTreeMap<String, String>,
 ) -> Res<Vec<String>> {
     let mut failed = Vec::new();
     for name in names {
+        still_wanted(store, acct, began)?;
         let Some(reply) = send(wire, &plan::create_group(name)).await? else {
             failed.push(name.clone());
             continue;
@@ -525,7 +612,7 @@ async fn make_groups<S: Store, W: PeopleWire>(
                  VALUES (?1, ?2, ?3, ?4, ?5) \
                  ON CONFLICT(label_id, provider, account) DO UPDATE SET \
                      external_id = excluded.external_id, etag = excluded.etag",
-                params![label, PROVIDER, acct, resource, etag],
+                params![label, acct.provider, acct.email, resource, etag],
             )?;
             Ok(true)
         })?;
@@ -535,15 +622,19 @@ async fn make_groups<S: Store, W: PeopleWire>(
             failed.push(name.clone());
         }
     }
+    if !names.is_empty() {
+        // The contact is sent next, and it names these groups.
+        still_wanted(store, acct, began)?;
+    }
     Ok(failed)
 }
 
 /// Whether a label has a link on this account that means "keep it in PM only": never sent.
-fn kept_in_pm_only(conn: &Connection, acct: &str, key: &str) -> Result<bool> {
+fn kept_in_pm_only(conn: &Connection, acct: Acct, key: &str) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM label_sources s JOIN contact_labels l ON l.id = s.label_id \
           WHERE s.provider = ?1 AND s.account = ?2 AND s.external_id IS NULL AND l.name_key = ?3)",
-        params![PROVIDER, acct, key],
+        params![acct.provider, acct.email, key],
         |r| r.get(0),
     )?)
 }
@@ -562,11 +653,13 @@ struct Stage {
     sends: Vec<Send>,
     /// The mark's value when the merge ran: a mark later than this was made while the request was out.
     stamp: String,
+    /// The merge left the labels out ([`groups::LabelMap::off`]), so the reply agrees nothing about them.
+    lists_off: bool,
 }
 
 /// Merge a freshly read contact into PM, in one transaction, and say what is left to send. `None`:
 /// the source is no longer one to send for (it changed state, or the person went to Trash).
-fn merge_stage(conn: &Connection, acct: &str, source_id: i64, m: &Mapped) -> Result<Option<Stage>> {
+fn merge_stage(conn: &Connection, acct: Acct, source_id: i64, m: &Mapped) -> Result<Option<Stage>> {
     let tx = conn.unchecked_transaction()?;
     let Some(row) = matching::source_by_row(&tx, source_id)? else {
         return Ok(None);
@@ -617,7 +710,12 @@ fn merge_stage(conn: &Connection, acct: &str, source_id: i64, m: &Mapped) -> Res
         .collect();
     let mut sends: Vec<Send> = Vec::new();
     let mut need_groups: Vec<String> = Vec::new();
+    // Lists left alone, or only copied: PM changes no contact's memberships.
+    let sends_lists = contacts_accounts::sends_lists_for(&tx, acct)?;
     for s in &merged.send {
+        if !sends_lists && matches!(s, Send::AddLabel(_) | Send::RemoveLabel(_)) {
+            continue;
+        }
         if pm_only.contains(&field_word(s)) {
             continue;
         }
@@ -650,6 +748,7 @@ fn merge_stage(conn: &Connection, acct: &str, source_id: i64, m: &Mapped) -> Res
         need_groups,
         sends,
         stamp,
+        lists_off: labels.off,
     }))
 }
 
@@ -847,7 +946,8 @@ fn notes_of(conn: &Connection, person_id: i64) -> Result<String> {
 async fn update_one<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
-    acct: &str,
+    acct: Acct<'_>,
+    began: &ListsChoice,
     cand: &Cand,
 ) -> Res<Item> {
     let Some(resource) = cand.resource.clone() else {
@@ -880,13 +980,22 @@ async fn update_one<S: Store, W: PeopleWire>(
             store.with(|c| mark_gone(c, cand.id))?;
             return Ok(Item::Done);
         }
-        let Some(mut stage) = store.with(|c| merge_stage(c, acct, cand.id, &mapped))? else {
+        // Asked under the guard the merge runs in: merged by another Lists choice than the one its
+        // groups were read (or left) by, a contact could lose a label to a list that only moved.
+        let stage = store.with(|c| {
+            Ok(if choices::still_wanted(c, acct, began)? {
+                Some(merge_stage(c, acct, cand.id, &mapped)?)
+            } else {
+                None
+            })
+        })?;
+        let Some(mut stage) = stage.ok_or(Stop::Stopped)? else {
             return Ok(Item::Done);
         };
 
         // Groups for labels that have none yet, made before the contact is told about them.
         let need = std::mem::take(&mut stage.need_groups);
-        let failed = make_groups(store, wire, acct, &need, &mut stage.groups).await?;
+        let failed = make_groups(store, wire, acct, began, &need, &mut stage.groups).await?;
         let mut leftover = !failed.is_empty();
         stage
             .sends
@@ -969,7 +1078,7 @@ async fn update_one<S: Store, W: PeopleWire>(
 /// mark and the pairing, and note any field Google did not keep.
 fn record_reply(
     conn: &Connection,
-    acct: &str,
+    acct: Acct,
     source_id: i64,
     stage: &Stage,
     after: &Mapped,
@@ -978,17 +1087,23 @@ fn record_reply(
 ) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     let now = iso_now(&tx)?;
-    let labels = groups::label_map(&tx, acct)?;
+    let mut labels = groups::label_map(&tx, acct)?;
+    // Lists kept in sync again while the request was out: this contact's weren't merged, so what the
+    // reply says of them isn't agreed, and the full read that is owed compares them.
+    labels.off |= stage.lists_off;
+    let prior: Option<String> = tx
+        .query_row(
+            "SELECT snapshot FROM person_sources WHERE id = ?1",
+            params![source_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    let (version, snapshot) = apply::reply_kept(acct, &labels, after, prior.as_deref());
     tx.execute(
         "UPDATE person_sources SET external_id = ?2, etag = ?3, snapshot = ?4, synced_at = ?5 \
           WHERE id = ?1",
-        params![
-            source_id,
-            after.resource_name,
-            after.etag,
-            apply::snapshot_json(&labels, after),
-            now
-        ],
+        params![source_id, after.resource_name, version, snapshot, now],
     )?;
     let meanwhile = settle_in(&tx, source_id, stage, leftover, false)?;
     // "Google didn't keep it" is judged per kind of field, so it is only said when PM and the reply
@@ -1028,9 +1143,11 @@ struct Prep {
     /// A label whose group could not be made was left out of the request: the source stays marked
     /// after the reply, so the next pass sends it as an update.
     left_out: bool,
+    /// The person's labels were left out, because the account's lists aren't kept in sync.
+    lists_out: bool,
 }
 
-fn prepare_create(conn: &Connection, acct: &str, source_id: i64) -> Result<Option<Prep>> {
+fn prepare_create(conn: &Connection, acct: Acct, source_id: i64) -> Result<Option<Prep>> {
     let row = matching::source_by_row(conn, source_id)?;
     let Some(row) = row else {
         return Ok(None);
@@ -1056,7 +1173,13 @@ fn prepare_create(conn: &Connection, acct: &str, source_id: i64) -> Result<Optio
         .iter()
         .map(|(resource, name)| (fold_key(name), resource.clone()))
         .collect();
-    let card = Card::from_person(&person);
+    let mut card = Card::from_person(&person);
+    // Lists left alone, or only copied: the new contact goes into none, and no group is made. (It
+    // still names "My Contacts", where Google keeps every contact it shows, and the star.)
+    let lists_out = !contacts_accounts::sends_lists_for(conn, acct)?;
+    if lists_out {
+        card.labels.clear();
+    }
     let mut need_groups = Vec::new();
     for name in &card.labels {
         let key = fold_key(name);
@@ -1073,6 +1196,7 @@ fn prepare_create(conn: &Connection, acct: &str, source_id: i64) -> Result<Optio
         groups,
         need_groups,
         left_out: false,
+        lists_out,
     }))
 }
 
@@ -1114,14 +1238,15 @@ fn unsend(conn: &Connection, source_id: i64, was: &str) -> Result<()> {
 async fn create_one<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
-    acct: &str,
+    acct: Acct<'_>,
+    began: &ListsChoice,
     cand: &Cand,
 ) -> Res<Item> {
     let Some(mut prep) = store.with(|c| prepare_create(c, acct, cand.id))? else {
         return Ok(Item::Done);
     };
     let need = std::mem::take(&mut prep.need_groups);
-    prep.left_out = !make_groups(store, wire, acct, &need, &mut prep.groups)
+    prep.left_out = !make_groups(store, wire, acct, began, &need, &mut prep.groups)
         .await?
         .is_empty();
     let group_resources: Vec<String> = prep
@@ -1176,14 +1301,16 @@ async fn create_one<S: Store, W: PeopleWire>(
 /// becomes PM-only.
 fn link_created(
     conn: &Connection,
-    acct: &str,
+    acct: Acct,
     source_id: i64,
     prep: &Prep,
     made: &Mapped,
 ) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     let now = iso_now(&tx)?;
-    let labels = groups::label_map(&tx, acct)?;
+    let mut labels = groups::label_map(&tx, acct)?;
+    labels.off |= prep.lists_out;
+    let (version, snapshot) = apply::reply_kept(acct, &labels, made, None);
     let linked = tx.execute(
         "UPDATE person_sources SET state = ?2, external_id = ?3, etag = ?4, snapshot = ?5, \
                 synced_at = ?6, dirty_at = NULL, conflicts = NULL \
@@ -1192,8 +1319,8 @@ fn link_created(
             source_id,
             STATE_LINKED,
             made.resource_name,
-            made.etag,
-            apply::snapshot_json(&labels, made),
+            version,
+            snapshot,
             now,
             STATE_PENDING_CREATE
         ],
@@ -1202,7 +1329,10 @@ fn link_created(
         return Ok(());
     }
     apply::reset_src_keys_after_send(&tx, prep.person_id, &[])?;
-    if prep.left_out || outbox::mapped_digest(&tx, prep.person_id)? != prep.digest {
+    // Lists kept in sync again while the request was out: the labels it left out are owed now, and
+    // the choice marked only the contacts that were linked by then.
+    let owes_labels = prep.lists_out && contacts_accounts::sends_lists_for(&tx, acct)?;
+    if prep.left_out || owes_labels || outbox::mapped_digest(&tx, prep.person_id)? != prep.digest {
         tx.execute(
             "UPDATE person_sources SET dirty_at = ?2 WHERE id = ?1",
             params![source_id, now],

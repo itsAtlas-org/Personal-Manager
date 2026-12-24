@@ -143,7 +143,7 @@ describe("the grid", () => {
     const birthday = rows.find((r) => r.key === "birthday")!;
     expect(birthday.left).toEqual([]);
     expect(birthday.right).toEqual(["15 April"]);
-    expect(rows.find((r) => r.key === "email")!.right).toEqual(["a@example.com (work)"]);
+    expect(rows.find((r) => r.key === "email")!.right).toEqual(["a@example.com (Work)"]);
     expect(rows.find((r) => r.key === "phone")!.left).toEqual([]);
   });
 

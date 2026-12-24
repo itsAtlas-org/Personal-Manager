@@ -500,6 +500,42 @@ mod tests {
         assert!(opt_in::switch(&conn, &me, true).unwrap());
     }
 
+    /// The address search's yes is per computer like the location check's: a restore onto the same
+    /// computer keeps this device's id, so the restored record would still list it. The reset empties
+    /// it, and Find asks again before its first search.
+    #[test]
+    fn a_restore_onto_the_same_computer_makes_find_ask_again() {
+        use crate::location::opt_in::PLACES;
+        let (_d, conn) = store_conn();
+        let data_dir = dir_of(&_d, A);
+        let me = crate::mods::tab::device::device_id(&data_dir).unwrap();
+        assert!(PLACES.switch(&conn, &me, true).unwrap());
+        assert!(PLACES.switch(&conn, B, true).unwrap());
+        reset_for_adopt(&conn, &data_dir, VAULT).unwrap();
+        assert!(!PLACES.is_on(&conn, &me).unwrap());
+        assert!(!PLACES.is_on(&conn, B).unwrap());
+        assert_eq!(
+            crate::db::get_setting(&conn, PLACES.setting())
+                .unwrap()
+                .as_deref(),
+            Some(r#"{"v":1,"devices":[]}"#)
+        );
+        // The service address and the off switch are the person's own and stay.
+        let record = crate::places::record_of(&crate::places::Service {
+            on: false,
+            url: "https://maps.example.org".into(),
+        });
+        crate::db::set_setting(&conn, crate::places::SETTING, &record).unwrap();
+        reset_for_adopt(&conn, &data_dir, VAULT).unwrap();
+        assert_eq!(
+            crate::db::get_setting(&conn, crate::places::SETTING)
+                .unwrap()
+                .as_deref(),
+            Some(record.as_str())
+        );
+        assert!(PLACES.switch(&conn, &me, true).unwrap());
+    }
+
     /// The MCP switch and the pairings are in this device's own file. A restore keeps the vault id, so
     /// without the reset the file would still say on, and its pairs would name ids the restore's
     /// `DELETE FROM mcp_clients` removed. After it the vault is off and unpaired here (the device's
@@ -1064,6 +1100,7 @@ mod tests {
             "mod_secrets",
             "purge_all",
             "travel_location",
+            "place_lookup",
             "opt_in::all_off",
         ]
         .into_iter()

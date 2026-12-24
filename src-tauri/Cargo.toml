@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.225.1-alpha"
+version = "3.231.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -158,6 +158,10 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "str
 # mio and socket2 are already in the lock through tauri and reqwest, so no package is added.
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync", "net", "io-util"] }
 futures-util = "0.3"
+# The DAV client's namespace-aware multistatus parser (`dav/xml.rs`, Apple iCloud's CardDAV). Already in
+# Cargo.lock at this version through plist (tauri-utils), so no package is added; MIT, which both
+# deny.toml and about.toml allow. Default features only: no serde, no encoding, no DTD or entity expansion.
+quick-xml = "0.42"
 tauri-plugin-single-instance = "2"
 
 # Mods (spec §1.2): the `.pmmod` verifier checks a package's minisign signature (prehashed only) and

@@ -366,6 +366,9 @@ export interface WipeReport {
   /** Connected Microsoft account emails — no programmatic revoke, so the user finishes at
    *  account.microsoft.com (the UI links there). */
   microsoftAccounts: string[];
+  /** Linked Apple IDs (iCloud). PM deleted its copy of each app-specific password, but Apple has no
+   *  revoke call, so the user deletes it at account.apple.com (the UI links there). */
+  appleAccounts: string[];
   /** The Google account the backups go to, when PM deleted its sign-in but left its grant at Google
    *  so the backups stay restorable; the UI links to myaccount.google.com/permissions. */
   googleKeptForBackups: string[];
@@ -1417,8 +1420,22 @@ export type ContactsMode = "once" | "live";
  *  permission to change contacts. Sending belongs to Keep in sync: any other mode reads `off`. */
 export type ContactsSending = "off" | "on" | "paused" | "needs_consent";
 
+/** What an account does with its lists (Google's contact groups, iCloud's lists), which are PM's
+ *  labels: keep them in step, copy them once, or leave them alone. */
+export type ContactsListsMode = "keep" | "once" | "off";
+
+/** An account's Lists choice (`contacts_accounts::ListsChoice`). */
+export interface ContactsLists {
+  mode: ContactsListsMode;
+  /** The day (`YYYY-MM-DD`) a `"once"` copy finished; `null` while it is owed, and otherwise. */
+  copied: string | null;
+}
+
 /** One account Contacts knows (`contacts_accounts::ContactsAccount`). */
 export interface ContactsAccount {
+  /** The provider's word (`google`): with the address, the account's identity, since two providers
+   *  can hold one address. */
+  provider: string;
   /** Lowercased. */
   email: string;
   /** `null` for an account that is only a set of kept links ("Not syncing"). */
@@ -1432,6 +1449,9 @@ export interface ContactsAccount {
   links: number;
   /** Links to Google labels. */
   label_links: number;
+  /** Since when Sync is Paused (an ISO instant); `null` when it is On. */
+  paused_since: string | null;
+  lists: ContactsLists;
 }
 
 /** What linking an account did. */
@@ -1448,8 +1468,54 @@ export interface ForgotContactsLinks {
   forgotten: { people: number; labels: number };
 }
 
+// --- Apple (iCloud) accounts (Rust `icloud_accounts`, `commands::icloud`) ---
+
+/** One Apple ID as Connectors shows it. The app-specific password is never here: only whether PM has one. */
+export interface AppleAccount {
+  /** Lowercased. */
+  apple_id: string;
+  /** The Apple ID has a Contacts row. */
+  contacts: boolean;
+  /** The Apple ID has a Calendar row. */
+  calendar: boolean;
+  /** The keychain holds a password PM can read. */
+  has_password: boolean;
+  /** A row is there and the password isn't (a restore, a joined vault), or Apple refused it: type a
+   *  new app-specific password for the same Apple ID. */
+  needs_reconnect: boolean;
+}
+
+/** What a link or a reconnect did: the Apple ID and its Contacts part as the account block reads it. */
+export interface LinkedApple {
+  apple: AppleAccount;
+  /** Null when only the calendars are linked. */
+  contacts: ContactsAccount | null;
+}
+
+/** What adding a service with the password PM already holds came to (`turn_on_icloud_calendar`,
+ *  `add_icloud_contacts`). `refused`: Apple refused that password; else PM has none. Either way the
+ *  page asks for one. */
+export type WithHeld<T> = ({ outcome: "on" } & T) | { outcome: "needs_password"; refused: boolean };
+
+/** What stopping Contacts or unlinking did to PM's copy of the password. Apple has no revoke call, so
+ *  when the copy is deleted the page says to delete the password at account.apple.com too. */
+export interface AppleRelease {
+  /** PM's copy of the app-specific password is gone from the keychain. */
+  password_deleted: boolean;
+  /** It stays because another iCloud service of this Apple ID (Calendar) still uses it. */
+  kept_for_other_service: boolean;
+}
+
+/** What Forget this account's links did to an Apple account. */
+export interface ForgotAppleLinks {
+  release: AppleRelease;
+  forgotten: { people: number; labels: number };
+}
+
 /** One account's sync state (`contacts_sync::status::AccountStatus`): what the status line reads. */
 export interface ContactsSyncStatus {
+  /** The provider's word, as on the account. */
+  provider: string;
   /** Lowercased. */
   account: string;
   mode: ContactsMode | null;
@@ -1460,9 +1526,11 @@ export interface ContactsSyncStatus {
   /** Items in "Changes to check" for the account. */
   changes_to_check: number;
   /** Contacts the last complete full sync could not take (no room on the person, a value PM
-   *  refuses). Kept after a Copy once lets go of its sign-in, so a copy that left some out never
-   *  reads as whole. */
+   *  refuses), and for an Apple account the cards PM has gone on without since. Kept after a Copy
+   *  once lets go of its sign-in, so a copy that left some out never reads as whole. */
   skipped: number;
+  /** Lists Apple never gave, so PM went on without them (never Google's). */
+  skipped_lists: number;
   /** The last pass couldn't reach Google ("Offline, last synced 09:14"). */
   offline: boolean;
   /** Waiting out a rate limit or a failure before the next try. */
@@ -1471,6 +1539,8 @@ export interface ContactsSyncStatus {
   syncing: boolean;
   /** The People API isn't turned on: the sentence that says where to turn it on. */
   error: string | null;
+  /** Since when Sync is Paused (an ISO instant); `null` when it is On. */
+  paused_since: string | null;
 }
 
 /** One question both sides answered differently (`people_google::merge::Conflict`). `field` is a
@@ -1488,6 +1558,7 @@ export interface ContactConflict {
 export type ContactChange =
   | {
       kind: "conflicts";
+      provider: string;
       account: string;
       source_id: number;
       person_id: number;
@@ -1496,6 +1567,7 @@ export type ContactChange =
     }
   | {
       kind: "deleted";
+      provider: string;
       account: string;
       source_id: number;
       person_id: number;
@@ -1503,9 +1575,16 @@ export type ContactChange =
       /** When PM learned of it (an ISO instant). */
       deleted_at: string | null;
     }
-  | { kind: "label_deleted"; account: string; label_id: number; label_name: string }
+  | {
+      kind: "label_deleted";
+      provider: string;
+      account: string;
+      label_id: number;
+      label_name: string;
+    }
   | {
       kind: "label_collides";
+      provider: string;
       account: string;
       label_id: number;
       label_name: string;
@@ -1538,6 +1617,7 @@ export type ContactLabelCollisionAnswer = "keep_pm_name" | "merge_them";
 
 /** An account a label is a group in, and whether PM is sending for it now. */
 export interface LabelGoogleAccount {
+  provider: string;
   account: string;
   sending: boolean;
 }
@@ -1712,6 +1792,13 @@ export interface IcsFeedInfo {
   label: string;
   /** `apple` | `outlook` | `google` | `other`. */
   provider: string;
+}
+
+/** A subscription that shows what a linked iCloud calendar already shows. */
+export interface FeedDuplicate {
+  feed_id: string;
+  calendar_name: string;
+  apple_id: string;
 }
 
 // --- Shared detached-sync types (index-only connectors: Drive / OneDrive / local folders) ---
@@ -2983,7 +3070,8 @@ export interface CalendarWriteLanded {
   calendar_id: string;
 }
 
-/** The `calendar://synced` event: calendars whose events a sync or a change check just wrote. */
+/** The `calendar://synced` event: calendars whose events a sync or a change check just wrote. None
+ *  when no event was, but an account's state or a calendar's Quiet changed: read them again too. */
 export interface CalendarSynced {
   calendar_ids: string[];
 }
@@ -4118,6 +4206,59 @@ export interface PersonDetail {
   to_date: string | null;
   is_current: boolean;
   position: number;
+  /** Where an address or a "where they are now" row is on the map; only the record's own read fills
+   *  it (a sync or an export never reads it), and it is PM's alone: Google and Apple never get it. */
+  place?: PlacePin | null;
+}
+
+/** How exact a pin is, finest first (`people::place::PRECISIONS`). */
+export type PlacePrecision = "building" | "street" | "postcode" | "city" | "region" | "country";
+
+/** A pin the editor picked this session, as it travels back in a save (`people::place::PlaceDraft`):
+ *  Rust rounds it, dates it and names the source. */
+export interface PlaceDraft {
+  lat: number;
+  lon: number;
+  precision: PlacePrecision;
+  /** ISO 3166-1 alpha-2, or empty when the service gave none. */
+  country_code: string;
+}
+
+/** A stored pin (`people::place::PlacePin`). */
+export interface PlacePin extends PlaceDraft {
+  source: "photon";
+  /** `YYYY-MM-DD`: the day it was picked. */
+  at: string;
+}
+
+/** One line of Find's dropdown, and what choosing it fills (`people::address_format::PlaceMatch`):
+ *  the address's parts and the text the one composer makes of them, and the pin. */
+export interface PlaceMatch {
+  title: string;
+  subtitle: string;
+  parts: Record<string, string>;
+  text: string;
+  pin: PlaceDraft;
+}
+
+/** What a press of Find came to (`commands::PlaceSearch`). Never the typed text or the reply. */
+export type PlaceSearch =
+  | { status: "off" }
+  | { status: "needs_consent"; host: string }
+  | { status: "empty" }
+  | { status: "failed"; why: "unreachable" | "refused" | "unreadable" }
+  | { status: "found"; matches: PlaceMatch[] };
+
+/** The address search's switch, service address and this computer's yes (`places::PlaceSearchState`). */
+export interface PlaceSearchState {
+  /** The off switch: off hides every Find button. */
+  on: boolean;
+  service: string;
+  default_service: string;
+  /** Whether the service is komoot's public server, whose retention terms nobody has published. */
+  is_default: boolean;
+  /** Whether this computer has said yes to sending a search there. */
+  agreed: boolean;
 }
 
 /** A label as a person carries it. */
@@ -4138,7 +4279,7 @@ export interface PersonLabel {
  *  Never holds the contact's own copy. */
 export interface PersonSource {
   id: number;
-  provider: "vcard" | "google";
+  provider: "vcard" | "google" | "icloud";
   /** The account the link belongs to (a lowercased address); empty for a file. */
   account: string;
   state: string;
@@ -4201,8 +4342,9 @@ export interface PersonRow {
   labels: PersonLabelRef[];
   starred: boolean;
   last_met: string | null;
-  /** The state of the person's first Google link, if any. */
-  google_state: string | null;
+  /** The state of the person's first link to each account provider, by provider word
+   *  (`{ google: "linked" }`). A provider the person has no link to is absent. */
+  link_states: Record<string, string>;
   trashed_at: string | null;
   /** `YYYY-MM-DD`, or `--MM-DD` when the year is unknown. */
   birthday: string | null;
@@ -4221,6 +4363,9 @@ export interface PersonDetailDraft {
   from_date: string | null;
   to_date: string | null;
   is_current: boolean;
+  /** A pin picked in this editing session. Left out (not null) when none was: a saved row keeps its
+   *  pin until its text or parts change, and Rust decides that. */
+  place?: PlaceDraft;
 }
 
 /** One person to create or save (`people::PersonDraft`): the whole record. Every field is
@@ -4561,6 +4706,19 @@ export interface PeopleImportResult {
   google_ids?: number[];
   /** New people left out of that because they look like someone PM has. */
   google_review?: number;
+}
+
+/** One person as "Copy as table" gets them (`people::export::TableRow`). */
+export interface PeopleTableRow {
+  name: string;
+  phones: string[];
+  emails: string[];
+  companies: string[];
+  titles: string[];
+  addresses: string[];
+  /** `YYYY-MM-DD`, or `--MM-DD` when the year is unknown. */
+  birthday: string | null;
+  labels: string[];
 }
 
 /** Who an export covers (`people::export::ExportScope`). */

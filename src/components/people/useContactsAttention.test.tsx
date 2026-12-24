@@ -28,16 +28,19 @@ vi.mock("../../lib/ipc", () => ({
 import { NUDGE_EVERY_MS, peopleBadgeCount, useContactsAttention } from "./useContactsAttention";
 
 const status = (over: Partial<ContactsSyncStatus> = {}): ContactsSyncStatus => ({
+  provider: "google",
   account: "me@example.com",
   mode: "live",
   last_synced_at: "2026-11-26T09:14:00Z",
   signed_out: false,
   changes_to_check: 0,
   skipped: 0,
+  skipped_lists: 0,
   offline: false,
   backing_off: false,
   syncing: false,
   error: null,
+  paused_since: null,
   ...over,
 });
 
