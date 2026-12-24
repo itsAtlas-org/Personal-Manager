@@ -221,17 +221,17 @@ async fn a_dev_build_changes_only_who_is_in_the_list() {
     let Ok(Got::Card(fresh)) = sender.read(CARD).await else {
         panic!("a card");
     };
-    for (uid, may) in [
+    for (ident, may) in [
         (Some("in-it"), true),
         (Some("not-in-it"), false),
         (None, false),
     ] {
         let before = writes(&net);
-        let changed = sender.change(&fresh, "new", About::Card(uid)).await;
-        let deleted = sender.delete(&fresh, About::Card(uid)).await;
-        assert_eq!(matches!(changed, Ok(Sent::Done(_))), may, "{uid:?}");
-        assert_eq!(matches!(deleted, Ok(Sent::Done(_))), may, "{uid:?}");
-        assert_eq!(writes(&net) - before, if may { 2 } else { 0 }, "{uid:?}");
+        let changed = sender.change(&fresh, "new", About::Card(ident)).await;
+        let deleted = sender.delete(&fresh, About::Card(ident)).await;
+        assert_eq!(matches!(changed, Ok(Sent::Done(_))), may, "{ident:?}");
+        assert_eq!(matches!(deleted, Ok(Sent::Done(_))), may, "{ident:?}");
+        assert_eq!(writes(&net) - before, if may { 2 } else { 0 }, "{ident:?}");
     }
     // A new person goes only where PM has given them the list's label.
     for (labels, may) in [
