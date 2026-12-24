@@ -69,7 +69,7 @@ use tauri::{AppHandle, Manager};
 use crate::calendar::{self, CalendarEvent};
 use crate::error::Result;
 use crate::milestones;
-use crate::openrouter::ChatMessage;
+use crate::openrouter::{background_user_message, ChatMessage};
 use crate::preferences::{self, DraftPreference};
 use crate::projects::{self, ProjectOverview};
 use crate::retrieval;
@@ -513,12 +513,13 @@ pub fn render_route_request(
     // serde already escapes control characters; the citation-marker pass is deliberately NOT run over
     // this, since it would corrupt a project literally named `[1]`.
     let projects = serde_json::to_string(project_names).unwrap_or_else(|_| "[]".to_string());
-    // The user's own line is left verbatim and goes LAST, so recency favours the genuine request —
-    // parity with the chat path, which never sanitises the current user turn.
+    // The user's own line is left verbatim and goes LAST of the inputs, so recency favours the
+    // genuine request — parity with the chat path, which never sanitises the current user turn.
+    // Only PM's closing line follows it, and that says the line is still the thing to route.
     let user = format!(
         "Projects (DATA — for scoping a preference or an edit, EXACT matches only):\n{projects}\n\n\
          Flags you may resolve (DATA — ONLY these ids):\n{flags}\n\n\
-         The user typed:\n{}\n\nReturn the JSON object only.",
+         The user typed:\n{}",
         text.trim()
     );
     vec![
@@ -526,10 +527,13 @@ pub fn render_route_request(
             role: "system".into(),
             content: ROUTE_SYSTEM.into(),
         },
-        ChatMessage {
-            role: "user".into(),
-            content: user,
-        },
+        background_user_message(
+            &user,
+            "Route the line after \"The user typed:\". Reply with only the JSON object {\"kind\": \
+             \"resolve\"|\"prefer\"|\"ask\"|\"edit\"|\"unclear\", \"flag_id\": number|null, \
+             \"scope\": \"global\"|\"project\"|\"context\"|null, \"project\": string|null, \
+             \"condition\": string|null, \"value\": string|null, \"text\": string|null}.",
+        ),
     ]
 }
 
@@ -2651,6 +2655,24 @@ mod tests {
             "no project name may reach the system message"
         );
         assert!(msgs[1].content.contains("the launch is done"));
+    }
+
+    /// #787: PM's closing line follows the user's own, and says that line is still the request.
+    #[test]
+    fn the_route_request_closes_with_the_data_guard() {
+        use crate::openrouter::guard_pin::{assert_guard_closes, HOSTILE};
+        let msgs = render_route_request(
+            "the launch is done",
+            &[candidate(4, TYPE_HAPPENING_TODAY, HOSTILE)],
+            &[],
+        );
+        assert_guard_closes(&msgs);
+        assert!(msgs[1]
+            .content
+            .contains("The user typed:\nthe launch is done\n\n"));
+        assert!(msgs[1]
+            .content
+            .contains("Route the line after \"The user typed:\""));
     }
 
     /// The cached-prefix invariant, the shape of `review.rs`'s `system_message_is_identical_across_calls`

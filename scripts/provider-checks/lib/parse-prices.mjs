@@ -262,33 +262,32 @@ export function parseGeminiCell(lines) {
   return out;
 }
 
-/** A Gemini section's table: the `{% table %}` of the "Standard" tab, as rows of three items. */
+/**
+ * A Gemini section's price table: the HTML table right under the plain line "Standard", as rows of
+ * cells, each cell a list of its lines. A section with no such line (the Live models) has none.
+ */
 function geminiStandardTable(section) {
-  const tab =
-    /\{%\s*tab\s+title="Standard"\s*%\}([\s\S]*?)(?=\{%\s*tab\s+title=|\{%\s*\/tabs\s*%\}|$)/.exec(
-      section,
-    );
-  if (!tab) return null;
-  const table = /\{%\s*table\s*%\}([\s\S]*?)\{%\s*\/table\s*%\}/.exec(tab[1]);
+  const table = /^Standard[ \t]*\r?\n\s*<table>([\s\S]*?)<\/table>/m.exec(section);
   if (!table) return null;
   const rows = [];
-  for (const block of table[1].split(/^\s*---\s*$/m)) {
-    const items = [];
-    for (const line of block.split("\n")) {
-      const t = line.trim();
-      if (t.startsWith("* ")) items.push([t.slice(2)]);
-      else if (t && items.length > 0) items[items.length - 1].push(t);
-    }
-    if (items.length > 0) rows.push(items);
+  for (const tr of table[1].split("</tr>")) {
+    // The first column mixes `<th>` and `<td>`; `\b` keeps `<thead>` from reading as a cell.
+    const cells = [...tr.matchAll(/<t([hd])\b[^>]*>([\s\S]*?)<\/t\1>/g)].map((c) =>
+      c[2]
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean),
+    );
+    if (cells.length > 0) rows.push(cells);
   }
   return rows;
 }
 
 /**
- * Gemini's pricing page: a template-tagged markdown page, one `## Name {% id="wire-id" %}` section
- * per model, each with a Standard tab holding a "Feature | Free Tier | Paid Tier" table written as
- * list items. Rows are keyed by the section's id (the wire id). A "Feature" row PM does not know and
- * that holds a price is reported in `extra`. The Batch, Flex and Priority tabs are never read.
+ * Gemini's pricing page: a markdown page with one `## Name {#wire-id}` section per model, each with
+ * a "Standard" line over a "Feature | Free Tier | Paid Tier" HTML table. Rows are keyed by the
+ * section's id (the wire id). A "Feature" row PM does not know and that holds a price is reported in
+ * `extra`. The Batch, Flex and Priority tables are never read.
  */
 export function parseGeminiPricing(text, known) {
   const rows = new Map();
@@ -296,11 +295,11 @@ export function parseGeminiPricing(text, known) {
   const parts = String(text).split(/^## /m).slice(1);
   for (const part of parts) {
     const head = part.split("\n")[0];
-    const id = /\{%\s*id="([A-Za-z0-9._-]+)"\s*%\}/.exec(head);
+    const id = /\{#([A-Za-z0-9._-]+)\}\s*$/.exec(head);
     if (!id) continue;
     const table = geminiStandardTable(part);
     if (!table) continue;
-    const row = emptyRow(plain(head));
+    const row = emptyRow(plain(head.slice(0, id.index)));
     const header = table[0]?.map((item) => plain(item.join(" "))) ?? [];
     for (const h of header) {
       const key = h.toLowerCase();

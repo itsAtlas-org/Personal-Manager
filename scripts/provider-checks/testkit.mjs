@@ -142,6 +142,8 @@ export function tracker(open = [], closed = []) {
 // only the catalogue's rows plus three others, and only id, canonical_slug, name, created, pricing and
 // expiration_date of each. The drifted and restructured copies the tests use are made in the tests from
 // these (see `drifted`), never committed, and each edit must find its text or the test fails.
+// gemini-pricing.md.txt was fetched again on 2026-12-24, after Google moved the page to `{#id}` headings
+// and HTML tables.
 
 /** The page address -> fixture file the drift check reads (the same addresses as sources.json). */
 export const DRIFT_PAGES = {

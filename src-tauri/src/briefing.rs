@@ -873,17 +873,18 @@ fn build_messages(snapshot: &str, profile: Option<&str>) -> Vec<ChatMessage> {
         }
     }
 
-    let user = format!("Snapshot:\n{snapshot}\n\nWrite the briefing.");
+    let user = format!("Snapshot:\n{snapshot}");
 
     vec![
         ChatMessage {
             role: "system".into(),
             content: system,
         },
-        ChatMessage {
-            role: "user".into(),
-            content: user,
-        },
+        openrouter::background_user_message(
+            &user,
+            "Reply with only the briefing in plain text: at most 6 short sentences or bullet points, \
+             fewer when little is listed.",
+        ),
     ]
 }
 
@@ -1778,6 +1779,13 @@ mod tests {
         assert_eq!(a[0].content, b[0].content, "the system prefix is stable");
         assert!(!system.contains("Tasks for today: A"));
         assert!(a[1].content.contains("Tasks for today: A"));
+    }
+
+    /// #787: the data rule and the reply's shape close the user message, after the snapshot.
+    #[test]
+    fn the_briefing_request_closes_with_the_data_guard() {
+        use crate::openrouter::guard_pin::{assert_guard_closes, HOSTILE};
+        assert_guard_closes(&build_messages(HOSTILE, None));
     }
 
     #[test]

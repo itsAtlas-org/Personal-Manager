@@ -1,0 +1,84 @@
+name: Windows bundle dry-run
+
+# Proves the Windows packaging lane WITHOUT cutting a release and WITHOUT any secret: builds the real
+# NSIS installer (including the fetched, SHA-pinned interpreter) and runs the same
+# bundled-interpreter smoke the release job runs. Until this existed, the first Windows bundle of any
+# change was the release itself. The throwaway signing key is as in linux-bundle-dryrun.yml, and says
+# why there.
+#
+# Unlike the Linux and macOS lanes this one runs only for the files that shape the Windows bundle
+# and nothing else, not for the manifests every PR's version bump touches: a Windows release build is
+# the slowest of the three, and rust-windows already compiles and tests each PR there. Start it by
+# hand (Actions, Windows bundle dry-run, Run workflow) before a release, or after a Tauri update.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src-tauri/tauri.windows.conf.json"
+      - "scripts/fetch-python.mjs"
+      - "scripts/smoke-bundled-python.ps1"
+      - ".github/workflows/windows-bundle-dryrun.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-bundle-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bundle:
+    name: windows-bundle
+    # The same runner as release.yml's Windows leg.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Rust
+        # zizmor impostor-commit ignore: dtolnay force-pushes `stable`, orphaning our
+        # vetted immutable pin (see release.yml for the full rationale).
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable (re-pin to advance Rust) # zizmor: ignore[impostor-commit]
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      - name: Generate a throwaway updater signing key
+        shell: bash
+        run: |
+          npx tauri signer generate -w "$RUNNER_TEMP/dryrun.key" --password ""
+          {
+            echo "TAURI_SIGNING_PRIVATE_KEY=$(cat "$RUNNER_TEMP/dryrun.key")"
+            echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD="
+          } >> "$GITHUB_ENV"
+
+      - name: Build the installer
+        run: npm run tauri build -- --verbose
+
+      # The same script release.yml runs.
+      - name: Smoke-test the bundled interpreter
+        shell: pwsh
+        run: ./scripts/smoke-bundled-python.ps1
+
+      - name: Assert the installer and its updater .sig exist
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=src-tauri/target/release/bundle/nsis
+          ls -l "$base"
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          test -n "$(find "$base" -name "*${version}*-setup.exe" -print -quit)"
+          test -n "$(find "$base" -name "*${version}*-setup.exe.sig" -print -quit)"
+          echo "Windows bundle dry-run passed."

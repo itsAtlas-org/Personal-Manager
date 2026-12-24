@@ -204,9 +204,10 @@ in-repo via `GITHUB_TOKEN`.
 
 > **There is no draft step.** The workflow publishes the release as soon as every job is
 > green (about an hour after the tag), and installed copies are offered it at their next
-> launch. The only review window is before the tag. The Windows installer is built for the
-> first time in that run: the dry-run workflows cover Linux and macOS only, so read the
-> Windows job's log before calling the release done.
+> launch. The only review window is before the tag. Linux and macOS bundles
+> are built on every PR; the Windows one isn't, so before you tag, start **Windows bundle
+> dry-run** by hand on main (Actions → Windows bundle dry-run → Run workflow) and wait for
+> it to pass.
 
 ### 6. Verify end-to-end — the test that actually matters
 

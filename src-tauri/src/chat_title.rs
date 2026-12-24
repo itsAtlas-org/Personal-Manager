@@ -34,7 +34,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use tauri::{AppHandle, Manager};
 
 use crate::error::Result;
-use crate::openrouter::ChatMessage;
+use crate::openrouter::{background_user_message, ChatMessage};
 use crate::{chat, AppState};
 
 /// How many completed turn-pairs a conversation needs before we title it. The card asks for "roughly 3–4
@@ -104,10 +104,10 @@ fn render_title_request(pairs: &[chat::TurnPair]) -> Vec<ChatMessage> {
             role: "system".into(),
             content: system.into(),
         },
-        ChatMessage {
-            role: "user".into(),
-            content: format!("Opening turns:\n{raw}"),
-        },
+        background_user_message(
+            &format!("Opening turns:\n{raw}"),
+            "Reply with only a 5-7 word title for this conversation.",
+        ),
     ]
 }
 
@@ -366,6 +366,19 @@ mod tests {
         // Nothing usable ⇒ None (placeholder stays).
         assert_eq!(clamp_title("   ").as_deref(), None);
         assert_eq!(clamp_title("\"\"").as_deref(), None);
+    }
+
+    /// #787: the data rule and the reply's shape close the user message, after the raw turns.
+    #[test]
+    fn the_title_request_closes_with_the_data_guard() {
+        use crate::openrouter::guard_pin::{assert_guard_closes, HOSTILE};
+        let pairs = [chat::TurnPair {
+            user: "Hello".into(),
+            assistant: HOSTILE.into(),
+            turn_id: 1,
+            at: "2026-06-29T10:00:00.000Z".into(),
+        }];
+        assert_guard_closes(&render_title_request(&pairs));
     }
 
     #[test]
