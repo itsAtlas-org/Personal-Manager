@@ -801,7 +801,7 @@ async fn one_card_in_trouble_holds_nobody_up_and_an_outage_is_not_a_card() {
         env.note(env.who("dee"), "Sent");
         apple.put("cy", &person(CY, "Cy", "cy@example.org"));
         let end = env.pass(&apple).await;
-        assert!(end.stop.is_none(), "{silent}: {:?}", end.stop);
+        assert!(end.stop.is_none(), "{silent}: stopped");
         assert_eq!((end.report.sent, end.report.send_failed), (1, 1));
         assert!(apple.text("dee").contains("NOTE:Sent"));
         assert_eq!(env.n("SELECT COUNT(*) FROM people"), 3, "Cy came in");
@@ -3364,7 +3364,7 @@ impl Story {
             age_links(&self.env);
             self.watch(true);
             let end = noted_pass(&self.env, &self.apple, afresh && round == 0).await;
-            assert!(end.stop.is_none(), "seed {seed}: {:?}", end.stop);
+            assert!(end.stop.is_none(), "seed {seed}: stopped");
             self.look();
             let asked = !self.env.questions().is_empty();
             self.answer();
