@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A usable fix to the time zone names around it, offline (spec 1.5 and 1.9). The only file that
-//! names `tzf_rs`: swapping the boundary data or the crate is a change here and nowhere else.
+//! A usable fix to the time zone names around it, offline (spec 1.5 and 1.9), and the zone at a
+//! pinned address ([`zone_at`]). The only file that names `tzf_rs`: swapping the boundary data or
+//! the crate is a change here and nowhere else.
 //!
 //! The data is tzf-dist's lite build of timezone-boundary-builder (OpenStreetMap, ODbL-1.0), about
 //! 4 MB embedded in the binary and accurate to roughly 100 m at a border. It covers the oceans too:
@@ -83,6 +84,16 @@ pub(crate) fn zone_for(fix: UsableFix) -> LocationReading {
         .collect();
     zones.extend(others);
     LocationReading { zones, at }
+}
+
+/// The zone on land at a pinned address, for the time difference in People. This is a place the
+/// user picked, not where the computer is: the travel check's reads go through [`zone_for`] alone.
+/// `None` for a point at sea (a coarse pin on a coast), which says nothing about anyone's clock.
+pub(crate) fn zone_at(lat: f64, lon: f64) -> Option<&'static str> {
+    FINDER
+        .get_tz_names(lon, lat)
+        .into_iter()
+        .find(|name| !name.is_empty() && !is_nautical(name))
 }
 
 /// A nautical zone (`Etc/GMT±N`, `Etc/UTC`): the data's name for open sea, outside every country's
@@ -252,6 +263,18 @@ mod tests {
         }
         // Amundsen-Scott station keeps New Zealand time.
         assert_eq!(zones(-90.0, 0.0, 25_000.0), ["Antarctica/McMurdo"]);
+    }
+
+    #[test]
+    fn a_pinned_address_names_its_zone_and_the_sea_names_none() {
+        // London, New York, and the half-hour and 45-minute clocks of Kolkata and Kathmandu.
+        assert_eq!(zone_at(51.5034, -0.1276), Some("Europe/London"));
+        assert_eq!(zone_at(40.7484, -73.9857), Some("America/New_York"));
+        assert_eq!(zone_at(22.5726, 88.3639), Some("Asia/Kolkata"));
+        assert_eq!(zone_at(27.7172, 85.3240), Some("Asia/Kathmandu"));
+        // A country with several zones: the pin settles which.
+        assert_eq!(zone_at(34.0537, -118.2428), Some("America/Los_Angeles"));
+        assert_eq!(zone_at(30.0, -40.0), None);
     }
 
     #[test]

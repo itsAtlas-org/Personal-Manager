@@ -406,6 +406,7 @@ describe("the sidebar and Documents help", () => {
     "review-apply-folder",
     "review-folder-panel",
     ...Object.values(DOC_COLUMN_HELP_IDS),
+    "people-time",
   ];
 
   it("has an entry for every one, short enough to read without scrolling", () => {

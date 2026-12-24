@@ -23,6 +23,9 @@
 //!
 //! Pure: no database, no network.
 
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -110,11 +113,20 @@ pub(crate) fn by_name(country: &str) -> Option<&'static Row> {
             return Some(found);
         }
     }
-    let key = fold_key(typed);
-    TABLE
-        .iter()
-        .find(|r| fold_key(r.name) == key || r.aliases.iter().any(|a| fold_key(a) == key))
+    BY_KEY.get(&fold_key(typed)).copied()
 }
+
+/// The table by folded name and alias, the first row winning. Built once: the People list asks for
+/// every person with an address, and folding the whole table each time took most of a second.
+static BY_KEY: LazyLock<HashMap<String, &'static Row>> = LazyLock::new(|| {
+    let mut map = HashMap::new();
+    for row in TABLE {
+        for name in std::iter::once(&row.name).chain(row.aliases) {
+            map.entry(fold_key(name)).or_insert(row);
+        }
+    }
+    map
+});
 
 /// The row for an ISO code (case does not matter).
 pub(crate) fn by_code(code: &str) -> Option<&'static Row> {

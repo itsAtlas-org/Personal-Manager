@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.233.0-alpha",
+    date: "2026-12-24",
+    highlights: [
+      "People now shows how far ahead or behind each person is from where you are, like “3 hours ahead · 18:40 there” on their record and on the meeting card, and a short “+3 h” in the list.",
+      "PM works it out from where they are now or their home address, on this computer, with nothing looked up online. Where it can't tell from the place, the record says so and offers Find on map.",
+    ],
+  },
+  {
     version: "3.232.0-alpha",
     date: "2026-12-24",
     highlights: [

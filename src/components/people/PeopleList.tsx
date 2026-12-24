@@ -24,6 +24,8 @@ import {
 } from "../../lib/people";
 import type { PersonRow } from "../../lib/types";
 import { Button } from "../ui";
+import { TimeChip } from "./TimeThere";
+import { useZoneClock } from "./useZoneClock";
 
 /** The height of a row's content before it is drawn (its padding and edge are added to it), so
  *  `content-visibility: auto` keeps the scrollbar steady. */
@@ -60,6 +62,8 @@ export function PeopleList({
   const [stop, setStop] = useState<number | null>(null);
   const tabId =
     [stop, activeId].find((id) => id !== null && rows.some((r) => r.id === id)) ?? rows[0]?.id;
+  // One clock for every row. A minute is enough: the chips show a difference, not a time.
+  const clock = useZoneClock(60_000);
 
   function onKeyDown(e: KeyboardEvent<HTMLUListElement>) {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -133,6 +137,7 @@ export function PeopleList({
               <span className="block truncate text-sm text-ink">{row.display_name}</span>
               {second && <span className="block truncate text-xs text-ink3">{second}</span>}
             </button>
+            {!inTrash && <TimeChip hint={row.zone_hint} clock={clock} />}
             {chips.shown.length > 0 && (
               <span className="hidden min-w-0 shrink-[99] items-center gap-1 overflow-hidden sm:flex">
                 {chips.shown.map((l) => (

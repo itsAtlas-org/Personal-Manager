@@ -24,8 +24,9 @@ interface Props {
   label: string;
   /** Where focus goes back to when the disclosure is cancelled. */
   fieldRef: React.RefObject<HTMLElement | null>;
-  /** What Find sends: the words typed in a field, or an address already saved on the record. */
-  sends?: "typed" | "saved";
+  /** What Find sends: the words typed in a field, or an address or a "where they are now" place
+   *  already saved on the record. */
+  sends?: "typed" | "saved" | "saved_place";
 }
 
 export function FindPanel({ find, id, label, fieldRef, sends = "typed" }: Props) {
@@ -60,6 +61,11 @@ export function FindPanel({ find, id, label, fieldRef, sends = "typed" }: Props)
               <>
                 Find on map sends this saved address to <strong>{find.host}</strong>, which looks up
                 places from OpenStreetMap. It sends that address text
+              </>
+            ) : sends === "saved_place" ? (
+              <>
+                Find on map sends this saved place to <strong>{find.host}</strong>, which looks up
+                places from OpenStreetMap. It sends that text
               </>
             ) : (
               <>
