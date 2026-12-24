@@ -22,11 +22,12 @@ model weights itself — PM does not); and, only if you configure them, a calend
 event changes you make to Google), a read of the contacts of a Google account you link for People
 (PM talks to Google's People API, people.googleapis.com, and, only if you turn on sending changes
 for that account, also writes the changes you make in PM; when you link it, PM also asks Google's
-sign-in service, openidconnect.googleapis.com, which account signed in), a read-only sync of the
-contacts and calendars of an Apple (iCloud) account you link (PM talks only to Apple's own iCloud
-hosts, `contacts.icloud.com`, `caldav.icloud.com` and the `*.icloud.com` servers they send PM on to,
-with an app-specific password you made for PM), the address search in
-People (only when you press Find, and only after this computer has said yes once: one request to
+sign-in service, openidconnect.googleapis.com, which account signed in), a read of the contacts and
+calendars of an Apple (iCloud) account you link (PM talks only to Apple's own iCloud hosts,
+`contacts.icloud.com`, `caldav.icloud.com` and the `*.icloud.com` servers they send PM on to, with an
+app-specific password you made for PM, and, only if you turn on sending changes for that account's
+contacts, also writes the contact changes you make in PM there; its calendars are only ever read), the
+address search in People (only when you press Find, and only after this computer has said yes once: one request to
 a Photon server, komoot's free public one at photon.komoot.io unless you set another in Settings,
 carrying the text of that one address or place box, a language code, the fixed user agent
 `PM-places/1` and your IP address, never a name, another detail, an id or an account; https to a
@@ -34,8 +35,8 @@ public host, or http only to this computer or a private network for a server of 
 redirect, a five-second limit, a reply read to 256 KB, at most one request a second; komoot
 publishes no privacy or retention terms for that server, so PM can say what it sends but not what
 komoot keeps; the map position of a place you pick stays in your own data and is never sent to
-Google or Apple, while the address itself is a contact detail like any other, sent to Google only
-if you turned on sending changes), a read-only sync of the
+Google or Apple, while the address itself is a contact detail like any other, sent to Google or
+iCloud only if you turned on sending changes for that account), a read-only sync of the
 cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
 own cloud. PM itself has no
 telemetry, analytics, or crash reporting, and switches off the usage reporting of the libraries in
@@ -123,7 +124,8 @@ to Google" for that account. Each account's sign-in is its own keychain entry,
 `google_oauth_token_contacts::<email>`, never the database, a backup or a log. Nothing PM changes
 is sent to Google, and nothing in Google is changed, unless that switch is on. Even then PM deletes
 a Google contact only when you tick "Also delete them from Google Contacts", and a Google label
-only when you delete that label in PM. Every
+only when you delete that label in PM or merge it with another. PM reads a contact again just before it would delete it, and if
+it has changed since you deleted the person in PM, it asks you instead. Every
 update to an existing contact is built from a fresh copy of it, so what PM doesn't model (photos, phonetic names,
 fields Google adds) is kept, and a change Google made meanwhile becomes a question in "Changes to
 check" and is never overwritten. All of it goes through one sender, which in a debug build refuses
@@ -143,8 +145,20 @@ way around any of that are in scope.
 with your Apple Account email and an **app-specific password** you make at account.apple.com
 (Sign-In and Security, App-Specific Passwords). **That password can't be narrowed:** per Apple, an app
 holding one can access the mail, contacts and calendars you keep in iCloud (see
-support.apple.com/en-us/102654), so a stolen copy opens all of that, iCloud Mail included. PM reads your contacts
-and your calendars with it and sends nothing to iCloud. PM keeps the password only in the OS keychain, as
+support.apple.com/en-us/102654), so a stolen copy opens all of that, iCloud Mail included. PM reads your
+contacts and your calendars with it, never changes your calendars, and changes nothing in iCloud unless you
+turn on sending contacts for that account: a switch in
+PM, off until you do, because the password itself could change your contacts all along. With it on, PM
+changes a contact on a fresh copy of it, touching only the lines your change is about, so photos and
+everything else PM doesn't show go back exactly as they were; a change made on your iPhone meanwhile
+becomes a question in "Changes to check" and is never overwritten; and a contact is deleted from iCloud
+only when you ask for that, and only if it is still as PM last saw it (otherwise PM asks you). While you
+keep that account's lists in sync, your PM labels are lists there: PM makes a list, renames it, and puts on
+it or takes off it the people you did, leaves everyone else on it alone, and deletes it only when you delete
+the label or merge it with another, by the same check. If someone is in both Google and iCloud, a change that comes from one goes on to
+the other if you turned sending on for it. All of it goes through one sender, which in a debug build refuses every
+change unless `PM_CONTACTS_WRITE_ALLOW` names one of the account's lists, and then only that list and people in it. PM
+keeps the password only in the OS keychain, as
 `icloud_app_password::<apple id>` (never the database, a backup, an export or a log), holds it in memory
 as a redacting secret, and sends it only to `https://` hosts on port 443 at `icloud.com` or a subdomain
 of it: a redirect anywhere else is refused, not followed. It reaches PM's Rust code once, when you

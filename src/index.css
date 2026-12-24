@@ -134,6 +134,12 @@ body {
   outline-offset: 2px;
 }
 
+/* Not round a whole list or section that PM itself moves focus to (`tabindex="-1"`, no role), after the
+ * row you answered has gone: it is no control, and its scroller cuts the ring's sides off. */
+:where(ul, ol, section, div)[tabindex="-1"]:not([role]):focus-visible {
+  outline: none;
+}
+
 /* An empty tick box or radio button keeps an edge you can see. They are drawn by the engine, in a grey
  * of its own (1.8:1 on a dark row in WebKitGTK), under the 3:1 a control's edge needs (WCAG 1.4.11).
  * So it gets the `--ink4` edge every other control has, as an outline on the box itself: a border or a

@@ -11,6 +11,9 @@
 //!   Google's item is added). Any answer removes the question.
 //! - **A contact deleted in Google** (spec 7.3): Keep in PM only (a stripped `ignored` tombstone),
 //!   Move to Trash, Add back to Google (the tombstone plus a new `pending_create`).
+//! - **A contact that changed at its provider after the user deleted it in PM** ([`people::deletes`]),
+//!   Google's or iCloud's: Delete it anyway, or Keep it there. The same for an iCloud list whose label
+//!   the user deleted.
 //! - **A label deleted in Google, or renamed onto another label's name** (spec 7.5).
 //! - **The "In Google Contacts" switch** (spec 7.5): `local_only`, the tick that deletes the contact
 //!   too, a create that never left simply dropped, a switch back on that picks up where it was.
@@ -27,10 +30,10 @@ use crate::contacts_accounts::{self, Acct};
 use crate::error::{Error, Result};
 use crate::ingest::iso_now;
 use crate::people::card::CardDetail;
-use crate::people::fold::fold_key;
+use crate::people::fold::{fold_key, value_key};
 use crate::people::{
-    self, outbox, sources, LABELS_PER_PERSON_MAX, PROVIDER_VCARD, STATE_GONE, STATE_LINKED,
-    STATE_LOCAL_ONLY, STATE_PENDING_CREATE, STATE_PENDING_DELETE,
+    self, deletes, outbox, pairs, sources, unreadable, LABELS_PER_PERSON_MAX, PROVIDER_VCARD,
+    STATE_GONE, STATE_LINKED, STATE_LOCAL_ONLY, STATE_PENDING_CREATE, STATE_PENDING_DELETE,
 };
 use crate::people_google::map::Snap;
 use crate::people_google::merge::{copy_attr, Conflict, Single, LABEL_KIND};
@@ -128,9 +131,12 @@ fn mark_dirty(tx: &Connection, source_id: i64) -> Result<()> {
 }
 
 /// The name, search and update stamps of a person whose rows an answer changed.
-fn finish_person(tx: &Connection, person_id: i64, followed: bool) -> Result<()> {
+fn finish_person(tx: &Connection, about: Asked, followed: bool) -> Result<()> {
+    let person_id = about.person;
     if followed {
+        let was = people::get_person_core(tx, person_id)?.display_name;
         people::recompose_display_name(tx, person_id)?;
+        people::note_former_name(tx, person_id, &was, Some(about.link))?;
     }
     people::rekey_person(tx, person_id)?;
     people::touch_people(tx, &[person_id])
@@ -138,15 +144,22 @@ fn finish_person(tx: &Connection, person_id: i64, followed: bool) -> Result<()> 
 
 // --- a field both sides changed ---------------------------------------------------------------------
 
-/// The PM row an item conflict is about: the one paired by `src_key`, else the one whose value key is
-/// the item's.
+/// The person a question is about, and the link it is on.
+#[derive(Clone, Copy)]
+struct Asked {
+    person: i64,
+    link: i64,
+}
+
+/// The PM row an item conflict is about: the one this link has paired with it ([`pairs`]), else the one
+/// whose value key is the item's.
 fn pm_row(
     tx: &Connection,
-    person_id: i64,
+    about: Asked,
     kind: &str,
     key: &str,
 ) -> Result<Option<(i64, CardDetail)>> {
-    let pm = apply::load_pm(tx, person_id)?;
+    let pm = apply::load_pm(tx, about.person, Some(about.link))?;
     let by = |pair: bool| {
         pm.card
             .details
@@ -157,7 +170,7 @@ fn pm_row(
                     && if pair {
                         pm.src_keys.get(*i).is_some_and(|s| s == key)
                     } else {
-                        crate::people::fold::value_key(&d.kind, &d.value, d.parts.as_ref()) == key
+                        value_key(&d.kind, &d.value, d.parts.as_ref()) == key
                     }
             })
             .map(|(i, d)| (pm.ids[i], d.clone()))
@@ -172,21 +185,17 @@ fn google_item(snap: Option<&Snap>, entry: &Conflict, kind: &str, key: &str) -> 
         s.card
             .details
             .iter()
-            .find(|d| {
-                d.kind == kind
-                    && crate::people::fold::value_key(&d.kind, &d.value, d.parts.as_ref()) == key
-            })
+            .find(|d| d.kind == kind && value_key(&d.kind, &d.value, d.parts.as_ref()) == key)
             .cloned()
     })
     .or_else(|| serde_json::from_value(entry.google.clone()).ok())
 }
 
-fn set_src_key_to_value(tx: &Connection, row_id: i64) -> Result<()> {
-    tx.execute(
-        "UPDATE person_details SET src_key = value_key WHERE id = ?1",
-        params![row_id],
-    )?;
-    Ok(())
+/// Pair a PM row with the provider's item `theirs`, by the key the merge finds that item by. (Not by
+/// the row's stored `value_key`, which only catches up with its value in [`finish_person`].)
+fn pair_with(tx: &Connection, about: Asked, row_id: i64, theirs: &CardDetail) -> Result<()> {
+    let key = value_key(&theirs.kind, &theirs.value, theirs.parts.as_ref());
+    pairs::set(tx, about.person, row_id, about.link, Some(&key))
 }
 
 /// Answer one "same field changed" question on a link. The entry is removed whatever the answer.
@@ -197,6 +206,13 @@ pub fn answer_conflict(
     answer: ConflictAnswer,
 ) -> Result<()> {
     people::require_transaction(tx)?;
+    if which.field == unreadable::FIELD {
+        // Nothing to choose: PM's stays in PM until the contact can be read again.
+        return match answer {
+            ConflictAnswer::KeepPm => unreadable::seen(tx, source_id),
+            _ => Err(refuse(NOT_OFFERED)),
+        };
+    }
     let src = held(tx, source_id)?;
     let mut open: Vec<Conflict> = src
         .conflicts
@@ -210,13 +226,30 @@ pub fn answer_conflict(
     };
     let entry = open.remove(at);
     let snap = src.snapshot.as_deref().and_then(Snap::parse);
+    let about = Asked {
+        person: src.person_id,
+        link: source_id,
+    };
     match answer {
-        ConflictAnswer::KeepPm => mark_dirty(tx, source_id)?,
-        ConflictAnswer::UseGoogle => use_google(tx, src.person_id, &entry, snap.as_ref())?,
-        ConflictAnswer::KeepBoth => {
-            keep_both(tx, src.person_id, &entry, snap.as_ref())?;
+        ConflictAnswer::KeepPm => {
+            // Where it couldn't be written at all, keeping PM's is an answer for good: it stays in PM.
+            if entry.unwritable {
+                outbox::keep_in_pm(tx, source_id, &entry)?;
+            }
+            keep_pm(tx, about, &entry, snap.as_ref())?;
             mark_dirty(tx, source_id)?;
         }
+        ConflictAnswer::UseGoogle => use_google(tx, about, &entry, snap.as_ref())?,
+        ConflictAnswer::KeepBoth => {
+            keep_both(tx, about, &entry, snap.as_ref())?;
+            mark_dirty(tx, source_id)?;
+        }
+    }
+    if answer != ConflictAnswer::KeepPm {
+        // PM has this contact's value now: news to the person's other links, whose own questions about the
+        // field (if they have one) stay open.
+        let from = Acct::new(&src.provider, &src.acct);
+        outbox::mark_elsewhere(tx, src.person_id, from, Some(source_id))?;
     }
     let text = (!open.is_empty()).then(|| serde_json::to_string(&open).unwrap_or_default());
     tx.execute(
@@ -226,12 +259,27 @@ pub fn answer_conflict(
     Ok(())
 }
 
-fn use_google(
-    tx: &Connection,
-    person_id: i64,
-    entry: &Conflict,
-    snap: Option<&Snap>,
-) -> Result<()> {
+/// PM's item stands, in place of the provider's: from now on it pairs with that one, so what is sent is
+/// one item edited. Left paired with the item both had before, it would go as a removal and an
+/// addition, which drops what PM doesn't model of the provider's item, and which a further change there
+/// would turn into two items without a question.
+fn keep_pm(tx: &Connection, about: Asked, entry: &Conflict, snap: Option<&Snap>) -> Result<()> {
+    let (Some(key), None) = (&entry.item_key, &entry.attribute) else {
+        return Ok(());
+    };
+    if entry.field == LABEL_KIND {
+        return Ok(());
+    }
+    let theirs = google_item(snap, entry, &entry.field, key);
+    let mine = pm_row(tx, about, &entry.field, key)?;
+    match (theirs, mine) {
+        (Some(theirs), Some((id, _))) => pair_with(tx, about, id, &theirs),
+        _ => Ok(()),
+    }
+}
+
+fn use_google(tx: &Connection, about: Asked, entry: &Conflict, snap: Option<&Snap>) -> Result<()> {
+    let person_id = about.person;
     let followed = people::display_follows_parts(tx, person_id)?;
     let stamp = iso_now(tx)?;
     match (&entry.item_key, &entry.attribute) {
@@ -260,16 +308,13 @@ fn use_google(
         // A whole item: Google's, or gone.
         (Some(key), None) => {
             let google = google_item(snap, entry, &entry.field, key);
-            let mine = pm_row(tx, person_id, &entry.field, key)?;
+            let mine = pm_row(tx, about, &entry.field, key)?;
             match (google, mine) {
                 (Some(g), Some((id, _))) => {
                     apply::edit_item(tx, person_id, id, &g, false, &stamp)?;
-                    set_src_key_to_value(tx, id)?;
+                    pair_with(tx, about, id, &g)?;
                 }
-                (Some(g), None) => {
-                    apply::insert_item(tx, person_id, &g, false, &stamp)?;
-                    reset_new_rows(tx, person_id)?;
-                }
+                (Some(g), None) => take_item(tx, about, &g, &stamp)?,
                 (None, Some((id, _))) => {
                     tx.execute(
                         "DELETE FROM person_details WHERE id = ?1 AND person_id = ?2",
@@ -282,29 +327,26 @@ fn use_google(
         // One attribute of an item.
         (Some(key), Some(attr)) => {
             let google = google_item(snap, entry, &entry.field, key);
-            let mine = pm_row(tx, person_id, &entry.field, key)?;
+            let mine = pm_row(tx, about, &entry.field, key)?;
             if let (Some(g), Some((id, mut to))) = (google, mine) {
                 copy_attr(&mut to, &g, attr);
                 apply::edit_item(tx, person_id, id, &to, false, &stamp)?;
-                set_src_key_to_value(tx, id)?;
+                pair_with(tx, about, id, &g)?;
             }
         }
         (None, Some(_)) => return Err(refuse(NOT_OFFERED)),
     }
-    finish_person(tx, person_id, followed)
+    finish_person(tx, about, followed)
 }
 
-/// Rows added by an answer take their own value as their pairing key.
-fn reset_new_rows(tx: &Connection, person_id: i64) -> Result<()> {
-    tx.execute(
-        "UPDATE person_details SET src_key = value_key WHERE person_id = ?1 AND src_key IS NULL \
-            AND kind NOT IN ('location')",
-        params![person_id],
-    )?;
-    Ok(())
+/// PM gains the provider's item, as the item it is there.
+fn take_item(tx: &Connection, about: Asked, theirs: &CardDetail, stamp: &str) -> Result<()> {
+    let row = apply::insert_item(tx, about.person, theirs, false, stamp)?;
+    pair_with(tx, about, row, theirs)
 }
 
-fn keep_both(tx: &Connection, person_id: i64, entry: &Conflict, snap: Option<&Snap>) -> Result<()> {
+fn keep_both(tx: &Connection, about: Asked, entry: &Conflict, snap: Option<&Snap>) -> Result<()> {
+    let person_id = about.person;
     let (Some(key), None) = (&entry.item_key, &entry.attribute) else {
         return Err(refuse(NOT_OFFERED));
     };
@@ -316,25 +358,20 @@ fn keep_both(tx: &Connection, person_id: i64, entry: &Conflict, snap: Option<&Sn
     }
     let stamp = iso_now(tx)?;
     // PM's row stays, but no longer pairs with Google's item: it is an addition to send.
-    if let Some((id, _)) = pm_row(tx, person_id, &entry.field, key)? {
-        tx.execute(
-            "UPDATE person_details SET src_key = NULL WHERE id = ?1",
-            params![id],
-        )?;
+    if let Some((id, _)) = pm_row(tx, about, &entry.field, key)? {
+        pairs::set(tx, person_id, id, about.link, None)?;
     }
     if let Some(g) = google_item(snap, entry, &entry.field, key) {
-        let have = pm_row_by_value(tx, person_id, &g)?;
-        if !have {
-            apply::insert_item(tx, person_id, &g, false, &stamp)?;
-            reset_new_rows(tx, person_id)?;
+        if !pm_row_by_value(tx, person_id, &g)? {
+            take_item(tx, about, &g, &stamp)?;
         }
     }
     let followed = people::display_follows_parts(tx, person_id)?;
-    finish_person(tx, person_id, followed)
+    finish_person(tx, about, followed)
 }
 
 fn pm_row_by_value(tx: &Connection, person_id: i64, d: &CardDetail) -> Result<bool> {
-    let key = crate::people::fold::value_key(&d.kind, &d.value, d.parts.as_ref());
+    let key = value_key(&d.kind, &d.value, d.parts.as_ref());
     Ok(tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM person_details WHERE person_id = ?1 AND kind = ?2 \
             AND value_key = ?3)",
@@ -378,6 +415,38 @@ pub fn answer_deleted(tx: &Connection, source_id: i64, answer: DeletedAnswer) ->
             Ok(())
         }
     }
+}
+
+// --- a contact that changed before PM deleted it --------------------------------------------------------
+
+/// How the user answers "this contact changed after you deleted them in PM", at any provider.
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangedDeleteAnswer {
+    DeleteAnyway,
+    KeepThere,
+}
+
+/// Delete it anyway (the next pass reads it once more first, and asks again if it has changed again), or
+/// keep it at the provider and stop syncing it. The person stays where they are in PM either way.
+pub fn answer_changed_delete(
+    tx: &Connection,
+    source_id: i64,
+    answer: ChangedDeleteAnswer,
+) -> Result<()> {
+    deletes::answer(tx, source_id, answer == ChangedDeleteAnswer::DeleteAnyway)
+}
+
+/// The same for an iCloud list that changed after its label was deleted in PM: delete it anyway (read once
+/// more first, and asked about again if it has changed again), or keep it, when it comes back as a
+/// label at the next pass, as it is there.
+pub fn answer_changed_list_delete(
+    tx: &Connection,
+    acct: Acct,
+    list: &str,
+    answer: ChangedDeleteAnswer,
+) -> Result<()> {
+    outbox::answer_list_delete(tx, acct, list, answer == ChangedDeleteAnswer::DeleteAnyway)
 }
 
 // --- labels -----------------------------------------------------------------------------------------------
@@ -472,10 +541,49 @@ pub enum CollisionAnswer {
     MergeThem,
 }
 
+/// The accounts where "Merge them" also deletes a list: those with one for each of the two labels, where
+/// [`answer_label_collision`] queues the delete of the one that goes.
+pub fn lists_a_merge_deletes(conn: &Connection, label_id: i64, kept: i64) -> Result<Vec<ListAt>> {
+    let mut stmt = conn.prepare(
+        "SELECT g.provider, g.account FROM label_sources g JOIN label_sources k \
+             ON k.label_id = ?2 AND k.provider = g.provider AND k.account = g.account \
+          WHERE g.label_id = ?1 ORDER BY g.provider, g.account",
+    )?;
+    let both = stmt
+        .query_map(params![label_id, kept], |r| {
+            Ok(ListAt {
+                provider: r.get(0)?,
+                acct: r.get(1)?,
+            })
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let mut out = Vec::new();
+    for at in both {
+        let acct = Acct::new(&at.provider, &at.acct);
+        let one_each = groups::live_group(conn, acct, label_id)?.is_some()
+            && groups::live_group(conn, acct, kept)?.is_some();
+        // An account whose lists are left alone is owed no delete.
+        if one_each && contacts_accounts::sends_lists_for(conn, acct)? {
+            out.push(at);
+        }
+    }
+    Ok(out)
+}
+
+/// An account a list is in.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct ListAt {
+    pub provider: String,
+    #[serde(rename = "account")]
+    pub acct: String,
+}
+
 /// Keep PM's name: the label stays as it is and the note goes; with sending on, the next pass
 /// renames the Google group back to PM's name. Merge them: the linked label's people move onto the
 /// label that already has that name, the now-empty linked label is deleted, and the account's link
-/// moves onto the kept label (offered only when the kept label has no link on this account).
+/// moves onto the kept label (offered only when the kept label has no link on this account). Every other
+/// account's list of the linked label becomes the kept one's too, and is renamed; where the kept label has
+/// a list already, the other is deleted.
 pub fn answer_label_collision(
     tx: &Connection,
     acct: Acct,
@@ -490,7 +598,7 @@ pub fn answer_label_collision(
         CollisionAnswer::KeepPmName => {
             groups::drop_notes(tx, acct, label_id, None)?;
             // The group still has the name Google gave it: that is the name the rename is from.
-            outbox::queue_label_rename_for(tx, label_id, Some(acct), &google_name)
+            outbox::queue_label_rename_for(tx, label_id, acct, &google_name)
         }
         CollisionAnswer::MergeThem => {
             let Some(kept) = groups::label_by_key(tx, &fold_key(&google_name))? else {
@@ -524,9 +632,9 @@ pub fn answer_label_collision(
                     )?;
                 }
             }
-            // Every account's link of the merged label moves to the kept one, or goes if the kept
-            // one already has a link there. What was agreed under the merged name follows its link:
-            // left as it was, someone taken out of the group at Google since would be put back.
+            // Every account's list of the merged label is the kept one's now, or goes where the kept one
+            // has a list already. What was agreed under the merged name follows its list: left as it was,
+            // someone taken out of the group at Google since would be put back.
             let (merged_name, kept_name) = (label_name(tx, label_id)?, label_name(tx, kept)?);
             let links: Vec<(String, String)> = {
                 let mut stmt =
@@ -538,22 +646,66 @@ pub fn answer_label_collision(
             };
             for (link_provider, link_acct) in links {
                 let linked = Acct::new(&link_provider, &link_acct);
-                if groups::link_row(tx, linked, kept)?.is_some() {
+                let list = groups::live_group(tx, linked, label_id)?;
+                let has_own = groups::live_group(tx, linked, kept)?.is_some();
+                // Another name the account has given the list, which the user hasn't answered for.
+                let called = has_note(tx, linked, label_id, NOTE_COLLIDES)?;
+                groups::drop_notes(tx, linked, label_id, None)?;
+                let one_each = has_own && list.is_some();
+                let Some(list) = list.filter(|_| !has_own) else {
+                    // It has a list for each of the two: the merged one's goes, like that of any label
+                    // deleted in PM, or it would come back as the label. Or it has none for the merged
+                    // one, and only "keep it in PM only" is left to carry over, where the kept one has
+                    // no answer of its own.
+                    if one_each {
+                        outbox::queue_label_delete_for(tx, label_id, linked)?;
+                    }
+                    tx.execute(
+                        "UPDATE OR IGNORE label_sources SET label_id = ?4 WHERE label_id = ?1 \
+                            AND provider = ?2 AND account = ?3 AND external_id IS NULL",
+                        params![label_id, link_provider, link_acct, kept],
+                    )?;
                     tx.execute(
                         "DELETE FROM label_sources WHERE label_id = ?1 AND provider = ?2 AND account = ?3",
                         params![label_id, link_provider, link_acct],
                     )?;
                     groups::forget_agreed(tx, Some(linked), &[fold_key(&merged_name)].into())?;
-                } else {
-                    groups::rename_agreed(tx, Some(linked), &merged_name, &kept_name)?;
-                    tx.execute(
-                        "UPDATE label_sources SET label_id = ?4 \
-                          WHERE label_id = ?1 AND provider = ?2 AND account = ?3",
-                        params![label_id, link_provider, link_acct, kept],
-                    )?;
+                    continue;
+                };
+                // The kept label may be in PM only there, or its list deleted: this one takes its place, and
+                // nothing agreed of the one before is agreed of it.
+                groups::forget_agreed(tx, Some(linked), &[fold_key(&kept_name)].into())?;
+                groups::drop_notes(tx, linked, kept, None)?;
+                tx.execute(
+                    "DELETE FROM label_sources WHERE label_id = ?1 AND provider = ?2 AND account = ?3",
+                    params![kept, link_provider, link_acct],
+                )?;
+                groups::rename_agreed(tx, Some(linked), &merged_name, &kept_name)?;
+                tx.execute(
+                    "UPDATE label_sources SET label_id = ?4 \
+                      WHERE label_id = ?1 AND provider = ?2 AND account = ?3",
+                    params![label_id, link_provider, link_acct, kept],
+                )?;
+                match called {
+                    // The account that asked, and any other that gave it the same name.
+                    Some(name) if fold_key(&name) == fold_key(&kept_name) => {
+                        outbox::drop_label_ops(tx, linked, &list, Some(outbox::OP_RENAME))?;
+                    }
+                    // A third label's name is still a question, about the kept label now.
+                    Some(name) => {
+                        let note = groups::LabelNote {
+                            label_id: kept,
+                            kind: NOTE_COLLIDES.into(),
+                            name,
+                            ..Default::default()
+                        };
+                        groups::put_note(tx, linked, note)?;
+                    }
+                    // It still has the merged name. The merge is the user's own, so every account hears of
+                    // it, another of the same provider too.
+                    None => outbox::queue_merged_rename(tx, kept, linked, &list, &merged_name)?,
                 }
             }
-            groups::drop_notes(tx, acct, label_id, None)?;
             tx.execute(
                 "DELETE FROM contact_labels WHERE id = ?1",
                 params![label_id],
@@ -571,6 +723,17 @@ pub fn answer_label_collision(
             outbox::mark_dirty(tx, &everyone)?;
             people::touch_people(tx, &carriers)
         }
+    }
+}
+
+/// The user has read that PM can't change a label's iCloud list. What they do to the label stays in PM, and
+/// they aren't told again, whatever becomes of the list; should it be one PM can change some day, PM does.
+pub fn answer_unwritable_list(tx: &Connection, acct: Acct, label_id: i64) -> Result<()> {
+    people::require_transaction(tx)?;
+    if groups::answer_unwritable(tx, acct, label_id)? {
+        Ok(())
+    } else {
+        Err(refuse(ALREADY_ANSWERED))
     }
 }
 
@@ -649,13 +812,18 @@ fn links_on(tx: &Connection, person_id: i64, acct: Acct) -> Result<Vec<Link>> {
 /// with its `pm.uid` only has its id filled in).
 ///
 /// On: a `local_only` source with an id goes back to `linked` marked for sending (so what changed
-/// meanwhile is merged and sent); one with no id becomes a new waiting create; a `pending_delete`
+/// meanwhile is merged and sent); one with no id is awaited again ([`back_on`]); a `pending_delete`
 /// goes back to `linked` and nothing is deleted; a person with none of those, and not in Trash, gets
 /// a new waiting create beside any tombstone.
-pub fn switch_person(
+///
+/// Two people merged into one can have two contacts on one account, each with a row and a switch of its
+/// own: `source_id` is the link whose switch was used, and the only one that changes. It must be this
+/// person's, on this account. `None` is the switch of an account they have no link on.
+pub fn switch_link(
     tx: &Connection,
     person_id: i64,
     acct: Acct,
+    source_id: Option<i64>,
     on: bool,
     delete_in_google: bool,
 ) -> Result<()> {
@@ -670,8 +838,13 @@ pub fn switch_person(
     let Some(trashed) = trashed else {
         return Err(refuse("That person isn't in PM any more."));
     };
-    let links = links_on(tx, person_id, acct)?;
-    let stamp = iso_now(tx)?;
+    let mut links = links_on(tx, person_id, acct)?;
+    if let Some(id) = source_id {
+        links.retain(|l| l.id == id);
+        if links.is_empty() {
+            return Err(refuse("That contact isn't linked to them any more."));
+        }
+    }
     if !on {
         let Some(link) = links
             .iter()
@@ -706,25 +879,10 @@ pub fn switch_person(
         return Err(refuse("Restore them from Trash before switching this on."));
     }
     if let Some(link) = links.iter().find(|l| l.state == STATE_LOCAL_ONLY) {
-        if link.external {
-            tx.execute(
-                "UPDATE person_sources SET state = ?2, dirty_at = ?3 WHERE id = ?1",
-                params![link.id, STATE_LINKED, stamp],
-            )?;
-        } else {
-            tx.execute(
-                "UPDATE person_sources SET state = ?2, dirty_at = ?3, synced_at = NULL WHERE id = ?1",
-                params![link.id, STATE_PENDING_CREATE, stamp],
-            )?;
-        }
-        return Ok(());
+        return back_on(tx, link.id);
     }
     if let Some(link) = links.iter().find(|l| l.state == STATE_PENDING_DELETE) {
-        tx.execute(
-            "UPDATE person_sources SET state = ?2, dirty_at = ?3 WHERE id = ?1",
-            params![link.id, STATE_LINKED, stamp],
-        )?;
-        return Ok(());
+        return deletes::call_off(tx, link.id);
     }
     if links.iter().any(|l| {
         l.state == STATE_LINKED || l.state == STATE_PENDING_CREATE || l.state == STATE_GONE
@@ -734,19 +892,66 @@ pub fn switch_person(
     if outbox::add_pending_create(tx, person_id, acct)? {
         Ok(())
     } else {
-        Err(refuse("PM couldn't add that person to Google Contacts."))
+        Err(refuse("PM couldn't add that person to that account."))
     }
 }
 
-/// Give people a waiting create on `acct` ("Also add to Google Contacts"). Returns how many were
+/// [`switch_link`] for someone with one link on the account at most. The app always says which row was
+/// used, so only the tests call this.
+#[cfg(test)]
+pub fn switch_person(
+    tx: &Connection,
+    person_id: i64,
+    acct: Acct,
+    on: bool,
+    delete_in_google: bool,
+) -> Result<()> {
+    switch_link(tx, person_id, acct, None, on, delete_in_google)
+}
+
+/// Switch a `local_only` link back on, with the contact it has. One with no id is a create that went out
+/// before the user switched them off, and that nobody has heard about: it is what it was then, sent and
+/// awaited, with what PM noted of it. A new create in its place would be a second contact, or would have
+/// PM's edits since taken for what it had sent. Only where PM has looked and it isn't there is it sent
+/// again ([`retry_create`]).
+fn back_on(tx: &Connection, source_id: i64) -> Result<()> {
+    let made: bool = tx.query_row(
+        "SELECT external_id IS NOT NULL FROM person_sources WHERE id = ?1",
+        params![source_id],
+        |r| r.get(0),
+    )?;
+    if made {
+        return sources::live_again(tx, source_id);
+    }
+    tx.execute(
+        "UPDATE person_sources SET state = ?2, dirty_at = CASE WHEN synced_at IS NULL THEN ?3 END \
+          WHERE id = ?1",
+        params![source_id, STATE_PENDING_CREATE, iso_now(tx)?],
+    )?;
+    if sources::retry_ready(tx, source_id)? {
+        retry_create(tx, source_id)?;
+    }
+    Ok(())
+}
+
+/// Give people a waiting create on `acct` ("Also add to Google Contacts"), and switch back on those who
+/// were switched off or kept there: they have a contact, and need no second one. Returns how many were
 /// added: a person already on the account, or in Trash, is left out.
 pub fn add_people(tx: &Connection, ids: &[i64], acct: Acct) -> Result<usize> {
     people::require_transaction(tx)?;
     let mut added = 0;
     for &id in ids {
-        if outbox::add_pending_create(tx, id, acct)? {
-            added += 1;
-        }
+        let links = links_on(tx, id, acct)?;
+        let live = |l: &Link| l.state == STATE_LINKED || l.state == STATE_PENDING_CREATE;
+        let off = links.iter().find(|l| l.state == STATE_LOCAL_ONLY);
+        let new = match off.filter(|_| !links.iter().any(live)) {
+            Some(link) if people::get_person_core(tx, id)?.trashed_at.is_none() => {
+                back_on(tx, link.id)?;
+                true
+            }
+            _ => outbox::add_pending_create(tx, id, acct)?,
+        };
+        added += usize::from(new);
     }
     Ok(added)
 }
@@ -757,6 +962,16 @@ pub fn retry_create(tx: &Connection, source_id: i64) -> Result<()> {
     people::require_transaction(tx)?;
     if !sources::retry_ready(tx, source_id)? {
         return Err(refuse("Retry isn't offered for that one."));
+    }
+    let src = held(tx, source_id)?;
+    // Merged since with someone who has a contact there: sent again, it would be their second.
+    if outbox::drop_covered_create(
+        tx,
+        source_id,
+        src.person_id,
+        Acct::new(&src.provider, &src.acct),
+    )? {
+        return Ok(());
     }
     tx.execute(
         "UPDATE person_sources SET synced_at = NULL, dirty_at = ?2 WHERE id = ?1 AND state = ?3",

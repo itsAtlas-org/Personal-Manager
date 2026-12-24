@@ -3,10 +3,10 @@
 
 //! Sending PM's changes to Google (spec 7.5): the outbound half of each account's pass, in two steps
 //! with the reading of the contact groups between them ([`super::pass`] says why).
-//! [`run_group_deletes`] sends the labels PM deleted; [`run`] sends the rest, before the people are
-//! listed: every waiting delete, every label PM renamed, then each person whose Google link is marked
-//! for sending, a created person last of their own turn. One request at a time ("send mutate
-//! requests for the same user sequentially").
+//! [`run_deletes`] sends the contacts and the labels the user deleted; [`run`] sends the rest, before
+//! the people are listed: every label PM renamed, then each person whose Google link is marked for
+//! sending, a created person last of their own turn. One request at a time ("send mutate requests for
+//! the same user sequentially").
 //!
 //! **The gate.** Nothing is sent unless the account's sending is On (its mode, its choice, and the
 //! scope its token holds: [`contacts_accounts::sending_status`]), the link isn't `local_only`, no
@@ -49,6 +49,7 @@ use super::choices;
 use super::cursor;
 use super::groups;
 use super::matching;
+use super::outbound_icloud;
 use super::pass::{parse_json, stop_for, Ctl, Report, Stop, Store};
 use super::wire::{PeopleWire, Reply, WireError};
 use crate::calendar_editing::EditingStatus;
@@ -59,22 +60,23 @@ use crate::people::card::Card;
 use crate::people::fold::{fold_key, value_key};
 use crate::people::outbox::{self, LabelOp, OP_DELETE, OP_RENAME};
 use crate::people::{
-    self, sources, STATE_GONE, STATE_LINKED, STATE_PENDING_CREATE, STATE_PENDING_DELETE,
+    self, deletes, pairs, sources, unreadable, PROVIDER_ICLOUD, STATE_GONE, STATE_LINKED,
+    STATE_PENDING_CREATE, STATE_PENDING_DELETE,
 };
 use crate::people_google::classify::Verdict;
-use crate::people_google::map::{person_for_create, read_person, Mapped};
+use crate::people_google::map::{person_for_create, read_person, Mapped, MAPPED_KINDS};
 use crate::people_google::merge::{Conflict, Send, Single};
-use crate::people_google::plan::{self, PlanError, RequestPlan, UpdateInput};
+use crate::people_google::plan::{self, OneName, PlanError, RequestPlan, UpdateInput};
 
 /// Why a pass stops when Google says the sign-in may not change contacts.
 const NOT_ALLOWED: &str = "Google didn't allow PM to change your contacts.";
 /// A create goes unanswered this long before the next pass lists everything to find it.
 const LOST_AFTER_MINUTES: i64 = 15;
 
-type Res<T> = std::result::Result<T, Stop>;
+pub(super) type Res<T> = std::result::Result<T, Stop>;
 
 /// How one item ended.
-enum Item {
+pub(super) enum Item {
     /// Sent, or settled without needing to be.
     Done,
     /// Left waiting: Google refused it, or PM couldn't build it.
@@ -82,19 +84,17 @@ enum Item {
     /// Something was sent and something is still owed (a label Google would not make, an item that
     /// moved twice): counted as sent, and the account backs off its ladder for the rest.
     Partial,
+    /// Nothing was sent, and there is a new question for the user.
+    Asked,
 }
 
 // --- the gate and the work ------------------------------------------------------------------------
 
-/// Whether PM may send for `acct` now: Keep in sync, the choice On, and a token that holds the write
-/// scope.
+/// Whether PM may send for `acct` now, by its provider's rule: Keep in sync, the choice On, and for
+/// Google a token that holds the write scope ([`contacts_accounts::sending_status_for`]).
 pub fn sending_on(conn: &Connection, acct: Acct, scope: Option<&str>) -> Result<bool> {
-    // The rule is Google's (its scope). Apple's sending is a switch of PM's own that doesn't exist
-    // yet, so an Apple account never sends, whatever its settings hold.
-    if acct.provider != crate::people::PROVIDER_GOOGLE {
-        return Ok(false);
-    }
-    Ok(contacts_accounts::sending_status(
+    Ok(contacts_accounts::sending_status_for(
+        acct.provider,
         contacts_accounts::sync_mode_for(conn, acct)?,
         contacts_accounts::writing_choice_for(conn, acct)?,
         scope,
@@ -102,23 +102,32 @@ pub fn sending_on(conn: &Connection, acct: Acct, scope: Option<&str>) -> Result<
 }
 
 /// One source the pass may have to send for.
-struct Cand {
-    id: i64,
-    state: String,
-    resource: Option<String>,
+pub(super) struct Cand {
+    pub(super) id: i64,
+    pub(super) state: String,
+    pub(super) resource: Option<String>,
+    /// A create that went out with no answer yet. Only an iCloud pass has any (it can ask for the card
+    /// by its name); Google's lost create is looked for in a listing ([`lost_create_due`]).
+    pub(super) sent: bool,
+    /// PM holds the contact's version: it has read it whole since the link was last live.
+    pub(super) versioned: bool,
 }
 
 /// The sources an account is owed: waiting deletes first, then marked links, then creates. A person
-/// in Trash is out (a waiting delete excepted), and so is one whose merge Undo strip is showing.
-fn candidates(conn: &Connection, acct: Acct, held: &[i64]) -> Result<Vec<Cand>> {
+/// in Trash is out (a waiting delete excepted), and so is one whose merge Undo strip is showing. A
+/// delete the user has been asked about waits for their answer, and a change for a contact PM can't read
+/// waits until it can ([`unreadable`]).
+pub(super) fn candidates(conn: &Connection, acct: Acct, held: &[i64]) -> Result<Vec<Cand>> {
     let mut stmt = conn.prepare(
-        "SELECT s.id, s.person_id, s.state, s.external_id \
+        "SELECT s.id, s.person_id, s.state, s.external_id, s.dirty_at IS NULL, s.conflicts, \
+                s.etag IS NOT NULL \
            FROM person_sources s LEFT JOIN people p ON p.id = s.person_id \
           WHERE s.provider = ?1 AND s.account = ?2 AND ( \
                 (s.state = ?3 AND s.external_id IS NOT NULL) \
              OR (s.state = ?4 AND s.dirty_at IS NOT NULL AND s.external_id IS NOT NULL \
                  AND p.trashed_at IS NULL) \
-             OR (s.state = ?5 AND s.dirty_at IS NOT NULL AND p.trashed_at IS NULL)) \
+             OR (s.state = ?5 AND p.trashed_at IS NULL AND (s.dirty_at IS NOT NULL \
+                 OR (s.provider = ?6 AND s.synced_at IS NOT NULL AND s.external_id IS NULL)))) \
           ORDER BY (s.state = ?3) DESC, s.id",
     )?;
     let rows = stmt
@@ -128,26 +137,36 @@ fn candidates(conn: &Connection, acct: Acct, held: &[i64]) -> Result<Vec<Cand>> 
                 acct.email,
                 STATE_PENDING_DELETE,
                 STATE_LINKED,
-                STATE_PENDING_CREATE
+                STATE_PENDING_CREATE,
+                PROVIDER_ICLOUD
             ],
             |r| {
+                let state: String = r.get(2)?;
                 Ok((
                     Cand {
                         id: r.get(0)?,
-                        state: r.get(2)?,
                         resource: r.get(3)?,
+                        sent: state == STATE_PENDING_CREATE && r.get(4)?,
+                        versioned: r.get(6)?,
+                        state,
                     },
                     r.get::<_, Option<i64>>(1)?,
+                    r.get::<_, Option<String>>(5)?,
                 ))
             },
         )?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(rows
         .into_iter()
-        .filter(|(c, person)| {
-            c.state == STATE_PENDING_DELETE || !person.is_some_and(|p| held.contains(&p))
+        .filter(|(c, person, conflicts)| {
+            if c.state == STATE_PENDING_DELETE {
+                deletes::asked(conflicts.as_deref()).is_none()
+            } else {
+                !person.is_some_and(|p| held.contains(&p))
+                    && !unreadable::noted(conflicts.as_deref())
+            }
         })
-        .map(|(c, _)| c)
+        .map(|(c, ..)| c)
         .collect())
 }
 
@@ -161,7 +180,7 @@ pub fn has_work(conn: &Connection, acct: Acct, scope: Option<&str>, held: &[i64]
 }
 
 /// Whether a send may go out this moment: sending is On and the account's Sync isn't Paused.
-fn sending_now(conn: &Connection, acct: Acct, scope: Option<&str>) -> Result<bool> {
+pub(super) fn sending_now(conn: &Connection, acct: Acct, scope: Option<&str>) -> Result<bool> {
     Ok(
         sending_on(conn, acct, scope)?
             && contacts_accounts::paused_since_for(conn, acct)?.is_none(),
@@ -170,31 +189,64 @@ fn sending_now(conn: &Connection, acct: Acct, scope: Option<&str>) -> Result<boo
 
 /// The group renames and deletes PM would send: none while the account's lists are left alone or
 /// copied once (they stay queued, for when the lists are kept in sync again).
-fn owed_ops(conn: &Connection, acct: Acct) -> Result<Vec<LabelOp>> {
+pub(super) fn owed_ops(conn: &Connection, acct: Acct) -> Result<Vec<LabelOp>> {
     if !contacts_accounts::sends_lists_for(conn, acct)? {
         return Ok(Vec::new());
     }
-    outbox::label_ops(conn, acct)
+    to_be_sent(conn, acct, outbox::label_ops(conn, acct)?)
+}
+
+/// `ops` without what isn't to be sent: a delete the user is being asked about, or said to keep the list
+/// of; the rename of an iCloud list PM can't change ([`groups::unwritable`]); and a group asked for, which
+/// is a note and nothing owed.
+pub(super) fn to_be_sent(
+    conn: &Connection,
+    acct: Acct,
+    mut ops: Vec<LabelOp>,
+) -> Result<Vec<LabelOp>> {
+    let stuck = groups::unwritable(conn, acct)?;
+    let stuck = |o: &LabelOp| o.label_id.is_some_and(|id| stuck.contains(&id));
+    ops.retain(|o| match o.kind.as_str() {
+        OP_DELETE => !o.is_asked() && !o.is_kept(),
+        OP_RENAME => !stuck(o),
+        _ => false,
+    });
+    Ok(ops)
 }
 
 /// What waits to be sent for an account: what the confirm before turning sending on counts (E21).
 /// Counts everything marked, whether or not sending is on, and counts people in Trash (their
 /// changes wait for a restore).
+///
+/// An Apple link has been marked by every change to its person since it was made, whatever the change
+/// was, because marking knows no provider and Apple's sending came later. So a marked Apple link counts
+/// only when PM has something for iCloud on it ([`outbound_icloud::owes_something`]): a star or a school
+/// changed since the last agreement is no contact that would be updated. Who is on which label counts by
+/// what the lists were last agreed to say ([`choices::who_differs`]), marked or not, while the account's
+/// lists are kept in sync.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Waiting {
     /// People with a marked link or an unsent create (spec 9.4): a person with two marked links on
     /// the account counts once, and a contact waiting to be deleted is counted in `deletes` only.
     pub changes: usize,
-    /// Contacts the user asked PM to delete from Google, whether or not the person is still in PM.
+    /// Contacts the user asked PM to delete at the provider, whether or not the person is still in PM.
+    /// One the user is being asked about isn't waiting to be sent.
     pub deletes: usize,
-    /// Labels renamed in PM that Google hasn't been told about.
+    /// Labels renamed in PM that the account hasn't been told about.
     pub labels_renamed: usize,
-    /// Labels deleted in PM whose Google group still stands.
+    /// Labels deleted in PM whose group (or iCloud list) still stands. One the user is being asked about
+    /// isn't waiting to be sent.
     pub labels_deleted: usize,
 }
 
 pub fn waiting_counts(conn: &Connection, acct: Acct) -> Result<Waiting> {
-    counts(conn, acct, &owed_ops(conn, acct)?, BTreeSet::new())
+    let lists = acct.provider == PROVIDER_ICLOUD && contacts_accounts::sends_lists_for(conn, acct)?;
+    let people = if lists {
+        choices::who_differs(conn, acct)?
+    } else {
+        BTreeSet::new()
+    };
+    counts(conn, acct, &owed_ops(conn, acct)?, people)
 }
 
 /// [`waiting_counts`] with these label changes owed, and `people` waiting beside those marked (each
@@ -206,29 +258,46 @@ pub(super) fn counts(
     mut people: BTreeSet<i64>,
 ) -> Result<Waiting> {
     let mut stmt = conn.prepare(
-        "SELECT DISTINCT person_id FROM person_sources WHERE provider = ?1 AND account = ?2 \
-            AND state IN (?3, ?4) AND dirty_at IS NOT NULL AND person_id IS NOT NULL",
+        "SELECT id, person_id, state, conflicts FROM person_sources \
+          WHERE provider = ?1 AND account = ?2 AND state IN (?3, ?4) AND dirty_at IS NOT NULL \
+            AND person_id IS NOT NULL",
     )?;
-    for id in stmt.query_map(
-        params![
-            acct.provider,
-            acct.email,
-            STATE_LINKED,
-            STATE_PENDING_CREATE
-        ],
-        |r| r.get::<_, i64>(0),
-    )? {
-        people.insert(id?);
+    let marked = stmt
+        .query_map(
+            params![
+                acct.provider,
+                acct.email,
+                STATE_LINKED,
+                STATE_PENDING_CREATE
+            ],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )?
+        .collect::<std::result::Result<Vec<(i64, i64, String, Option<String>)>, _>>()?;
+    for (source_id, person_id, state, conflicts) in marked {
+        // What waits for PM to read the contact again isn't about to be sent.
+        if unreadable::noted(conflicts.as_deref()) {
+            continue;
+        }
+        let judged = acct.provider == PROVIDER_ICLOUD && state == STATE_LINKED;
+        if !judged || outbound_icloud::owes_something(conn, source_id, person_id)? {
+            people.insert(person_id);
+        }
     }
-    let deletes: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM person_sources WHERE provider = ?1 AND account = ?2 AND state = ?3",
-        params![acct.provider, acct.email, STATE_PENDING_DELETE],
-        |r| r.get(0),
+    let mut stmt = conn.prepare(
+        "SELECT conflicts FROM person_sources WHERE provider = ?1 AND account = ?2 AND state = ?3",
     )?;
+    let deletes = stmt
+        .query_map(
+            params![acct.provider, acct.email, STATE_PENDING_DELETE],
+            |r| r.get::<_, Option<String>>(0),
+        )?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let unasked = |c: &&Option<String>| deletes::asked(c.as_deref()).is_none();
+    let deletes = deletes.iter().filter(unasked).count();
     let of_kind = |kind: &str| ops.iter().filter(|o| o.kind == kind).count();
     Ok(Waiting {
         changes: people.len(),
-        deletes: deletes as usize,
+        deletes,
         labels_renamed: of_kind(OP_RENAME),
         labels_deleted: of_kind(OP_DELETE),
     })
@@ -267,8 +336,9 @@ pub fn lost_create_due(conn: &Connection, acct: Acct, now: DateTime<Utc>) -> Res
 
 // --- the pass ---------------------------------------------------------------------------------------------
 
-fn tally(report: &mut Report, item: Item) {
+pub(super) fn tally(report: &mut Report, item: Item) {
     match item {
+        Item::Asked => report.changed = true,
         Item::Done => {
             report.sent += 1;
             report.changed = true;
@@ -284,7 +354,12 @@ fn tally(report: &mut Report, item: Item) {
 
 /// Whether the pass may send its next item. A pause, a stop or another Lists choice made since it
 /// began ends the pass ([`Stop::Stopped`]); sending switched off ends only its sends.
-fn may_send<S: Store>(store: &S, acct: Acct<'_>, ctl: &Ctl, began: &ListsChoice) -> Res<bool> {
+pub(super) fn may_send<S: Store>(
+    store: &S,
+    acct: Acct<'_>,
+    ctl: &Ctl,
+    began: &ListsChoice,
+) -> Res<bool> {
     still_wanted(store, acct, began)?;
     store.with(|c| sending_now(c, acct, ctl.scope.as_deref()))
 }
@@ -298,10 +373,12 @@ fn still_wanted<S: Store>(store: &S, acct: Acct<'_>, began: &ListsChoice) -> Res
     }
 }
 
-/// Delete the Google groups of the labels PM deleted: the first step of a pass, before the groups are
-/// read. A listing that named one still standing would bring back the label the user deleted. One
-/// Google refuses stays owed, and its group is not read back meanwhile ([`groups::apply_groups`]).
-pub async fn run_group_deletes<S: Store, W: PeopleWire>(
+/// Send what the user deleted: the first step of a pass, before the groups are read. The contacts go
+/// first, because a group that goes takes its members' versions with it, and a contact PM itself had
+/// moved that way would be asked about as one that changed. Then the Google groups of the labels PM
+/// deleted: a listing that named one still standing would bring back the label. One Google refuses
+/// stays owed, and its group is not read back meanwhile ([`groups::apply_groups`]).
+pub async fn run_deletes<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
     acct: Acct<'_>,
@@ -309,7 +386,14 @@ pub async fn run_group_deletes<S: Store, W: PeopleWire>(
     began: &ListsChoice,
     report: &mut Report,
 ) -> Res<()> {
-    let ops = store.with(|c| owed_ops(c, acct))?;
+    let (work, ops) = store.with(|c| Ok((candidates(c, acct, &ctl.held)?, owed_ops(c, acct)?)))?;
+    for cand in work.iter().filter(|w| w.state == STATE_PENDING_DELETE) {
+        if !may_send(store, acct, ctl, began)? {
+            return Ok(());
+        }
+        let item = delete_one(store, wire, acct, ctl, began, cand).await?;
+        tally(report, item);
+    }
     for op in ops.iter().filter(|o| o.kind == OP_DELETE) {
         if !may_send(store, acct, ctl, began)? {
             return Ok(());
@@ -335,34 +419,26 @@ pub async fn run<S: Store, W: PeopleWire>(
         return Ok(());
     }
     let (work, ops) = store.with(|c| Ok((candidates(c, acct, &ctl.held)?, owed_ops(c, acct)?)))?;
-    let (deletes, rest): (Vec<Cand>, Vec<Cand>) = work
-        .into_iter()
-        .partition(|w| w.state == STATE_PENDING_DELETE);
-    for cand in deletes {
-        if !may_send(store, acct, ctl, began)? {
-            return Ok(());
-        }
-        tally(report, delete_one(store, wire, &cand).await?);
-    }
     for op in ops.iter().filter(|o| o.kind == OP_RENAME) {
         if !may_send(store, acct, ctl, began)? {
             return Ok(());
         }
         tally(report, rename_group(store, wire, acct, op).await?);
     }
-    for cand in rest {
+    // One deleted since the deletes went waits for the next pass's.
+    for cand in work.iter().filter(|w| w.state != STATE_PENDING_DELETE) {
         if !may_send(store, acct, ctl, began)? {
             return Ok(());
         }
         // A merge made since the list was read has its Undo strip showing: this one stays marked for
         // a later pass. Asked before each send, not once per turn.
-        if is_held_now(store, &cand)? {
+        if is_held_now(store, cand)? {
             continue;
         }
         let item = if cand.state == STATE_PENDING_CREATE {
-            create_one(store, wire, acct, began, &cand).await?
+            create_one(store, wire, acct, began, cand).await?
         } else {
-            update_one(store, wire, acct, began, &cand).await?
+            update_one(store, wire, acct, began, cand).await?
         };
         tally(report, item);
     }
@@ -370,7 +446,7 @@ pub async fn run<S: Store, W: PeopleWire>(
 }
 
 /// Whether the person a source belongs to has a merge Undo strip showing right now (spec 7.5).
-fn is_held_now<S: Store>(store: &S, cand: &Cand) -> Res<bool> {
+pub(super) fn is_held_now<S: Store>(store: &S, cand: &Cand) -> Res<bool> {
     let held = store.held_people();
     if held.is_empty() {
         return Ok(false);
@@ -408,7 +484,7 @@ fn refusal(reply: &Reply) -> Res<Item> {
 }
 
 /// The field a send is about, as a word: a [`Single::word`], a detail kind, or `label`.
-fn field_word(s: &Send) -> String {
+pub(super) fn field_word(s: &Send) -> String {
     match s {
         Send::Set(f, _) => f.word().to_string(),
         Send::AddItem { detail, .. } => detail.kind.clone(),
@@ -419,11 +495,48 @@ fn field_word(s: &Send) -> String {
 
 // --- delete -----------------------------------------------------------------------------------------------
 
+/// Whether a delete of the contact as just read (at `version`, and `readable` as a person) may go out,
+/// asked under one guard right before it does: the account still sends, and the contact is what PM last
+/// agreed with ([`deletes::judge`]). `None`: PM stopped sending for the account while the contact was
+/// being read.
+#[allow(clippy::too_many_arguments)] // one pass's inputs; a struct would only rename them
+pub(super) fn judge_delete<S: Store>(
+    store: &S,
+    acct: Acct<'_>,
+    ctl: &Ctl,
+    began: &ListsChoice,
+    source_id: i64,
+    version: &str,
+    readable: bool,
+) -> Res<Option<deletes::Verdict>> {
+    let judged = store.with(|c| {
+        if !choices::still_wanted(c, acct, began)? {
+            return Ok(None);
+        }
+        if !sending_now(c, acct, ctl.scope.as_deref())? {
+            return Ok(Some(None));
+        }
+        let tx = c.unchecked_transaction()?;
+        let verdict = deletes::judge(&tx, source_id, version, readable)?;
+        tx.commit()?;
+        Ok(Some(Some(verdict)))
+    })?;
+    judged.ok_or(Stop::Stopped)
+}
+
 /// Send a waiting `deleteContact`: first a read (a contact Google no longer has needs no delete, and
-/// the dev allow-list learns what the contact is in), then the delete. On 200 or 404 the source
+/// the dev allow-list learns what the contact is in), which must show the contact PM last agreed with
+/// or the user is asked instead ([`crate::people::deletes`]), then the delete. On 200 or 404 the source
 /// becomes a stripped `ignored` tombstone; on anything else it stays `pending_delete`, tried again
 /// on the ladder.
-async fn delete_one<S: Store, W: PeopleWire>(store: &S, wire: &W, cand: &Cand) -> Res<Item> {
+async fn delete_one<S: Store, W: PeopleWire>(
+    store: &S,
+    wire: &W,
+    acct: Acct<'_>,
+    ctl: &Ctl,
+    began: &ListsChoice,
+    cand: &Cand,
+) -> Res<Item> {
     let Some(resource) = cand.resource.as_deref() else {
         return Ok(Item::Failed);
     };
@@ -435,34 +548,49 @@ async fn delete_one<S: Store, W: PeopleWire>(store: &S, wire: &W, cand: &Cand) -
     };
     match read.verdict {
         Verdict::Ok => {
-            // Restored (or switched back on) while the read was out: the delete is cancelled.
-            if !store.with(|c| still(c, cand.id, STATE_PENDING_DELETE))? {
-                return Ok(Item::Done);
-            }
-            let Ok(del) = plan::delete_contact(resource) else {
+            let fresh = serde_json::from_str::<Value>(&read.body).ok();
+            let Some(fresh) = fresh.as_ref().and_then(read_person) else {
                 return Ok(Item::Failed);
             };
-            let Some(done) = send(wire, &del).await? else {
-                return Ok(Item::Failed);
-            };
-            if !matches!(done.verdict, Verdict::Ok | Verdict::Gone) {
-                return refusal(&done);
+            if !fresh.deleted {
+                // A contact Google gives no version for can't be checked, so it isn't deleted.
+                let Some(version) = fresh.etag.as_deref() else {
+                    return Ok(Item::Failed);
+                };
+                match judge_delete(store, acct, ctl, began, cand.id, version, true)? {
+                    Some(deletes::Verdict::Go) => {}
+                    Some(deletes::Verdict::Ask) => return Ok(Item::Asked),
+                    // Restored (or switched back on) while the read was out: the delete is cancelled.
+                    Some(deletes::Verdict::CalledOff) | None => return Ok(Item::Done),
+                }
+                let Ok(del) = plan::delete_contact(resource) else {
+                    return Ok(Item::Failed);
+                };
+                let Some(done) = send(wire, &del).await? else {
+                    return Ok(Item::Failed);
+                };
+                if !matches!(done.verdict, Verdict::Ok | Verdict::Gone) {
+                    return refusal(&done);
+                }
             }
         }
         Verdict::Gone => {}
         _ => return refusal(&read),
     }
-    store.with(|c| {
-        let tx = c.unchecked_transaction()?;
-        // Cancelled while the delete was out: nothing to record (the contact is gone from Google
-        // either way, and the next read leaves the source `linked` to find it so).
-        if still(&tx, cand.id, STATE_PENDING_DELETE)? {
-            sources::confirm_delete(&tx, cand.id, &iso_now(&tx)?)?;
-        }
-        tx.commit()?;
-        Ok(())
-    })?;
+    store.with(|c| confirm_deleted(c, cand.id))?;
     Ok(Item::Done)
+}
+
+/// The contact is gone at the provider: its waiting delete is done.
+pub(super) fn confirm_deleted(conn: &Connection, source_id: i64) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    // Cancelled while the delete was out: nothing to record (the contact is gone from the provider
+    // either way, and the next read leaves the source `linked` to find it so).
+    if still(&tx, source_id, STATE_PENDING_DELETE)? {
+        sources::confirm_delete(&tx, source_id, &iso_now(&tx)?)?;
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 fn still(conn: &Connection, source_id: i64, state: &str) -> Result<bool> {
@@ -483,26 +611,46 @@ async fn delete_group<S: Store, W: PeopleWire>(
     acct: Acct<'_>,
     op: &LabelOp,
 ) -> Res<Item> {
-    if let Ok(del) = plan::delete_group(&op.external_id) {
-        let Some(reply) = send(wire, &del).await? else {
-            return Ok(Item::Failed);
+    let group = op.external_id.as_str();
+    if let Ok(del) = plan::delete_group(group) {
+        // The label came back (Undo) while this pass was on its way here: its group stays.
+        if !store.with(|c| outbox::note_delete_out(c, acct, group, true))? {
+            return Ok(Item::Done);
+        }
+        let answer = wire.send(&del).await;
+        // Never sent, or turned away, it may be called off again. After a failure of Google's own, or no
+        // answer at all, nobody knows.
+        let may_be_gone = match &answer {
+            Ok(r) => matches!(
+                r.verdict,
+                Verdict::Ok | Verdict::Gone | Verdict::ServerError
+            ),
+            Err(e) => *e == WireError::Lost,
         };
-        if !matches!(reply.verdict, Verdict::Ok | Verdict::Gone) {
-            return refusal(&reply);
+        if !may_be_gone {
+            store.with(|c| outbox::note_delete_out(c, acct, group, false))?;
+        }
+        match answer {
+            Ok(r) if matches!(r.verdict, Verdict::Ok | Verdict::Gone) => {}
+            Ok(r) => return refusal(&r),
+            Err(WireError::Failed) => return Ok(Item::Failed),
+            Err(e) => return Err(Stop::from(e)),
         }
     }
-    store.with(|c| outbox::finish_label_op(c, acct, op))?;
+    store.with(|c| outbox::drop_label_ops(c, acct, group, Some(OP_DELETE)))?;
     Ok(Item::Done)
 }
 
-/// Rename the group of a label PM renamed (`contactGroups.update`, with the group's etag).
+/// Rename the group of a label PM renamed (`contactGroups.update`, with the group's etag). The name is
+/// noted before it goes: should no answer come, a listing that says it is PM's own rename, and not one
+/// made at Google that would undo what the user has called the label since.
 async fn rename_group<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
     acct: Acct<'_>,
     op: &LabelOp,
 ) -> Res<Item> {
-    let finish = |store: &S| store.with(|c| outbox::finish_label_op(c, acct, op));
+    let group = op.external_id.as_str();
     // The label's name now, and the etag of the group as PM last read it.
     let named = store.with(|c| {
         Ok(match op.label_id {
@@ -521,7 +669,7 @@ async fn rename_group<S: Store, W: PeopleWire>(
     })?;
     // The label (or its link) is gone: nothing to rename.
     let Some((name, etag)) = named else {
-        finish(store)?;
+        store.with(|c| outbox::finish_label_op(c, acct, op))?;
         return Ok(Item::Done);
     };
     let Some(etag) = etag else {
@@ -530,7 +678,15 @@ async fn rename_group<S: Store, W: PeopleWire>(
     let Ok(rename) = plan::rename_group(&op.external_id, &etag, &name) else {
         return Ok(Item::Failed);
     };
-    let Some(reply) = send(wire, &rename).await? else {
+    let again = store.with(|c| outbox::note_rename_sent(c, acct, group, &name))?;
+    let reply = send(wire, &rename).await?;
+    // Turned away, this one never happened; an earlier one like it may have. After a failure of Google's
+    // own nobody knows.
+    let status = reply.as_ref().map(|r| r.verdict);
+    if !again && !matches!(status, Some(Verdict::Ok | Verdict::ServerError)) {
+        store.with(|c| outbox::forget_rename_sent(c, acct, group, Some(&name)))?;
+    }
+    let Some(reply) = reply else {
         return Ok(Item::Failed);
     };
     match reply.verdict {
@@ -539,18 +695,30 @@ async fn rename_group<S: Store, W: PeopleWire>(
                 .ok()
                 .and_then(|g| g.get("etag").and_then(Value::as_str).map(str::to_string));
             store.with(|c| {
-                c.execute(
+                let tx = c.unchecked_transaction()?;
+                tx.execute(
                     "UPDATE label_sources SET etag = ?4 \
                       WHERE provider = ?1 AND account = ?2 AND external_id = ?3",
                     params![acct.provider, acct.email, op.external_id, new_etag],
                 )?;
-                outbox::finish_label_op(c, acct, op)
+                // Renamed once more while this was out, it is still owed the later name.
+                match op
+                    .label_id
+                    .map(|id| groups::label_name(&tx, id))
+                    .transpose()?
+                {
+                    Some(Some(now)) => {
+                        groups::settle_rename(&tx, acct, &op.external_id, &now, &name)?;
+                    }
+                    _ => outbox::finish_label_op(&tx, acct, op)?,
+                }
+                Ok(tx.commit()?)
             })?;
             Ok(Item::Done)
         }
         // The group is gone in Google: the read notes it, and the user decides.
         Verdict::Gone => {
-            finish(store)?;
+            store.with(|c| outbox::drop_label_ops(c, acct, group, Some(OP_RENAME)))?;
             Ok(Item::Done)
         }
         // Google changed the group meanwhile: its version is read next, and PM's rename is moot.
@@ -562,6 +730,11 @@ async fn rename_group<S: Store, W: PeopleWire>(
 /// Make the Google groups for labels that have none yet (`contactGroups.create`), and record each
 /// in `label_sources`. Returns the names whose group could not be made now: the send leaves them out
 /// and the person stays marked.
+///
+/// The label may be renamed or deleted while the request is out, and the answer may never come, so what was
+/// asked for is noted before it goes, by the label ([`outbox::OP_MAKE`]): the group is that label's
+/// whatever it is called by then, whether the answer says so or the next listing does
+/// ([`groups::apply_groups`]).
 async fn make_groups<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
@@ -573,17 +746,37 @@ async fn make_groups<S: Store, W: PeopleWire>(
     let mut failed = Vec::new();
     for name in names {
         still_wanted(store, acct, began)?;
-        let Some(reply) = send(wire, &plan::create_group(name)).await? else {
+        let asked = store.with(|c| {
+            let Some(label) = groups::label_by_key(c, &fold_key(name))? else {
+                return Ok(None);
+            };
+            if !outbox::may_make_group(c, acct, label, name)? {
+                return Ok(None);
+            }
+            let again = outbox::group_asked_for(c, acct, &fold_key(name))?.is_some();
+            outbox::note_group_asked(c, acct, label, name)?;
+            Ok(Some((label, again)))
+        })?;
+        let Some((label, again)) = asked else {
             failed.push(name.clone());
             continue;
         };
-        if reply.verdict != Verdict::Ok {
-            // A name Google already has (the read adopts it next pass), or any other refusal.
-            // (`refusal` stops the whole pass for what stops the account; the rest is this label's.)
-            refusal(&reply)?;
+        let reply = send(wire, &plan::create_group(name)).await?;
+        if reply.as_ref().is_none_or(|r| r.verdict != Verdict::Ok) {
             failed.push(name.clone());
+            // Turned away, nothing was made, unless it was asked for before: a name Google already has is
+            // that one, and the read finds it. After a failure of Google's own nobody knows.
+            let status = reply.as_ref().map(|r| r.verdict);
+            if !again && status != Some(Verdict::ServerError) {
+                store.with(|c| outbox::forget_group_asked(c, acct, label))?;
+            }
+            // (`refusal` stops the whole pass for what stops the account; the rest is this label's.)
+            if let Some(reply) = reply {
+                refusal(&reply)?;
+            }
             continue;
         }
+        let Some(reply) = reply else { continue };
         let made = serde_json::from_str::<Value>(&reply.body)
             .ok()
             .and_then(|g| {
@@ -595,28 +788,7 @@ async fn make_groups<S: Store, W: PeopleWire>(
             failed.push(name.clone());
             continue;
         };
-        let linked = store.with(|c| {
-            let key = fold_key(name);
-            let label: Option<i64> = c
-                .query_row(
-                    "SELECT id FROM contact_labels WHERE name_key = ?1",
-                    params![key],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            let Some(label) = label else {
-                return Ok(false);
-            };
-            c.execute(
-                "INSERT INTO label_sources(label_id, provider, account, external_id, etag) \
-                 VALUES (?1, ?2, ?3, ?4, ?5) \
-                 ON CONFLICT(label_id, provider, account) DO UPDATE SET \
-                     external_id = excluded.external_id, etag = excluded.etag",
-                params![label, acct.provider, acct.email, resource, etag],
-            )?;
-            Ok(true)
-        })?;
-        if linked {
+        if store.with(|c| link_made_group(c, acct, label, name, &resource, etag.as_deref()))? {
             groups.insert(fold_key(name), resource);
         } else {
             failed.push(name.clone());
@@ -627,6 +799,37 @@ async fn make_groups<S: Store, W: PeopleWire>(
         still_wanted(store, acct, began)?;
     }
     Ok(failed)
+}
+
+/// Google made the group a label was asked one for, as `name`. Renamed since, the label owes the group its
+/// new name; deleted since, the group goes too, and it is `false`.
+fn link_made_group(
+    conn: &Connection,
+    acct: Acct,
+    label: i64,
+    name: &str,
+    resource: &str,
+    etag: Option<&str>,
+) -> Result<bool> {
+    let tx = conn.unchecked_transaction()?;
+    outbox::forget_group_asked(&tx, acct, label)?;
+    let called = groups::label_name(&tx, label)?;
+    if let Some(called) = &called {
+        tx.execute(
+            "INSERT INTO label_sources(label_id, provider, account, external_id, etag) \
+             VALUES (?1, ?2, ?3, ?4, ?5) \
+             ON CONFLICT(label_id, provider, account) DO UPDATE SET \
+                 external_id = excluded.external_id, etag = excluded.etag",
+            params![label, acct.provider, acct.email, resource, etag],
+        )?;
+        if called != name {
+            outbox::queue_label_rename_for(&tx, label, acct, name)?;
+        }
+    } else {
+        outbox::queue_group_delete(&tx, acct, resource)?;
+    }
+    tx.commit()?;
+    Ok(called.is_some())
 }
 
 /// Whether a label has a link on this account that means "keep it in PM only": never sent.
@@ -641,31 +844,72 @@ fn kept_in_pm_only(conn: &Connection, acct: Acct, key: &str) -> Result<bool> {
 
 // --- update -------------------------------------------------------------------------------------------------
 
+/// A freshly read contact, merged into PM.
+pub(super) struct Taken {
+    pub(super) person_id: i64,
+    pub(super) merged: Merged,
+    /// The mark's value when the merge ran: a mark later than this was made while the request was out.
+    stamp: String,
+}
+
 /// What the merge of a fresh contact left to send.
 struct Stage {
-    person_id: i64,
-    merged: Merged,
+    taken: Taken,
     /// This account's groups, by folded label name.
     groups: BTreeMap<String, String>,
     /// Labels PM carries that have no group yet.
     need_groups: Vec<String>,
     /// What to send: the merge's sends, less PM-only fields and labels PM keeps to itself.
     sends: Vec<Send>,
-    /// The mark's value when the merge ran: a mark later than this was made while the request was out.
-    stamp: String,
+    /// PM's name for them, when it is one text Google is owed: the merge doesn't compare those ([`one_name`]).
+    name: Option<OneName>,
     /// The merge left the labels out ([`groups::LabelMap::off`]), so the reply agrees nothing about them.
     lists_off: bool,
 }
 
-/// Merge a freshly read contact into PM, in one transaction, and say what is left to send. `None`:
-/// the source is no longer one to send for (it changed state, or the person went to Trash).
-fn merge_stage(conn: &Connection, acct: Acct, source_id: i64, m: &Mapped) -> Result<Option<Stage>> {
-    let tx = conn.unchecked_transaction()?;
-    let Some(row) = matching::source_by_row(&tx, source_id)? else {
-        return Ok(None);
+/// What came of merging a fresh contact ([`take_in`]).
+pub(super) enum Took<T> {
+    /// It is merged, and this is left to send.
+    In(T),
+    /// The source is no longer one to send for: it changed state, or the person went to Trash.
+    Nobody,
+    /// PM can't take what the contact says now (the person has no room for more): nothing was changed, and
+    /// nothing can be sent over what PM couldn't take in.
+    NoRoom,
+}
+
+/// Merge a contact just read into PM on a savepoint of its own ([`apply::merge_for_send`]). `None`: PM
+/// can't take it, which is this one person's trouble, as it is when a listing brings it.
+pub(super) fn merge_or_leave(
+    tx: &Connection,
+    ctx: &mut Ctx<'_>,
+    m: &Mapped,
+    person_id: i64,
+    row: matching::SourceRow,
+) -> Result<Option<Merged>> {
+    tx.execute_batch("SAVEPOINT pm_send")?;
+    let merged = apply::merge_for_send(tx, ctx, m, person_id, row).ok();
+    tx.execute_batch(if merged.is_some() {
+        "RELEASE pm_send"
+    } else {
+        "ROLLBACK TO pm_send; RELEASE pm_send"
+    })?;
+    Ok(merged)
+}
+
+/// Merge a freshly read contact into PM, its lists read by `labels`, in the caller's transaction.
+pub(super) fn take_in(
+    tx: &Connection,
+    acct: Acct,
+    source_id: i64,
+    m: &Mapped,
+    labels: &groups::LabelMap,
+) -> Result<Took<Taken>> {
+    let Some(row) = matching::source_by_row(tx, source_id)? else {
+        return Ok(Took::Nobody);
     };
     let Some(person_id) = row.person_id else {
-        return Ok(None);
+        return Ok(Took::Nobody);
     };
     let live: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM people WHERE id = ?1 AND trashed_at IS NULL)",
@@ -673,12 +917,12 @@ fn merge_stage(conn: &Connection, acct: Acct, source_id: i64, m: &Mapped) -> Res
         |r| r.get(0),
     )?;
     if row.state != STATE_LINKED || !live {
-        return Ok(None);
+        return Ok(Took::Nobody);
     }
     // The moment this read of PM is taken, written onto the mark itself: a PM edit after it is
     // marked strictly later (`outbox::mark_dirty`), so the send that follows can tell an edit made
     // while its request was out from the one it is sending.
-    let now = iso_now(&tx)?;
+    let now = iso_now(tx)?;
     let prior: Option<String> = tx.query_row(
         "SELECT dirty_at FROM person_sources WHERE id = ?1",
         params![source_id],
@@ -692,7 +936,6 @@ fn merge_stage(conn: &Connection, acct: Acct, source_id: i64, m: &Mapped) -> Res
         "UPDATE person_sources SET dirty_at = ?2 WHERE id = ?1 AND dirty_at IS NOT NULL",
         params![source_id, stamp],
     )?;
-    let labels = groups::label_map(&tx, acct)?;
     let mut ctx = Ctx {
         acct,
         now: stamp.clone(),
@@ -701,7 +944,60 @@ fn merge_stage(conn: &Connection, acct: Acct, source_id: i64, m: &Mapped) -> Res
         seen: HashSet::new(),
         seen_names: HashSet::new(),
     };
-    let merged = apply::merge_for_send(&tx, &mut ctx, m, person_id, row)?;
+    Ok(match merge_or_leave(tx, &mut ctx, m, person_id, row)? {
+        Some(merged) => Took::In(Taken {
+            person_id,
+            merged,
+            stamp,
+        }),
+        None => Took::NoRoom,
+    })
+}
+
+/// PM's name for someone who has no name parts and has been renamed since they were linked. `None` for
+/// everybody else, for a name the user is being asked about, and for someone PM now has no name for and
+/// shows by an email or a number: that is no name to give them at Google.
+fn one_name(conn: &Connection, source_id: i64, person_id: i64) -> Result<Option<OneName>> {
+    let former = outbox::former_names(conn, source_id)?;
+    if former.is_empty() {
+        return Ok(None);
+    }
+    let pm = apply::load_pm(conn, person_id, None)?.card;
+    let typed = !people::display_follows_parts(conn, person_id)?;
+    let mut details = pm.details.iter();
+    let is_an_address =
+        details.any(|d| matches!(d.kind.as_str(), "email" | "phone") && d.value == pm.display_name);
+    let open: Option<String> = conn.query_row(
+        "SELECT conflicts FROM person_sources WHERE id = ?1",
+        params![source_id],
+        |r| r.get(0),
+    )?;
+    let open: Vec<Conflict> = open
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let asked = open.iter().any(|c| {
+        Single::from_word(&c.field)
+            .is_some_and(|f| !matches!(f, Single::BornOn | Single::Notes | Single::Starred))
+    });
+    if !apply::no_parts(&pm) || asked || (!typed && is_an_address) {
+        return Ok(None);
+    }
+    Ok(Some(OneName {
+        now: pm.display_name,
+        former,
+        typed,
+    }))
+}
+
+/// [`take_in`] for a Google contact, in one transaction, and what is left to send of it.
+fn merge_stage(conn: &Connection, acct: Acct, source_id: i64, m: &Mapped) -> Result<Took<Stage>> {
+    let tx = conn.unchecked_transaction()?;
+    let labels = groups::label_map(&tx, acct)?;
+    let taken = match take_in(&tx, acct, source_id, m, &labels)? {
+        Took::In(taken) => taken,
+        Took::Nobody => return Ok(Took::Nobody),
+        Took::NoRoom => return Ok(Took::NoRoom),
+    };
     let pm_only = outbox::pm_only_fields(&tx, source_id)?;
     let groups: BTreeMap<String, String> = labels
         .names
@@ -712,7 +1008,22 @@ fn merge_stage(conn: &Connection, acct: Acct, source_id: i64, m: &Mapped) -> Res
     let mut need_groups: Vec<String> = Vec::new();
     // Lists left alone, or only copied: PM changes no contact's memberships.
     let sends_lists = contacts_accounts::sends_lists_for(&tx, acct)?;
-    for s in &merged.send {
+    // A note PM keeps cut short, once the user has said PM's copy stays in PM, isn't asked about again.
+    let kept = match m.card.as_ref() {
+        Some(card) => kept_in_pm(
+            &tx,
+            source_id,
+            taken.person_id,
+            &taken.merged.send,
+            card,
+            m.starred,
+        )?,
+        None => Vec::new(),
+    };
+    for (at, s) in taken.merged.send.iter().enumerate() {
+        if kept.get(at) == Some(&true) {
+            continue;
+        }
         if !sends_lists && matches!(s, Send::AddLabel(_) | Send::RemoveLabel(_)) {
             continue;
         }
@@ -740,48 +1051,51 @@ fn merge_stage(conn: &Connection, acct: Acct, source_id: i64, m: &Mapped) -> Res
             _ => sends.push(s.clone()),
         }
     }
+    let name = one_name(&tx, source_id, taken.person_id)?;
     tx.commit()?;
-    Ok(Some(Stage {
-        person_id,
-        merged,
+    Ok(Took::In(Stage {
+        taken,
         groups,
         need_groups,
         sends,
-        stamp,
+        name,
         lists_off: labels.off,
     }))
 }
 
-/// After a contact was read and merged (and, when something was sent, written): clear the mark and
-/// put each row's `src_key` back to its value, unless PM changed the person meanwhile (then the
-/// mark and the pairing stay for the next pass) or something is still waiting (`leftover`). A send
-/// that just became a conflict (`conflicted`) clears the mark but keeps its row's pairing, like a
-/// send still waiting: the open conflict finds PM's row by it.
-fn settle(
+/// After a contact was read and merged (and, when something was sent, written): clear the mark, unless
+/// PM changed the person meanwhile or something is still waiting (`leftover`), when it stays for the next
+/// pass; and pair the rows of the changes that went (`went`) with the items they are now ([`pairs`]).
+///
+/// Every row is paired for itself. One whose change went is the new item from here on, whatever else of
+/// the person didn't go (some things never do: a second nickname has no place in iCloud) and whatever PM
+/// has made of it since: left on the item it was, it would be taken for that one the day another detail
+/// says the same, and PM would change or remove what nobody touched. One whose change didn't go keeps
+/// the item it is an edit of: sent later, it is that edit, and an open conflict finds PM's row by it.
+pub(super) fn settle(
     conn: &Connection,
     source_id: i64,
-    stage: &Stage,
+    taken: &Taken,
     leftover: bool,
-    conflicted: bool,
+    went: &[Send],
 ) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
-    settle_in(&tx, source_id, stage, leftover, conflicted)?;
+    settle_in(&tx, source_id, taken, leftover, went)?;
     tx.commit()?;
     Ok(())
 }
 
-/// [`settle`] in the caller's transaction. Returns whether PM changed the person since the merge
-/// (the mark and the pairing were then left for the next pass).
-fn settle_in(
+/// [`settle`] in the caller's transaction. Returns whether PM changed the person since the merge.
+pub(super) fn settle_in(
     tx: &Connection,
     source_id: i64,
-    stage: &Stage,
+    taken: &Taken,
     leftover: bool,
-    conflicted: bool,
+    went: &[Send],
 ) -> Result<bool> {
     let meanwhile: bool = tx.query_row(
         "SELECT COALESCE(dirty_at > ?2, 0) FROM person_sources WHERE id = ?1",
-        params![source_id, stage.stamp],
+        params![source_id, taken.stamp],
         |r| r.get(0),
     )?;
     if !meanwhile && !leftover {
@@ -790,20 +1104,14 @@ fn settle_in(
             params![source_id],
         )?;
     }
-    if !meanwhile {
-        let keep = if leftover || conflicted {
-            &stage.merged.keep_ids
-        } else {
-            &stage.merged.frozen_ids
-        };
-        apply::reset_src_keys_after_send(tx, stage.person_id, keep)?;
-    }
+    let items = taken.merged.items_of(went);
+    pairs::went(tx, taken.person_id, source_id, items)?;
     Ok(meanwhile)
 }
 
 /// The source's contact is not in Google (any more): `gone`, exactly as for a deleted entry. The
 /// person keeps every edit and the record asks what to do.
-fn mark_gone(conn: &Connection, source_id: i64) -> Result<()> {
+pub(super) fn mark_gone(conn: &Connection, source_id: i64) -> Result<()> {
     conn.execute(
         "UPDATE person_sources SET state = ?2, dirty_at = NULL, synced_at = ?3 \
           WHERE id = ?1 AND state = ?4",
@@ -812,20 +1120,73 @@ fn mark_gone(conn: &Connection, source_id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Which of `sends` the user has already said stay in PM, by place: each was asked about because it
+/// couldn't be written, and both sides say what they said then.
+pub(super) fn kept_in_pm(
+    conn: &Connection,
+    source_id: i64,
+    person_id: i64,
+    sends: &[Send],
+    theirs: &Card,
+    starred: bool,
+) -> Result<Vec<bool>> {
+    let kept = outbox::kept_in_pm(conn, source_id)?;
+    if kept.is_empty() {
+        return Ok(vec![false; sends.len()]);
+    }
+    let pm_notes = notes_of(conn, person_id)?;
+    Ok(among_kept(&kept, sends, &pm_notes, theirs, starred))
+}
+
+/// [`kept_in_pm`], with what the user has said (`kept`) and PM's note read already.
+pub(super) fn among_kept(
+    kept: &[Conflict],
+    sends: &[Send],
+    pm_notes: &str,
+    theirs: &Card,
+    starred: bool,
+) -> Vec<bool> {
+    questions(sends, pm_notes, theirs, starred, "")
+        .iter()
+        .map(|q| kept.iter().any(|k| k.same_question(q)))
+        .collect()
+}
+
 /// Open a conflict for each change PM could not write (Google moved the contact under it twice, or
 /// a note PM keeps cut short would have lost the tail of Google's): the user picks, nothing is
 /// overwritten. Each is shown once: one already open for the same field or item is left alone.
-fn raise_conflicts(
+/// `unwritable` says the change can't be written at all, rather than that the contact kept moving.
+pub(super) fn raise_conflicts(
     conn: &Connection,
     source_id: i64,
+    person_id: i64,
     sends: &[Send],
     google: &Mapped,
-    pm_notes: &str,
+    unwritable: bool,
 ) -> Result<()> {
     let Some(card) = google.card.as_ref() else {
         return Ok(());
     };
+    let pm_notes = notes_of(conn, person_id)?;
     let now = iso_now(conn)?;
+    let mut fresh = questions(sends, &pm_notes, card, google.starred, &now);
+    for q in &mut fresh {
+        q.unwritable = unwritable;
+    }
+    if fresh.is_empty() {
+        return Ok(());
+    }
+    open_conflicts(conn, source_id, fresh)
+}
+
+/// The question each of `sends` would be, against what the provider's contact says.
+fn questions(
+    sends: &[Send],
+    pm_notes: &str,
+    card: &Card,
+    starred: bool,
+    now: &str,
+) -> Vec<Conflict> {
     let text = |v: &Option<String>| v.as_ref().map_or(Value::Null, |s| json!(s));
     let item_of = |kind: &str, key: &str, nth: usize| -> Value {
         card.details
@@ -841,7 +1202,7 @@ fn raise_conflicts(
             Send::Set(single, v) => {
                 let theirs = match single {
                     Single::Notes => json!(card.notes),
-                    other => text(&other.get(card, google.starred)),
+                    other => text(&other.get(card, starred)),
                 };
                 let mine = match single {
                     Single::Notes => json!(pm_notes),
@@ -900,12 +1261,15 @@ fn raise_conflicts(
             attribute: None,
             pm,
             google: theirs,
-            seen_at: now.clone(),
+            seen_at: now.to_string(),
+            unwritable: false,
         });
     }
-    if fresh.is_empty() {
-        return Ok(());
-    }
+    fresh
+}
+
+/// Add `fresh` to a link's open conflicts.
+fn open_conflicts(conn: &Connection, source_id: i64, fresh: Vec<Conflict>) -> Result<()> {
     let held: Option<String> = conn.query_row(
         "SELECT conflicts FROM person_sources WHERE id = ?1",
         params![source_id],
@@ -980,6 +1344,11 @@ async fn update_one<S: Store, W: PeopleWire>(
             store.with(|c| mark_gone(c, cand.id))?;
             return Ok(Item::Done);
         }
+        if mapped.card.is_none() {
+            // Nothing to call it by: PM's change would go over what PM can't take in.
+            store.with(|c| unreadable::note(c, cand.id))?;
+            return Ok(Item::Asked);
+        }
         // Asked under the guard the merge runs in: merged by another Lists choice than the one its
         // groups were read (or left) by, a contact could lose a label to a list that only moved.
         let stage = store.with(|c| {
@@ -989,9 +1358,13 @@ async fn update_one<S: Store, W: PeopleWire>(
                 None
             })
         })?;
-        let Some(mut stage) = stage.ok_or(Stop::Stopped)? else {
-            return Ok(Item::Done);
+        let mut stage = match stage.ok_or(Stop::Stopped)? {
+            Took::In(stage) => stage,
+            Took::Nobody => return Ok(Item::Done),
+            Took::NoRoom => return Ok(Item::Failed),
         };
+
+        stage.name = stage.name.filter(|name| name.is_owed(&fresh));
 
         // Groups for labels that have none yet, made before the contact is told about them.
         let need = std::mem::take(&mut stage.need_groups);
@@ -1008,13 +1381,14 @@ async fn update_one<S: Store, W: PeopleWire>(
                 send: &stage.sends,
                 groups: &stage.groups,
             };
-            match plan::update_contact(&input) {
+            match plan::update_contact_as(&input, stage.name.as_ref()) {
                 Ok(planned) => break planned,
                 // PM keeps a cut copy of a long note: writing it back would lose Google's tail.
                 Err(PlanError::NotesTooLong { at }) => {
                     let dropped = stage.sends.remove(at);
-                    let pm = store.with(|c| notes_of(c, stage.person_id))?;
-                    store.with(|c| raise_conflicts(c, cand.id, &[dropped], &mapped, &pm))?;
+                    let person = stage.taken.person_id;
+                    store
+                        .with(|c| raise_conflicts(c, cand.id, person, &[dropped], &mapped, true))?;
                 }
                 Err(PlanError::ItemMissing { at }) => {
                     if !reread {
@@ -1033,7 +1407,7 @@ async fn update_one<S: Store, W: PeopleWire>(
         };
 
         let Some(request) = planned else {
-            store.with(|c| settle(c, cand.id, &stage, leftover, false))?;
+            store.with(|c| settle(c, cand.id, &stage.taken, leftover, &[]))?;
             // Nothing could be sent and something is still owed: the account backs off its ladder
             // rather than reading the contact again every tick.
             return Ok(if leftover { Item::Failed } else { Item::Done });
@@ -1060,9 +1434,12 @@ async fn update_one<S: Store, W: PeopleWire>(
                     reread = true;
                     continue 'again;
                 }
-                let pm = store.with(|c| notes_of(c, stage.person_id))?;
-                store.with(|c| raise_conflicts(c, cand.id, &stage.sends, &mapped, &pm))?;
-                store.with(|c| settle(c, cand.id, &stage, leftover, true))?;
+                // Nothing to ask about a whole name: it waits for another pass.
+                leftover |= stage.name.is_some();
+                let person = stage.taken.person_id;
+                store
+                    .with(|c| raise_conflicts(c, cand.id, person, &stage.sends, &mapped, false))?;
+                store.with(|c| settle(c, cand.id, &stage.taken, leftover, &[]))?;
                 return Ok(if leftover { Item::Failed } else { Item::Done });
             }
             Verdict::Gone => {
@@ -1105,7 +1482,11 @@ fn record_reply(
           WHERE id = ?1",
         params![source_id, after.resource_name, version, snapshot, now],
     )?;
-    let meanwhile = settle_in(&tx, source_id, stage, leftover, false)?;
+    let meanwhile = settle_in(&tx, source_id, &stage.taken, leftover, &stage.sends)?;
+    if let Some(name) = &stage.name {
+        // Google has PM's name for them: should it say one of the earlier ones again, somebody there chose it.
+        outbox::forget_former_names(&tx, source_id, &name.former)?;
+    }
     // "Google didn't keep it" is judged per kind of field, so it is only said when PM and the reply
     // can differ for no other reason: nothing was left unsent, PM didn't change meanwhile, and no
     // conflict holds another item of the same kind. Otherwise a kind would turn PM-only for good
@@ -1116,10 +1497,12 @@ fn record_reply(
         |r| r.get(0),
     )?;
     if !leftover && !meanwhile && !open_conflicts {
-        let unkept: Vec<String> = apply::unkept_fields(&tx, stage.person_id, after, &labels, &now)?
-            .into_iter()
-            .filter(|f| sent_fields.contains(f))
-            .collect();
+        let person = stage.taken.person_id;
+        let unkept: Vec<String> =
+            apply::unkept_fields(&tx, person, source_id, after, &labels, &now)?
+                .into_iter()
+                .filter(|f| sent_fields.contains(f))
+                .collect();
         if !unkept.is_empty() {
             outbox::add_pm_only(&tx, source_id, &unkept)?;
         }
@@ -1132,8 +1515,9 @@ fn record_reply(
 
 /// What a create is built from.
 struct Prep {
-    person_id: i64,
     card: Card,
+    /// The person's details that go with it, and the item each is there.
+    items: Vec<(i64, String)>,
     starred: bool,
     ident: String,
     /// PM's mapped fields as they were when the request was built.
@@ -1148,6 +1532,13 @@ struct Prep {
 }
 
 fn prepare_create(conn: &Connection, acct: Acct, source_id: i64) -> Result<Option<Prep>> {
+    let tx = conn.unchecked_transaction()?;
+    let prep = prepare_create_in(&tx, acct, source_id)?;
+    tx.commit()?;
+    Ok(prep)
+}
+
+fn prepare_create_in(conn: &Connection, acct: Acct, source_id: i64) -> Result<Option<Prep>> {
     let row = matching::source_by_row(conn, source_id)?;
     let Some(row) = row else {
         return Ok(None);
@@ -1164,7 +1555,8 @@ fn prepare_create(conn: &Connection, acct: Acct, source_id: i64) -> Result<Optio
         return Ok(None);
     }
     let person = people::get_person_core(conn, person_id)?;
-    if person.trashed_at.is_some() {
+    if person.trashed_at.is_some() || outbox::drop_covered_create(conn, source_id, person_id, acct)?
+    {
         return Ok(None);
     }
     let labels = groups::label_map(conn, acct)?;
@@ -1180,6 +1572,10 @@ fn prepare_create(conn: &Connection, acct: Acct, source_id: i64) -> Result<Optio
     if lists_out {
         card.labels.clear();
     }
+    // Nor into one Google has deleted while the user is still to say what becomes of its label: named, it
+    // would have Google turn the contact away.
+    card.labels
+        .retain(|name| !labels.held.contains(&fold_key(name)));
     let mut need_groups = Vec::new();
     for name in &card.labels {
         let key = fold_key(name);
@@ -1187,8 +1583,11 @@ fn prepare_create(conn: &Connection, acct: Acct, source_id: i64) -> Result<Optio
             need_groups.push(name.clone());
         }
     }
+    let mapped = person.details.iter();
+    let mapped = mapped.filter(|d| MAPPED_KINDS.contains(&d.kind.as_str()));
+    let items = mapped.map(|d| (d.id, value_key(&d.kind, &d.value, d.parts.as_ref())));
     Ok(Some(Prep {
-        person_id,
+        items: items.collect(),
         starred: person.starred,
         ident: person.ident.clone(),
         digest: outbox::mapped_digest(conn, person_id)?,
@@ -1325,20 +1724,23 @@ fn link_created(
             STATE_PENDING_CREATE
         ],
     )?;
-    if linked == 0 {
+    // Whoever they are by now: they may have been merged into someone else while the request was out.
+    let person = matching::source_by_row(&tx, source_id)?.and_then(|r| r.person_id);
+    let Some(person) = person.filter(|_| linked > 0) else {
         return Ok(());
-    }
-    apply::reset_src_keys_after_send(&tx, prep.person_id, &[])?;
+    };
+    // What went is what the contact has, whatever has become of the rows since.
+    pairs::went(&tx, person, source_id, prep.items.clone())?;
     // Lists kept in sync again while the request was out: the labels it left out are owed now, and
     // the choice marked only the contacts that were linked by then.
     let owes_labels = prep.lists_out && contacts_accounts::sends_lists_for(&tx, acct)?;
-    if prep.left_out || owes_labels || outbox::mapped_digest(&tx, prep.person_id)? != prep.digest {
+    if prep.left_out || owes_labels || outbox::mapped_digest(&tx, person)? != prep.digest {
         tx.execute(
             "UPDATE person_sources SET dirty_at = ?2 WHERE id = ?1",
             params![source_id, now],
         )?;
     } else {
-        let unkept = apply::unkept_fields(&tx, prep.person_id, made, &labels, &now)?;
+        let unkept = apply::unkept_fields(&tx, person, source_id, made, &labels, &now)?;
         if !unkept.is_empty() {
             outbox::add_pm_only(&tx, source_id, &unkept)?;
         }

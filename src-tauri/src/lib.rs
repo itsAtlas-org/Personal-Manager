@@ -622,6 +622,8 @@ pub struct AppState {
     /// each bound to the store epoch it was made in. Always locked while holding (or after) the DB
     /// guard, never the other way round.
     pub people_undo: Mutex<people::merge::UndoShelf>,
+    /// The same for a deleted label: its name, who carried it and the groups it was.
+    pub label_undo: Mutex<contacts_sync::label_undo::LabelShelf>,
     /// The vCard file read for an import and not yet imported (spec 5.2): one parse in memory for
     /// ten minutes, bound to the store epoch it was read under. Locked while holding (or after) the
     /// DB guard, never the other way round.
@@ -802,6 +804,7 @@ impl AppState {
             local_sync_cancel: AtomicBool::new(false),
             duplicate_watch: Mutex::new(duplicates::DuplicateWatch::default()),
             people_undo: Mutex::new(people::merge::UndoShelf::default()),
+            label_undo: Mutex::new(contacts_sync::label_undo::LabelShelf::default()),
             people_import: Mutex::new(people::import::ImportHold::default()),
             contacts_sync: contacts_sync::Runtime::default(),
             ingest_job: Mutex::new(IngestJobState::default()),
@@ -1105,6 +1108,9 @@ impl AppState {
     /// Called under `db`'s guard, the same order every People command takes the two locks in.
     fn clear_people_undo(&self) {
         if let Ok(mut shelf) = self.people_undo.lock() {
+            shelf.clear();
+        }
+        if let Ok(mut shelf) = self.label_undo.lock() {
             shelf.clear();
         }
         // A held vCard preview is the same kind of thing: contact values of a store now closed.
@@ -2243,6 +2249,7 @@ pub fn run() {
             commands::create_label,
             commands::rename_label,
             commands::delete_label,
+            commands::undo_delete_label,
             commands::label_people,
             commands::unlabel_people,
             commands::link_person_project,
@@ -2284,13 +2291,19 @@ pub fn run() {
             commands::sync_contacts_now,
             commands::sync_contacts_if_due,
             commands::list_contacts_changes_to_check,
+            commands::contacts_stored_where,
             commands::contacts_waiting_changes,
             commands::answer_contacts_conflict,
             commands::answer_contacts_deleted,
+            commands::answer_contacts_changed_delete,
+            commands::answer_contacts_changed_list_delete,
+            commands::answer_contacts_unwritable_list,
             commands::answer_contacts_label_deleted,
             commands::answer_contacts_label_collision,
             commands::switch_person_in_google,
+            commands::switch_person_in_icloud,
             commands::add_people_to_google,
+            commands::add_people_to_icloud,
             commands::retry_google_create,
             commands::google_accounts_of_label,
             commands::icloud_accounts_status,
@@ -2303,6 +2316,7 @@ pub fn run() {
             commands::unlink_icloud_account,
             commands::forget_icloud_contacts_links,
             commands::switch_icloud_contacts_to_copy_once,
+            commands::switch_icloud_contacts_sending,
             commands::sync_icloud_contacts_now,
             commands::calendar_overview,
             commands::request_calendar_access,

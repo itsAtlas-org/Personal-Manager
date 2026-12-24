@@ -12,8 +12,9 @@
 // DB snapshot and the vault, not the webview profile), and described in the "remove PM data" panel
 // as "on-device interface preferences". View state — view mode, panel sizes, theme, fold state, the
 // calendar cursor — is genuine chrome and deliberately STAYS in localStorage. A fourth, `contacts_ui`,
-// holds the Google account the last new person went to: an email address, so it lives beside the
-// others (its adoption only carries over a copy a pre-release Contacts build wrote to localStorage).
+// holds the Google and iCloud accounts the last new person went to: email addresses, so it lives
+// beside the others (its adoption only carries over a copy a pre-release Contacts build wrote to
+// localStorage).
 //
 // THE TRICK THAT KEEPS THE DIFF SMALL: every read site is a synchronous `useState` initialiser or an
 // effect body, and `getPref` is async. So this module owns a module-level cache, hydrated once per

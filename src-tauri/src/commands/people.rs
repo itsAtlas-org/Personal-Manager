@@ -30,6 +30,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::blocking::spawn_blocking_result;
 use crate::calendar::Attendee;
+use crate::contacts_sync::label_undo;
 use crate::error::{Error, Result};
 use crate::people::address_format::{self, PlaceMatch};
 use crate::people::dupes::DupesReport;
@@ -330,20 +331,53 @@ pub fn rename_label(
     Ok(())
 }
 
-/// Delete a label. Nobody is deleted with it. Returns how many people had it.
+/// Delete a label. Nobody is deleted with it. Returns the token [`undo_delete_label`] takes; none if the
+/// label had gone already.
 #[tauri::command]
 pub fn delete_label(
     window: tauri::Window,
     app: AppHandle,
     state: State<'_, AppState>,
     label_id: i64,
-) -> Result<usize> {
+) -> Result<Option<String>> {
     require_people_main_window(&window)?;
     let conn = state.conn()?;
-    let had = people::delete_label(&conn, label_id)?;
+    let tx = conn.unchecked_transaction()?;
+    let deleted = label_undo::delete(&tx, label_id)?;
+    tx.commit()?;
+    // Held under the guard, so the epoch is the store the label was deleted from. A shelf that can't be
+    // used leaves the label deleted, with no Undo.
+    let token = deleted.and_then(|label| {
+        let mut shelf = state.label_undo.lock().ok()?;
+        shelf.put(state.store_epoch(), label).ok()
+    });
     drop(conn);
     people::announce_changed(&app);
-    Ok(had)
+    Ok(token)
+}
+
+/// Put a label just deleted back, on the people who had it, and call off what its deletion owes each
+/// account while that hasn't gone out.
+#[tauri::command]
+pub fn undo_delete_label(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    token: String,
+) -> Result<()> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    let label = state
+        .label_undo
+        .lock()
+        .map_err(|_| Error::Other("That label can't be put back any more.".into()))?
+        .take(&token, state.store_epoch())?;
+    let tx = conn.unchecked_transaction()?;
+    label_undo::undo(&tx, &label)?;
+    tx.commit()?;
+    drop(conn);
+    people::announce_changed(&app);
+    Ok(())
 }
 
 /// Put a label on people. Returns how many gained it.
@@ -899,6 +933,7 @@ mod tests {
         ("create_label", Tier::Main),
         ("rename_label", Tier::Main),
         ("delete_label", Tier::Main),
+        ("undo_delete_label", Tier::Main),
         ("label_people", Tier::Main),
         ("unlabel_people", Tier::Main),
         ("link_person_project", Tier::Main),
@@ -1097,8 +1132,9 @@ mod tests {
                 dropped < announced,
                 "{name}: the guard drops before the emit"
             );
+            let write = ["people::", "label_undo::"];
             assert!(
-                body.find("people::").unwrap() < dropped,
+                write.iter().filter_map(|w| body.find(w)).min().unwrap() < dropped,
                 "{name}: the write is under the guard"
             );
         }

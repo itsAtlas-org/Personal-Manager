@@ -8,7 +8,7 @@
 //! reproduces what iCloud did in the probes: the book lists itself without its closing `/`, and a
 //! multiget naming it answers 400.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Duration, Utc};
@@ -23,6 +23,10 @@ use crate::dav::client::fake::{client, reply, ScriptedHops, Seen};
 use crate::dav::client::{Client, HopReply};
 use crate::dav::unread::GIVE_UP_AFTER;
 use crate::people::{self, PersonDraft};
+
+/// What PM sends, on the same fake.
+#[path = "outbound_icloud_tests.rs"]
+mod sending;
 
 const APPLE_ID: &str = "ramit@example.org";
 const ACCOUNT: Acct<'static> = Acct {
@@ -80,9 +84,14 @@ struct Stored {
     at: u32,
 }
 
-/// What a request was, as the fake saw it. Reads only: anything else panics the fake.
+/// What a request was, as the fake saw it. Anything PM has no business sending panics the fake.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Req {
+    /// PM asked whether the book answers at all.
+    There,
+    /// A card put at this path, over this version (`None`: only where nothing is).
+    Put(String, Option<String>),
+    Delete(String),
     Discovery,
     Versions,
     /// A sync-collection with this token.
@@ -126,6 +135,99 @@ struct Book {
     busy: Option<&'static str>,
     /// A refused token's error names `valid-sync-token` (RFC 6578).
     stale_body: bool,
+    /// No request gets an answer.
+    offline: bool,
+    /// A GET of a path ending in one of these gets no answer, and a multiget leaves it out.
+    silent: Vec<String>,
+    /// What becomes of the next writes, in order; after them each is done and answered.
+    fates: VecDeque<Fate>,
+    /// Something that happens as each request arrives, before it is answered.
+    meanwhile: Option<Meanwhile>,
+}
+
+type Meanwhile = Arc<dyn Fn(&mut Book, &Seen) + Send + Sync>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fate {
+    /// Done, and the answer never arrives.
+    Lost,
+    /// Never arrives.
+    Dropped,
+    /// Not done: this status.
+    Refused(u16),
+    /// Done, and answered with a server error all the same.
+    DoneBut(u16),
+}
+
+impl Book {
+    fn set(&mut self, path: &str, data: &str) {
+        self.version += 1;
+        let v = self.version;
+        self.removed.retain(|(p, _)| p != path);
+        let stored = Stored {
+            data: data.to_string(),
+            etag: format!("\"e{v}\""),
+            at: v,
+        };
+        self.cards.insert(path.to_string(), stored);
+    }
+
+    fn drop_card(&mut self, path: &str) {
+        self.version += 1;
+        self.cards.remove(path);
+        self.removed.push((path.to_string(), self.version));
+    }
+
+    /// A PUT or a DELETE, as iCloud was seen to answer them: a stale `If-Match` is refused on a PUT and
+    /// ignored on a DELETE, and a new card over an existing one is a 403.
+    fn write(&mut self, seen: &Seen) -> std::result::Result<HopReply, DavError> {
+        let path = seen.path();
+        let (over, new) = (seen.header("if-match"), seen.header("if-none-match"));
+        let over = over.map(str::to_string);
+        self.log.push(match seen.method {
+            "PUT" => Req::Put(path.clone(), over.clone()),
+            _ => Req::Delete(path.clone()),
+        });
+        assert_ne!(over.as_deref(), Some("*"), "a write over whatever is there");
+        assert!(
+            over.is_some() != (new == Some("*")),
+            "a write with no condition"
+        );
+        let fate = self.fates.pop_front();
+        match fate {
+            Some(Fate::Dropped) => return Err(DavError::Offline),
+            Some(Fate::Refused(status)) => return Ok(reply(status, &[], "")),
+            _ => {}
+        }
+        let there = self.cards.get(&path).map(|c| c.etag.clone());
+        let status = match (seen.method, &over, &there) {
+            ("DELETE", _, None) => 404,
+            ("DELETE", _, Some(_)) => {
+                self.drop_card(&path);
+                204
+            }
+            (_, None, Some(_)) => 403,
+            (_, Some(over), there) if there.as_ref() != Some(over) => 412,
+            _ => {
+                self.set(&path, seen.body.as_deref().unwrap());
+                if there.is_some() {
+                    204
+                } else {
+                    201
+                }
+            }
+        };
+        match fate {
+            Some(Fate::Lost) => Err(DavError::Offline),
+            Some(Fate::DoneBut(status)) => Ok(reply(status, &[], "")),
+            _ => {
+                let now = self.cards.get(&path).map(|c| c.etag.clone());
+                let etag = now.filter(|_| status < 300 && seen.method == "PUT");
+                let headers: Vec<_> = etag.iter().map(|e| ("ETag", e.as_str())).collect();
+                Ok(reply(status, &headers, ""))
+            }
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -154,27 +256,11 @@ impl Apple {
     }
 
     fn put_at(&self, path: &str, data: &str) {
-        let mut b = self.0.lock().unwrap();
-        b.version += 1;
-        let v = b.version;
-        b.removed.retain(|(p, _)| p != path);
-        b.cards.insert(
-            path.to_string(),
-            Stored {
-                data: data.to_string(),
-                etag: format!("\"e{v}\""),
-                at: v,
-            },
-        );
+        self.0.lock().unwrap().set(path, data);
     }
 
     fn remove(&self, name: &str) {
-        let mut b = self.0.lock().unwrap();
-        b.version += 1;
-        let v = b.version;
-        let path = path_of(name);
-        b.cards.remove(&path);
-        b.removed.push((path, v));
+        self.0.lock().unwrap().drop_card(&path_of(name));
     }
 
     /// A card exactly as it is now (its text and its version), to put back later.
@@ -215,6 +301,12 @@ impl Apple {
 
     fn answer(&self, seen: &Seen) -> std::result::Result<HopReply, DavError> {
         let mut b = self.0.lock().unwrap();
+        if let Some(happens) = b.meanwhile.clone() {
+            happens(&mut b, seen);
+        }
+        if b.offline {
+            return Err(DavError::Offline);
+        }
         if b.signed_out {
             return Ok(reply(401, &[], ""));
         }
@@ -270,6 +362,10 @@ impl Apple {
                     }
                     out.push_str("</D:multistatus>");
                     reply(207, &[], &out)
+                }
+                (_, Some("0")) if at_book => {
+                    b.log.push(Req::There);
+                    reply(207, &[], "<D:multistatus xmlns:D=\"DAV:\"/>")
                 }
                 _ => reply(404, &[], ""),
             },
@@ -370,7 +466,8 @@ impl Apple {
                     "<D:multistatus xmlns:D=\"DAV:\" xmlns:C=\"urn:ietf:params:xml:ns:carddav\">",
                 );
                 for href in hrefs {
-                    if b.broken.iter().any(|s| href.ends_with(s.as_str())) {
+                    let mut out_of_reach = b.broken.iter().chain(&b.silent);
+                    if out_of_reach.any(|s| href.ends_with(s.as_str())) {
                         continue;
                     }
                     match b.cards.get(&href) {
@@ -393,17 +490,26 @@ impl Apple {
             }
             "GET" => {
                 b.log.push(Req::Get(path.clone()));
+                if b.silent.iter().any(|s| path.ends_with(s.as_str())) {
+                    return Err(DavError::Offline);
+                }
                 if path == BOOK_NO_SLASH && b.lists_itself {
                     reply(400, &[], "")
                 } else if b.broken.iter().any(|s| path.ends_with(s.as_str())) {
                     reply(b.broken_status.unwrap_or(500), &[], "")
                 } else if let Some(c) = b.cards.get(&path) {
-                    reply(200, &[("ETag", &c.etag)], &c.data)
+                    let mut out = reply(200, &[("ETag", &c.etag)], &c.data);
+                    // A card whose bytes aren't UTF-8, which a `String` can't hold: this stands in.
+                    if let Some((before, after)) = c.data.split_once('\u{E000}') {
+                        out.body = [before.as_bytes(), &[0xff], after.as_bytes()].concat();
+                    }
+                    out
                 } else {
                     reply(404, &[], "")
                 }
             }
-            other => panic!("PM sent {other} to iCloud, which only reads"),
+            "PUT" | "DELETE" => return b.write(seen),
+            other => panic!("PM sent {other} to iCloud"),
         })
     }
 }
@@ -462,7 +568,8 @@ fn usual() -> Apple {
 
 struct Env {
     _dir: tempfile::TempDir,
-    store: TestStore,
+    /// Shared, so something can happen in PM while a request is out ([`Book::meanwhile`]).
+    store: Arc<TestStore>,
 }
 
 fn env() -> Env {
@@ -471,7 +578,7 @@ fn env() -> Env {
     contacts_accounts::set_sync_mode_for(&conn, ACCOUNT, Some(SyncMode::Live)).unwrap();
     Env {
         _dir: dir,
-        store: TestStore::new(conn),
+        store: Arc::new(TestStore::new(conn)),
     }
 }
 
@@ -2573,7 +2680,7 @@ async fn whatever_the_user_chooses_for_the_lists_pm_ends_up_agreeing_with_apple(
 
 #[test]
 fn nothing_here_names_a_write() {
-    // The pass and its tools only read: no write verb is sent from here, and the fake panics on one.
+    // The pass and its tools only read: what is sent goes through `outbound_icloud` and its one sender.
     let source = include_str!("pass_icloud.rs");
     let shipped = source.split("#[cfg(test)]").next().unwrap();
     for verb in ["Write::", "\"PUT\"", "\"DELETE\"", "\"PROPPATCH\""] {

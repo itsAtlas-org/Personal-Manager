@@ -88,19 +88,21 @@ pub(crate) fn esc(text: &str) -> String {
     out
 }
 
-/// Add one content line, folded at 75 octets on a character boundary, CRLF-terminated.
-fn push_folded(out: &mut String, line: &str) {
+/// Add one content line, folded at 75 octets on a character boundary and ended with `newline` (CRLF
+/// in a file PM writes; a card PM changes keeps its own).
+pub(crate) fn push_folded(out: &mut String, line: &str, newline: &str) {
     let mut width = 0;
     for c in line.chars() {
         let w = c.len_utf8();
         if width + w > 75 {
-            out.push_str("\r\n ");
+            out.push_str(newline);
+            out.push(' ');
             width = 1;
         }
         out.push(c);
         width += w;
     }
-    out.push_str("\r\n");
+    out.push_str(newline);
 }
 
 /// The `TYPE` a label may be written as, from a fixed table, per kind, in any case: the editor once
@@ -130,7 +132,7 @@ impl Writer {
             Some(g) => format!("item{g}.{name}{params}:{value}"),
             None => format!("{name}{params}:{value}"),
         };
-        push_folded(&mut self.out, &line);
+        push_folded(&mut self.out, &line, "\r\n");
     }
 
     fn next_group(&mut self) -> u32 {

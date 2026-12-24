@@ -174,7 +174,7 @@ describe("Address search settings", () => {
     const words = screen.getByText(/Places come from OpenStreetMap/).textContent;
     expect(words).toContain("That position stays in PM and is never sent to Google or Apple.");
     expect(words).toContain(
-      "The address itself is a detail like any other, sent to Google if you have turned that on.",
+      "The address itself is a detail like any other, sent to Google or iCloud if you have turned that on.",
     );
     expect(words).toContain("for the World Map when it comes");
   });

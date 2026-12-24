@@ -17,7 +17,7 @@ import {
   differingFields,
   mergeBody,
   mergeExtrasLine,
-  mergeGoogleLine,
+  mergeUpdatesLine,
 } from "../../lib/peopleMerge";
 import { describeBirthdayChoice, formatPartial } from "../../lib/partialDate";
 import type {
@@ -155,8 +155,8 @@ export function MergePeopleDialog({ a, b, onClose, onMerged }: Props) {
           {mergeExtrasLine(preview) && (
             <p className="mt-1 text-sm leading-relaxed text-ink2">{mergeExtrasLine(preview)}</p>
           )}
-          {mergeGoogleLine(preview) && (
-            <p className="mt-1 text-sm leading-relaxed text-ink2">{mergeGoogleLine(preview)}</p>
+          {mergeUpdatesLine(preview) && (
+            <p className="mt-1 text-sm leading-relaxed text-ink2">{mergeUpdatesLine(preview)}</p>
           )}
           {fields.map((f) => {
             const first = valueOf(f, people[0], today);

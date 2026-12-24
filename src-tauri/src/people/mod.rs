@@ -34,6 +34,7 @@
 
 pub mod address_format;
 pub mod card;
+pub mod deletes;
 pub mod dupes;
 pub mod export;
 pub mod fold;
@@ -42,10 +43,12 @@ pub mod import;
 pub mod meet;
 pub mod merge;
 pub mod outbox;
+pub mod pairs;
 pub mod partial_date;
 pub mod place;
 pub mod sources;
 pub mod timeline;
+pub mod unreadable;
 pub mod vcard;
 
 #[cfg(test)]
@@ -528,7 +531,7 @@ fn in_tx<T>(conn: &Connection, body: impl FnOnce(&Connection) -> Result<T>) -> R
 }
 
 /// 32 random lowercase hex characters: the cross-store identity a person is minted with.
-fn new_ident() -> Result<String> {
+pub(crate) fn new_ident() -> Result<String> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|_| refuse("rng failure"))?;
     Ok(hex::encode(bytes))
@@ -996,6 +999,26 @@ pub(crate) fn recompose_display_name(tx: &Connection, person_id: i64) -> Result<
     Ok(())
 }
 
+/// Someone PM called `was` may have another name now. With no name parts that is in the display name
+/// alone, which no merge compares, so it is noted for their contacts at Google and Apple
+/// ([`outbox::add_former_name`]): all but `by`, the link the new name came by. Called once the display
+/// name has settled.
+pub(crate) fn note_former_name(
+    tx: &Connection,
+    person_id: i64,
+    was: &str,
+    by: Option<i64>,
+) -> Result<()> {
+    let Some((display, n, _)) = stored_name_and_details(tx, person_id)? else {
+        return Ok(());
+    };
+    let parts = [&n.prefix, &n.given, &n.middle, &n.family, &n.suffix];
+    if display == was || parts.iter().any(|part| !part.is_empty()) {
+        return Ok(());
+    }
+    outbox::add_former_name(tx, person_id, was, by)
+}
+
 // --- create and update ----------------------------------------------------------------------------------
 
 /// The pin the editor picked for this row in this save, as the column's text (`None`: it picked
@@ -1136,10 +1159,22 @@ pub fn create_person(conn: &Connection, draft: &PersonDraft) -> Result<i64> {
     Ok(id)
 }
 
+/// The page edits an address as one text and drops the parts it was read from once that changes. Where
+/// the edit is one part's ([`vcard::address_parts_edited`]), the parts stay, with that one changed, or
+/// an account that holds them would be left with one line in place of them all.
+fn keep_address_parts(old: &OldDetail, d: &mut CleanDetail) {
+    if (old.kind.as_str(), d.kind.as_str()) != (KIND_ADDRESS, KIND_ADDRESS) || d.parts.is_some() {
+        return;
+    }
+    if let Some(parts) = old.parts.as_ref().and_then(Value::as_object) {
+        d.parts = vcard::address_parts_edited(parts, &old.value, &d.value).map(Value::Object);
+    }
+}
+
 /// Save a person in the caller's transaction: refuses when `updated_at` is no longer
 /// `base_updated_at` (the record moved under the editor), when the person is in Trash, and when a
-/// detail's `id` isn't one of theirs. `details` replaces the list: an id keeps its row (and the
-/// sync's `src_key` on it), a missing id deletes, no id inserts.
+/// detail's `id` isn't one of theirs. `details` replaces the list: an id keeps its row (and what the
+/// sync pairs it by, [`pairs`]), a missing id deletes, no id inserts.
 ///
 /// The display name follows spec 2.2: recomposed from the new parts when the old one was never
 /// typed (it equalled the composition of the old parts) and the draft didn't change it; a typed
@@ -1226,6 +1261,9 @@ pub fn update_person_in(
     let stamp = now(tx)?;
     for d in &mut clean.details {
         let old = d.id.and_then(|i| old_rows.iter().find(|o| o.id == i));
+        if let Some(old) = old {
+            keep_address_parts(old, d);
+        }
         let parts_changed = old.is_none_or(|o| {
             place::parts_pairs(o.parts.as_ref(), true) != place::parts_pairs(d.parts.as_ref(), true)
         });
@@ -1336,6 +1374,7 @@ pub fn update_person_in(
     }
     rekey_person(tx, id)?;
     touch_people(tx, &[id])?;
+    note_former_name(tx, id, &old_display, None)?;
     watch.finish(tx)?;
     let updated_at: String = tx.query_row(
         "SELECT updated_at FROM people WHERE id = ?1",
@@ -2051,13 +2090,15 @@ fn carriers_of(tx: &Connection, label_id: i64) -> Result<Vec<i64>> {
     Ok(rows)
 }
 
-/// Delete a label. Never deletes a person: the people who carried it just lose it. Returns how
-/// many people carried it.
+/// [`delete_label_in`] in a transaction of its own. The app's delete can be undone
+/// (`contacts_sync::label_undo`) and has one open already, so only the tests call this.
+#[cfg(test)]
 pub fn delete_label(conn: &Connection, label_id: i64) -> Result<usize> {
     in_tx(conn, |tx| delete_label_in(tx, label_id))
 }
 
-/// [`delete_label`] in the caller's transaction.
+/// Delete a label. Never deletes a person: the people who carried it just lose it. Returns how
+/// many people carried it.
 pub fn delete_label_in(tx: &Connection, label_id: i64) -> Result<usize> {
     require_transaction(tx)?;
     let carriers = carriers_of(tx, label_id)?;
@@ -2250,10 +2291,10 @@ pub fn trash_people_in(tx: &Connection, ids: &[i64], google_delete: &[i64]) -> R
             )
             .optional()?;
         let Some((owner, provider, state, has_external)) = row else {
-            return Err(refuse("That Google link isn't in PM any more."));
+            return Err(refuse("That link isn't in PM any more."));
         };
         if !owner.is_some_and(|o| people.contains(&o)) {
-            return Err(refuse("That Google link doesn't belong to these people."));
+            return Err(refuse("That link doesn't belong to these people."));
         }
         // Nothing to delete at Google for a link that never reached it (or is already handled).
         // (A vCard file's card has no account to delete at: only an account provider's link counts.)
@@ -2286,10 +2327,17 @@ pub fn restore_people_in(tx: &Connection, ids: &[i64]) -> Result<usize> {
         )?;
         if n > 0 {
             back.push(id);
-            tx.execute(
-                "UPDATE person_sources SET state = ?2 WHERE person_id = ?1 AND state = ?3",
-                params![id, STATE_LINKED, STATE_PENDING_DELETE],
-            )?;
+            let waiting: Vec<i64> = {
+                let mut stmt = tx
+                    .prepare("SELECT id FROM person_sources WHERE person_id = ?1 AND state = ?2")?;
+                let rows = stmt
+                    .query_map(params![id, STATE_PENDING_DELETE], |r| r.get(0))?
+                    .collect::<std::result::Result<_, _>>()?;
+                rows
+            };
+            for source_id in waiting {
+                deletes::call_off(tx, source_id)?;
+            }
         }
     }
     touch_people(tx, &back)?;

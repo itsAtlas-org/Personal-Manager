@@ -88,6 +88,7 @@ const waiting = (over: Partial<ContactsWaitingChanges> = {}): ContactsWaitingCha
   deletes: 0,
   labels_renamed: 0,
   labels_deleted: 0,
+  lists_new: 0,
   ...over,
 });
 
@@ -161,7 +162,7 @@ describe("an account that keeps in sync", () => {
     await show([account()]);
     fireEvent.click(screen.getByRole("switch", { name: "Send my PM changes to Google" }));
     await act(async () => {});
-    expect(ipc.contactsWaitingChanges).toHaveBeenCalledWith(ME);
+    expect(ipc.contactsWaitingChanges).toHaveBeenCalledWith("google", ME);
     expect(ipc.askContactsSendingConsent).toHaveBeenCalledWith(ME);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -174,7 +175,7 @@ describe("an account that keeps in sync", () => {
     const dialog = screen.getByRole("dialog");
     expect(
       within(dialog).getByText(
-        `12 people have changes PM hasn't sent to ${ME} yet, and 2 contacts you asked PM to delete from Google. Send them now?`,
+        `12 people have changes PM hasn't sent to ${ME} yet. You also asked PM to delete 2 contacts from Google. Send them now?`,
       ),
     ).toBeTruthy();
     // Nothing went to Google, and nothing is asked of Google, until the answer is yes.
@@ -627,7 +628,7 @@ describe("the Sync switch", () => {
     expect(screen.getByRole("dialog").textContent).toContain(
       `2 people have changes PM hasn't sent to ${ME} yet. Send them now? “Not now” turns Sync back on and leaves sending Paused.`,
     );
-    expect(ipc.contactsWaitingChanges).toHaveBeenCalledWith(ME, false);
+    expect(ipc.contactsWaitingChanges).toHaveBeenCalledWith("google", ME, false);
     expect(ipc.pauseContactsSyncing).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: answer }));
     await act(async () => {});
@@ -707,7 +708,7 @@ describe("the Lists choice", () => {
     await show([apart()]);
     await keepInSync();
     // Counted for the choice before it is made, which nothing has been told about yet.
-    expect(ipc.contactsWaitingChanges).toHaveBeenCalledWith(ME, true);
+    expect(ipc.contactsWaitingChanges).toHaveBeenCalledWith("google", ME, true);
     expect(ipc.chooseContactsLists).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog").textContent).toContain(
       `3 people have changes PM hasn't sent to ${ME} yet. Labels waiting to change in Google: 1 label renamed. Send them now? “Not now” keeps your lists in sync and leaves sending Paused.`,

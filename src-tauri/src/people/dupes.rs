@@ -63,6 +63,8 @@ pub struct DupeInput {
     distinct: HashSet<(String, String)>,
     /// Per person, the Google links on an account whose sending is On (empty when none is).
     google_links: HashMap<i64, usize>,
+    /// The same of the iCloud links.
+    icloud_links: HashMap<i64, usize>,
 }
 
 /// Read what the scan needs, with no Google account sending. Hold the DB guard for this only.
@@ -78,11 +80,15 @@ pub fn load_sending(conn: &Connection, sending: &[AcctKey]) -> Result<DupeInput>
     let distinct = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<std::result::Result<HashSet<(String, String)>, _>>()?;
-    let google_links = super::outbox::sendable_links_by_person(conn, sending)?;
+    let links = |provider: &str| {
+        let theirs = super::outbox::of_provider(sending, provider);
+        super::outbox::sendable_links_by_person(conn, &theirs)
+    };
     Ok(DupeInput {
         people,
         distinct,
-        google_links,
+        google_links: links(super::PROVIDER_GOOGLE)?,
+        icloud_links: links(super::PROVIDER_ICLOUD)?,
     })
 }
 
@@ -152,6 +158,8 @@ pub struct DupesReport {
     /// people in those pairs (each person once, even in two pairs) on an account whose sending is On
     /// now. Zero when none is sending (I-16).
     pub google_links: usize,
+    /// The same of iCloud contacts.
+    pub icloud_links: usize,
 }
 
 impl std::fmt::Debug for DupesReport {
@@ -484,10 +492,7 @@ pub fn scan(input: &DupeInput) -> DupesReport {
         .collect();
     group.sort_unstable();
     group.dedup();
-    let google_links = group
-        .iter()
-        .filter_map(|id| input.google_links.get(id))
-        .sum();
+    let links = |by: &HashMap<i64, usize>| group.iter().filter_map(|id| by.get(id)).sum();
 
     DupesReport {
         pairs,
@@ -496,7 +501,8 @@ pub fn scan(input: &DupeInput) -> DupesReport {
         skipped,
         cut_short,
         scanned: people.len(),
-        google_links,
+        google_links: links(&input.google_links),
+        icloud_links: links(&input.icloud_links),
     }
 }
 

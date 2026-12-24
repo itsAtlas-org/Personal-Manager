@@ -302,15 +302,16 @@ describe("Find on map", () => {
     });
   });
 
-  it("says a used address can go to Google, and nothing of Apple, which PM only reads", async () => {
+  it("says a used address can go to Google or iCloud, whichever is turned on", async () => {
     await show(person([detail({})]));
     fireEvent.click(screen.getByRole("combobox", { name: /on map/ }));
     await tick();
     fireEvent.mouseDown(matches()[0]);
     await tick();
     const strip = screen.getByRole("group", { name: "Pin this address" });
-    expect(strip.textContent).toContain("it is sent to Google if you have turned that on");
-    expect(strip.textContent).not.toContain("Apple");
+    expect(strip.textContent).toContain(
+      "it is sent to Google or iCloud if you have turned that on",
+    );
   });
 
   it("says a stored label as the screens do", async () => {

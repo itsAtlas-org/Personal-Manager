@@ -153,6 +153,12 @@ release remain the open post-v1 work.
     copies out of the People-API-off 403 (a Google console host, URL characters only); sign-in lives under `google_oauth_token_contacts::<email>`
     in the keychain. A dev build refuses every change unless `PM_CONTACTS_WRITE_ALLOW` names one
     Google label; run it against a throwaway account only.
+  - **Apple (iCloud) Contacts** — `icloud_accounts.rs` (the account, its app-specific password, the
+    sending switch), `dav/` (PM's own CardDAV client), `people_icloud/` (pure: a card read, a card
+    changed line by line, a new card) and, in `contacts_sync/`, `pass_icloud.rs` (reading),
+    `outbound_icloud.rs` (sending) and `icloud_io.rs`, the only code that changes a card
+    (INVARIANTS.md I-40, I-42; the same fence). The merge, the matching and the answers are Google's
+    code, by provider. A dev build changes only people in the iCloud list `PM_CONTACTS_WRITE_ALLOW` names.
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only
     indexing), `chat_summary.rs` (rolling summary), `chat_title.rs`, `chat_prefs.rs`,
     `context_budget.rs`.

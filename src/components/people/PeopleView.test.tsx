@@ -28,6 +28,7 @@ const ipc = vi.hoisted(() => ({
   unlabelPeople: vi.fn(),
   createLabel: vi.fn(),
   deleteLabel: vi.fn(),
+  undoDeleteLabel: vi.fn(),
   renameLabel: vi.fn(),
   createPerson: vi.fn(),
   getPerson: vi.fn(),
@@ -173,8 +174,9 @@ beforeEach(() => {
   ipc.deleteLabel.mockImplementation(async (labelId: number) => {
     store.labels = (store.labels as PersonLabel[]).filter((l) => l.id !== labelId);
     for (const r of store.rows as PersonRow[]) r.labels = r.labels.filter((l) => l.id !== labelId);
-    return 1;
+    return `label-${labelId}`;
   });
+  ipc.undoDeleteLabel.mockResolvedValue(undefined);
   ipc.renameLabel.mockResolvedValue(1);
   // No Google Contacts account, and Google sign-in not set up, unless a test says otherwise.
   ipc.contactsGoogleStatus.mockResolvedValue([]);
@@ -1041,16 +1043,18 @@ describe("managing labels", () => {
     expect(screen.queryByText("Deleted the label Friends.")).toBeNull();
   });
 
-  it("deletes a label with an Undo strip, and Undo puts it back on the same people, in Trash too", async () => {
-    // Cal is in Trash with the label: the list hides her, but Undo must still give it back to her.
-    const rows = store.rows as PersonRow[];
-    rows[2].labels = [{ id: 1, name: "Friends" }];
-    rows[2].trashed_at = "2026-11-20T09:00:00Z";
-    await view();
-    optionsOf("Friends");
+  /** Delete a label from its menu, once PM has read which accounts have it. */
+  async function drop(name: string) {
+    optionsOf(name);
     fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+    await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Delete label" }));
     await act(async () => {});
+  }
+
+  it("deletes a label with an Undo strip, and Undo gives the backend its token back", async () => {
+    await view();
+    await drop("Friends");
     expect(ipc.deleteLabel).toHaveBeenCalledWith(1);
     const undo = () => screen.getByRole("button", { name: "Undo: Deleted the label Friends." });
     expect(undo()).toBeTruthy();
@@ -1058,32 +1062,31 @@ describe("managing labels", () => {
 
     fireEvent.click(undo());
     await act(async () => {});
-    expect(ipc.createLabel).toHaveBeenCalledWith("Friends");
-    // The id is new (the mock hands back 9); the same two people carry it.
-    expect(ipc.labelPeople).toHaveBeenCalledWith([1, 3], 9);
+    // Who had it, and its lists elsewhere, are the backend's to put back: nothing is made anew here.
+    expect(ipc.undoDeleteLabel).toHaveBeenCalledWith("label-1");
+    expect(ipc.createLabel).not.toHaveBeenCalled();
+    expect(ipc.labelPeople).not.toHaveBeenCalled();
+  });
+
+  it("says so when a label can't be put back, and offers no Undo for one that had gone", async () => {
+    await view();
+    await drop("Friends");
+    ipc.undoDeleteLabel.mockRejectedValueOnce("That label can't be put back any more.");
+    fireEvent.click(screen.getByRole("button", { name: "Undo: Deleted the label Friends." }));
+    await act(async () => {});
+    expect(screen.getByText("That label can't be put back any more.")).toBeTruthy();
+
+    ipc.deleteLabel.mockResolvedValueOnce(null);
+    await drop("Climbing");
+    expect(screen.getByText("Deleted the label Climbing.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
   });
 
   it("leaves the label filter when the label it was showing is deleted", async () => {
     await view();
     await pickFilter("Friends");
-    optionsOf("Friends");
-    fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete label" }));
-    await act(async () => {});
+    await drop("Friends");
     expect(names()).toHaveLength(4);
-  });
-
-  it("puts the label on whoever carries the name now, when it was made again before Undo", async () => {
-    await view();
-    optionsOf("Friends");
-    fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete label" }));
-    await act(async () => {});
-    ipc.createLabel.mockRejectedValueOnce("You already have a label with that name.");
-    store.labels = [{ id: 12, uid: "l12".padEnd(32, "0"), name: "friends", people: 0 }];
-    fireEvent.click(screen.getByRole("button", { name: "Undo: Deleted the label Friends." }));
-    await act(async () => {});
-    expect(ipc.labelPeople).toHaveBeenCalledWith([1], 12);
   });
 });
 

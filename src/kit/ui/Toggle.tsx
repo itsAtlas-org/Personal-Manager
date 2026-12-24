@@ -24,6 +24,9 @@ interface ToggleBaseProps {
   checked: boolean;
   onChange: (next: boolean) => void;
   disabled?: boolean;
+  /** What it asked for is on its way: it says it's unavailable (`aria-disabled`) and a press does
+   *  nothing, but it isn't `disabled`, which would drop the focus of the switch just pressed. */
+  busy?: boolean;
   /** Native tooltip — used to explain why a disabled switch is unavailable. */
   title?: string;
   className?: string;
@@ -44,6 +47,7 @@ export function Toggle({
   onChange,
   ariaLabel,
   disabled,
+  busy,
   title,
   className,
   id,
@@ -61,10 +65,13 @@ export function Toggle({
       aria-describedby={ariaDescribedBy}
       title={title}
       disabled={disabled}
-      onClick={() => onChange(!checked)}
+      aria-disabled={busy || undefined}
+      onClick={() => {
+        if (!busy) onChange(!checked);
+      }}
       className={cn(
         "inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center bg-transparent",
-        disabled && "cursor-not-allowed opacity-50",
+        (disabled || busy) && "cursor-not-allowed opacity-50",
         className,
       )}
     >

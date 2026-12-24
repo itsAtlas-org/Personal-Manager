@@ -67,28 +67,52 @@ export function groupPairs(report: DupesReport): { identical: DupePair[]; rest: 
 }
 
 /** The "Nothing differs" preview line: "12 pairs merge with nothing lost. 4 are left for you." When
- *  Google contacts would be updated by it (`googleLinks`, counted in Rust for the accounts that are
- *  sending), it says so too (I-16: a send to Google is confirmed). */
-export function nothingDiffersLine(identical: number, rest: number, googleLinks = 0): string {
+ *  Google or iCloud contacts would be updated by it (counted in Rust for the accounts that are
+ *  sending), it says so too (I-16: a send is confirmed). */
+export function nothingDiffersLine(
+  identical: number,
+  rest: number,
+  googleLinks = 0,
+  icloudLinks = 0,
+): string {
   const lost = `${identical === 1 ? "1 pair merges" : `${identical} pairs merge`} with nothing lost.`;
   const left = rest === 1 ? "1 is left for you." : `${rest} are left for you.`;
-  return googleLinks > 0 ? `${lost} ${left} ${updatedWords(googleLinks)}` : `${lost} ${left}`;
+  return googleLinks + icloudLinks > 0
+    ? `${lost} ${left} ${updatedWords(googleLinks, icloudLinks)}`
+    : `${lost} ${left}`;
 }
 
-/** "1 Google contact will be updated to match." / "3 Google contacts will be updated to match." */
-function updatedWords(n: number): string {
-  return `${n === 1 ? "1 Google contact" : `${n} Google contacts`} will be updated to match.`;
+/** "1 Google contact" / "3 iCloud contacts". */
+const contactsOfWords = (n: number, place: string) =>
+  `${n} ${place} ${n === 1 ? "contact" : "contacts"}`;
+
+/** "3 Google contacts will be updated to match." / "1 Google contact and 2 iCloud contacts will be
+ *  updated to match." */
+function updatedWords(google: number, icloud: number): string {
+  const said = [
+    google > 0 && contactsOfWords(google, "Google"),
+    icloud > 0 && contactsOfWords(icloud, "iCloud"),
+  ].filter(Boolean);
+  return `${said.join(" and ")} will be updated to match.`;
 }
 
-/** What the merge dialog says about Google, or null when sending is off or neither person is linked:
- *  the spec's "Both Google contacts will be updated to match." for two, the count for more, and
- *  "Its Google contact…" for one (a send is confirmed whatever its size). The changes themselves go
- *  only after the Undo strip has gone. */
-export function mergeGoogleLine(p: PeopleMergePreview): string | null {
-  if (p.google_links <= 0) return null;
-  if (p.google_links === 1) return "Its Google contact will be updated to match.";
-  if (p.google_links === 2) return "Both Google contacts will be updated to match.";
-  return updatedWords(p.google_links);
+/** What the merge dialog says about Google and iCloud, or null when sending is off or neither person
+ *  is linked: the spec's "Both Google contacts will be updated to match." for two, the count for
+ *  more, and "Its Google contact…" for one (a send is confirmed whatever its size). The changes
+ *  themselves go only after the Undo strip has gone. */
+export function mergeUpdatesLine(p: PeopleMergePreview): string | null {
+  const total = p.google_links + p.icloud_links;
+  if (total <= 0) return null;
+  if (p.google_links === 1 && p.icloud_links === 1) {
+    return "Its Google and iCloud contacts will be updated to match.";
+  }
+  if (p.google_links > 0 && p.icloud_links > 0) {
+    return updatedWords(p.google_links, p.icloud_links);
+  }
+  const place = p.google_links > 0 ? "Google" : "iCloud";
+  if (total === 1) return `Its ${place} contact will be updated to match.`;
+  if (total === 2) return `Both ${place} contacts will be updated to match.`;
+  return updatedWords(p.google_links, p.icloud_links);
 }
 
 /** The hidden-pairs line: "2 pairs you said aren't the same person are hidden." */

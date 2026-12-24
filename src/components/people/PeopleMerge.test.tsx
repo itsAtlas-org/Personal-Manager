@@ -116,6 +116,7 @@ function report(over: Partial<DupesReport> = {}): DupesReport {
     cut_short: false,
     scanned: 5,
     google_links: 0,
+    icloud_links: 0,
     ...over,
   };
 }
@@ -192,6 +193,7 @@ beforeEach(() => {
     projects: 0,
     sources: 1,
     google_links: 0,
+    icloud_links: 0,
     differs: NO_DIFF,
     lossless: true,
   });
@@ -488,6 +490,7 @@ describe("the merge dialog", () => {
       projects: 0,
       sources: 1,
       google_links: 0,
+      icloud_links: 0,
       differs: NO_DIFF,
       lossless: true,
     });
@@ -509,6 +512,7 @@ describe("the merge dialog", () => {
       projects: 0,
       sources: google_links,
       google_links,
+      icloud_links: 0,
       differs: NO_DIFF,
       lossless: true,
     });
@@ -534,6 +538,7 @@ describe("the merge dialog", () => {
       // Two links, but no account is sending: Rust counted none.
       sources: 2,
       google_links: 0,
+      icloud_links: 0,
       differs: NO_DIFF,
       lossless: true,
     });
@@ -551,6 +556,7 @@ describe("the merge dialog", () => {
       projects: 0,
       sources: 0,
       google_links: 0,
+      icloud_links: 0,
       differs: { name: false, birthday: true, met: false, notes: true },
       lossless: false,
     });
@@ -572,6 +578,7 @@ describe("the merge dialog", () => {
       projects: 0,
       sources: 0,
       google_links: 0,
+      icloud_links: 0,
       differs: { name: false, birthday: true, met: false, notes: false },
       lossless: false,
     });
@@ -600,6 +607,7 @@ describe("the merge dialog", () => {
       projects: 0,
       sources: 0,
       google_links: 0,
+      icloud_links: 0,
       differs: { name: false, birthday: true, met: false, notes: true },
       lossless: false,
     });

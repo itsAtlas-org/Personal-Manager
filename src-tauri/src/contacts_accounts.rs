@@ -610,6 +610,25 @@ pub fn sending_status(
     calendar_editing::status_with(choice, token_scope, google::CONTACTS_SCOPE)
 }
 
+/// [`sending_status`] by the account's own provider. Apple's password has no scopes to ask for: it
+/// could always change contacts, so sending there is a switch of PM's own, and two things decide it,
+/// the mode and the choice. Off until the user turns it on.
+pub fn sending_status_for(
+    provider: &str,
+    mode: Option<SyncMode>,
+    choice: Option<Choice>,
+    token_scope: Option<&str>,
+) -> SendingStatus {
+    if provider == crate::people::PROVIDER_GOOGLE {
+        return sending_status(mode, choice, token_scope);
+    }
+    match (mode, choice) {
+        (Some(SyncMode::Live), Some(Choice::On)) => SendingStatus::On,
+        (Some(SyncMode::Live), Some(Choice::Paused)) => SendingStatus::Paused,
+        _ => SendingStatus::Off,
+    }
+}
+
 /// Classify a finished consent from the scopes Google `granted` and the address it signed in as
 /// (`None` when it couldn't be read, which only happens without the read scope): the calendar's rule
 /// ([`calendar_editing::classify_consent`]) over Contacts' scopes. `expected` is the account the user
@@ -944,13 +963,12 @@ impl AccountsRead {
         let mode = self.modes.get(key).copied();
         let scope = token.clone().flatten().flatten();
         ContactsAccount {
-            // Google's rule judges Google's scope. Apple's sending is PM's own switch and doesn't
-            // exist yet, so an Apple account reads Off, never "needs permission".
-            sending: if key.provider == crate::people::PROVIDER_GOOGLE {
-                sending_status(mode, self.choices.get(key).copied(), scope.as_deref())
-            } else {
-                SendingStatus::Off
-            },
+            sending: sending_status_for(
+                &key.provider,
+                mode,
+                self.choices.get(key).copied(),
+                scope.as_deref(),
+            ),
             signed_in: matches!(token, Some(Some(_))),
             needs_reconnect: matches!(token, Some(None)),
             mode,

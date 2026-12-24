@@ -6,11 +6,12 @@
 //! finding the address books and the calendar home ([`discover`]), reading the cards and event
 //! files a listing named ([`items`]) and going on without one Apple never gives ([`unread`]).
 //!
-//! **Reads only.** PROPFIND, REPORT and GET; sending a change to iCloud arrives later as a separately
-//! named function that only the iCloud contacts sender may call, and the contacts write fence
-//! (`scripts/check-contacts-write-fence.mjs`) keeps this module off every model path, a mod and the
-//! MCP server (INVARIANTS.md I-40, I-42). The password reaches the network in one place, the real
-//! transport in `client.rs`, and only to `https://*.icloud.com:443`.
+//! **One function changes anything**: [`Client::write_to_icloud`] (PUT and DELETE), which only the
+//! iCloud contacts sender (`contacts_sync/icloud_io.rs`) may name. Everything else here reads
+//! (PROPFIND, REPORT and GET). The contacts write fence (`scripts/check-contacts-write-fence.mjs`) holds
+//! both, and keeps this module off every model path, a mod and the MCP server (INVARIANTS.md I-40,
+//! I-42). The password reaches the network in one place, the real transport in `client.rs`, and only to
+//! `https://*.icloud.com:443`.
 
 pub mod client;
 pub mod discover;

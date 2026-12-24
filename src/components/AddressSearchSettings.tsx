@@ -144,8 +144,8 @@ export function AddressSearchSettings() {
         <p>
           Places come from OpenStreetMap. PM keeps the map position of a place you pick, for the
           World Map when it comes. That position stays in PM and is never sent to Google or Apple.
-          The address itself is a detail like any other, sent to Google if you have turned that on.
-          Turning this off hides every Find button; the address boxes work as plain text.{" "}
+          The address itself is a detail like any other, sent to Google or iCloud if you have turned
+          that on. Turning this off hides every Find button; the address boxes work as plain text.{" "}
           {SEARCH_CREDIT}.
         </p>
       </SectionInfo>

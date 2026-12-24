@@ -7,7 +7,7 @@
 //! is sent that nobody asked for, and nobody loses a label nobody took off them. At the end, a random
 //! story of both sides, with fixed seeds. Every person is invented.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -31,22 +31,26 @@ use crate::people_google::plan::{RequestPlan, Verb};
 
 // --- a Google that remembers ---------------------------------------------------------------------------
 
-struct Group {
-    id: String,
-    name: String,
+pub(super) struct Group {
+    pub(super) id: String,
+    pub(super) name: String,
     etag: u64,
-    deleted: bool,
+    pub(super) deleted: bool,
     /// When it last changed, on Google's clock.
     at: u64,
 }
 
-struct Contact {
-    n: u32,
-    given: String,
-    notes: String,
+pub(super) struct Contact {
+    pub(super) n: u32,
+    pub(super) given: String,
+    /// Their whole name as one text, in place of the parts.
+    pub(super) shown: Option<String>,
+    pub(super) notes: String,
     starred: bool,
-    groups: BTreeSet<String>,
-    uid: Option<String>,
+    pub(super) groups: BTreeSet<String>,
+    pub(super) uid: Option<String>,
+    /// Their emails as Google holds them, whatever PM doesn't model included; `None` for the usual one.
+    pub(super) mails: Option<Value>,
     etag: u64,
     at: u64,
 }
@@ -60,8 +64,14 @@ impl Contact {
             &format!("p{}@example.org", self.n),
         );
         p["metadata"]["sources"][0]["etag"] = json!(format!("e{}-{}", self.n, self.etag));
+        if let Some(shown) = &self.shown {
+            p["names"] = json!([{ "unstructuredName": shown }]);
+        }
         if !self.notes.is_empty() {
             p["biographies"] = json!([{ "value": self.notes, "contentType": "TEXT_PLAIN" }]);
+        }
+        if let Some(mails) = &self.mails {
+            p["emailAddresses"] = mails.clone();
         }
         if let Some(uid) = &self.uid {
             p["clientData"] = json!([{ "key": "pm.uid", "value": uid }]);
@@ -80,15 +90,15 @@ impl Contact {
 }
 
 #[derive(Default)]
-struct World {
+pub(super) struct World {
     clock: u64,
-    groups: Vec<Group>,
-    contacts: Vec<Contact>,
+    pub(super) groups: Vec<Group>,
+    pub(super) contacts: Vec<Contact>,
     /// Tokens from before this moment have expired, the people's and the groups'.
     people_from: u64,
     groups_from: u64,
     /// Whether deleting a group changes its members' own versions.
-    delete_moves_members: bool,
+    pub(super) delete_moves_members: bool,
     /// The network goes at this request (counted from the last [`Google::cut`]), and stays gone.
     /// `true`: the request arrived all the same and only its answer was lost.
     cut: Option<(usize, bool)>,
@@ -105,11 +115,11 @@ impl World {
         self.clock
     }
 
-    fn contact(&mut self, n: u32) -> &mut Contact {
+    pub(super) fn contact(&mut self, n: u32) -> &mut Contact {
         self.contacts.iter_mut().find(|c| c.n == n).unwrap()
     }
 
-    fn change(&mut self, n: u32, f: impl FnOnce(&mut Contact)) {
+    pub(super) fn change(&mut self, n: u32, f: impl FnOnce(&mut Contact)) {
         let at = self.tick();
         let c = self.contact(n);
         f(c);
@@ -117,7 +127,7 @@ impl World {
         c.at = at;
     }
 
-    fn put_group(&mut self, id: &str, name: &str) {
+    pub(super) fn put_group(&mut self, id: &str, name: &str) {
         let at = self.tick();
         match self.groups.iter_mut().find(|g| g.id == id) {
             Some(g) => {
@@ -135,7 +145,7 @@ impl World {
         }
     }
 
-    fn drop_group(&mut self, id: &str) {
+    pub(super) fn drop_group(&mut self, id: &str) {
         let at = self.tick();
         let g = self.groups.iter_mut().find(|g| g.id == id).unwrap();
         g.deleted = true;
@@ -241,6 +251,15 @@ impl World {
                 self.drop_group(&id);
                 (200, json!({}))
             }
+            (Verb::Delete, person) => {
+                let n = person
+                    .trim_start_matches("people/c")
+                    .trim_end_matches(":deleteContact");
+                let n: u32 = n.parse().expect("a contact to delete");
+                self.tick();
+                self.contacts.retain(|c| c.n != n);
+                (200, json!({}))
+            }
             (Verb::Get, "people/me/connections") => {
                 let since = token("syncToken");
                 if since.is_some_and(|t| t < self.people_from) {
@@ -269,15 +288,23 @@ impl World {
                 let made = Contact {
                     n,
                     given: body["names"][0]["givenName"].as_str().unwrap().into(),
-                    notes: String::new(),
+                    shown: None,
+                    notes: body["biographies"][0]["value"]
+                        .as_str()
+                        .unwrap_or("")
+                        .into(),
                     starred: false,
                     groups: BTreeSet::new(),
                     uid: body["clientData"][0]["value"].as_str().map(str::to_string),
+                    mails: body.get("emailAddresses").cloned(),
                     etag: 1,
                     at,
                 };
                 self.contacts.push(made);
-                self.write_members(n, &body);
+                if !self.write_members(n, &body) {
+                    self.contacts.pop();
+                    return (400, error_body(400, "INVALID_ARGUMENT", "badRequest"));
+                }
                 (200, self.contact(n).json())
             }
             (_, person) => {
@@ -300,6 +327,14 @@ impl World {
                     self.change(n, |c| {
                         if let Some(notes) = body.get("biographies") {
                             c.notes = notes[0]["value"].as_str().unwrap_or("").into();
+                        }
+                        if let Some(mails) = body.get("emailAddresses") {
+                            c.mails = Some(mails.clone());
+                        }
+                        if let Some(names) = body.get("names") {
+                            let text = |key: &str| names[0][key].as_str().map(str::to_string);
+                            c.shown = text("unstructuredName");
+                            c.given = text("givenName").unwrap_or_default();
                         }
                     });
                 }
@@ -335,38 +370,54 @@ impl World {
 }
 
 #[derive(Default)]
-struct Google(Mutex<World>);
+pub(super) struct Google(Mutex<World>);
 
 impl Google {
-    fn with<T>(&self, f: impl FnOnce(&mut World) -> T) -> T {
+    pub(super) fn with<T>(&self, f: impl FnOnce(&mut World) -> T) -> T {
         f(&mut self.0.lock().unwrap())
     }
 
+    /// The wire to it, for a pass with nothing happening meanwhile.
+    pub(super) fn wire(&self) -> Wire<'_> {
+        self.wire_at(None)
+    }
+
+    /// The same, with something happening as the nth request is answered.
+    pub(super) fn wire_at<'a>(&'a self, at: Option<(usize, &'a (dyn Fn() + Sync))>) -> Wire<'a> {
+        Wire {
+            google: self,
+            at,
+            asked: AtomicUsize::new(0),
+        }
+    }
+
     /// The network goes at the `n`th request from now (see [`World::cut`]); `None` brings it back.
-    fn cut(&self, at: Option<(usize, bool)>) {
+    pub(super) fn cut(&self, at: Option<(usize, bool)>) {
         self.with(|w| {
             w.asked = 0;
             w.cut = at;
         });
     }
 
-    fn person(&self, n: u32, given: &str, groups: &[&str]) {
+    pub(super) fn person(&self, n: u32, given: &str, groups: &[&str]) {
         self.with(|w| {
             let at = w.tick();
             w.contacts.push(Contact {
                 n,
                 given: given.into(),
+                shown: None,
                 notes: String::new(),
                 starred: false,
                 groups: groups.iter().map(|g| g.to_string()).collect(),
                 uid: None,
+                mails: None,
                 etag: 1,
                 at,
             });
         });
     }
 
-    fn flip(&self, n: u32, group: &str) {
+    pub(super) fn flip(&self, n: u32, group: &str) {
         self.with(|w| {
             w.change(n, |c| {
                 if !c.groups.remove(group) {
@@ -377,7 +428,7 @@ impl Google {
     }
 
     /// Who is in the group named so, by number; `None` when there is no such group.
-    fn members(&self, name: &str) -> Option<Vec<u32>> {
+    pub(super) fn members(&self, name: &str) -> Option<Vec<u32>> {
         self.with(|w| {
             let id = w.groups.iter().find(|g| !g.deleted && g.name == name)?;
             let id = id.id.clone();
@@ -399,14 +450,14 @@ impl Google {
     }
 
     /// The changes PM asked for since the last look.
-    fn writes(&self) -> Vec<String> {
+    pub(super) fn writes(&self) -> Vec<String> {
         self.with(|w| std::mem::take(&mut w.writes))
     }
 }
 
 /// The wire to that Google. `at` runs something just before the nth request is answered, as when the
 /// user acts while a pass is running.
-struct Wire<'a> {
+pub(super) struct Wire<'a> {
     google: &'a Google,
     at: Option<(usize, &'a (dyn Fn() + Sync))>,
     asked: AtomicUsize,
@@ -454,6 +505,8 @@ struct Env {
     _dir: tempfile::TempDir,
     store: TestStore,
     google: Google,
+    /// How many minutes from now its passes run.
+    later: AtomicUsize,
 }
 
 /// An account in sync, sending unless `sending` is false, with nothing in it.
@@ -467,6 +520,7 @@ fn empty_env(sending: bool) -> Env {
         _dir: dir,
         store: TestStore::new(conn),
         google: Google::default(),
+        later: AtomicUsize::new(0),
     }
 }
 
@@ -514,12 +568,10 @@ impl Env {
     }
 
     async fn pass_with(&self, full: bool, at: Option<(usize, &(dyn Fn() + Sync))>) -> End {
-        let wire = Wire {
-            google: &self.google,
-            at,
-            asked: AtomicUsize::new(0),
-        };
-        sync_account(&self.store, &wire, ACCOUNT, &ctl(full)).await
+        let wire = self.google.wire_at(at);
+        let mut ctl = ctl(full);
+        ctl.now += chrono::Duration::minutes(self.later.load(Ordering::SeqCst) as i64);
+        sync_account(&self.store, &wire, ACCOUNT, &ctl).await
     }
 
     /// Passes until one has nothing left to do.
@@ -804,6 +856,27 @@ async fn a_group_delete_google_refuses_stays_owed_and_the_label_stays_deleted() 
     env.quiet().await;
     assert_eq!(env.google.members("Relatives"), None);
     assert_eq!(env.waiting(), Waiting::default());
+}
+
+/// A label deleted, and someone who was on it deleted from Google too, before either is sent. The group
+/// goes with its members' versions, so the contact goes first: what PM itself moved is no change to
+/// ask the user about.
+#[tokio::test]
+async fn someone_deleted_with_their_label_goes_without_a_question() {
+    let env = env(true).await;
+    env.google.with(|w| w.delete_moves_members = true);
+    let alex = env.person(1);
+    let source = env.run(|c| {
+        let sql = "SELECT id FROM person_sources WHERE external_id = 'people/c1'";
+        c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap()
+    });
+    env.delete_label("Family");
+    env.run(|c| people::trash_people(c, &[alex], &[source]).unwrap());
+    assert_eq!(env.pass().await.stop, None);
+    let gone = ["DELETE people/c1:deleteContact", "DELETE contactGroups/f"];
+    assert_eq!(env.google.writes(), gone);
+    assert!(env.run(|c| super::status::changes(c, None).unwrap().is_empty()));
+    env.quiet().await;
 }
 
 // --- a list deleted at Google -----------------------------------------------------------------------------
@@ -1104,6 +1177,576 @@ async fn a_rename_in_pm_and_a_removal_at_google_both_stand() {
     assert_eq!(env.google.members("Relatives"), Some(vec![1]));
 }
 
+// --- what the user does while a write is out ---------------------------------------------------------------
+
+impl Env {
+    /// Save someone the way the page does.
+    fn save(&self, id: i64, f: impl FnOnce(&mut people::PersonDraft)) {
+        self.run(|c| {
+            let p = people::get_person(c, id).unwrap();
+            let mut draft = super::write_tests::draft_of(&p);
+            f(&mut draft);
+            people::update_person(c, id, &draft, &p.updated_at).unwrap();
+        });
+    }
+
+    fn new_person(&self, given: &str, mail: &str) -> i64 {
+        self.run(|c| {
+            let draft = people::PersonDraft {
+                given_name: given.into(),
+                family_name: "Example".into(),
+                details: vec![people::DetailDraft {
+                    kind: "email".into(),
+                    value: mail.into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            people::create_person(c, &draft).unwrap()
+        })
+    }
+
+    fn merge(&self, into: i64, from: i64) {
+        self.run(|c| {
+            let choices = people::merge::MergeChoices {
+                name: Some(people::merge::Side::Survivor),
+                ..Default::default()
+            };
+            people::merge::merge_people(c, into, from, &choices).unwrap();
+        });
+    }
+
+    fn count(&self, sql: &str) -> i64 {
+        self.run(|c| c.query_row(sql, [], |r| r.get(0)).unwrap())
+    }
+}
+
+/// An email edited again while its first edit, or the create it goes with, is on its way is that email
+/// still, and keeps what Google holds of it that PM has no word for.
+#[tokio::test]
+async fn an_email_edited_again_while_a_write_is_out_is_the_same_email() {
+    let odd = |mail: &str| json!([{ "value": mail, "type": "home", "displayName": "At home" }]);
+    let env = env(true).await;
+    let alex = env.person(1);
+    env.google
+        .with(|w| w.change(1, |c| c.mails = Some(odd("a@example.org"))));
+    env.quiet().await;
+    let mail = |id: i64, to: &str| {
+        env.save(id, |d| {
+            let mail = d.details.iter_mut().find(|d| d.kind == "email");
+            mail.unwrap().value = to.into();
+        });
+    };
+    mail(alex, "b@example.org");
+    // The groups, the contact read, and the change: as that is answered.
+    let act = || mail(alex, "c@example.org");
+    env.pass_with(false, Some((2, &act))).await;
+    assert_eq!(env.google.writes().len(), 1);
+    env.quiet().await;
+    let there = env.google.with(|w| w.contact(1).mails.clone());
+    assert_eq!(there, Some(odd("c@example.org")));
+
+    let dee = env.new_person("Dee", "d@example.org");
+    env.tx(|c| super::answers::add_people(c, &[dee], ACCOUNT));
+    let act = || mail(dee, "e@example.org");
+    env.pass_with(false, Some((1, &act))).await;
+    // Google adds something of its own to the email it was made with.
+    let n = env.google.with(|w| {
+        let n = w.contacts.iter().find(|c| c.given == "Dee").unwrap().n;
+        assert!(w.contact(n).mails.as_ref().unwrap()[0]["value"] == json!("d@example.org"));
+        w.change(n, |c| c.mails = Some(odd("d@example.org")));
+        n
+    });
+    env.quiet().await;
+    let there = env.google.with(|w| w.contact(n).mails.clone());
+    let there = there.unwrap();
+    assert_eq!(there.as_array().unwrap().len(), 1);
+    assert_eq!(
+        (&there[0]["value"], &there[0]["displayName"]),
+        (&json!("e@example.org"), &json!("At home"))
+    );
+}
+
+/// Someone whose create Google never answered, or is still to answer, is merged into someone else: they
+/// are one person in PM however it came out, with the contact Google made, and never a second one.
+#[tokio::test]
+async fn merging_someone_on_their_way_to_google_doubles_nobody() {
+    #[derive(Debug, PartialEq)]
+    enum How {
+        /// The answer is lost, and the merge comes after.
+        Lost,
+        /// The merge comes while the request is out, and the answer arrives.
+        Meanwhile,
+        /// The same, and Google turns the request away.
+        Refused,
+    }
+    for (how, has_one) in [
+        (How::Lost, true),
+        (How::Lost, false),
+        (How::Meanwhile, true),
+        (How::Meanwhile, false),
+        (How::Refused, true),
+    ] {
+        let what = format!("{how:?}, has one {has_one}");
+        let env = env(true).await;
+        let dee = env.new_person("Dee", "d@example.org");
+        env.tx(|c| super::answers::add_people(c, &[dee], ACCOUNT));
+        let into = if has_one {
+            env.person(1)
+        } else {
+            env.new_person("Ann", "n@example.org")
+        };
+        // The groups, then the create.
+        match how {
+            How::Lost => {
+                env.google.cut(Some((1, true)));
+                env.pass().await;
+                env.google.cut(None);
+                env.merge(into, dee);
+            }
+            _ => {
+                if how == How::Refused {
+                    let refuse = Some(("POST people:createContact", 429, "rateLimitExceeded"));
+                    env.google.with(|w| w.refuse = refuse);
+                }
+                let act = || env.merge(into, dee);
+                let end = env.pass_with(false, Some((1, &act))).await;
+                let stop = (how == How::Refused).then_some(Stop::Busy);
+                assert_eq!(end.stop, stop, "{what}");
+                env.google.with(|w| w.refuse = None);
+            }
+        }
+        env.quiet().await;
+        env.google.expire(true, true);
+        env.quiet().await;
+        let made = usize::from(how != How::Refused);
+        let contacts = env.google.with(|w| w.contacts.len());
+        assert_eq!(contacts, 3 + made, "{what}");
+        let people = 3 + i64::from(!has_one);
+        assert_eq!(env.count("SELECT COUNT(*) FROM people"), people, "{what}");
+        let links = "SELECT COUNT(*) FROM person_sources WHERE state = 'linked' AND person_id = ";
+        let links = env.count(&format!("{links}{into}"));
+        assert_eq!(links as usize, made + usize::from(has_one), "{what}");
+        let rows = env.count("SELECT COUNT(*) FROM person_sources");
+        assert_eq!(rows as usize, 3 + made, "{what}");
+        assert_eq!(env.marked(), 0, "{what}");
+    }
+}
+
+impl Env {
+    fn switch(&self, id: i64, on: bool) {
+        self.tx(|c| super::answers::switch_person(c, id, ACCOUNT, on, false));
+    }
+
+    /// Dee, whose create Google took without PM hearing so.
+    async fn unheard(&self) -> i64 {
+        let dee = self.new_person("Dee", "d@example.org");
+        self.tx(|c| super::answers::add_people(c, &[dee], ACCOUNT));
+        // The groups, then the create.
+        self.google.cut(Some((1, true)));
+        self.pass().await;
+        self.google.cut(None);
+        assert_eq!(self.google.with(|w| w.contacts.len()), 4);
+        dee
+    }
+
+    /// The create went out so many minutes ago.
+    fn sent_ago(&self, minutes: i64) {
+        let at = (Utc::now() - chrono::Duration::minutes(minutes)).to_rfc3339();
+        let sql = "UPDATE person_sources SET synced_at = ?1 WHERE external_id IS NULL";
+        self.run(|c| c.execute(sql, [at]).unwrap());
+    }
+
+    fn mails_of(&self, id: i64) -> Vec<String> {
+        self.run(|c| {
+            let sql = "SELECT value FROM person_details WHERE person_id = ?1 AND kind = 'email' \
+                        ORDER BY value";
+            let mut stmt = c.prepare(sql).unwrap();
+            let rows = stmt.query_map([id], |r| r.get(0)).unwrap();
+            rows.map(|r| r.unwrap()).collect()
+        })
+    }
+}
+
+/// Someone is switched off and on again, by their record or by adding them, while PM is waiting to hear
+/// what became of their create. It is that create PM goes on looking for: one contact, one person, and what
+/// was edited meanwhile. Only once Google has shown everything it has, without it, is it sent again.
+#[tokio::test]
+async fn someone_off_and_on_while_their_create_is_unanswered_is_not_made_twice() {
+    for added in [false, true] {
+        for merged in [false, true] {
+            let env = env(true).await;
+            let dee = env.unheard().await;
+            env.switch(dee, false);
+            let mut who = dee;
+            if merged {
+                who = env.new_person("Ann", "n@example.org");
+                env.merge(who, dee);
+            }
+            if added {
+                let n = env.tx(|c| super::answers::add_people(c, &[who], ACCOUNT));
+                assert_eq!(n, 1);
+            } else {
+                env.switch(who, true);
+            }
+            env.pass().await;
+            let what = format!("added {added}, merged {merged}");
+            assert_eq!(env.google.with(|w| w.contacts.len()), 4, "{what}");
+            env.sent_ago(20);
+            env.quiet().await;
+            assert_eq!(env.google.with(|w| w.contacts.len()), 4, "{what}");
+            assert_eq!(env.count("SELECT COUNT(*) FROM people"), 4, "{what}");
+            let links = env.count("SELECT COUNT(*) FROM person_sources WHERE state = 'linked'");
+            assert_eq!((links, env.marked()), (4, 0), "{what}");
+        }
+    }
+
+    // It never got there, and a whole listing has said so.
+    let env = env(true).await;
+    let dee = env.unheard().await;
+    env.google.with(|w| w.contacts.retain(|c| c.given != "Dee"));
+    env.switch(dee, false);
+    env.sent_ago(20);
+    assert_eq!(env.pass_with(true, None).await.stop, None);
+    env.switch(dee, true);
+    env.quiet().await;
+    let dees = |w: &mut World| w.contacts.iter().filter(|c| c.given == "Dee").count();
+    assert_eq!(env.google.with(dees), 1);
+    assert_eq!(env.count("SELECT COUNT(*) FROM people"), 4);
+}
+
+/// An email changed at Google before PM finds the contact it made is one email with a question, not two on
+/// both sides.
+#[tokio::test]
+async fn an_email_changed_at_google_while_a_create_is_unheard_is_asked_about() {
+    for off_meanwhile in [false, true] {
+        let env = env(true).await;
+        let dee = env.unheard().await;
+        env.google.with(|w| {
+            let n = w.contacts.iter().find(|c| c.given == "Dee").unwrap().n;
+            let mail = json!([{ "value": "there@example.org" }]);
+            w.change(n, |c| c.mails = Some(mail));
+        });
+        if off_meanwhile {
+            // Found while Dee is off: only its id is noted.
+            env.switch(dee, false);
+            env.quiet().await;
+            env.switch(dee, true);
+        }
+        env.quiet().await;
+        env.google.writes();
+        assert_eq!(env.mails_of(dee), ["d@example.org"], "{off_meanwhile}");
+        let open = env.run(|c| super::status::changes(c, None).unwrap());
+        let [super::status::ChangeItem::Conflicts {
+            source_id,
+            conflicts,
+            ..
+        }] = &open[..]
+        else {
+            panic!("one question");
+        };
+        assert_eq!(conflicts.len(), 1);
+        assert_eq!(conflicts[0].google["value"], "there@example.org");
+        let which = super::answers::ConflictRef {
+            field: "email".into(),
+            item_key: conflicts[0].item_key.clone(),
+            attribute: None,
+        };
+        // Edited while the question is open, PM's is still the one it is about.
+        env.save(dee, |d| d.details[0].value = "mine@example.org".into());
+        env.quiet().await;
+        assert_eq!(env.google.writes(), [""; 0]);
+        let keep = super::answers::ConflictAnswer::KeepPm;
+        env.tx(|c| super::answers::answer_conflict(c, *source_id, &which, keep));
+        env.quiet().await;
+        assert_eq!(env.mails_of(dee), ["mine@example.org"]);
+        let there = env.google.with(|w| {
+            let dee = w.contacts.iter().find(|c| c.given == "Dee").unwrap();
+            dee.mails.clone().unwrap()
+        });
+        assert_eq!(there.as_array().unwrap().len(), 1);
+        assert_eq!(there[0]["value"], "mine@example.org");
+    }
+}
+
+/// Someone kept at Google when they were to be deleted has their contact back when they are added again.
+#[tokio::test]
+async fn adding_someone_who_was_kept_at_google_gives_them_their_contact_back() {
+    let env = env(true).await;
+    let alex = env.person(1);
+    env.tx(|c| super::answers::switch_person(c, alex, ACCOUNT, false, true));
+    env.google
+        .with(|w| w.change(1, |c| c.notes = "Changed".into()));
+    env.pass().await;
+    let source = env.count("SELECT id FROM person_sources WHERE external_id = 'people/c1'");
+    let keep = super::answers::ChangedDeleteAnswer::KeepThere;
+    env.tx(|c| super::answers::answer_changed_delete(c, source, keep));
+    let added = env.tx(|c| super::answers::add_people(c, &[alex], ACCOUNT));
+    assert_eq!(added, 1);
+    env.quiet().await;
+    assert_eq!(env.google.with(|w| w.contacts.len()), 3);
+    assert_eq!(env.person(1), alex);
+    assert_eq!(env.google.writes(), [""; 0]);
+    let notes = "SELECT notes = 'Changed' FROM people WHERE id = ";
+    assert_eq!(env.count(&format!("{notes}{alex}")), 1);
+}
+
+/// A change for a contact with nothing left to call it by is said once, and goes when there is.
+#[tokio::test]
+async fn a_change_for_a_contact_pm_cannot_read_is_said_once_at_google() {
+    let env = env(true).await;
+    let (alex, given) = (
+        env.person(1),
+        env.google.with(|w| w.contact(1).given.clone()),
+    );
+    let mails = env.google.with(|w| {
+        let mails = w.contact(1).mails.clone();
+        w.change(1, |c| {
+            (c.given, c.shown) = (String::new(), Some(String::new()));
+            c.mails = Some(json!([]));
+        });
+        mails
+    });
+    env.save(alex, |d| d.notes = "From PM".into());
+    for _ in 0..2 {
+        let end = env.pass().await;
+        assert_eq!((end.stop, end.report.send_failed), (None, 0));
+    }
+    assert_eq!(env.google.writes(), [""; 0]);
+    assert_eq!(env.waiting(), Waiting::default());
+    let open = env.run(|c| super::status::changes(c, None).unwrap());
+    assert!(matches!(
+        &open[..],
+        [super::status::ChangeItem::Conflicts { conflicts, .. }] if conflicts[0].field == "contact"
+    ));
+    env.google.with(|w| {
+        w.change(1, |c| {
+            (c.given, c.shown, c.mails) = (given.clone(), None, mails.clone());
+        });
+    });
+    env.quiet().await;
+    assert_eq!(env.google.with(|w| w.contact(1).notes.clone()), "From PM");
+    assert!(env.run(|c| super::status::changes(c, None).unwrap().is_empty()));
+}
+
+/// A label is renamed, or deleted, while Google is making its group, or before PM hears that it did: the
+/// group is that label's, with its new name, or goes with it. No empty label of the old name comes back.
+#[tokio::test]
+async fn a_label_changed_before_its_group_is_known_is_no_second_label() {
+    for heard in [true, false] {
+        for deleted in [false, true] {
+            let what = format!("heard {heard}, deleted {deleted}");
+            let env = env(true).await;
+            env.run(|c| people::create_label(c, "Chess").unwrap());
+            env.put_on(1, "Chess");
+            let change = || {
+                if deleted {
+                    env.delete_label("Chess");
+                } else {
+                    env.rename_label("Chess", "Go");
+                }
+            };
+            // The groups, the contact, the group made.
+            if heard {
+                env.pass_with(false, Some((2, &change))).await;
+            } else {
+                env.google.cut(Some((2, true)));
+                env.pass().await;
+                env.google.cut(None);
+                change();
+            }
+            assert!(env.google.members("Chess").is_some(), "{what}");
+            env.quiet().await;
+            if deleted {
+                assert_eq!((env.label("Chess"), env.label("Go")), (None, None));
+                assert_eq!(env.google.members("Chess"), None, "{what}");
+                assert_eq!(env.waiting(), Waiting::default(), "{what}");
+                continue;
+            }
+            assert_eq!(env.google.members("Chess"), None, "{what}");
+            assert_eq!(env.label("Chess"), None, "{what}");
+            assert_eq!(env.google.members("Go"), Some(vec![1]), "{what}");
+            assert_eq!(env.carriers("Go"), Some(vec![1]), "{what}");
+            assert_eq!(env.google.with(|w| w.groups.len()), 3, "{what}");
+        }
+    }
+}
+
+/// Renamed once more while its rename is out, a label's group ends with the last name.
+#[tokio::test]
+async fn a_label_renamed_again_while_its_rename_is_out_ends_with_the_last_name() {
+    let env = env(true).await;
+    env.rename_label("Family", "Kin");
+    let again = || env.rename_label("Kin", "Relatives");
+    // The groups, then the rename.
+    env.pass_with(false, Some((1, &again))).await;
+    env.quiet().await;
+    assert_eq!(env.google.members("Relatives"), Some(vec![1, 2]));
+    assert_eq!(env.carriers("Relatives"), Some(vec![1, 2]));
+    assert_eq!(env.label("Kin"), None);
+}
+
+/// Deleted before PM hears that its group was made, and made again: the group there is the new label's, with
+/// whoever is on that one. And with only a copy of the lists asked for, it comes in like any other list.
+#[tokio::test]
+async fn a_group_unheard_of_goes_only_with_a_label_that_is_gone() {
+    for once in [false, true] {
+        let env = env(true).await;
+        env.run(|c| people::create_label(c, "Chess").unwrap());
+        env.put_on(1, "Chess");
+        env.google.cut(Some((2, true)));
+        env.pass().await;
+        env.google.cut(None);
+        env.delete_label("Chess");
+        if once {
+            env.lists(ListsMode::Once);
+        } else {
+            env.run(|c| people::create_label(c, "Chess").unwrap());
+            env.put_on(3, "Chess");
+        }
+        env.quiet().await;
+        let who = if once { vec![] } else { vec![3] };
+        assert_eq!(env.google.members("Chess"), Some(who.clone()));
+        assert_eq!(env.carriers("Chess"), Some(who));
+        assert_eq!(env.google.with(|w| w.groups.len()), 3, "one group");
+    }
+}
+
+/// The answer to a rename is lost, and the user renames the label again before the next pass, or puts its
+/// old name back: PM knows its own rename when it reads it, and the last name stands. One that never
+/// arrived is no reason to take that name for PM's when somebody gives it at Google later.
+#[tokio::test]
+async fn a_rename_google_never_answered_undoes_nothing_the_user_did_since() {
+    for arrived in [true, false] {
+        for next in ["Cocoa", "Family", "Kin"] {
+            let what = format!("arrived {arrived}, then {next}");
+            let env = env(true).await;
+            env.rename_label("Family", "Kin");
+            // The groups, then the rename.
+            env.google.cut(Some((1, arrived)));
+            assert_eq!(env.pass().await.stop, Some(Stop::Offline));
+            env.google.cut(None);
+            assert_eq!(env.google.members("Kin").is_some(), arrived);
+            if next != "Kin" {
+                env.rename_label("Kin", next);
+            }
+            env.quiet().await;
+            assert_eq!(env.google.members(next), Some(vec![1, 2]), "{what}");
+            assert_eq!(env.carriers(next), Some(vec![1, 2]), "{what}");
+            assert_eq!(env.google.with(|w| w.groups.len()), 2, "{what}");
+            // Renamed at Google after that, to any name, Google's stands.
+            for there in ["Kin", "Relatives"] {
+                env.google.with(|w| w.put_group("f", there));
+                env.quiet().await;
+                assert_eq!(env.carriers(there), Some(vec![1, 2]), "{what}");
+                assert_eq!(env.google.members(there), Some(vec![1, 2]), "{what}");
+            }
+        }
+    }
+    // It never arrived, Google's version of the group moves, and then somebody at Google picks the same
+    // name before PM has sent the last one.
+    let env = env(true).await;
+    env.rename_label("Family", "Kin");
+    env.google.cut(Some((1, false)));
+    env.pass().await;
+    env.google.cut(None);
+    env.sending(Some(Choice::Paused));
+    env.rename_label("Kin", "Cocoa");
+    for there in ["Family", "Kin"] {
+        env.google.with(|w| w.put_group("f", there));
+        env.quiet().await;
+    }
+    env.sending(Some(Choice::On));
+    env.quiet().await;
+    assert_eq!(env.google.members("Kin"), Some(vec![1, 2]));
+    assert_eq!(env.carriers("Kin"), Some(vec![1, 2]));
+}
+
+/// A group PM asked for and Google never made isn't waited for: a quarter of an hour on, one of that name
+/// is somebody's own.
+#[tokio::test]
+async fn a_group_that_was_never_made_is_not_looked_for_for_good() {
+    let env = env(true).await;
+    env.run(|c| people::create_label(c, "Chess").unwrap());
+    env.put_on(1, "Chess");
+    env.google.cut(Some((2, false)));
+    env.pass().await;
+    env.google.cut(None);
+    env.rename_label("Chess", "Go");
+    let pass_at = |minutes: i64| {
+        let wire = env.google.wire();
+        let mut ctl = ctl(false);
+        ctl.now = Utc::now() + chrono::Duration::minutes(minutes);
+        let store = &env.store;
+        async move { sync_account(store, &wire, ACCOUNT, &ctl).await }
+    };
+    // It may still turn up: no second group is asked for.
+    assert_eq!(pass_at(5).await.stop, None);
+    assert_eq!(env.google.with(|w| w.groups.len()), 2);
+    assert_eq!(pass_at(20).await.stop, None);
+    env.quiet().await;
+    assert_eq!(env.google.members("Go"), Some(vec![1]));
+    env.google.with(|w| w.put_group("c", "Chess"));
+    env.quiet().await;
+    assert_eq!(env.carriers("Chess"), Some(vec![]));
+    assert_eq!(env.google.members("Go"), Some(vec![1]));
+}
+
+/// Deleted with their contact, brought back and switched on, someone gets a new contact, in every list PM has
+/// them on that Google still has. One it deleted, while the user is still to say what becomes of the label,
+/// is not named: Google would turn the whole contact away.
+#[tokio::test]
+async fn someone_added_again_is_in_the_lists_they_were_in() {
+    for deleted in [false, true] {
+        let env = env(true).await;
+        env.google.flip(1, "w");
+        if deleted {
+            env.google.with(|w| w.drop_group("w"));
+        }
+        env.quiet().await;
+        let alex = env.person(1);
+        let source = env.count("SELECT id FROM person_sources WHERE external_id = 'people/c1'");
+        env.run(|c| people::trash_people(c, &[alex], &[source]).unwrap());
+        assert_eq!(env.pass().await.stop, None);
+        assert_eq!(env.google.members("Family"), Some(vec![2]));
+        env.run(|c| people::restore_people(c, &[alex]).unwrap());
+        env.tx(|c| super::answers::switch_person(c, alex, ACCOUNT, true, false));
+        env.quiet().await;
+        let on = |name: &str| env.google.members(name).map(|who| who.len());
+        let work = (!deleted).then_some(2);
+        assert_eq!((on("Family"), on("Work")), (Some(2), work), "{deleted}");
+        assert_eq!(env.marked(), 0);
+    }
+}
+
+/// Someone PM has no room for a detail of is counted and left waiting, and everybody else is sent.
+#[tokio::test]
+async fn someone_with_no_room_for_more_holds_nobody_up_at_google() {
+    let env = env(true).await;
+    let (alex, bo) = (env.person(1), env.person(2));
+    env.save(alex, |d| {
+        let more = (d.details.len()..people::DETAILS_MAX).map(|n| people::DetailDraft {
+            kind: "location".into(),
+            value: format!("Place {n}"),
+            ..Default::default()
+        });
+        d.details.extend(more);
+        d.notes = "Full".into();
+    });
+    env.save(bo, |d| d.notes = "Sent".into());
+    let two = json!([{ "value": "p1@example.org" }, { "value": "q1@example.org" }]);
+    env.google.with(|w| w.change(1, |c| c.mails = Some(two)));
+    let end = env.pass().await;
+    assert_eq!((end.stop, end.report.send_failed), (None, 1));
+    let notes = |n| env.google.with(|w| w.contact(n).notes.clone());
+    assert_eq!([notes(1), notes(2)], ["", "Sent"]);
+    env.save(alex, |d| d.details.truncate(5));
+    env.quiet().await;
+    assert_eq!(notes(1), "Full");
+}
+
+// --- two accounts -----------------------------------------------------------------------------------------
+
 /// One label in two Google accounts, the second's lists left alone: the first keeps in step, the second
 /// is neither read nor sent, and kept in sync again it catches up without losing anyone.
 #[tokio::test]
@@ -1149,6 +1792,80 @@ async fn one_label_in_two_accounts_follows_the_one_whose_lists_are_kept() {
     assert_eq!(env.carriers("Relatives"), Some(vec![1, 2]));
 }
 
+/// Two labels merged because one Google account gave one the other's name: a second Google account's group of
+/// the label that went gets the name of the one that stays, whatever it was called there by then: the
+/// label's name, an earlier one it was still owed a rename from, or a third label's, which is asked about.
+#[tokio::test]
+async fn two_labels_merged_rename_the_group_in_a_second_google_account() {
+    const OTHER: Acct<'static> = Acct {
+        provider: people::PROVIDER_GOOGLE,
+        email: "other@example.org",
+    };
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum There {
+        Same,
+        Earlier,
+        Third,
+    }
+    use super::answers::{answer_label_collision, CollisionAnswer};
+    for there in [There::Same, There::Earlier, There::Third] {
+        let env = env(true).await;
+        let other = Google::default();
+        other.with(|w| w.put_group("g", "Family"));
+        other.person(4, "Dee", &["g"]);
+        let sends = |choice| {
+            env.run(|c| contacts_accounts::set_writing_choice_for(c, OTHER, Some(choice)).unwrap());
+        };
+        env.run(|c| {
+            contacts_accounts::upsert_source_for(c, OTHER).unwrap();
+            contacts_accounts::set_sync_mode_for(c, OTHER, Some(SyncMode::Live)).unwrap();
+        });
+        let settled = || async {
+            for _ in 0..3 {
+                let end = sync_account(&env.store, &other.wire(), OTHER, &ctl(false)).await;
+                assert_eq!(end.stop, None);
+                env.quiet().await;
+            }
+        };
+        sends(Choice::On);
+        settled().await;
+        env.run(|c| people::create_label(c, "Chess").unwrap());
+        env.run(|c| people::create_label(c, "Go").unwrap());
+        sends(Choice::Paused);
+        let mut called = "Family";
+        match there {
+            There::Same => {}
+            There::Earlier => {
+                env.rename_label("Family", "Kin");
+                called = "Kin";
+            }
+            There::Third => other.with(|w| w.put_group("g", "Go")),
+        }
+        settled().await;
+        env.google.with(|w| w.put_group("f", "Chess"));
+        settled().await;
+        let label = env.label(called).unwrap();
+        env.tx(|tx| answer_label_collision(tx, ACCOUNT, label, CollisionAnswer::MergeThem));
+        if there != There::Third {
+            // Its version moves, and its name doesn't: that is nobody's rename.
+            other.with(|w| w.put_group("g", "Family"));
+        }
+        sends(Choice::On);
+        settled().await;
+        if there == There::Third {
+            assert_eq!(other.members("Go"), Some(vec![4]));
+            let label = env.label("Chess").unwrap();
+            env.tx(|tx| answer_label_collision(tx, OTHER, label, CollisionAnswer::KeepPmName));
+            settled().await;
+        }
+        assert_eq!(other.members("Chess"), Some(vec![4]), "{there:?}");
+        assert_eq!(env.google.members("Chess"), Some(vec![1, 2]), "{there:?}");
+        assert_eq!(env.carriers("Chess"), Some(vec![1, 2, 4]), "{there:?}");
+        assert_eq!((env.label("Family"), env.label("Kin")), (None, None));
+        assert!(env.run(|c| super::status::changes(c, None).unwrap().is_empty()));
+    }
+}
+
 // --- a random story of both sides ------------------------------------------------------------------------------
 
 /// xorshift: a seed always tells the same story.
@@ -1164,6 +1881,13 @@ impl Rng {
 }
 
 const FOLK: usize = 4;
+
+/// `PM_SIM_TRACE=1` tells the story as it goes, for a seed that fails.
+fn trace(line: impl FnOnce() -> String) {
+    if std::env::var_os("PM_SIM_TRACE").is_some() {
+        eprintln!("  {}", line());
+    }
+}
 
 /// What happens to a label once in a chapter, beside people going on and off it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1188,6 +1912,11 @@ struct Label {
     began: [bool; FOLK],
     flipped: [bool; FOLK],
     fate: Fate,
+    /// Deleted in PM, it may be a label again: PM wasn't changing the account's lists for a while.
+    may_be_back: bool,
+    /// What PM called it earlier this chapter. Back, it has the name Google has, and a rename before the
+    /// delete may never have gone.
+    earlier: Vec<String>,
 }
 
 impl Label {
@@ -1196,13 +1925,35 @@ impl Label {
     }
 }
 
+/// Where someone is, beside their labels.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Away {
+    Here,
+    /// In Trash, their contact left alone.
+    Trashed,
+    /// Switched off: neither side hears of the other.
+    Off,
+    /// Their contact is to be deleted.
+    Going,
+}
+
 struct Story {
     r: Rng,
     env: Env,
+    /// The people's ids in PM, and their contacts' numbers at Google: another once one was made anew.
+    pm: [i64; FOLK],
+    at: [u32; FOLK],
+    /// Whose contact was made anew this chapter.
+    anew: [bool; FOLK],
+    away: [Away; FOLK],
+    /// The versions of each contact the user agreed to have deleted.
+    may_go: BTreeMap<u32, BTreeSet<String>>,
     labels: Vec<Label>,
     named: usize,
     notes: [String; FOLK],
     noted: [bool; FOLK],
+    /// The next pass is to make a contact and not hear so.
+    lose_next: bool,
     given: [String; FOLK],
     seed: u64,
 }
@@ -1213,10 +1964,166 @@ impl Story {
         format!("L{}", self.named)
     }
 
-    fn in_list(&self, list: &str, i: usize) -> bool {
+    /// Whether someone's contact is in a list, when they have one.
+    fn in_list(&self, list: &str, i: usize) -> Option<bool> {
+        self.env.google.with(|w| {
+            let mut contacts = w.contacts.iter();
+            let theirs = contacts.find(|c| c.n == self.at[i])?;
+            Some(theirs.groups.contains(list))
+        })
+    }
+
+    fn has_contact(&self, i: usize) -> bool {
+        let n = self.at[i];
         self.env
             .google
-            .with(|w| w.contact(i as u32 + 1).groups.contains(list))
+            .with(|w| w.contacts.iter().any(|c| c.n == n))
+    }
+
+    /// Who is in the list of this name at Google, by place.
+    fn members(&self, name: &str) -> Option<Vec<usize>> {
+        let mut there: Vec<usize> = Vec::new();
+        for n in self.env.google.members(name)? {
+            let i = self.at.iter().position(|at| *at == n);
+            there.push(i.unwrap_or_else(|| panic!("seed {}: whose is c{n}?", self.seed)));
+        }
+        there.sort_unstable();
+        Some(there)
+    }
+
+    /// Who carries a label in PM, by place.
+    fn carriers(&self, name: &str) -> Option<Vec<usize>> {
+        let id = self.env.label(name)?;
+        let on = |i: &usize| {
+            let sql =
+                "SELECT EXISTS(SELECT 1 FROM person_labels WHERE label_id = ?1 AND person_id = ?2)";
+            let args = params![id, self.pm[*i]];
+            self.env
+                .run(|c| c.query_row(sql, args, |r| r.get::<_, bool>(0)).unwrap())
+        };
+        Some((0..FOLK).filter(on).collect())
+    }
+
+    /// Someone's link that is no tombstone, its state and the contact it is to.
+    fn link(&self, i: usize) -> Option<(i64, String, Option<String>)> {
+        let sql = "SELECT id, state, external_id FROM person_sources \
+                    WHERE person_id = ?1 AND state <> 'ignored'";
+        let row = |r: &rusqlite::Row| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
+        self.env.run(|c| c.query_row(sql, [self.pm[i]], row).ok())
+    }
+
+    /// Someone is deleted or switched off in PM, with their contact to go too or not; or, if they are away
+    /// already, brought back.
+    fn come_and_go(&mut self) {
+        // Often someone whose create nobody has heard about, if there is anyone.
+        let unheard = |i: &usize| {
+            let link = self.link(*i);
+            link.is_some_and(|(_, state, contact)| state != "gone" && contact.is_none())
+        };
+        let unheard = (0..FOLK).find(unheard).filter(|_| self.r.below(2) == 0);
+        let i = unheard.unwrap_or_else(|| self.r.below(FOLK));
+        if self.away[i] != Away::Here {
+            return self.bring_back(i);
+        }
+        let what = self.r.below(4);
+        let live = |state: &str| matches!(state, "linked" | "pending_create");
+        let link = self.link(i).filter(|(_, state, _)| live(state));
+        let Some((source, state, _)) = link else {
+            return;
+        };
+        let tick = what < 2 && state == "linked" && self.may_send().0;
+        if tick {
+            let version: Option<String> = self.env.run(|c| {
+                let sql = "SELECT etag, snapshot FROM person_sources WHERE id = ?1";
+                let row = |r: &rusqlite::Row| Ok((r.get(0)?, r.get(1)?));
+                let (etag, snapshot): (Option<String>, Option<String>) =
+                    c.query_row(sql, [source], row).unwrap();
+                people::deletes::agreed_version(etag.as_deref(), snapshot.as_deref())
+            });
+            self.may_go
+                .insert(self.at[i], version.into_iter().collect());
+        }
+        let trash = what.is_multiple_of(2);
+        if trash {
+            let ticked: Vec<i64> = tick.then_some(source).into_iter().collect();
+            self.env
+                .run(|c| people::trash_people(c, &[self.pm[i]], &ticked).unwrap());
+        } else {
+            self.env
+                .tx(|c| super::answers::switch_person(c, self.pm[i], ACCOUNT, false, tick));
+        }
+        self.away[i] = match (tick, trash) {
+            (true, _) => Away::Going,
+            (false, true) => Away::Trashed,
+            (false, false) => Away::Off,
+        };
+        trace(|| format!("P{} is away, {:?}", i + 1, self.away[i]));
+    }
+
+    /// Out of Trash, and switched on: with the contact they had, or a new one if that is gone.
+    fn bring_back(&mut self, i: usize) {
+        let person = self.pm[i];
+        self.env
+            .run(|c| people::restore_people(c, &[person]).unwrap());
+        self.env
+            .tx(|c| super::answers::switch_person(c, person, ACCOUNT, true, false));
+        self.away[i] = Away::Here;
+        self.may_go.remove(&self.at[i]);
+        // Made anew, half the time the answer to that is lost.
+        let link = self.link(i);
+        self.lose_next |=
+            link.is_some_and(|(_, state, _)| state == "pending_create") && self.r.below(2) == 0;
+        trace(|| format!("P{} is back: {:?}", i + 1, self.link(i)));
+    }
+
+    /// Answer every question about a contact that changed before PM could delete it.
+    fn answer_deletes(&mut self) {
+        let open = self.env.run(|c| super::status::changes(c, None).unwrap());
+        for item in open {
+            let super::status::ChangeItem::DeleteChanged { source_id, .. } = item else {
+                continue;
+            };
+            let anyway = self.r.below(2) == 0;
+            let sql = "SELECT external_id, q.value ->> 'google' \
+                         FROM person_sources s, json_each(s.conflicts) q \
+                        WHERE s.id = ?1 AND q.value ->> 'field' = 'delete'";
+            let row = |r: &rusqlite::Row| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?));
+            let (contact, version) = self
+                .env
+                .run(|c| c.query_row(sql, [source_id], row).unwrap());
+            let n = contact.trim_start_matches("people/c").parse().unwrap();
+            let i = self.at.iter().position(|at| *at == n).unwrap();
+            assert_eq!(self.away[i], Away::Going, "seed {}: P{i}", self.seed);
+            let answer = if anyway {
+                self.may_go.entry(n).or_default().insert(version);
+                super::answers::ChangedDeleteAnswer::DeleteAnyway
+            } else {
+                self.away[i] = Away::Off;
+                super::answers::ChangedDeleteAnswer::KeepThere
+            };
+            self.env
+                .tx(|c| super::answers::answer_changed_delete(c, source_id, answer));
+        }
+    }
+
+    /// Note whose contact is another now than the one they had.
+    fn look_who_is_made_anew(&mut self) {
+        for i in 0..FOLK {
+            let link = self.link(i).and_then(|(_, _, contact)| contact);
+            let n = link.map(|c| c.trim_start_matches("people/c").parse().unwrap());
+            if let Some(n) = n.filter(|n: &u32| *n != self.at[i]) {
+                (self.at[i], self.anew[i]) = (n, true);
+            }
+        }
+    }
+
+    /// Whether someone's contact and PM have agreed on anything: not one PM made without hearing so, whose id
+    /// may have been noted since. What is said about it on either side is a question of its own.
+    fn has_met(&self, i: usize) -> bool {
+        let sql = "SELECT EXISTS(SELECT 1 FROM person_sources WHERE person_id = ?1 \
+                      AND state <> 'ignored' AND external_id IS NOT NULL AND snapshot IS NOT NULL)";
+        self.env
+            .run(|c| c.query_row(sql, [self.pm[i]], |r| r.get(0)).unwrap())
     }
 
     /// Whether PM may send a contact's changes now, and whether it may change lists.
@@ -1255,23 +2162,31 @@ impl Story {
         }
         if at_google {
             let list = label.list.clone().unwrap();
-            if self.env.google.with(|w| w.live(&list).is_none()) {
+            if self.env.google.with(|w| w.live(&list).is_none()) || !self.has_contact(i) {
                 return;
             }
-            label.flipped[i] = true;
-            self.env.google.flip(i as u32 + 1, &list);
+            self.labels[l].flipped[i] = true;
+            trace(|| format!("P{} on or off {list}, at Google", i + 1));
+            self.env.google.flip(self.at[i], &list);
         } else {
-            let n = i as u32 + 1;
+            if self.away[i] == Away::Trashed {
+                return;
+            }
             // A list made at Google is no label until a pass reads it.
             let Some(name) = self.name_in_pm(l) else {
                 return;
             };
             self.labels[l].flipped[i] = true;
-            if self.labels[l].after(i) {
-                self.env.put_on(n, &name);
-            } else {
-                self.env.take_off(n, &name);
-            }
+            let (on, id) = (self.labels[l].after(i), self.env.label(&name).unwrap());
+            trace(|| format!("P{} on {name} ({on}), in PM", i + 1));
+            let who = [self.pm[i]];
+            self.env.run(|c| {
+                if on {
+                    people::label_people(c, &who, id).unwrap();
+                } else {
+                    people::unlabel_people(c, &who, id).unwrap();
+                }
+            });
         }
     }
 
@@ -1304,7 +2219,6 @@ impl Story {
             self.labels[l].fate == Fate::Stays && self.labels[l].flipped == [false; FOLK];
         // A list made at Google is no label until a pass reads it.
         let list = self.labels[l].list.clone();
-        let in_pm = self.name_in_pm(l).is_some();
         match (kind, list) {
             (0, _) if self.labels.len() < 6 => {
                 let name = self.name();
@@ -1322,6 +2236,8 @@ impl Story {
                     began: [false; FOLK],
                     flipped: [false; FOLK],
                     fate: Fate::Stays,
+                    may_be_back: false,
+                    earlier: Vec::new(),
                 });
             }
             (1, Some(list)) if untouched => {
@@ -1330,20 +2246,19 @@ impl Story {
                 let name = self.labels[l].name.clone();
                 self.env.google.with(|w| w.put_group(&list, &name));
             }
-            (2, Some(_)) if untouched && in_pm => {
+            (2, _) if self.may_change_in_pm(l) => {
                 let was = self.labels[l].name.clone();
                 self.labels[l].name = self.name();
                 self.labels[l].fate = Fate::RenamedInPm;
                 self.env.rename_label(&was, &self.labels[l].name);
+                self.labels[l].earlier.push(was);
             }
             (3, Some(list)) if untouched => {
                 self.labels[l].fate = Fate::DeletedAtGoogle;
                 self.env.google.with(|w| w.drop_group(&list));
             }
-            (4, Some(_)) if untouched && in_pm => {
-                let owed = self
-                    .env
-                    .run(|c| contacts_accounts::sends_lists_for(c, ACCOUNT).unwrap());
+            (4, _) if self.may_change_in_pm(l) => {
+                let owed = self.owes_deletes(l);
                 self.labels[l].fate = Fate::DeletedInPm { owed };
                 let name = self.labels[l].name.clone();
                 self.env.delete_label(&name);
@@ -1352,10 +2267,39 @@ impl Story {
         }
     }
 
+    /// Whether a label can be renamed or deleted in PM: it is there, and nobody has changed who is on it this
+    /// chapter (or it is PM's own, whose group Google may be making), nor the label, but to rename it in PM.
+    fn may_change_in_pm(&self, l: usize) -> bool {
+        let label = &self.labels[l];
+        matches!(label.fate, Fate::Stays | Fate::RenamedInPm)
+            && (label.list.is_none() || label.flipped == [false; FOLK])
+            && self.name_in_pm(l).is_some()
+    }
+
+    /// Whether a label deleted in PM now is one Google is to lose too. (PM's own leaves nothing there.)
+    fn owes_deletes(&self, l: usize) -> bool {
+        self.labels[l].list.is_none()
+            || self
+                .env
+                .run(|c| contacts_accounts::sends_lists_for(c, ACCOUNT).unwrap())
+    }
+
+    /// While PM isn't changing Google's lists, those of labels deleted in PM are read back as labels, as the
+    /// user was told.
+    fn lists_may_be_back(&mut self) {
+        if !self.may_send().1 {
+            for label in &mut self.labels {
+                label.may_be_back |= matches!(label.fate, Fate::DeletedInPm { .. });
+            }
+        }
+    }
+
     /// The account's switches, a sign-out and back in, a copy made once, tokens that expire.
     async fn settings(&mut self) {
         let live = self.mode() == Some(SyncMode::Live);
-        match self.r.below(10) {
+        let what = self.r.below(10);
+        trace(|| format!("setting {what}, live {live}"));
+        match what {
             n @ 0..=3 if live => {
                 let mode = [
                     ListsMode::Off,
@@ -1410,15 +2354,21 @@ impl Story {
     /// lists, and must neither carry one along nor be lost.
     fn noise(&mut self) {
         let i = self.r.below(FOLK);
-        let n = i as u32 + 1;
         self.named += 1;
         if self.r.below(2) == 0 {
-            // Once a chapter: after a send whose answer was lost, PM rightly asks about a second one.
-            if std::mem::replace(&mut self.noted[i], true) {
+            // Once a chapter: after a send whose answer was lost, PM rightly asks about a second one. A new
+            // contact is such a send, whatever the note is that it says.
+            let out: bool = self.env.run(|c| {
+                let sql = "SELECT EXISTS(SELECT 1 FROM person_sources WHERE person_id = ?1 \
+                              AND state <> 'ignored' AND synced_at IS NOT NULL AND snapshot IS NULL)";
+                c.query_row(sql, [self.pm[i]], |r| r.get(0)).unwrap()
+            });
+            if out || std::mem::replace(&mut self.noted[i], true) {
                 return;
             }
             self.notes[i] = format!("note {}", self.named);
-            let (id, notes) = (self.env.person(n), self.notes[i].clone());
+            trace(|| format!("P{} has {}, in PM", i + 1, self.notes[i]));
+            let (id, notes) = (self.pm[i], self.notes[i].clone());
             self.env.run(|c| {
                 c.execute(
                     "UPDATE people SET notes = ?2 WHERE id = ?1",
@@ -1427,9 +2377,9 @@ impl Story {
                 .unwrap();
             });
             self.env.tx(|c| people::outbox::mark_dirty(c, &[id]));
-        } else {
+        } else if self.has_contact(i) && self.has_met(i) {
             self.given[i] = format!("Given{}", self.named);
-            let given = self.given[i].clone();
+            let (n, given) = (self.at[i], self.given[i].clone());
             self.env.google.with(|w| w.change(n, |c| c.given = given));
         }
     }
@@ -1440,18 +2390,29 @@ impl Story {
         let seed = self.seed;
         let look = |env: &Env| {
             env.google.with(|w| {
-                let of = |c: &Contact| (c.groups.clone(), c.starred, c.notes.clone());
+                let of = |c: &Contact| (c.n, (c.groups.clone(), c.starred, c.notes.clone()));
                 let lists: Vec<_> = w
                     .groups
                     .iter()
                     .map(|g| (g.name.clone(), g.deleted))
                     .collect();
-                (w.contacts.iter().map(of).collect::<Vec<_>>(), lists)
+                (w.contacts.iter().map(of).collect::<BTreeMap<_, _>>(), lists)
             })
         };
         let before = look(&self.env);
+        let version = |c: &Contact| (c.n, format!("e{}-{}", c.n, c.etag));
+        let versions: Vec<(u32, String)> = self
+            .env
+            .google
+            .with(|w| w.contacts.iter().map(version).collect());
         let (sends, sends_lists) = self.may_send();
+        let lose = std::mem::take(&mut self.lose_next);
         match self.r.below(4) {
+            // The groups, then most likely the create.
+            _ if lose => {
+                let nth = 1 + self.r.below(2);
+                self.env.google.cut(Some((nth, true)));
+            }
             0 => {
                 let cut = (self.r.below(9), self.r.below(2) == 0);
                 self.env.google.cut(Some(cut));
@@ -1459,19 +2420,89 @@ impl Story {
             1 => self.env.store.switch_after(self.r.below(16)),
             _ => {}
         }
-        self.env.pass_with(mode == SyncMode::Once, None).await;
+        self.env.google.writes();
+        // As one of its requests is answered, the user renames a label, or deletes it: often one of PM's own
+        // somebody is on, whose group this pass may be making.
+        let l = self.r.below(self.labels.len().max(1));
+        let is_new = |l: &Label| l.list.is_none() && l.flipped != [false; FOLK];
+        let new = self.labels.iter().position(is_new);
+        let l = new.filter(|_| self.r.below(3) > 0).unwrap_or(l);
+        let changes = self.r.below(3) == 0 && !self.labels.is_empty() && self.may_change_in_pm(l);
+        let new = (self.r.below(2) == 0).then(|| self.name());
+        let nth = self.r.below(9);
+        if changes && self.r.below(2) == 0 {
+            // And that answer is lost: what PM asked for is there, for a label that is another now.
+            self.env.google.cut(Some((nth, true)));
+        }
+        let owed = changes && self.owes_deletes(l);
+        let ran = std::sync::atomic::AtomicBool::new(false);
+        let was = changes.then(|| self.labels[l].name.clone());
+        let act = || {
+            ran.store(true, Ordering::SeqCst);
+            match (&was, &new) {
+                (Some(was), Some(new)) => self.env.rename_label(was, new),
+                (Some(was), None) => self.env.delete_label(was),
+                _ => {}
+            }
+        };
+        let at: Option<(usize, &(dyn Fn() + Sync))> = changes.then_some((nth, &act));
+        let end = self.env.pass_with(mode == SyncMode::Once, at).await;
         self.env.google.cut(None);
         self.env.store.switch_back();
+        if ran.load(Ordering::SeqCst) {
+            trace(|| format!("{was:?} became {new:?} at {nth}"));
+            let label = &mut self.labels[l];
+            label.fate = match new {
+                Some(new) => {
+                    label.earlier.push(std::mem::replace(&mut label.name, new));
+                    Fate::RenamedInPm
+                }
+                None => Fate::DeletedInPm { owed },
+            };
+        }
         let after = look(&self.env);
+        trace(|| format!("a pass: {:?}, {:?}", end.stop, self.env.google.writes()));
+        for label in &self.labels {
+            let (here, there) = (
+                self.carriers(&label.name),
+                self.env.google.members(&label.name),
+            );
+            trace(|| {
+                let list = &label.list;
+                format!(
+                    "  {} ({list:?}): {here:?} here, {there:?} there",
+                    label.name
+                )
+            });
+        }
         if !sends {
             assert!(before == after, "seed {seed}: sent while not sending");
         }
+        self.look_who_is_made_anew();
+        // A contact goes only for someone who is to go with it, as they were when the user said so.
+        for (n, version) in versions {
+            if !self
+                .env
+                .google
+                .with(|w| w.contacts.iter().any(|c| c.n == n))
+            {
+                let i = self.at.iter().position(|at| *at == n).unwrap();
+                let agreed = self.may_go.get(&n).is_some_and(|v| v.contains(&version));
+                assert!(
+                    self.away[i] == Away::Going && agreed,
+                    "seed {seed}: P{i} deleted at Google, {:?}",
+                    self.away[i]
+                );
+            }
+        }
         if !sends_lists {
-            let members = |s: &(Vec<(BTreeSet<String>, bool, String)>, _)| {
-                s.0.iter().map(|c| c.0.clone()).collect::<Vec<_>>()
-            };
+            // (A contact made or deleted meanwhile is in no list of PM's doing.)
+            let same = after.0.iter().all(|(n, (groups, ..))| {
+                let was = before.0.get(n).map(|(groups, ..)| groups);
+                groups == was.unwrap_or(&BTreeSet::new())
+            });
             assert!(
-                members(&before) == members(&after) && before.1 == after.1,
+                same && before.1 == after.1,
                 "seed {seed}: a list changed while lists are left alone or sending is off"
             );
         }
@@ -1491,9 +2522,10 @@ impl Story {
                 );
                 if let Some(list) = &label.list {
                     if self.env.google.with(|w| w.live(list).is_some()) {
-                        let there = self.in_list(list, i);
+                        // (A contact made anew is in no list while the lists are left alone.)
+                        let there = self.in_list(list, i).filter(|_| !self.anew[i]);
                         assert!(
-                            there == label.began[i] || label.flipped[i],
+                            there.is_none_or(|on| on == label.began[i]) || label.flipped[i],
                             "{what}, at Google"
                         );
                     } else {
@@ -1509,13 +2541,13 @@ impl Story {
                 if matches!(label.fate, Fate::DeletedInPm { .. }) {
                     continue;
                 }
-                let Some(carriers) = self.name_in_pm(l).and_then(|n| self.env.carriers(&n)) else {
+                let Some(carriers) = self.name_in_pm(l).and_then(|n| self.carriers(&n)) else {
                     // Not read yet, or not since it was made.
                     assert_eq!(label.began, [false; FOLK], "{what}: the label is gone");
                     continue;
                 };
                 assert!(
-                    carriers.contains(&(i as u32 + 1)) == label.began[i] || label.flipped[i],
+                    carriers.contains(&i) == label.began[i] || label.flipped[i],
                     "{what}, in PM"
                 );
             }
@@ -1526,28 +2558,78 @@ impl Story {
     /// side made, and the next chapter starts from there.
     async fn settle(&mut self) {
         let seed = self.seed;
+        // Late enough for a group PM asked for, and Google never made, to be given up on.
+        self.env.later.store(20, Ordering::SeqCst);
         self.env.pause(false);
         self.env.sending(Some(Choice::On));
         self.choose_lists(ListsMode::Keep);
+        // Some are back before their contact can go. Of the others, those Google changed meanwhile are asked
+        // about, as often as it takes.
+        for i in 0..FOLK {
+            if self.away[i] != Away::Here && self.r.below(3) == 0 {
+                self.bring_back(i);
+            }
+        }
+        for _ in 0..3 {
+            self.env.quiet().await;
+            self.answer_deletes();
+        }
+        for i in 0..FOLK {
+            if self.away[i] != Away::Here {
+                self.bring_back(i);
+            }
+        }
         self.env.quiet().await;
+        // Someone brought back before PM heard that their contact went after all: asked about, and added
+        // back.
+        for i in 0..FOLK {
+            let Some((source, ..)) = self.link(i).filter(|(_, state, _)| state == "gone") else {
+                continue;
+            };
+            trace(|| format!("P{} is added back", i + 1));
+            let answer = super::answers::DeletedAnswer::AddBack;
+            self.env
+                .tx(|c| super::answers::answer_deleted(c, source, answer));
+        }
+        self.env.quiet().await;
+        // A create listed while they were in Trash is found when everything is listed again, as it is a
+        // quarter of an hour after it went.
+        self.env.google.expire(true, false);
+        self.env.quiet().await;
+        self.look_who_is_made_anew();
         self.holds("settled");
+        let anew = std::mem::take(&mut self.anew);
         self.noted = [false; FOLK];
         let labels = std::mem::take(&mut self.labels);
         for mut label in labels {
             let what = format!("seed {seed}: {} ({:?})", label.name, label.fate);
-            let after: Vec<u32> = (0..FOLK)
-                .filter(|&i| label.after(i))
-                .map(|i| i as u32 + 1)
-                .collect();
-            let there = self.env.google.members(&label.name);
-            let here = self.env.carriers(&label.name);
+            if matches!(label.fate, Fate::DeletedInPm { .. }) {
+                let mut earlier = label.earlier.iter();
+                let back = earlier.find(|name| self.env.google.members(name).is_some());
+                label.name = back.cloned().unwrap_or(label.name);
+            }
+            let there = self.members(&label.name);
+            let here = self.carriers(&label.name);
+            // Whoever has a new contact has the labels PM had them on: what Google did to the old one is gone
+            // with it.
+            let on = |i: &usize| match (anew[*i], &here) {
+                (true, Some(here)) => here.contains(i),
+                _ => label.after(*i),
+            };
+            let mut after: Vec<usize> = (0..FOLK).filter(on).collect();
+            let list_at_google = |label: &Label| {
+                self.env.google.with(|w| {
+                    let mut lists = w.groups.iter();
+                    lists.find(|g| g.name == label.name).map(|g| g.id.clone())
+                })
+            };
             match label.fate {
                 Fate::DeletedAtGoogle => {
                     if here.is_none() && after.is_empty() {
                         // Made and deleted at Google with no pass between: PM never heard of it.
                         continue;
                     }
-                    assert_eq!((there, here), (None, Some(after)), "{what}");
+                    assert_eq!((there, here), (None, Some(after.clone())), "{what}");
                     label.list = None;
                 }
                 Fate::DeletedInPm { owed } => {
@@ -1556,34 +2638,57 @@ impl Story {
                         assert!(owed && here.is_none(), "{what}");
                         continue;
                     }
-                    assert_eq!((there, here), (Some(after.clone()), Some(after)), "{what}");
+                    assert!(label.may_be_back, "{what}: back, and nobody asked for it");
+                    assert_eq!(there, here, "{what}");
+                    if label.list.is_some() {
+                        assert_eq!(there, Some(after.clone()), "{what}");
+                    } else {
+                        // PM's own, whose group it never heard was made, has whoever that group has.
+                        label.list = list_at_google(&label);
+                        after = here.unwrap_or_default();
+                    }
                 }
                 _ => {
                     assert_eq!(here.as_ref(), Some(&after), "{what}, in PM");
                     // A label nobody carries needs no list, and one whose list Google deleted once
                     // stays PM's own.
                     if label.list.is_some() {
-                        assert_eq!(there, Some(after), "{what}, at Google");
+                        assert_eq!(there, Some(after.clone()), "{what}, at Google");
                     } else if there.is_some() {
-                        assert_eq!(there, Some(after), "{what}, at Google");
-                        let name = label.name.clone();
-                        label.list = self.env.google.with(|w| {
-                            let mut lists = w.groups.iter();
-                            lists.find(|g| g.name == name).map(|g| g.id.clone())
-                        });
+                        assert_eq!(there, Some(after.clone()), "{what}, at Google");
+                        label.list = list_at_google(&label);
                     }
                 }
             }
-            for i in 0..FOLK {
-                label.began[i] = label.after(i);
-            }
+            label.began = std::array::from_fn(|i| after.contains(&i));
             label.flipped = [false; FOLK];
             label.fate = Fate::Stays;
+            label.may_be_back = false;
+            label.earlier.clear();
             self.labels.push(label);
         }
-        for i in 0..FOLK {
-            let n = i as u32 + 1;
-            let id = self.env.person(n);
+        // No label or list by a name nobody gave it, nor by one it had before.
+        let mut known: Vec<String> = self.labels.iter().map(|l| l.name.clone()).collect();
+        known.sort();
+        let mut here = self.env.run(|c| {
+            let mut stmt = c.prepare("SELECT name FROM contact_labels").unwrap();
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0)).unwrap();
+            rows.map(|r| r.unwrap()).collect::<Vec<_>>()
+        });
+        here.sort();
+        assert_eq!(here, known, "seed {seed}: the labels in PM");
+        let there = self.env.google.with(|w| {
+            let live = w.groups.iter().filter(|g| !g.deleted);
+            live.map(|g| g.name.clone()).collect::<Vec<_>>()
+        });
+        assert!(
+            there.iter().all(|name| known.contains(name)),
+            "seed {seed}: {there:?} at Google, {known:?} in PM"
+        );
+        let contacts = self.env.google.with(|w| w.contacts.len());
+        assert_eq!(contacts, FOLK, "seed {seed}: a contact each");
+        for (i, anew) in anew.into_iter().enumerate() {
+            let (n, id) = (self.at[i], self.pm[i]);
             let (given, notes): (String, String) = self.env.run(|c| {
                 c.query_row(
                     "SELECT given_name, notes FROM people WHERE id = ?1",
@@ -1596,7 +2701,19 @@ impl Story {
                 .env
                 .google
                 .with(|w| (w.contact(n).given.clone(), w.contact(n).notes.clone()));
+            if anew {
+                // A name Google gave the contact that is gone may never have been heard here.
+                self.given[i].clone_from(&given);
+            }
             let real = (self.given[i].clone(), self.notes[i].clone());
+            trace(|| {
+                let sql = "SELECT group_concat(state || ' ' || ifnull(conflicts, '-') || ifnull(dirty_at, '-') \
+                           || ifnull(snapshot, '-')) FROM person_sources WHERE person_id = ?1";
+                let links: Option<String> = self
+                    .env
+                    .run(|c| c.query_row(sql, params![id], |r| r.get(0)).unwrap());
+                format!("P{}: {links:?}", i + 1)
+            });
             assert_eq!(
                 ((given, notes), there),
                 (real.clone(), real),
@@ -1614,6 +2731,13 @@ impl Story {
                 .unwrap()
         });
         assert_eq!(people, FOLK as i64, "seed {seed}: nobody twice");
+        // The clock goes back, and with it the time Google was last listed in full: a create that goes out
+        // from here on is later than that.
+        self.env.later.store(0, Ordering::SeqCst);
+        let sql = "UPDATE connector_sources SET cursor = json_set(cursor, '$.full_at', ?1) \
+                    WHERE cursor ->> 'full_at' IS NOT NULL";
+        let now = Utc::now().to_rfc3339();
+        self.env.run(|c| c.execute(sql, [&now]).unwrap());
     }
 }
 
@@ -1632,6 +2756,8 @@ async fn a_random_story(seed: u64) {
             began: std::array::from_fn(|_| r.below(2) == 0),
             flipped: [false; FOLK],
             fate: Fate::Stays,
+            may_be_back: false,
+            earlier: Vec::new(),
         });
     }
     for i in 0..FOLK {
@@ -1645,24 +2771,33 @@ async fn a_random_story(seed: u64) {
     env.quiet().await;
     let mut story = Story {
         r,
+        pm: std::array::from_fn(|i| env.person(i as u32 + 1)),
+        at: std::array::from_fn(|i| i as u32 + 1),
+        anew: [false; FOLK],
+        away: [Away::Here; FOLK],
+        may_go: BTreeMap::new(),
         env,
         labels,
         named: 10,
         notes: Default::default(),
         noted: [false; FOLK],
+        lose_next: false,
         given: std::array::from_fn(|i| format!("P{i}")),
         seed,
     };
     for chapter in 0..4 {
         for step in 0..14 {
-            match story.r.below(8) {
+            match story.r.below(10) {
                 0..=2 => story.flip(),
                 3 => story.fate(),
                 4 | 5 => story.settings().await,
+                6 | 7 => story.come_and_go(),
                 _ => story.noise(),
             }
+            story.lists_may_be_back();
             if story.r.below(2) == 0 {
                 story.pass().await;
+                story.lists_may_be_back();
             }
             story.holds(&format!("chapter {chapter}, step {step}"));
         }
@@ -1670,14 +2805,17 @@ async fn a_random_story(seed: u64) {
     }
 }
 
-/// Changes on both sides, every switch turned at any moment, tokens that expire and passes cut off
-/// anywhere. The seeds are ones that failed before the rule they broke was mended, and a few more.
+/// Changes on both sides, every switch turned at any moment, people deleted, switched off and brought back,
+/// tokens that expire and passes cut off anywhere. The seeds are ones that failed before the rule they
+/// broke was mended, and a few more.
 #[tokio::test]
 async fn whatever_happens_on_both_sides_nothing_is_sent_unasked_and_no_label_is_lost() {
-    let seeds: Vec<u64> = match std::env::var("PM_SIM_SEEDS") {
-        // `PM_SIM_SEEDS=1000 cargo test ...` looks further than the suite's few seconds.
-        Ok(n) => (1..=n.parse().unwrap()).collect(),
-        Err(_) => (1..=30).collect(),
+    // `PM_SIM_SEEDS=1000 cargo test ...` looks further than the suite's few seconds, and
+    // `PM_SIM_SEED=7` at that one alone.
+    let of = |name: &str| std::env::var(name).ok().map(|n| n.parse::<u64>().unwrap());
+    let seeds = match of("PM_SIM_SEED") {
+        Some(one) => one..=one,
+        None => 1..=of("PM_SIM_SEEDS").unwrap_or(30),
     };
     for seed in seeds {
         eprintln!("seed {seed}");

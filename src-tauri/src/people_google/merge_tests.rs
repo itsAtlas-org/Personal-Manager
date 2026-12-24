@@ -635,6 +635,31 @@ fn a_job_compares_its_dates_and_current_flag() {
     );
 }
 
+/// An address moved to another street is that address, like an email that reads otherwise: PM's row takes
+/// the change, and one changed on both sides is one question.
+#[test]
+fn an_address_whose_street_changed_is_the_same_address() {
+    let at = |street: &str| CardDetail {
+        parts: Some(json!({ "street": street, "city": "Sampleton" })),
+        ..d("address", "home", &format!("{street}\nSampleton"))
+    };
+    let one = |street: &str| card(&[at(street)]);
+    let base = one("1 Example Road");
+    let key = value_key("address", "", at("1 Example Road").parts.as_ref());
+    let theirs = one("2 Example Road");
+    let o = run(&base, &base, &[&key], &theirs, &[]);
+    assert!(matches!(
+        o.apply.as_slice(),
+        [Apply::EditItem { row: 0, .. }]
+    ));
+    let o = run(&base, &one("3 Example Road"), &[&key], &theirs, &[]);
+    assert!(o.apply.is_empty() && o.send.is_empty());
+    let [asked] = o.conflicts.as_slice() else {
+        panic!("one question")
+    };
+    assert_eq!(asked.google["parts"]["street"], "2 Example Road");
+}
+
 #[test]
 fn an_address_compares_by_part_and_a_flat_street_is_the_street_part() {
     let full = |country: &str, region: &str| CardDetail {
@@ -935,6 +960,7 @@ fn a_conflict_round_trips_through_its_stored_json() {
         pm: json!("home"),
         google: json!("other"),
         seen_at: NOW.into(),
+        unwritable: false,
     };
     let text = serde_json::to_string(&vec![c.clone()]).unwrap();
     let back: Vec<Conflict> = serde_json::from_str(&text).unwrap();
@@ -947,6 +973,7 @@ fn a_conflict_round_trips_through_its_stored_json() {
         pm: json!("a"),
         google: json!("b"),
         seen_at: NOW.into(),
+        unwritable: false,
     };
     let v = serde_json::to_value(&single).unwrap();
     assert!(v.get("item_key").is_none() && v.get("attribute").is_none());
@@ -1068,6 +1095,86 @@ fn an_unrelated_new_google_item_is_not_swallowed_by_an_edited_vs_removed_conflic
         .any(|a| matches!(a, Apply::AddItem { detail, .. } if detail.value == "z@example.com")));
 }
 
+/// Several items edited there at once are each edited in place where their labels tell them apart. Where they
+/// don't, or something else has gone too, which became which is a guess: removed and added, as ever.
+#[test]
+fn several_items_edited_at_once_are_paired_only_when_that_is_plain() {
+    let mail = |label: &str, name: &str| d("email", label, &format!("{name}@example.com"));
+    let edits = |was: &[(&str, &str)], is: &[(&str, &str)], pm: Option<&[(&str, &str)]>| {
+        let of = |items: &[(&str, &str)]| {
+            let items = items.iter().map(|(label, name)| mail(label, name));
+            card(&items.collect::<Vec<_>>())
+        };
+        let base = of(was);
+        let mine = pm.map_or(base.clone(), of);
+        let o = run(&base, &mine, &[], &of(is), &[]);
+        assert!(o.conflicts.is_empty() && o.send.is_empty());
+        let edited = |a: &&Apply| matches!(a, Apply::EditItem { .. });
+        let edits = o.apply.iter().filter(edited);
+        let edits = edits.map(|a| match a {
+            Apply::EditItem { row, to, .. } => format!("{row} {}", &to.value[..1]),
+            _ => unreachable!(),
+        });
+        (edits.collect::<Vec<_>>(), o.apply.len())
+    };
+    let was = [("home", "a"), ("work", "b"), ("other", "c")];
+    // In whatever order they come (but for the first, which is the main one).
+    let (paired, all) = edits(&was, &[("home", "x"), ("other", "c"), ("work", "y")], None);
+    assert_eq!((paired, all), (vec!["0 x".into(), "1 y".into()], 2));
+    // One label for both; one of the two gone; relabelled as well; and one PM has taken out.
+    let alike = [("home", "a"), ("home", "b")];
+    assert_eq!(
+        edits(&alike, &[("home", "x"), ("home", "y")], None).0.len(),
+        0
+    );
+    assert_eq!(edits(&was[..2], &[("home", "x")], None).0.len(), 0);
+    let moved = [("home", "x"), ("mobile", "y")];
+    assert_eq!(edits(&was[..2], &moved, None).0.len(), 0);
+    let (was, is) = (
+        [("home", "a"), ("work", "b"), ("work", "e")],
+        [("home", "x"), ("work", "y")],
+    );
+    assert_eq!(edits(&was, &is, Some(&was[..2])).0.len(), 0);
+}
+
+/// Something PM sent, unheard, that says something else there: asked about when it is one of a kind and
+/// label, never when it could be news of its own.
+#[test]
+fn what_pm_sent_and_was_changed_there_is_told_from_what_is_new() {
+    let mail = |label: &str, name: &str| d("email", label, &format!("{name}@example.com"));
+    let none = Card::default();
+    let asked = |agreed: &Card, sent: &[CardDetail], now: &[CardDetail], pm: &[CardDetail]| {
+        let found = changed_unheard(agreed, &card(sent), &card(now), &card(pm));
+        let found = found
+            .iter()
+            .map(|i| format!("{}>{}", &i.key[..1], &i.theirs.value[..1]));
+        found.collect::<Vec<_>>()
+    };
+    let (a, x) = (mail("home", "a"), mail("home", "x"));
+    let one = std::slice::from_ref;
+    assert_eq!(asked(&none, one(&a), one(&x), one(&a)), ["a>x"]);
+    // PM has edited it since, or taken it out.
+    assert_eq!(
+        asked(&none, one(&a), one(&x), &[mail("home", "b")]),
+        ["a>x"]
+    );
+    assert_eq!(asked(&none, one(&a), one(&x), &[]), ["a>x"]);
+    // It is there, whatever else is; PM says the same by now; it has another label; or it could be two.
+    assert!(asked(&none, one(&a), &[a.clone(), x.clone()], one(&a)).is_empty());
+    assert!(asked(&none, one(&a), one(&x), one(&x)).is_empty());
+    assert!(asked(&none, one(&a), &[mail("work", "x")], one(&a)).is_empty());
+    let two = [x.clone(), mail("home", "y")];
+    assert!(asked(&none, one(&a), &two, one(&a)).is_empty());
+    // Beside something agreed: while that is there, the new one can only be PM's.
+    let agreed = card(&[mail("home", "o")]);
+    let sent = [mail("home", "o"), a.clone()];
+    assert_eq!(
+        asked(&agreed, &sent, &[mail("home", "o"), x.clone()], &sent),
+        ["a>x"]
+    );
+    assert!(asked(&agreed, &sent, one(&x), &sent).is_empty());
+}
+
 #[test]
 fn the_same_item_written_two_ways_is_not_a_conflict_without_a_base() {
     let pm = card(&[d("email", "", "Sam@Example.com")]);
@@ -1140,4 +1247,164 @@ fn the_new_snapshot_is_googles_copy_whatever_happened() {
     ]);
     let o = run(&base, &pm, &[], &google, &[]);
     assert!(o.snapshot == google);
+}
+
+// --- a write nobody answered --------------------------------------------------------------------------
+
+/// What each side does next when PM's last write (`was` to `put`) had no answer, the contact now says
+/// `now` and PM says `mine`: PM's value after the merge, what is sent, and whether the user is asked.
+fn after_a_silence(was: &Card, put: &Card, now: &Card, mine: &Card, src: &[&str]) -> Outcome {
+    let (base, renamed) = base_after(was, put, now, mine);
+    // As the caller pairs PM's rows anew.
+    let kinds = mine.details.iter().map(|d| &d.kind);
+    let anew = |(kind, src): (&String, &&str)| {
+        let mut renamed = renamed.iter();
+        let item = renamed.find(|r| r.kind == *kind && r.was == *src);
+        item.map_or(src.to_string(), |r| r.now.clone())
+    };
+    let src: Vec<String> = kinds.zip(src).map(anew).collect();
+    let src: Vec<&str> = src.iter().map(String::as_str).collect();
+    run(&base, mine, &src, now, &[])
+}
+
+#[test]
+fn a_field_that_says_what_pm_sent_is_agreed_on_whatever_else_changed() {
+    let notes = |text: &str| Card {
+        notes: text.into(),
+        ..card(&[])
+    };
+    let moved = |text: &str| Card {
+        born_on: Some("--04-15".into()),
+        ..notes(text)
+    };
+    // (was, sent, says now, PM now): (applied to PM, sent, asked)
+    for (case, [was, put, now, mine], want) in [
+        ("it arrived", ["a", "b", "b", "b"], (0, 0, 0)),
+        ("arrived, and edited since", ["a", "b", "b", "c"], (0, 1, 0)),
+        ("arrived, and undone since", ["a", "b", "b", "a"], (0, 1, 0)),
+        ("arrived, and cleared since", ["", "b", "b", ""], (0, 1, 0)),
+        ("it never arrived", ["a", "b", "a", "b"], (0, 1, 0)),
+        ("never arrived, and undone", ["a", "b", "a", "a"], (0, 0, 0)),
+        // Either it never arrived or it did and was changed: both sides spoke.
+        ("something else there", ["a", "b", "d", "b"], (0, 0, 1)),
+        ("and edited in PM", ["a", "b", "d", "c"], (0, 0, 1)),
+        ("and undone in PM", ["a", "b", "d", "a"], (0, 0, 1)),
+        ("the same in both", ["a", "b", "d", "d"], (0, 0, 0)),
+        // PM's write was about something else.
+        ("not sent, changed there", ["a", "a", "d", "a"], (1, 0, 0)),
+        ("not sent, changed in PM", ["a", "a", "a", "c"], (0, 1, 0)),
+    ] {
+        // The birthday came in there meanwhile, so the contact as a whole isn't what PM sent.
+        let o = after_a_silence(&notes(was), &notes(put), &moved(now), &notes(mine), &[]);
+        let born = |a: &&Apply| matches!(a, Apply::Set(Single::BornOn, Some(_)));
+        assert_eq!(o.apply.iter().filter(born).count(), 1, "{case}");
+        let did = (o.apply.len() - 1, o.send.len(), o.conflicts.len());
+        assert_eq!(did, want, "{case}");
+    }
+}
+
+#[test]
+fn a_detail_that_says_what_pm_sent_is_agreed_on_too() {
+    let mail = |name: &str| d("email", "home", &format!("{name}@example.org"));
+    let phone = d("phone", "", "+44 7700 900108");
+    let of = |names: &str| -> Vec<CardDetail> {
+        let names = names.split_terminator(' ');
+        names.map(mail).collect()
+    };
+    for (case, [was, put, now, mine], src, want) in [
+        ("edited, arrived", ["a", "b", "b", "b"], "a", (0, 0, 0)),
+        // The line that arrived is PM's own, and the one PM has edited again.
+        ("and edited again", ["a", "b", "b", "c"], "a", (0, 1, 0)),
+        ("and put back", ["a", "b", "b", "a"], "a", (0, 1, 0)),
+        ("never arrived", ["a", "b", "a", "b"], "a", (0, 1, 0)),
+        ("something else there", ["a", "b", "d", "b"], "a", (0, 0, 1)),
+        (
+            "added, arrived, removed",
+            ["a", "a b", "a b", "a"],
+            "a",
+            (0, 1, 0),
+        ),
+        (
+            "removed, arrived, back",
+            ["a b", "a", "a", "a b"],
+            "a",
+            (0, 1, 0),
+        ),
+        (
+            "removed, never arrived",
+            ["a b", "a", "a b", "a"],
+            "a",
+            (0, 1, 0),
+        ),
+        // Undone in PM with something else there: both spoke, like a value of its own.
+        (
+            "put back, another there",
+            ["a", "b", "d", "a"],
+            "a",
+            (0, 0, 1),
+        ),
+    ] {
+        let there: Vec<CardDetail> = of(now).into_iter().chain([phone.clone()]).collect();
+        let key = format!("{src}@example.org");
+        let (was, put, now, mine) = (
+            card(&of(was)),
+            card(&of(put)),
+            card(&there),
+            card(&of(mine)),
+        );
+        let o = after_a_silence(&was, &put, &now, &mine, &[&key]);
+        let phones =
+            |a: &&Apply| matches!(a, Apply::AddItem { detail, .. } if detail.kind == "phone");
+        assert_eq!(o.apply.iter().filter(phones).count(), 1, "{case}");
+        let did = (o.apply.len() - 1, o.send.len(), o.conflicts.len());
+        assert_eq!(did, want, "{case}");
+    }
+}
+
+/// A label PM changed, with another there by the time it looks: whether PM still means its own or has put
+/// the old one back, both sides have spoken.
+#[test]
+fn a_relabelled_detail_with_another_label_there_is_asked_about() {
+    let mail = |label: &str| card(&[d("email", label, "a@example.org")]);
+    for mine in ["work", "home", "school"] {
+        let mine = mail(mine);
+        let o = after_a_silence(
+            &mail("home"),
+            &mail("work"),
+            &mail("other"),
+            &mine,
+            &["a@example.org"],
+        );
+        let did = (o.apply.len(), o.send.len(), o.conflicts.len());
+        assert_eq!(did, (0, 0, 1));
+    }
+}
+
+/// Which of a kind comes first is part of what a write says, and nothing PM lost sight of is made up:
+/// what it didn't send stays as it was agreed.
+#[test]
+fn an_order_pm_sent_is_agreed_on_only_when_it_is_there() {
+    let (a, b) = (
+        d("email", "", "a@example.org"),
+        d("email", "", "b@example.org"),
+    );
+    let (ab, ba) = (card(&[a.clone(), b.clone()]), card(&[b, a]));
+    let mut there = ba.clone();
+    there.notes = "New".into();
+    assert!(base_after(&ab, &ba, &there, &ba).0.details == ba.details);
+    there.details = ab.details.clone();
+    assert!(base_after(&ab, &ba, &there, &ba).0.details == ab.details);
+    // Exactly what was sent: all of it is agreed, but for the labels, which no write says.
+    let was = Card {
+        labels: vec!["Walks".into()],
+        ..card(&[])
+    };
+    let mut put = card(&[d("phone", "", "1")]);
+    put.display_name = "S. Example".into();
+    let (base, _) = base_after(&was, &put, &put, &put);
+    let labelled = Card {
+        labels: was.labels,
+        ..put
+    };
+    assert!(base == labelled);
 }

@@ -28,12 +28,16 @@ use super::outbound::{self, Waiting};
 use super::{cursor, groups, pass_icloud};
 use crate::calendar_editing::Choice;
 use crate::contacts_accounts::{self, Acct, ListsChoice, ListsMode, SyncMode, SERVICE as CONTACTS};
+use crate::dav::href;
 use crate::error::{Error, Result};
 use crate::ingest::iso_now;
 use crate::people::fold::fold_key;
-use crate::people::{self, outbox, PROVIDER_GOOGLE, STATE_LINKED};
+use crate::people::{
+    self, outbox, PROVIDER_GOOGLE, PROVIDER_ICLOUD, STATE_LINKED, STATE_PENDING_CREATE,
+};
 use crate::people_google::map::Snap;
 use crate::people_google::merge::{Conflict, LABEL_KIND};
+use crate::people_icloud::lists;
 
 /// Whether a pass that began with the Lists choice `began` may still write what it has read, or send:
 /// the account is still linked, not paused since, and its choice unchanged. Asked under the same
@@ -174,7 +178,7 @@ fn read_everything_again(tx: &Connection, acct: Acct) -> Result<()> {
 pub fn mark_label_differences(conn: &Connection, acct: Acct) -> Result<()> {
     let differ: Vec<i64> = label_differences(conn, acct)?
         .into_iter()
-        .map(|(source_id, _)| source_id)
+        .map(|d| d.link)
         .collect();
     if differ.is_empty() {
         return Ok(());
@@ -190,44 +194,113 @@ pub fn mark_label_differences(conn: &Connection, acct: Acct) -> Result<()> {
     }
 }
 
+/// One link whose person carries other labels than the two sides last agreed on.
+pub(super) struct LabelsDiffer {
+    /// `person_sources.id`.
+    pub(super) link: i64,
+    pub(super) person: i64,
+    /// The path or resource name of their contact.
+    pub(super) contact: String,
+    /// By folded name.
+    pub(super) put_on: Vec<String>,
+    pub(super) taken_off: Vec<String>,
+}
+
+/// Whether two iCloud cards are in one address book: a list can only name people of its own.
+fn same_book(a: &str, b: &str) -> bool {
+    let folder = |path: &str| {
+        let path = href::comparable(path);
+        path.rsplit_once('/').map(|(folder, _)| folder.to_string())
+    };
+    folder(a) == folder(b)
+}
+
 /// The account's links (and their people) whose labels PM changed since the two sides last agreed:
 /// what a send would put on or take off once the lists are kept in sync. Left out, because no send
 /// comes of them: a label kept in PM only and one whose list the account deleted
 /// ([`groups::LabelMap::held`]), a label with an open question, and an agreed label that has no list
 /// here any more (deleted in PM: its list is owed a delete of its own, or comes back with everyone
-/// in it).
-fn label_differences(conn: &Connection, acct: Acct) -> Result<Vec<(i64, i64)>> {
+/// in it). Of an Apple account also a label whose list was renamed onto another's name, until the user
+/// has said which it is, and one whose list PM can't change ([`groups::unwritable`]); and whoever a list
+/// can't name, because their card has no `UID` to name it by or is in another address book than the
+/// list.
+pub(super) fn label_differences(conn: &Connection, acct: Acct) -> Result<Vec<LabelsDiffer>> {
+    differences(conn, acct, &groups::unwritable(conn, acct)?)
+}
+
+/// [`label_differences`] of one link.
+pub(super) fn label_difference_of(
+    conn: &Connection,
+    acct: Acct,
+    link: i64,
+) -> Result<Option<LabelsDiffer>> {
+    let stuck = groups::unwritable(conn, acct)?;
+    Ok(differences_in(conn, acct, &stuck, Some(link))?.pop())
+}
+
+/// [`label_differences`], with only the labels in `stuck` left out for the sake of a list PM can't change.
+pub(super) fn differences(
+    conn: &Connection,
+    acct: Acct,
+    stuck: &HashSet<i64>,
+) -> Result<Vec<LabelsDiffer>> {
+    differences_in(conn, acct, stuck, None)
+}
+
+/// [`differences`], of one link (`only`) or of all.
+fn differences_in(
+    conn: &Connection,
+    acct: Acct,
+    stuck: &HashSet<i64>,
+    only: Option<i64>,
+) -> Result<Vec<LabelsDiffer>> {
     let map = groups::label_map(conn, acct)?;
-    let listed: HashSet<String> = map.names.values().map(|n| fold_key(n)).collect();
-    type Link = (i64, i64, Option<String>, Option<String>);
+    let listed: HashMap<String, &String> =
+        map.names.iter().map(|(at, n)| (fold_key(n), at)).collect();
+    let apple = acct.provider == PROVIDER_ICLOUD;
+    let mut held = map.held.clone();
+    if apple {
+        held.extend(groups::colliding(conn, acct)?);
+    }
+    for &label in stuck {
+        held.extend(groups::label_name(conn, label)?.map(|name| fold_key(&name)));
+    }
+    type Link = (i64, i64, String, Option<String>, Option<String>);
     let links: Vec<Link> = {
         let mut stmt = conn.prepare(
-            "SELECT id, person_id, snapshot, conflicts FROM person_sources \
-              WHERE provider = ?1 AND account = ?2 AND state = ?3 AND person_id IS NOT NULL",
+            "SELECT id, person_id, external_id, snapshot, conflicts FROM person_sources \
+              WHERE provider = ?1 AND account = ?2 AND state = ?3 AND person_id IS NOT NULL \
+                AND external_id IS NOT NULL AND (?4 IS NULL OR id = ?4)",
         )?;
         let rows = stmt
-            .query_map(params![acct.provider, acct.email, STATE_LINKED], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-            })?
+            .query_map(
+                params![acct.provider, acct.email, STATE_LINKED, only],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         rows
     };
     let mut carried: HashMap<i64, HashSet<String>> = HashMap::new();
     let mut stmt = conn.prepare(
         "SELECT pl.person_id, l.name_key FROM person_labels pl \
-           JOIN contact_labels l ON l.id = pl.label_id",
+           JOIN contact_labels l ON l.id = pl.label_id \
+          WHERE ?1 IS NULL OR pl.person_id = (SELECT person_id FROM person_sources WHERE id = ?1)",
     )?;
-    for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+    for row in stmt.query_map(params![only], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+    })? {
         let (person_id, key) = row?;
         carried.entry(person_id).or_default().insert(key);
     }
     let none = HashSet::new();
     let mut differ = Vec::new();
-    for (source_id, person_id, snapshot, conflicts) in links {
-        let agreed: HashSet<String> = snapshot
-            .as_deref()
-            .and_then(Snap::parse)
-            .map(|s| s.card.labels.iter().map(|l| fold_key(l)).collect())
+    for (link, person, contact, snapshot, conflicts) in links {
+        let card = snapshot.as_deref().and_then(Snap::parse).map(|s| s.card);
+        if apple && lists::member(card.as_ref().and_then(|c| c.ident.as_deref())).is_none() {
+            continue;
+        }
+        let agreed: HashSet<String> = card
+            .map(|c| c.labels.iter().map(|l| fold_key(l)).collect())
             .unwrap_or_default();
         let asked: HashSet<String> = conflicts
             .as_deref()
@@ -237,14 +310,24 @@ fn label_differences(conn: &Connection, acct: Acct) -> Result<Vec<(i64, i64)>> {
             .filter(|c| c.field == LABEL_KIND)
             .filter_map(|c| c.item_key)
             .collect();
-        let now = carried.get(&person_id).unwrap_or(&none);
-        let put_on = now.difference(&agreed);
-        let taken_off = agreed.difference(now).filter(|k| listed.contains(*k));
-        if put_on
-            .chain(taken_off)
-            .any(|k| !map.held.contains(k) && !asked.contains(k))
-        {
-            differ.push((source_id, person_id));
+        let now = carried.get(&person).unwrap_or(&none);
+        let goes = |key: &&String| {
+            let elsewhere = |list: &&String| apple && !same_book(list, &contact);
+            !held.contains(*key)
+                && !asked.contains(*key)
+                && !listed.get(*key).is_some_and(elsewhere)
+        };
+        let put_on: Vec<String> = now.difference(&agreed).filter(goes).cloned().collect();
+        let taken_off = agreed.difference(now).filter(|k| listed.contains_key(*k));
+        let taken_off: Vec<String> = taken_off.filter(goes).cloned().collect();
+        if !put_on.is_empty() || !taken_off.is_empty() {
+            differ.push(LabelsDiffer {
+                link,
+                person,
+                contact,
+                put_on,
+                taken_off,
+            });
         }
     }
     Ok(differ)
@@ -254,15 +337,77 @@ fn label_differences(conn: &Connection, acct: Acct) -> Result<Vec<(i64, i64)>> {
 /// the counts [`outbound::waiting_counts`] gives once it is, the label changes PM made meanwhile
 /// among them. Nothing at all when the choice itself would send nothing, whatever else is on its way.
 pub fn waiting_if_kept(conn: &Connection, acct: Acct) -> Result<Waiting> {
-    let differ: BTreeSet<i64> = label_differences(conn, acct)?
-        .into_iter()
-        .map(|(_, person_id)| person_id)
-        .collect();
-    let ops = outbox::label_ops(conn, acct)?;
+    let differ = who_differs(conn, acct)?;
+    let ops = outbound::to_be_sent(conn, acct, outbox::label_ops(conn, acct)?)?;
     if differ.is_empty() && ops.is_empty() {
         return Ok(Waiting::default());
     }
     outbound::counts(conn, acct, &ops, differ)
+}
+
+/// How many new lists PM will make in iCloud once it sends for the account, for the question asked
+/// before sending: one for each label that has no list of the account and is carried by someone who has
+/// a contact there, or is about to be given one. `lists_kept` counts as if the lists were kept in sync,
+/// before that is chosen; otherwise none unless they are. None for Google, whose question doesn't say.
+///
+/// Left out, as the sender of lists leaves them: a label under the name of a deleted label's list that
+/// the user is being asked about, or said to keep, or of another label's list that was given its name; and
+/// one that will take over a list of its name that is no label's. A list merely waiting to be deleted goes
+/// before the new one is made, so that counts.
+pub fn lists_to_make(conn: &Connection, acct: Acct, lists_kept: bool) -> Result<usize> {
+    if acct.provider != PROVIDER_ICLOUD
+        || !(lists_kept || contacts_accounts::sends_lists_for(conn, acct)?)
+    {
+        return Ok(0);
+    }
+    let mut carried: BTreeSet<String> = BTreeSet::new();
+    let mut in_trash = conn.prepare("SELECT trashed_at IS NOT NULL FROM people WHERE id = ?1")?;
+    for d in label_differences(conn, acct)? {
+        if !in_trash.query_row(params![d.person], |r| r.get(0))? {
+            carried.extend(d.put_on);
+        }
+    }
+    // Somebody new has no contact to differ from yet: their labels' lists are made once they have.
+    let mut stmt = conn.prepare(
+        "SELECT l.name_key FROM person_sources s JOIN people p ON p.id = s.person_id \
+           JOIN person_labels pl ON pl.person_id = p.id JOIN contact_labels l ON l.id = pl.label_id \
+          WHERE s.provider = ?1 AND s.account = ?2 AND s.state = ?3 AND p.trashed_at IS NULL \
+            AND (s.dirty_at IS NOT NULL OR (s.synced_at IS NOT NULL AND s.external_id IS NULL))",
+    )?;
+    let held = groups::label_map(conn, acct)?.held;
+    for key in stmt.query_map(
+        params![acct.provider, acct.email, STATE_PENDING_CREATE],
+        |r| r.get::<_, String>(0),
+    )? {
+        let key = key?;
+        if !held.contains(&key) {
+            carried.insert(key);
+        }
+    }
+    let waiting: HashSet<String> = outbox::label_ops(conn, acct)?
+        .into_iter()
+        .filter(|o| o.kind == outbox::OP_DELETE && (o.is_asked() || o.is_kept()))
+        .filter_map(|o| o.check.map(|c| fold_key(&c.name)))
+        .chain(groups::names_asked_about(conn, acct)?)
+        .collect();
+    let spare = groups::spare_names(conn, acct)?;
+    let mut new = 0;
+    for key in carried {
+        let Some(label) = groups::label_by_key(conn, &key)? else {
+            continue;
+        };
+        let listed = groups::link_row(conn, acct, label)?.is_some();
+        if !listed && !waiting.contains(&key) && !spare.contains(&key) {
+            new += 1;
+        }
+    }
+    Ok(new)
+}
+
+/// The people of [`label_differences`].
+pub(super) fn who_differs(conn: &Connection, acct: Acct) -> Result<BTreeSet<i64>> {
+    let differ = label_differences(conn, acct)?.into_iter();
+    Ok(differ.map(|d| d.person).collect())
 }
 
 #[cfg(test)]

@@ -29,7 +29,7 @@ export function ContactsRemoveDialog({
   // An account that isn't syncing has nothing left to stop: only its links can go.
   const canKeep = a.mode !== null;
   const [choice, setChoice] = useState<"keep" | "forget">(canKeep ? "keep" : "forget");
-  const forget = removeForget(a.provider, !canKeep);
+  const forget = removeForget(!canKeep);
   return (
     <ConfirmDialog
       open

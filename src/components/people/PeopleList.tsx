@@ -25,8 +25,9 @@ import {
 import type { PersonRow } from "../../lib/types";
 import { Button } from "../ui";
 
-/** The row's height before it is drawn, so `content-visibility: auto` keeps the scrollbar steady. */
-const ROW_PLACEHOLDER = "auto 3.5rem";
+/** The height of a row's content before it is drawn (its padding and edge are added to it), so
+ *  `content-visibility: auto` keeps the scrollbar steady. */
+const ROW_PLACEHOLDER = "auto 2.25rem";
 
 interface Props {
   rows: readonly PersonRow[];
@@ -127,22 +128,24 @@ export function PeopleList({
               tabIndex={tab}
               aria-current={isActive ? "true" : undefined}
               onClick={(e) => onOpen(row, e)}
-              className="min-w-0 flex-1 text-left"
+              className="min-w-[7rem] flex-1 text-left"
             >
               <span className="block truncate text-sm text-ink">{row.display_name}</span>
               {second && <span className="block truncate text-xs text-ink3">{second}</span>}
             </button>
             {chips.shown.length > 0 && (
-              <span className="hidden shrink-0 items-center gap-1 sm:flex">
+              <span className="hidden min-w-0 shrink-[99] items-center gap-1 overflow-hidden sm:flex">
                 {chips.shown.map((l) => (
                   <span
                     key={l.id}
-                    className="max-w-[8rem] truncate rounded-full border border-ink4 px-2 py-0.5 text-xs text-ink3"
+                    className="min-w-0 max-w-[8rem] truncate rounded-full border border-ink4 px-2 py-0.5 text-xs text-ink3"
                   >
                     {l.name}
                   </span>
                 ))}
-                {chips.more > 0 && <span className="text-xs text-ink3">+{chips.more}</span>}
+                {chips.more > 0 && (
+                  <span className="shrink-0 text-xs text-ink3">+{chips.more}</span>
+                )}
               </span>
             )}
             {inTrash ? (

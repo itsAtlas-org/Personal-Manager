@@ -21,11 +21,17 @@ import { errorWords } from "../../lib/people";
 import { loadPhoneLib, savedPhone, zoneCountry } from "../../lib/phoneNumber";
 import {
   chooseAccount,
-  readAddToGoogle,
+  readAddTo,
   readLastAccount,
-  writeAddToGoogle,
+  writeAddTo,
   writeLastAccount,
 } from "../../lib/contactsPrefs";
+import {
+  CONTACT_PROVIDERS,
+  contactsBookName,
+  providerName,
+  type ContactProvider,
+} from "../../lib/contactsProvider";
 import {
   blankRow,
   isChangedElsewhere,
@@ -40,9 +46,12 @@ import {
   type EditorRow,
 } from "../../lib/personDraft";
 import { SECTION_TITLES, type SectionId } from "../../lib/personRecord";
+import { boxesIn } from "../../lib/storedWhere";
 import type { Person, PersonDetailKind } from "../../lib/types";
 import { Button, Callout, ConfirmDialog, Dialog, Field, Input, Select, Textarea } from "../ui";
+import { NoBoxNotes } from "./StoredNotes";
 import { useContactsWrites } from "./useContactsWrites";
+import { useLinkedBoxes } from "./useLinkedBoxes";
 
 /** What each kind is called, for the row names a screen reader hears ("Email 2"). */
 const KIND_NAMES: Record<PersonDetailKind, string> = {
@@ -107,6 +116,8 @@ interface Props {
   /** The Google accounts PM is sending for. A new person can be added to one (P1): with none, the
    *  tick isn't drawn and the person is a standalone PM person. */
   googleAccounts?: readonly string[];
+  /** The same of the Apple accounts, which get a tick of their own. */
+  icloudAccounts?: readonly string[];
   /** The user's IANA zone: a new phone number starts with that zone's country beside it. */
   zone?: string | null;
 }
@@ -137,15 +148,30 @@ export function PersonEditor({
   onClose,
   onSaved,
   googleAccounts = [],
+  icloudAccounts = [],
   zone,
 }: Props) {
   const writes = useContactsWrites();
-  // P1: the Add dialog starts with "In Google Contacts" ticked the first time, then follows the last
-  // choice on this device; with more than one account the select defaults to the last one used.
-  const [toGoogle, setToGoogle] = useState(readAddToGoogle);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const account = chosen ?? chooseAccount(googleAccounts, readLastAccount());
-  const offerGoogle = person === null && googleAccounts.length > 0 && account !== null;
+  // P1: the Add dialog starts with "In Google Contacts" (and "In iCloud Contacts") ticked the first
+  // time, then follows the last choice on this device; with more than one account the select
+  // defaults to the last one used.
+  const [ticked, setTicked] = useState(() => ({
+    google: readAddTo("google"),
+    icloud: readAddTo("icloud"),
+  }));
+  const [chosen, setChosen] = useState<Partial<Record<ContactProvider, string>>>({});
+  const sendingAt = { google: googleAccounts, icloud: icloudAccounts };
+  const offers = CONTACT_PROVIDERS.flatMap((provider) => {
+    const accounts = sendingAt[provider];
+    const account = chooseAccount(accounts, readLastAccount(provider), chosen[provider]);
+    if (person !== null || account === null) return [];
+    return [{ provider, accounts, account, on: ticked[provider] }];
+  });
+  const linkedBoxes = useLinkedBoxes();
+  // Where this person's details go: the accounts they are in or on their way to, or the ones ticked below.
+  const into = person
+    ? person.sources.filter((s) => s.state === "linked" || s.state === "pending_create")
+    : offers.filter((offer) => offer.on);
   const [model, setModel] = useState<EditorModel>(() => modelFromPerson(person));
   const [initial, setInitial] = useState<EditorModel>(model);
   // The `updated_at` this edit is based on; replaced when the person loads the latest.
@@ -248,24 +274,27 @@ export function PersonEditor({
         onSaved(person.id, false);
       } else {
         const id = await createPerson(draft);
-        let notice: string | undefined;
-        if (offerGoogle) {
+        const missed: string[] = [];
+        for (const { provider, account, on } of offers) {
           // The tick is remembered whether or not it was used this time, and so is the account.
-          writeAddToGoogle(toGoogle);
-          if (toGoogle) {
-            writeLastAccount(account);
-            try {
-              await writes.addPeople([id], account);
-            } catch {
-              // The person is saved either way: say what didn't happen, in place of an error that
-              // would make the save look as though it failed.
-              notice =
-                "The person was added, but PM couldn't add them to Google Contacts. Switch it on from their record.";
-            }
+          writeAddTo(provider, on);
+          if (!on) continue;
+          writeLastAccount(provider, account);
+          try {
+            await writes.addPeople(provider, [id], account);
+          } catch {
+            // The person is saved either way: say what didn't happen, in place of an error that
+            // would make the save look as though it failed.
+            missed.push(contactsBookName(provider));
           }
         }
-        if (notice) onSaved(id, true, notice);
-        else onSaved(id, true);
+        if (missed.length > 0) {
+          onSaved(
+            id,
+            true,
+            `The person was added, but PM couldn't add them to ${missed.join(" or ")}. Switch it on from their record.`,
+          );
+        } else onSaved(id, true);
       }
     } catch (err) {
       if (isChangedElsewhere(err)) setMoved(true);
@@ -511,30 +540,35 @@ export function PersonEditor({
             >
               {heading(id)}
               {sections[id]}
+              <NoBoxNotes linked={linkedBoxes} into={into} boxes={boxesIn(model, id)} />
             </section>
           ))}
-          {offerGoogle && (
-            <section aria-label="Google Contacts" className="flex flex-col gap-2">
-              {heading("name", "Google Contacts")}
+          {offers.map(({ provider, accounts, account, on }) => (
+            <section
+              key={provider}
+              aria-label={contactsBookName(provider)}
+              className="flex flex-col gap-2"
+            >
+              {heading("name", contactsBookName(provider))}
               <label className="flex items-center gap-2 text-sm text-ink2">
                 <input
                   type="checkbox"
                   className="accent-[var(--accent)]"
-                  checked={toGoogle}
+                  checked={on}
                   disabled={busy}
-                  onChange={(e) => setToGoogle(e.target.checked)}
+                  onChange={(e) => setTicked((t) => ({ ...t, [provider]: e.target.checked }))}
                 />
-                In Google Contacts
+                {`In ${contactsBookName(provider)}`}
               </label>
-              {googleAccounts.length > 1 && (
+              {accounts.length > 1 && (
                 <Select
                   compact
-                  aria-label="Google account for this person"
+                  aria-label={`${providerName(provider)} account for this person`}
                   value={account}
-                  disabled={busy || !toGoogle}
-                  onChange={(e) => setChosen(e.target.value)}
+                  disabled={busy || !on}
+                  onChange={(e) => setChosen((c) => ({ ...c, [provider]: e.target.value }))}
                 >
-                  {googleAccounts.map((a) => (
+                  {accounts.map((a) => (
                     <option key={a} value={a}>
                       {a}
                     </option>
@@ -542,12 +576,14 @@ export function PersonEditor({
                 </Select>
               )}
               <p className="text-xs text-ink3">
-                {toGoogle
+                {on
                   ? `PM adds them to ${account} at its next send. You can switch it off on their record.`
-                  : "They stay in PM only: nothing about them is sent to Google."}
+                  : offers.some((o) => o.on)
+                    ? `Nothing about them is sent to ${providerName(provider)}.`
+                    : `They stay in PM only: nothing about them is sent to ${providerName(provider)}.`}
               </p>
             </section>
-          )}
+          ))}
         </div>
       </Dialog>
       <ConfirmDialog

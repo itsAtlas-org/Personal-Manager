@@ -6,8 +6,9 @@
 //! for the user, and whether it is offline or backing off; and the list of those changes.
 //!
 //! "Changes to check" is derived, never stored as a list of its own: the open conflicts on a link,
-//! a link whose contact was deleted in Google (`gone`), and the label notes of [`super::groups`].
-//! Nothing resolves silently, however old, and a person in Trash raises none (they are out of
+//! a link whose contact was deleted in Google (`gone`), a contact that changed before PM could delete
+//! it ([`crate::people::deletes`]) or an iCloud list that did, and the label notes of [`super::groups`]. Nothing resolves silently,
+//! however old. A person in Trash raises none but the question about their own delete (they are out of
 //! sight until restored). The answers to these are the write slice's.
 //!
 //! The items hold contact values (a conflict's two values, a person's name), so none of these types
@@ -18,12 +19,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
-use super::groups::{self, NOTE_COLLIDES};
+use super::answers;
+use super::groups::{self, NOTE_COLLIDES, NOTE_UNWRITABLE};
+use super::outbound_icloud::lists;
 use super::pass_icloud;
 use crate::contacts_accounts::{self, AccountsRead, Acct, AcctKey, GivenUp, ListsMode, SyncMode};
 use crate::error::Result;
 use crate::people::fold::fold_key;
-use crate::people::{PROVIDER_VCARD, STATE_GONE, STATE_LINKED};
+use crate::people::{
+    deletes, outbox, unreadable, PROVIDER_VCARD, STATE_GONE, STATE_LINKED, STATE_PENDING_DELETE,
+};
 use crate::people_google::merge::{Conflict, LABEL_KIND};
 
 /// What the runtime knows that the store doesn't (in memory, per account).
@@ -134,7 +139,8 @@ pub fn account_statuses(
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ChangeItem {
-    /// Both sides changed a field (or an item's attribute) differently.
+    /// Both sides changed a field (or an item's attribute) differently. Among them, with nothing to choose
+    /// and only to be read once, that PM can't read the contact it has something for ([`unreadable`]).
     Conflicts {
         provider: String,
         #[serde(rename = "account")]
@@ -155,6 +161,46 @@ pub enum ChangeItem {
         /// When PM learned of it, an ISO instant.
         deleted_at: Option<String>,
     },
+    /// The user deleted this contact in PM and asked PM to delete it at the provider too, where it has
+    /// changed since: nothing was deleted there ([`crate::people::deletes`]). The person is in Trash, or
+    /// gone from PM for good.
+    DeleteChanged {
+        provider: String,
+        #[serde(rename = "account")]
+        acct: String,
+        source_id: i64,
+        person_id: Option<i64>,
+        /// `None` once the person has been deleted for good: PM no longer knows who it was.
+        person_name: Option<String>,
+        /// They are in Trash (switched off with the tick, they are still among everyone).
+        in_trash: bool,
+        /// When PM found it changed, an ISO instant.
+        found_at: String,
+        /// PM can't read what it says now, so it won't delete it: keeping it there is the one answer.
+        unreadable: bool,
+    },
+    /// The user deleted this label in PM, and the iCloud list it was has changed since: nothing was
+    /// deleted there ([`crate::people::outbox::ListCheck`]).
+    ListDeleteChanged {
+        provider: String,
+        #[serde(rename = "account")]
+        acct: String,
+        /// The list's path, which the answer names it by. Not for showing.
+        list: String,
+        /// The label's name, as it was in PM.
+        label_name: String,
+        /// When PM found it changed, an ISO instant.
+        found_at: String,
+    },
+    /// PM can't change this label's iCloud list without losing something of it: what the user did to the
+    /// label stays in PM. Nothing to choose, only to be read once ([`groups::NOTE_UNWRITABLE`]).
+    ListUnwritable {
+        provider: String,
+        #[serde(rename = "account")]
+        acct: String,
+        label_id: i64,
+        label_name: String,
+    },
     /// A group PM had linked to a label was deleted in Google.
     LabelDeleted {
         provider: String,
@@ -174,6 +220,9 @@ pub enum ChangeItem {
         /// Whether "Merge them" is on offer: the label that already has that name has no link on
         /// this account (the answer refuses otherwise), so the screen hides the button.
         can_merge: bool,
+        /// The accounts where merging also deletes a list, because they have one for each of the two
+        /// labels: the screen says so beside the button.
+        also_deletes: Vec<answers::ListAt>,
     },
 }
 
@@ -187,8 +236,69 @@ impl ChangeItem {
     }
 }
 
+/// The questions about contacts that changed before PM deleted them, by person name.
+fn changed_deletes(conn: &Connection, only: Option<&AcctKey>) -> Result<Vec<ChangeItem>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.id, s.person_id, p.display_name, s.provider, s.account, s.conflicts, \
+                p.trashed_at IS NOT NULL \
+           FROM person_sources s LEFT JOIN people p ON p.id = s.person_id \
+          WHERE s.provider <> ?1 AND s.state = ?2 AND s.conflicts IS NOT NULL \
+            AND (?3 IS NULL OR (s.provider = ?3 AND s.account = ?4)) \
+          ORDER BY p.sort_key IS NULL, p.sort_key, s.id",
+    )?;
+    let (provider, email) = (
+        only.map(|a| a.provider.as_str()),
+        only.map(|a| a.email.as_str()),
+    );
+    let rows = stmt
+        .query_map(
+            params![PROVIDER_VCARD, STATE_PENDING_DELETE, provider, email],
+            |r| {
+                let conflicts: Option<String> = r.get(5)?;
+                let Some(asked) = deletes::asked(conflicts.as_deref()) else {
+                    return Ok(None);
+                };
+                Ok(Some(ChangeItem::DeleteChanged {
+                    source_id: r.get(0)?,
+                    person_id: r.get(1)?,
+                    person_name: r.get(2)?,
+                    provider: r.get(3)?,
+                    acct: r.get(4)?,
+                    in_trash: r.get(6)?,
+                    found_at: asked.at,
+                    unreadable: asked.unreadable,
+                }))
+            },
+        )?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(rows.into_iter().flatten().collect())
+}
+
+/// The questions about iCloud lists that changed before PM deleted them. Like the label notes they wait,
+/// unasked, while the account's lists aren't kept in sync.
+fn changed_list_deletes(conn: &Connection, only: Option<&AcctKey>) -> Result<Vec<ChangeItem>> {
+    let mut out = Vec::new();
+    for (key, op) in outbox::list_deletes_asked(conn, only.map(AcctKey::as_acct))? {
+        let check = op.check.unwrap_or_default();
+        let Some((_, found_at)) = check.asked else {
+            continue;
+        };
+        if contacts_accounts::sends_lists_for(conn, key.as_acct())? {
+            out.push(ChangeItem::ListDeleteChanged {
+                provider: key.provider,
+                acct: key.email,
+                list: op.external_id,
+                label_name: check.name,
+                found_at,
+            });
+        }
+    }
+    Ok(out)
+}
+
 /// The items waiting for the user, for one account or all of them: conflicts and deleted contacts by
-/// person name, then label notes. People in Trash are left out.
+/// person name, then the deletes PM held back (contacts, then lists), then label notes. People in Trash
+/// are left out of all but the second.
 pub fn changes(conn: &Connection, only: Option<Acct<'_>>) -> Result<Vec<ChangeItem>> {
     let only = only.map(|a| a.key());
     let mut stmt = conn.prepare(
@@ -248,6 +358,7 @@ pub fn changes(conn: &Connection, only: Option<Acct<'_>>) -> Result<Vec<ChangeIt
             .as_deref()
             .and_then(|t| serde_json::from_str(t).ok())
             .unwrap_or_default();
+        open.retain(|c| !unreadable::is_seen(c));
         // Lists left alone, or only copied: a question about a label waits, unasked, for Keep in sync
         // like the list notes below. Neither answer could be kept: the lists and the labels are apart.
         if open.iter().any(|c| c.field == LABEL_KIND)
@@ -266,6 +377,8 @@ pub fn changes(conn: &Connection, only: Option<Acct<'_>>) -> Result<Vec<ChangeIt
             });
         }
     }
+    out.extend(changed_deletes(conn, only.as_ref())?);
+    out.extend(changed_list_deletes(conn, only.as_ref())?);
     let accounts: BTreeSet<AcctKey> = match only {
         Some(a) => BTreeSet::from([a]),
         None => {
@@ -298,13 +411,32 @@ pub fn changes(conn: &Connection, only: Option<Acct<'_>>) -> Result<Vec<ChangeIt
             ) else {
                 continue;
             };
-            out.push(if note.kind == NOTE_COLLIDES {
+            if note.kind == NOTE_UNWRITABLE
+                && (note.answered || !lists::is_apart(conn, acct, note.label_id, &label_name)?)
+            {
+                continue;
+            }
+            out.push(if note.kind == NOTE_UNWRITABLE {
+                ChangeItem::ListUnwritable {
+                    provider: key.provider.clone(),
+                    acct: key.email.clone(),
+                    label_id: note.label_id,
+                    label_name,
+                }
+            } else if note.kind == NOTE_COLLIDES {
                 // The same test `answer_label_collision` makes before it merges.
-                let can_merge = match groups::label_by_key(conn, &fold_key(&note.name))? {
-                    Some(kept) => {
-                        kept != note.label_id && groups::link_row(conn, acct, kept)?.is_none()
+                let kept = match groups::label_by_key(conn, &fold_key(&note.name))? {
+                    Some(kept)
+                        if kept != note.label_id
+                            && groups::link_row(conn, acct, kept)?.is_none() =>
+                    {
+                        Some(kept)
                     }
-                    None => false,
+                    _ => None,
+                };
+                let also_deletes = match kept {
+                    Some(kept) => answers::lists_a_merge_deletes(conn, note.label_id, kept)?,
+                    None => Vec::new(),
                 };
                 ChangeItem::LabelCollides {
                     provider: key.provider.clone(),
@@ -312,7 +444,8 @@ pub fn changes(conn: &Connection, only: Option<Acct<'_>>) -> Result<Vec<ChangeIt
                     label_id: note.label_id,
                     label_name,
                     google_name: note.name,
-                    can_merge,
+                    can_merge: kept.is_some(),
+                    also_deletes,
                 }
             } else {
                 ChangeItem::LabelDeleted {

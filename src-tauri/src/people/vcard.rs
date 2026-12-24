@@ -518,6 +518,33 @@ fn type_tokens(params: &[Param]) -> Vec<String> {
         .collect()
 }
 
+/// One content line as this parser reads it, for the editor that changes a card in place
+/// (`people_icloud::patch`), so what it takes for a line's name or value is what the parser does.
+pub struct ContentLine {
+    /// Upper-cased, like the name.
+    pub group: Option<String>,
+    pub name: String,
+    /// The line says it is the preferred one of its kind.
+    pub preferred: bool,
+    /// Where the value starts in the line.
+    pub value_at: usize,
+}
+
+/// Read one unfolded line, or `None` for one that is not `name:value`.
+pub fn content_line(line: &str) -> Option<ContentLine> {
+    let head = parse_head(line.as_bytes())?;
+    Some(ContentLine {
+        preferred: says_preferred(&head.params),
+        group: head.group,
+        name: head.name,
+        value_at: head.value_at,
+    })
+}
+
+fn says_preferred(params: &[Param]) -> bool {
+    params.iter().any(|p| p.name == "PREF") || type_tokens(params).iter().any(|t| t == "pref")
+}
+
 // --- 5. decoding values -----------------------------------------------------------------------------------------
 
 /// How a property's bytes become text.
@@ -733,8 +760,7 @@ impl Prop {
     }
 
     fn is_pref(&self) -> bool {
-        self.params.iter().any(|p| p.name == "PREF")
-            || type_tokens(&self.params).iter().any(|t| t == "pref")
+        says_preferred(&self.params)
     }
 }
 
@@ -1119,6 +1145,11 @@ pub(super) fn network_of_url(value: &str) -> Option<&'static Network> {
     })
 }
 
+/// The label a `URL` with none of its own reads as: the network it is on, else "Website".
+pub fn unlabelled_link(value: &str) -> &'static str {
+    network_of_url(value).map_or("Website", |n| n.label)
+}
+
 /// The label for a social-profile type ("linkedin" is "LinkedIn"; an unknown one has its first
 /// letter raised).
 fn social_label(kind: &str) -> String {
@@ -1162,28 +1193,34 @@ fn apple_label(text: &str) -> String {
     }
 }
 
+/// Whether a TYPE token (in any case) is part of a line's label, for a kind, rather than something
+/// said about how the value is written or used.
+pub fn names_a_label(kind: &str, token: &str) -> bool {
+    let token = token.trim().to_ascii_lowercase();
+    let aside = matches!(
+        token.as_str(),
+        "" | "internet"
+            | "pref"
+            | "voice"
+            | "x400"
+            | "text"
+            | "uri"
+            | "value"
+            | "quoted-printable"
+            | "base64"
+            | "b"
+            | "8bit"
+            | "7bit"
+    );
+    let delivery = kind == "address" && matches!(token.as_str(), "dom" | "intl" | "parcel");
+    !aside && !delivery
+}
+
 /// The label a TYPE says, for a kind: the tokens that mean something, `cell` read as `mobile`.
 fn type_label(prop: &Prop, kind: &str) -> String {
-    let skip: &[&str] = &[
-        "internet",
-        "pref",
-        "voice",
-        "x400",
-        "text",
-        "uri",
-        "value",
-        "quoted-printable",
-        "base64",
-        "b",
-        "8bit",
-        "7bit",
-    ];
     let mut out: Vec<String> = Vec::new();
     for t in type_tokens(&prop.params) {
-        if skip.contains(&t.as_str()) {
-            continue;
-        }
-        if kind == "address" && matches!(t.as_str(), "dom" | "intl" | "parcel") {
+        if !names_a_label(kind, &t) {
             continue;
         }
         let t = if t == "cell" { "mobile".to_string() } else { t };
@@ -1237,6 +1274,20 @@ fn parse_card_date(raw: &str, omit_year: Option<&str>) -> Option<String> {
 /// the text a sync would compose from the same parts never disagree. Public so the Google mapping
 /// composes an address's text the same way a file's does.
 pub fn address_value(parts: &Map<String, Value>) -> String {
+    laid_out(layout_of(parts), parts)
+}
+
+/// How an address's lines are laid out: by its country, or (`None`) the old way.
+type Layout = Option<&'static super::address_format::Row>;
+
+fn layout_of(parts: &Map<String, Value>) -> Layout {
+    super::address_format::by_name(parts.get("country").and_then(Value::as_str).unwrap_or(""))
+}
+
+fn laid_out(layout: Layout, parts: &Map<String, Value>) -> String {
+    if let Some(row) = layout {
+        return super::address_format::compose(row, parts);
+    }
     let get = |k: &str| {
         parts
             .get(k)
@@ -1245,9 +1296,6 @@ pub fn address_value(parts: &Map<String, Value>) -> String {
             .unwrap_or("")
             .to_string()
     };
-    if let Some(row) = super::address_format::by_name(&get("country")) {
-        return super::address_format::compose(row, parts);
-    }
     let area = [get("city"), get("region"), get("postal_code")]
         .into_iter()
         .filter(|s| !s.is_empty())
@@ -1264,6 +1312,64 @@ pub fn address_value(parts: &Map<String, Value>) -> String {
     .filter(|s| !s.is_empty())
     .collect::<Vec<_>>()
     .join("\n")
+}
+
+/// The parts of an address after its text was edited from `was` to `text`: the one part whose change
+/// accounts for the edit, changed. `None` when no one part does, or more than one could, or there is only
+/// one part to say what the text was, or the parts never made `was`: then the text stands alone.
+///
+/// `was` is laid out by the address's country, or the old way if it was stored before countries had an
+/// order of their own; and `text` is that layout still, whatever changed, the country itself included.
+/// (What is stored next is the new parts' own text, which the caller composes.)
+pub fn address_parts_edited(
+    parts: &Map<String, Value>,
+    was: &str,
+    text: &str,
+) -> Option<Map<String, Value>> {
+    const HOLE: &str = "\u{1}";
+    let layouts = [layout_of(parts), None].into_iter();
+    let layout = layouts.into_iter().find(|l| laid_out(*l, parts) == was)?;
+    let address_value = |parts: &Map<String, Value>| laid_out(layout, parts);
+    let keys: Vec<&String> = parts
+        .iter()
+        .filter(|(_, v)| v.as_str().is_some_and(|v| !v.trim().is_empty()))
+        .map(|(k, _)| k)
+        .collect();
+    if keys.len() < 2 || text == was || text.contains(HOLE) {
+        return None;
+    }
+    let mut found: Vec<Map<String, Value>> = Vec::new();
+    for key in keys {
+        let mut cleared = parts.clone();
+        cleared.remove(key);
+        if address_value(&cleared) == text {
+            found.push(cleared);
+            continue;
+        }
+        let mut holed = parts.clone();
+        holed.insert(key.clone(), Value::String(HOLE.into()));
+        let holed = address_value(&holed);
+        // A part that isn't in the text (a key the text doesn't write) can't have been edited.
+        let Some((before, after)) = holed.split_once(HOLE) else {
+            continue;
+        };
+        let Some(typed) = text
+            .strip_prefix(before)
+            .and_then(|t| t.strip_suffix(after))
+        else {
+            continue;
+        };
+        // Only a street runs over more than one line.
+        if typed.trim().is_empty() || (typed.contains('\n') && key != "street") {
+            continue;
+        }
+        let mut changed = parts.clone();
+        changed.insert(key.clone(), Value::String(typed.into()));
+        if address_value(&changed) == text {
+            found.push(changed);
+        }
+    }
+    (found.len() == 1).then(|| found.remove(0))
 }
 
 /// A detail with the ordering hint ("preferred first") the card doesn't keep.

@@ -995,6 +995,15 @@ pub fn write_name(existing: Option<&Value>, card: &Card) -> Value {
     Value::Object(o)
 }
 
+/// The parts of a name PM models, as Google calls them.
+pub const NAME_PARTS: [&str; 5] = [
+    "givenName",
+    "middleName",
+    "familyName",
+    "honorificPrefix",
+    "honorificSuffix",
+];
+
 /// The rule every name write ends with, shared by a create and an update so they never differ:
 /// the output-only keys go (Google computes them again), a free-form name goes whenever a part is
 /// set (the two would disagree), and with no part left a free-form name stays, or is `display_name`
@@ -1003,15 +1012,7 @@ pub fn finish_name(o: &mut Map<String, Value>, display_name: Option<&str>) {
     o.remove("displayName");
     o.remove("displayNameLastFirst");
     o.remove("metadata");
-    let has_parts = [
-        "givenName",
-        "middleName",
-        "familyName",
-        "honorificPrefix",
-        "honorificSuffix",
-    ]
-    .iter()
-    .any(|k| o.contains_key(*k));
+    let has_parts = NAME_PARTS.iter().any(|k| o.contains_key(*k));
     if has_parts {
         o.remove("unstructuredName");
     } else if let Some(n) = display_name.filter(|n| !n.is_empty()) {
@@ -1106,6 +1107,21 @@ pub struct Snap {
     pub starred: bool,
     #[serde(default)]
     pub sources: Vec<SnapSource>,
+    /// The version (etag) this copy was made from. The link's own `etag` is dropped whenever the
+    /// contact has to be read again; this one says what PM last agreed with all the same, which is what
+    /// a delete is checked against. `None` in a copy made before PM kept it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// What the contact says if PM's last write reached the provider, noted before the write goes and
+    /// gone once the contact is agreed on again (Apple's sending). When the answer never came, it is
+    /// what tells PM's own write from a change somebody made there (`merge::base_after`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<Card>,
+    /// Of a create that hasn't been answered, where the contact was to be made (Apple's sending: the card's
+    /// path, which is named after the person). Kept with the send, because the person may be another by
+    /// the time PM looks: merged into someone else, they go by that person's id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
 }
 
 impl Snap {
@@ -1125,6 +1141,9 @@ impl Snap {
                     id: id.clone(),
                 })
                 .collect(),
+            version: mapped.etag.clone(),
+            sent: None,
+            at: None,
         })
     }
 

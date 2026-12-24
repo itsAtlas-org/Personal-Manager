@@ -1,16 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What PM owes Google (spec 7.5, "Dirty"): marking a person's Google source for sending when PM
-//! writes a Google-mapped field, and the small outboxes that have no table of their own (this PR
-//! needs no migration): a label renamed or deleted in PM, and the fields Google would not keep.
+//! What PM owes Google and iCloud (spec 7.5, "Dirty"): marking a person's links for sending when PM
+//! writes a field a provider holds, and the small outboxes that have no table of their own (none
+//! needed a migration): a label renamed or deleted in PM, and the fields Google would not keep.
 //!
-//! **What marks.** Any PM write to a Google-mapped field of a person with a `linked` Google source
+//! **What marks.** Any PM write to a Google-mapped field of a person with a `linked` account source
 //! sets that source's `dirty_at`, whatever the sending state: names, birthday, notes, mapped
 //! details, star and labels. Never PM-only fields (where you met, where they are now), the timeline
-//! or projects, and never the sync's own apply path, which writes its own SQL and calls nothing
-//! here. A write that may or may not change a mapped field (a save, a merge) is [`Watch`]ed: the
-//! person's mapped fields are digested before and after, and only a difference marks.
+//! or projects, and never the link a sync is applying: that path writes its own SQL, and marks only the
+//! person's other links ([`mark_elsewhere`]). A write that may or may not change a
+//! mapped field (a save, a merge) is [`Watch`]ed: the person's mapped fields are digested before and
+//! after, and only a difference marks.
 //!
 //! **Over-marking is safe, under-marking is not.** Every send is diffed against a fresh read of
 //! the contact (R1), so a source marked for nothing sends nothing; a change never marked would
@@ -18,21 +19,28 @@
 //!
 //! Not model-path code (E13; I-40). No value reaches a log or an error.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
+use chrono::{DateTime, Duration, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::card::Card;
 use super::fold::fold_key;
-use super::{get_person_core, require_transaction, PROVIDER_GOOGLE, PROVIDER_VCARD, STATE_LINKED};
+use super::{
+    get_person_core, require_transaction, PROVIDER_GOOGLE, PROVIDER_ICLOUD, PROVIDER_VCARD,
+    STATE_GONE, STATE_IGNORED, STATE_LINKED, STATE_LOCAL_ONLY, STATE_PENDING_CREATE,
+    STATE_PENDING_DELETE,
+};
 use crate::contacts_accounts::{Acct, AcctKey};
+use crate::contacts_sync::groups;
 use crate::db;
 use crate::error::Result;
 use crate::people_google::map::MAPPED_KINDS;
+use crate::people_google::merge::Conflict;
 
-/// `settings` key holding the labels PM renamed or deleted that Google hasn't been told about.
+/// `settings` key holding the labels PM renamed or deleted that an account hasn't been told about.
 pub const LABEL_OUTBOX_KEY: &str = "contacts_label_outbox";
 /// `settings` key holding, per source row, the fields Google would not keep ("PM-only", spec 7.6).
 pub const PM_ONLY_KEY: &str = "contacts_pm_only";
@@ -95,6 +103,42 @@ pub fn mark_dirty(tx: &Connection, person_ids: &[i64]) -> Result<usize> {
     }
     drop(stmt);
     mark_sources(tx, &sources)
+}
+
+/// Something of a person changed that came by one of their links (its contact changed, or the user took
+/// its answer to a question): their other links are marked, so it goes on to the contacts PM sends to.
+/// `link` is the one it came by, which has it (`None`: one that isn't made yet), on the account `from`.
+/// Two people merged into one can have two contacts on one account, and each is a link of its own here.
+/// Only another account of the same provider is left out: there a change that came from the first waits
+/// for PM's next edit of the person, as it always has.
+pub fn mark_elsewhere(
+    tx: &Connection,
+    person_id: i64,
+    from: Acct,
+    link: Option<i64>,
+) -> Result<()> {
+    require_transaction(tx)?;
+    let mut stmt = tx.prepare_cached(
+        "SELECT id FROM person_sources \
+          WHERE person_id = ?1 AND state = ?2 AND provider <> ?3 \
+            AND (provider <> ?4 OR account = ?5) AND id IS NOT ?6",
+    )?;
+    let others = stmt
+        .query_map(
+            params![
+                person_id,
+                STATE_LINKED,
+                PROVIDER_VCARD,
+                from.provider,
+                from.email,
+                link
+            ],
+            |r| r.get(0),
+        )?
+        .collect::<std::result::Result<Vec<i64>, _>>()?;
+    drop(stmt);
+    mark_sources(tx, &others)?;
+    Ok(())
 }
 
 /// [`mark_dirty`] for these links alone.
@@ -169,6 +213,12 @@ fn sendable_accounts(
     Ok(accts.into_iter().filter(|a| sending.contains(a)).collect())
 }
 
+/// One provider's accounts among `accounts`.
+pub fn of_provider(accounts: &[AcctKey], provider: &str) -> Vec<AcctKey> {
+    let theirs = accounts.iter().filter(|a| a.provider == provider);
+    theirs.cloned().collect()
+}
+
 /// How many contacts a merge of these people would have updated: their links on accounts whose
 /// sending is On right now (`sending` holds those accounts, by provider and lowercase address). Counts
 /// links, not people, and each person once however often they are listed. The merge itself marks
@@ -226,25 +276,89 @@ pub fn sendable_links_by_person(
 
 // --- labels ---------------------------------------------------------------------------------------
 
-/// One label change Google hasn't been told about.
+/// One label change an account hasn't been told about.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LabelOp {
-    /// [`OP_RENAME`] or [`OP_DELETE`].
+    /// [`OP_RENAME`], [`OP_DELETE`] or [`OP_MAKE`].
     pub kind: String,
     /// The label (for a rename; a deleted label has no row any more).
     #[serde(default)]
     pub label_id: Option<i64>,
-    /// The Google group, `contactGroups/<id>`.
+    /// The Google group, `contactGroups/<id>`, or the path of an iCloud list.
     pub external_id: String,
     /// For a rename: the name the group had in Google when PM queued it. A group listing that still
     /// carries this name changed only its etag, so PM's name and the rename stand; any other name is
     /// Google's own rename, which wins.
     #[serde(default)]
     pub from: Option<String>,
+    /// For the delete of an iCloud list: what it is checked against before it goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<ListCheck>,
+    /// For a Google group PM asked for ([`OP_MAKE`]): when it last did, an instant. For a delete: when its
+    /// request went out, until PM is told that nothing came of it. It may have arrived, so it can't be
+    /// called off any more ([`crate::contacts_sync::label_undo`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+    /// For the rename of a Google group: the names PM has asked for and had no answer about. A listing
+    /// that says one of them is PM's own rename having arrived, and nobody's at Google.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sent: Vec<String>,
+}
+
+/// What stands between a label deleted in PM and the iCloud list it was. iCloud deletes a card whatever
+/// condition the request carries, so the list is read first, and one that isn't as PM last read it is the
+/// user's to decide about, like a contact ([`super::deletes`]). It outlives the label, so it holds the
+/// name to ask by.
+#[derive(Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ListCheck {
+    pub name: String,
+    /// The list's version when PM last read or wrote it.
+    #[serde(default)]
+    pub version: Option<String>,
+    /// The version the user was asked about, and when.
+    #[serde(default)]
+    pub asked: Option<(String, String)>,
+    /// What they said: delete it anyway (`true`), or keep it.
+    #[serde(default)]
+    pub anyway: Option<bool>,
+}
+
+impl LabelOp {
+    pub fn is_delete_of(&self, external_id: &str) -> bool {
+        self.kind == OP_DELETE && self.external_id == external_id
+    }
+
+    fn is_rename_of(&self, external_id: &str) -> bool {
+        self.kind == OP_RENAME && self.external_id == external_id
+    }
+
+    fn is_make_for(&self, label_id: i64) -> bool {
+        self.kind == OP_MAKE && self.label_id == Some(label_id)
+    }
+
+    /// Whether this is a delete the user has been asked about and hasn't answered.
+    pub fn is_asked(&self) -> bool {
+        let check = self.check.as_ref();
+        check.is_some_and(|c| c.asked.is_some() && c.anyway.is_none())
+    }
+
+    /// Whether this is a delete the user called off when asked: the list stays, and is a label again the
+    /// next time PM reads it.
+    pub fn is_kept(&self) -> bool {
+        self.check.as_ref().is_some_and(|c| c.anyway == Some(false))
+    }
 }
 
 pub const OP_RENAME: &str = "rename";
 pub const OP_DELETE: &str = "delete";
+/// A Google group PM asked to be made for a label, and hasn't heard about: nothing that is owed, but how
+/// the group is known for the label's when it turns up. Google takes no id with it, so all it can be
+/// known by is the name it was asked for by (`from`), which the label may not have any more. Of an iCloud
+/// list, which is known by its path: one that was asked for and not made ([`note_list_not_made`]).
+pub const OP_MAKE: &str = "make";
+/// How long after PM asked a group still unlisted is taken for one that never was: Google's changes can
+/// take minutes to show.
+const MADE_WITHIN_MINUTES: i64 = 15;
 
 fn read_ops(conn: &Connection) -> Result<BTreeMap<String, Vec<LabelOp>>> {
     Ok(db::get_setting(conn, LABEL_OUTBOX_KEY)?
@@ -265,17 +379,20 @@ fn write_ops(conn: &Connection, all: &BTreeMap<String, Vec<LabelOp>>) -> Result<
     }
 }
 
-/// The Google groups a label is linked to, per account (links with an id only). The label outbox is
-/// Google's (it renames and deletes contact groups), so only Google's links are asked: another
-/// provider's groups are read, never sent.
-fn groups_of(conn: &Connection, label_id: i64) -> Result<Vec<(String, String)>> {
+/// The Google groups and iCloud lists a label is, per account (links with an id only), each with its
+/// version as stored.
+fn groups_of(conn: &Connection, label_id: i64) -> Result<Vec<(AcctKey, String, Option<String>)>> {
     let mut stmt = conn.prepare(
-        "SELECT account, external_id FROM label_sources \
-          WHERE label_id = ?1 AND provider = ?2 AND external_id IS NOT NULL",
+        "SELECT provider, account, external_id, etag FROM label_sources \
+          WHERE label_id = ?1 AND external_id IS NOT NULL",
     )?;
     let rows = stmt
-        .query_map(params![label_id, PROVIDER_GOOGLE], |r| {
-            Ok((r.get(0)?, r.get(1)?))
+        .query_map(params![label_id], |r| {
+            let acct = AcctKey {
+                provider: r.get(0)?,
+                email: r.get(1)?,
+            };
+            Ok((acct, r.get(2)?, r.get(3)?))
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(rows)
@@ -283,40 +400,87 @@ fn groups_of(conn: &Connection, label_id: i64) -> Result<Vec<(String, String)>> 
 
 /// A label was renamed in PM from `from`: every account that has a group for it is owed a rename.
 pub fn queue_label_rename(tx: &Connection, label_id: i64, from: &str) -> Result<()> {
-    queue_label_rename_for(tx, label_id, None, from)
+    queue_renames(tx, label_id, from, false, |_| true)
 }
 
-/// [`queue_label_rename`] for one account only (`Some`), as when the user keeps PM's name against a
-/// rename that account's Google made (`from` is then Google's name). Only a Google account has
-/// groups to rename, so another provider's account at the same address is none.
+/// [`queue_label_rename`] for one account only, as when the user keeps PM's name against a rename that
+/// account's Google made (`from` is then Google's name).
 pub fn queue_label_rename_for(
     tx: &Connection,
     label_id: i64,
-    only: Option<Acct>,
+    only: Acct,
     from: &str,
 ) -> Result<()> {
-    let groups: Vec<(String, String)> = groups_of(tx, label_id)?
-        .into_iter()
-        .filter(|(acct, _)| only.is_none_or(|o| o.provider == PROVIDER_GOOGLE && o.email == acct))
-        .collect();
+    queue_renames(tx, label_id, from, true, |acct| acct == only.key())
+}
+
+/// The group of a label called `merged` is the label's it was merged into now (`kept`), and is owed that
+/// one's name. A rename it was owed already stays one from the name the group really has.
+pub fn queue_merged_rename(
+    tx: &Connection,
+    kept: i64,
+    only: Acct,
+    external_id: &str,
+    merged: &str,
+) -> Result<()> {
+    let mut owed = false;
+    change_ops(tx, only, |ops| {
+        for op in ops.iter_mut().filter(|o| o.is_rename_of(external_id)) {
+            op.label_id = Some(kept);
+            owed = true;
+        }
+    })?;
+    if owed {
+        return Ok(());
+    }
+    queue_label_rename_for(tx, kept, only, merged)
+}
+
+/// A group was renamed in one account, and its label with it: the person's other provider is owed the
+/// name, like anything else that came from the first ([`mark_elsewhere`]).
+pub fn queue_label_rename_elsewhere(
+    tx: &Connection,
+    label_id: i64,
+    renamed_in: Acct,
+    from: &str,
+) -> Result<()> {
+    let elsewhere = |acct: AcctKey| acct.provider != renamed_in.provider;
+    queue_renames(tx, label_id, from, false, elsewhere)
+}
+
+/// `known_now`: `from` is the name the group has this moment, whatever an owed rename was from.
+fn queue_renames(
+    tx: &Connection,
+    label_id: i64,
+    from: &str,
+    known_now: bool,
+    whose: impl Fn(AcctKey) -> bool,
+) -> Result<()> {
+    let mut groups = groups_of(tx, label_id)?;
+    groups.retain(|(acct, ..)| whose(acct.clone()));
     if groups.is_empty() {
         return Ok(());
     }
     let mut all = read_ops(tx)?;
-    for (acct, external_id) in groups {
-        let ops = all.entry(acct).or_default();
+    for (acct, external_id, _) in groups {
+        let ops = all.entry(ops_key(acct.as_acct())).or_default();
         // A rename already owed keeps the name Google really had: the label's name at send time is
         // always its latest, so a second rename needs no second entry.
-        let queued = ops.iter().any(|o| {
+        let queued = ops.iter_mut().find(|o| {
             o.kind == OP_RENAME && o.label_id == Some(label_id) && o.external_id == external_id
         });
-        if !queued {
-            ops.push(LabelOp {
+        match queued {
+            Some(op) if known_now => op.from = Some(from.to_string()),
+            Some(_) => {}
+            None => ops.push(LabelOp {
                 kind: OP_RENAME.into(),
                 label_id: Some(label_id),
                 external_id,
                 from: Some(from.to_string()),
-            });
+                check: None,
+                at: None,
+                sent: Vec::new(),
+            }),
         }
     }
     write_ops(tx, &all)
@@ -338,59 +502,315 @@ pub fn pending_rename_from(
 /// (`deleteContacts=false`: the people stay). Call before the label's row goes, which takes its
 /// links with it.
 pub fn queue_label_delete(tx: &Connection, label_id: i64) -> Result<()> {
-    let groups = groups_of(tx, label_id)?;
+    queue_deletes(tx, label_id, |_| true)
+}
+
+/// [`queue_label_delete`] for one account only: two labels are merged that each have a group there, and
+/// this one's is left over. Left standing, it would come back as the label that went.
+pub fn queue_label_delete_for(tx: &Connection, label_id: i64, only: Acct) -> Result<()> {
+    queue_deletes(tx, label_id, |acct| acct == only.key())
+}
+
+fn queue_deletes(tx: &Connection, label_id: i64, whose: impl Fn(AcctKey) -> bool) -> Result<()> {
+    let mut groups = groups_of(tx, label_id)?;
+    groups.retain(|(acct, ..)| whose(acct.clone()));
     if groups.is_empty() {
         return Ok(());
     }
+    let name: String = tx.query_row(
+        "SELECT name FROM contact_labels WHERE id = ?1",
+        params![label_id],
+        |r| r.get(0),
+    )?;
     let mut all = read_ops(tx)?;
-    for (acct, external_id) in groups {
+    for (acct, external_id, stored) in groups {
+        let acct = acct.as_acct();
         // An account whose lists are left alone is owed no delete: keeping them in sync again brings
         // the group back as a label, where a queued delete would take it from Google long after.
-        let owed = crate::contacts_accounts::sends_lists_for(tx, Acct::google(&acct))?;
-        let ops = all.entry(acct).or_default();
+        let owed = crate::contacts_accounts::sends_lists_for(tx, acct)?;
+        let ops = all.entry(ops_key(acct)).or_default();
         // A rename of a label that is going is moot.
         ops.retain(|o| o.label_id != Some(label_id));
-        if !owed {
+        if !owed || ops.iter().any(|o| o.is_delete_of(&external_id)) {
             continue;
         }
-        let op = LabelOp {
+        let check = (acct.provider == PROVIDER_ICLOUD).then(|| ListCheck {
+            name: name.clone(),
+            version: groups::read_version(acct, stored.as_deref()).0,
+            ..ListCheck::default()
+        });
+        ops.push(LabelOp {
             kind: OP_DELETE.into(),
             label_id: None,
             external_id,
             from: None,
-        };
-        if !ops.contains(&op) {
-            ops.push(op);
-        }
+            check,
+            at: None,
+            sent: Vec::new(),
+        });
     }
     write_ops(tx, &all)
 }
 
-/// The address a Google account's owed changes sit under in [`LABEL_OUTBOX_KEY`], and `None` for any
-/// other provider's account: the outbox is Google's, so an address another provider shares with a
-/// Google account never reads, or clears, that account's changes.
-fn ops_key<'a>(acct: Acct<'a>) -> Option<&'a str> {
-    (acct.provider == PROVIDER_GOOGLE).then_some(acct.email)
+// --- a Google group asked for ---
+
+/// Whether PM may ask for a group named `name` for a label: not while one it asked for by another name may
+/// still turn up, or the label would have two.
+pub fn may_make_group(conn: &Connection, acct: Acct, label_id: i64, name: &str) -> Result<bool> {
+    let ops = label_ops(conn, acct)?;
+    let mut asked = ops.iter().filter(|o| o.is_make_for(label_id));
+    Ok(asked.all(|o| o.from.as_deref() == Some(name)))
+}
+
+/// A group named `name` is about to be asked for, for a label.
+pub fn note_group_asked(conn: &Connection, acct: Acct, label_id: i64, name: &str) -> Result<()> {
+    let mut all = read_ops(conn)?;
+    let ops = all.entry(ops_key(acct)).or_default();
+    ops.retain(|o| !o.is_make_for(label_id));
+    ops.push(LabelOp {
+        kind: OP_MAKE.into(),
+        label_id: Some(label_id),
+        external_id: String::new(),
+        from: Some(name.to_string()),
+        check: None,
+        at: Some(super::now(conn)?),
+        sent: Vec::new(),
+    });
+    write_ops(conn, &all)
+}
+
+/// The label's group is known, or was never made.
+pub fn forget_group_asked(conn: &Connection, acct: Acct, label_id: i64) -> Result<()> {
+    change_ops(conn, acct, |ops| ops.retain(|o| !o.is_make_for(label_id)))
+}
+
+/// Google made a group for a label that was deleted while it was being asked for: the group is owed the
+/// delete any other of the label's would be.
+pub fn queue_group_delete(conn: &Connection, acct: Acct, external_id: &str) -> Result<()> {
+    let mut all = read_ops(conn)?;
+    all.entry(ops_key(acct)).or_default().push(LabelOp {
+        kind: OP_DELETE.into(),
+        label_id: None,
+        external_id: external_id.to_string(),
+        from: None,
+        check: None,
+        at: None,
+        sent: Vec::new(),
+    });
+    write_ops(conn, &all)
+}
+
+/// An iCloud list sent to be made for a label wasn't there when PM looked: it is asked for by the same path
+/// the next time ([`list_to_make_again`]), so that should the first turn up late there is still one.
+pub fn note_list_not_made(conn: &Connection, acct: Acct, label_id: i64, path: &str) -> Result<()> {
+    let mut all = read_ops(conn)?;
+    let ops = all.entry(ops_key(acct)).or_default();
+    ops.retain(|o| !o.is_make_for(label_id));
+    ops.push(LabelOp {
+        kind: OP_MAKE.into(),
+        label_id: Some(label_id),
+        external_id: path.to_string(),
+        from: None,
+        check: None,
+        at: None,
+        sent: Vec::new(),
+    });
+    write_ops(conn, &all)
+}
+
+/// The path of the list a label was sent to be given and never got ([`note_list_not_made`]).
+pub fn list_to_make_again(conn: &Connection, acct: Acct, label_id: i64) -> Result<Option<String>> {
+    let mut ops = label_ops(conn, acct)?.into_iter();
+    Ok(ops.find(|o| o.is_make_for(label_id)).map(|o| o.external_id))
+}
+
+// --- a Google group renamed ---
+
+/// A group is about to be asked to take `name`. Says whether that has been asked of it before, with no
+/// answer.
+pub fn note_rename_sent(
+    conn: &Connection,
+    acct: Acct,
+    external_id: &str,
+    name: &str,
+) -> Result<bool> {
+    let mut again = false;
+    change_ops(conn, acct, |ops| {
+        for op in ops.iter_mut().filter(|o| o.is_rename_of(external_id)) {
+            again = op.sent.iter().any(|n| n == name);
+            if !again {
+                op.sent.push(name.to_string());
+            }
+        }
+    })?;
+    Ok(again)
+}
+
+/// Whether `name` is one PM asked the group to take without hearing that it did.
+pub fn is_rename_sent(
+    conn: &Connection,
+    acct: Acct,
+    external_id: &str,
+    name: &str,
+) -> Result<bool> {
+    let ops = label_ops(conn, acct)?;
+    let mut sent = ops.iter().filter(|o| o.is_rename_of(external_id));
+    Ok(sent.any(|o| o.sent.iter().any(|n| n == name)))
+}
+
+/// The renames of the group that asked for these names never happened (`only` `None`: none of them did).
+pub fn forget_rename_sent(
+    conn: &Connection,
+    acct: Acct,
+    external_id: &str,
+    only: Option<&str>,
+) -> Result<()> {
+    change_ops(conn, acct, |ops| {
+        for op in ops.iter_mut().filter(|o| o.is_rename_of(external_id)) {
+            op.sent.retain(|n| only.is_some_and(|only| n != only));
+        }
+    })
+}
+
+/// The label a group with this folded name was asked for, when PM hasn't heard what became of it.
+pub fn group_asked_for(conn: &Connection, acct: Acct, key: &str) -> Result<Option<i64>> {
+    let mut ops = label_ops(conn, acct)?.into_iter();
+    let asked =
+        ops.find(|o| o.kind == OP_MAKE && o.from.as_deref().map(fold_key).as_deref() == Some(key));
+    Ok(asked.and_then(|o| o.label_id))
+}
+
+/// The groups have been listed at `now`: one asked for long enough before that, and not among them, never
+/// was. A group of the name that comes later is somebody else's.
+pub fn give_up_on_groups_asked(conn: &Connection, acct: Acct, now: DateTime<Utc>) -> Result<()> {
+    let long_ago = |at: &Option<String>| {
+        let at = at
+            .as_deref()
+            .and_then(|t| DateTime::parse_from_rfc3339(t).ok());
+        at.is_none_or(|at| now - at.with_timezone(&Utc) >= Duration::minutes(MADE_WITHIN_MINUTES))
+    };
+    let ops = label_ops(conn, acct)?;
+    if !ops.iter().any(|o| o.kind == OP_MAKE && long_ago(&o.at)) {
+        return Ok(());
+    }
+    change_ops(conn, acct, |ops| {
+        ops.retain(|o| o.kind != OP_MAKE || !long_ago(&o.at))
+    })
+}
+
+/// The key an account's owed changes sit under in [`LABEL_OUTBOX_KEY`]: a Google account's bare address
+/// (as they have been stored since the outbox began), any other provider's `provider:address`, so two
+/// providers at one address never read, or clear, each other's.
+fn ops_key(acct: Acct) -> String {
+    if acct.provider == PROVIDER_GOOGLE {
+        acct.email.to_string()
+    } else {
+        format!("{}:{}", acct.provider, acct.email)
+    }
 }
 
 /// The label changes an account is owed.
 pub fn label_ops(conn: &Connection, acct: Acct) -> Result<Vec<LabelOp>> {
-    let Some(key) = ops_key(acct) else {
-        return Ok(Vec::new());
-    };
-    Ok(read_ops(conn)?.remove(key).unwrap_or_default())
+    Ok(read_ops(conn)?.remove(&ops_key(acct)).unwrap_or_default())
+}
+
+/// The iCloud lists the user is being asked about, their labels deleted in PM and the lists changed
+/// since, with the account each is on (`only`: that account's).
+pub fn list_deletes_asked(
+    conn: &Connection,
+    only: Option<Acct>,
+) -> Result<Vec<(AcctKey, LabelOp)>> {
+    let mut out = Vec::new();
+    for (key, ops) in read_ops(conn)? {
+        let Some(email) = key.strip_prefix(&ops_key(Acct::new(PROVIDER_ICLOUD, ""))) else {
+            continue;
+        };
+        let acct = Acct::new(PROVIDER_ICLOUD, email);
+        if only.is_some_and(|o| o.key() != acct.key()) {
+            continue;
+        }
+        let asked = ops.into_iter().filter(LabelOp::is_asked);
+        out.extend(asked.map(|op| (acct.key(), op)));
+    }
+    Ok(out)
+}
+
+/// The names (folded) of the account's iCloud lists whose delete is still to come, or is being asked
+/// about. A label made anew under one of them waits for that to be settled: it would get a second list
+/// of the name beside the first.
+pub fn lists_going(conn: &Connection, acct: Acct) -> Result<HashSet<String>> {
+    let ops = label_ops(conn, acct)?.into_iter();
+    let going = ops.filter(|o| o.kind == OP_DELETE);
+    Ok(going
+        .filter_map(|o| o.check)
+        .map(|c| fold_key(&c.name))
+        .collect())
 }
 
 /// Forget one change (it was sent, or is moot).
 pub fn finish_label_op(conn: &Connection, acct: Acct, op: &LabelOp) -> Result<()> {
-    let Some(key) = ops_key(acct) else {
+    change_ops(conn, acct, |ops| ops.retain(|o| o != op))
+}
+
+/// Change what an account is owed, in one write.
+pub fn change_ops(conn: &Connection, acct: Acct, f: impl FnOnce(&mut Vec<LabelOp>)) -> Result<()> {
+    let mut all = read_ops(conn)?;
+    let Some(ops) = all.get_mut(&ops_key(acct)) else {
         return Ok(());
     };
-    let mut all = read_ops(conn)?;
-    if let Some(ops) = all.get_mut(key) {
-        ops.retain(|o| o != op);
-    }
+    f(ops);
     write_ops(conn, &all)
+}
+
+/// Answer the question about an iCloud list that changed after its label was deleted in PM.
+pub fn answer_list_delete(
+    tx: &Connection,
+    acct: Acct,
+    external_id: &str,
+    anyway: bool,
+) -> Result<()> {
+    require_transaction(tx)?;
+    let mut open = false;
+    change_ops(tx, acct, |ops| {
+        let mut ops = ops.iter_mut();
+        let asked = ops.find(|o| o.is_delete_of(external_id) && o.is_asked());
+        if let Some(check) = asked.and_then(|o| o.check.as_mut()) {
+            (open, check.anyway) = (true, Some(anyway));
+        }
+    })?;
+    if open {
+        Ok(())
+    } else {
+        Err(super::refuse("That question has already been answered."))
+    }
+}
+
+/// The delete of a group is about to go out (`out`), or was turned away and changed nothing. Says whether
+/// it is owed: called off meanwhile, it must not go.
+pub fn note_delete_out(
+    conn: &Connection,
+    acct: Acct,
+    external_id: &str,
+    out: bool,
+) -> Result<bool> {
+    let at = out.then(|| super::now(conn)).transpose()?;
+    let mut owed = false;
+    change_ops(conn, acct, |ops| {
+        for op in ops.iter_mut().filter(|o| o.is_delete_of(external_id)) {
+            (op.at, owed) = (at.clone(), true);
+        }
+    })?;
+    Ok(owed)
+}
+
+/// The user took back the deletion of a label whose list may have gone by now: nothing more is sent, and
+/// the list is the label's again if it is found ([`LabelOp::is_kept`]).
+pub fn keep_list(conn: &Connection, acct: Acct, external_id: &str) -> Result<()> {
+    change_ops(conn, acct, |ops| {
+        for op in ops.iter_mut().filter(|o| o.is_delete_of(external_id)) {
+            op.check.get_or_insert_with(ListCheck::default).anyway = Some(false);
+        }
+    })
 }
 
 /// Forget the changes owed for one group of an account (`kind` `None`: every kind). Used when the
@@ -401,24 +821,16 @@ pub fn drop_label_ops(
     external_id: &str,
     kind: Option<&str>,
 ) -> Result<()> {
-    let Some(key) = ops_key(acct) else {
-        return Ok(());
-    };
-    let mut all = read_ops(conn)?;
-    if let Some(ops) = all.get_mut(key) {
+    change_ops(conn, acct, |ops| {
         ops.retain(|o| !(o.external_id == external_id && kind.is_none_or(|k| o.kind == k)));
-    }
-    write_ops(conn, &all)
+    })
 }
 
 /// Forget every change an account is owed (its links were forgotten, so a group id in an owed rename
 /// would otherwise be sent to a group PM no longer knows).
 pub fn drop_account_ops(conn: &Connection, acct: Acct) -> Result<()> {
-    let Some(key) = ops_key(acct) else {
-        return Ok(());
-    };
     let mut all = read_ops(conn)?;
-    if all.remove(key).is_some() {
+    if all.remove(&ops_key(acct)).is_some() {
         write_ops(conn, &all)?;
     }
     Ok(())
@@ -451,8 +863,115 @@ pub fn add_pm_only(conn: &Connection, source_id: i64, fields: &[String]) -> Resu
     write_pm_only(conn, &all)
 }
 
-/// Forget a source's PM-only fields (its link ended, or the user switched it off).
+// --- what stays in PM, and what PM called someone -------------------------------------------------
+
+/// Both are settings keyed by source id, holding contact values: the settings browser redacts them.
+const KEPT_KEY: &str = "contacts_kept_in_pm";
+const FORMER_KEY: &str = "contacts_former_names";
+/// The most earlier names kept for one link.
+const FORMER_MAX: usize = 8;
+
+fn read_map<T: serde::de::DeserializeOwned>(
+    conn: &Connection,
+    key: &str,
+) -> Result<BTreeMap<i64, Vec<T>>> {
+    Ok(db::get_setting(conn, key)?
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default())
+}
+
+fn write_map<T: serde::Serialize>(
+    conn: &Connection,
+    key: &str,
+    all: &BTreeMap<i64, Vec<T>>,
+) -> Result<()> {
+    if all.is_empty() {
+        db::delete_setting(conn, key)
+    } else {
+        db::set_setting(conn, key, &serde_json::to_string(all).unwrap_or_default())
+    }
+}
+
+/// The changes of PM's that couldn't be written to a source's contact and that the user chose to keep:
+/// none is sent or asked about again while both sides say what they said then.
+pub fn kept_in_pm(conn: &Connection, source_id: i64) -> Result<Vec<Conflict>> {
+    Ok(read_map(conn, KEPT_KEY)?
+        .remove(&source_id)
+        .unwrap_or_default())
+}
+
+/// Note one, in place of an earlier one about the same thing.
+pub fn keep_in_pm(conn: &Connection, source_id: i64, entry: &Conflict) -> Result<()> {
+    let mut all: BTreeMap<i64, Vec<Conflict>> = read_map(conn, KEPT_KEY)?;
+    let held = all.entry(source_id).or_default();
+    held.retain(|c| {
+        (&c.field, &c.item_key, &c.attribute) != (&entry.field, &entry.item_key, &entry.attribute)
+    });
+    held.push(entry.clone());
+    write_map(conn, KEPT_KEY, &all)
+}
+
+/// The names PM has called someone before the user renamed them, for one of their links.
+pub fn former_names(conn: &Connection, source_id: i64) -> Result<Vec<String>> {
+    Ok(read_map(conn, FORMER_KEY)?
+        .remove(&source_id)
+        .unwrap_or_default())
+}
+
+/// Forget these of a link's: its contact has been given a later one.
+pub fn forget_former_names(conn: &Connection, source_id: i64, names: &[String]) -> Result<()> {
+    let mut all: BTreeMap<i64, Vec<String>> = read_map(conn, FORMER_KEY)?;
+    let Some(held) = all.get_mut(&source_id) else {
+        return Ok(());
+    };
+    held.retain(|name| !names.contains(name));
+    all.retain(|_, held| !held.is_empty());
+    write_map(conn, FORMER_KEY, &all)
+}
+
+/// Note a name PM no longer has for someone, on each of their account links but `by`, the one the new name
+/// came by: a contact with no name parts that still says it can then be given the new one. A link that is
+/// switched off for now, or whose create hasn't been answered, is told too.
+pub fn add_former_name(
+    conn: &Connection,
+    person_id: i64,
+    name: &str,
+    by: Option<i64>,
+) -> Result<()> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM person_sources \
+          WHERE person_id = ?1 AND provider <> ?2 AND state <> ?3 AND id IS NOT ?4",
+    )?;
+    let links = stmt
+        .query_map(params![person_id, PROVIDER_VCARD, STATE_IGNORED, by], |r| {
+            r.get(0)
+        })?
+        .collect::<std::result::Result<Vec<i64>, _>>()?;
+    if links.is_empty() {
+        return Ok(());
+    }
+    let mut all: BTreeMap<i64, Vec<String>> = read_map(conn, FORMER_KEY)?;
+    for source_id in links {
+        let held = all.entry(source_id).or_default();
+        held.retain(|n| n != name);
+        held.push(name.to_string());
+        let extra = held.len().saturating_sub(FORMER_MAX);
+        held.drain(..extra);
+    }
+    write_map(conn, FORMER_KEY, &all)
+}
+
+/// Forget a source's PM-only fields, and what stays in PM for it (its link ended, or the user switched
+/// it off).
 pub fn clear_pm_only(conn: &Connection, source_id: i64) -> Result<()> {
+    let mut kept: BTreeMap<i64, Vec<Conflict>> = read_map(conn, KEPT_KEY)?;
+    if kept.remove(&source_id).is_some() {
+        write_map(conn, KEPT_KEY, &kept)?;
+    }
+    let mut former: BTreeMap<i64, Vec<String>> = read_map(conn, FORMER_KEY)?;
+    if former.remove(&source_id).is_some() {
+        write_map(conn, FORMER_KEY, &former)?;
+    }
     let mut all = read_pm_only(conn)?;
     if all.remove(&source_id).is_some() {
         write_pm_only(conn, &all)?;
@@ -473,6 +992,54 @@ fn write_pm_only(conn: &Connection, all: &BTreeMap<i64, Vec<String>>) -> Result<
 }
 
 // --- a person waiting to be sent -------------------------------------------------------------------------
+
+/// Whether the person has a contact on `acct` already, or a create that is out, by any link but `except`:
+/// a link that is live, switched off, gone or waiting to be deleted, or a create that was sent and not
+/// answered. One more create would make them a second contact.
+pub fn has_contact_on(
+    conn: &Connection,
+    person_id: i64,
+    acct: Acct,
+    except: Option<i64>,
+) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM person_sources WHERE person_id = ?1 AND provider = ?2 \
+            AND account = ?3 AND id IS NOT ?4 \
+            AND (state IN (?5, ?6, ?7, ?8) OR (state = ?9 AND dirty_at IS NULL)))",
+        params![
+            person_id,
+            acct.provider,
+            acct.email,
+            except,
+            STATE_LINKED,
+            STATE_LOCAL_ONLY,
+            STATE_GONE,
+            STATE_PENDING_DELETE,
+            STATE_PENDING_CREATE
+        ],
+        |r| r.get(0),
+    )?)
+}
+
+/// Drop a create that is about to be sent for someone who has a contact on the account by now
+/// ([`has_contact_on`]): two people merged into one, one of them on their way. Says whether it did.
+pub fn drop_covered_create(
+    tx: &Connection,
+    source_id: i64,
+    person_id: i64,
+    acct: Acct,
+) -> Result<bool> {
+    require_transaction(tx)?;
+    if !has_contact_on(tx, person_id, acct, Some(source_id))? {
+        return Ok(false);
+    }
+    clear_pm_only(tx, source_id)?;
+    tx.execute(
+        "DELETE FROM person_sources WHERE id = ?1 AND state = ?2",
+        params![source_id, STATE_PENDING_CREATE],
+    )?;
+    Ok(true)
+}
 
 /// Give a person a `pending_create` source on `acct`: `dirty_at` set means "not sent yet", and the
 /// record reads "Waiting to send to Google." until the outbound pass sends it. Refuses (returns

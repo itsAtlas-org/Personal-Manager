@@ -104,7 +104,9 @@ export function AppleCalendarPart({
           ) : (
             !unread && <Skeleton className="mt-1.5 h-7 w-full" />
           )}
-          <p className="mt-1 text-xs text-ink4">Read-only: PM never changes anything in iCloud.</p>
+          <p className="mt-1 text-xs text-ink4">
+            Read-only: PM never changes your iCloud calendars.
+          </p>
           <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-ink4">
               {source &&
