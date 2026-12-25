@@ -376,13 +376,16 @@ const MANIFEST_STALE_KEY: &str = "index_only_manifest_stale";
 /// Note that the manifest is behind the DB mirror — see [`MANIFEST_STALE_KEY`]. Best-effort: this is
 /// itself called from error paths, so a failure to record only costs the repair, never the caller.
 pub fn mark_manifest_stale(conn: &Connection) {
+    if manifest_is_stale(conn) {
+        return; // already noted; a caller may say so once for each of thousands of files
+    }
     if let Err(e) = crate::db::set_setting(conn, MANIFEST_STALE_KEY, "1") {
         eprintln!("index_only: could not record a stale manifest ({e})");
     }
 }
 
 /// Whether a mirror→file push is known to have been lost since the manifest was last written.
-fn manifest_is_stale(conn: &Connection) -> bool {
+pub(crate) fn manifest_is_stale(conn: &Connection) -> bool {
     matches!(
         crate::db::get_setting(conn, MANIFEST_STALE_KEY),
         Ok(Some(v)) if v == "1"
@@ -2018,12 +2021,35 @@ pub struct ReconcileItem<T> {
     pub payload: Option<T>,
 }
 
+/// What PM already holds of the corpus an enumeration covers.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Known {
+    /// Reachable, as far as PM knew.
+    pub healthy: std::collections::HashSet<String>,
+    /// Marked unreachable: the account, drive or folder was away. A complete listing settles each one,
+    /// as still there or as deleted meanwhile.
+    pub unreachable: std::collections::HashSet<String>,
+}
+
+impl From<std::collections::HashSet<String>> for Known {
+    fn from(healthy: std::collections::HashSet<String>) -> Self {
+        Self {
+            healthy,
+            ..Self::default()
+        }
+    }
+}
+
 /// Diff a live folder-scoped enumeration against the known-healthy set → reconcile events. **PURE**:
 /// no DB, no IO, no clock. A present file already known → [`Update`](ChangeEvent::Update) (catches
 /// edits; the reducer no-ops an unchanged hash); a present file new or previously missing/unreachable
 /// → [`Add`](ChangeEvent::Add) (ingests, or reactivates a folder removed then re-added); a known file
 /// no longer present → [`Delete`](ChangeEvent::Delete). `source_id_of` namespaces a provider-local id,
 /// so My Drive, shared drives, and OneDrive all share this core.
+///
+/// A file that was unreachable ([`Known::unreachable`]) is read the same way, so an edit made while its
+/// account was away is seen, and one deleted meanwhile says so. Without a content hash to compare it is
+/// an `Add`, which marks it reachable: an `Update` with none only waits for one.
 ///
 /// `complete` is the enumeration's own report of whether it saw *everything* (the `truncated` flag from
 /// [`crate::connector_sync::paginate`], inverted). When it's `false` the listing was cut short by a
@@ -2033,17 +2059,20 @@ pub struct ReconcileItem<T> {
 /// always safe: they're only emitted for files actually seen.
 pub fn reconcile_enumeration<T: EnumeratedFile>(
     files: Vec<T>,
-    known: std::collections::HashSet<String>,
+    known: impl Into<Known>,
     complete: bool,
     source_id_of: impl Fn(&str) -> String,
 ) -> Vec<ReconcileItem<T>> {
+    let known: Known = known.into();
     let mut present: std::collections::HashSet<String> =
         std::collections::HashSet::with_capacity(files.len());
     let mut items: Vec<ReconcileItem<T>> = Vec::with_capacity(files.len());
     for f in files {
         let source_id = source_id_of(f.local_id());
         present.insert(source_id.clone());
-        let event = if known.contains(&source_id) {
+        let compare = known.healthy.contains(&source_id)
+            || (known.unreachable.contains(&source_id) && f.content_hash().is_some());
+        let event = if compare {
             ChangeEvent::Update {
                 source_id: source_id.clone(),
                 modified_at: f.modified_at(),
@@ -2064,7 +2093,7 @@ pub fn reconcile_enumeration<T: EnumeratedFile>(
     // Absence only means "deleted" when we're sure we saw the whole listing. A truncated pass hands
     // back Adds/Updates for what it did reach and leaves the known-but-unseen set alone to retry.
     if complete {
-        for source_id in known {
+        for source_id in known.healthy.into_iter().chain(known.unreachable) {
             if !present.contains(&source_id) {
                 items.push(ReconcileItem {
                     source_id: source_id.clone(),

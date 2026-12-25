@@ -995,11 +995,9 @@ pub fn finalize_or_flag(conn: &Connection, key: &str, failed: bool) -> Result<()
 /// summaries stay searchable offline) and drop the registry row. Mirrors a cloud `disconnect`.
 pub fn remove_folder(conn: &Connection, key: &str) -> Result<()> {
     let id = folder_source_id(key);
-    conn.execute(
-        "UPDATE documents SET source_state = 'unreachable' \
-         WHERE source_type = 'index_only' AND source_id LIKE ?1 || ':%'",
-        params![id],
-    )?;
+    // Through the places, never the document's own column: a file PM can still reach somewhere else
+    // stays reachable, and the folder coming back finds these unreachable and clears them.
+    crate::locations::set_source_state(conn, &id, index_only::SourceState::Unreachable)?;
     conn.execute("DELETE FROM connector_sources WHERE id = ?1", params![id])?;
     Ok(())
 }
@@ -2453,6 +2451,7 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
     // Persist the tail of the batched manifest — reached on a normal finish AND a Stop that broke the
     // loop. A hard `?` bail earlier is covered by the flusher's Drop (bounded to < MANIFEST_FLUSH_EVERY).
     manifest_flush.flush()?;
+    connector_sync::settle_manifest(app)?;
 
     let report = LocalSyncReport {
         indexed,
@@ -2588,6 +2587,7 @@ async fn reconcile_present_file(
             let state = app2.state::<AppState>();
             let conn = state.conn()?;
             let now = ingest::iso_now(&conn)?;
+            crate::locations::seen_at(&conn, &source_id)?;
             index_only::refresh_source_facts(&conn, &source_id, &facts, &now)?;
             Ok(())
         })
@@ -3775,6 +3775,34 @@ mod tests {
         // The last component is the file; a breadcrumb names the folders above it, never the file
         // whose title is already on the line above.
         assert!(!folder_trail("a/b/c.md").contains(&"c.md".to_string()));
+    }
+
+    #[test]
+    fn a_removed_folder_is_unreachable_where_its_next_walk_looks() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let sid = source_id_for("k1", "f1");
+        conn.execute(
+            "INSERT INTO documents(source_type, source_id, title, vault_path, content_hash) \
+             VALUES ('index_only', ?1, 'T', 'v/1', 'h1')",
+            params![sid],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO document_locations(document_id, source_id, source_state) \
+             VALUES (?1, ?2, 'ok')",
+            params![conn.last_insert_rowid(), sid],
+        )
+        .unwrap();
+        remove_folder(&conn, "k1").unwrap();
+        // Added again, the walk sees a file that came back, and marks it reachable.
+        let known = known_items(&conn, "k1").unwrap();
+        assert_eq!(known[&sid].source_state, "unreachable");
+        let shown: String = conn
+            .query_row("SELECT source_state FROM documents", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(shown, "unreachable");
     }
 
     #[test]

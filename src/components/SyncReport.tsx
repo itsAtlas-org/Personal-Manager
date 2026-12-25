@@ -60,8 +60,8 @@ export function SyncReport({
             className="font-mono text-[0.625rem] uppercase tracking-wide text-ink3 hover:text-ink"
           >
             {showIssues ? "▾" : "▸"} {issueCount}
-            {report.issues_truncated ? "+" : ""} file
-            {issueCount === 1 && !report.issues_truncated ? "" : "s"} not indexed
+            {report.issues_truncated ? "+" : ""}{" "}
+            {issueCount === 1 && !report.issues_truncated ? "thing" : "things"} to look at
           </button>
           {showIssues && (
             <ul className="mt-1.5 max-h-40 space-y-1 overflow-auto">

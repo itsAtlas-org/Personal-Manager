@@ -332,7 +332,7 @@ pub fn move_all(conn: &Connection, from: i64, to: i64) -> Result<usize> {
 ///
 /// **Why they now need this.** Before v54 those re-keys moved the whole reconcile key with them,
 /// because the key WAS `documents.source_id`. Since #710/#717/#718 every connector's known set
-/// ([`known_ids`]) and every per-item state read resolve through `document_locations` instead — so a
+/// ([`known`]) and every per-item state read resolve through `document_locations` instead — so a
 /// re-key that stops at `documents` strands the location on an id no corpus enumerates. The next
 /// complete pass sees it as known-but-absent, plans a `Delete`, and flags a perfectly live file
 /// `source_missing`. Worse, it is unrecoverable: the corpus that CAN see the file emits the new id,
@@ -421,22 +421,41 @@ pub fn set_external_ref(
 /// somewhere else keeps reading `ok`, because the fan-out moves LOCATIONS and the document's own
 /// state is re-derived from all of them. An expired Drive token no longer flips a file the user
 /// also has in a tracked folder.
+///
+/// One transaction, over the places whose state really changes: a drive can hold thousands of files, and
+/// a commit for each would hold the store, and the window waiting for it, for as long as the disk takes.
+/// A savepoint, so it can run inside a caller's transaction too.
 pub fn set_source_state(conn: &Connection, source: &str, state: SourceState) -> Result<usize> {
+    conn.execute_batch("SAVEPOINT source_state")?;
+    let moved = move_source_state(conn, source, state);
+    if moved.is_err() {
+        conn.execute_batch("ROLLBACK TO source_state")?;
+    }
+    conn.execute_batch("RELEASE source_state")?;
+    moved
+}
+
+fn move_source_state(conn: &Connection, source: &str, state: SourceState) -> Result<usize> {
     let affected: Vec<i64> = {
         let mut stmt = conn.prepare(
             "SELECT DISTINCT document_id FROM document_locations \
-             WHERE source_id = ?1 OR source_id LIKE ?1 || ':%'",
+             WHERE (source_id = ?1 OR source_id LIKE ?1 || ':%') AND source_state <> ?2",
         )?;
-        let rows = stmt.query_map(params![source], |r| r.get(0))?;
+        let rows = stmt.query_map(params![source, state.as_str()], |r| r.get(0))?;
         rows.collect::<std::result::Result<_, _>>()?
     };
     let moved = conn.execute(
         "UPDATE document_locations SET source_state = ?2 \
-         WHERE source_id = ?1 OR source_id LIKE ?1 || ':%'",
+         WHERE (source_id = ?1 OR source_id LIKE ?1 || ':%') AND source_state <> ?2",
         params![source, state.as_str()],
     )?;
     for document_id in affected {
         sync_document(conn, document_id)?;
+    }
+    if moved > 0 {
+        // The manifest carries each document's state, and the next opening of the vault applies it.
+        // Without this a disconnected account's files read reachable again after a restart.
+        crate::index_only::mark_manifest_stale(conn);
     }
     Ok(moved)
 }
@@ -485,24 +504,88 @@ pub fn sync_document(conn: &Connection, document_id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Every currently-healthy location id matching `prefix` — the set a folder-scoped reconcile diffs
-/// its live enumeration against. `not_prefix` excludes a nested namespace (My Drive has to exclude
-/// its own shared-drive items, which share the account prefix).
+/// A listing has just shown the file at `source_id`: if PM had it as unreachable, it isn't any more.
+/// Its document is put right too, where an older version left the two apart: disconnecting an account,
+/// or dropping a shared drive or a folder, used to mark the DOCUMENT unreachable and leave the place
+/// `ok`, so once the account was back the sync found a place it knew with nothing changed, did nothing,
+/// and the file went on reading "unreachable" until the day somebody edited it.
+///
+/// A place whose file was deleted is left to the reducer, which decides what its return means. Writes
+/// nothing when there is nothing to put right.
+pub fn seen_at(conn: &Connection, source_id: &str) -> Result<()> {
+    let stale: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM document_locations l JOIN documents d ON d.id = l.document_id \
+             WHERE l.source_id = ?1 AND d.source_type = 'index_only' \
+               AND (l.source_state = 'unreachable' \
+                    OR (l.source_state = 'ok' AND d.source_state <> 'ok')))",
+        params![source_id],
+        |r| r.get(0),
+    )?;
+    if stale {
+        set_state(conn, source_id, SourceState::Ok)?;
+        // As in `move_source_state`: the manifest still says otherwise, and would win at the next start.
+        crate::index_only::mark_manifest_stale(conn);
+    }
+    Ok(())
+}
+
+/// Whether the corpus under `prefix` holds a file only a full listing can settle: one marked
+/// unreachable, or one whose document says so beside a place that is `ok` ([`seen_at`]). The changes
+/// feeds name only what changed, so on their own they would leave it like that for good.
+pub fn needs_listing(conn: &Connection, prefix: &str, not_prefix: Option<&str>) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM document_locations l \
+             JOIN documents d ON d.id = l.document_id \
+             WHERE d.source_type = 'index_only' \
+               AND l.source_id LIKE ?1 || '%' \
+               AND (?2 IS NULL OR l.source_id NOT LIKE ?2 || '%') \
+               AND (l.source_state = 'unreachable' \
+                    OR (l.source_state = 'ok' AND d.source_state <> 'ok')))",
+        params![prefix, not_prefix],
+        |r| r.get(0),
+    )?)
+}
+
+/// Every location id matching `prefix` that a listing of the whole corpus is diffed against
+/// ([`crate::index_only::reconcile_enumeration`]): the currently-healthy ones, and those marked
+/// unreachable, which such a listing settles. `not_prefix` excludes a nested namespace (My Drive has to
+/// exclude its own shared-drive items, which share the account prefix).
 ///
 /// **This is the query #711 depends on.** Fold a duplicate into an existing document and its id
 /// stops being a `documents.source_id` — but it is still a location, so it is still known here, and
 /// the next sync of that corpus sees a file it already has instead of ingesting a fresh copy. Read
 /// off `documents.source_id`, as every connector did before v54, a folded id would come back as a
 /// brand-new file on the very next pass and the duplicate would rebuild itself forever.
-pub fn known_ids(conn: &Connection, prefix: &str, not_prefix: Option<&str>) -> Result<Vec<String>> {
+pub fn known(
+    conn: &Connection,
+    prefix: &str,
+    not_prefix: Option<&str>,
+) -> Result<crate::index_only::Known> {
+    let ids = |state| -> Result<std::collections::HashSet<String>> {
+        Ok(ids_in_state(conn, prefix, not_prefix, state)?
+            .into_iter()
+            .collect())
+    };
+    Ok(crate::index_only::Known {
+        healthy: ids(SourceState::Ok)?,
+        unreachable: ids(SourceState::Unreachable)?,
+    })
+}
+
+fn ids_in_state(
+    conn: &Connection,
+    prefix: &str,
+    not_prefix: Option<&str>,
+    state: SourceState,
+) -> Result<Vec<String>> {
     let mut stmt = conn.prepare(
         "SELECT l.source_id FROM document_locations l \
          JOIN documents d ON d.id = l.document_id \
-         WHERE d.source_type = 'index_only' AND l.source_state = 'ok' \
+         WHERE d.source_type = 'index_only' AND l.source_state = ?3 \
            AND l.source_id LIKE ?1 || '%' \
            AND (?2 IS NULL OR l.source_id NOT LIKE ?2 || '%')",
     )?;
-    let rows = stmt.query_map(params![prefix, not_prefix], |r| r.get(0))?;
+    let rows = stmt.query_map(params![prefix, not_prefix, state.as_str()], |r| r.get(0))?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
@@ -541,6 +624,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let conn = db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
         (dir, conn)
+    }
+
+    /// The healthy half of [`known`], which is what most of these are about.
+    fn known_ids(conn: &Connection, prefix: &str, not_prefix: Option<&str>) -> Result<Vec<String>> {
+        Ok(known(conn, prefix, not_prefix)?
+            .healthy
+            .into_iter()
+            .collect())
     }
 
     /// An index-only document with one anchor location, exactly as the v54 backfill leaves it.
