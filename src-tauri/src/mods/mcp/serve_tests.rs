@@ -252,11 +252,17 @@ async fn a_failed_token_is_held_before_it_is_closed() {
         "closed after {:?}",
         began.elapsed()
     );
-    // A token that was right is not held at all.
+    // A token that was right is not held at all, here where a wrong one would be for half a minute: a busy
+    // computer can take a while over it as well.
+    let long = Timing {
+        fail: Duration::from_secs(30),
+        ..Timing::default()
+    };
     let began = std::time::Instant::now();
-    let mut ok = w.session(&app).await;
+    let mut ok = w.open_with(long).unwrap();
+    ok.auth(&app.token).await;
     assert!(ok.ask(2, "ping", json!({})).await.get("result").is_some());
-    assert!(began.elapsed() < Duration::from_millis(200));
+    assert!(began.elapsed() < Duration::from_secs(10));
 }
 
 #[tokio::test]

@@ -744,6 +744,14 @@ fn open_keyed_as(path: &Path, key: &str, wal: bool) -> Result<Connection> {
     let conn = Connection::open(path)?;
     unlock(&conn, key)?;
 
+    // Tests only: SQLite hands its writes to the system without waiting for the disk to have them. What a
+    // test reads back is the same; only a power cut would tell the difference, and no test cuts the power.
+    // Each test migrates a store of its own, and those waits were most of the suite's time on a real disk
+    // (the whole suite: over 14 minutes with them, about 1 on a RAM disk). PM's own flushes
+    // (`write_atomic` and the others) stay real in tests: they have brought out races between threads.
+    #[cfg(test)]
+    conn.execute_batch("PRAGMA synchronous = OFF;")?;
+
     // journal_mode returns a row, so consume it via query rather than execute.
     if wal {
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;

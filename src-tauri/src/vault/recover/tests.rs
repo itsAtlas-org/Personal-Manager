@@ -460,119 +460,139 @@ fn notes_in(root: &Path) -> Notes {
 /// kept.
 #[test]
 fn a_whole_copy_is_never_the_last_one() {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    enum Journal {
-        Lost,
-        CutShort,
-        NamesNone(MigrationStage),
-        Names(MigrationStage),
-    }
     use Journal::{CutShort, Lost, Names, NamesNone};
     use MigrationStage::{Finalizing, Markdown, Rekeying};
     // SQLCipher writes three lines for every wrong key.
     let quiet = rusqlite::Connection::open_in_memory().unwrap();
     let _ = quiet.query_row("PRAGMA cipher_log_level = NONE", [], |_| Ok(()));
+    // Side by side, because PM's own flushes are real here and it is them this waits for: one after the
+    // other it took up to 20 minutes on Windows. Only six at once, since other tests are timed meanwhile.
+    // Every vault has a folder of its own, and what the lock is told to do meanwhile is kept by thread.
+    let (looked, refused) = std::thread::scope(|scope| {
+        let mut parts = Vec::new();
+        for journal in [
+            Lost,
+            CutShort,
+            NamesNone(Rekeying),
+            NamesNone(Finalizing),
+            Names(Markdown),
+            Names(Finalizing),
+        ] {
+            parts.push(scope.spawn(move || {
+                [None, Some(false), Some(true)].map(|shared| never_the_last_one(journal, shared))
+            }));
+        }
+        parts
+            .into_iter()
+            .flat_map(|part| {
+                part.join()
+                    .unwrap_or_else(|why| std::panic::resume_unwind(why))
+            })
+            .fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1))
+    });
+    assert!(looked > 5000 && refused > 500, "{looked} {refused}");
+}
+
+/// What the journal of a change that stopped may look like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Journal {
+    Lost,
+    CutShort,
+    NamesNone(MigrationStage),
+    Names(MigrationStage),
+}
+
+/// Every vault with this journal: how many there were, and how many of them were left alone.
+fn never_the_last_one(journal: Journal, shared: Option<bool>) -> (u32, u32) {
+    use Journal::{CutShort, Lost, Names, NamesNone};
     let (mut looked, mut refused) = (0, 0);
-    for journal in [
-        Lost,
-        CutShort,
-        NamesNone(Rekeying),
-        NamesNone(Finalizing),
-        Names(Markdown),
-        Names(Finalizing),
+    for at in [
+        At::TheStart,
+        At::HalfWay,
+        At::TheEnd,
+        At::PuttingBack,
+        At::OldPuttingBack,
+        At::TheirWork,
+        At::ThenEmptied,
     ] {
-        for shared in [None, Some(false), Some(true)] {
-            for at in [
-                At::TheStart,
-                At::HalfWay,
-                At::TheEnd,
-                At::PuttingBack,
-                At::OldPuttingBack,
-                At::TheirWork,
-                At::ThenEmptied,
-            ] {
-                let has_work = matches!(at, At::TheirWork | At::ThenEmptied);
-                for copy in [
-                    Copy::Complete,
-                    Copy::NoList,
-                    Copy::LookedAt,
-                    Copy::HalfDeleted,
-                    Copy::Gone,
-                ] {
-                    for lock in ["as it was", "none", "theirs, stale", "theirs", "unreadable"] {
-                        // Nobody can have worked in it: only this account ever could, or its lock would no
-                        // longer say what we said in it.
-                        let kept_out =
-                            shared == Some(false) || shared == Some(true) && lock == "as it was";
-                        if has_work && kept_out {
-                            continue;
+        let has_work = matches!(at, At::TheirWork | At::ThenEmptied);
+        for copy in [
+            Copy::Complete,
+            Copy::NoList,
+            Copy::LookedAt,
+            Copy::HalfDeleted,
+            Copy::Gone,
+        ] {
+            for lock in ["as it was", "none", "theirs, stale", "theirs", "unreadable"] {
+                // Nobody can have worked in it: only this account ever could, or its lock would no
+                // longer say what we said in it.
+                let kept_out = shared == Some(false) || shared == Some(true) && lock == "as it was";
+                if has_work && kept_out {
+                    continue;
+                }
+                for has_keys in [true, false] {
+                    let mut stopped = Stopped::new(shared, at, copy);
+                    stopped.has_keys = has_keys;
+                    match lock {
+                        "none" => drop(std::fs::remove_file(stopped.lock_file())),
+                        "theirs" => stopped.lock("other", "Ramit", false, 0),
+                        "theirs, stale" => stopped.lock("other", "Ramit", false, 90),
+                        "unreadable" => {
+                            std::fs::write(stopped.lock_file(), "").unwrap();
                         }
-                        for has_keys in [true, false] {
-                            let mut stopped = Stopped::new(shared, at, copy);
-                            stopped.has_keys = has_keys;
-                            match lock {
-                                "none" => drop(std::fs::remove_file(stopped.lock_file())),
-                                "theirs" => stopped.lock("other", "Ramit", false, 0),
-                                "theirs, stale" => stopped.lock("other", "Ramit", false, 90),
-                                "unreadable" => {
-                                    std::fs::write(stopped.lock_file(), "").unwrap();
-                                }
-                                _ => {}
-                            }
-                            let stopped = match journal {
-                                Lost => stopped.without_a_journal(false),
-                                CutShort => stopped.without_a_journal(true),
-                                NamesNone(stage) => stopped.with(|journal| {
-                                    journal.stage = stage;
-                                    journal.backup_dir = None;
-                                }),
-                                Names(stage) => stopped.with(|journal| journal.stage = stage),
-                            };
-                            let what = format!(
-                                "{journal:?} {shared:?} {at:?} {copy:?}, lock {lock}, keys {has_keys}"
-                            );
-                            looked += 1;
-                            let found = stopped.whole_ones();
-                            let done = stopped.next_launch();
-                            let left = stopped.whole_ones();
-                            // Those builds had nothing in the journal to know that by, and restored without
-                            // a look: now only a vault that isn't whole is put back.
-                            let texts = |all: &[(PathBuf, Notes)]| {
-                                let mut texts: Vec<Notes> =
-                                    all.iter().map(|(_, notes)| notes.clone()).collect();
-                                texts.sort();
-                                texts.dedup();
-                                texts
-                            };
-                            assert_eq!(texts(&left), texts(&found), "{what}: {done:?}");
-                            assert_eq!(stopped.has_their_work(), has_work, "{what}: {done:?}");
-                            if done.is_err() {
-                                refused += 1;
-                                assert_eq!(left, found, "{what}: {done:?}");
-                                continue;
-                            }
-                            // Left half-way without its keys, it waits for the passphrase.
-                            if at != At::HalfWay || left.iter().any(|(at, _)| at == stopped.root())
-                            {
-                                stopped.open();
-                            }
-                            let after = stopped.whole_ones();
-                            assert_eq!(
-                                after.is_empty(),
-                                found.is_empty(),
-                                "{what}: opened, {done:?}"
-                            );
-                            let has_it = after.iter().any(|(at, _)| at == stopped.root());
-                            let has_copy = stopped.backup().exists()
-                                || !kept::all_kept(&stopped.data_dir()).is_empty();
-                            assert!(has_it || has_copy || copy == Copy::Gone, "{what}: {done:?}");
-                        }
+                        _ => {}
                     }
+                    let stopped = match journal {
+                        Lost => stopped.without_a_journal(false),
+                        CutShort => stopped.without_a_journal(true),
+                        NamesNone(stage) => stopped.with(|journal| {
+                            journal.stage = stage;
+                            journal.backup_dir = None;
+                        }),
+                        Names(stage) => stopped.with(|journal| journal.stage = stage),
+                    };
+                    let what = format!(
+                        "{journal:?} {shared:?} {at:?} {copy:?}, lock {lock}, keys {has_keys}"
+                    );
+                    looked += 1;
+                    let found = stopped.whole_ones();
+                    let done = stopped.next_launch();
+                    let left = stopped.whole_ones();
+                    // Those builds had nothing in the journal to know that by, and restored without
+                    // a look: now only a vault that isn't whole is put back.
+                    let texts = |all: &[(PathBuf, Notes)]| {
+                        let mut texts: Vec<Notes> =
+                            all.iter().map(|(_, notes)| notes.clone()).collect();
+                        texts.sort();
+                        texts.dedup();
+                        texts
+                    };
+                    assert_eq!(texts(&left), texts(&found), "{what}: {done:?}");
+                    assert_eq!(stopped.has_their_work(), has_work, "{what}: {done:?}");
+                    if done.is_err() {
+                        refused += 1;
+                        assert_eq!(left, found, "{what}: {done:?}");
+                        continue;
+                    }
+                    // Left half-way without its keys, it waits for the passphrase.
+                    if at != At::HalfWay || left.iter().any(|(at, _)| at == stopped.root()) {
+                        stopped.open();
+                    }
+                    let after = stopped.whole_ones();
+                    assert_eq!(
+                        after.is_empty(),
+                        found.is_empty(),
+                        "{what}: opened, {done:?}"
+                    );
+                    let has_it = after.iter().any(|(at, _)| at == stopped.root());
+                    let has_copy = stopped.backup().exists()
+                        || !kept::all_kept(&stopped.data_dir()).is_empty();
+                    assert!(has_it || has_copy || copy == Copy::Gone, "{what}: {done:?}");
                 }
             }
         }
     }
-    assert!(looked > 5000 && refused > 500, "{looked} {refused}");
+    (looked, refused)
 }
 
 #[test]

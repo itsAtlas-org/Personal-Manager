@@ -6,15 +6,18 @@ name: Windows bundle dry-run
 # change was the release itself. The throwaway signing key is as in linux-bundle-dryrun.yml, and says
 # why there.
 #
-# Unlike the Linux and macOS lanes this one runs only for the files that shape the Windows bundle
-# and nothing else, not for the manifests every PR's version bump touches: a Windows release build is
-# the slowest of the three, and rust-windows already compiles and tests each PR there. Start it by
-# hand (Actions, Windows bundle dry-run, Run workflow) before a release, or after a Tauri update.
+# Unlike the Linux and macOS lanes this one runs on a PR only for the files that shape the Windows bundle
+# and for the one that prepares a release, not for a dependency that moved: rust-windows (rust-os.yml)
+# compiles and tests those there. Every week it runs on main, as they do. Start it by hand (Actions,
+# Windows bundle dry-run, Run workflow) after a Tauri update, or when RELEASING.md says to.
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 4" # Thursdays, 05:17 UTC
   pull_request:
     paths:
+      - ".github/RELEASE_NOTES.md" # every PR that prepares a release changes it
       - "src-tauri/tauri.windows.conf.json"
       - "scripts/fetch-python.mjs"
       - "scripts/smoke-bundled-python.ps1"
@@ -32,6 +35,7 @@ jobs:
     name: windows-bundle
     # The same runner as release.yml's Windows leg.
     runs-on: windows-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,6 +56,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
+          shared-key: bundle
+          env-vars: ImageOS
+          # Saved by the weekly run on main, where every PR can read it. What a PR saves only it can.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - run: npm ci
 

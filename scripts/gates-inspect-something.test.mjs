@@ -48,6 +48,7 @@ const GATES = [
   "check-spdx-headers",
   "check-sync-set",
   "check-tasks-emit",
+  "check-tauri-versions",
   "check-version-lockstep",
 ];
 

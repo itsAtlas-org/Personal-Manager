@@ -35,6 +35,7 @@ jobs:
   # --- frontend: format, lint, type-check (TS / React) --------------------
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,9 +69,13 @@ jobs:
       - name: Third-party NOTICE (npm half) generates
         run: node scripts/generate-npm-notice.mjs > /dev/null
 
-  # --- backend: format, clippy, check, tests (Rust) -----------------------
+  # --- backend: format, clippy, tests (Rust) ------------------------------
+  # No `cargo check` beside clippy, here or on Windows and macOS: clippy runs the same check over the
+  # same targets first, so it compiled PM once more to say nothing new (it failed in none of the 221
+  # runs from 11 November to 25 December 2026). `just cargo-check` is still there to run by hand.
   rust:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,9 +90,16 @@ jobs:
         with:
           toolchain: stable
           components: rustfmt, clippy
+      # Read only. What a PR saves only that PR can read, so each one started with nothing, and what they
+      # saved together pushed out everything else (10 GB for the whole repository). rust-cache.yml saves
+      # this entry on main, where every PR can read it. ImageOS puts the runner's image in the key:
+      # C libraries built on one are not for the next that `-latest` moves to.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
+          shared-key: checks
+          env-vars: ImageOS
+          save-if: "false"
       - name: Install Linux Tauri build dependencies
         # tauri/wry resolve the GTK/WebKit stack through pkg-config, so even
         # `cargo check`/clippy need these dev packages on the runner. libdbus-1-dev
@@ -100,106 +112,17 @@ jobs:
         run: just cargo-fmt
       - name: Clippy (-D warnings)
         run: just clippy
-      - name: cargo check (--tests)
-        run: just cargo-check
       - name: cargo test
         run: just rust-test
 
-  # --- backend on Windows: the shipped-OS compile/lint gate (T-01) ---------
-  # The Linux `rust` job compiles out every #[cfg(windows)] path, so a Windows-only
-  # compile error or clippy lint is invisible on a PR and first surfaces in the
-  # release build matrix — the green-PR≠green-release class this repo has been burned
-  # by. This runs clippy + `cargo check --tests` on windows-latest so that class fails
-  # a PR instead of a release. It also runs the `vault::` test subset (only), so the
-  # shared-folder ACL logic — icacls lockdown, effective-access probes, the verify-then-
-  # commit relocate — is exercised on a real NTFS + icacls host, the one place those tests
-  # mean anything (the Linux job's tempfs can't reproduce a Windows DACL lockout). The
-  # `secrets::` subset likewise runs against the real Credential Manager: a credential PM
-  # writes new stays on this computer, and one already saved keeps its persistence (each
-  # test uses a service of its own, so it never touches PM's real entries).
-  #
-  # NB: we invoke cargo DIRECTLY, not through `just`. The justfile forces `bash -c`,
-  # and Git-Bash's MSYS perl shadows Strawberry Perl, breaking the vendored-OpenSSL
-  # SQLCipher build — so the recipes are mirrored here in the default (pwsh) shell,
-  # exactly as release.yml's proven windows build leg compiles. The `fetch-python`
-  # step stages the bundled interpreter the Windows build script needs (a no-op the
-  # Linux job gets via the recipe dependency).
-  rust-windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - name: Install Rust
-        # See the Linux rust job for the impostor-commit / moving-ref rationale.
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable (re-pin to advance Rust) # zizmor: ignore[impostor-commit]
-        with:
-          toolchain: stable
-          components: clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: src-tauri
-      - name: Fetch bundled interpreter (the Windows build script needs it present)
-        run: node scripts/fetch-python.mjs
-      - name: Clippy (-D warnings)
-        run: cargo clippy --all-targets --all-features --manifest-path src-tauri/Cargo.toml -- -D warnings
-      - name: cargo check (--tests)
-        run: cargo check --all-targets --tests --manifest-path src-tauri/Cargo.toml
-      - name: "cargo test (vault:: — ACL/probe/migration on real NTFS)"
-        run: "cargo test --lib --manifest-path src-tauri/Cargo.toml vault::"
-      - name: "cargo test (mods:: — the install ledger's folders, renames and sweep on real NTFS)"
-        run: "cargo test --lib --manifest-path src-tauri/Cargo.toml mods::"
-      - name: "cargo test (secrets:: — Credential Manager writes: new ones stay on this computer)"
-        run: "cargo test --lib --manifest-path src-tauri/Cargo.toml secrets::"
-      - name: "cargo test (--bin pm — the executable's header reserves the 8 MiB main-thread stack build.rs asks for)"
-        run: "cargo test --bin pm --manifest-path src-tauri/Cargo.toml"
-
-  # --- backend on macOS: the shipped-OS compile/lint gate for the mac arm ---
-  # Both the Linux `rust` and Windows `rust-windows` jobs compile out every
-  # #[cfg(target_os = "macos")] path (the sandbox-exec worker confinement, #286
-  # PR2c), so a macOS-only compile error, clippy lint, or dead-code warning is
-  # otherwise invisible until the release build on a Mac — worse than the Windows
-  # blind spot, and exactly the class that failed the Linux arm's first PR (an
-  # arch-only dead-code lint the Windows gate could not see). This job compiles +
-  # lints the mac arm on every PR. It cannot RUN the sandbox (that needs a real
-  # signed session and is the #[ignore] confined_worker_smoke_macos test on a Mac),
-  # but it makes the whole arm's compile/lint gate real. cargo is invoked directly
-  # (as in rust-windows); fetch-python stages the interpreter the build script needs.
-  rust-macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - name: Install Rust
-        # See the Linux rust job for the impostor-commit / moving-ref rationale.
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable (re-pin to advance Rust) # zizmor: ignore[impostor-commit]
-        with:
-          toolchain: stable
-          components: clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: src-tauri
-      - name: Fetch bundled interpreter (the build script needs it present)
-        run: node scripts/fetch-python.mjs
-      - name: Clippy (-D warnings)
-        run: cargo clippy --all-targets --all-features --manifest-path src-tauri/Cargo.toml -- -D warnings
-      - name: cargo check (--tests)
-        run: cargo check --all-targets --tests --manifest-path src-tauri/Cargo.toml
-      - name: "cargo test (sidecar:: — compiles + exercises the mac arm's unit tests)"
-        run: "cargo test --lib --manifest-path src-tauri/Cargo.toml sidecar::"
-      - name: "cargo test (update_delivery:: — the macOS version the updater compares)"
-        run: "cargo test --lib --manifest-path src-tauri/Cargo.toml update_delivery::"
+  # --- backend on Windows and macOS: rust-os.yml ----------------------------
+  # Not here since 25 December 2026: they were the slowest jobs, and every PR waited for them. They run on
+  # main after each merge, and before it on the PRs likeliest to need it.
 
   # --- sidecar: lint + format (Python) ------------------------------------
   python:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -244,6 +167,7 @@ jobs:
   # --- secrets: gitleaks over the working tree AND git history ------------
   secrets:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -281,6 +205,7 @@ jobs:
   # --- dependencies: CVEs + licences across all three ecosystems ----------
   dependencies:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -336,6 +261,7 @@ jobs:
   # --- workflow security: zizmor over .github/workflows -------------------
   workflows:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -356,6 +282,7 @@ jobs:
   # --- version: lockstep + bumped-vs-base + changelog (the highest-value gate)
   version:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -374,6 +301,7 @@ jobs:
   # --- hygiene: files-in-place + SPDX headers + licence integrity ---------
   hygiene:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -414,6 +342,8 @@ jobs:
         run: just requirements-lock
       - name: Every CI job runs the declared Node major
         run: just node-version
+      - name: Tauri's npm packages and crates are on one minor version
+        run: just tauri-versions
       - name: Every shipped npm package carries an accepted licence
         run: just npm-licenses
       - name: Every sidecar Python package carries a reviewed licence
