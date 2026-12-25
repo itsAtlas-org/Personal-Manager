@@ -112,6 +112,15 @@ pub async fn propose_metadata(
     document_ids: Option<Vec<i64>>,
     on_event: Channel<ReviewEvent>,
 ) -> Result<()> {
+    let propose = propose_for(app.clone(), document_ids, on_event);
+    app.state::<AppState>().in_one_vault(propose).await
+}
+
+async fn propose_for(
+    app: AppHandle,
+    document_ids: Option<Vec<i64>>,
+    on_event: Channel<ReviewEvent>,
+) -> Result<()> {
     let Some(mut plan) = llm_gateway::resolve_plan(&app, Role::Background)? else {
         return Err(Error::Other(llm_gateway::no_provider_message_for(
             &app,
@@ -577,7 +586,9 @@ pub async fn propose_retag_vocabulary(app: AppHandle) -> Result<Vec<String>> {
     // four being `?` sites — now emits `Ended` on the way past, which is what a Teach tab that
     // mounted mid-call has to hear before it can stop shimmering.
     let mut run = sink.begin(crate::RetagPhase::Vocabulary, None);
-    let out = propose_vocabulary_inner(&app, &sink).await;
+    let out = state
+        .in_one_vault(propose_vocabulary_inner(&app, &sink))
+        .await;
     run.record(&out);
     out
 }
@@ -653,7 +664,10 @@ pub async fn apply_retag_vocabulary(app: AppHandle, vocabulary: Vec<String>) -> 
     };
     let sink = retag::RetagSink::new(app.clone());
     let mut run = sink.begin(crate::RetagPhase::Labelling, None);
-    let out = apply_vocabulary_inner(&app, &sink, vocabulary).await;
+    // It stages what the model says by the documents' numbers, which are other documents in another vault.
+    let out = state
+        .in_one_vault(apply_vocabulary_inner(&app, &sink, vocabulary))
+        .await;
     run.record(&out);
     out
 }
@@ -853,7 +867,7 @@ pub async fn commit_retag(app: AppHandle, document_ids: Vec<i64>) -> Result<usiz
         let state = app.state::<AppState>();
         // The guard first, then the vault's files under it, as `open_session` takes them.
         let mut conn = state.conn()?;
-        let (vault, cipher) = state.markdown_io()?;
+        let (vault, cipher) = state.markdown_io(&conn)?;
         let (vault_root, manifest_cipher) = state.manifest_io()?;
         let tx = conn.transaction()?;
         let mut written: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
@@ -910,6 +924,7 @@ fn rewrite_document_tags(
     written: &mut Vec<(std::path::PathBuf, Vec<u8>)>,
 ) -> Result<usize> {
     let mut applied = 0usize;
+    let _folders = vault::FolderSync::once_at_the_end();
     // See `commit_review`: the manifest is regenerated whole, so pushing it per document makes a bulk
     // sweep quadratic in library size. Deleting a label across a large index-only corpus is exactly
     // that shape, so this seam batches too and flushes once below (#722).
@@ -976,7 +991,7 @@ pub async fn delete_tag(app: AppHandle, name: String) -> Result<usize> {
         let state = app.state::<AppState>();
         // The guard first, then the vault's files under it, as `open_session` takes them.
         let mut conn = state.conn()?;
-        let (vault, cipher) = state.markdown_io()?;
+        let (vault, cipher) = state.markdown_io(&conn)?;
         let (vault_root, manifest_cipher) = state.manifest_io()?;
         let tx = conn.transaction()?;
         let mut written: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
@@ -1030,7 +1045,7 @@ pub async fn rename_tag(app: AppHandle, old: String, new: String) -> Result<usiz
         let state = app.state::<AppState>();
         // The guard first, then the vault's files under it, as `open_session` takes them.
         let mut conn = state.conn()?;
-        let (vault, cipher) = state.markdown_io()?;
+        let (vault, cipher) = state.markdown_io(&conn)?;
         let (vault_root, manifest_cipher) = state.manifest_io()?;
         let tx = conn.transaction()?;
         let mut written: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
@@ -1149,7 +1164,7 @@ pub async fn commit_review(app: AppHandle, decisions: Vec<ReviewDecision>) -> Re
         let state = blocking_app.state::<AppState>();
         // The guard first, then the vault's files under it, as `open_session` takes them.
         let mut conn = state.conn()?;
-        let (vault, cipher) = state.markdown_io()?;
+        let (vault, cipher) = state.markdown_io(&conn)?;
         let (vault_root, rules_cipher) = state.rules_io()?;
         let (_, manifest_cipher) = state.manifest_io()?;
 
@@ -1168,6 +1183,8 @@ pub async fn commit_review(app: AppHandle, decisions: Vec<ReviewDecision>) -> Re
 
         let result: Result<usize> = (|| {
             let mut logged = 0usize;
+            // Many files, few folders, and none of it is saved before the commit below.
+            let _folders = crate::vault::FolderSync::once_at_the_end();
             for d in &decisions {
                 let title: String = tx
                     .query_row(
@@ -1273,7 +1290,7 @@ pub async fn set_document_metadata(
         let state = app.state::<AppState>();
         // The guard first, then the vault's files under it, as `open_session` takes them.
         let mut conn = state.conn()?;
-        let (vault, cipher) = state.markdown_io()?;
+        let (vault, cipher) = state.markdown_io(&conn)?;
         let (vault_root, rules_cipher) = state.rules_io()?;
         let (_, manifest_cipher) = state.manifest_io()?;
 

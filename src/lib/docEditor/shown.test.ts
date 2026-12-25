@@ -21,8 +21,11 @@ const ENDS: Record<string, number> = {
   "components/RemovePmData.tsx": 2,
   // Joining, deleting and leaving a shared vault: each button asks.
   "components/VaultCard.tsx": 3,
-  // Leaving the vault, and starting fresh: each button asks.
-  "components/VaultOpenError.tsx": 2,
+  // Starting PM again after a change of the vault that stopped: the button asks.
+  "components/VaultChange.tsx": 1,
+  // Leaving the vault for this account's own, giving up on one that can't be put right, and starting fresh:
+  // each button asks.
+  "components/VaultOpenError.tsx": 3,
   "components/VaultUnlock.tsx": 1,
   // The switch asks. "Continue" is what comes after it, with the vault already switched.
   "components/backup/RestoredVaultCard.tsx": 2,

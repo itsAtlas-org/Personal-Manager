@@ -17,9 +17,11 @@
 //!
 //! **A log-out or a shutdown.** macOS asks the app first (`applicationShouldTerminate:`, which is also
 //! how Cmd+Q and the Dock's Quit arrive: they never reach `RunEvent::ExitRequested`), and Windows sends
-//! `WM_QUERYENDSESSION`. PM refuses both while there is text, and asks as it does for any other quit. On
-//! Linux a desktop that closes the windows first (Plasma does) is a close like any other. One that ends
-//! PM with a signal can't be refused, and a close that only hides the window asks nothing.
+//! `WM_QUERYENDSESSION`. PM refuses both while there is text, or while the vault is being changed, and does
+//! what it does for any other quit ([`crate::mods::suspend::held_by`]): it asks, or it finishes the change
+//! and closes then. On Linux a desktop that closes the windows first (Plasma does) is a close like any
+//! other. One that ends PM with a signal can't be refused, and a close that only hides the window asks
+//! nothing.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -207,6 +209,7 @@ mod system {
     use objc2::{class, msg_send, sel};
 
     use super::*;
+    use crate::mods::suspend::held_by;
 
     /// `NSApplicationTerminateReply`: stay open, or end now.
     const CANCEL: usize = 0;
@@ -217,9 +220,9 @@ mod system {
         _cmd: Sel,
         _sender: *mut AnyObject,
     ) -> usize {
-        match APP.get() {
-            Some(app) if holds_quit(app) => CANCEL,
-            _ => NOW,
+        match APP.get().and_then(held_by) {
+            Some(_) => CANCEL,
+            None => NOW,
         }
     }
 
@@ -270,6 +273,7 @@ mod system {
     use windows::Win32::UI::WindowsAndMessaging::{WM_ENDSESSION, WM_QUERYENDSESSION};
 
     use super::*;
+    use crate::mods::suspend::{held_by, Held};
 
     unsafe extern "system" fn answer(
         hwnd: HWND,
@@ -279,11 +283,19 @@ mod system {
         _id: usize,
         _data: usize,
     ) -> LRESULT {
-        if msg == WM_QUERYENDSESSION && APP.get().is_some_and(holds_quit) {
-            // The question has put the window on screen, which Windows needs before it shows a reason
-            // or waits. Through tao, which would otherwise take the window for hidden still.
-            let _ = ShutdownBlockReasonCreate(hwnd, w!("A document in PM hasn't been saved."));
-            return LRESULT(0);
+        if msg == WM_QUERYENDSESSION {
+            if let Some(held) = APP.get().and_then(held_by) {
+                let why = match held {
+                    Held::VaultChange => {
+                        w!("PM is changing your vault, and closes when that is done.")
+                    }
+                    Held::Text => w!("A document in PM hasn't been saved."),
+                };
+                // The window is on screen by now, which Windows needs before it shows a reason or waits.
+                // Through tao, which would otherwise take the window for hidden still.
+                let _ = ShutdownBlockReasonCreate(hwnd, why);
+                return LRESULT(0);
+            }
         }
         if msg == WM_ENDSESSION && wparam.0 == 0 {
             // It was called off.
@@ -442,7 +454,7 @@ mod tests {
     fn a_mac_log_out_goes_through_the_same_question() {
         let source = include_str!("unsaved.rs");
         let mac = part(source, "#[cfg(target_os = \"macos\")]\nmod system", "\n}\n");
-        assert!(mac.contains("if holds_quit(app) => CANCEL"));
+        assert!(mac.contains("match APP.get().and_then(held_by) {\n            Some(_) => CANCEL,"));
         // The delegate is set again after it has the method, not before.
         let add = mac.find("= class_addMethod(").unwrap();
         let none = mac.find("setDelegate: none]").unwrap();
@@ -455,8 +467,12 @@ mod tests {
         let source = include_str!("unsaved.rs");
         let windows = part(source, "#[cfg(windows)]\nmod system", "\n}\n");
         // Not the flag alone: a page that has died would then block every shutdown.
-        assert!(windows.contains("WM_QUERYENDSESSION && APP.get().is_some_and(holds_quit)"));
+        assert!(windows.contains(
+            "msg == WM_QUERYENDSESSION {\n            if let Some(held) = APP.get().and_then(held_by) {"
+        ));
         assert!(windows.contains("ShutdownBlockReasonCreate(hwnd"));
+        // Nor a look at the change alone: PM then has to say so, and to close when it is over.
+        assert!(!windows.contains("is_changing"));
         assert!(!windows.contains(".text") && !windows.contains("ShowWindow("));
     }
 
@@ -476,12 +492,15 @@ mod tests {
     #[test]
     fn every_quit_goes_through_the_question() {
         let suspend = include_str!("mods/suspend.rs");
-        let body = &suspend[suspend.find("pub fn quit(app: &AppHandle) {").unwrap()..];
-        let body = &body[..body.find("\n}\n").unwrap()];
+        let asks = part(suspend, "pub(crate) fn held_by(app: &AppHandle)", "\n}\n");
+        let change = asks.find("vault::migrate::holds_quit(app)").unwrap();
+        // The page is covered during a change, so the question about the text comes after it.
+        assert!(change < asks.find("crate::unsaved::holds_quit(app)").unwrap());
+        let body = part(suspend, "pub fn quit(app: &AppHandle) {", "\n}\n");
         let ask = body
-            .find("crate::unsaved::holds_quit(app)")
+            .find("if held_by(app).is_some() {\n        return;")
             .expect("asks first");
-        assert!(ask < body.find("app.exit(0)").unwrap());
+        assert!(ask < body.find("exit(app)").unwrap());
         assert!(ask < body.find("request_quit(").unwrap());
 
         let lib = include_str!("lib.rs");
@@ -525,6 +544,7 @@ mod tests {
                 let ends = [
                     ".exit(",
                     "::exit(",
+                    "::_exit(",
                     "process::abort(",
                     ".restart(",
                     "request_restart(",
@@ -538,11 +558,12 @@ mod tests {
         }
         found.sort();
         let expected = [
+            // The end of a quit that has been let go, beside work that still runs.
+            "lib.rs: unsafe { libc::_exit(0) }",
             // Another program: what an assistant app starts to talk to PM.
             "main.rs: std::process::exit(pm_lib::run_mcp_shim());",
-            // Both come after the question, at the top of `quit`.
+            // Called by `quit`, after the question at its top, and by `quit_now`, whose page has asked.
             "mods/suspend.rs: app.exit(0);",
-            "mods/suspend.rs: request_quit(app, &QUITTING, SUSPEND_DEADLINE, move || exiting.exit(0));",
             // Before there is a window: a dev build that would open the real data folder.
             "paths.rs: std::process::exit(code);",
             // The page never answered.

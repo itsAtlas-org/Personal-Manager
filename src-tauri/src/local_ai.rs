@@ -2561,9 +2561,13 @@ pub fn release_gpu_on_exit(app: &AppHandle) {
     // Read every setting up front and drop the guard before the first await — the DB mutex is not
     // reentrant, and this runs while the rest of the app is still alive. A locked vault falls back to
     // what the release timer last read, for the reason that cache exists: quitting with the library
-    // locked is still quitting, and the model PM loaded is still on the card.
-    let (policy, configured) = match state.conn() {
-        Ok(conn) => (
+    // locked is still quitting, and the model PM loaded is still on the card. So does one that is in use:
+    // a change of the vault can keep it for minutes, and quitting never waits for that here.
+    let conn = (!state.store_is_busy())
+        .then(|| state.conn().ok())
+        .flatten();
+    let (policy, configured) = match conn {
+        Some(conn) => (
             residency::ReleasePolicy::from_setting(
                 db::get_setting(&conn, residency::RELEASE_POLICY_KEY)
                     .ok()
@@ -2572,7 +2576,7 @@ pub fn release_gpu_on_exit(app: &AppHandle) {
             ),
             db::get_setting(&conn, LOCAL_BASE_URL_KEY).ok().flatten(),
         ),
-        Err(_) => match state.local_ai.cached_release_policy() {
+        None => match state.local_ai.cached_release_policy() {
             Some(cfg) => (cfg.policy, state.local_ai.cached_release_endpoint()),
             // Never read at all: PM has no policy to honour, so it does nothing.
             None => return,

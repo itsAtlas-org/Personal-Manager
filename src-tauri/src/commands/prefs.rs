@@ -73,7 +73,8 @@ async fn migrate_preferences_once(app: AppHandle) -> Result<()> {
 /// at startup and after a review commit (both guaranteed-unlocked moments).
 pub fn spawn_preferences_migration(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = migrate_preferences_once(app).await {
+        let migrated = migrate_preferences_once(app.clone());
+        if let Err(e) = app.state::<AppState>().in_one_vault(migrated).await {
             eprintln!("preferences: one-time blob migration skipped ({e})");
         }
     });
@@ -200,6 +201,11 @@ pub async fn parse_preference_statement(
 /// rewrites; the pure guard is the backstop, since the model's cooperation is never assumed.
 #[tauri::command]
 pub async fn import_ai_memory(app: AppHandle, text: String) -> Result<usize> {
+    let import = import_memory(app.clone(), text);
+    app.state::<AppState>().in_one_vault(import).await
+}
+
+async fn import_memory(app: AppHandle, text: String) -> Result<usize> {
     // Bound the paste so a huge export can't balloon the model call.
     const MAX_IMPORT_CHARS: usize = 20_000;
     let text: String = text.trim().chars().take(MAX_IMPORT_CHARS).collect();

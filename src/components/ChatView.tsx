@@ -48,6 +48,8 @@ interface Props {
   messages: Message[];
   /** Live assistant text while a reply streams in; null when idle. */
   streaming: string | null;
+  /** What had arrived of the last reply, when it couldn't be saved (`useChatStream`'s `unsaved`). */
+  unsavedReply?: string | null;
   /** Live thinking while a reply streams (Thinking toggle). Never persisted. */
   streamingThought?: LiveThought | null;
   /** Each turn's thinking this session, keyed by assistant message id. */
@@ -492,15 +494,13 @@ function useSaveAnswer(message: Message) {
   return { state, save };
 }
 
-function SaveAsNoteButton({
-  state,
-  save,
-  message,
-}: {
-  state: NoteState;
-  save: () => void;
-  message: Message;
-}) {
+const QUIET_ACTION =
+  "min-h-6 min-w-6 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-ink4 transition-colors hover:text-ink2 disabled:cursor-default disabled:hover:text-ink4 motion-reduce:transition-none";
+
+/** Copy sits under an answer because a message bubble can't take focus: the right-click menu has a Copy
+ *  too, but that one is a shortcut to this button, not the only way to it. The label says "answer" so a
+ *  list of buttons isn't a column of bare "Copy"s; min-h-6 is the 24px target. */
+function CopyAnswerButton({ text }: { text: string }) {
   // The host speaks "Answer copied" through its live region; sighted users get the label flip for a
   // moment too, so a copy is never silent on screen.
   const [copied, setCopied] = useState(false);
@@ -510,9 +510,30 @@ function SaveAsNoteButton({
     return () => clearTimeout(t);
   }, [copied]);
   const copy = () => {
-    copyViaHost(message.content, "Answer copied");
+    copyViaHost(text, "Answer copied");
     setCopied(true);
   };
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      aria-label={copied ? undefined : "Copy answer"}
+      className={QUIET_ACTION}
+    >
+      {copied ? "Copied ✓" : "Copy"}
+    </button>
+  );
+}
+
+function SaveAsNoteButton({
+  state,
+  save,
+  message,
+}: {
+  state: NoteState;
+  save: () => void;
+  message: Message;
+}) {
   const label =
     state === "saving"
       ? "Saving…"
@@ -521,8 +542,6 @@ function SaveAsNoteButton({
         : state === "error"
           ? "Couldn't save — retry"
           : "Save as note";
-  const quiet =
-    "min-h-6 min-w-6 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-ink4 transition-colors hover:text-ink2 disabled:cursor-default disabled:hover:text-ink4 motion-reduce:transition-none";
   // Said aloud whichever way the save ran: from the answer's menu, focus goes back to wherever the
   // menu was opened from, so the button's own "Saved" label is never read out.
   const said =
@@ -532,22 +551,12 @@ function SaveAsNoteButton({
       <span role="status" className="sr-only">
         {said}
       </span>
-      {/* Copy sits here because a message bubble can't take focus: the right-click menu has a Copy
-          too, but that one is a shortcut to this button, not the only way to it. The label says
-          "answer" so a list of buttons isn't a column of bare "Copy"s; min-h-6 is the 24px target. */}
-      <button
-        type="button"
-        onClick={copy}
-        aria-label={copied ? undefined : "Copy answer"}
-        className={quiet}
-      >
-        {copied ? "Copied ✓" : "Copy"}
-      </button>
+      <CopyAnswerButton text={message.content} />
       <button
         type="button"
         onClick={save}
         disabled={state === "saving" || state === "saved"}
-        className={quiet}
+        className={QUIET_ACTION}
       >
         {label}
       </button>
@@ -800,6 +809,7 @@ const MessageBlock = memo(function MessageBlock({
 export function ChatView({
   messages,
   streaming,
+  unsavedReply,
   streamingThought,
   thoughts,
   onLiveFold,
@@ -958,6 +968,26 @@ export function ChatView({
             {!(streamingThought && streaming === "") && (
               <Bubble role="assistant" content={streaming} markdown />
             )}
+          </div>
+        )}
+        {streaming === null && unsavedReply && (
+          <div
+            className="flex flex-col gap-1.5"
+            // As a saved answer's, with Copy alone: there is nothing kept to rate or make a note of.
+            onContextMenu={(e) => {
+              if (!wantsAppMenu(e)) return;
+              const items = chatMessageMenuItems(unsavedReply, {});
+              openContextMenu(e, "Answer", items, { withFallback: true });
+            }}
+          >
+            <Bubble role="assistant" content={unsavedReply} markdown />
+            <div className="flex items-center justify-between gap-3">
+              <p role="status" className="px-1 text-xs font-medium text-st-due">
+                Not saved. Copy this reply if you want to keep it: it goes when you send the next
+                message or close PM.
+              </p>
+              <CopyAnswerButton text={unsavedReply} />
+            </div>
           </div>
         )}
         <StreamAnnouncer streaming={streaming} />

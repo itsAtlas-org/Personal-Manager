@@ -638,6 +638,7 @@ export function ProjectView({
             providers={chat.providers}
             showProvenance={!!localAi?.configured}
             streaming={chat.streaming}
+            unsavedReply={chat.unsavedReply}
             streamingThought={chat.streamingThought}
             thoughts={chat.thoughts}
             onLiveFold={chat.noteLiveFold}

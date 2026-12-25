@@ -37,6 +37,18 @@ pub(super) fn own_client(
     }
 }
 
+/// The store changed (another vault opened) while a provider's page was open or its check ran: nothing may
+/// be saved for the store the user started in, so the sign-in is dropped, naming `who` they waited on.
+pub(super) fn store_unchanged(state: &crate::AppState, epoch: u64, who: &str) -> Result<()> {
+    if state.store_epoch() == epoch {
+        Ok(())
+    } else {
+        Err(Error::Other(format!(
+            "The vault changed while {who} was asking, so PM didn't keep the sign-in."
+        )))
+    }
+}
+
 // --- one Google grant, several PM features ---
 //
 // Calendar, Drive (with Sheets), the Drive backup and Contacts all sign in to a Google account through

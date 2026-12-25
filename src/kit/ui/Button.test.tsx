@@ -134,6 +134,9 @@ describe("Button danger variant", () => {
     // text; this is what stops the literal drifting away from tone.ts.
     expect(cls).toContain(`var(--st-due)_${TONE_MIX.fill}%`);
     expect(cls).toContain(`var(--st-due)_${TONE_MIX.fillHover}%`);
+    expect(cls).toContain(
+      `[color:color-mix(in_oklab,var(--st-due)_${TONE_MIX.fillText}%,var(--ink))]`,
+    );
     expect(cls).not.toContain("#");
   });
 

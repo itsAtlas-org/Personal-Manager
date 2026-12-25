@@ -16,7 +16,7 @@ import type { CalendarOverview, EventKind, FeedDuplicate, IcsFeedInfo } from "..
 import { formatWhen } from "../lib/format";
 import { subscribeUntilCleanup } from "../lib/subscribe";
 import { useBusyRun } from "../lib/useBusyRun";
-import { Button, Callout, ConfirmDialog, Input, Select } from "./ui";
+import { Button, Callout, ConfirmDialog, Input, Select, tintedBadge } from "./ui";
 
 /**
  * The **zero-auth calendar subscription**: paste a calendar's private "secret address in iCal format".
@@ -130,8 +130,8 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
           {scoped ? "Apple Calendar" : "Calendar subscription (iCal)"}
         </span>
         <span
-          className="rounded-[var(--radius-sm)] px-1.5 py-0.5 font-mono text-[0.625rem] uppercase tracking-wide text-st-quick"
-          style={{ background: "color-mix(in oklab, var(--st-quick) 18%, transparent)" }}
+          className="rounded-[var(--radius-sm)] px-1.5 py-0.5 font-mono text-[0.625rem] uppercase tracking-wide"
+          style={tintedBadge("--st-quick")}
         >
           no sign-in
         </span>

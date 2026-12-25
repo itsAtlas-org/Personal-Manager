@@ -6,7 +6,7 @@ import { listModels } from "../lib/ipc";
 import { namesAnthropicMythos } from "../lib/directProviders";
 import { isKeyForDialogOver } from "../lib/useDialogLayer";
 import type { ModelInfo } from "../lib/types";
-import { Button, Input, Skeleton } from "./ui";
+import { Button, Input, Skeleton, tintedBadge } from "./ui";
 
 interface Props {
   /** The currently selected model id (e.g. "anthropic/claude-sonnet-4.6"). */
@@ -243,7 +243,8 @@ export function ModelPicker({
                         {modelTags(m).map((t) => (
                           <span
                             key={t.label}
-                            className={`rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[0.625rem] font-medium ${t.cls}`}
+                            className="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[0.625rem] font-medium"
+                            style={tintedBadge(t.token)}
                           >
                             {t.label}
                           </span>
@@ -303,7 +304,8 @@ export function ModelPicker({
 
 interface Tag {
   label: string;
-  cls: string;
+  /** The status token whose colour it wears. */
+  token: string;
 }
 
 /** Derive a couple of "best for" tags from a model's metadata. OpenRouter doesn't
@@ -315,41 +317,15 @@ function modelTags(m: ModelInfo): Tag[] {
   const free = (m.prompt_price ?? 0) === 0 && (m.completion_price ?? 0) === 0;
   const tags: Tag[] = [];
 
-  if (free)
-    tags.push({
-      label: "Free",
-      cls: "bg-[color-mix(in_oklab,var(--st-quick)_15%,transparent)] text-[var(--st-quick)]",
-    });
+  if (free) tags.push({ label: "Free", token: "--st-quick" });
   if (/(?:^|[/-])(?:o[134]|r1|qwq)|reason|think/.test(hay))
-    tags.push({
-      label: "Reasoning",
-      cls: "bg-[color-mix(in_oklab,var(--st-blocked)_15%,transparent)] text-[var(--st-blocked)]",
-    });
-  if (/cod(?:e|er|ing)/.test(hay))
-    tags.push({
-      label: "Coding",
-      cls: "bg-[color-mix(in_oklab,var(--st-part)_15%,transparent)] text-[var(--st-part)]",
-    });
-  if (m.input_modalities?.includes("image"))
-    tags.push({
-      label: "Vision",
-      cls: "bg-[color-mix(in_oklab,var(--st-look)_15%,transparent)] text-[var(--st-look)]",
-    });
-  if ((m.context_length ?? 0) >= 200_000)
-    tags.push({
-      label: "Long context",
-      cls: "bg-[color-mix(in_oklab,var(--st-track)_15%,transparent)] text-[var(--st-track)]",
-    });
+    tags.push({ label: "Reasoning", token: "--st-blocked" });
+  if (/cod(?:e|er|ing)/.test(hay)) tags.push({ label: "Coding", token: "--st-part" });
+  if (m.input_modalities?.includes("image")) tags.push({ label: "Vision", token: "--st-look" });
+  if ((m.context_length ?? 0) >= 200_000) tags.push({ label: "Long context", token: "--st-track" });
   if (!free && promptPerM > 0 && promptPerM <= 1)
-    tags.push({
-      label: "Budget",
-      cls: "bg-[color-mix(in_oklab,var(--st-quick)_15%,transparent)] text-[var(--st-quick)]",
-    });
-  else if (!free && promptPerM >= 10)
-    tags.push({
-      label: "Premium",
-      cls: "bg-[color-mix(in_oklab,var(--st-due)_15%,transparent)] text-[var(--st-due)]",
-    });
+    tags.push({ label: "Budget", token: "--st-quick" });
+  else if (!free && promptPerM >= 10) tags.push({ label: "Premium", token: "--st-due" });
 
   return tags.slice(0, 3);
 }

@@ -24,6 +24,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.240.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "Changing your vault's passphrase, or moving the vault, now waits for what PM is still writing and says that it is busy. If you close the window meanwhile, PM finishes first and then closes, or you can close it at once. If a change is cut off half-way, PM puts the vault right the next time you open it and tells you which passphrase to use.",
+      "Sharing a vault with another account is safer and quicker. PM now makes sure that nobody else has the vault before it opens it, frees it for the next account when you close PM, and asks you for the new passphrase if it was changed there. After a crash that check can take up to half a minute. A damaged lock file no longer keeps everybody out. Update PM in every account that shares the vault: an older version can't open it any more, and PM tells you when one asks for it.",
+      "When PM can't open a vault, it says why and what you can do: try again, let PM look through the vault with its passphrase, or start another one. Nothing is deleted.",
+      "If a vault can never be opened, “Start fresh” no longer deletes it. PM moves it to a folder of its own, starts a new vault and tells you where the old one is. Settings → Storage lists the old vaults and copies PM keeps, with the room they take, and you can delete them there.",
+      "One press of Send now asks once. When a reply was cut off half-way, or couldn't be saved, PM quietly asked the model the same thing a second time, which could be paid for twice, and what had already arrived disappeared. It stays now, to copy or to try again. And what you type while a question from the Focus box is being answered waits for that answer, instead of taking the question's place.",
+      "PM's coloured notices, project status badges and red buttons are easier to read in the light themes.",
+    ],
+  },
+  {
     version: "3.239.0-alpha",
     date: "2026-12-25",
     highlights: [

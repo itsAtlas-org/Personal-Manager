@@ -28,6 +28,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{Error, Result};
+use crate::vault::hold::spawn_blocking;
 use crate::{connector_sync, db, drive, index_only, onedrive, AppState};
 
 // --- unified report / progress types (shared by both cloud connectors) ---------------------------
@@ -364,7 +365,9 @@ fn emit_run_finished<C: CloudDriver>(app: &AppHandle) {
 
 /// True if the running sync has been asked to stop.
 fn sync_cancelled<C: CloudDriver>(app: &AppHandle) -> bool {
-    C::cancel_flag(app.state::<AppState>().inner()).load(Ordering::SeqCst)
+    let state = app.state::<AppState>();
+    // A pass whose vault has gone has nothing to do any more either.
+    C::cancel_flag(state.inner()).load(Ordering::SeqCst) || state.check_begun_here().is_err()
 }
 
 /// How one item's phase-2 processing ended.
@@ -777,7 +780,7 @@ async fn run_cloud_pass<C: CloudDriver>(
                 None,
             );
             let app2 = app.clone();
-            if let Ok(Ok(dirtied)) = tokio::task::spawn_blocking(move || {
+            if let Ok(Ok(dirtied)) = spawn_blocking(move || {
                 connector_sync::apply_connector_actions(&app2, &actions, None)
             })
             .await
@@ -958,7 +961,7 @@ async fn run_cloud_pass<C: CloudDriver>(
             };
 
             let app2 = app.clone();
-            let apply = tokio::task::spawn_blocking(move || {
+            let apply = spawn_blocking(move || {
                 connector_sync::apply_connector_actions(&app2, &actions, fetched)
             })
             .await

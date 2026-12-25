@@ -18,6 +18,7 @@
 use crate::error::{Error, Result};
 use crate::ingest::{self, Document};
 use crate::mods::ids::ModId;
+use crate::vault::hold::HeldFor;
 use crate::AppState;
 
 /// Whose a note is.
@@ -102,10 +103,9 @@ pub fn save_as(
         let conn = state.conn()?;
         state.gateway_for_write(&conn)?
     };
-    let (vault, cipher) = state.markdown_io()?;
-    ingest::ingest_note_document(
-        state, &gateway, &vault, &cipher, namespace, arrival, key, title, body,
-    )
+    // After the engine is ready: setting it up can take minutes, and needs nothing of the vault.
+    let hold = state.hold_vault(HeldFor::AMoment)?;
+    ingest::ingest_note_document(&hold, &gateway, namespace, arrival, key, title, body)
 }
 
 #[cfg(test)]

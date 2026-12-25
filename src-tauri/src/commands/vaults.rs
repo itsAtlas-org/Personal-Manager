@@ -13,18 +13,6 @@ use crate::{lock_session, pathguard, paths, secrets, vault, AppState, VaultRunti
 
 // --- vault (shareable / portable) ---
 
-/// Build the session's Markdown runtime for a freshly opened vault: the resolved
-/// Markdown dir plus the policy-aware cipher (derived from the master that the DB key
-/// hex carries). Shared by unlock and open-existing so both install an identical runtime.
-fn vault_runtime_for(
-    resolved: &vault::ResolvedVault,
-    meta: &vault::VaultMeta,
-    key_hex: &str,
-) -> Result<VaultRuntime> {
-    let master = vault::master_from_db_key_hex(key_hex)?;
-    Ok(VaultRuntime::build(resolved, meta, &master))
-}
-
 /// What the frontend needs to decide whether to show the unlock screen and how to
 /// label the vault. Non-secret: mode, whether the store is currently locked, whether
 /// Markdown is encrypted at rest, the vault location, and the stable vault id.
@@ -82,6 +70,14 @@ pub struct VaultStatus {
     /// any webview is listening, and because the condition now PERSISTS: a failed integrity check is
     /// no longer re-signed away on the next launch.
     pub meta_warning: Option<String>,
+    /// What PM did, this time it was started, about a change to the vault that had stopped.
+    pub notice: Option<String>,
+    /// Whether a change to this vault stopped and is still to be put right ([`leave_vault_keep_copy`]).
+    pub change_unfinished: bool,
+    /// How the copy from before that change opens, if there is one: `device` is with this account's own key.
+    pub copy_mode: Option<vault::KeyMode>,
+    /// The vault that "Start fresh" put aside since PM was started, for as long as it is there.
+    pub fresh_start: Option<vault::old::OldVault>,
 }
 
 /// The joiner-facing record that a pointed shared vault was deleted by its owner (from the
@@ -112,7 +108,10 @@ pub struct AdoptOutcome {
 
 /// Report the current vault's mode and whether it needs unlocking (a passphrase vault
 /// whose key isn't cached in this profile yet).
-#[tauri::command]
+///
+/// `command(async)`, like everything here that looks into the vault's folder while PM is in use: on a
+/// share that has gone that can take for ever, which on the main thread would freeze the window.
+#[tauri::command(async)]
 pub fn vault_status(app: AppHandle, state: State<'_, AppState>) -> Result<VaultStatus> {
     // Resolve tolerantly: a POINTED root that stopped answering (access revoked, folder
     // deleted) must still yield a status — with `open_error` carrying the boot detail and
@@ -134,7 +133,7 @@ pub fn vault_status(app: AppHandle, state: State<'_, AppState>) -> Result<VaultS
     // and a failed integrity check is no longer repaired on disk — so reading the claim here would
     // tell the user their notes are in the clear at the exact moment PM is encrypting them.
     let markdown_encrypted = state
-        .markdown_io()
+        .markdown_io_to_read()
         .map(|(_, cipher)| cipher.encryption_on())
         .unwrap_or(meta_says_encrypted);
     // A populated vault whose stored index was produced by a different retrieval config than
@@ -195,7 +194,58 @@ pub fn vault_status(app: AppHandle, state: State<'_, AppState>) -> Result<VaultS
             .unwrap_or(vault::VaultOwnership::Device),
         ownership_transfer: meta.as_ref().and_then(|m| m.ownership_transfer.clone()),
         meta_warning: state.meta_warning(),
+        notice: state.vault_notice(),
+        change_unfinished: vault::kept::is_waiting(&data_dir),
+        copy_mode: vault::kept::mode_of_the_copy(&data_dir),
+        fresh_start: state.fresh_start().and_then(|id| {
+            let mut old = vault::old::all(&data_dir).into_iter();
+            old.find(|old| old.id == id)
+        }),
     })
+}
+
+/// Whether the vault's key or place is being changed right now, or such a change stopped half-way: for a
+/// page that loaded in the middle of one, or missed the event that says so. Takes nothing the change
+/// holds, so it is answered during one.
+#[tauri::command]
+pub fn vault_change_status(state: State<'_, AppState>) -> vault::migrate::VaultChangeStatus {
+    vault::migrate::change_status(&state)
+}
+
+/// Close PM in the middle of such a change, which was going to close it when it was over
+/// ([`vault::migrate::holds_quit`]). Only the page asks this, of somebody it has told that PM then puts the
+/// vault back as it was at its next start.
+#[tauri::command]
+pub fn quit_during_change(app: AppHandle, webview: tauri::Webview) -> Result<()> {
+    if webview.label() != "main" {
+        return Err(Error::Other(
+            "PM is closed from its main window only.".into(),
+        ));
+    }
+    crate::mods::suspend::quit_now(&app);
+    Ok(())
+}
+
+/// Make `plans`' changes to the vault one after the other, then `after`, and settle the writer lock: one
+/// change to the windows, which stay covered until all of it is done, and to a quit, which waits for it.
+async fn change_vault(
+    app: &AppHandle,
+    plans: Vec<vault::migrate::MigrationPlan>,
+    after: impl FnOnce() -> Result<()> + Send + 'static,
+) -> Result<VaultOpOutcome> {
+    let app = app.clone();
+    let warnings = spawn_blocking_result("migration", move || {
+        let mut windows = None;
+        let mut warnings = Vec::new();
+        for plan in plans {
+            warnings.extend(vault::migrate::migrate_vault(&app, plan, &mut windows)?);
+        }
+        after()?;
+        engage_or_warn(&app, &mut warnings);
+        Ok(warnings)
+    })
+    .await?;
+    Ok(VaultOpOutcome { warnings })
 }
 
 /// Reject a connector setup or removal when the current account doesn't own the (shared) vault.
@@ -227,7 +277,10 @@ pub(super) fn require_vault_owner(app: &AppHandle) -> Result<()> {
 /// Retry surface unmounts and the app proceeds. A now-locked passphrase vault (key not
 /// cached) clears the error too and falls through to the unlock prompt. A still-failing open
 /// re-arms the error and returns it, so the surface shows the fresh message.
-#[tauri::command]
+///
+/// `command(async)` because it may have to put a whole vault back first, which on the main thread would
+/// freeze the window.
+#[tauri::command(async)]
 pub fn retry_open_vault(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     // The user asked for this, so spend a fresh keychain read if the last one failed. Without it a
     // denied macOS consent prompt latched the secret cache `Untrusted` for the life of the process:
@@ -235,6 +288,12 @@ pub fn retry_open_vault(app: AppHandle, state: State<'_, AppState>) -> Result<()
     // while the error message told the user to unlock their keychain and choose Retry. Scoped to
     // this one command so the ~40 incidental boot accessors still get a single attempt between them.
     secrets::rearm_for_retry();
+    let claim = vault::migrate::claim_vault_change(&state)?;
+    // A change that owes its rollback, which somebody else's use of the shared vault put off: now is the
+    // time to ask again. Only with no store open, as at launch.
+    if !state.is_unlocked() {
+        put_right(&state, vault::migrate::recover(&app, true))?;
+    }
     let resolved = vault::resolve(&app)?;
     // Boot refuses to open a store that has been removed from under it; Retry must refuse
     // for the same reason, or the very next click re-creates the empty library that
@@ -248,26 +307,67 @@ pub fn retry_open_vault(app: AppHandle, state: State<'_, AppState>) -> Result<()
     }
     let meta = vault::load_meta(&resolved.vault_root)?
         .ok_or_else(|| Error::Other("this vault has no metadata".into()))?;
-    match vault::open_at_boot(&resolved, &meta) {
-        Ok(Some((conn, master, report))) => {
-            // open_session clears the carried fault (the one healing choke point).
-            state.open_session(conn, VaultRuntime::build(&resolved, &meta, &master))?;
-            state.note_meta_report(&report);
-            // Re-engage the cooperative writer lock now the store is open again.
-            lock_session::engage(&app)?;
-            Ok(())
-        }
-        Ok(None) => {
-            // Now merely locked (key not cached) — the unlock prompt takes it from here.
-            state.set_vault_fault(None);
+    open_own_vault(&app, &state, claim, &resolved, &meta)
+}
+
+/// Open this account's vault with the key it keeps, under a `claim` to switch vaults, and settle the lock.
+/// The one that was open before, or whose fault the person has just dealt with, has been closed.
+fn open_own_vault(
+    app: &AppHandle,
+    state: &AppState,
+    claim: crate::IndexClaim<'_>,
+    resolved: &vault::ResolvedVault,
+    meta: &vault::VaultMeta,
+) -> Result<()> {
+    let opened = lock_session::open_with_kept_key(app, resolved, meta);
+    match &opened {
+        // open_session cleared the carried fault (the one healing choke point), or somebody else has it by
+        // now and the curtain takes it from here.
+        Ok(lock_session::Opened::Here | lock_session::Opened::Theirs(_)) => {}
+        // Now merely locked (key not cached): the unlock prompt takes it from here.
+        Ok(lock_session::Opened::Locked) => state.set_vault_fault(None),
+        // Re-arm with the fresh story so the surface shows the current failure.
+        Err(e) => state.set_vault_fault(Some(VaultFault::from_error("open the vault", e))),
+    }
+    if let Ok(data_dir) = paths::data_dir(app) {
+        vault::kept::settle_open(state, &data_dir);
+    }
+    drop(claim);
+    // Whatever came of it: the lock of a vault this account has left is given up here.
+    lock_session::engage(app)?;
+    opened.map(drop)
+}
+
+/// What came of [`vault::migrate::recover`], asked for with PM open: the person is told either way.
+fn put_right(state: &AppState, done: Result<Option<String>>) -> Result<()> {
+    match done {
+        Ok(notice) => {
+            state.set_vault_notice(notice);
             Ok(())
         }
         Err(e) => {
-            // Re-arm with the fresh story so the surface shows the current failure.
-            state.set_vault_fault(Some(VaultFault::from_error("open the vault", &e)));
+            state.set_vault_fault(Some(VaultFault::from_error("put the vault right", &e)));
             Err(e)
         }
     }
+}
+
+/// For a vault that says it is part-way through a change, when the PM that was making it can't be opened
+/// again: look through all of it with its passphrase, and let it be opened if it is whole. If it isn't,
+/// nothing is changed and the person is told what it needs. The page then asks for it to be opened
+/// ([`retry_open_vault`]).
+#[tauri::command(async)]
+pub fn check_half_changed_vault(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    passphrase: String,
+) -> Result<()> {
+    let passphrase = zeroize::Zeroizing::new(passphrase);
+    let _claim = vault::migrate::claim_vault_change(&state)?;
+    if state.is_unlocked() {
+        return Ok(());
+    }
+    put_right(&state, vault::migrate::recover_with(&app, &passphrase))
 }
 
 /// Create a fresh, empty store after boot reported [`VaultFaultCode::StoreMissing`] — the
@@ -283,7 +383,7 @@ pub fn retry_open_vault(app: AppHandle, state: State<'_, AppState>) -> Result<()
 /// Gated on the carried fault actually being `StoreMissing`, so it cannot be used as a
 /// general "make a new database" door from any other failure — a wrong key or a corrupt
 /// file must keep going to their own recovery, which is where the data still is.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_replacement_store(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     let Some(fault) = state.vault_fault() else {
         return Err(Error::Other(
@@ -298,6 +398,16 @@ pub fn create_replacement_store(app: AppHandle, state: State<'_, AppState>) -> R
                 .into(),
         ));
     }
+    let data_dir = paths::data_dir(&app)?;
+    let claim = vault::migrate::claim_vault_switch(&state, &data_dir)?;
+    // An empty store misses nothing, so a copy that a change left would go once it is open.
+    if let Some(aside) = vault::kept::set_aside(&data_dir)? {
+        state.set_vault_notice(Some(format!(
+            "PM made a copy of your vault before the last change to it. It is in {}, and PM won't delete it \
+             by itself. You can see it in Settings → Storage.",
+            aside.display()
+        )));
+    }
     let resolved = vault::resolve(&app)?;
     // Reuse the surviving metadata when there is any: it carries the vault id, the KDF salt
     // and the passphrase verifier, so the new store stays part of the SAME vault and a
@@ -307,24 +417,7 @@ pub fn create_replacement_store(app: AppHandle, state: State<'_, AppState>) -> R
         Some(meta) => meta,
         None => vault::ensure_device_meta(&resolved.vault_root)?,
     };
-    match vault::open_at_boot(&resolved, &meta) {
-        Ok(Some((conn, master, report))) => {
-            state.open_session(conn, VaultRuntime::build(&resolved, &meta, &master))?;
-            state.note_meta_report(&report);
-            lock_session::engage(&app)?;
-            Ok(())
-        }
-        // A passphrase vault whose key isn't cached: the store now exists, and the unlock
-        // prompt takes it from here.
-        Ok(None) => {
-            state.set_vault_fault(None);
-            Ok(())
-        }
-        Err(e) => {
-            state.set_vault_fault(Some(VaultFault::from_error("open the vault", &e)));
-            Err(e)
-        }
-    }
+    open_own_vault(&app, &state, claim, &resolved, &meta)
 }
 
 /// Convert this profile's device vault into a shareable, passphrase-protected one —
@@ -370,13 +463,7 @@ pub async fn create_shareable_vault(
         // device vault has nothing to keep and this account is stamped as the creator, as it always was.
         owner: vault::OwnerOnRekey::Keep,
     };
-    let app2 = app.clone();
-    let mut warnings = spawn_blocking_result("migration", move || {
-        vault::migrate::migrate_vault(&app2, plan)
-    })
-    .await?;
-    engage_or_warn(&app, &mut warnings);
-    Ok(VaultOpOutcome { warnings })
+    change_vault(&app, vec![plan], || Ok(())).await
 }
 
 /// Re-engage the writer lock after a migration, demoting a failure to a WARNING: by this
@@ -447,13 +534,7 @@ pub async fn change_vault_passphrase(
         target_location: None,
         owner,
     };
-    let app2 = app.clone();
-    let mut warnings = spawn_blocking_result("migration", move || {
-        vault::migrate::migrate_vault(&app2, plan)
-    })
-    .await?;
-    engage_or_warn(&app, &mut warnings);
-    Ok(VaultOpOutcome { warnings })
+    change_vault(&app, vec![plan], || Ok(())).await
 }
 
 /// Whether making a vault private must first move it back into this profile's own folder
@@ -506,8 +587,7 @@ pub async fn make_vault_private(app: AppHandle) -> Result<VaultOpOutcome> {
                 .into(),
         ));
     }
-    let mut warnings = Vec::new();
-
+    let mut plans = Vec::new();
     // Move home first if the vault is in a shared folder — two individually crash-safe
     // journaled migrations; a crash between them leaves a valid shareable-in-profile vault
     // that a re-run finishes. The home slot must be free: a joiner whose own vault is parked
@@ -528,23 +608,17 @@ pub async fn make_vault_private(app: AppHandle) -> Result<VaultOpOutcome> {
         // move-home target IS inside the data dir, so the migration's lockdown/pre-flight
         // are correctly skipped (they gate on `!starts_with(data_dir)`) — no icacls touches
         // the profile folder.
-        let move_plan = vault::migrate::MigrationPlan {
+        plans.push(vault::migrate::MigrationPlan {
             target_key_mode: vault::KeyMode::Passphrase,
             new_passphrase: None,
             target_markdown: vault::MarkdownEncryption::XChaCha20Poly1305,
             target_location: Some(data_dir.clone()),
             owner: vault::OwnerOnRekey::Keep,
-        };
-        let app2 = app.clone();
-        let move_warnings = spawn_blocking_result("migration", move || {
-            vault::migrate::migrate_vault(&app2, move_plan)
-        })
-        .await?;
-        warnings.extend(move_warnings);
+        });
     }
 
     // Decrypt in place at the (now-local) root.
-    let plan = vault::migrate::MigrationPlan {
+    plans.push(vault::migrate::MigrationPlan {
         target_key_mode: vault::KeyMode::Device,
         new_passphrase: None,
         target_markdown: vault::MarkdownEncryption::None,
@@ -552,20 +626,12 @@ pub async fn make_vault_private(app: AppHandle) -> Result<VaultOpOutcome> {
         // A Device target never reaches `prepare_shareable`: `private_meta` builds the new meta and
         // clears the owner (and any transfer record) itself.
         owner: vault::OwnerOnRekey::Keep,
-    };
-    let app2 = app.clone();
-    let decrypt_warnings = spawn_blocking_result("migration", move || {
-        vault::migrate::migrate_vault(&app2, plan)
-    })
-    .await?;
-    warnings.extend(decrypt_warnings);
+    });
 
     // The vault is now a device vault at the default location; clear the pointer so it's the
     // plain no-pointer default (the invariant `boot_meta_decision` branches on). Idempotent —
     // a no-op when the vault was already local.
-    vault::pointer::clear(&data_dir)?;
-    engage_or_warn(&app, &mut warnings);
-    Ok(VaultOpOutcome { warnings })
+    change_vault(&app, plans, move || vault::pointer::clear(&data_dir)).await
 }
 
 /// Move the vault to a new folder (e.g. a shared location), keeping its key and Markdown
@@ -591,13 +657,7 @@ pub async fn move_vault(app: AppHandle, folder: String) -> Result<VaultOpOutcome
             owner: vault::OwnerOnRekey::Keep,
         }
     };
-    let app2 = app.clone();
-    let mut warnings = spawn_blocking_result("migration", move || {
-        vault::migrate::migrate_vault(&app2, plan)
-    })
-    .await?;
-    engage_or_warn(&app, &mut warnings);
-    Ok(VaultOpOutcome { warnings })
+    change_vault(&app, vec![plan], || Ok(())).await
 }
 
 /// Surface a non-blocking warning to the UI when the vault meta was repaired on open (M-3): a
@@ -616,37 +676,56 @@ fn emit_vault_meta_warning(app: &AppHandle, state: &AppState, report: &vault::Me
 /// Unlock the current (passphrase) vault: derive + verify, open the store, and cache
 /// the derived key in this profile so the next launch is silent. The cache is best-effort —
 /// nothing in this session reads it back (see below).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn unlock_vault(app: AppHandle, state: State<'_, AppState>, passphrase: String) -> Result<()> {
     // I-03: wipe the passphrase plaintext from memory on return.
     let passphrase = zeroize::Zeroizing::new(passphrase);
+    let data_dir = paths::data_dir(&app)?;
+    let claim = vault::migrate::claim_vault_switch(&state, &data_dir)?;
+    // A backup that a change left with nothing to say how it ended: only with the key can it be told.
+    if vault::migrate::backup_dir(&data_dir).exists() && !state.is_unlocked() {
+        put_right(&state, vault::migrate::recover_with(&app, &passphrase))?;
+    }
     let resolved = vault::resolve(&app)?;
     let meta = vault::load_meta(&resolved.vault_root)?
         .ok_or_else(|| Error::Other("this vault has no metadata to unlock".into()))?;
-    let (conn, key, meta_report) = vault::open_with_passphrase(&resolved, &meta, &passphrase)?;
+    let master = vault::prove_passphrase(&resolved, &meta, &passphrase)?;
     // Cache-first is deliberate, and matches `adopt_shared_vault` and every migration: a cache
     // failure costs one passphrase prompt next launch, never a failed unlock. It used to be a `?`
     // — so a broken OS credential store (Credential Manager disabled, no Secret Service) meant the
     // CORRECT passphrase opened the store and then threw the connection away, locking the user out
-    // of all their data until they repaired an OS service the error didn't name. The store is
-    // already open at this point; nothing below reads the cache back.
+    // of all their data until they repaired an OS service the error didn't name. Nothing below reads
+    // the cache back, unless somebody else has the vault now: PM opens it with this key once it is
+    // handed over, or asks for the passphrase again.
     //
     // NOTE for the next reader: the identical-looking `?` in `switch_to_vault` is CORRECT and must
     // stay — there the keychain write is load-bearing (the boot path reads it back) and it fails
     // safely, before the pointer commits.
     let mut cache_warning = None;
-    if let Err(e) = secrets::set_cached_vault_key(&meta.vault_id, key.expose()) {
+    if let Err(e) =
+        secrets::set_cached_vault_key(&meta.vault_id, vault::db_key_hex(&master).expose())
+    {
         cache_warning = Some(format!(
             "PM couldn't keep the key on this account ({e}) — you'll be asked for the \
              passphrase again next launch."
         ));
     }
-    let runtime = vault_runtime_for(&resolved, &meta, key.expose())?;
-    state.open_session(conn, runtime)?;
-    // Now that the store is open, engage the cooperative writer lock for this vault.
+    let meta_report = std::cell::RefCell::default();
+    let opened = lock_session::open_here(&app, &resolved.vault_root, &meta, &|| {
+        let (conn, report) = vault::open_with_master(&resolved, &meta, &master)?;
+        state.open_session(conn, VaultRuntime::build(&resolved, &meta, &master))?;
+        meta_report.replace(report);
+        Ok(lock_session::Store::Open)
+    })?;
+    if let lock_session::Opened::Theirs(holder) = &opened {
+        lock_session::stand_behind(&app, &resolved.vault_root, holder);
+    }
+    vault::kept::settle_open(&state, &data_dir);
+    drop(claim);
+    // The writer's mods load, and the lock is settled.
     lock_session::engage(&app)?;
     // M-3: if the meta was repaired on open, tell the user (non-blocking).
-    emit_vault_meta_warning(&app, &state, &meta_report);
+    emit_vault_meta_warning(&app, &state, &meta_report.into_inner());
     if let Some(msg) = cache_warning {
         let _ = app.emit("vault://meta-warning", msg);
     }
@@ -839,20 +918,37 @@ pub fn list_shared_vaults(app: AppHandle) -> Result<Vec<vault::advert::SharedVau
     ))
 }
 
-/// Point this profile at `root` and install the freshly opened session: pointer first
-/// (the commit — the next launch reads it), then the session swap, then the writer
-/// lock. Shared by the backup-restore switch and the shared-vault adopt so the
-/// attach sequence lives exactly once.
+/// Point this profile at the vault at `root` and install its session: the writer lock, then
+/// `open`, then the pointer (the commit — the next launch reads it), then the session swap. If
+/// somebody else has that vault, this profile is pointed at it all the same, and waits for it with
+/// nothing opened. Shared by the backup-restore switch and the shared-vault adopt so the attach
+/// sequence lives exactly once. Blocking: it lets what is working on the open vault's files finish,
+/// or refuses to switch over it.
 pub(super) fn attach_profile_here(
     app: &AppHandle,
     state: &AppState,
     root: std::path::PathBuf,
-    conn: rusqlite::Connection,
-    runtime: VaultRuntime,
+    meta: &vault::VaultMeta,
+    open: &dyn Fn() -> Result<(rusqlite::Connection, VaultRuntime)>,
 ) -> Result<()> {
     let data_dir = paths::data_dir(app)?;
-    vault::pointer::store(&data_dir, &vault::pointer::VaultPointer::new(root))?;
-    state.open_session(conn, runtime)?;
+    let claim = vault::migrate::claim_vault_switch(state, &data_dir)?;
+    let point_there = || {
+        vault::migrate::forget_a_move(&data_dir)?;
+        crate::wipe::spare_from_the_sweep(&data_dir, &root);
+        vault::pointer::store(&data_dir, &vault::pointer::VaultPointer::new(root.clone()))
+    };
+    let opened = lock_session::open_here(app, &root, meta, &|| {
+        let (conn, runtime) = open()?;
+        point_there()?;
+        state.open_session(conn, runtime)?;
+        Ok(lock_session::Store::Open)
+    })?;
+    if let lock_session::Opened::Theirs(holder) = &opened {
+        point_there()?;
+        lock_session::stand_behind(app, &root, holder);
+    }
+    drop(claim);
     lock_session::engage(app)?;
     Ok(())
 }
@@ -863,7 +959,11 @@ pub(super) fn attach_profile_here(
 /// The joiner's previous vault stays intact on disk — set aside, never deleted;
 /// `detach_from_shared_vault` brings it back. No strength floor here: adopt is
 /// unlock-family, and the passphrase already exists.
-#[tauri::command]
+///
+/// `command(async)`, here and on the other commands that switch vaults: they wait for whatever is
+/// working on the open vault's files (`claim_vault_switch`), which on the main thread would freeze the
+/// window.
+#[tauri::command(async)]
 pub fn adopt_shared_vault(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -918,32 +1018,39 @@ pub fn adopt_shared_vault(
     // The layout of a folder we are about to adopt is the same rule as our own, with no pointer to
     // consult — `resolve_layout` is pure (unlike `vault::resolve`, which creates directories).
     let resolved = vault::resolve_layout(&root, None);
-    let (conn, key, meta_report) = vault::open_with_passphrase(&resolved, &meta, &passphrase)?;
+    let data_dir = paths::data_dir(&app)?;
+    vault::recover::look_before_joining(&data_dir, &root, &meta, &passphrase)?;
+    let master = vault::prove_passphrase(&resolved, &meta, &passphrase)?;
     let mut warnings = Vec::new();
     // Cache-first is deliberate: a cache failure costs one passphrase prompt next
     // launch, never a failed adopt.
-    if let Err(e) = secrets::set_cached_vault_key(&meta.vault_id, key.expose()) {
+    if let Err(e) =
+        secrets::set_cached_vault_key(&meta.vault_id, vault::db_key_hex(&master).expose())
+    {
         warnings.push(format!(
             "PM couldn't keep the key on this account ({e}) — you'll be asked for the \
              passphrase again next launch."
         ));
     }
-    let runtime = vault_runtime_for(&resolved, &meta, key.expose())?;
     // The join writes nothing about developer mode: it is per device (`mods::devmode`), this
     // device has no entry in the shared store's record so it reads off, and nothing but a record
     // that lists a device ever switches it on (the old row is never read).
     // attach_profile_here → open_session clears any carried "vault unreachable" fault.
-    attach_profile_here(&app, &state, root.clone(), conn, runtime)?;
+    let meta_report = std::cell::RefCell::default();
+    attach_profile_here(&app, &state, root.clone(), &meta, &|| {
+        let (conn, report) = vault::open_with_master(&resolved, &meta, &master)?;
+        meta_report.replace(report);
+        Ok((conn, VaultRuntime::build(&resolved, &meta, &master)))
+    })?;
     // A completed rejoin retires the breadcrumb: if this folder is the one the profile
     // once detached from, the "Rejoin …" offer has served its purpose. Best-effort.
-    let data_dir = paths::data_dir(&app)?;
     if let Ok(Some(retired)) = vault::pointer::load_retired(&data_dir) {
         if retired.vault_root == root {
             let _ = vault::pointer::clear_retired(&data_dir);
         }
     }
     // M-3: if the meta was repaired on open, tell the user (non-blocking).
-    emit_vault_meta_warning(&app, &state, &meta_report);
+    emit_vault_meta_warning(&app, &state, &meta_report.into_inner());
     // Unlike a restore's commit, joining resets nothing else about mods in the store: it is the
     // vault's, in use by its other accounts and machines, and connected apps are per device. The
     // seam takes no store, so it cannot write one (`backup::adopt_mods`).
@@ -962,27 +1069,56 @@ pub fn adopt_shared_vault(
 /// passphrase. The UI confirms exactly which of the two the user is about to get before
 /// calling this. This is the escape hatch when the shared vault stops answering (owner
 /// revoked access, folder gone, vault made private).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn detach_from_shared_vault(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     let data_dir = paths::data_dir(&app)?;
-    vault::pointer::retire(&data_dir)?;
+    let claim = vault::migrate::claim_vault_switch(&state, &data_dir)?;
+    step_back(&app, &state, &data_dir, claim)
+}
+
+/// The way out when a change to this account's vault stopped and PM can't put it right: its drive never comes
+/// back, or nobody can say what state it was left in. PM stops trying, and goes to a vault of this account's
+/// own as [`detach_from_shared_vault`] does. **It deletes nothing.** The vault stays as it is, except that one
+/// in PM's own folder makes room by being put aside, and the copy from before the change is put aside for
+/// good.
+#[tauri::command(async)]
+pub fn leave_vault_keep_copy(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    let data_dir = paths::data_dir(&app)?;
+    // Not `claim_vault_switch`, which refuses for as long as a rollback is owed.
+    let claim = vault::migrate::claim_vault_change(&state)?;
+    if state.is_unlocked() || !vault::kept::is_waiting(&data_dir) {
+        return Err(Error::Other(
+            "Your vault isn't waiting to be put right, so there is nothing to leave here.".into(),
+        ));
+    }
+    let told = vault::kept::give_up(&data_dir)?;
+    state.set_vault_notice(Some(told));
+    step_back(&app, &state, &data_dir, claim)
+}
+
+/// Go to a vault of this account's own, under a `claim` to switch vaults.
+pub(crate) fn step_back(
+    app: &AppHandle,
+    state: &AppState,
+    data_dir: &std::path::Path,
+    claim: crate::IndexClaim<'_>,
+) -> Result<()> {
+    // What was put aside before this keeps its key, whatever vault comes to have its id.
+    vault::old::keep_their_keys(data_dir, &secrets::keep_vault_key_for);
+    vault::migrate::forget_a_move(data_dir)?;
+    vault::pointer::retire(data_dir)?;
     // Close whatever is open (possibly the shared store) before reopening locally. Its mods stop
     // now, not at the next engage: a step below can fail and return before it.
     let _ = state.take_conn();
     let _ = state.clear_vault_runtime();
-    crate::mods::ledger::on_store_closed(&app);
+    crate::mods::ledger::on_store_closed(app);
     // The unreachable-shared-vault story no longer applies — this profile walked away.
     state.set_vault_fault(None);
-    let resolved = vault::resolve(&app)?;
+    let resolved = vault::resolve(app)?;
     let meta = vault::ensure_device_meta(&resolved.vault_root)?;
     // A different vault from here on, so anything the old one was warning about no longer applies.
     state.clear_meta_warning();
-    if let Some((conn, master, report)) = vault::open_at_boot(&resolved, &meta)? {
-        state.open_session(conn, VaultRuntime::build(&resolved, &meta, &master))?;
-        state.note_meta_report(&report);
-    }
-    lock_session::engage(&app)?;
-    Ok(())
+    open_own_vault(app, state, claim, &resolved, &meta)
 }
 
 /// Switch this profile back to a vault on its own account after the shared vault it
@@ -991,9 +1127,10 @@ pub fn detach_from_shared_vault(app: AppHandle, state: State<'_, AppState>) -> R
 /// gone for good — and it drops this profile's cached key for it. Idempotent-ish: safe to
 /// call even if the folder briefly reappears (the tombstone is the authority the UI acted
 /// on). The set-aside local vault (a joiner's own) reopens, or a fresh empty one is minted.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn acknowledge_deleted_shared_vault(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     let data_dir = paths::data_dir(&app)?;
+    let claim = vault::migrate::claim_vault_switch(&state, &data_dir)?;
     // Drop this profile's cached key for the deleted vault before we forget which vault it
     // was (the pointer names the folder; the meta named the id — read it while we still can).
     // The mods folder needs the id too, and once the folder is gone only the tombstone names it.
@@ -1018,6 +1155,7 @@ pub fn acknowledge_deleted_shared_vault(app: AppHandle, state: State<'_, AppStat
             .collect();
         deleted = Some((from_meta.or(tombstone), live));
     }
+    vault::migrate::forget_a_move(&data_dir)?;
     vault::pointer::clear(&data_dir)?;
     vault::pointer::clear_retired(&data_dir)?;
     let _ = state.take_conn();
@@ -1031,12 +1169,7 @@ pub fn acknowledge_deleted_shared_vault(app: AppHandle, state: State<'_, AppStat
     }
     // A different vault from here on, so anything the old one was warning about no longer applies.
     state.clear_meta_warning();
-    if let Some((conn, master, report)) = vault::open_at_boot(&resolved, &meta)? {
-        state.open_session(conn, VaultRuntime::build(&resolved, &meta, &master))?;
-        state.note_meta_report(&report);
-    }
-    lock_session::engage(&app)?;
-    Ok(())
+    open_own_vault(&app, &state, claim, &resolved, &meta)
 }
 
 /// Whose mods a joiner's acknowledgement of a deleted shared vault removes (spec §6): the vault its
@@ -1061,7 +1194,7 @@ fn acknowledged_mods(id: Option<String>, resident: &str, live: &[String]) -> Opt
 /// is not a reason for PM to hand them the button. A vault with no owner recorded is still allowed
 /// through, so a genuine owner from before ownership existed, or one whose SID changed, is never
 /// locked out of deleting their own vault; the UI warns there instead.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_shared_vault(app: AppHandle, state: State<'_, AppState>) -> Result<VaultOpOutcome> {
     let data_dir = paths::data_dir(&app)?;
     let Some(pointer) = vault::pointer::load(&data_dir)? else {
@@ -1088,6 +1221,9 @@ pub fn delete_shared_vault(app: AppHandle, state: State<'_, AppState>) -> Result
         ));
     }
     let mut warnings = Vec::new();
+    let claim = vault::migrate::claim_vault_switch(&state, &data_dir)?;
+    // Not from under somebody who took it while this computer slept.
+    lock_session::check_still_ours(&state, &root)?;
 
     // Close our handle, then remove the vault from the shared folder. Reset any lockdown
     // first so the artifacts are deletable, then strip PM's files and drop the folder if it
@@ -1109,6 +1245,7 @@ pub fn delete_shared_vault(app: AppHandle, state: State<'_, AppState>) -> Result
             let _ = std::fs::remove_dir(&root);
         }
     }
+    warnings.extend(vault::kept::left_in(&root));
 
     // Leave the tombstone so joiners learn it was deleted (not merely unreachable), and drop
     // our own cached key for it. Both best-effort — the vault is already gone from disk.
@@ -1126,6 +1263,7 @@ pub fn delete_shared_vault(app: AppHandle, state: State<'_, AppState>) -> Result
     let _ = secrets::clear_cached_vault_key(&meta.vault_id);
 
     // Switch this account back to a vault of its own (the detach tail).
+    vault::migrate::forget_a_move(&data_dir)?;
     vault::pointer::clear(&data_dir)?;
     vault::pointer::clear_retired(&data_dir)?;
     state.set_vault_fault(None);
@@ -1140,11 +1278,7 @@ pub fn delete_shared_vault(app: AppHandle, state: State<'_, AppState>) -> Result
     );
     // A different vault from here on, so anything the old one was warning about no longer applies.
     state.clear_meta_warning();
-    if let Some((conn, master, report)) = vault::open_at_boot(&resolved, &local_meta)? {
-        state.open_session(conn, VaultRuntime::build(&resolved, &local_meta, &master))?;
-        state.note_meta_report(&report);
-    }
-    engage_or_warn(&app, &mut warnings);
+    open_own_vault(&app, &state, claim, &resolved, &local_meta)?;
     Ok(VaultOpOutcome { warnings })
 }
 
@@ -1166,7 +1300,7 @@ pub struct RepairOutcome {
 /// UI shows a copyable admin recipe instead (on Windows; a Mac or Linux gets the same advice
 /// in words). A joiner running it gets an honest denial
 /// (they don't own the folder) plus guidance to ask the owner.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn repair_vault_access(app: AppHandle, state: State<'_, AppState>) -> Result<RepairOutcome> {
     let data_dir = paths::data_dir(&app)?;
     // resolve_layout, not resolve(): resolve's create_dir_all may itself be the thing
@@ -1248,14 +1382,15 @@ pub fn repair_vault_access(app: AppHandle, state: State<'_, AppState>) -> Result
         // A watcher-raised fault on a still-open session: the folder answers again.
         state.set_vault_fault(None);
     } else {
+        // Not a vault whose rollback is owed (Try again puts it back first), nor over work that still
+        // has its files.
+        let _claim = vault::migrate::claim_vault_switch(&state, &data_dir)?;
         let resolved = vault::resolve_layout(&root, None);
-        if let Some((conn, master, report)) = vault::open_at_boot(&resolved, &meta)? {
-            // open_session clears the carried fault (the one healing choke point).
-            state.open_session(conn, VaultRuntime::build(&resolved, &meta, &master))?;
-            state.note_meta_report(&report);
-            reopened = true;
-        } else {
-            state.set_vault_fault(None);
+        // open_session and the curtain both clear the carried fault.
+        match lock_session::open_with_kept_key(&app, &resolved, &meta)? {
+            lock_session::Opened::Here => reopened = true,
+            lock_session::Opened::Theirs(_) => {}
+            lock_session::Opened::Locked => state.set_vault_fault(None),
         }
     }
     if let Err(e) = lock_session::engage(&app) {
@@ -1384,29 +1519,61 @@ pub fn list_local_accounts() -> Result<Vec<LocalAccount>> {
 /// The cooperative writer-lock status for a shared vault: whether this instance is the
 /// active writer, whether another live profile holds it, and whether that holder looks
 /// crashed (so the UI can offer a warned force-take). A device vault always reports active.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_lock_status(app: AppHandle) -> Result<lock_session::VaultLockStatus> {
     Ok(lock_session::status(&app))
 }
 
 /// "Continue here" on the curtain: ask the other live profile to hand the vault over (the
 /// watcher takes it once they release), or take it immediately if they've already gone.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn continue_here(app: AppHandle) -> Result<()> {
     lock_session::continue_here(&app)
 }
 
 /// Force-take a vault whose holder looks crashed (a stale heartbeat). The UI shows the
 /// "the other instance may not have saved its last change" warning before calling this.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn force_take_vault(app: AppHandle) -> Result<()> {
     lock_session::force_take(&app)
+}
+
+/// "Stop waiting" on the curtain, after "Continue here": the vault stays where it is, and the other
+/// profile isn't asked for it any more.
+#[tauri::command(async)]
+pub fn stop_waiting_for_vault(state: State<'_, AppState>) {
+    lock_session::stop_waiting(&state);
 }
 
 #[cfg(test)]
 mod vault_command_tests {
     use super::needs_move_home;
     use std::path::Path;
+
+    /// Whatever waits for the vault, or looks at the lock in its folder, does it off the main thread, or the
+    /// window stands still for as long. By text: which thread a command runs on is in its attribute.
+    #[test]
+    fn nothing_that_waits_for_the_vault_runs_on_the_main_thread() {
+        let source = include_str!("vaults.rs");
+        let source = &source[..source.find("#[cfg(test)]").unwrap()];
+        let waits = [
+            "claim_vault_",
+            "change_vault(",
+            "attach_profile_here(",
+            "lock_session::",
+            "state.conn()",
+        ];
+        let mut found = 0;
+        for command in source.split("#[tauri::command").skip(1) {
+            let body = &command[..command.find("\n}\n").unwrap()];
+            if waits.iter().any(|wait| body.contains(wait)) {
+                let is_async = body.starts_with("(async)]") || body.contains("pub async fn");
+                assert!(is_async, "{}", &body[..body.find('(').unwrap()]);
+                found += 1;
+            }
+        }
+        assert!(found >= 15, "{found}");
+    }
 
     #[test]
     fn needs_move_home_only_when_the_vault_is_outside_the_profile() {

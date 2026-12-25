@@ -104,6 +104,20 @@ describe("the visible Copy button", () => {
     expect(screen.getByRole("button", { name: "Copied ✓" })).toBeTruthy();
   });
 
+  it("is on a reply that couldn't be saved, which says so and can't be saved as a note", () => {
+    const view = (streaming: string | null) => (
+      <ChatView messages={[user] as never} streaming={streaming} unsavedReply="Ship on Friday." />
+    );
+    const { rerender } = render(view(null));
+    expect(screen.getByText("Ship on Friday.")).toBeTruthy();
+    expect(screen.getByText(/^Not saved\./)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save as note" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Copy answer" }));
+    expect(writeText).toHaveBeenCalledWith("Ship on Friday.");
+    rerender(view(""));
+    expect(screen.queryByText(/^Not saved\./)).toBeNull();
+  });
+
   it("is on the answer only, not on the user's own message", () => {
     mount([user]);
     expect(screen.queryByRole("button", { name: "Copy answer" })).toBeNull();
@@ -131,6 +145,19 @@ describe("an answer's right-click menu", () => {
     });
     expect(screen.getByRole("menuitem", { name: "Copy answer" })).toBeTruthy();
     expect(screen.queryAllByRole("menuitemradio")).toHaveLength(0);
+  });
+
+  it("offers Copy alone on a reply that couldn't be saved", () => {
+    render(
+      <>
+        <ChatView messages={[user] as never} streaming={null} unsavedReply="Ship on Friday." />
+        <ContextMenuHost />
+      </>,
+    );
+    fireEvent.contextMenu(screen.getByText("Ship on Friday."), { clientX: 5, clientY: 5 });
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Copy answer"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy answer" }));
+    expect(writeText).toHaveBeenCalledWith("Ship on Friday.");
   });
 
   it("Copy answer copies the text", () => {

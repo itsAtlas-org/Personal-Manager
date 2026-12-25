@@ -15,15 +15,19 @@
 // the above, and "Mods" is what each installed mod keeps (StorageMods), uninstalled through the mod
 // runtime rather than the component teardown. The Local AI switch is NOT mirrored here ("one control,
 // one home"): Built in points at the Local AI tab, where the switch and the local models live.
+//
+// A third fold, "Old vaults and copies" (OldVaults), is there only when PM keeps any. They can be larger
+// than all the rest, so their room is counted on their own fold, as the mods' is.
 
 import { useCallback, useEffect, useState } from "react";
 import {
   installOptionalOcr,
+  listOldVaults,
   listStorageComponents,
   onOcrInstall,
   removeStorageComponent,
 } from "../lib/ipc";
-import type { StorageComponent, StorageReport } from "../lib/types";
+import type { SizedVault, StorageComponent, StorageReport } from "../lib/types";
 import { useRememberedFold } from "../lib/foldPrefs";
 import { formatBytes } from "../lib/format";
 import { localAiShown, useLocalAiSwitch } from "../lib/localAiSwitch";
@@ -31,6 +35,7 @@ import { modsTotal } from "../lib/modStorage";
 import { prefersReducedMotion, scrollBehavior } from "../theme";
 import { Button, Callout, Collapsible, ConfirmDialog, SectionInfo, SectionLabel } from "./ui";
 import { IngestProgress } from "./IngestProgress";
+import { OldVaults } from "./OldVaults";
 import { StorageMods } from "./StorageMods";
 
 /** Human-friendly size; estimates are prefixed with "~". An *estimated* zero is unknown, not empty.
@@ -72,9 +77,12 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
   // row mid-download and `installFrac` (0..1, from the `ocr://install` progress event) drives its bar.
   const [installingId, setInstallingId] = useState<string | null>(null);
   const [installFrac, setInstallFrac] = useState(0);
-  // Both folds are remembered on this device; a section nobody folded starts open.
+  // The folds are remembered on this device; a section nobody folded starts open.
   const [builtInOpen, setBuiltInOpen] = useRememberedFold("settings.storage.builtIn", true);
   const [modsOpen, setModsOpen] = useRememberedFold("settings.storage.mods", true);
+  const [oldOpen, setOldOpen] = useRememberedFold("settings.storage.oldVaults", true);
+  // Measured on its own: a large one takes longer to go through than the rest of this tab.
+  const [oldVaults, setOldVaults] = useState<SizedVault[]>([]);
   const localAi = useLocalAiSwitch();
 
   const load = useCallback(() => {
@@ -83,9 +91,16 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
       .catch((e) => setError(String(e)));
   }, []);
 
+  const loadOldVaults = useCallback(() => {
+    listOldVaults()
+      .then(setOldVaults)
+      .catch((e) => setError(String(e)));
+  }, []);
+
   useEffect(() => {
     load();
-  }, [load]);
+    loadOldVaults();
+  }, [load, loadOldVaults]);
 
   useEffect(() => {
     let cancelled = false;
@@ -212,6 +227,20 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
           )}
         </div>
       </Collapsible>
+
+      {oldVaults.length > 0 && (
+        <Collapsible
+          className="mt-6"
+          open={oldOpen}
+          onOpenChange={setOldOpen}
+          title={<SectionLabel as="span">Old vaults and copies</SectionLabel>}
+          meta={formatBytes(oldVaults.reduce((sum, vault) => sum + vault.size_bytes, 0))}
+        >
+          <div className="mt-3">
+            <OldVaults vaults={oldVaults} reload={loadOldVaults} />
+          </div>
+        </Collapsible>
+      )}
 
       <ConfirmDialog
         open={pending != null}

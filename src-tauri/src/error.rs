@@ -34,6 +34,14 @@ pub enum VaultFaultCode {
     /// (`db::NEWER_STORE_MSG`). Healthy data, so like [`Self::Denied`] and [`Self::StoreMissing`]
     /// it never arms a destructive recovery; the only way forward is a newer PM (INVARIANTS.md I-28).
     NewerStore,
+    /// A change to the vault's key or place is part-way through: another account's PM is making it, or
+    /// stopped in it, or this one's stopped and somebody else has the vault now
+    /// (`vault::migrate::recover`). Nothing is lost and nothing may be deleted: the message says which
+    /// PM has to be opened or closed first.
+    HalfChanged,
+    /// The same, found by a launch, and about to be put right. That can take minutes, so the launch leaves
+    /// it to its window, which asks for it (`commands::retry_open_vault`) and says so meanwhile.
+    PuttingRight,
     /// Everything else (transient file locks, disk I/O, parse errors).
     Other,
 }
@@ -91,6 +99,16 @@ pub fn io_at(op: &'static str, path: &Path) -> impl FnOnce(std::io::Error) -> Er
             path: Some(display.to_string()),
             message: format!("PM couldn't {op} at {display}: {clause}"),
         })
+    }
+}
+
+/// [`io_at`] for an error that may be of any kind: "Permission denied" helps nobody who isn't told what for.
+/// The ones that say more than that already are left alone.
+pub fn at(op: &'static str, path: &Path) -> impl FnOnce(Error) -> Error {
+    let name = io_at(op, path);
+    move |e| match e {
+        Error::Io(e) => name(e),
+        other => other,
     }
 }
 

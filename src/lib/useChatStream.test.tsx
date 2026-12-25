@@ -28,9 +28,11 @@ vi.mock("./ipc", () => ({
   }),
 }));
 
+import rust from "../../src-tauri/src/lib.rs?raw";
 import { sendMessage } from "./ipc";
 import { announceLocalAiSwitch } from "./localAiSwitch";
 import { useChatStream } from "./useChatStream";
+import { setVaultChange } from "./vaultChange";
 
 const done = (over: Partial<Extract<ChatEvent, { type: "done" }>> = {}): ChatEvent => ({
   type: "done",
@@ -92,6 +94,115 @@ describe("a chat error about Local AI being off", () => {
     const { result } = await fail("Couldn't reach OpenRouter.");
     act(() => announceLocalAiSwitch(sw(true)));
     expect(result.current.error).toBe("Couldn't reach OpenRouter.");
+  });
+});
+
+// A strip over the whole window already says to restart PM (VaultChangeFailedStrip).
+describe("a chat error while a vault change waits for PM to restart", () => {
+  afterEach(() => act(() => setVaultChange("still")));
+
+  it("doesn't say so again", async () => {
+    // The words are Rust's: `IndexHolder::busy_message`, over lines joined with a `\`.
+    const refusal = rust
+      .replace(/\\\n\s*/g, "")
+      .match(/"(A change to your vault didn't finish\. Restart PM, [^"]+)"/)![1];
+    const { result } = renderHook(() => useChatStream(() => 1));
+    act(() => result.current.setError(`PM couldn't keep this reply. ${refusal}`));
+    expect(result.current.error).toBe(`PM couldn't keep this reply. ${refusal}`);
+    act(() => setVaultChange("failed"));
+    expect(result.current.error).toBe("PM couldn't keep this reply.");
+    act(() => result.current.setError(refusal));
+    expect(result.current.error).toBe("PM can't do that until it has restarted.");
+    act(() => result.current.setError("Couldn't reach OpenRouter."));
+    expect(result.current.error).toBe("Couldn't reach OpenRouter.");
+  });
+});
+
+// The person waited for it, and may have paid for it.
+describe("a reply that couldn't be saved", () => {
+  async function unsaved(current: { id: number }) {
+    const hook = renderHook(() => useChatStream(() => current.id));
+    let sent!: Promise<boolean>;
+    act(() => {
+      sent = hook.result.current.send(1, "hi");
+    });
+    act(() => h.onEvent!({ type: "token", text: "On " }));
+    act(() => h.onEvent!({ type: "token", text: "Monday." }));
+    act(() => h.onEvent!({ type: "error", message: "PM couldn't keep this reply." }));
+    await act(async () => {
+      h.resolve!();
+      expect(await sent).toBe(false);
+    });
+    return hook;
+  }
+
+  it("stays, with the error, until the next message in that chat", async () => {
+    const current = { id: 1 };
+    const { result, rerender } = await unsaved(current);
+    expect(result.current.streaming).toBeNull();
+    expect(result.current.error).toBe("PM couldn't keep this reply.");
+    expect(result.current.unsavedIn(1)).toBe("On Monday.");
+    // Another chat doesn't show it, isn't the end of it, and can be written in.
+    current.id = 2;
+    act(() => result.current.clearTransient());
+    rerender();
+    expect(result.current.unsavedIn(2)).toBeNull();
+    act(() => void result.current.send(2, "elsewhere"));
+    expect(result.current.unsavedIn(1)).toBe("On Monday.");
+    act(() => void result.current.send(1, "again"));
+    expect(result.current.unsavedIn(1)).toBe("On Monday.");
+    act(() => h.onEvent!({ type: "thinking", text: "hm" }));
+    expect(result.current.unsavedIn(1)).toBeNull();
+  });
+
+  // The next message went nowhere, so there is nothing to have lost the reply for.
+  it("stays when PM refuses the next message", async () => {
+    const { result } = await unsaved({ id: 1 });
+    vi.mocked(sendMessage).mockRejectedValueOnce("Local AI is off. Turn it on first.");
+    await act(async () => void (await result.current.send(1, "again")));
+    expect(result.current.error).toBe("Local AI is off. Turn it on first.");
+    expect(result.current.unsavedIn(1)).toBe("On Monday.");
+  });
+
+  it("is kept when the person had gone to another chat meanwhile", async () => {
+    const { result } = await unsaved({ id: 2 });
+    expect(result.current.unsavedIn(1)).toBe("On Monday.");
+  });
+
+  it("doesn't take the place of another chat's", async () => {
+    const current = { id: 1 };
+    const { result } = await unsaved(current);
+    current.id = 2;
+    let sent!: Promise<boolean>;
+    act(() => {
+      sent = result.current.send(2, "elsewhere");
+    });
+    act(() => h.onEvent!({ type: "token", text: "On Friday." }));
+    act(() => h.onEvent!({ type: "error", message: "PM couldn't keep this reply." }));
+    await act(async () => {
+      h.resolve!();
+      await sent;
+    });
+    expect(result.current.unsavedIn(1)).toBe("On Monday.");
+    expect(result.current.unsavedIn(2)).toBe("On Friday.");
+  });
+
+  it("isn't made of a reply that was saved, nor of a send that never got one", async () => {
+    const { result } = renderHook(() => useChatStream(() => 1));
+    let sent!: Promise<boolean>;
+    act(() => {
+      sent = result.current.send(1, "hi");
+    });
+    act(() => h.onEvent!({ type: "token", text: "yo" }));
+    act(() => h.onEvent!(done()));
+    await act(async () => {
+      h.resolve!();
+      await sent;
+    });
+    expect(result.current.unsavedIn(1)).toBeNull();
+    vi.mocked(sendMessage).mockRejectedValueOnce("Couldn't reach OpenRouter.");
+    await act(async () => void (await result.current.send(1, "hi")));
+    expect(result.current.unsavedIn(1)).toBeNull();
   });
 });
 

@@ -6,12 +6,22 @@
 // cooperatively asks the other profile to hand over (the backend takes the baton once it
 // releases, then lifts this curtain via the acquired event). A crashed holder (stale
 // heartbeat) can be force-taken, but only behind the spec's explicit warning.
+//
+// What it says changes by itself (App polls), often while somebody is waiting for just that, so the words
+// are a live region and the keyboard is never left on a button that has gone.
 
-import { useState } from "react";
-import { continueHere, forceTakeVault } from "../lib/ipc";
+import { useEffect, useRef, useState } from "react";
+import { continueHere, forceTakeVault, stopWaitingForVault } from "../lib/ipc";
 import type { VaultLockStatus } from "../lib/types";
 import { UnsavedKept } from "./docEditor/UnsavedQuestion";
 import { Button, Callout } from "./ui";
+
+/** A check takes 25 seconds or so (`CONFIRM_SECS` in vault/lock.rs). One that takes longer isn't getting
+ *  anywhere, and pressing the button says why. */
+export const CHECKED_LONG_ENOUGH_MS = 35_000;
+
+/** What there is to press. */
+type Action = "none" | "continue" | "take" | "stop";
 
 export function VaultCurtain({
   status,
@@ -23,24 +33,65 @@ export function VaultCurtain({
   onChange: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [requested, setRequested] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [checkedLongEnough, setCheckedLongEnough] = useState(false);
+  const heading = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLDivElement>(null);
 
-  async function run(action: () => Promise<void>, thenRequested: boolean) {
+  async function run(action: () => Promise<void>) {
     setBusy(true);
     setError(null);
     try {
       await action();
-      if (thenRequested) setRequested(true);
-      onChange(); // re-query status; the acquired event lifts the curtain on success
     } catch (e) {
       setError(String(e));
     } finally {
       setBusy(false);
+      onChange(); // re-query status; the acquired event lifts the curtain on success
     }
   }
 
+  useEffect(() => {
+    if (!status.checking) return;
+    const timer = setTimeout(() => setCheckedLongEnough(true), CHECKED_LONG_ENOUGH_MS);
+    return () => {
+      clearTimeout(timer);
+      setCheckedLongEnough(false);
+    };
+  }, [status.checking]);
+
+  // The newest reason wins: what the button came back with, until PM has found out something since.
+  const [known, setKnown] = useState(status.problem);
+  if (known !== status.problem) {
+    setKnown(status.problem);
+    setError(null);
+  }
+  const problem = error ?? status.problem;
+
+  const action: Action = status.half_changed
+    ? // It isn't handed over until that account's PM has finished, so there is nothing to ask for. But who
+      // has asked can think better of it: the vault would come here as soon as it is whole.
+      status.requesting
+      ? "stop"
+      : "none"
+    : status.checking
+      ? checkedLongEnough
+        ? "continue"
+        : "none"
+      : status.stale
+        ? "take"
+        : status.requesting
+          ? "stop"
+          : "continue";
+
+  // The button that was pressed has gone, or the page behind the curtain has, and the keyboard with it.
+  useEffect(() => {
+    if (busy || (document.activeElement && document.activeElement !== document.body)) return;
+    (button.current?.querySelector("button") ?? heading.current)?.focus();
+  }, [action, busy]);
+
   const where = status.other_profile ? `“${status.other_profile}”` : "another profile";
+  const free = !status.contended && !status.checking;
 
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 bg-bg px-6 text-center">
@@ -57,36 +108,84 @@ export function VaultCurtain({
         </svg>
       </div>
 
-      <div>
-        <h1 className="font-ui text-lg font-semibold text-ink">
-          {reason === "handed-off"
-            ? "Now active in another profile"
-            : "PM is open in another profile"}
-        </h1>
-        <p className="mt-1 max-w-sm text-sm text-ink4">
-          PM is the active writer in {where}. Your vault is safe — only one profile writes at a
-          time. Continue here to take over.
+      <div role="status" className="flex max-w-sm flex-col items-center">
+        {/* A div of its own, because one that PM moves focus to has no ring (index.css). */}
+        <div ref={heading} tabIndex={-1}>
+          <h1 className="font-ui text-lg font-semibold text-ink">
+            {status.unseen
+              ? "PM can't see who has the vault"
+              : status.checking
+                ? "Checking whether the vault is free"
+                : free
+                  ? "The vault isn't open anywhere right now"
+                  : reason === "handed-off"
+                    ? "Now active in another profile"
+                    : "PM is open in another profile"}
+          </h1>
+        </div>
+        <p className="mt-1 text-sm text-ink4">
+          {status.unseen ? (
+            "The shared folder isn't answering. PM keeps looking. Continue here to try to open it."
+          ) : status.checking ? (
+            <>
+              PM in {where} had it last and didn&apos;t say that it was finished. This can take half
+              a minute. If it isn&apos;t open there any more, PM opens it here.
+            </>
+          ) : free ? (
+            "Your vault is safe. Continue here to open it."
+          ) : (
+            <>
+              PM is the active writer in {where}. Your vault is safe — only one profile writes at a
+              time.{!status.half_changed && !status.requesting && " Continue here to take over."}
+            </>
+          )}
         </p>
+        {status.half_changed ? (
+          <Callout as="p" tone="warning" className="mt-4">
+            PM in {where} is part-way through changing this vault. If PM isn&apos;t open there, open
+            it: it puts the vault right, and you can continue here after that. If you can&apos;t,
+            restart PM here, and it offers to look through the vault itself.
+          </Callout>
+        ) : action === "take" ? (
+          <Callout as="p" className="mt-4">
+            The other instance may not have saved its last change.
+          </Callout>
+        ) : (
+          action === "stop" && (
+            // An older PM that got the vault back can't open it, and never lets go of it by itself.
+            <p className="mt-4 text-sm text-ink4">
+              Waiting for the other profile to hand over… If it doesn&apos;t within a minute or so,
+              close PM there. An older version of PM has to be updated first.
+            </p>
+          )
+        )}
       </div>
 
       <UnsavedKept />
 
-      {status.stale ? (
-        <div className="flex max-w-sm flex-col items-center gap-2">
-          <Callout as="p">The other instance may not have saved its last change.</Callout>
-          <Button variant="primary" disabled={busy} onClick={() => run(forceTakeVault, false)}>
+      <div ref={button} className="empty:hidden">
+        {action === "take" ? (
+          <Button variant="primary" disabled={busy} onClick={() => run(forceTakeVault)}>
             {busy ? "Taking over…" : "Take over here"}
           </Button>
-        </div>
-      ) : requested ? (
-        <p className="text-sm text-ink4">Waiting for the other profile to hand over…</p>
-      ) : (
-        <Button variant="primary" disabled={busy} onClick={() => run(continueHere, true)}>
-          {busy ? "Working…" : "Continue here"}
-        </Button>
-      )}
+        ) : action === "stop" ? (
+          <Button variant="secondary" disabled={busy} onClick={() => run(stopWaitingForVault)}>
+            Stop waiting
+          </Button>
+        ) : (
+          action === "continue" && (
+            <Button variant="primary" disabled={busy} onClick={() => run(continueHere)}>
+              {busy ? "Working…" : "Continue here"}
+            </Button>
+          )
+        )}
+      </div>
 
-      {error && <p className="max-w-sm break-all text-xs text-st-due">{error}</p>}
+      {problem && (
+        <Callout as="p" className="max-w-sm break-words">
+          {problem}
+        </Callout>
+      )}
     </div>
   );
 }

@@ -122,6 +122,19 @@ describe("a failure", () => {
     expect(result.current.stalled).toBe(true);
   });
 
+  // `hold` read whether the queue had stalled from the render it was made in, so letting go of one made
+  // before the failure sent the failed message again: a second request for one press of Send.
+  it("isn't tried again by letting go of a hold taken before it", async () => {
+    const c = controllableSend();
+    const { result } = renderHook(() => useSendQueue(c.send));
+    act(() => void result.current.enqueue("one"));
+    const before = result.current.hold;
+    await c.settle(false);
+    act(() => before(false));
+    expect(c.calls).toEqual(["one"]);
+    expect(result.current.hold).toBe(before);
+  });
+
   it("resumes from the message that failed, in order", async () => {
     const c = controllableSend();
     const { result } = renderHook(() => useSendQueue(c.send));

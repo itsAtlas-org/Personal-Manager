@@ -354,10 +354,11 @@ pub(crate) async fn extend_summary(app: &AppHandle, conversation_id: i64) -> Res
     let mut total = 0usize;
     loop {
         // 1. Short read lock: the next batch to fold, or stop.
-        let plan = {
+        let (plan, epoch) = {
             let state = app.state::<AppState>();
             let conn = state.conn()?;
-            pairs_to_summarise(&conn, conversation_id)?
+            let epoch = state.store_epoch();
+            (pairs_to_summarise(&conn, conversation_id)?, epoch)
         };
         let Some(plan) = plan else { break };
 
@@ -425,6 +426,8 @@ pub(crate) async fn extend_summary(app: &AppHandle, conversation_id: i64) -> Res
         let applied = {
             let state = app.state::<AppState>();
             let mut conn = state.conn()?;
+            // In the vault the turns were read from: another has a conversation by the same number.
+            state.check_same_vault(epoch)?;
             let applied = apply_extension(
                 &mut conn,
                 conversation_id,
@@ -503,9 +506,10 @@ pub(crate) async fn compress_now(
     conversation_id: i64,
 ) -> Result<Option<CompressResult>> {
     // 1. Short read lock: snapshot the pre-compress state and the oldest foldable pairs (all but the floor).
-    let (snapshot, segment, new_cursor) = {
+    let (snapshot, segment, new_cursor, epoch) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
+        let epoch = state.store_epoch();
         let row: Option<(Option<String>, Option<i64>, Option<i64>)> = conn
             .query_row(
                 "SELECT summary, summary_covers_up_to_turn_id, last_prompt_tokens \
@@ -529,6 +533,7 @@ pub(crate) async fn compress_now(
             },
             segment,
             new_cursor,
+            epoch,
         )
     };
 
@@ -590,6 +595,7 @@ pub(crate) async fn compress_now(
     let applied = {
         let state = app.state::<AppState>();
         let mut conn = state.conn()?;
+        state.check_same_vault(epoch)?;
         let applied = apply_extension(
             &mut conn,
             conversation_id,

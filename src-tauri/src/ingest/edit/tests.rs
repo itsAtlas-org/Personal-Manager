@@ -98,7 +98,7 @@ impl World {
     fn plain() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let state = Arc::new(AppState::for_tests(dir.path(), KEY));
-        std::fs::create_dir_all(state.markdown_io().unwrap().0).unwrap();
+        std::fs::create_dir_all(state.markdown_io_to_read().unwrap().0).unwrap();
         Self { state, dir }
     }
 
@@ -121,7 +121,7 @@ impl World {
     }
 
     fn folder(&self) -> PathBuf {
-        self.state.markdown_io().unwrap().0
+        self.state.markdown_io_to_read().unwrap().0
     }
 
     fn import(&self, title: &str, ext: &str, text: &str) -> i64 {
@@ -148,7 +148,7 @@ impl World {
 
     /// The vault file as text, header and all.
     fn raw(&self, id: i64) -> String {
-        let (_, cipher) = self.state.markdown_io().unwrap();
+        let (_, cipher) = self.state.markdown_io_to_read().unwrap();
         cipher.read(&self.file(id)).unwrap()
     }
 
@@ -248,7 +248,7 @@ impl World {
 
     /// Rebuild one document from its file, as the Rebuild's own loop does.
     fn rebuild(&self, vault_path: &str, pass: &str) -> Document {
-        let (vault, cipher) = self.state.markdown_io().unwrap();
+        let (vault, cipher) = self.state.markdown_io_to_read().unwrap();
         rebuild_one(
             &self.state,
             &Engine::new(),
@@ -319,7 +319,7 @@ fn dump(conn: &Connection, sql: &str, id: i64) -> Vec<Vec<Value>> {
 
 /// A file somebody added to PM, from where `ingest_one` has turned it into Markdown.
 fn import_into(state: &AppState, title: &str, ext: &str, text: &str) -> i64 {
-    let (vault, cipher) = state.markdown_io().unwrap();
+    let hold = state.hold_vault(HeldFor::Import).unwrap();
     let text = text.trim();
     let now = iso_now(&state.conn().unwrap()).unwrap();
     let import = ImportedText {
@@ -337,7 +337,7 @@ fn import_into(state: &AppState, title: &str, ext: &str, text: &str) -> i64 {
         ingested_at: now,
         source: SourceMeta::default(),
     };
-    write_and_index_import(state, &Engine::new(), &vault, &cipher, import)
+    write_and_index_import(&hold, &Engine::new(), import)
         .unwrap()
         .id
 }
@@ -346,7 +346,7 @@ fn import_into(state: &AppState, title: &str, ext: &str, text: &str) -> i64 {
 fn file_into(state: &AppState, id: i64, project: &str, links: &[&str], tags: &[&str], level: &str) {
     let owned = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
     let mut conn = state.conn().unwrap();
-    let (vault, cipher) = state.markdown_io().unwrap();
+    let (vault, cipher) = state.markdown_io_to_read().unwrap();
     let (root, manifest) = state.manifest_io().unwrap();
     let tx = conn.transaction().unwrap();
     let entity = crate::entities::resolve_project(&tx, project, true)
@@ -639,7 +639,7 @@ fn a_file_that_says_it_is_something_else_is_left_alone() {
         let id = world.import("Plan", "md", OLD);
         let base = world.base(id);
         let made = world.create("Mine", "", OLD, None);
-        let (_, cipher) = world.state.markdown_io().unwrap();
+        let (_, cipher) = world.state.markdown_io_to_read().unwrap();
         for (id, base, line) in [
             (id, base.clone(), "source_type: chat"),
             (id, base, "source_id: \"note:w-1\""),
@@ -698,7 +698,7 @@ fn a_save_is_what_everything_reads_afterwards() {
 
         // The reader, and the plain-text export.
         assert_eq!(world.body(id).trim_end(), NEW);
-        let (folder, cipher) = world.state.markdown_io().unwrap();
+        let (folder, cipher) = world.state.markdown_io_to_read().unwrap();
         let out = tempfile::tempdir().unwrap();
         export_plaintext(&folder, &cipher, out.path()).unwrap();
         let name = MarkdownCipher::logical_name(&world.vault_path(id));
@@ -758,7 +758,7 @@ fn a_save_leaves_the_filing_and_the_other_dates_alone() {
             "high",
         );
         // A line PM has never heard of, added by hand, and facts only the row knows.
-        let (_, cipher) = world.state.markdown_io().unwrap();
+        let (_, cipher) = world.state.markdown_io_to_read().unwrap();
         let by_hand =
             world
                 .raw(id)
@@ -976,7 +976,7 @@ fn what_changes_during_the_embedding_is_seen_before_the_write() {
 
     // Changed by hand in the vault folder.
     let file = world.file(id);
-    let (_, cipher) = world.state.markdown_io().unwrap();
+    let (_, cipher) = world.state.markdown_io_to_read().unwrap();
     let by_hand = world.raw(id).replace("pelican", "heron");
     let engine = Engine::while_embedding(move || cipher.write_to(&file, &by_hand).unwrap());
     assert_eq!(
@@ -1319,11 +1319,10 @@ fn a_save_whose_vectors_no_longer_fit_says_to_re_index() {
 #[test]
 fn what_changes_while_a_new_document_is_embedded_is_seen_before_the_write() {
     use crate::vault::lock;
-    use std::sync::atomic::Ordering::SeqCst;
     type Meanwhile = fn(&AppState);
     let refusals: [(Meanwhile, RefusedBecause); 2] = [
         (
-            |state| state.ingest_busy.store(true, SeqCst),
+            |state| state.pretend_to_rebuild(true),
             RefusedBecause::Rebuilding,
         ),
         (
@@ -1511,7 +1510,6 @@ fn a_crash_between_the_file_and_the_commit_heals() {
 
 #[test]
 fn nothing_is_written_while_a_rebuild_runs() {
-    use std::sync::atomic::Ordering::SeqCst;
     let world = World::plain();
     let id = world.import("Plan", "md", OLD);
     let base = world.base(id);
@@ -1530,12 +1528,12 @@ fn nothing_is_written_while_a_rebuild_runs() {
     }
     // One that starts while the text is being embedded is caught before the write.
     let state = world.state.clone();
-    let engine = Engine::while_embedding(move || state.ingest_busy.store(true, SeqCst));
+    let engine = Engine::while_embedding(move || state.pretend_to_rebuild(true));
     assert_eq!(
         refused(world.save_by(&engine, id, &base, NEW)),
         RefusedBecause::Rebuilding
     );
-    world.state.ingest_busy.store(false, SeqCst);
+    world.state.pretend_to_rebuild(false);
     assert_eq!((world.bytes(id), world.rows(id)), was);
     assert_eq!(world.count("documents"), 1);
 
@@ -1625,9 +1623,7 @@ fn change_key(
     } else {
         MarkdownEncryption::None
     };
-    let claim = state
-        .wait_to_claim_index(IndexHolder::VaultChange)
-        .expect("nobody else has the index");
+    let claim = vault::migrate::claim_vault_change(state)?;
     vault::migrate::change_in_place(
         claim,
         data_dir,
@@ -1715,7 +1711,7 @@ fn a_filing_during_a_key_change_is_written_under_the_new_key() {
             // wake can sleep through a gap this short.
             loop {
                 if let Ok(_guard) = state.db.try_lock() {
-                    let (_, cipher) = state.markdown_io().unwrap();
+                    let (_, cipher) = state.markdown_io_to_read().unwrap();
                     assert_eq!(cipher.encryption_on(), encrypted, "the ciphers of before");
                     break;
                 }
@@ -1766,12 +1762,13 @@ fn nothing_is_saved_into_a_vault_that_is_about_to_be_put_back() {
     // One that stops before anything is at stake (the copy can't be made) leaves the vault as it was, and
     // open for business.
     let copy = crate::vault::migrate::backup_dir(&data_dir);
-    std::fs::create_dir(&data_dir).unwrap();
-    std::fs::write(&copy, b"in the way").unwrap();
+    let (root, _) = world.state.rules_io().unwrap();
+    let not_a_file = root.join(crate::vault::access::ACCESS_FILENAME);
+    std::fs::create_dir(&not_a_file).unwrap();
     change_key(&world.state, &data_dir, (KEY, OTHER_KEY), true).unwrap_err();
-    assert!(world.state.index_holder().is_none());
+    assert!(!copy.exists() && world.state.index_holder().is_none());
     assert!(changed(world.save(id, &base, NEW)));
-    std::fs::remove_file(&copy).unwrap();
+    std::fs::remove_dir(&not_a_file).unwrap();
 
     fail_at(
         &world,
@@ -1922,7 +1919,7 @@ fn a_new_document_with_no_project_waits_in_review() {
             let uuid = uuid.strip_prefix("doc:").unwrap();
             assert!(uuid::Uuid::parse_str(uuid).is_ok());
             // A name every system takes, wherever the vault is carried.
-            let (_, cipher) = world.state.markdown_io().unwrap();
+            let (_, cipher) = world.state.markdown_io_to_read().unwrap();
             assert_eq!(
                 world.vault_path(made.id),
                 cipher.on_disk_name(&format!("doc-{uuid}.md"))

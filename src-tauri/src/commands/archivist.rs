@@ -19,6 +19,7 @@ use crate::retrieval_config::RetrievalConfig;
 use crate::retrieval_diag;
 use crate::retrieval_feedback;
 use crate::sidecar::SidecarStatus;
+use crate::vault::hold::{HeldFor, VaultHold};
 use crate::{chat, db, index_only, pathguard, AppState, IndexHolder};
 
 use super::connectors::reindex_index_only_core;
@@ -63,15 +64,23 @@ const REBUILD_PENDING_KEY: &str = db::REBUILD_PENDING_KEY;
 #[tauri::command]
 pub async fn delete_document(app: AppHandle, document_id: i64) -> Result<()> {
     spawn_blocking_result("document delete", move || {
-        delete_document_blocking(&app, document_id)
+        let forget = |id| crate::duplicates::forget_document(&app, id);
+        delete_document_blocking(&app.state::<AppState>(), document_id, &forget)
     })
     .await
 }
 
-fn delete_document_blocking(app: &AppHandle, document_id: i64) -> Result<()> {
-    let state = app.state::<AppState>();
+/// [`delete_document`]. `forget` drops a document from the cached duplicate report.
+pub(crate) fn delete_document_blocking(
+    state: &AppState,
+    document_id: i64,
+    forget: &dyn Fn(i64),
+) -> Result<()> {
+    // To the end: the files are removed after the DB guard is let go of, by the names and in the folder
+    // the rows had. A key change in between would rename them, and the document would be back with the
+    // next Rebuild.
+    let hold = state.hold_vault(HeldFor::AMoment)?;
     let conn = state.conn()?;
-    let (vault_dir, _cipher) = state.markdown_io()?;
     // Required before anything is deleted, as it always was: a pointer whose manifest entry cannot be
     // removed is not deleted at all. Read again under the guard by the strip after the commit.
     state.manifest_io()?;
@@ -85,7 +94,7 @@ fn delete_document_blocking(app: &AppHandle, document_id: i64) -> Result<()> {
         )
         .optional()?;
     if let Some(cid) = conversation_id {
-        return chat::delete_conversation_inner(&conn, &vault_dir, cid);
+        return chat::delete_conversation_inner(&conn, &hold.vault, cid);
     }
 
     let tx = conn.unchecked_transaction()?;
@@ -97,7 +106,7 @@ fn delete_document_blocking(app: &AppHandle, document_id: i64) -> Result<()> {
     // watch and then a connection, so taking them the other way round here is how the two would
     // deadlock. The manifest strip after it takes the connection again, once the watch is released.
     drop(conn);
-    tidy_after_delete(app, &vault_dir, vec![leftover]);
+    tidy_after_delete(forget, &hold, vec![leftover]);
     Ok(())
 }
 
@@ -179,23 +188,23 @@ pub(super) fn delete_rows(
 
 /// The after-commit half of a delete: drop the documents from the cached duplicate report, remove the
 /// vault files PM held, and forget the index-only pointers in the manifest ([`forget_in_manifest`]).
-/// Call it with the connection already released (see [`delete_document`] on the lock order). Best-effort
-/// by design: a file or manifest entry that outlives its row is harmless and self-healing, which is
-/// why the row goes first.
-fn tidy_after_delete(app: &AppHandle, vault_dir: &std::path::Path, leftovers: Vec<Leftover>) {
+/// Call it with the connection already released (see [`delete_document`] on the lock order), under the
+/// hold the rows went under. Best-effort by design: a file or manifest entry that outlives its row is
+/// harmless and self-healing, which is why the row goes first.
+fn tidy_after_delete(forget: &dyn Fn(i64), hold: &VaultHold<'_>, leftovers: Vec<Leftover>) {
     let (mut sources, mut held) = (Vec::new(), Vec::new());
     for left in leftovers {
         // The cached duplicate report is a derived snapshot the panel re-reads on mount, and a pair
         // naming a row that no longer exists is not a question — left in place it rendered a card,
         // with live Open and Remove buttons, for a deleted document.
-        crate::duplicates::forget_document(app, left.document_id);
+        forget(left.document_id);
         for rel in left.vault_files {
-            let _ = std::fs::remove_file(vault_dir.join(rel));
+            let _ = std::fs::remove_file(hold.vault.join(rel));
         }
         sources.extend(left.sources);
         held.extend(left.held);
     }
-    forget_in_manifest(app.state::<AppState>().inner(), &sources, &held);
+    forget_in_manifest(hold.state, &sources, &held);
 }
 
 /// Strip deleted index-only documents from the manifest in ONE rewrite, under the DB guard, so no
@@ -282,8 +291,9 @@ fn still_dead(conn: &rusqlite::Connection, ids: &[i64]) -> Result<Vec<i64>> {
 pub async fn delete_unreachable_documents(app: AppHandle, document_ids: Vec<i64>) -> Result<usize> {
     spawn_blocking_result("unreachable delete", move || -> Result<usize> {
         let state = app.state::<AppState>();
+        // To the end, as in `delete_document_blocking`.
+        let hold = state.hold_vault(HeldFor::AMoment)?;
         let conn = state.conn()?;
-        let (vault_dir, _cipher) = state.markdown_io()?;
         state.manifest_io()?;
         let doomed = still_dead(&conn, &document_ids)?;
         let tx = conn.unchecked_transaction()?;
@@ -295,7 +305,8 @@ pub async fn delete_unreachable_documents(app: AppHandle, document_ids: Vec<i64>
         tx.commit()?;
         drop(conn);
         let deleted = leftovers.len();
-        tidy_after_delete(&app, &vault_dir, leftovers);
+        let forget = |id| crate::duplicates::forget_document(&app, id);
+        tidy_after_delete(&forget, &hold, leftovers);
         Ok(deleted)
     })
     .await
@@ -306,7 +317,7 @@ pub async fn delete_unreachable_documents(app: AppHandle, document_ids: Vec<i64>
 /// how many went.
 ///
 /// Quietly does nothing (`0`) rather than erroring when it can't be sure: while a Rebuild or import
-/// holds `ingest_busy` (a Rebuild sweeps for itself), when any part of the vault couldn't be read
+/// has the index (a Rebuild sweeps for itself), when any part of the vault couldn't be read
 /// ([`ingest::may_reap`]), and when the walk found no Markdown at all. That last one is a vault folder
 /// that's been moved, emptied or unmounted far more often than a user deleting everything, and an
 /// automatic sweep must not turn it into an empty library. A Rebuild still reaps that case.
@@ -318,7 +329,8 @@ pub async fn reap_deleted_vault_documents(app: AppHandle) -> Result<usize> {
         let Ok(_claim) = state.claim_index(IndexHolder::VaultCheck) else {
             return Ok(Vec::new());
         };
-        let (vault, _cipher) = state.markdown_io()?;
+        // Under the claim above, which a change of the vault's key or place takes as well.
+        let (vault, _cipher) = state.markdown_io_to_read()?;
         let (files, unreadable) = ingest::walk_vault_markdown(&vault)?;
         if !ingest::may_reap(unreadable == 0) || files.is_empty() {
             return Ok(Vec::new());

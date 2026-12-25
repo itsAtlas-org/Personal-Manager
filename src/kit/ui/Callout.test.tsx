@@ -76,7 +76,10 @@ describe("Callout tone recipe", () => {
     const el = container.firstElementChild as HTMLElement;
     expect(el.style.background).toBe(toneMix(TONE_TOKEN[tone], TONE_MIX.surface));
     expect(el.style.borderColor).toBe(toneMix(TONE_TOKEN[tone], TONE_MIX.border));
-    expect(el.style.color).toBe(`var(${TONE_TEXT_TOKEN[tone]})`);
+    // Not the bare token, which is too faint on its own tint (theme/contrast.test.ts measures this mix).
+    expect(el.style.color).toBe(
+      `color-mix(in oklab, var(${TONE_TEXT_TOKEN[tone]}) ${TONE_MIX.text}%, var(--ink))`,
+    );
     // No hex anywhere: the mix resolves against whatever the four runtime axes made the token, so a
     // literal would freeze one System/Mode/Accent combination into the component.
     expect(el.getAttribute("style")).not.toContain("#");

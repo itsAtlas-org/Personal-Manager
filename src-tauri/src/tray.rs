@@ -68,6 +68,8 @@
 //! needs the third-party AppIndicator extension. A missing icon there is the desktop's arrangement,
 //! not a PM bug.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconEvent},
@@ -108,6 +110,27 @@ pub fn tray_enabled(app: &AppHandle) -> bool {
         return false;
     };
     db::get_bool(&conn, TRAY_ENABLED_KEY, false).unwrap_or(false)
+}
+
+/// Whether the icon is on screen. The close button asks this and not [`tray_enabled`], which waits for
+/// whatever is using the store: on the main thread, and a change of the vault can use it for minutes.
+static ICON_SHOWN: AtomicBool = AtomicBool::new(false);
+
+fn show_icon(app: &AppHandle, shown: bool) -> Result<()> {
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return Ok(());
+    };
+    tray.set_visible(shown).map_err(tauri_err)?;
+    ICON_SHOWN.store(shown, Ordering::SeqCst);
+    Ok(())
+}
+
+/// Show the icon if the store that has just been opened says so. It couldn't be asked before then, which for
+/// a vault with a passphrase is after the launch.
+pub(crate) fn on_store_opened(app: &AppHandle) {
+    if let Err(e) = show_icon(app, tray_enabled(app)) {
+        eprintln!("tray: the icon couldn't be shown or hidden ({e})");
+    }
 }
 
 /// Create the briefing window, hidden. Idempotent, and called ONLY from `setup()` — see the module
@@ -210,9 +233,7 @@ pub fn set_tray_enabled(app: &AppHandle, enabled: bool) -> Result<()> {
         let conn = state.conn()?;
         db::set_bool(&conn, TRAY_ENABLED_KEY, enabled)?;
     }
-    if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        let _ = tray.set_visible(enabled);
-    }
+    show_icon(app, enabled)?;
     // Switching the tray off must not leave an orphaned floating window with no way back to it —
     // and the frontend setting has to follow it down, so this goes through the close path.
     if !enabled {
@@ -292,8 +313,7 @@ fn wire_tray(app: &AppHandle) -> Result<()> {
         }
     });
 
-    tray.set_visible(tray_enabled(app)).map_err(tauri_err)?;
-    Ok(())
+    show_icon(app, tray_enabled(app))
 }
 
 /// Window-close policy, applied to every window.
@@ -323,7 +343,8 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         return;
     }
     if window.label() == "main" {
-        if close_hides(tray_enabled(app), app.tray_by_id(TRAY_ID).is_some()) {
+        let shown = ICON_SHOWN.load(Ordering::SeqCst);
+        if close_hides(shown, app.tray_by_id(TRAY_ID).is_some()) {
             api.prevent_close();
             let _ = window.hide();
         } else {
@@ -350,6 +371,17 @@ fn close_hides(tray_enabled: bool, tray_alive: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The close button is answered on the main thread, and a change of the vault has the store for minutes:
+    /// asking the store there froze every window until it was over. By text, as it needs a window.
+    #[test]
+    fn closing_a_window_never_asks_the_store() {
+        let source = include_str!("tray.rs");
+        let body = &source[source.find("pub fn on_window_event(").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        assert!(body.contains("ICON_SHOWN.load("));
+        assert!(!body.contains("tray_enabled(") && !body.contains("AppState"));
+    }
 
     #[test]
     fn close_hides_only_with_the_tray_on_and_still_there() {

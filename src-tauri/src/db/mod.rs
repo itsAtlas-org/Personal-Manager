@@ -7,11 +7,13 @@
 //! builds are one command (spec §6, §8.7).
 
 mod migrations;
+pub(crate) use migrations::newest_store;
 
 use std::path::Path;
 use std::sync::Once;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::config::DbConfig;
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 use crate::error::{Error, Result};
 
@@ -411,8 +413,8 @@ fn register_sqlite_vec() {
 /// corrupt file, as opposed to a recoverable transient lock / disk-I/O error, which get distinct
 /// messages (see the error-code mapping in [`open_keyed`]). This one is deterministic: the store
 /// will never open, so it — and ONLY it — is what the boot-error "Start fresh" recovery keys on
-/// before it deletes an unreadable store (`wipe::reset_after_open_error`). Sharing the literal
-/// keeps the two in lockstep so a message tweak can never silently arm deletion for a transient
+/// before it puts an unreadable vault aside (`wipe::reset_after_open_error`). Sharing the literal
+/// keeps the two in lockstep so a message tweak can never silently arm that for a transient
 /// failure (or disarm it for a real brick).
 pub const WRONG_KEY_OR_CORRUPT_MSG: &str = "could not open database (wrong key or corrupt file)";
 
@@ -714,10 +716,45 @@ pub(crate) fn open_snapshot(path: &Path, key: &str) -> Result<Connection> {
     open_keyed_as(path, key, false)
 }
 
+/// The store at `path` to look at and nothing more, for one that may be half-changed: neither it nor what is
+/// beside it is written or deleted, whether or not the key is its own. An ordinary open folds a left-over
+/// `-wal` into the store when it is closed again. To read one SQLite makes a `-shm`, and leaves it.
+pub(crate) fn open_to_look(path: &Path, key: &str) -> Result<Connection> {
+    register_sqlite_vec();
+    let mut wal = path.as_os_str().to_owned();
+    wal.push("-wal");
+    let wal = std::path::PathBuf::from(wal);
+    let conn = match reqwest::Url::from_file_path(path) {
+        // With nothing else to read, SQLite is told that nobody changes the store, or it would make the two
+        // files that go beside it. It takes no address of another computer.
+        Ok(uri) if !wal.exists() && !uri.has_host() => Connection::open_with_flags(
+            format!("{uri}?immutable=1"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+        )?,
+        // A `-wal` has the last changes in it.
+        _ => Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?,
+    };
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+    unlock(&conn, key)?;
+    Ok(conn)
+}
+
 fn open_keyed_as(path: &Path, key: &str, wal: bool) -> Result<Connection> {
     register_sqlite_vec();
     let conn = Connection::open(path)?;
+    unlock(&conn, key)?;
 
+    // journal_mode returns a row, so consume it via query rather than execute.
+    if wal {
+        conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+    }
+    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+    register_functions(&conn)?;
+
+    Ok(conn)
+}
+
+fn unlock(conn: &Connection, key: &str) -> Result<()> {
     // Unlock first — SQLCipher requires `PRAGMA key` before any other access.
     // `key` should be 32 bytes hex (64 chars); validate to avoid malformed input.
     if key.len() != 64 || !key.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -759,16 +796,7 @@ fn open_keyed_as(path: &Path, key: &str, wal: bool) -> Result<Connection> {
                 }
                 _ => Error::Other(WRONG_KEY_OR_CORRUPT_MSG.into()),
             }
-        })?;
-
-    // journal_mode returns a row, so consume it via query rather than execute.
-    if wal {
-        conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-    }
-    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
-    register_functions(&conn)?;
-
-    Ok(conn)
+        })
 }
 
 /// PM's own SQL functions, registered once per connection as it opens: registering again later

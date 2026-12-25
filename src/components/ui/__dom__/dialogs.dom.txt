@@ -124,7 +124,7 @@
                 Cancel
               </button>
               <button
-                class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-3 py-1.5 text-sm bg-[color-mix(in_oklab,var(--st-due)_15%,transparent)] text-st-due font-semibold enabled:hover:bg-[color-mix(in_oklab,var(--st-due)_24%,transparent)] enabled:active:brightness-95 disabled:bg-surface disabled:text-faint"
+                class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-3 py-1.5 text-sm bg-[color-mix(in_oklab,var(--st-due)_15%,transparent)] [color:color-mix(in_oklab,var(--st-due)_60%,var(--ink))] font-semibold enabled:hover:bg-[color-mix(in_oklab,var(--st-due)_24%,transparent)] enabled:active:brightness-95 disabled:bg-surface disabled:text-faint"
                 data-variant="danger"
               >
                 Delete

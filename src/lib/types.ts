@@ -419,7 +419,9 @@ export type SmartAppControlState = "off" | "enforced" | "evaluation" | "unknown"
  *  honest gone-folder story, `store-missing` the create-don't-delete recovery (the vault
  *  survived, only pm.sqlite is gone), `wrong-passphrase` its own message, `corrupt` the
  *  damaged-store guidance, `newer-store` "update PM" and never a destructive recovery (a newer
- *  PM wrote this healthy store; INVARIANTS.md I-28), `other` the generic Retry surface. */
+ *  PM wrote this healthy store; INVARIANTS.md I-28), `half-changed` which account's PM has to be opened
+ *  or closed first (again never a destructive one), `putting-right` a change that stopped and that the
+ *  page has only to ask to be put right, `other` the generic Retry surface. */
 export type VaultFaultCode =
   | "denied"
   | "not-found"
@@ -428,6 +430,8 @@ export type VaultFaultCode =
   | "wrong-passphrase"
   | "corrupt"
   | "newer-store"
+  | "half-changed"
+  | "putting-right"
   | "other";
 
 /** A vault failure the UI can branch on AND display verbatim — mirrors Rust `VaultFault`.
@@ -515,6 +519,33 @@ export interface VaultStatus {
    *  the app subscribes to events, and because the condition now persists: a failed integrity
    *  check is no longer signed away on the next launch. Null when there is nothing to report. */
   meta_warning: string | null;
+  /** What PM did, this time it was started, about a change to the vault that had stopped: put the
+   *  vault back as it was, or found the change done. Null when there was none. */
+  notice: string | null;
+  /** Whether a change to this vault stopped and is still to be put right, so that leaving the vault means
+   *  `leaveVaultKeepCopy`. */
+  change_unfinished: boolean;
+  /** How the copy from before that change opens: with its passphrase, or (`device`) with a key only this
+   *  account has. Null when there is no copy in its place. */
+  copy_mode: "device" | "passphrase" | null;
+  /** The vault that "Start fresh" put aside since PM was started, for as long as it is there. */
+  fresh_start: OldVault | null;
+}
+
+/** An old vault, or a copy of one, that PM keeps in a folder of its own until the person deletes it. */
+export interface OldVault {
+  /** The name PM gave that folder: all the page may name it by. */
+  id: string;
+  folder: string;
+  /** The copy from before a change to a vault, not a vault that made room for another. */
+  is_copy: boolean;
+  /** The day it was put there, YYYY-MM-DD. */
+  put_there: string;
+}
+
+/** One of them in Settings → Storage. */
+export interface SizedVault extends OldVault {
+  size_bytes: number;
 }
 
 /** Non-fatal warnings from a vault operation (a folder-ACL or discovery-marker hiccup);
@@ -556,13 +587,26 @@ export interface LocalAccount {
 }
 
 /** Cooperative single-writer state for a shared vault. `active` = this instance is the
- *  writer (always true for a device vault); `contended` = another live profile holds it
- *  (the curtain shows); `stale` = that holder looks crashed, so a warned force-take is
- *  offered; `other_profile` names it for the UI. */
+ *  writer (always true for a device vault), and the curtain shows when it isn't; `contended` =
+ *  another profile holds it (nobody does after a failed take-over, or once the one PM handed it
+ *  to has closed); `stale` = that holder looks crashed, so a warned force-take is offered;
+ *  `other_profile` names it for the UI. */
 export interface VaultLockStatus {
   active: boolean;
   contended: boolean;
   stale: boolean;
+  /** The holder is part-way through changing the vault's key: it can't be taken over until PM has
+   *  finished, or been opened again, in that account. */
+  half_changed: boolean;
+  /** PM is finding out whether the holder is still there (a few seconds), and opens the vault by itself
+   *  if not. */
+  checking: boolean;
+  /** "Continue here" was pressed, and PM is waiting for the holder to hand over. */
+  requesting: boolean;
+  /** PM can't look who has it (`problem` says why): the folder isn't there, or can't be read. */
+  unseen: boolean;
+  /** Why the last try to get the vault came to nothing, as a sentence to show. */
+  problem: string | null;
   other_profile: string | null;
 }
 

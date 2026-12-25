@@ -18,6 +18,7 @@ import { headDownNote } from "../lib/roleRoute";
 import type { LocalLlmStatus, Settings } from "../lib/types";
 import { useDirectProviders } from "../lib/useDirectProviders";
 import { useRoutes } from "../lib/useRoutes";
+import { tintedBadge } from "./ui";
 
 /**
  * "OpenAI direct" in the chat composer, beside the local-endpoint chip: the one place chat says,
@@ -58,10 +59,7 @@ function DownChip({ text }: { text: string }) {
   return (
     <span
       className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[0.625rem] font-medium"
-      style={{
-        color: "var(--st-due)",
-        background: "color-mix(in oklab, var(--st-due) 15%, transparent)",
-      }}
+      style={tintedBadge("--st-due")}
       title={`${text}. PM tries the next row when the first one can't answer. Change the order in Settings > AI & Models.`}
     >
       {text}

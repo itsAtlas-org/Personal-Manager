@@ -10,7 +10,8 @@
 // `requestClose` exists to enforce. That is a behaviour regression in a save guard, so the rule has
 // to land before Settings nests, not with it.
 //
-// THE RULE: a dialog is "topmost" when no other open dialog is nested inside it.
+// THE RULE: a dialog is "topmost" when no other open dialog is nested inside it, and no modal dialog
+// lies over it.
 //
 // Deliberately DOM containment, not a push/pop stack keyed on registration order. React commits
 // child effects BEFORE parent effects, so two dialogs opening in the same commit register
@@ -19,8 +20,10 @@
 // nested dialog really is a DOM descendant of the outer one. If Modal ever gains a portal, this
 // file has to change with it.
 //
-// Two dialogs open side by side (neither inside the other) are both topmost, which is exactly
-// today's behaviour — this rule fixes nesting and deliberately regresses nothing else.
+// Two modal dialogs open side by side (neither inside the other): the later in the page is the topmost,
+// the one painted on top. The cover over a changing vault (VaultChangeCover) is the case. It opens over
+// whatever dialog began the change, and an Escape pressed under it closed that dialog, with the answer
+// it was waiting for.
 
 import { useCallback, useEffect, useSyncExternalStore, type RefObject } from "react";
 
@@ -38,10 +41,9 @@ const openDialogs = new Set<HTMLElement>();
 let topmostModal: HTMLElement | null = null;
 const topmostListeners = new Set<() => void>();
 
-/** The open modal dialog no other open modal dialog is nested in. Two side by side (neither inside
- *  the other) shouldn't happen, as the command palette won't open over a dialog; if it does, the
- *  later in the page is taken, the one painted on top. */
-function findTopmostModal(): HTMLElement | null {
+/** The open modal dialog no other open modal dialog is nested in; of two side by side, the later in the
+ *  page (see THE RULE). Read at event time, or from an effect's cleanup. */
+export function findTopmostModal(): HTMLElement | null {
   const modal = [...openDialogs].filter((d) => d.getAttribute("aria-modal") === "true");
   let top: HTMLElement | null = null;
   for (const d of modal) {
@@ -161,6 +163,6 @@ export function useDialogLayer(
     for (const other of openDialogs) {
       if (other !== el && el.contains(other)) return false;
     }
-    return true;
+    return findTopmostModal()?.contains(el) ?? true;
   }, [containerRef]);
 }

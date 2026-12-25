@@ -636,7 +636,8 @@ mod tests {
         );
         let archive = root.path().join("old.pmbackup");
         let cancel = AtomicBool::new(false);
-        crate::backup::pack::pack_as(inputs, &archive, "pw", |_, _| {}, &cancel, 1).unwrap();
+        let whole = || Ok(());
+        crate::backup::pack::pack_as(inputs, &archive, "pw", |_, _| {}, &cancel, 1, whole).unwrap();
         // What an older PM wrote: format 1 in the preamble, and so in the AAD.
         let (_, _, header) = format::read_header(&mut File::open(&archive).unwrap()).unwrap();
         assert_eq!(header.format_version, 1);

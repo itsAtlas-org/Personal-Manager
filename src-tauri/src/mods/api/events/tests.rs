@@ -1281,7 +1281,7 @@ fn every_writer_of_importance_is_one_that_tells_the_mods() {
 fn a_note_is_announced_after_its_commit() {
     let sources = sources();
     let ingest = &sources.iter().find(|s| s.0 == "ingest.rs").unwrap().1;
-    let from = ingest.find("pub fn ingest_note_document").unwrap();
+    let from = ingest.find("fn ingest_note_document(").unwrap();
     let body = &ingest[from..];
     let body = &body[..body.find("\n}\n").unwrap()];
     let landed = body

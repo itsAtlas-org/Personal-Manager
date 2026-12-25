@@ -9,7 +9,7 @@
 // It goes inside whichever dialog is on top when it is asked, for the reasons LinkNotice gives: that
 // dialog keeps Tab, Escape and a screen reader to itself.
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
 import {
@@ -82,6 +82,13 @@ export function UnsavedQuestion() {
     return () => look.disconnect();
   }, [over]);
 
+  // Or a dialog comes up over the question (the cover over a changing vault, which makes the page under it
+  // inert): it goes on top of that one.
+  const words = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (topmost && words.current && !topmost.contains(words.current)) setPlace({ over: topmost });
+  }, [topmost]);
+
   const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
   if (!ask && copied) setCopied(null);
 
@@ -98,35 +105,35 @@ export function UnsavedQuestion() {
       onConfirm={() => answerUnsavedAsk(true)}
       onClose={() => answerUnsavedAsk(false)}
     >
-      {ask.by === "close" ? (
-        closingWords()
-      ) : ask.by === "quit" ? (
-        "What you’ve typed in the document editor hasn’t been saved, and quitting PM loses it."
-      ) : (
-        <>
-          <p>
-            What you’ve typed in the document editor hasn’t been saved, and this loses it. You can
-            copy it first.
-          </p>
-          <div className="mt-3 flex items-center gap-2">
-            <Button
-              variant="secondary"
-              size="xs"
-              onClick={() =>
-                void navigator.clipboard.writeText(unsavedText()).then(
-                  () => setCopied("yes"),
-                  () => setCopied("failed"),
-                )
-              }
-            >
-              Copy my text
-            </Button>
-            <span role="status" className="text-xs text-ink4">
-              {copied === "yes" ? "Copied" : copied === "failed" ? "PM couldn’t copy it" : ""}
-            </span>
-          </div>
-        </>
-      )}
+      <div ref={words}>
+        {ask.by === "close" ? (
+          closingWords()
+        ) : (
+          <>
+            <p>
+              What you’ve typed in the document editor hasn’t been saved, and{" "}
+              {ask.by === "quit" ? "quitting PM" : "this"} loses it. You can copy it first.
+            </p>
+            <div className="mt-3 flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="xs"
+                onClick={() =>
+                  void navigator.clipboard.writeText(unsavedText()).then(
+                    () => setCopied("yes"),
+                    () => setCopied("failed"),
+                  )
+                }
+              >
+                Copy my text
+              </Button>
+              <span role="status" className="text-xs text-ink4">
+                {copied === "yes" ? "Copied" : copied === "failed" ? "PM couldn’t copy it" : ""}
+              </span>
+            </div>
+          </>
+        )}
+      </div>
     </ConfirmDialog>
   );
   return place.over ? createPortal(dialog, place.over) : dialog;

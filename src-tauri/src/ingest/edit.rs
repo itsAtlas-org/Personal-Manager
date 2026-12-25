@@ -469,7 +469,7 @@ fn read_document(
     if kind.mode == EditMode::None {
         return Ok((row, kind, None));
     }
-    let (vault, cipher) = state.markdown_io()?;
+    let (vault, cipher) = state.markdown_io(conn)?;
     if !stays_in_the_vault(&row.vault_path) {
         let policy = row.policy(FileText::OutOfPlace);
         return Ok((row, policy, None));
@@ -809,7 +809,7 @@ fn write_save(
     chunks: &[splitter::Chunk],
     embeddings: &[Vec<f32>],
 ) -> Result<Document> {
-    let (_, cipher) = state.markdown_io()?;
+    let (_, cipher) = state.markdown_io(conn)?;
     let now = iso_now(conn)?;
     // New text is activity now. The same text again only puts right an index an earlier save (or a hand
     // edit) left behind, so the row takes the date the file already gives.
@@ -1033,7 +1033,7 @@ fn write_new(
     chunks: &[splitter::Chunk],
     embeddings: &[Vec<f32>],
 ) -> Result<Document> {
-    let (vault, cipher) = state.markdown_io()?;
+    let (vault, cipher) = state.markdown_io(conn)?;
     let (vault_root, rules_cipher) = state.rules_io()?;
     let vault_path = cipher.on_disk_name(&new.file_name);
     let vault_file = vault.join(&vault_path);
