@@ -393,7 +393,7 @@ function tokens(runs: Run[], opts: InlineOptions, style: Style): Token[] {
       const spaced = /^`|`$|^[ \n][\s\S]*[^ \n][\s\S]*[ \n]$/.test(text);
       const pad = (code.attrs.pad as string) || (spaced ? " " : "");
       const lines = text.split("\n").join(`\n${opts.prefix}`);
-      fixed(ticks + pad + (cell ? lines.replace(/\|/g, "\\|") : lines) + pad + ticks);
+      fixed(ticks + pad + (cell ? lines.split("|").join("\\|") : lines) + pad + ticks);
       return;
     }
     // An address between angle brackets is the parser's own to read.
