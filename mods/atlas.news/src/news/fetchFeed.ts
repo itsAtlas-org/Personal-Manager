@@ -24,8 +24,8 @@ export const RETRY_MOST = 24 * HOUR;
 
 export type FeedReading =
   | { kind: "ok"; cache: FeedCache }
-  /** `text`: why, as a sentence to show. */
-  | { kind: "failed"; text: string }
+  /** `text`: why, as a sentence to show. `answered`: the site did answer, only not with its feed. */
+  | { kind: "failed"; text: string; answered: boolean }
   /** The publisher asked not to be read again before `until` (epoch ms). */
   | { kind: "wait"; until: number };
 
@@ -49,6 +49,10 @@ function clock(at: number, now: number): string {
 export const waitText = (source: Source, until: number, now: number): string =>
   `${source.name} asked News to wait. It can be read again after ${clock(until, now)}.`;
 
+/** What to say when News is opened soon after a failure: it doesn't ask again by itself yet. */
+export const failedText = (source: Source, until: number, now: number): string =>
+  `${source.name} couldn't be read. News tries again after ${clock(until, now)}.`;
+
 /** The feed has not changed, so it still lists the stories that carry no date of their own. They are
  *  handed to the merge as listed again: dropped by age now, they would come back as new the next time
  *  the feed changed. */
@@ -62,7 +66,11 @@ export async function fetchFeed(
   have: FeedCache,
   now: number,
 ): Promise<FeedReading> {
-  const failed = (text: string): FeedReading => ({ kind: "failed", text });
+  const failed = (text: string, answered = true): FeedReading => ({
+    kind: "failed",
+    text,
+    answered,
+  });
   const headers: Record<string, string> = { accept: ACCEPT };
   // With no stories kept, "nothing new" would leave the page with nothing: ask for the whole feed.
   const known = have.stories.length > 0 ? have : null;
@@ -72,10 +80,15 @@ export async function fetchFeed(
     const reply = await fetchText(source.feedUrl, headers);
     if (reply.status === 304 && known) {
       const stories = mergeStories(known.stories, stillListed(known.stories), now);
-      return { kind: "ok", cache: { ...known, checkedAt: now, waitUntil: null, stories } };
+      return {
+        kind: "ok",
+        cache: { ...known, checkedAt: now, waitUntil: null, failedAt: null, stories },
+      };
     }
     if (reply.status === 429 || reply.status === 503) {
-      const at = askedTime(reply.headers["retry-after"], now);
+      // "Too many requests" asks for a wait even when it doesn't say how long.
+      const at =
+        askedTime(reply.headers["retry-after"], now) ?? (reply.status === 429 ? now : null);
       if (at !== null) {
         const until = Math.min(Math.max(at, now + RETRY_LEAST), now + RETRY_MOST);
         return { kind: "wait", until };
@@ -93,12 +106,12 @@ export async function fetchFeed(
         lastModified: reply.headers["last-modified"] ?? "",
         checkedAt: now,
         waitUntil: null,
+        failedAt: null,
         stories: mergeStories(have.stories, got, now),
       },
     };
   } catch (error) {
-    return failed(
-      error instanceof PmError ? error.message : `${source.name} sent something News can't read.`,
-    );
+    if (error instanceof PmError) return failed(error.message, false);
+    return failed(`${source.name} sent something News can't read.`);
   }
 }

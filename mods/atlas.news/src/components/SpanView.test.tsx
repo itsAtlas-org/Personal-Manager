@@ -121,6 +121,8 @@ describe("a story", () => {
       screen.getByRole("link", { name: title }).closest("li")?.querySelector("p")?.textContent;
     expect(line("Unsigned")).toBe("GOV.UK · 1 h ago");
     expect(line("Signed")).toBe("EFF · Dee Example · 2 h ago");
+    // A date cut at its hyphen doesn't read as one.
+    expect(screen.getByText("2 h ago").className).toBe("whitespace-nowrap");
     expect(screen.getByText("How it begins…")).toBeTruthy();
   });
 
@@ -182,13 +184,35 @@ describe("with nothing to show", () => {
     expect(headlines()).toEqual(["On Monday"]);
   });
 
-  it("gives every reason once when no source could be read, and Refresh", () => {
-    const store = fakeStore({ settings, sources: states({ error: "PM is offline." }) });
+  it("gives every reason once when no source could be read, and Refresh, and says how that goes", () => {
+    const failed = states({ error: "PM is offline." });
+    const store = fakeStore({ settings, sources: failed });
     renderNews(store);
+    const main = within(screen.getByRole("main"));
     expect(page()).toBe("News couldn't read any of your sources.PM is offline.Refresh");
     expect(screen.getByText("Couldn't check")).toBeTruthy();
-    fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: "Refresh" }));
+    const status = main.getByRole("status");
+    const refresh = main.getByRole("button", { name: "Refresh" });
+    refresh.focus();
+    fireEvent.click(refresh);
     expect(store.asked).toEqual([["refresh"]]);
+    // The old reasons are gone while it reads again, and so is the button the focus was on.
+    expect(page()).toBe("Fetching your first stories…Reading GOV.UK and EFF.");
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+    act(() => store.set({ sources: failed }));
+    // Said in the same region, so a screen reader hears that it failed again.
+    expect(status.textContent).toBe("News couldn't read any of your sources.PM is offline.");
+    expect(status.isConnected).toBe(true);
+  });
+
+  it("leaves the focus on Refresh when there was nothing to ask", () => {
+    const store = fakeStore({ settings, sources: states({ error: "PM is offline." }) });
+    store.refresh = () => undefined;
+    renderNews(store);
+    const refresh = within(screen.getByRole("main")).getByRole("button", { name: "Refresh" });
+    refresh.focus();
+    fireEvent.click(refresh);
+    expect(document.activeElement).toBe(refresh);
   });
 
   it("speaks only of the topic that was picked", () => {

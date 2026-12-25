@@ -10,6 +10,8 @@ import type { NewsState, NewsStore, TopicId } from "../news/types";
 import { checkedText } from "../news/when";
 import { count, VIEWS, type View } from "./words";
 
+const CHECKING = "Checking your sources…";
+
 export function Header({
   store,
   state,
@@ -29,12 +31,14 @@ export function Header({
   topic: TopicId | "all";
   onTopic: (topic: TopicId | "all") => void;
 }) {
-  const [asked, setAsked] = useState(false);
+  // Only what Refresh did is read out: the line beside it changes every minute, and with every feed
+  // News reads by itself. `n` makes each press a new message, even one with the same words.
+  const [said, setSaid] = useState({ text: "", n: 0 });
   const on = state.settings.sources.map((id) => state.sources[id]);
   const loading = on.filter((s) => s.loading).length;
   const last = Math.max(0, ...on.map((s) => s.checkedAt ?? 0));
   const never = on.some((s) => s.error !== null) ? "Couldn't check" : checkedText(null, now);
-  const checking = `Checking ${count(loading, "source", "sources")}…`;
+  if (said.text === CHECKING && loading === 0) setSaid({ text: "Finished checking.", n: said.n });
   return (
     // The 12px is the width of the scrollbar in the pane below (style.css).
     <header data-help="news-views" className="shrink-0 border-b border-rule pr-[12px]">
@@ -53,20 +57,25 @@ export function Header({
               className="flex grow items-center justify-between gap-3 sm:grow-0"
             >
               <span className="text-xs text-ink3">
-                {loading > 0 ? checking : last > 0 ? checkedText(last, now) : never}
+                {loading > 0
+                  ? `Checking ${count(loading, "source", "sources")}…`
+                  : last > 0
+                    ? checkedText(last, now)
+                    : never}
               </span>
               <Button
                 size="bar"
                 onClick={() => {
-                  setAsked(true);
                   store.refresh();
+                  const { settings, sources } = store.get();
+                  const started = settings.sources.some((id) => sources[id].loading);
+                  setSaid({ text: started ? CHECKING : "Nothing to check yet.", n: said.n + 1 });
                 }}
               >
                 Refresh
               </Button>
-              {/* Only what Refresh did is read out. The line above changes every minute. */}
               <VisuallyHidden role="status">
-                {asked && (loading > 0 ? checking : "Finished checking.")}
+                <span key={said.n}>{said.text}</span>
               </VisuallyHidden>
             </div>
           )}

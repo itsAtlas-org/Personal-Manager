@@ -23,7 +23,8 @@ export function SavedView({
   const { saved, locked } = state;
   // The list as it was when the view opened, which is what holds the places.
   const [before] = useState(saved);
-  const [said, setSaid] = useState("");
+  // `n` makes each message a new one: a reader says nothing for text that didn't change.
+  const [said, setSaid] = useState({ text: "", n: 0 });
 
   if (locked.saved) {
     return (
@@ -50,7 +51,9 @@ export function SavedView({
   const kept = new Set(saved.map((s) => s.id));
   return (
     <>
-      <VisuallyHidden role="status">{said}</VisuallyHidden>
+      <VisuallyHidden role="status">
+        <span key={said.n}>{said.text}</span>
+      </VisuallyHidden>
       <ul className="divide-y divide-rule">
         {rows.map((story) => {
           const removed = !kept.has(story.id);
@@ -71,7 +74,8 @@ export function SavedView({
                   onClick={() => {
                     if (removed) store.save(story);
                     else store.unsave(story.id);
-                    setSaid(removed ? "Saved again." : "Removed. Press again to undo.");
+                    const text = removed ? "Saved again." : "Removed. Press again to undo.";
+                    setSaid({ text, n: said.n + 1 });
                   }}
                 >
                   {word}

@@ -48,14 +48,17 @@ function afterReasoning(answer: string): string {
   return /<think(?:ing)?>/i.test(rest) ? "" : rest;
 }
 
+/** Without the web addresses. One can take the sentence's own full stop with it: that is put back. */
+const withoutAddresses = (text: string): string =>
+  text.replace(ADDRESS, (address) => /[.,;:!?]$/.exec(address)?.[0] ?? "");
+
 /** One line as plain text, with its citations in ordinary brackets and no web address. */
 function readLine(raw: string): string {
+  const line = plain(raw)
+    .replace(/[\u3010\uff3b]/g, "[")
+    .replace(/[\u3011\uff3d]/g, "]");
   return (
-    plain(raw)
-      .replace(/[\u3010\uff3b]/g, "[")
-      .replace(/[\u3011\uff3d]/g, "]")
-      // An address can take the sentence's own full stop with it: that is put back.
-      .replace(ADDRESS, (address) => /[.,;:!?]$/.exec(address)?.[0] ?? "")
+    withoutAddresses(line)
       // A link whose address is gone is its words again, or its citation.
       .replace(/(\[[^[\]]*\])\( ?\)/g, (_, words: string) =>
         ENDS_CITED.test(words) ? words : words.slice(1, -1),
@@ -117,11 +120,13 @@ function takeCitations(point: string, count: number): { text: string; places: nu
     for (const place of placesIn(citations, count)) places.add(place);
     return "";
   });
-  const text = plain(without.replace(EMPHASIS, "$1$3").replace(/\( ?\)|< ?>/g, ""))
-    // What was taken out can leave a dash at the end, a space before the full stop, or two of those.
+  const bare = without.replace(EMPHASIS, "$1$3").replace(/\( ?\)|< ?>/g, "");
+  // Once more: what was taken out can have stood in the middle of an address.
+  const text = plain(withoutAddresses(bare))
+    // It can also leave a dash at the end, a space before the full stop, or two of those.
     .replace(/ [\u2010-\u2015-]$/, "")
     .replace(/ (?=[.,;:!?](?: |$))/g, "")
-    .replace(/([^.])\.\.(?!\.)/g, "$1.");
+    .replace(/([^.])\.\.(?![.\p{L}\p{N}])/gu, "$1.");
   return { text, places: [...places] };
 }
 
@@ -149,7 +154,7 @@ export function readBriefing(
     const refs = places.slice(0, REFS_MOST).map((place) => used[place]);
     points.push({
       topic: sourceOf(refs[0].source).topic,
-      text: clip(words, POINT_MOST).text,
+      text: clip(words, POINT_MOST),
       refs: refs.map(({ source, title, url }) => ({ source, title, url })),
     });
   }

@@ -104,8 +104,9 @@ function paperAuthors(written: string): string {
   return authors.length > 3 ? `${authors[0]} and others` : authors.join(", ");
 }
 
-/** Who wrote it, or "". */
+/** Who wrote it, or "". A newsletter only names itself, which its line on the page says already. */
 function authorOf(source: Source, entry: FeedEntry, atom: boolean): string {
+  if (source.kind === "issue") return "";
   const read = (name: string): string[] =>
     all(entry, name)
       .map((f) => plain(atom || source.plainText ? f.text : htmlToText(f.text)))
@@ -114,7 +115,7 @@ function authorOf(source: Source, entry: FeedEntry, atom: boolean): string {
   // RSS's own `author` is an email address by the format's rules, which is not ours to show.
   if (!atom && names.length === 0) names = read("author").filter((name) => !name.includes("@"));
   const line = names.join(", ");
-  return clip(source.kind === "paper" ? paperAuthors(line) : line, AUTHOR_MOST).text;
+  return clip(source.kind === "paper" ? paperAuthors(line) : line, AUTHOR_MOST);
 }
 
 /** The text says no more than the title does: it is the title, perhaps cut or with a full stop. */
@@ -145,7 +146,6 @@ function readStory(source: Source, entry: FeedEntry, atom: boolean, now: number)
     const abstract = about.indexOf("Abstract:");
     if (abstract >= 0) about = about.slice(abstract + "Abstract:".length).trim();
   }
-  const excerpt = clip(repeats(about, title) ? "" : about, EXCERPT_MOST);
 
   const published = atom
     ? timeOf(entry, now, "published")
@@ -154,10 +154,9 @@ function readStory(source: Source, entry: FeedEntry, atom: boolean, now: number)
   return {
     id: `${source.id}|${url}`,
     source: source.id,
-    title: clip(title, TITLE_MOST).text,
+    title: clip(title, TITLE_MOST),
     url,
-    excerpt: excerpt.text,
-    shortened: excerpt.cut,
+    excerpt: repeats(about, title) ? "" : clip(about, EXCERPT_MOST),
     author: authorOf(source, entry, atom),
     at: published ?? updated,
     atKind: updated === null ? "published" : "updated",

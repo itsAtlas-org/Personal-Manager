@@ -16,7 +16,6 @@ const words = (name: string) => ({
   title: name,
   url: `https://pib.gov.in/${name}`,
   excerpt: "",
-  shortened: false,
   author: "",
 });
 
@@ -74,13 +73,12 @@ describe("mergeStories", () => {
   });
 
   it("takes the feed's time when it gives one, and keeps the excerpt when it gives none", () => {
-    const have = [kept("a", NOW, { timeKind: "seen", excerpt: "The start of", shortened: true })];
+    const have = [kept("a", NOW, { timeKind: "seen", excerpt: "The start of" })];
     const [story] = mergeStories(have, [listed("a", NOW - 3 * HOUR)], NOW + HOUR);
     expect(story).toMatchObject({
       time: NOW - 3 * HOUR,
       timeKind: "published",
       excerpt: "The start of",
-      shortened: true,
     });
   });
 

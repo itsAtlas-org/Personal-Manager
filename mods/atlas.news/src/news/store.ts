@@ -10,21 +10,23 @@
 //   story"), so when PM says that another window wrote first, it is made again on top of what is there
 //   now. A value that can't be read is left alone for good.
 // - A publisher is not asked more often than its feed is worth, nor twice at once.
-// - The AI model may cost money. News asks it by itself only once after it opens, when every feed is
-//   in, for the briefings that are due, and stops at the first failure.
+// - The AI model may cost money. News asks it by itself at most once a day for today's briefing and
+//   once in 7 days for the week's. It notes the try before it asks: a tab switch ends the page, and
+//   with it the answer, but not the cost.
 
 import { CODE, PmError, complete, getStored, setStored } from "../lib/pm";
 import {
   BRIEFING_LEAST,
   briefingRequest,
   briefingStories,
+  inThisSpan,
   makeBriefing,
-  writtenThisSpan,
 } from "./briefing";
 import { readBriefing } from "./briefingText";
-import { RETRY_LEAST, RETRY_MOST, fetchFeed, waitText } from "./fetchFeed";
+import { RETRY_LEAST, RETRY_MOST, failedText, fetchFeed, waitText } from "./fetchFeed";
 import { SOURCES } from "./sources";
 import {
+  NO_BRIEFINGS,
   NO_CACHE,
   NO_SETTINGS,
   SAVED_MOST,
@@ -37,6 +39,7 @@ import {
   writeSaved,
   writeSettings,
   type FeedCache,
+  type KeptBriefings,
   type Read,
 } from "./stored";
 import {
@@ -73,6 +76,8 @@ const REAL_CLOCK: StoreEnv = {
 const LOOK_EVERY = 5 * MINUTE;
 /** A feed read this recently is not read again by Refresh. */
 const JUST_READ = 2 * MINUTE;
+/** Nor is one whose site answered with an error this recently: arXiv allows one request in 3 seconds. */
+const JUST_FAILED = 10_000;
 /** Feeds read at a time. PM allows a mod 4 fetches at once. */
 const READ_AT_ONCE = 3;
 /** How often a change is made again because another window wrote first. */
@@ -98,10 +103,9 @@ type Change<T> = (value: T) => T;
 interface Shelf<T> {
   /** Read the key, and `show` what it holds. Never rejects. */
   open(): Promise<void>;
-  /** The key was read, so it may be written. */
-  isOpen(): boolean;
-  /** Store a change. It is ignored while the key isn't open. */
-  change(change: Change<T>): void;
+  /** Store a change, and tell what is stored with it in. Null when it couldn't be, or when the key
+   *  isn't open: only a key that was read may be written. Never rejects. */
+  change(change: Change<T>): Promise<T | null>;
 }
 
 interface ShelfOptions<T> {
@@ -115,15 +119,19 @@ interface ShelfOptions<T> {
    *  and the key is never written. */
   show(value: T | null, problem: string | null): void;
   /** Runs one write after another. */
-  queue(job: () => Promise<void>): void;
+  queue: Queue;
 }
+
+/** Null when the job threw. */
+type Queue = <R>(job: () => Promise<R>) => Promise<R | null>;
 
 /** One key of PM's storage, and the changes that are not in it yet. */
 function shelf<T>({ key, empty, read, write, show, queue }: ShelfOptions<T>): Shelf<T> {
   let stored = empty;
   let open = false;
   let changes: Change<T>[] = [];
-  let queued = false;
+  /** The write that will take `changes` with it, once one is queued. */
+  let next: Promise<T | null> | null = null;
 
   const made = (list: readonly Change<T>[]): T =>
     list.reduce((value, change) => change(value), stored);
@@ -134,9 +142,9 @@ function shelf<T>({ key, empty, read, write, show, queue }: ShelfOptions<T>): Sh
     stored = got.kind === "ok" ? got.value : empty;
   };
 
-  const flush = async () => {
-    queued = false;
-    if (!open) return;
+  const flush = async (): Promise<T | null> => {
+    next = null;
+    if (!open) return null;
     const mine = changes;
     changes = [];
     let problem = "";
@@ -146,7 +154,7 @@ function shelf<T>({ key, empty, read, write, show, queue }: ShelfOptions<T>): Sh
         await setStored(key, write(value));
         stored = value;
         if (tries > 0) show(made(changes), null);
-        return;
+        return value;
       } catch (error) {
         problem = reasonOf(error);
         if (!(error instanceof PmError) || error.code !== CODE.staleRevision) break;
@@ -160,6 +168,7 @@ function shelf<T>({ key, empty, read, write, show, queue }: ShelfOptions<T>): Sh
       }
     }
     show(open ? made(changes) : null, problem);
+    return null;
   };
 
   return {
@@ -171,13 +180,11 @@ function shelf<T>({ key, empty, read, write, show, queue }: ShelfOptions<T>): Sh
       }
       show(open ? stored : null, null);
     },
-    isOpen: () => open,
     change(change) {
-      if (!open) return;
+      if (!open) return Promise.resolve(null);
       changes.push(change);
-      if (queued) return;
-      queued = true;
-      queue(flush);
+      next ??= queue(flush);
+      return next;
     },
   };
 }
@@ -204,8 +211,6 @@ interface Desk {
   retryAt: number;
 }
 
-type Briefings = Record<Span, Briefing | null>;
-
 export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
   const { now, setTimer, clearTimer } = { ...REAL_CLOCK, ...env };
   const listeners = new Set<() => void>();
@@ -216,9 +221,11 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
   let arriving = true;
 
   /** Every write, one after the other. */
-  let writes: Promise<void> = Promise.resolve();
-  const queue = (job: () => Promise<void>) => {
-    writes = writes.then(job).catch(() => undefined);
+  let writes: Promise<unknown> = Promise.resolve();
+  const queue: Queue = (job) => {
+    const done = writes.then(job).catch(() => null);
+    writes = done;
+    return done;
   };
 
   const desks = SOURCES.map((source): Desk => {
@@ -236,6 +243,10 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
           desk.cache = cache;
           const until = waitOf(desk);
           if (until !== null) desk.error = waitText(source, until, now());
+          else if (cache.failedAt !== null && !longAgo(cache.failedAt, RETRY_LEAST)) {
+            desk.retryAt = cache.failedAt + RETRY_LEAST;
+            desk.error = failedText(source, desk.retryAt, now());
+          }
         },
         queue,
       }),
@@ -335,14 +346,15 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
     queue,
   });
 
-  const briefingsShelf = shelf<Briefings>({
+  const briefingsShelf = shelf<KeptBriefings>({
     key: "briefings",
-    empty: { day: null, week: null },
+    empty: NO_BRIEFINGS,
     read: (raw) => orNone(readBriefings(raw)),
     write: writeBriefings,
-    show: (briefings, problem) => {
+    show: (kept, problem) => {
       // A failed write says nothing here either, and the briefing just written stays on the page.
-      if (briefings !== null && problem === null) set({ briefings });
+      if (kept === null || problem !== null) return;
+      set({ briefings: { day: kept.day, week: kept.week } });
     },
     queue,
   });
@@ -350,20 +362,20 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
   function changeSettings(change: Change<Settings>) {
     if (!state.ready) return;
     if (state.locked.settings) return set({ notice: SETTINGS_LOCKED });
-    settingsShelf.change(change);
+    void settingsShelf.change(change);
     showSettings(change(state.settings), { notice: null });
   }
 
   function changeSaved(change: Change<readonly SavedStory[]>) {
     if (!state.ready) return;
     if (state.locked.saved) return set({ notice: SAVED_LOCKED });
-    savedShelf.change(change);
+    void savedShelf.change(change);
     set({ saved: change(state.saved), notice: null });
   }
 
   // --- reading feeds ---
 
-  // Both of these are stored, so either may have been noted by a clock that has since been put right.
+  // These times are stored, so each may have been noted by a clock that has since been put right.
 
   /** When the wait the publisher asked for is over, or null when there is none. A function
    *  declaration, because a desk's shelf asks too. */
@@ -373,14 +385,20 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
     return left > 0 && left <= RETRY_MOST ? waitUntil : null;
   }
 
-  /** It was last read at least `ms` ago, or never. */
-  const unreadFor = ({ cache: { checkedAt } }: Desk, ms: number) =>
-    checkedAt === null || Math.abs(now() - checkedAt) >= ms;
+  /** It was at least `ms` ago, or never. A function declaration for the same reason. */
+  function longAgo(at: number | null, ms: number): boolean {
+    return at === null || Math.abs(now() - at) >= ms;
+  }
 
   const isDue = (desk: Desk) =>
-    waitOf(desk) === null && now() >= desk.retryAt && unreadFor(desk, desk.source.freshFor);
+    waitOf(desk) === null &&
+    now() >= desk.retryAt &&
+    longAgo(desk.cache.checkedAt, desk.source.freshFor);
 
-  const mayRefresh = (desk: Desk) => waitOf(desk) === null && unreadFor(desk, JUST_READ);
+  const mayRefresh = (desk: Desk) =>
+    waitOf(desk) === null &&
+    longAgo(desk.cache.checkedAt, JUST_READ) &&
+    longAgo(desk.cache.failedAt, JUST_FAILED);
 
   /** Read what is kept for the sources now on, once each, and then the feeds that are due. */
   async function follow(): Promise<void> {
@@ -426,12 +444,15 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
     if (life !== "open") return;
     const keep = (cache: FeedCache) => {
       desk.cache = cache;
-      desk.shelf.change(() => cache);
+      void desk.shelf.change(() => cache);
     };
     desk.busy = null;
     if (got.kind === "failed") {
       desk.error = got.text;
       desk.retryAt = now() + RETRY_LEAST;
+      // Not when PM couldn't reach the site: that is no fault of its own, and may be over at the next
+      // opening.
+      if (got.answered) keep({ ...desk.cache, failedAt: now() });
     } else if (got.kind === "wait") {
       desk.error = waitText(desk.source, got.until, now());
       keep({ ...desk.cache, waitUntil: got.until });
@@ -469,7 +490,6 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
       const points = readBriefing(text, used, truncated);
       if (points.length > 0) {
         briefing = makeBriefing({
-          span,
           points,
           model,
           read: used.length,
@@ -489,27 +509,46 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
       set({ writing: null, briefingError: { span, text: problem } });
       return false;
     }
-    const written = briefing;
-    const add: Change<Briefings> = (kept) => ({ ...kept, [span]: written });
-    briefingsShelf.change(add);
-    set({ writing: null, briefings: add(state.briefings) });
+    const written = { [span]: briefing };
+    void briefingsShelf.change((kept) => ({ ...kept, ...written }));
+    set({ writing: null, briefings: { ...state.briefings, ...written } });
     return true;
+  }
+
+  /** News may write a briefing by itself: it was told to, and the person hasn't just asked for one. */
+  const mayWrite = () =>
+    life === "open" &&
+    state.settings.briefings &&
+    state.settings.autoBriefings &&
+    state.writing === null;
+
+  /** Note that this span's briefing is about to be tried. False when it was tried already, here or in
+   *  another window, or when that can't be known or can't be stored: then the model isn't asked. */
+  async function noteTry(span: Span): Promise<boolean> {
+    const at = now();
+    let first = false;
+    // Made again on top of what another window wrote, so the last answer is the one that counts.
+    const kept = await briefingsShelf.change((was) => {
+      first = !inThisSpan(was.tried[span], span, at);
+      return first ? { ...was, tried: { ...was.tried, [span]: at } } : was;
+    });
+    return kept !== null && first;
   }
 
   /** News has opened and the last of its feeds is in: write the briefings that are due, if it was told
    *  to. Only then, because the person was told that it happens when they open News. */
   async function writeDue(): Promise<void> {
     if (!arriving || desks.some((desk) => desk.busy !== null)) return;
+    const readable = desks.filter((desk) => desk.source.briefings && isOn(desk));
+    // None could be read, so there is only yesterday's news to sum up: wait for a round that can.
+    if (readable.length > 0 && readable.every((desk) => desk.error !== null)) return;
     arriving = false;
-    // Without the stored ones it can't be known what was written today.
-    if (!briefingsShelf.isOpen()) return;
     for (const span of SPANS) {
-      const { settings, stories, briefings, writing } = state;
-      if (life !== "open" || !settings.briefings || !settings.autoBriefings) return;
-      // The person asked for one meanwhile.
-      if (writing !== null) return;
-      if (writtenThisSpan(briefings[span], span, now())) continue;
-      if (briefingStories(stories, span, now()).length < BRIEFING_LEAST) continue;
+      if (!mayWrite()) return;
+      if (inThisSpan(state.briefings[span]?.writtenAt, span, now())) continue;
+      if (briefingStories(state.stories, span, now()).length < BRIEFING_LEAST) continue;
+      // Tried, and nothing came of it: then the week's isn't tried on that day either.
+      if (!(await noteTry(span)) || !mayWrite()) return;
       if (!(await write(span))) return;
     }
   }
@@ -597,7 +636,7 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
 
     async idle() {
       // What is being stored can be followed by more of it.
-      let seen: Promise<void>;
+      let seen: Promise<unknown>;
       do {
         seen = writes;
         await seen;

@@ -56,7 +56,6 @@ describe("a story", () => {
       title: "The town\u2019s new bridge & road",
       url: `${HOST}/2026/bridge/`,
       excerpt: "It opened today. Cars & carts cross.",
-      shortened: false,
       author: "Sample Writer, Second Writer",
       at: Date.UTC(2026, 11, 24, 5),
       atKind: "published",
@@ -77,7 +76,6 @@ describe("a story", () => {
       title: "Rates <b> explained",
       url: `${HOST}/rates`,
       excerpt: "New rates.",
-      shortened: false,
       author: "Sample Office",
       at: Date.UTC(2026, 11, 24, 14, 0, 3),
       atKind: "updated",
@@ -198,10 +196,9 @@ describe("the time", () => {
 });
 
 describe("the excerpt and the author", () => {
-  it("keeps the start of a long description and says so", () => {
+  it("keeps the start of a long description, and ends it with the mark for more", () => {
     const words = "word ".repeat(200);
     const long = one(WEB, rss(item(`<description>${words}</description>`)));
-    expect(long.shortened).toBe(true);
     expect(long.excerpt.length).toBeLessThanOrEqual(280);
     expect(long.excerpt).toMatch(/^word( word)+\u2026$/);
   });
@@ -217,7 +214,7 @@ describe("the excerpt and the author", () => {
 
   it("is empty for a newsletter's issue", () => {
     const story = one(ISSUES, rss(item("<description>What the issue holds</description>")));
-    expect(story).toMatchObject({ excerpt: "", shortened: false });
+    expect(story.excerpt).toBe("");
   });
 
   it("cuts a title and an author that go on and on", () => {
@@ -229,6 +226,12 @@ describe("the excerpt and the author", () => {
     expect(story.author.length).toBeLessThanOrEqual(120);
   });
 
+  it("names no author for a newsletter, which only gives its own name again", () => {
+    const by = "<dc:creator>TLDR</dc:creator>";
+    expect(one(ISSUES, rss(item(by))).author).toBe("");
+    expect(one(WEB, rss(item(by))).author).toBe("TLDR");
+  });
+
   it("never shows an email address as the author", () => {
     const author = (rest: string) => one(WEB, rss(item(rest))).author;
     expect(author("<author>desk@example.org (Sample Desk)</author>")).toBe("");
@@ -238,6 +241,11 @@ describe("the excerpt and the author", () => {
   it("has nothing in it that hides or turns text round", () => {
     const story = one(WEB, rss(item("<description>a&#8238;b&amp;#8238;c&#0;d</description>")));
     expect(story.excerpt).toBe("abcd");
+  });
+
+  it("drops a story whose title has nothing in it to see", () => {
+    const unseen = ["&#8203;", "&#x2060;", "&#xad;", "&#xE0041;"];
+    expect(stories(WEB, rss(...unseen.map((title, i) => item("", `/${i}`, title))))).toEqual([]);
   });
 });
 

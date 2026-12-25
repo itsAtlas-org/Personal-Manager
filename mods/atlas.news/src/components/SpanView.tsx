@@ -45,14 +45,19 @@ export function SpanView({
     [stories, span, now, topic],
   );
   const savedIds = useMemo(() => new Set(saved.map((s) => s.id)), [saved]);
+  // A briefing covers every topic, so it stands aside when the page is down to one.
+  const briefed = settings.briefings && topic === "all";
+  const briefing = briefed ? briefings[span] : null;
   const shown = useMemo(
     () =>
-      new Set<SourceId>(
-        sections.flatMap((section) =>
+      new Set<SourceId>([
+        ...sections.flatMap((section) =>
           section.groups.flatMap((g) => [g.lead.source, ...g.others.map((o) => o.source)]),
         ),
-      ),
-    [sections],
+        // A briefing can outlast the stories it was written from.
+        ...(briefing?.points ?? []).flatMap((point) => point.refs.map((ref) => ref.source)),
+      ]),
+    [sections, briefing],
   );
   const on = settings.sources.filter((id) => topic === "all" || sourceOf(id).topic === topic);
   const failed = on.filter((id) => state.sources[id].error !== null);
@@ -63,8 +68,7 @@ export function SpanView({
 
   return (
     <div className="space-y-8">
-      {/* A briefing covers every topic, so it stands aside when the page is down to one. */}
-      {settings.briefings && topic === "all" && (sections.length > 0 || briefings[span]) && (
+      {briefed && (sections.length > 0 || briefing) && (
         <BriefingPanel store={store} state={state} span={span} now={now} />
       )}
       {sections.length === 0 ? (
@@ -96,9 +100,9 @@ export function SpanView({
               action={saveButton}
             />
           ))}
-          <Credits shown={shown} />
         </>
       )}
+      <Credits shown={shown} excerpts={sections.length > 0} />
     </div>
   );
 }
@@ -204,6 +208,21 @@ function Nothing({
     );
   }
 
+  // Not read yet and nothing wrong counts as being read: it is next in line.
+  const waiting = on.filter((id) => {
+    const { loading, checkedAt, error } = state.sources[id];
+    return loading || (checkedAt === null && error === null);
+  });
+  const about = topic === "all" ? "" : ` on ${topicLabel(topic)}`;
+  if (waiting.length > 0) {
+    const names = listOf(waiting.map((id) => sourceOf(id).name));
+    return on.every((id) => state.sources[id].checkedAt === null) ? (
+      <Empty title="Fetching your first stories…">Reading {names}.</Empty>
+    ) : (
+      <Empty title={`Nothing${about} ${LAST[span]} so far.`}>Still reading {names}.</Empty>
+    );
+  }
+
   const errors = on.map((id) => state.sources[id].error).filter((e) => e !== null);
   if (errors.length === on.length) {
     return (
@@ -220,25 +239,6 @@ function Nothing({
             {error}
           </span>
         ))}
-      </Empty>
-    );
-  }
-
-  // Not read yet and nothing wrong counts as being read: it is next in line.
-  const waiting = on.filter((id) => {
-    const { loading, checkedAt, error } = state.sources[id];
-    return loading || (checkedAt === null && error === null);
-  });
-  const about = topic === "all" ? "" : ` on ${topicLabel(topic)}`;
-  if (waiting.length > 0) {
-    const names = listOf(waiting.map((id) => sourceOf(id).name));
-    return on.every((id) => state.sources[id].checkedAt === null) ? (
-      <Empty title="Fetching your first stories…" live>
-        Reading {names}.
-      </Empty>
-    ) : (
-      <Empty title={`Nothing${about} ${LAST[span]} so far.`} live>
-        Still reading {names}.
       </Empty>
     );
   }
@@ -261,21 +261,19 @@ function Nothing({
   );
 }
 
+/** A status throughout, so that a screen reader is told how the reading goes and how it ended. */
 function Empty({
   title,
-  live,
   action,
   children,
 }: {
   title: string;
-  /** Something is under way, so a screen reader is told as it changes. */
-  live?: boolean;
   action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className="space-y-3 py-6">
-      <div role={live ? "status" : undefined} className="space-y-1 break-words">
+      <div role="status" className="space-y-1 break-words">
         <p className="font-head text-lg font-semibold text-ink">{title}</p>
         <p className="text-sm leading-relaxed text-ink3">{children}</p>
       </div>

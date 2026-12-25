@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // A stand-in for the news store, for tests of what the person sees: it starts from any state, notes
-// what the page asked for, and changes only what the page needs to see change (the switches and the
-// saved stories). Its stories are invented. Ships nowhere: only tests import it.
+// what the page asked for, and changes only what the page needs to see change (the switches, the saved
+// stories and that Refresh has begun). Its stories are invented. Ships nowhere: only tests import it.
 
 import { SOURCES, sourceOf } from "../news/sources";
 import {
@@ -36,7 +36,6 @@ export function fakeStory(
     title,
     url,
     excerpt: "",
-    shortened: false,
     author: "",
     time: Date.now() - hours * HOUR,
     timeKind: "published",
@@ -109,7 +108,14 @@ export function fakeStore(change: Partial<NewsState> = {}): FakeStore {
       asked.push(["setAutoBriefings", autoBriefings]);
       choose({ autoBriefings });
     },
-    refresh: () => void asked.push(["refresh"]),
+    refresh: () => {
+      asked.push(["refresh"]);
+      const reading = state.settings.sources.map((id) => [
+        id,
+        { ...state.sources[id], loading: true },
+      ]);
+      set({ sources: { ...state.sources, ...Object.fromEntries(reading) } });
+    },
     save: (story) => {
       asked.push(["save", story.id]);
       const { sourceName = sourceOf(story.source).name } = story as Partial<SavedStory>;

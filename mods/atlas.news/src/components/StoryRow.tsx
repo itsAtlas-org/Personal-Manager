@@ -53,7 +53,8 @@ export function StoryRow({
             <>
               <span className="text-ink2">{source}</span>
               {story.author !== "" && ` · ${story.author}`}
-              {` · ${whenText(story, now)}`}
+              {" · "}
+              <span className="whitespace-nowrap">{whenText(story, now)}</span>
             </>
           )}
         </p>

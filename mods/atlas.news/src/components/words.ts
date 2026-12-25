@@ -39,7 +39,7 @@ export const BRIEFING_SOURCES = listOf(BRIEFED);
 export const ANY_BRIEFING_SOURCE = listOf(BRIEFED, "or");
 
 /** Who writes a briefing and from what, wherever briefings are turned on. */
-export const ABOUT_BRIEFINGS = `Written by the AI model you've set in PM, from ${BRIEFING_SOURCES} only.`;
+export const ABOUT_BRIEFINGS = `Written by your Background model (Settings > AI & Models), from ${BRIEFING_SOURCES} only.`;
 
 /** The stored choices can't be used: another version wrote them, or PM wouldn't hand them over. */
 export const SETTINGS_LOCKED =

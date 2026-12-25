@@ -4,7 +4,7 @@
 
 // Saved: what is kept shows even when its source is gone, and a story taken out by mistake comes back.
 
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SavedStory, SourceId } from "../news/types";
 import { fakeStore, fakeStory } from "./fakeStore";
@@ -54,6 +54,18 @@ describe("Saved", () => {
     fireEvent.click(button("Today"));
     fireEvent.click(button("Saved"));
     expect(headlines()).toEqual(["From a source that is gone", "Saved last"]);
+  });
+
+  it("tells a screen reader of every story taken out, not only of the first", () => {
+    open();
+    const status = within(screen.getByRole("main")).getByRole("status");
+    const said = saved.map(({ title }) => {
+      fireEvent.click(button(`Remove: ${title}`));
+      return status.firstChild;
+    });
+    // The same words each time, so only new text in the region is heard.
+    expect(new Set(said).size).toBe(saved.length);
+    expect(status.textContent).toBe("Removed. Press again to undo.");
   });
 
   it("says how to save when nothing is, and why there is nothing when it can't be read", () => {

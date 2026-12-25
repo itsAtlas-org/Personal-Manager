@@ -35,7 +35,7 @@ export const SOURCES: readonly Source[] = [
     takeMost: 40,
     freshFor: HOUR,
     briefings: true,
-    credit: "By Global Voices and its authors, under CC BY 3.0.",
+    credit: "By Global Voices and its authors, under CC BY 3.0 unless the story says otherwise.",
     terms: {
       label: "Creative Commons Attribution 3.0",
       url: "https://creativecommons.org/licenses/by/3.0/",
@@ -108,7 +108,8 @@ export const SOURCES: readonly Source[] = [
     takeMost: 40,
     freshFor: 2 * HOUR,
     briefings: true,
-    credit: "By the Electronic Frontier Foundation, under CC BY 4.0.",
+    credit:
+      "By the Electronic Frontier Foundation, under CC BY 4.0 unless the story says otherwise.",
     terms: {
       label: "Creative Commons Attribution 4.0",
       url: "https://creativecommons.org/licenses/by/4.0/",

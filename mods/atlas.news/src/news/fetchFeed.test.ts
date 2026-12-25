@@ -26,7 +26,6 @@ function story(source: SourceId, url: string, more: Partial<Story> = {}): Story 
     title: "A bridge opens",
     url,
     excerpt: "",
-    shortened: false,
     author: "",
     time: NOW - HOUR,
     timeKind: "published",
@@ -39,6 +38,7 @@ const kept = (stories: Story[], more: Partial<FeedCache> = {}): FeedCache => ({
   lastModified: "Thu, 24 Dec 2026 10:00:00 GMT",
   checkedAt: NOW - 2 * HOUR,
   waitUntil: null,
+  failedAt: null,
   stories,
   ...more,
 });
@@ -97,9 +97,10 @@ describe("a feed with nothing new", () => {
 
   it("keeps the stories and the marks, and counts as read now", async () => {
     // The wait it once asked for is over, or it would not have been read.
-    const have = kept([story("global-voices", URL_A)], { waitUntil: NOW - MINUTE });
+    const over = { waitUntil: NOW - MINUTE, failedAt: NOW - HOUR };
+    const have = kept([story("global-voices", URL_A)], over);
     const { got } = await reading(unchanged, have);
-    expect(cacheOf(got)).toEqual({ ...have, checkedAt: NOW, waitUntil: null });
+    expect(cacheOf(got)).toEqual({ ...have, checkedAt: NOW, waitUntil: null, failedAt: null });
   });
 
   it("lets go of a dated story that is too old, but not of an undated one the feed still lists", async () => {
@@ -146,6 +147,9 @@ describe("a publisher that is busy", () => {
     ["less than the least", busy("5"), NOW + RETRY_LEAST],
     ["a date gone by", busy("Thu, 24 Dec 2020 10:00:00 GMT"), NOW + RETRY_LEAST],
     ["longer than the most", busy("999999999"), NOW + RETRY_MOST],
+    // Too many requests is a request to wait in itself.
+    ["no time at all", { status: 429, headers: {}, bodyText: "" }, NOW + RETRY_LEAST],
+    ["nothing that can be read", busy("soon"), NOW + RETRY_LEAST],
   ])("is given the time it asks for: %s", async (_name, answer, until) => {
     const { got } = await reading(answer);
     expect(got).toEqual({ kind: "wait", until });
@@ -158,38 +162,47 @@ describe("a publisher that is busy", () => {
     expect(waitText(voices, NOW + DAY, NOW)).toMatch(/ on \d\d-\d\d(-\d{4})?\.$/);
   });
 
-  it("without a time that can be read it is an error like any other", async () => {
-    for (const answer of [busy("soon"), { status: 429, headers: {}, bodyText: "" }]) {
+  it("is an error like any other when it is down and doesn't say for how long", async () => {
+    for (const answer of [busy("soon", 503), { status: 503, headers: {}, bodyText: "" }]) {
       const { got } = await reading(answer);
       expect(got).toEqual({
         kind: "failed",
-        text: "Global Voices answered with an error (429).",
+        text: "Global Voices answered with an error (503).",
+        answered: true,
       });
     }
   });
 });
 
-describe("what goes wrong is one sentence", () => {
+describe("what goes wrong is one sentence, and whether the site had a part in it", () => {
   it.each([
     [
       "an error",
       { status: 500, headers: {}, bodyText: rss([]) },
       "GOV.UK answered with an error (500).",
+      true,
     ],
-    ["a web page", page("<!doctype html><p>Hello</p>"), "GOV.UK sent something News can't read."],
-    ["nothing", page(""), "GOV.UK sent something News can't read."],
+    [
+      "a web page",
+      page("<!doctype html><p>Hello</p>"),
+      "GOV.UK sent something News can't read.",
+      true,
+    ],
+    ["nothing", page(""), "GOV.UK sent something News can't read.", true],
     [
       "PM's refusal",
       refuse("MOD-6004", "PM couldn't reach that website in time."),
       "PM couldn't reach that website in time.",
+      false,
     ],
     [
       "no answer PM would give",
       { odd: true },
       "PM's answer to net.fetch wasn't what News expected.",
+      false,
     ],
-  ])("%s", async (_name, answer, text) => {
+  ])("%s", async (_name, answer, text, answered) => {
     const { got } = await reading(answer, NO_CACHE, sourceOf("gov-uk"));
-    expect(got).toEqual({ kind: "failed", text });
+    expect(got).toEqual({ kind: "failed", text, answered });
   });
 });

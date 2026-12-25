@@ -13,7 +13,10 @@
   "authors": ["Bobby Yu"],
   "licence": "AGPL-3.0-or-later",
   "permissions": [
-    { "id": "storage", "why": "Keeps your choices, your saved stories and the last week of news." },
+    {
+      "id": "storage",
+      "why": "Keeps your choices, your saved stories, the last week of news and your latest briefings."
+    },
     { "id": "ui.tab", "why": "Shows the news in its own tab." },
     { "id": "internet", "why": "Reads each publisher's news feed, straight from its own site." },
     { "id": "links", "why": "Opens a story in your browser when you click it." },
@@ -33,12 +36,12 @@
       {
         "id": "news-views",
         "title": "Today, This week and Saved",
-        "body": "Today shows what the last 24 hours brought and This week the last 7 days, in sections by topic. Each section starts with a few stories from each source you follow; Show more opens the rest. The buttons under the views narrow the page to one topic.\nClick a headline to read the story on the publisher's own site, in your browser. When more than one source covers the same story, it is shown once, with the other sources under it.\nSave keeps a story after the week is over. Saved stories are part of your vault, so they travel with a backup."
+        "body": "Today shows what the last 24 hours brought and This week the last 7 days, in sections by topic. Each section starts with a few stories from each source you follow; Show more opens the rest. The buttons under the views narrow the page to one topic.\nClick a headline to read the story on the publisher's own site, in your browser. When the headlines of two sources are nearly the same, the story is shown once, with the other source under it.\nSave keeps a story after the week is over. Saved stories are part of your vault, so they travel with a backup."
       },
       {
         "id": "news-refresh",
         "title": "When the news is fetched",
-        "body": "News reads each source you follow when you open this tab, and again from time to time while it stays open: every hour for most sources, every 2 hours for TLDR and EFF, and every 6 hours for arXiv, which publishes one list a day. Closing the tab stops it. Refresh asks sooner.\nPM asks each publisher's own site for its public feed. No account is used and nothing about you is sent, though a site can see your internet address, as it does when you open it in a browser."
+        "body": "When you open this tab, News reads each source you follow that is due, and again while you stay on it: every 2 hours for TLDR and EFF, every 6 hours for arXiv, which publishes one list a day, and every hour for the others. Going to another part of PM stops it. Refresh asks sooner, but not within 2 minutes of the last reading or while a site has asked News to wait.\nA feed lists only its newest stories, so News can miss some that came out while you were away.\nPM asks each publisher's own site for its public feed. No account is used and nothing about you is sent, though a site can see your internet address, as it does when you open it in a browser."
       },
       {
         "id": "news-sources",
@@ -48,7 +51,7 @@
       {
         "id": "news-briefing",
         "title": "AI briefings",
-        "body": "A briefing sums up the last day or week in a few lines, and each line links to the stories it came from. It is written by the AI model you chose in PM, so it can be wrong: open the story before you rely on it.\nThe model is given headlines and short summaries from Global Voices, GOV.UK, EFF and arXiv, the sources whose licences allow it. Stories from Press Information Bureau and TLDR are never sent to it.\nBriefings are off until you turn them on, when you first choose your topics or later under Sources. You can write one when you want it, or have News write one a day and one a week by itself when you open this tab. If your model is a paid one, each briefing costs a little."
+        "body": "A briefing sums up the last day or week in a few lines, and each line links to the stories it came from. It is written by your Background model (Settings > AI & Models), so it can be wrong: open the story before you rely on it.\nThe model is given headlines and short summaries from Global Voices, GOV.UK, EFF and arXiv, the sources whose licences allow it. Stories from Press Information Bureau and TLDR are never sent to it.\nBriefings are off until you turn them on, when you first choose your topics or later under Sources. You can write one when you want it, or have News write them by itself when you open this tab: it tries at most once a day for today's and once in 7 days for the week's. If your model is a paid one, each try can cost a little, even when no briefing comes of it."
       }
     ]
   },

@@ -82,7 +82,7 @@ export function SourcesView({
           {settings.briefings && (
             <SwitchRow
               label="Write them by themselves when I open News"
-              about="At most one a day and one a week. If your model is a paid one, each costs a little."
+              about="News tries at most once a day for today's and once in 7 days for the week's. If your model is a paid one, each try can cost a little, even when no briefing comes of it."
               checked={settings.autoBriefings}
               disabled={locked.settings}
               onChange={(on) => store.setAutoBriefings(on)}

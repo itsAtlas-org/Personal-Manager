@@ -17,7 +17,6 @@ const story = (source: SourceId, title: string, time = NOW): Story => ({
   title,
   url: `https://example.org/${made}`,
   excerpt: "",
-  shortened: false,
   author: "",
   time,
   timeKind: "published",
@@ -42,16 +41,19 @@ describe("groupStories", () => {
     ]);
   });
 
-  it("sees past case, accents, punctuation, plurals and small words", () => {
-    expect(
-      alike(
-        "Café owners' strike: Malmö harbour closed",
-        "MALMO HARBOUR CLOSED by a cafe owner strike",
-      ),
-    ).toBe(true);
-    expect(
-      alike("City\u2019s libraries reopen after storm", "Library in the city reopens after storms"),
-    ).toBe(true);
+  // Three words each, so every one of them has to match.
+  it.each([
+    ["case", "Harbour Strike ENDS", "harbour strike ends"],
+    ["accents", "Café owner strike", "Cafe owner strike"],
+    ["punctuation", "Harbour: strike, ends!", "Harbour strike ends"],
+    ["small words", "The harbour strike ends", "Harbour strike ends for now"],
+    ["a plural", "Harbour strikes end", "Harbour strike ends"],
+    ["a plural in -ies", "Library budget fight", "Libraries budget fight"],
+    ["a plural in -es", "Tax protest grows", "Taxes protest grows"],
+    ["whose it is", "Lagos\u2019s harbour strike", "Lagos harbour strike"],
+    ["an apostrophe in a name", "O\u2019Neill harbour strike", "ONeill harbour strike"],
+  ])("sees past %s", (_, a, b) => {
+    expect(alike(a, b)).toBe(true);
   });
 
   it("works for titles in other scripts", () => {

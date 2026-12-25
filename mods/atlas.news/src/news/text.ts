@@ -167,10 +167,12 @@ export function htmlToText(html: string): string {
   return decodeEntities(parts.join(""), HTML_NAMES);
 }
 
-/** Characters a reader can't see that could still change what they see: controls (tabs and line ends
- *  aside, which are spaces), the marks that turn text's direction round, and halves of characters. */
+/** Characters a reader can't see that could still change what they see, or say something only an AI
+ *  model reads: controls (tabs and line ends aside, which are spaces), the marks that turn text's
+ *  direction round, halves of characters, marks of no width, and the hidden copies of ASCII from
+ *  U+E0000 (without those the flags of England, Scotland and Wales are plain black). */
 const UNSEEN =
-  /(?![\t\n\v\f\r\u0085])[\p{Cc}\p{Cs}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu;
+  /(?![\t\n\v\f\r\u0085])[\p{Cc}\p{Cs}\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{e0000}-\u{e007f}]/gu;
 
 /** One line of ordinary text. The joiners U+200C and U+200D stay: emoji and Indian scripts are
  *  written with them. */
@@ -182,8 +184,8 @@ export function plain(text: string): string {
 }
 
 /** `text` in at most `most` characters: whole, or its first words and "…". */
-export function clip(text: string, most: number): { text: string; cut: boolean } {
-  if (text.length <= most) return { text, cut: false };
+export function clip(text: string, most: number): string {
+  if (text.length <= most) return text;
   const room = most - 1;
   let end = text.lastIndexOf(" ", room);
   // One very long word, or a script written without spaces: cut inside it, but not inside a character.
@@ -191,5 +193,5 @@ export function clip(text: string, most: number): { text: string; cut: boolean }
     end = room;
     if (/[\ud800-\udbff]/.test(text.charAt(end - 1))) end--;
   }
-  return { text: text.slice(0, end).replace(/[\s,;:.]+$/, "") + "\u2026", cut: true };
+  return text.slice(0, end).replace(/[\s,;:.]+$/, "") + "\u2026";
 }

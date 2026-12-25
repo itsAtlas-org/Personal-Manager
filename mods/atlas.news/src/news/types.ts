@@ -55,8 +55,6 @@ export interface FeedStory {
   url: string;
   /** The publisher's own summary or the start of the article, as plain text; "" when it gave none. */
   excerpt: string;
-  /** The excerpt is only the start of what the feed held. */
-  shortened: boolean;
   /** Who wrote it, "" when the feed doesn't say. */
   author: string;
   /** When the feed says it was published or updated (epoch ms), or null when it doesn't say. */
@@ -75,6 +73,7 @@ export interface Story extends Omit<FeedStory, "at" | "atKind"> {
 /** A story the person saved. It names its source itself, so it outlives the catalogue's entry. */
 export interface SavedStory extends Story {
   sourceName: string;
+  /** Shown nowhere yet. It is kept because it can't be worked out later. */
   savedAt: number;
 }
 
@@ -95,7 +94,7 @@ export interface Settings {
   sources: SourceId[];
   /** AI briefings are wanted (off until turned on). */
   briefings: boolean;
-  /** Write one by itself when News opens and none was written today (this week). */
+  /** Write one by itself when News opens and none was written or tried today (this week). */
   autoBriefings: boolean;
 }
 
@@ -114,7 +113,6 @@ export interface BriefingPoint {
 }
 
 export interface Briefing {
-  span: Span;
   writtenAt: number;
   /** The model PM says wrote it, "" when it doesn't say. */
   model: string;
@@ -166,7 +164,7 @@ export interface NewsStore {
   setSource(id: SourceId, on: boolean): void;
   setBriefings(on: boolean): void;
   setAutoBriefings(on: boolean): void;
-  /** Read the feeds now, except those read a moment ago. */
+  /** Read the feeds now, except those tried a moment ago. */
   refresh(): void;
   save(story: Story): void;
   unsave(id: string): void;

@@ -13,10 +13,13 @@ import { memoryPm, page, refuse, rss, type Answer, type MemoryPm } from "../test
 import { SOURCES, sourceOf } from "./sources";
 import { createNewsStore, storyKey } from "./store";
 import {
+  NO_BRIEFINGS,
   NO_CACHE,
   SAVED_MOST,
+  readBriefings,
   readCache,
   readSaved,
+  writeBriefings,
   writeCache,
   writeSaved,
   writeSettings,
@@ -30,6 +33,7 @@ import {
   type SavedStory,
   type Settings,
   type SourceId,
+  type Span,
   type Story,
 } from "./types";
 
@@ -92,6 +96,14 @@ async function open(
 
 const quiet = () => pm.quiet();
 
+/** Leave News for another part of PM and come back: PM waits for what is being stored, takes the page
+ *  down, and the next one finds what was kept. */
+async function reopen(answers: Record<string, Answer> = {}): Promise<void> {
+  await store.idle();
+  store.stop();
+  await open(Object.fromEntries([...pm.storage].map(([key, row]) => [key, row.value])), answers);
+}
+
 /** The sources whose feeds were asked for, in order. */
 const read = (): SourceId[] => pm.of("net.fetch").map((c) => askedSource(c.args));
 const titles = (state: NewsState = store.get()) => state.stories.map((s) => s.title);
@@ -136,7 +148,6 @@ function story(source: SourceId, title: string, time = START - HOUR): Story {
     title,
     url,
     excerpt: "",
-    shortened: false,
     author: "",
     time,
     timeKind: "published",
@@ -318,10 +329,18 @@ describe("a feed that fails", () => {
     expect(titles().sort()).toEqual(["A bridge opens", "A ferry returns"]);
   });
 
-  it("can be tried again at once by hand, but not when the publisher asked for time", async () => {
+  it("is tried again by hand after a moment, but not when the publisher asked for time", async () => {
     feeds["gov-uk"] = down;
     feeds.eff = { status: 429, headers: { "retry-after": "7200" }, bodyText: "" };
     await open({ settings: settings(["gov-uk", "eff"]) });
+    // arXiv may block those who ask twice in 3 seconds.
+    for (let press = 0; press < 5; press += 1) {
+      clock.now += 1000;
+      store.refresh();
+      await quiet();
+    }
+    expect(read()).toEqual(["gov-uk", "eff"]);
+    clock.now += 5000;
     store.refresh();
     await quiet();
     expect(read()).toEqual(["gov-uk", "eff", "gov-uk"]);
@@ -367,9 +386,46 @@ describe("a feed that fails", () => {
   });
 
   it("isn't kept waiting for years by a clock that ran far ahead", async () => {
-    const waiting = writeCache({ ...NO_CACHE, waitUntil: START + 300 * DAY });
+    const ahead = START + 300 * DAY;
+    const waiting = writeCache({ ...NO_CACHE, waitUntil: ahead, failedAt: ahead });
     await open({ settings: settings(["eff"]), [storyKey("eff")]: waiting });
     expect(read()).toEqual(["eff"]);
+  });
+
+  it.each([
+    ["an error", { status: 403, headers: {}, bodyText: "" }],
+    ["too many requests, with no time", { status: 429, headers: {}, bodyText: "" }],
+  ])("isn't asked again at every opening: %s", async (_name, answer) => {
+    feeds.eff = answer;
+    const seed = cache([story("eff", "A right is upheld")], START - 3 * HOUR);
+    await open({ settings: settings(["eff"]), [storyKey("eff")]: seed });
+    expect(read()).toEqual(["eff"]);
+    for (let opening = 0; opening < 7; opening += 1) {
+      clock.now += 2 * MINUTE;
+      await reopen();
+      expect(read()).toEqual([]);
+      expect(titles()).toEqual(["A right is upheld"]);
+      expect(store.get().sources.eff.error).toMatch(/^EFF .* after \d[^-]*\.$/);
+    }
+    // The page is open when the 15 minutes are up.
+    feeds.eff = feedOf("eff", "A form gets shorter");
+    clock.advance(5 * MINUTE);
+    await quiet();
+    expect(read()).toEqual(["eff"]);
+    expect(store.get().sources.eff.error).toBeNull();
+    await reopen();
+    expect(store.get().sources.eff.error).toBeNull();
+  });
+
+  it("is asked again at the next opening, or by hand at once, when PM couldn't reach it", async () => {
+    feeds.eff = refuse("MOD-6004", "PM couldn't reach that website in time.");
+    await open({ settings: settings(["eff"]) });
+    store.refresh();
+    await quiet();
+    expect(read()).toEqual(["eff", "eff"]);
+    feeds.eff = feedOf("eff", "A right is upheld");
+    await reopen();
+    expect(titles()).toEqual(["A right is upheld"]);
   });
 });
 
@@ -390,6 +446,20 @@ describe("turning a source off", () => {
     // Its kept stories are there again the moment it is back on.
     store.setSource("gov-uk", true);
     expect(titles()).toEqual(["A bridge opens"]);
+  });
+
+  it("and on again while it is being read: its site isn't asked twice at once", async () => {
+    const { answer, give } = later();
+    feeds["gov-uk"] = answer;
+    await open({ settings: settings(["gov-uk"]) });
+    store.setSource("gov-uk", false);
+    store.setSource("gov-uk", true);
+    await quiet();
+    expect(read()).toEqual(["gov-uk"]);
+    give(feedOf("gov-uk", "A bridge opens"));
+    await quiet();
+    expect(titles()).toEqual(["A bridge opens"]);
+    expect(read()).toEqual(["gov-uk"]);
   });
 
   it("while it waits its turn: it is never contacted", async () => {
@@ -572,7 +642,33 @@ describe("what can't be read is never written over", () => {
   });
 });
 
+it("news and briefings that can't be read can be made again, so they are written over", async () => {
+  feeds["gov-uk"] = feedOf("gov-uk", "A bridge opens", "A road closes", "A ferry returns");
+  const key = storyKey("gov-uk");
+  const auto = { briefings: true, autoBriefings: true };
+  await open(
+    { settings: settings(["gov-uk"], auto), [key]: { v: 9 }, briefings: { v: 9 } },
+    { "ai.complete": { text: "- A bridge opens. [1]" } },
+  );
+  expect(readCache(stored(key), sourceOf("gov-uk"))).toMatchObject({
+    value: { checkedAt: START, stories: [{}, {}, {}] },
+  });
+  expect(readBriefings(stored("briefings"))).toMatchObject({
+    value: { day: { writtenAt: START }, week: { writtenAt: START } },
+  });
+});
+
 describe("settings", () => {
+  it("whether News may ask the model by itself is kept, on and off", async () => {
+    await open({ settings: settings(["gov-uk"], { briefings: true }) });
+    for (const autoBriefings of [true, false]) {
+      store.setAutoBriefings(autoBriefings);
+      await quiet();
+      expect(store.get().settings.autoBriefings).toBe(autoBriefings);
+      expect(stored("settings")).toEqual(settings(["gov-uk"], { briefings: true, autoBriefings }));
+    }
+  });
+
   it("another window's choice is kept beside this one's, and its source is read here too", async () => {
     feeds.eff = feedOf("eff", "A right is upheld");
     await open({ settings: settings(["gov-uk"]) });
@@ -602,6 +698,11 @@ describe("briefings", () => {
   const reply = (text: string) => ({ text, truncated: false, model: "a/model" });
   const GOOD = reply("- Two bridges have opened. [1, 2]\n- A ferry is back. [3]");
   const three = () => feedOf("gov-uk", "A bridge opens", "Another bridge opens", "A ferry returns");
+  /** What the model was asked for, in order. */
+  const asked = (): Span[] =>
+    pm
+      .of("ai.complete")
+      .map((c) => (JSON.stringify(c.args).includes("from the last 24 hours") ? "day" : "week"));
 
   it("one is written from the stories, shown, and kept", async () => {
     feeds["gov-uk"] = three();
@@ -617,7 +718,6 @@ describe("briefings", () => {
     expect(pm.of("ai.complete")).toHaveLength(1);
     expect(store.get()).toMatchObject({ writing: null, briefingError: null });
     expect(store.get().briefings.day).toMatchObject({
-      span: "day",
       writtenAt: START,
       model: "a/model",
       read: 3,
@@ -627,7 +727,9 @@ describe("briefings", () => {
         { topic: "uk", refs: [{ title: "A ferry returns" }] },
       ],
     });
-    expect(stored("briefings")).toEqual({ v: 1, day: store.get().briefings.day, week: null });
+    // Asked for by hand, so it doesn't count as News's own try.
+    const { day } = store.get().briefings;
+    expect(stored("briefings")).toEqual({ v: 1, day, week: null, tried: {} });
   });
 
   it("when it fails the old one stays, and the page says why", async () => {
@@ -751,7 +853,7 @@ describe("briefings", () => {
       expect(store.get().briefings.day).not.toBeNull();
     });
 
-    it("a failure is not tried again until News is opened again", async () => {
+    it("a failure is said, and not tried again while News stays open", async () => {
       feeds["gov-uk"] = three();
       const no = refuse("MOD-5006", "The AI model didn't answer.");
       await open({ settings: settings(["gov-uk"], AUTO) }, { "ai.complete": no });
@@ -766,6 +868,116 @@ describe("briefings", () => {
       await quiet();
       expect(read().length).toBeGreaterThan(1);
       expect(pm.of("ai.complete")).toHaveLength(1);
+    });
+
+    it.each<[string, Answer]>([
+      ["the answer can't be used", reply("Here is the news. Two bridges have opened.")],
+      ["the person leaves before it is there", () => new Promise(() => undefined)],
+      ["PM refuses", refuse("MOD-5004", "PM has no AI model to answer with.")],
+    ])("one try, however often News is opened that day, when %s", async (_name, answer) => {
+      feeds["gov-uk"] = three();
+      await open({ settings: settings(["gov-uk"], AUTO) }, { "ai.complete": answer });
+      expect(asked()).toEqual(["day"]);
+      for (let opening = 0; opening < 9; opening += 1) {
+        clock.now += 5 * MINUTE;
+        await reopen({ "ai.complete": answer });
+        expect(asked()).toEqual([]);
+      }
+      // By hand it can be had at any time.
+      await reopen({ "ai.complete": GOOD });
+      store.writeBriefing("day");
+      await quiet();
+      expect(store.get().briefings.day?.points).toHaveLength(2);
+    });
+
+    it.each<[string, Partial<Record<Span, number>>, Span[]]>([
+      ["never", {}, ["day", "week"]],
+      ["earlier today, so the week's is left alone too", { day: START - HOUR }, []],
+      ["this very moment", { day: START }, []],
+      ["late last night", { day: START - 13 * HOUR }, ["day", "week"]],
+      ["less than 7 days ago", { week: START - 7 * DAY + 1 }, ["day"]],
+      ["7 days ago", { week: START - 7 * DAY }, ["day", "week"]],
+      [
+        "in the future, by a clock since put right",
+        { day: START + 300 * DAY, week: START + 300 * DAY },
+        ["day", "week"],
+      ],
+    ])("when News last tried: %s", async (_name, tried, spans) => {
+      feeds["gov-uk"] = three();
+      const briefings = writeBriefings({ ...NO_BRIEFINGS, tried });
+      await open({ settings: settings(["gov-uk"], AUTO), briefings }, { "ai.complete": GOOD });
+      expect(asked()).toEqual(spans);
+    });
+
+    it("the try is stored before the model is asked, and without that it isn't asked", async () => {
+      feeds["gov-uk"] = three();
+      const seen: unknown[] = [];
+      const answer = () => {
+        seen.push(stored("briefings"));
+        return GOOD;
+      };
+      const seed = { settings: settings(["gov-uk"], AUTO) };
+      await open(seed, { "ai.complete": answer });
+      expect(seen).toMatchObject([
+        { day: null, tried: { day: START } },
+        { day: { writtenAt: START }, week: null, tried: { day: START, week: START } },
+      ]);
+      store.stop();
+      const full = refuse("MOD-3003", "This mod's storage is full.");
+      await open(seed, { "ai.complete": answer, "storage.set": full });
+      expect(titles()).toHaveLength(3);
+      expect(asked()).toEqual([]);
+    });
+
+    it.each<[string, () => void, Span[]]>([
+      ["turns that off", () => store.setAutoBriefings(false), []],
+      ["asks for one by hand", () => store.writeBriefing("week"), ["week"]],
+    ])("not when the person %s while the try is being stored", async (_name, act, spans) => {
+      feeds["gov-uk"] = three();
+      const { answer, give } = later();
+      const set = ({ key }: { key: string }) => (key === "briefings" ? answer : { revision: 2 });
+      await open(
+        { settings: settings(["gov-uk"], AUTO) },
+        { "ai.complete": () => new Promise(() => undefined), "storage.set": set },
+      );
+      act();
+      give({ revision: 1 });
+      await quiet();
+      expect(asked()).toEqual(spans);
+    });
+
+    it("not when another window has just tried", async () => {
+      const { answer, give } = later();
+      feeds["gov-uk"] = answer;
+      await open({ settings: settings(["gov-uk"], AUTO) }, { "ai.complete": GOOD });
+      const theirs = writeBriefings({ ...NO_BRIEFINGS, tried: { day: START - MINUTE } });
+      pm.storage.set("briefings", { value: theirs, revision: 1 });
+      give(three());
+      await quiet();
+      expect(titles()).toHaveLength(3);
+      expect(asked()).toEqual([]);
+    });
+
+    it("not from yesterday's news when no source could be read, but once one can", async () => {
+      const old = ["One", "Two", "Three"].map((t) => story("gov-uk", t, START - 17 * HOUR));
+      const down = refuse("MOD-6004", "PM couldn't reach that website in time.");
+      feeds["gov-uk"] = down;
+      // PIB's text is never in a briefing, so that it can be read is no help.
+      feeds.pib = feedOf("pib", "A release");
+      await open(
+        {
+          settings: settings(["gov-uk", "pib"], AUTO),
+          [storyKey("gov-uk")]: cache(old, START - 16 * HOUR),
+        },
+        { "ai.complete": GOOD },
+      );
+      expect(titles()).toHaveLength(4);
+      expect(asked()).toEqual([]);
+      feeds["gov-uk"] = three();
+      clock.advance(15 * MINUTE);
+      await quiet();
+      expect(asked()).toEqual(["day", "week"]);
+      expect(store.get().briefings.day?.read).toBe(6);
     });
 
     it("too few stories is not a failure: nothing is asked and nothing is said", async () => {
@@ -787,7 +999,7 @@ describe("briefings", () => {
       give(GOOD);
       await quiet();
       expect(pm.of("ai.complete")).toHaveLength(1);
-      expect(store.get().briefings).toMatchObject({ day: null, week: { span: "week" } });
+      expect(store.get().briefings).toMatchObject({ day: null, week: { read: 3 } });
     });
 
     it("not the week's, when briefings are turned off while today's is being written", async () => {

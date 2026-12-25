@@ -7,7 +7,7 @@
 
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { DAY, type Briefing, type NewsState } from "../news/types";
+import { DAY, type Briefing, type NewsState, type SourceId } from "../news/types";
 import { fakeStore, fakeStory } from "./fakeStore";
 import { button, renderNews, sections } from "./testRender";
 
@@ -20,7 +20,6 @@ const STORIES = [
   fakeStory("pib", "A release", 3),
 ];
 const written = (more: Partial<Briefing> = {}): Briefing => ({
-  span: "day",
   writtenAt: Date.now(),
   model: "example-model",
   read: 23,
@@ -58,11 +57,10 @@ describe("the briefing panel", () => {
     fireEvent.click(write);
     expect(store.asked).toEqual([["writeBriefing", "week"]]);
     act(() => store.set({ writing: "week" }));
-    expect(said()).toMatch(/^Writing this week's briefing\./);
+    expect(said()).toMatch(/^Writing this week's briefing\. .* Stay in News until it is ready/);
     fireEvent.click(button("Writing…"));
     expect(store.asked).toHaveLength(1);
-    const week = written({ span: "week" });
-    act(() => store.set({ writing: null, briefings: { day: null, week } }));
+    act(() => store.set({ writing: null, briefings: { day: null, week: written() } }));
     expect(said()).toBe("This week's briefing is ready.");
     expect(document.activeElement).toBe(button("Write again"));
   });
@@ -74,6 +72,31 @@ describe("the briefing panel", () => {
     expect(panel().textContent).toContain(
       "needs at least 3 stories from Global Voices, GOV.UK, EFF or arXiv in the last 24 hours. There are 2 now.",
     );
+  });
+
+  it("doesn't suggest that waiting helps when no source a briefing is written from is on", () => {
+    const settings = { ...on, sources: ["pib", "tldr-tech"] as SourceId[] };
+    renderNews(withBriefings({ settings, stories: [STORIES[3]] }));
+    expect(button("Write today's briefing")).toHaveProperty("disabled", true);
+    expect(panel().textContent).toContain(
+      "written from Global Voices, GOV.UK, EFF or arXiv, and none of them is on. Turn one on under Sources.",
+    );
+    expect(panel().textContent).not.toContain("at least 3 stories");
+  });
+
+  it("credits the sources it was written from, also when their stories have left the page", () => {
+    const briefings = { day: written(), week: null };
+    const store = withBriefings({ briefings, stories: [STORIES[3]] });
+    renderNews(store);
+    const credits = () => screen.getByRole("contentinfo").textContent;
+    expect(credits()).toMatch(/Open Government Licence v3\.0.*PIB copyright policy.*CC BY 4\.0/);
+    expect(credits()).toContain("The text under a headline");
+    act(() => store.set({ stories: [] }));
+    expect(credits()).toMatch(/Open Government Licence v3\.0.*CC BY 4\.0/);
+    expect(credits()).not.toContain("The text under a headline");
+    // Without the briefing there is nothing to credit.
+    act(() => store.setBriefings(false));
+    expect(screen.queryByRole("contentinfo")).toBeNull();
   });
 
   it("shows each point with its topic and its stories, and says who wrote it and that it can be wrong", () => {
@@ -108,12 +131,15 @@ describe("the briefing panel", () => {
   it("keeps the old briefing when writing a new one failed, in the view it failed in", () => {
     const briefings = {
       day: written(),
-      week: written({ span: "week", writtenAt: Date.now() - DAY }),
+      week: written({ writtenAt: Date.now() - DAY }),
     };
     const briefingError = { span: "day" as const, text: "The model didn't answer." };
     const store = withBriefings({ briefings, briefingError });
     renderNews(store);
-    expect(screen.getByRole("alert").textContent).toBe("The model didn't answer.");
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe("The model didn't answer.");
+    // In the page's ink: the red falls short of 4.5:1 on the panel in the light themes.
+    expect(alert.style.color).toBe("");
     expect(panel().textContent).toContain("The government announced two things.");
     fireEvent.click(button("This week"));
     expect(screen.queryByRole("alert")).toBeNull();

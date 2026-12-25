@@ -95,24 +95,47 @@ describe("the header", () => {
     expect(topics()).toEqual([]);
   });
 
-  it("says when the feeds were read or how many are being read, and reads out only what Refresh did", () => {
-    const store = fakeStore({ stories: [fakeStory("gov-uk", "New today")] });
-    renderNews(store);
+  describe("when the feeds are read", () => {
+    const story = fakeStory("gov-uk", "New today");
     const live = () =>
       screen
         .queryAllByRole("status")
         .map((s) => s.textContent)
         .join("");
-    expect(screen.getByText("Checked 5 min ago")).toBeTruthy();
-    expect(live()).toBe("");
-    fireEvent.click(button("Refresh"));
-    expect(store.asked).toEqual([["refresh"]]);
-    const { sources } = store.get();
-    const reading = { ...sources.eff, loading: true };
-    act(() => store.set({ sources: { ...sources, eff: reading, "gov-uk": reading } }));
-    expect(live()).toBe("Checking 2 sources…");
-    act(() => store.set({ sources }));
-    expect(live()).toBe("Finished checking.");
+
+    it("says how many are left, and reads out the start and the end of what Refresh did", () => {
+      const store = fakeStore({ stories: [story] });
+      const { sources } = store.get();
+      renderNews(store);
+      expect(screen.getByText("Checked 5 min ago")).toBeTruthy();
+      expect(live()).toBe("");
+      fireEvent.click(button("Refresh"));
+      expect(store.asked).toEqual([["refresh"]]);
+      expect(screen.getByText("Checking 7 sources…")).toBeTruthy();
+      expect(live()).toBe("Checking your sources…");
+      const reading = { ...sources.eff, loading: true };
+      act(() => store.set({ sources: { ...sources, eff: reading } }));
+      expect(screen.getByText("Checking 1 source…")).toBeTruthy();
+      expect(live()).toBe("Checking your sources…");
+      act(() => store.set({ sources }));
+      expect(live()).toBe("Finished checking.");
+      // One that News begins by itself is not read out, whatever was pressed before it.
+      act(() => store.set({ sources: { ...sources, eff: reading } }));
+      expect(live()).toBe("Finished checking.");
+    });
+
+    it("doesn't say that it checked when there was nothing to ask, however often it is pressed", () => {
+      const store = fakeStore({ stories: [story] });
+      store.refresh = () => undefined;
+      renderNews(store);
+      const press = () => {
+        fireEvent.click(button("Refresh"));
+        expect(live()).toBe("Nothing to check yet.");
+        return screen.getByRole("status").firstChild;
+      };
+      // New text each time, or a screen reader says nothing at the second press.
+      expect(press()).not.toBe(press());
+    });
   });
 });
 

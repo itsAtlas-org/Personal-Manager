@@ -15,7 +15,6 @@ const story = (source: SourceId, title: string, hoursAgo: number): Story => ({
   title,
   url: `https://example.org/${title}`,
   excerpt: "",
-  shortened: false,
   author: "",
   time: NOW - hoursAgo * HOUR,
   timeKind: "published",

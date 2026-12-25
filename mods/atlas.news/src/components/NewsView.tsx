@@ -5,6 +5,7 @@
 // the page's own business and isn't kept, so News always opens on Today.
 
 import { useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useNowTick } from "../../../../src/kit/lib/useNowTick";
 import { sourceOf, TOPICS } from "../news/sources";
 import type { NewsStore, TopicId } from "../news/types";
@@ -35,11 +36,13 @@ export function NewsView({ store }: { store: NewsStore }) {
     if (pane.current) pane.current.scrollTop = 0;
   }, [view, topic]);
 
-  // For a button in the pane that changes what the pane shows: the button goes, so the focus it had
+  // For a button in the pane that changes what the pane shows: when the button goes, the focus it had
   // moves to the pane and not to nowhere.
   const thenFocusPane = (act: () => void) => {
-    act();
-    pane.current?.focus({ preventScroll: true });
+    flushSync(act);
+    if (!pane.current?.contains(document.activeElement)) {
+      pane.current?.focus({ preventScroll: true });
+    }
   };
 
   const page = () => {

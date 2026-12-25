@@ -115,10 +115,11 @@ export function briefingRequest(
       n: used.length + 1,
       topic: topicLabel(source.topic),
       source: source.name,
-      title: clip(plain(story.title), TITLE_MOST).text,
-      text: clip(plain(story.excerpt), TEXT_MOST).text,
-      // Still the same JSON. Some local servers read "<|im_end|>" in a message as its real end.
-    }).replace(/</g, "\\u003c");
+      title: clip(plain(story.title), TITLE_MOST),
+      text: clip(plain(story.excerpt), TEXT_MOST),
+      // Still the same JSON. Some local servers read "<|im_end|>" or "[/INST]" in a message as its
+      // real end.
+    }).replace(/[<[]/g, (c) => (c === "<" ? "\\u003c" : "\\u005b"));
     bytes += bytesOf(line) + 1;
     if (bytes > BYTES_MOST) break;
     lines.push(line);
@@ -139,18 +140,16 @@ export const MODEL_MOST = 120;
 
 /** The briefing as it is kept and shown. */
 export function makeBriefing(args: {
-  span: Span;
   points: BriefingPoint[];
   model: string;
   read: number;
   cutShort: boolean;
   now: number;
 }): Briefing {
-  const { span, points, model, read, cutShort, now } = args;
+  const { points, model, read, cutShort, now } = args;
   return {
-    span,
     writtenAt: now,
-    model: clip(plain(model), MODEL_MOST).text,
+    model: clip(plain(model), MODEL_MOST),
     read,
     cutShort,
     points,
@@ -158,14 +157,14 @@ export function makeBriefing(args: {
 }
 
 /**
- * Whether this span's briefing is already written, so News doesn't write (and the person doesn't pay
- * for) a second one by itself. A day is the person's own calendar day: a briefing written last night
- * doesn't stand for this morning's. A week is 7 days either way, so a briefing dated ahead by a clock
- * that has since been put right can't stop new ones for long.
+ * Whether `at`, when a briefing was written or tried, is in this span, so News doesn't ask (and the
+ * person doesn't pay) for a second one by itself. A day is the person's own calendar day: a briefing
+ * written last night doesn't stand for this morning's. A week is 7 days either way, so a time noted by
+ * a clock that ran ahead and has since been put right can't stop new ones for long.
  */
-export function writtenThisSpan(briefing: Briefing | null, span: Span, now: number): boolean {
-  if (!briefing) return false;
+export function inThisSpan(at: number | undefined, span: Span, now: number): boolean {
+  if (at === undefined) return false;
   return span === "day"
-    ? new Date(briefing.writtenAt).toDateString() === new Date(now).toDateString()
-    : Math.abs(now - briefing.writtenAt) < 7 * DAY;
+    ? new Date(at).toDateString() === new Date(now).toDateString()
+    : Math.abs(now - at) < 7 * DAY;
 }

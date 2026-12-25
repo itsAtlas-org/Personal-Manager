@@ -204,9 +204,9 @@ describe("the help", () => {
   it("says how often each source is read, and how much of arXiv's list is kept", () => {
     const every = (hours: number) => publishers(SOURCES.filter((s) => s.freshFor === hours * HOUR));
     const text = body("news-refresh");
-    expect(text).toContain("every hour for most sources");
-    expect(text).toContain(`every 2 hours for ${every(2)}`);
-    expect(text).toContain(`every 6 hours for ${every(6)}`);
+    expect(text).toContain(`every 2 hours for ${every(2)},`);
+    expect(text).toContain(`every 6 hours for ${every(6)},`);
+    expect(text).toContain("and every hour for the others.");
     expect(SOURCES.every((s) => [1, 2, 6].includes(s.freshFor / HOUR))).toBe(true);
     const papers = SOURCES.find((s) => s.kind === "paper")?.takeMost;
     expect(body("news-sources")).toContain(`the first ${papers} of each list`);

@@ -37,10 +37,7 @@ export function mergeStories(
     if (listed.has(story.id)) continue;
     listed.add(story.id);
     const old = before.get(story.id);
-    if (old && story.excerpt === "") {
-      story.excerpt = old.excerpt;
-      story.shortened = old.shortened;
-    }
+    if (old && story.excerpt === "") story.excerpt = old.excerpt;
     // A time that hasn't come yet can't be when the story came out. It would hold the top of the
     // page until then, so it counts as no time. That goes for "now" itself: news/feeds.ts brings a
     // time ahead of the clock back to now, and does so again at every reading.

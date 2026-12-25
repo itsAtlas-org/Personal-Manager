@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  NO_BRIEFINGS,
   NO_CACHE,
   NO_SETTINGS,
   SAVED_MOST,
@@ -44,7 +45,6 @@ const story = (more: Partial<Story> = {}): Story => {
     title: "Court rules on phone searches",
     url,
     excerpt: "The court said no.",
-    shortened: false,
     author: "A. Writer",
     time: NOW,
     timeKind: "published",
@@ -64,12 +64,12 @@ const cache = (more: Partial<FeedCache> = {}): FeedCache => ({
   lastModified: "Thu, 24 Dec 2026 10:00:00 GMT",
   checkedAt: NOW,
   waitUntil: null,
+  failedAt: null,
   stories: [story()],
   ...more,
 });
 
 const briefing = (more: Partial<Briefing> = {}): Briefing => ({
-  span: "day",
   writtenAt: NOW,
   model: "a-model",
   read: 12,
@@ -92,7 +92,7 @@ describe("every stored value", () => {
   const readers: [string, (raw: unknown) => Read<unknown>, unknown][] = [
     ["settings", readSettings, writeSettings(NO_SETTINGS)],
     ["saved stories", readSaved, writeSaved([saved()])],
-    ["briefings", readBriefings, writeBriefings({ day: briefing(), week: null })],
+    ["briefings", readBriefings, writeBriefings({ ...NO_BRIEFINGS, day: briefing() })],
     ["a cache", (raw) => readCache(raw, EFF), writeCache(cache())],
   ];
 
@@ -137,12 +137,13 @@ describe("a cached story", () => {
     expect(value(readCache(stored(writeCache(cache())), EFF))).toEqual(cache());
   });
 
-  it("isn't needed: a source that was never read can still have asked for a wait", () => {
-    const waiting = { ...NO_CACHE, waitUntil: NOW + 1 };
+  it("isn't needed: a source that was never read can still have asked for a wait, or failed", () => {
+    const waiting = { ...NO_CACHE, waitUntil: NOW + 1, failedAt: NOW };
     expect(value(readCache(stored(writeCache(waiting)), EFF))).toEqual(waiting);
-    // Nonsense is no wait.
-    for (const waitUntil of [undefined, "soon", 9e15]) {
-      expect(value(readCache({ v: 1, ...cache(), waitUntil }, EFF)).waitUntil).toBeNull();
+    // Nonsense is neither.
+    for (const nonsense of [undefined, "soon", 9e15]) {
+      const raw = { v: 1, ...cache(), waitUntil: nonsense, failedAt: nonsense };
+      expect(value(readCache(raw, EFF))).toEqual(cache());
     }
   });
 
@@ -175,7 +176,6 @@ describe("a cached story", () => {
     });
     expect(long?.title).toBe(`${"t".repeat(499)}\u2026`);
     expect(long?.excerpt).toHaveLength(280);
-    expect(long?.shortened).toBe(true);
     expect(long?.author).toHaveLength(120);
   });
 
@@ -247,9 +247,13 @@ describe("saved stories", () => {
     { source: "a|b" },
     { source: 7 },
     { sourceName: "" },
-    { savedAt: null },
   ])("are dropped with %j", (wrong) => {
     expect(value(readSaved({ v: 1, stories: [{ ...saved(), ...wrong }] }))).toEqual([]);
+  });
+
+  it("aren't lost for a value nothing depends on", () => {
+    const raw = { ...saved(), savedAt: undefined };
+    expect(value(readSaved({ v: 1, stories: [raw] }))).toEqual([saved({ savedAt: NOW })]);
   });
 
   it("are all read when more are stored than can be saved now, so none is lost at the next save", () => {
@@ -264,9 +268,16 @@ describe("briefings", () => {
   const readDay = (day: unknown) => value(readBriefings({ v: 1, day, week: null })).day;
 
   it("come back as they were written", () => {
-    const both = { day: briefing(), week: briefing({ span: "week", cutShort: true, model: "" }) };
-    expect(value(readBriefings(stored(writeBriefings(both))))).toEqual(both);
-    expect(value(readBriefings({ v: 1 }))).toEqual({ day: null, week: null });
+    const week = briefing({ cutShort: true, model: "" });
+    const all = { day: briefing(), week, tried: { day: NOW, week: NOW - 1 } };
+    expect(value(readBriefings(stored(writeBriefings(all))))).toEqual(all);
+    expect(value(readBriefings({ v: 1 }))).toEqual(NO_BRIEFINGS);
+  });
+
+  it("have not been tried when what says so is nonsense", () => {
+    for (const tried of [null, "today", [NOW], { day: "today", week: 9e15 }]) {
+      expect(value(readBriefings({ v: 1, tried }))).toEqual(NO_BRIEFINGS);
+    }
   });
 
   it("lose a point that names no story the page could open", () => {

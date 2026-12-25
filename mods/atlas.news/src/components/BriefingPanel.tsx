@@ -8,7 +8,7 @@
 import { useId, useState } from "react";
 import { Button, Callout, cn } from "../../../../src/kit";
 import { formatClock, formatDateFull } from "../../../../src/kit/lib/format";
-import { BRIEFING_LEAST, briefingStories, writtenThisSpan } from "../news/briefing";
+import { BRIEFING_LEAST, briefingStories, inThisSpan } from "../news/briefing";
 import { sourceOf, topicLabel } from "../news/sources";
 import type { Briefing, NewsState, NewsStore, Span } from "../news/types";
 import { OutLink, QUIET_LINK } from "./OutLink";
@@ -35,7 +35,7 @@ export function BriefingPanel({
   const [asked, setAsked] = useState(false);
   const briefing = state.briefings[span];
   // Yesterday's briefing is still worth reading, but it isn't today's.
-  const current = writtenThisSpan(briefing, span, now);
+  const current = inThisSpan(briefing?.writtenAt, span, now);
   const error = state.briefingError?.span === span ? state.briefingError.text : null;
   const writing = state.writing === span;
   const readable = briefingStories(state.stories, span, now).length;
@@ -54,25 +54,35 @@ export function BriefingPanel({
         <Written briefing={briefing} now={now} />
       ) : (
         <p className="text-sm leading-relaxed text-ink3">
-          A few lines on what happened {LAST[span]}, written by the AI model you've set in PM from{" "}
+          A few lines on what happened {LAST[span]}, written by your Background model from{" "}
           {BRIEFING_SOURCES}. Each line links to its stories.
         </p>
       )}
       {error !== null && !writing && (
-        <Callout as="p" className="break-words">
+        // In ink: the red is too faint on the panel's own ground.
+        <Callout as="p" body="ink" className="break-words">
           {error}
         </Callout>
       )}
       {!enough && !writing && (
         <p id={`${id}-least`} className="text-sm leading-relaxed text-ink3">
-          A {briefing ? "new one" : "briefing"} needs at least {BRIEFING_LEAST} stories from{" "}
-          {ANY_BRIEFING_SOURCE} {LAST[span]}. There {readable === 1 ? "is" : "are"}{" "}
-          {readable === 0 ? "none" : readable} now.
+          {state.settings.sources.some((id) => sourceOf(id).briefings) ? (
+            <>
+              A {briefing ? "new one" : "briefing"} needs at least {BRIEFING_LEAST} stories from{" "}
+              {ANY_BRIEFING_SOURCE} {LAST[span]}. There {readable === 1 ? "is" : "are"}{" "}
+              {readable === 0 ? "none" : readable} now.
+            </>
+          ) : (
+            <>
+              A briefing is written from {ANY_BRIEFING_SOURCE}, and none of them is on. Turn one on
+              under Sources.
+            </>
+          )}
         </p>
       )}
       <p role="status" className={cn("text-sm text-ink2", state.writing === null && "sr-only")}>
         {state.writing !== null
-          ? `Writing ${NAME[state.writing]}. It can take a minute.`
+          ? `Writing ${NAME[state.writing]}. It can take a minute. Stay in News until it is ready, or the answer is lost.`
           : asked && current && error === null && `${capital(NAME[span])} is ready.`}
       </p>
       {/* One button from the first press to the last, so the focus stays on it throughout. */}

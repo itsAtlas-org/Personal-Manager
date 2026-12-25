@@ -36,6 +36,9 @@ export interface FeedCache {
   /** The publisher asked for a wait until then, or null. It is kept because a tab switch ends the page,
    *  and the next one has to keep to it too. */
   waitUntil: number | null;
+  /** When the site last answered with something other than its feed, or null. Kept for the same
+   *  reason. */
+  failedAt: number | null;
   stories: Story[];
 }
 
@@ -45,8 +48,17 @@ export const NO_CACHE: FeedCache = {
   lastModified: "",
   checkedAt: null,
   waitUntil: null,
+  failedAt: null,
   stories: [],
 };
+
+/** What is kept of the briefings. `tried` is when News last asked for each by itself: one that was
+ *  asked for, perhaps paid for, and never came leaves no other mark. */
+export type KeptBriefings = Readonly<Record<Span, Briefing | null>> & {
+  readonly tried: Readonly<Partial<Record<Span, number>>>;
+};
+
+export const NO_BRIEFINGS: KeptBriefings = { day: null, week: null, tried: {} };
 
 /** Before the first choice. */
 export const NO_SETTINGS: Settings = {
@@ -113,22 +125,20 @@ const isSiteName = (host: string): boolean =>
 /** A story of `source`, or null. The id is made again from its parts, so it is always the id the feed
  *  would give the same story. */
 function readStory(raw: Fields, source: SourceId, hostOk: (host: string) => boolean): Story | null {
-  const { title, url, excerpt, shortened, author, time, timeKind } = raw;
+  const { title, url, excerpt, author, time, timeKind } = raw;
   if (!isWords(title) || typeof excerpt !== "string" || typeof author !== "string") return null;
-  if (typeof shortened !== "boolean" || !isTime(time)) return null;
+  if (!isTime(time)) return null;
   if (timeKind !== "published" && timeKind !== "updated" && timeKind !== "seen") return null;
   if (typeof url !== "string") return null;
   const host = linkHost(url);
   if (host === null || !hostOk(host)) return null;
-  const start = clip(excerpt, EXCERPT_MOST);
   return {
     id: `${source}|${url}`,
     source,
-    title: clip(title, TITLE_MOST).text,
+    title: clip(title, TITLE_MOST),
     url,
-    excerpt: start.text,
-    shortened: shortened || start.cut,
-    author: clip(author, AUTHOR_MOST).text,
+    excerpt: clip(excerpt, EXCERPT_MOST),
+    author: clip(author, AUTHOR_MOST),
     time,
     timeKind,
   };
@@ -159,11 +169,18 @@ function readSavedStory(raw: unknown): SavedStory | null {
   if (!isFields(raw)) return null;
   const { source, sourceName, savedAt } = raw;
   if (typeof source !== "string" || !/^[a-z0-9-]{1,64}$/.test(source)) return null;
-  if (!isWords(sourceName) || !isTime(savedAt)) return null;
+  if (!isWords(sourceName)) return null;
   // The source may have left the catalogue since, so this can be an id `SourceId` doesn't name. The
   // story stays: check `isSourceId` before `sourceOf` for anything saved.
   const story = readStory(raw, source as SourceId, isSiteName);
-  return story && { ...story, sourceName: clip(sourceName, AUTHOR_MOST).text, savedAt };
+  return (
+    story && {
+      ...story,
+      sourceName: clip(sourceName, AUTHOR_MOST),
+      // Nothing depends on it, so a story isn't lost for the want of it.
+      savedAt: isTime(savedAt) ? savedAt : story.time,
+    }
+  );
 }
 
 export function readSaved(raw: unknown): Read<SavedStory[]> {
@@ -184,37 +201,45 @@ function readRef(raw: unknown): BriefingRef | null {
   if (!isSourceId(source) || !isWords(title) || typeof url !== "string") return null;
   const host = linkHost(url);
   if (host === null || !sourceOf(source).linkHosts.includes(host)) return null;
-  return { source, title: clip(title, TITLE_MOST).text, url };
+  return { source, title: clip(title, TITLE_MOST), url };
 }
 
 function readPoint(raw: unknown): BriefingPoint | null {
   if (!isFields(raw) || !isTopicId(raw.topic) || !isWords(raw.text)) return null;
   const refs = Array.isArray(raw.refs) ? readList(raw.refs, readRef) : [];
-  return refs.length > 0 ? { topic: raw.topic, text: clip(raw.text, POINT_MOST).text, refs } : null;
+  return refs.length > 0 ? { topic: raw.topic, text: clip(raw.text, POINT_MOST), refs } : null;
 }
 
-function readBriefing(raw: unknown, span: Span): Briefing | null {
+function readBriefing(raw: unknown): Briefing | null {
   if (!isFields(raw) || !Array.isArray(raw.points)) return null;
   const { writtenAt, model, read, cutShort } = raw;
   if (!isTime(writtenAt) || typeof model !== "string" || typeof cutShort !== "boolean") return null;
   if (typeof read !== "number" || !Number.isInteger(read) || read < 0) return null;
   const points = readList(raw.points, readPoint);
   if (points.length === 0) return null;
-  return { span, writtenAt, model: clip(model, MODEL_MOST).text, read, cutShort, points };
+  return { writtenAt, model: clip(model, MODEL_MOST), read, cutShort, points };
 }
 
-export function readBriefings(raw: unknown): Read<Record<Span, Briefing | null>> {
+export function readBriefings(raw: unknown): Read<KeptBriefings> {
   const opened = open(raw);
   if (opened.kind !== "ok") return opened;
-  const { day, week } = opened.value;
+  const { day, week, tried } = opened.value;
+  const at = isFields(tried) ? tried : {};
   return {
     kind: "ok",
-    value: { day: readBriefing(day, "day"), week: readBriefing(week, "week") },
+    value: {
+      day: readBriefing(day),
+      week: readBriefing(week),
+      tried: {
+        day: isTime(at.day) ? at.day : undefined,
+        week: isTime(at.week) ? at.week : undefined,
+      },
+    },
   };
 }
 
-export function writeBriefings(b: Readonly<Record<Span, Briefing | null>>): unknown {
-  return { v: 1, day: b.day, week: b.week };
+export function writeBriefings(b: KeptBriefings): unknown {
+  return { v: 1, ...b };
 }
 
 /** What a publisher's header may hold to be sent back to it. */
@@ -224,7 +249,7 @@ const headerText = (v: unknown): string =>
 export function readCache(raw: unknown, source: Source): Read<FeedCache> {
   const opened = open(raw);
   if (opened.kind !== "ok") return opened;
-  const { etag, lastModified, checkedAt, waitUntil, stories } = opened.value;
+  const { etag, lastModified, checkedAt, waitUntil, failedAt, stories } = opened.value;
   if (checkedAt !== null && !isTime(checkedAt)) return { kind: "unreadable" };
   if (!Array.isArray(stories)) return { kind: "unreadable" };
   const good = readList(stories, (item) =>
@@ -242,6 +267,7 @@ export function readCache(raw: unknown, source: Source): Read<FeedCache> {
       lastModified: whole ? headerText(lastModified) : "",
       checkedAt,
       waitUntil: isTime(waitUntil) ? waitUntil : null,
+      failedAt: isTime(failedAt) ? failedAt : null,
       stories: onceEach(good).slice(0, KEEP_MOST),
     },
   };

@@ -29,7 +29,6 @@ const story = (
   title: "A",
   url: "https://example.org/a",
   excerpt: "",
-  shortened: false,
   author: "",
   time,
   timeKind,
