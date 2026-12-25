@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.237.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "What you delete now leaves less behind: PM also clears deleted words from its search index and working file. The index is tidied now and then, not after every delete, so words can stay there for a while. You can turn this off in Settings › Data & Security.",
+      "Backups and exports now keep your AI spending history by mod, even for mods you have since uninstalled.",
+    ],
+  },
+  {
     version: "3.236.0-alpha",
     date: "2026-12-25",
     highlights: [

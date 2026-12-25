@@ -3,7 +3,14 @@
 
 import { useEffect, useState } from "react";
 
-import { appLockStatus, dataLocations, openDataFolder, setAppLock } from "../../lib/ipc";
+import {
+  appLockStatus,
+  dataLocations,
+  getWipeOnDelete,
+  openDataFolder,
+  setAppLock,
+  setWipeOnDelete,
+} from "../../lib/ipc";
 import { IS_LINUX } from "../../lib/setupGuide";
 import type { AppLockStatus, DataLocations } from "../../lib/types";
 import { ExportDataDialog } from "../ExportDataDialog";
@@ -18,6 +25,8 @@ import { ConnectedApps } from "./ConnectedApps";
 export function DataSecuritySettings() {
   const [appLock, setAppLockState] = useState<AppLockStatus | null>(null);
   const [where, setWhere] = useState<DataLocations | null>(null);
+  // Unknown until read (a locked vault can't say), and the switch waits for it.
+  const [wipe, setWipe] = useState<boolean | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -28,7 +37,20 @@ export function DataSecuritySettings() {
     dataLocations()
       .then(setWhere)
       .catch(() => {});
+    getWipeOnDelete()
+      .then(setWipe)
+      .catch(() => {});
   }, []);
+
+  async function toggleWipe(next: boolean) {
+    setError(null);
+    try {
+      await setWipeOnDelete(next);
+      setWipe(next);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
 
   async function toggleAppLock(next: boolean) {
     setError(null);
@@ -171,6 +193,44 @@ export function DataSecuritySettings() {
             the copy is exactly as private as the vault it came from: on a passphrase vault it opens
             on any machine that passphrase reaches. Encrypted is the same file a backup writes,
             locked with a passphrase you choose.
+          </p>
+        </SectionInfo>
+
+        <SettingRow
+          label="Wipe deleted data"
+          description="When you delete something, PM writes over it in its own store. Backups made earlier and your files are not covered."
+        >
+          {(a11y) => (
+            <Toggle
+              {...a11y}
+              checked={wipe ?? true}
+              onChange={(v) => void toggleWipe(v)}
+              disabled={wipe === null}
+            />
+          )}
+        </SettingRow>
+        <SectionInfo title="What does wiping cover?">
+          <p>
+            It covers PM&rsquo;s own encrypted store: projects, chats, contacts and the search
+            index. It is not all done the moment you delete. While PM is open, it empties the
+            store&rsquo;s working file about once a minute.
+          </p>
+          <p>
+            Words you deleted can stay in the search index until PM tidies it. A tidy rewrites the
+            whole index, so PM does not do one for every small delete. It keeps to about one an
+            hour, goes sooner once a tenth of the index has been deleted, and also tries as you
+            quit. If PM is busy, locked or closed, all of this waits until it next can.
+          </p>
+          <p>
+            It does not reach backups or exports made before you deleted, or files outside the store
+            (such as your documents folder). Turning it back on does not go back over everything
+            deleted while it was off. An SSD, or a file system such as APFS or Btrfs, may also keep
+            old copies of the store underneath. Those stay encrypted.
+          </p>
+          <p>
+            With it off, deleted data can stay in the store until PM happens to reuse the space. PM
+            also writes less to your disk: in a test on a 200 MB store, each tidy wrote about 150
+            MB.
           </p>
         </SectionInfo>
 
