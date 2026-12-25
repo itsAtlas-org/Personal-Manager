@@ -31,8 +31,8 @@ import { citationTarget, linkCitations, readCitations } from "../lib/chatMarkdow
 import { saveAnswerAsNote } from "../lib/chatNote";
 import { copyViaHost, openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { chatMessageMenuItems } from "../lib/chatMessageMenu";
-import { splitMentions } from "../lib/mentions";
-import { listTags } from "../lib/ipc";
+import { normalizeTag, splitMentions } from "../lib/mentions";
+import { listMilestoneMentions, listTags } from "../lib/ipc";
 import { formatDate, shortModel } from "../lib/format";
 import {
   answerFeedback,
@@ -99,16 +99,27 @@ function resumeMarkerDate(messages: Message[], now: number): string | null {
   return formatDate(last.created_at);
 }
 
+/** What a `@mention` can resolve to. Where a tag and a milestone share a name, the tag has it. */
+interface KnownMentions {
+  tags: readonly string[];
+  milestones: readonly string[];
+}
+
 /**
  * A user's message with the `@mentions` that RESOLVED marked.
  *
- * Only real tags are marked, and that is the whole point of showing it: it is how someone sees that
+ * Only real names are marked, and that is the whole point of showing it: it is how someone sees that
  * `@marketing` reached their Marketing files and that `@markting` did not — a pin that silently
  * matched nothing is otherwise indistinguishable from one that worked. A message with no resolved
  * mentions renders as one plain string, exactly as before.
  */
-function MentionText({ text, known }: { text: string; known?: readonly string[] }) {
-  const segments = useMemo(() => splitMentions(text, known ?? []), [text, known]);
+function MentionText({ text, known }: { text: string; known?: KnownMentions }) {
+  // The tags go last: a later name wins the same spelling.
+  const segments = useMemo(
+    () => splitMentions(text, [...(known?.milestones ?? []), ...(known?.tags ?? [])]),
+    [text, known],
+  );
+  const tags = useMemo(() => new Set(known?.tags.map(normalizeTag)), [known]);
   if (segments.length === 1 && !segments[0].tag) return <>{text}</>;
   return (
     <>
@@ -117,7 +128,11 @@ function MentionText({ text, known }: { text: string; known?: readonly string[] 
           <span
             key={i}
             className="rounded-[var(--radius-sm)] bg-[color-mix(in_oklab,currentColor_18%,transparent)] px-1 font-medium"
-            title={`Pinned ${seg.tag} for this message — it also searched that tag's documents`}
+            title={
+              tags.has(normalizeTag(seg.tag))
+                ? `Pinned ${seg.tag} for this message — it also searched that tag's documents`
+                : `Gave PM the milestone "${seg.tag}" with this message`
+            }
           >
             {seg.text}
           </span>
@@ -146,7 +161,7 @@ function Bubble({
   markdown?: boolean;
   /** Tag names that exist, so a `@mention` that actually resolved can be marked (#276). Only the
    *  user's own turns are checked; the model does not pin tags. */
-  knownTags?: readonly string[];
+  knownTags?: KnownMentions;
 }) {
   const isUser = role === "user";
   // A streaming reply sets `content` to the whole accumulated answer on EVERY token, and a Markdown
@@ -675,7 +690,7 @@ const MessageBlock = memo(function MessageBlock({
   onOpenChatCitation?: (conversationId: number, turnId: number | null) => void;
   highlight?: boolean;
   registerBlock: (id: number, el: HTMLDivElement | null) => void;
-  knownTags?: readonly string[];
+  knownTags?: KnownMentions;
 }) {
   const { atLeast } = useDepth();
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
@@ -808,21 +823,36 @@ export function ChatView({
   // turn id, so re-clicking the *same* citation (fresh nonce) re-fires while streaming replies don't.
   const lastNonceRef = useRef<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  // Tag names that exist, so a `@mention` in a past turn can be shown as having resolved (#276).
-  // Fetched once per mount and only ever used for display — a chat whose tags fail to load renders
-  // its messages exactly as it did before the feature.
-  const [knownTags, setKnownTags] = useState<string[]>([]);
+  // Tag and milestone names that exist, so a `@mention` in a past turn can be shown as having
+  // resolved (#276). Only ever used for display — a chat whose names fail to load renders its
+  // messages exactly as it did before the feature. A milestone since renamed or deleted just reads as
+  // the words that were typed.
+  const [knownTags, setKnownTags] = useState<KnownMentions>({ tags: [], milestones: [] });
+  // Read on mount and again for each new message with an `@`: the composer offers what was added
+  // beside an open chat, so the sent message has to know it too.
+  const lastMentioning = messages.reduce<number | null>(
+    (id, m) => (m.role === "user" && m.content.includes("@") ? m.id : id),
+    null,
+  );
   useEffect(() => {
     let live = true;
     listTags()
       .then((t) => {
-        if (live) setKnownTags(t.map((x) => x.name));
+        if (live) setKnownTags((k) => ({ ...k, tags: t.map((x) => x.name) }));
+      })
+      .catch(() => {});
+    listMilestoneMentions()
+      .then((m) => {
+        // A hand-typed title or `title (project)` reaches a milestone too, and a name the menu
+        // inserted last week may not be the one it would insert now.
+        const names = m.flatMap((x) => [x.title, x.name, x.qualified]);
+        if (live) setKnownTags((k) => ({ ...k, milestones: names }));
       })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, []);
+  }, [lastMentioning]);
 
   // Stable callbacks so memoised MessageBlocks don't re-render every streaming token (F-50). The
   // citation handler reads the latest prop through a ref, so it stays referentially stable even if the

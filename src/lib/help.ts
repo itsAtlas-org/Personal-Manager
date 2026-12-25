@@ -540,7 +540,7 @@ export const HELP: Record<string, HelpEntry> = {
   // Chat
   "chat-composer": {
     title: "Message box",
-    body: "Type a question and press Enter. PM retrieves the most relevant chunks of your documents and answers from them.",
+    body: "Type a question and press Enter. PM retrieves the most relevant chunks of your documents and answers from them. Type @ to point at a project, a label or a milestone: a project brings its files and its milestones, and a milestone brings its date and how far along it is.",
   },
   "chat-answer-actions": {
     title: "Copy and save an answer",

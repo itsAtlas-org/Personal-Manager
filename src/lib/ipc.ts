@@ -243,6 +243,7 @@ import type {
   SmartAppControlState,
   SweepPlan,
   TagSummary,
+  MilestoneMention,
   WipeReport,
   WipeSelection,
   CalendarWriteLanded,
@@ -1001,6 +1002,9 @@ export const retrievalDiagnose = (symptom: string, query: string, explain: DevRe
 /** Every tag in the registry — projects and free-form labels — with its kind and use count (#276).
  *  Feeds the composer's `@` autocomplete, which is how anyone discovers that pinning a tag exists. */
 export const listTags = () => invoke<TagSummary[]>("list_tags");
+
+/** Every milestone as the `@` menu offers it: live ones soonest first, finished and archived last. */
+export const listMilestoneMentions = () => invoke<MilestoneMention[]>("list_milestone_mentions");
 
 /** Distinct project labels across all documents. */
 export const listProjects = () => invoke<string[]>("list_projects");

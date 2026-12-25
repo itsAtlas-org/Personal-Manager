@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.236.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "Your milestones now answer to @ in chat. Type @ and a milestone's name to hand PM its date and how far along it is, then ask away.",
+      'Naming a project with @ now brings its milestones along too, so "what is due on @Pitch?" gets a real answer.',
+    ],
+  },
+  {
     version: "3.235.1-alpha",
     date: "2026-12-24",
     release: true,

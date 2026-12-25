@@ -23,6 +23,7 @@ use serde::Serialize;
 
 use crate::error::{Error, Result};
 
+pub mod mentions;
 pub mod ops;
 
 /// The progress values `project_milestones.status` admits (v42), coarsest-first. Deliberately a

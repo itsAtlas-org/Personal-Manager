@@ -18,11 +18,12 @@
 // closing on the next keystroke, and Popover's escape-and-restore-focus behaviour is built for the
 // opposite case.
 
-import { useEffect, useRef } from "react";
-import type { TagSummary } from "../lib/types";
+import { useEffect, useRef, type ReactNode } from "react";
+import type { MilestoneMention, TagSummary } from "../lib/types";
 
 export function MentionSuggest({
   items,
+  milestones,
   active,
   listboxId,
   optionId,
@@ -30,6 +31,8 @@ export function MentionSuggest({
   onHover,
 }: {
   items: readonly TagSummary[];
+  /** Listed under the tags, as a group of their own. Option indices run on from `items`. */
+  milestones: readonly MilestoneMention[];
   /** Index of the highlighted option — owned by the composer, which handles the arrow keys. */
   active: number;
   listboxId: string;
@@ -46,49 +49,86 @@ export function MentionSuggest({
       ?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
-  if (items.length === 0) return null;
+  if (items.length + milestones.length === 0) return null;
+
+  // One option, whichever group it is in: the two differ only in what they say.
+  const option = (index: number, key: string, name: string, children: ReactNode) => (
+    <button
+      key={key}
+      id={optionId(index)}
+      role="option"
+      aria-selected={index === active}
+      data-mention-index={index}
+      type="button"
+      // `onMouseDown` with preventDefault, not `onClick`: a click would blur the textarea first,
+      // and the composer commits its draft on blur — the pick would land after the send.
+      onMouseDown={(e) => {
+        e.preventDefault();
+        onPick(name);
+      }}
+      onMouseMove={() => onHover(index)}
+      className={`flex w-full items-center gap-2 px-2 py-1 text-left text-xs ${
+        index === active ? "bg-accent-soft text-accent-text" : "text-ink2"
+      }`}
+    >
+      {children}
+    </button>
+  );
 
   return (
     <div
       ref={listRef}
       role="listbox"
       id={listboxId}
-      aria-label="Tags"
+      aria-label="Tags and milestones"
       className="absolute bottom-full left-0 z-20 mb-1 max-h-56 w-72 overflow-y-auto rounded-[var(--radius-sm)] border border-border bg-surface py-1 shadow-lg"
     >
-      {items.map((t, i) => (
-        <button
-          key={`${t.kind}:${t.name}`}
-          id={optionId(i)}
-          role="option"
-          aria-selected={i === active}
-          data-mention-index={i}
-          type="button"
-          // `onMouseDown` with preventDefault, not `onClick`: a click would blur the textarea first,
-          // and the composer commits its draft on blur — the pick would land after the send.
-          onMouseDown={(e) => {
-            e.preventDefault();
-            onPick(t.name);
-          }}
-          onMouseMove={() => onHover(i)}
-          className={`flex w-full items-center gap-2 px-2 py-1 text-left text-xs ${
-            i === active ? "bg-accent-soft text-accent-text" : "text-ink2"
-          }`}
-        >
-          <span className="min-w-0 flex-1 truncate">{t.name}</span>
-          {/* Which namespace this is — the only thing here that changes what picking it DOES, and
-              the one thing that tells two same-named entries apart. Pinning a project reaches its
-              files (including ones merely linked into it); pinning a label reaches whatever carries
-              the label.
+      {items.map((t, i) =>
+        option(
+          i,
+          `${t.kind}:${t.name}`,
+          t.name,
+          <>
+            <span className="min-w-0 flex-1 truncate">{t.name}</span>
+            {/* Which namespace this is — the only thing here that changes what picking it DOES, and
+                the one thing that tells two same-named entries apart. Pinning a project reaches its
+                files (including ones merely linked into it) and its milestones; pinning a label
+                reaches whatever carries the label.
 
-              The document count is deliberately NOT shown. It still orders the list — a tag you
-              actually use comes before one you typed once — but on screen it was a number nobody
-              was choosing by, competing for attention with the name and the kind, which are. */}
-          <span className="shrink-0 text-[0.625rem] uppercase tracking-wide text-ink4">
-            {t.kind === "project" ? "project" : "tag"}
-          </span>
-        </button>
-      ))}
+                The document count is deliberately NOT shown. It still orders the list — a tag you
+                actually use comes before one you typed once — but on screen it was a number nobody
+                was choosing by, competing for attention with the name and the kind, which are. */}
+            <span className="shrink-0 text-[0.625rem] uppercase tracking-wide text-ink4">
+              {t.kind === "project" ? "project" : "tag"}
+            </span>
+          </>,
+        ),
+      )}
+      {milestones.length > 0 && (
+        <div role="group" aria-label="Milestones">
+          <div
+            aria-hidden="true"
+            className="px-2 pb-0.5 pt-1 text-[0.625rem] uppercase tracking-wide text-ink4"
+          >
+            Milestones
+          </div>
+          {milestones.map((m, i) =>
+            option(
+              items.length + i,
+              `milestone:${m.id}`,
+              m.name,
+              <>
+                <span className={`min-w-0 flex-1 truncate ${m.done ? "line-through" : ""}`}>
+                  {m.title}
+                </span>
+                <span className="max-w-[40%] shrink-0 truncate text-[0.625rem] text-ink4">
+                  {m.done ? `${m.project} · done` : m.project}
+                </span>
+              </>,
+            ),
+          )}
+        </div>
+      )}
     </div>
   );
 }

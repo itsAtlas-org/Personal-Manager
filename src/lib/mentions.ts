@@ -3,6 +3,8 @@
 
 // The `@tag` grammar (#276), as pure functions.
 //
+// A milestone is reached through the same grammar, by its title: see `milestones::mentions` in Rust.
+//
 // Writing `@marketing` in a chat message PINS that tag for that one query: in a project chat it
 // widens retrieval to also reach the tag's documents, and in a global chat it narrows an otherwise
 // unscoped search down to them. The scope decision itself is made in Rust, from the message that was
@@ -22,7 +24,7 @@
 // Nothing here decides what IS a tag. A candidate is only a mention once it matches the registry —
 // so a stray `@` in prose pins nothing and is not highlighted.
 
-import type { TagSummary } from "./types";
+import type { MilestoneMention, TagSummary } from "./types";
 
 /** The same normalisation `tags::normalize` applies in Rust: trimmed, ASCII-lowercased. */
 export function normalizeTag(name: string): string {
@@ -122,7 +124,8 @@ export function completeMention(
   at: MentionAtCaret,
   name: string,
 ): { text: string; caret: number } {
-  const inserted = /\s/.test(name) ? `@"${name}" ` : `@${name} `;
+  // Quoted too when the bare form would drop its end as sentence punctuation ("Launch!").
+  const inserted = /\s/.test(name) || TRAILING.test(name) ? `@"${name}" ` : `@${name} `;
   return {
     text: text.slice(0, at.start) + inserted + text.slice(at.end),
     caret: at.start + inserted.length,
@@ -186,4 +189,27 @@ export function matchTags(tags: readonly TagSummary[], query: string): TagSummar
       a.at - b.at || b.tag.documents - a.tag.documents || a.tag.name.localeCompare(b.tag.name),
   );
   return scored.slice(0, MAX_SHOWN).map((s) => s.tag);
+}
+
+/** How many milestones the menu shows under the tags; typing narrows to the rest. */
+const MAX_MILESTONES = 5;
+
+/** The milestones matching `query`, by their title or by the whole name that would be inserted.
+ *  The list arrives soonest first with finished and archived ones at the end, and stays that way
+ *  apart from a match at the start of a title going ahead of one in the middle. */
+export function matchMilestones(
+  milestones: readonly MilestoneMention[],
+  query: string,
+): MilestoneMention[] {
+  const q = normalizeTag(query);
+  const scored = milestones
+    .map((m) => {
+      const inTitle = normalizeTag(m.title).indexOf(q);
+      return { m, at: inTitle >= 0 ? inTitle : normalizeTag(m.name).indexOf(q) };
+    })
+    .filter((s) => s.at >= 0);
+  scored.sort(
+    (a, b) => Number(a.m.set_aside) - Number(b.m.set_aside) || Number(a.at > 0) - Number(b.at > 0),
+  );
+  return scored.slice(0, MAX_MILESTONES).map((s) => s.m);
 }
