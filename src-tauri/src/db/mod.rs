@@ -2182,11 +2182,13 @@ mod tests {
     /// Enough documents, each in its own write, that deleting every other one frees whole pages,
     /// rebalances others and leaves the keyword index in several segments.
     fn plant(conn: &Connection) -> Vec<Planted> {
-        (0..120)
+        (0..120u32)
             .map(|n| {
                 let (text, word) = (random_hex(), random_hex());
-                let value = f32::from_le_bytes(crate::vault::random_array::<4>().unwrap());
-                let value = if value.is_finite() { value } else { 0.5 };
+                // Between 1 and 2, with the document's number in the bits: a vector that two of them
+                // shared would still be found after one was deleted.
+                let random = u16::from_le_bytes(crate::vault::random_array::<2>().unwrap());
+                let value = f32::from_bits(0x3f80_0000 | (n << 16) | u32::from(random));
                 let vector: Vec<u8> = std::iter::repeat_n(value.to_le_bytes(), 384)
                     .flatten()
                     .collect();
