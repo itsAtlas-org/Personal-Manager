@@ -1,0 +1,59 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The first thing a person sees over the outline: where the map may come from. Neither button does more
+// than open PM's own window, where they say yes; until then nothing is fetched.
+
+import { useId } from "react";
+import { Button } from "../../../../src/kit";
+
+function Choice({ name, about, onPick }: { name: string; about: string; onPick: () => void }) {
+  const id = useId();
+  return (
+    <div className="flex min-w-[min(100%,14rem)] flex-1 flex-col gap-3 rounded-[var(--radius-sm)] border border-border2 bg-surface p-3">
+      <p id={id} className="flex-1 text-sm leading-relaxed text-ink2">
+        {about}
+      </p>
+      <Button onClick={onPick} aria-describedby={id}>
+        {name}
+      </Button>
+    </div>
+  );
+}
+
+export function Choices({
+  onStream,
+  onDownload,
+}: {
+  onStream: () => void;
+  onDownload: () => void;
+}) {
+  const id = useId();
+  return (
+    <section
+      aria-labelledby={id}
+      data-help="world-map-choose"
+      className="pm-scrollbars pointer-events-auto max-h-full w-full max-w-xl overflow-y-auto rounded-[var(--radius)] border border-border2 bg-panel p-4"
+    >
+      <h2 id={id} className="font-head text-lg text-ink">
+        Choose a map
+      </h2>
+      <p className="mt-1 text-sm leading-relaxed text-ink2">
+        This is only an outline of the world's land. Towns, roads and street names come from
+        OpenFreeMap, a free map service, and PM asks it for nothing until you choose how.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-3">
+        <Choice
+          name="Stream the map"
+          about="PM fetches each part as you look at it. The map service can see your internet address and which places you look at."
+          onPick={onStream}
+        />
+        <Choice
+          name="Download an area"
+          about="PM keeps an area on your computer. You can then look at it without the internet, and no one sees where you look."
+          onPick={onDownload}
+        />
+      </div>
+    </section>
+  );
+}

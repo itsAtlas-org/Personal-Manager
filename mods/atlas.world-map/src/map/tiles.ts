@@ -1,0 +1,238 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The desk the map asks for its data at, square by square. It stands between the drawing library, which
+// asks for a screenful at a time and changes its mind as the map moves, and PM, which takes a few calls at
+// once.
+//
+// - Closed until there is something to draw from: nothing is asked of PM before the person has turned
+//   streaming on or has an area.
+// - At most `MOST_OUT` calls are out at a time (PM allows 12). The rest wait in order, and a square nobody
+//   wants any more is dropped before it is asked for.
+// - A square is asked for once however many want it, and the last few answers are kept: closer than the
+//   deepest data, up to sixteen parts of the screen are cut from the same square.
+// - A square that isn't on this computer, or that PM won't stream, stays so until PM says that something
+//   changed, so it isn't asked for again before that.
+// - A call that failed is made once more, a little later. After that the square has failed; it is asked
+//   for again when the map next wants it.
+
+import { CODE, PmAnswerError, PmError, type TileAnswer, type TileId } from "../lib/pm";
+
+/** Calls out at once: under PM's own limit of 12, with room for the page's other calls. */
+export const MOST_OUT = 8;
+/** How long a failed call waits before its one retry. */
+export const RETRY_MS = 1500;
+/** How many answers with data are kept, the ones used longest ago going first. */
+const MOST_KEPT = 24;
+/** Squares whose last outcome is remembered. */
+const MOST_KNOWN = 4000;
+
+/** Why there is nothing to draw for a square. */
+export type Miss = "unavailable" | "held" | "failed";
+
+/** What a square turned out to be. The bytes are shared: copy them before giving them away. */
+export type Square =
+  { kind: "data"; data: ArrayBuffer } | { kind: "empty" } | { kind: "miss"; why: Miss };
+
+type Outcome = "data" | "empty" | Miss;
+
+export interface Clock {
+  set(run: () => void, ms: number): unknown;
+  clear(timer: unknown): void;
+}
+
+interface Job {
+  id: TileId;
+  wanted: Set<(square: Square) => void>;
+  state: "queued" | "out" | "resting";
+  timer: unknown;
+  tried: boolean;
+}
+
+const keyOf = ({ z, x, y }: TileId): string => `${z}/${x}/${y}`;
+
+/** What a request the map took back is refused with; the drawing library knows it by its name. */
+const dropped = (): Error => new DOMException("The map no longer wants this.", "AbortError");
+
+/** An error that would only happen again. */
+const isFinal = (error: PmError): boolean =>
+  error.gone ||
+  error instanceof PmAnswerError ||
+  error.code === CODE.unknownCall ||
+  error.code === CODE.badArgs ||
+  error.code === CODE.permissionOff;
+
+export class TileDesk {
+  private readonly ask: (id: TileId) => Promise<TileAnswer>;
+  private readonly clock: Clock;
+  private readonly jobs = new Map<string, Job>();
+  private readonly queue: Job[] = [];
+  private readonly kept = new Map<string, ArrayBuffer>();
+  private readonly outcomes = new Map<string, Outcome>();
+  private isOpen = false;
+  private out = 0;
+  /** Counts how often what is known was thrown away: an answer asked for before that is not kept. */
+  private age = 0;
+  /** The last call that failed for good. */
+  private failure: PmError | null = null;
+
+  constructor(ask: (id: TileId) => Promise<TileAnswer>, clock: Clock) {
+    this.ask = ask;
+    this.clock = clock;
+  }
+
+  /** Whether there is anything to draw from. A closed desk asks PM for nothing. */
+  setOpen(open: boolean): void {
+    this.isOpen = open;
+    if (open) return;
+    for (const job of [...this.jobs.values()]) {
+      if (job.state !== "out") this.finish(job, { kind: "miss", why: "unavailable" });
+    }
+  }
+
+  /** The square, from PM or from memory. Rejects only when `signal` takes the request back. */
+  want(id: TileId, signal: AbortSignal): Promise<Square> {
+    if (signal.aborted) return Promise.reject(dropped());
+    if (!this.isOpen) return Promise.resolve({ kind: "miss", why: "unavailable" });
+    const key = keyOf(id);
+    const known = this.remembered(key);
+    if (known) return Promise.resolve(known);
+    return new Promise((resolve, reject) => {
+      const job = this.jobs.get(key) ?? this.newJob(key, id);
+      const take = (square: Square) => {
+        signal.removeEventListener("abort", leave);
+        resolve(square);
+      };
+      const leave = () => {
+        job.wanted.delete(take);
+        if (job.wanted.size === 0 && job.state !== "out") this.drop(job);
+        reject(dropped());
+      };
+      signal.addEventListener("abort", leave, { once: true });
+      job.wanted.add(take);
+      this.pump();
+    });
+  }
+
+  /** How a square turned out the last time it was asked for, if it was. */
+  outcome(id: TileId): Outcome | undefined {
+    return this.outcomes.get(keyOf(id));
+  }
+
+  /** Why the last square that failed did. */
+  get lastFailure(): PmError | null {
+    return this.failure;
+  }
+
+  /** What there is to draw from changed: nothing known so far counts, nor does an answer still on its
+   *  way, so whoever wants that square next has it asked for anew. */
+  forget(): void {
+    this.age += 1;
+    for (const [key, job] of [...this.jobs]) if (job.state === "out") this.jobs.delete(key);
+    this.kept.clear();
+    this.outcomes.clear();
+    this.failure = null;
+  }
+
+  private remembered(key: string): Square | null {
+    const data = this.kept.get(key);
+    if (data) {
+      // Used again, so the last to go.
+      this.kept.delete(key);
+      this.kept.set(key, data);
+      return { kind: "data", data };
+    }
+    const outcome = this.outcomes.get(key);
+    if (outcome === "empty") return { kind: "empty" };
+    if (outcome === "unavailable" || outcome === "held") return { kind: "miss", why: outcome };
+    return null;
+  }
+
+  private newJob(key: string, id: TileId): Job {
+    const job: Job = { id, wanted: new Set(), state: "queued", timer: null, tried: false };
+    this.jobs.set(key, job);
+    this.queue.push(job);
+    return job;
+  }
+
+  /** Send what may go, first come first served. */
+  private pump(): void {
+    while (this.out < MOST_OUT) {
+      const job = this.queue.shift();
+      if (!job) return;
+      void this.send(job);
+    }
+  }
+
+  private async send(job: Job): Promise<void> {
+    job.state = "out";
+    this.out += 1;
+    const age = this.age;
+    let square: Square | null = null;
+    try {
+      const answer = await this.ask(job.id);
+      square =
+        answer.status === "ok"
+          ? { kind: "data", data: answer.data }
+          : answer.status === "empty"
+            ? { kind: "empty" }
+            : { kind: "miss", why: answer.status };
+    } catch (raw) {
+      const error = raw instanceof PmError ? raw : new PmError(String(raw));
+      if (job.tried || isFinal(error)) {
+        square = { kind: "miss", why: "failed" };
+        if (age === this.age) this.failure = error;
+      }
+    }
+    this.out -= 1;
+    if (square) {
+      if (age === this.age) this.keep(keyOf(job.id), square);
+      this.finish(job, square);
+    } else if (job.wanted.size === 0 || !this.isOpen) {
+      this.finish(job, { kind: "miss", why: "failed" });
+    } else {
+      this.rest(job);
+    }
+    this.pump();
+  }
+
+  /** Wait a little, then ask the second and last time. */
+  private rest(job: Job): void {
+    job.state = "resting";
+    job.tried = true;
+    job.timer = this.clock.set(() => {
+      job.timer = null;
+      job.state = "queued";
+      this.queue.push(job);
+      this.pump();
+    }, RETRY_MS);
+  }
+
+  private keep(key: string, square: Square): void {
+    this.outcomes.delete(key);
+    this.outcomes.set(key, square.kind === "miss" ? square.why : square.kind);
+    if (square.kind === "data") this.kept.set(key, square.data);
+    for (const [map, most] of [
+      [this.outcomes, MOST_KNOWN],
+      [this.kept, MOST_KEPT],
+    ] as const) {
+      const [oldest] = map.keys();
+      if (map.size > most) map.delete(oldest);
+    }
+  }
+
+  private finish(job: Job, square: Square): void {
+    this.drop(job);
+    for (const take of [...job.wanted]) take(square);
+    job.wanted.clear();
+  }
+
+  private drop(job: Job): void {
+    if (job.timer !== null) this.clock.clear(job.timer);
+    job.timer = null;
+    const at = this.queue.indexOf(job);
+    if (at !== -1) this.queue.splice(at, 1);
+    const key = keyOf(job.id);
+    if (this.jobs.get(key) === job) this.jobs.delete(key);
+  }
+}

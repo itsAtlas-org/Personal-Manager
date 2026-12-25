@@ -1,0 +1,13 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// World Map's page: the lines that make the real connection and the real drawing and start the page.
+// What starts is frame/boot.tsx, which a test drives with stand-ins; this file has no logic to test.
+import "./style.css";
+import workerCode from "inline-worker:maplibre-gl/dist/maplibre-gl-worker.mjs";
+import { connectHost } from "../../../src/kit/host";
+import { boot } from "./frame/boot";
+import { startMapLibre, setMapWorker } from "./map/mapLibre";
+
+setMapWorker(workerCode);
+void boot({ doc: document, win: window, connect: connectHost, startEngine: startMapLibre });
