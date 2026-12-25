@@ -752,7 +752,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-localai-roles": {
     title: "Assign roles",
-    body: "Choose which local model each job uses. Where your Local AI row sits in each job's list is set in AI & Models: as the first row it is tried first, and the next row answers when your server can't (it isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model). Each line says what will really happen with your keys and server as they are. The On battery section is separate: it can move a job whose first row is your Local AI row onto the cloud row after it while the battery is low, and asks before it first does.",
+    body: "Choose which local model each job uses. Where your Local AI row sits in each job's list is set in AI & Models: as the first row it is tried first, and the next row answers when your server can't (it isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model). A background job your chat has interrupted waits for your server instead, unless you let it use the cloud in AI & Models. Each line says what will really happen with your keys and server as they are. The On battery section is separate: it can move a job whose first row is your Local AI row onto the cloud row after it while the battery is low, and asks before it first does.",
   },
   "settings-localai-power": {
     title: "On battery",

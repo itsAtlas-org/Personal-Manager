@@ -44,6 +44,7 @@ const status = (over: Partial<LocalLlmStatus> = {}): LocalLlmStatus => ({
   reachable: true,
   in_cooldown: false,
   cooldown_remaining_s: 0,
+  background_cooldown_remaining_s: 0,
   probed_now: false,
   chat_local_model: "tiny-chat:1b",
   background_local_model: null,

@@ -23,6 +23,7 @@
 //! never a failure. "Local only" never moves. A request decides its route once, at dispatch; the
 //! long multi-batch jobs re-resolve between batches through [`refresh_plan`].
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
@@ -782,7 +783,8 @@ impl Provider {
 
 /// Why a request was served by cloud instead of the local endpoint the user preferred. A power-
 /// policy switch is kept a categorically distinct variant so it can NEVER be represented as — or
-/// collapsed into — a failure (Bobby, item 4). Every reason but `PowerPolicy` is failure-family.
+/// collapsed into — a failure (Bobby, item 4). Every reason but `PowerPolicy` and `PushedAside`,
+/// both the person's own choice, is failure-family.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FallbackReason {
     /// The local leg was attempted and failed for a concrete wire reason; we fell back to cloud.
@@ -801,6 +803,9 @@ pub enum FallbackReason {
     /// of its own so a policy switch can never be folded into a hard-failure value, and filtered out
     /// of the failure strip by [`CallMeta::failure_fallback`].
     PowerPolicy,
+    /// Chat took the local model from a background job, and the person has said such a job may use
+    /// their cloud model (#787). Their choice, not a failure.
+    PushedAside,
     /// A row of the person's list failed without billing and the next one answered. Failure-family
     /// (it is shown in the strip) but kept apart from the local failures above and from
     /// [`FallbackReason::PowerPolicy`].
@@ -817,6 +822,7 @@ impl FallbackReason {
     pub fn local_why(&self) -> &'static str {
         match self {
             FallbackReason::Cooldown => "your local model was resting after repeated errors",
+            FallbackReason::PushedAside => "your local model was busy with a chat",
             FallbackReason::EndpointRefused => {
                 "your local endpoint's address now points somewhere PM won't send chats in the clear"
             }
@@ -846,6 +852,7 @@ impl FallbackReason {
             FallbackReason::Cooldown => "cooldown".to_string(),
             FallbackReason::EndpointRefused => "endpoint_refused".to_string(),
             FallbackReason::PowerPolicy => "power_policy".to_string(),
+            FallbackReason::PushedAside => "pushed_aside".to_string(),
         }
     }
 }
@@ -922,12 +929,13 @@ impl CallMeta {
         }
     }
 
-    /// The fallback a UI may present as a failure-family notice. `None` for a power-policy route,
-    /// which is a deliberate user policy and must never share the failure strip (#432).
+    /// The fallback a UI may present as a failure-family notice. `None` for a power-policy route or
+    /// a job the person let go to the cloud when chat pushed it aside: deliberate choices, which
+    /// must never share the failure strip (#432).
     pub fn failure_fallback(&self) -> Option<&FallbackReason> {
         self.fallback
             .as_ref()
-            .filter(|r| !matches!(r, FallbackReason::PowerPolicy))
+            .filter(|r| !matches!(r, FallbackReason::PowerPolicy | FallbackReason::PushedAside))
     }
 
     /// The On battery policy sent this request to the cloud.
@@ -1890,6 +1898,9 @@ pub async fn complete_capped(
 /// would be the hot loop against a reloading server the research warns against) — it falls back to
 /// cloud, or surfaces. Past the budget the job returns to its scheduler for a next-tick retry with its
 /// cursor unadvanced, so a user mid-conversation never traps it spinning.
+///
+/// A preemption goes to the cloud instead only if the person has turned that on (#787), and the
+/// switch is read at that moment, never when the job started.
 async fn run_local_complete(
     app: &AppHandle,
     local: &LocalArm,
@@ -1899,22 +1910,78 @@ async fn run_local_complete(
 ) -> Result<LlmOutcome> {
     let state = app.state::<AppState>();
     let rt = &state.local_ai;
-
-    // Cooldown gate: skip the local attempt entirely while the host rests after repeated failures.
-    if !rt.available() {
-        return if tail.exists() {
+    let token = local.token.as_ref().map(Secret::expose);
+    let around = Around {
+        // No guard is held here, and the device's id (a file) is read before the store is locked.
+        // A file or a store that can't be read (a vault locked mid-job) means no.
+        cloud_when_pushed: &|| {
+            crate::location::commands::this_device(app)
+                .and_then(|device| {
+                    let conn = state.conn()?;
+                    crate::settings::background_cloud_when_pushed_aside(&conn, &device)
+                })
+                .unwrap_or(false)
+        },
+        changed: &|| ping_status(app),
+        probe_window: &|| ensure_local_window_cached(app, local),
+    };
+    local_leg(
+        &around,
+        rt,
+        local,
+        messages,
+        tail,
+        || openai_compat::complete(&local.base_url, &local.model, token, messages, max_tokens),
+        |reason| {
             tail_complete(
                 app,
                 rt,
                 tail,
                 messages,
-                FallbackReason::Cooldown,
+                reason,
                 local.model.clone(),
                 max_tokens,
             )
-            .await
+        },
+    )
+    .await
+}
+
+/// What the background's local leg asks of the running app, so the leg itself runs in a test with no
+/// app behind it.
+struct Around<'a> {
+    /// Whether the person, on this computer, lets a job chat pushed aside use their cloud model, as
+    /// stored now.
+    cloud_when_pushed: &'a (dyn Fn() -> bool + Sync),
+    /// The server's health may have changed.
+    changed: &'a (dyn Fn() + Sync),
+    /// The cached context window may be due another look.
+    probe_window: &'a (dyn Fn() + Sync),
+}
+
+/// [`run_local_complete`] with its wire in the caller's hands: `request` makes one call to the local
+/// server, `to_cloud` hands the job to what follows in the list.
+async fn local_leg<R, C>(
+    around: &Around<'_>,
+    rt: &crate::local_slot::LocalRuntime,
+    local: &LocalArm,
+    messages: &[ChatMessage],
+    tail: CloudTail<'_>,
+    request: impl Fn() -> R,
+    to_cloud: impl Fn(FallbackReason) -> C,
+) -> Result<LlmOutcome>
+where
+    R: std::future::Future<Output = openai_compat::LocalResult<Completion>>,
+    C: std::future::Future<Output = Result<LlmOutcome>>,
+{
+    // Cooldown gate: skip the local attempt entirely while the host rests after repeated failures.
+    if !rt.background_available() {
+        return if tail.exists() {
+            to_cloud(FallbackReason::Cooldown).await
         } else {
-            Err(Error::Other(cooldown_message(rt)))
+            Err(Error::Other(cooldown_message(
+                rt.background_cooldown_remaining(),
+            )))
         };
     }
 
@@ -1924,16 +1991,7 @@ async fn run_local_complete(
     // A refusal is never recorded against the circuit breaker (see `endpoint_refused_now`).
     if crate::local_ai::endpoint_refused_now(&local.base_url).await {
         return if tail.exists() {
-            tail_complete(
-                app,
-                rt,
-                tail,
-                messages,
-                FallbackReason::EndpointRefused,
-                local.model.clone(),
-                max_tokens,
-            )
-            .await
+            to_cloud(FallbackReason::EndpointRefused).await
         } else {
             Err(Error::Other(crate::local_ai::CALL_TIME_REFUSAL.into()))
         };
@@ -1943,45 +2001,37 @@ async fn run_local_complete(
     // PM's doing and PM is the one that can avoid it — but only once it knows the window, which is
     // why `run_local_complete` is also where the batchers get their ceiling from.
     if let Some(failure) = prompt_fit_failure(rt, local, messages) {
-        rt.record(CallOutcome::for_failure(&failure.kind));
+        rt.record_background_failure(&failure.kind);
         // A refused call never reaches the wire, so nothing downstream would ever re-check the
         // evidence this refusal stands on — re-probe it here (no-op unless it has aged out). This
         // is what lets "raise the context length and restart the server" actually work without
         // also restarting PM.
-        ensure_local_window_cached(app, local);
+        (around.probe_window)();
         // Cloud windows are orders of magnitude larger, so the prompt that did not fit locally all
         // but certainly fits there.
         return if tail.exists() {
-            tail_complete(
-                app,
-                rt,
-                tail,
-                messages,
-                FallbackReason::HardFailure(failure.kind),
-                local.model.clone(),
-                max_tokens,
-            )
-            .await
+            to_cloud(FallbackReason::HardFailure(failure.kind)).await
         } else {
             Err(local_failure_to_error(&failure))
         };
     }
 
-    let loop_start = Instant::now();
+    // tokio's clock, so a test can run the budgets out without waiting for them.
+    let loop_start = tokio::time::Instant::now();
     let mut loading_recheck: u32 = 0;
+    // Chat has taken the model from this job at least once.
+    let mut pushed = false;
     loop {
         // Switching Local AI off stops background work (D7: "stop ai"). Asked here, before the
         // marker below, so a retry after the switch went off never reaches the wire and never
         // claims a load it didn't cause; then raced against the call itself.
         local_ai_gate(rt)?;
         let start = Instant::now();
-        let token = local.token.as_ref().map(Secret::expose);
         // Mark BEFORE the wire, not on success: a cold load that then times out has still left the
         // model resident, and a marker written only on success would leave PM unable to free the
         // memory its own failed call reserved.
         rt.mark_pm_loaded(&local.base_url, &local.model);
-        let attempt =
-            openai_compat::complete(&local.base_url, &local.model, token, messages, max_tokens);
+        let attempt = request();
         // The switch going off mid-call drops the slot future, which aborts the request exactly as
         // a chat preemption does; the load it may have caused stays marked, like a preempted one,
         // for the switch's release pass to hand back.
@@ -2002,7 +2052,7 @@ async fn run_local_complete(
                 // of useless 200 score `Alive`: it answered. That clears the streak, so this can
                 // never cause a cooldown on its own, and it leaves the escalation record of a host
                 // that keeps not delivering.
-                rt.record(if completion.usable_text().is_none() {
+                rt.record_background(if completion.usable_text().is_none() {
                     CallOutcome::Alive
                 } else {
                     CallOutcome::Ok
@@ -2012,8 +2062,8 @@ async fn run_local_complete(
                 // this the footer could report "not loaded" seconds after the model replied, and
                 // stay wrong until the next debounced probe half a minute later.
                 rt.cache_resident(&local.base_url, &local.model, true);
-                ping_status(app);
-                ensure_local_window_cached(app, local);
+                (around.changed)();
+                (around.probe_window)();
                 return Ok(LlmOutcome {
                     completion,
                     meta: CallMeta::local(start.elapsed()),
@@ -2025,17 +2075,41 @@ async fn run_local_complete(
                 // yields (it does not hit the server), so it is cheap. Bounded by a short total-elapsed
                 // budget — a persistently-busy GPU hands back to the idle scheduler rather than spinning.
                 rt.record(CallOutcome::Neutral);
+                pushed = true;
+                const BUSY: &str =
+                    "the local model was busy with a chat request; it will retry shortly";
+                // Asked here, at the moment of the fallback: turning it off stops a job already
+                // waiting, and turning it on lets one go.
+                if tail.can_take_a_pushed_job() && (around.cloud_when_pushed)() {
+                    return match tail {
+                        // A row further down the list: the walk it belongs to moves on.
+                        CloudTail::Walk { .. } => Err(Error::Other(BUSY.into())),
+                        _ => to_cloud(FallbackReason::PushedAside).await,
+                    };
+                }
                 if loop_start.elapsed() < tunables::PREEMPTION_RETRY_BUDGET {
                     tokio::time::sleep(preemption_retry_delay()).await;
                     continue;
                 }
-                return Err(Error::Other(
-                    "the local model was busy with a chat request; it will retry shortly".into(),
-                ));
+                tail.stop_the_walk();
+                return Err(Error::Other(BUSY.into()));
             }
             SlotOutcome::Ran(Err(failure)) => {
-                rt.record(CallOutcome::for_failure(&failure.kind));
-                ping_status(app);
+                // Running out of time, or still loading, after chat has had the model may well be
+                // chat's doing, so such a job stays off the cloud unless the person has said
+                // otherwise.
+                let held = pushed
+                    && matches!(
+                        failure.kind,
+                        LocalFailKind::Timeout | LocalFailKind::ModelLoading
+                    )
+                    && !(tail.can_take_a_pushed_job() && (around.cloud_when_pushed)());
+                // A held timeout is not counted either: enough of them would rest the model for
+                // background work, and a rest sends the next job to the cloud without asking.
+                if !(held && failure.kind == LocalFailKind::Timeout) {
+                    rt.record_background_failure(&failure.kind);
+                }
+                (around.changed)();
                 // A host that ANSWERED "model loading" is alive and warming up — recheck with a capped
                 // full-jitter backoff across the whole cold-load window, so the model completes locally
                 // (honouring a local-then-cloud user's local preference, sparing needless cloud spend)
@@ -2048,17 +2122,13 @@ async fn run_local_complete(
                     tokio::time::sleep(loading_retry_backoff(loading_recheck)).await;
                     continue;
                 }
+                // Reported as what it is: the server did not deliver.
+                if held {
+                    tail.stop_the_walk();
+                    return Err(local_failure_to_error(&failure));
+                }
                 return if tail.exists() {
-                    tail_complete(
-                        app,
-                        rt,
-                        tail,
-                        messages,
-                        FallbackReason::HardFailure(failure.kind),
-                        local.model.clone(),
-                        max_tokens,
-                    )
-                    .await
+                    to_cloud(FallbackReason::HardFailure(failure.kind)).await
                 } else {
                     Err(local_failure_to_error(&failure))
                 };
@@ -2347,7 +2417,9 @@ where
             )
             .await
         } else {
-            Err(Error::Other(cooldown_message(rt)))
+            Err(Error::Other(cooldown_message(
+                rt.health().cooldown_remaining(Instant::now()),
+            )))
         };
     }
 
@@ -2579,6 +2651,13 @@ pub(crate) enum CloudTail<'a> {
     /// The rest of the list, and whether the Local head that fell is a server on ANOTHER machine
     /// (so the notes name it "your Local AI server", not "this computer").
     Ladder(&'a [Rung], bool),
+    /// A Local row further down the list. The walk it is a rung of holds the rows `after` it, so this
+    /// call hands to none of them itself; `stay` is raised when chat pushed the job aside and it is to
+    /// wait for the local model, which stops that walk.
+    Walk {
+        after: &'a [Rung],
+        stay: &'a AtomicBool,
+    },
 }
 
 impl CloudTail<'_> {
@@ -2586,10 +2665,35 @@ impl CloudTail<'_> {
     /// local failure then surfaces as itself, as it does for a local-only role.
     fn exists(self) -> bool {
         match self {
-            CloudTail::None => false,
+            CloudTail::None | CloudTail::Walk { .. } => false,
             CloudTail::One(_) => true,
             CloudTail::Ladder(rungs, _) => rungs.iter().any(|r| matches!(r, Rung::Cloud(_))),
         }
+    }
+
+    /// A job chat pushed aside is waiting for the local model: the walk it is a row of, when there
+    /// is one, goes no further.
+    fn stop_the_walk(self) {
+        if let CloudTail::Walk { stay, .. } = self {
+            stay.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Whether a cloud row could take a job chat has pushed aside, right now: there is one that
+    /// isn't paused where the person is, and their daily limit hasn't stopped it. A job with nowhere
+    /// to go keeps waiting for the local model, which costs nothing.
+    fn can_take_a_pushed_job(self) -> bool {
+        let arm = match self {
+            CloudTail::None => None,
+            CloudTail::One(arm) => Some(arm).filter(|a| !paused_now(a)),
+            CloudTail::Ladder(rungs, _) | CloudTail::Walk { after: rungs, .. } => {
+                rungs.iter().find_map(|r| match r {
+                    Rung::Cloud(a) if !paused_now(a) => Some(a),
+                    _ => None,
+                })
+            }
+        };
+        arm.is_some_and(|a| limit_now(a.provider).is_none())
     }
 }
 
@@ -2992,11 +3096,12 @@ async fn attempt_complete_cloud(
 }
 
 /// ONE request on a rung of a list walked from its first row: a cloud row as above, a Local row
-/// once on its own (all its gates and retries intact, no cloud behind it). `max_tokens` reaches
-/// every rung.
+/// once on its own (all its gates and retries intact, no cloud behind it). `after` is the rows below
+/// it, which decide what a job chat pushed aside does. `max_tokens` reaches every rung.
 async fn attempt_complete(
     app: &AppHandle,
     rung: &Rung,
+    after: &[Rung],
     messages: &[ChatMessage],
     cache_prefix: bool,
     max_tokens: Option<u32>,
@@ -3004,11 +3109,19 @@ async fn attempt_complete(
     match rung {
         Rung::Local(local) => {
             let state = app.state::<AppState>();
-            let ran = run_local_complete(app, local, messages, CloudTail::None, max_tokens).await;
-            ran.map_err(|e| RungFailure::local(e, false, state.local_ai.local_ai_on()))
+            let stay = AtomicBool::new(false);
+            let tail = CloudTail::Walk { after, stay: &stay };
+            let ran = run_local_complete(app, local, messages, tail, max_tokens).await;
+            ran.map_err(|e| local_row_failure(e, &stay, state.local_ai.local_ai_on()))
         }
         other => attempt_complete_cloud(other, messages, cache_prefix, max_tokens).await,
     }
+}
+
+/// What a Local row below the head's failure is to the walk. A job chat pushed aside that is to
+/// wait (`stay`) stops the list, as Local AI going off does.
+fn local_row_failure(error: Error, stay: &AtomicBool, local_ai_on: bool) -> RungFailure {
+    RungFailure::local(error, false, local_ai_on && !stay.load(Ordering::SeqCst))
 }
 
 /// Tell the Settings page the rows' health may have changed, after a walk that failed or that a
@@ -3106,7 +3219,9 @@ async fn tail_complete(
             )
             .await
         }
-        CloudTail::None => Err(Error::Other("There is nothing to fall back to.".into())),
+        CloudTail::None | CloudTail::Walk { .. } => {
+            Err(Error::Other("There is nothing to fall back to.".into()))
+        }
     }
 }
 
@@ -3131,8 +3246,9 @@ pub(crate) async fn complete_ladder(
         )
         .await;
     }
-    walk_complete(app, &ladder.rungs, messages, Start::default(), |_, rung| {
-        attempt_complete(app, rung, messages, cache_prefix, max_tokens)
+    walk_complete(app, &ladder.rungs, messages, Start::default(), |i, rung| {
+        let after = &ladder.rungs[i + 1..];
+        attempt_complete(app, rung, after, messages, cache_prefix, max_tokens)
     })
     .await
 }
@@ -3351,7 +3467,9 @@ where
             )
             .await
         }
-        CloudTail::None => Err(Error::Other("There is nothing to fall back to.".into())),
+        CloudTail::None | CloudTail::Walk { .. } => {
+            Err(Error::Other("There is nothing to fall back to.".into()))
+        }
     }
 }
 
@@ -3688,8 +3806,8 @@ fn ensure_local_window_cached(app: &AppHandle, local: &LocalArm) {
 }
 
 /// The message when a local-only endpoint (no cloud fallback) is inside its dead-host cooldown.
-fn cooldown_message(rt: &crate::local_slot::LocalRuntime) -> String {
-    let secs = rt.health().cooldown_remaining(Instant::now()).as_secs();
+fn cooldown_message(wait: Duration) -> String {
+    let secs = wait.as_secs();
     if secs > 0 {
         format!(
             "the local model endpoint is resting after repeated failures — it will retry automatically in about {secs}s"
@@ -3834,9 +3952,10 @@ mod tests {
             ("gemini_direct::complete(", 1),
             ("anthropic_direct::complete(", 1),
             ("openai_compat::complete(", 1),
-            // The four ways a Local head hands over (cooldown, refused endpoint, fit gate, hard
-            // failure): each hands the bound to whatever follows, one arm or the rest of the list.
-            ("tail_complete(\n", 4),
+            // Every way a Local head hands over (cooldown, refused endpoint, fit gate, hard
+            // failure, pushed aside) goes through one closure, which hands the bound to whatever
+            // follows, one arm or the rest of the list.
+            ("tail_complete(\n", 1),
             ("run_local_complete(app", 2),
         ] {
             let found = sites(needle);
@@ -6751,3 +6870,6 @@ mod tests {
 
 #[cfg(test)]
 mod ladder_tests;
+
+#[cfg(test)]
+mod pushed_aside_tests;

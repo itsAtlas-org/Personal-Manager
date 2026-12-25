@@ -28,6 +28,10 @@ export interface Settings {
   background_models: string[];
   chat_auto_switch: boolean;
   background_auto_switch: boolean;
+  /** A background job chat pushes off the local model may use the next cloud model in the
+   *  Background list (#787). Optional so an older-shaped mock still types; the backend always
+   *  sends it. */
+  background_cloud_when_pushed_aside?: boolean;
   /** When on, hovering a section shows an explanation panel (Step 4b help mode). */
   help_mode: boolean;
   /** The user's IANA time zone (e.g. "Europe/London"), or "" if not yet set — the UI
@@ -4055,6 +4059,10 @@ export interface LocalLlmStatus {
   reachable: boolean;
   in_cooldown: boolean;
   cooldown_remaining_s: number;
+  /** Seconds the model is still left alone by background work only, after several of its replies in
+   *  a row overran their deadline; chat isn't affected. 0 when not, and while the whole server is
+   *  resting. */
+  background_cooldown_remaining_s: number;
   probed_now: boolean;
   /** The local model bound to Chat, but only when chat routing actually sends chat to it — null
    *  while the role goes to cloud, including while the On battery policy has moved it, so the cloud

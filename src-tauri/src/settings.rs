@@ -13,6 +13,7 @@ use tauri::State;
 
 use crate::error::{Error, Result};
 use crate::llm_gateway::{CloudProvider, Role};
+use crate::location::opt_in;
 use crate::{applock, db, AppState};
 
 /// Fallback model when the user hasn't chosen one, for BOTH roles. Swappable in
@@ -66,6 +67,15 @@ pub(crate) const ONBOARDING_DONE_KEY: &str = "onboarding_done";
 // with no home of its own — "one control, one home". Any stored row is simply never read again;
 // deleting it would be a migration to no purpose.
 
+/// Whether a background job chat pushes off the local model may go to the next cloud model in the
+/// Background list instead of waiting (#787, `llm_gateway::run_local_complete`). Off until the
+/// person says so on THIS computer (`device`, its raw id): the yes is recorded per computer
+/// (`location::opt_in`), so neither a restore nor a shared vault brings it switched on. Read at the
+/// moment a job is pushed aside, never when it starts.
+pub(crate) fn background_cloud_when_pushed_aside(conn: &Connection, device: &str) -> Result<bool> {
+    opt_in::BACKGROUND_CLOUD.is_on(conn, device)
+}
+
 #[derive(Serialize)]
 pub struct Settings {
     /// Ordered preferred models for chat (user-facing) and background work
@@ -75,6 +85,9 @@ pub struct Settings {
     pub background_models: Vec<String>,
     pub chat_auto_switch: bool,
     pub background_auto_switch: bool,
+    /// The person lets a background job chat pushes off the local model use their cloud model (see
+    /// [`background_cloud_when_pushed_aside`]).
+    pub background_cloud_when_pushed_aside: bool,
     /// When on, the UI shows an explanation panel for whatever section the user
     /// hovers — a learn-the-app affordance (Step 4b). Defaults off.
     pub help_mode: bool,
@@ -132,6 +145,7 @@ impl Settings {
             background_models: vec![DEFAULT_MODEL.to_string()],
             chat_auto_switch: false,
             background_auto_switch: false,
+            background_cloud_when_pushed_aside: false,
             help_mode: false,
             time_zone: String::new(),
             reranking: true,
@@ -217,6 +231,8 @@ pub fn get_settings(app: tauri::AppHandle) -> Result<Settings> {
     // no such read (`route_view_for_settings`): this runs on every settings read.
     let chat_route = crate::commands::route_view_for_settings(&app, Role::Chat)?;
     let background_route = crate::commands::route_view_for_settings(&app, Role::Background)?;
+    // This computer's id (a file), read before the guard. Unreadable reads as no yes given here.
+    let device = crate::location::commands::this_device(&app).ok();
     let conn = state.conn()?;
     let chat_list = list_openrouter_ids(&conn, Role::Chat)?;
     let background_list = list_openrouter_ids(&conn, Role::Background)?;
@@ -263,6 +279,10 @@ pub fn get_settings(app: tauri::AppHandle) -> Result<Settings> {
         },
         chat_route,
         background_route,
+        background_cloud_when_pushed_aside: device
+            .map(|device| background_cloud_when_pushed_aside(&conn, &device))
+            .transpose()?
+            .unwrap_or(false),
         help_mode: db::get_bool(&conn, "help_mode", false)?,
         time_zone: db::get_setting(&conn, TIME_ZONE_KEY)?.unwrap_or_default(),
         reranking: db::reranking_enabled(&conn)?,
@@ -340,6 +360,18 @@ pub(crate) fn save_wipe_on_delete(conn: &Connection, enabled: bool) -> Result<()
         db::sweep_again(conn)?;
     }
     db::apply_wipe_on_delete(conn, enabled)
+}
+
+/// Whether background work chat pushes off the local model may use the cloud (#787), for this
+/// computer. A job already waiting reads it at its next push.
+#[tauri::command]
+pub fn set_background_cloud_when_pushed_aside(app: tauri::AppHandle, enabled: bool) -> Result<()> {
+    use tauri::Manager;
+    let device = crate::location::commands::this_device(&app)?;
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    opt_in::BACKGROUND_CLOUD.switch(&conn, &device, enabled)?;
+    Ok(())
 }
 
 /// Turn query-time reranking on or off (a cross-encoder re-scores search hits). Stateless — never
@@ -1210,6 +1242,9 @@ mod tests {
                 .unwrap_or_default()
         );
         assert_eq!(d.reranking, db::reranking_enabled(&conn).unwrap());
+        // Nothing leaves for the cloud on a chat's account until the person says so (#787).
+        assert!(!d.background_cloud_when_pushed_aside);
+        assert!(!background_cloud_when_pushed_aside(&conn, "a-device").unwrap());
         assert_eq!(
             d.indexing_speed,
             db::get_setting(&conn, db::INDEXING_SPEED_KEY)
@@ -1399,6 +1434,9 @@ mod tests {
         ] {
             assert!(!WEBVIEW_PREFS.contains(&key), "{key} is Rust's alone");
         }
+        // Whether a job's text may go to the cloud when chat interrupts it: asked per computer.
+        let key = opt_in::BACKGROUND_CLOUD.setting();
+        assert!(!WEBVIEW_PREFS.contains(&key), "{key} is Rust's alone");
         // The keys the limit really uses, not only the names listed above.
         for p in [
             CloudProvider::OpenRouter,

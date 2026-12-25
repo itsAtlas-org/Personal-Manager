@@ -115,6 +115,7 @@ const status = (
   reachable: true,
   in_cooldown: false,
   cooldown_remaining_s: 0,
+  background_cooldown_remaining_s: 0,
   probed_now: false,
   chat_local_model: null,
   background_local_model: null,
@@ -728,6 +729,18 @@ describe("steps — four, in order, with at most one next", () => {
     });
     expect(steps(STATES.cooldown)[0].line).toBe(
       "PM paused calls to your server after several failed in a row, and tries again by itself.",
+    );
+  });
+
+  it("says a rest that is for background work only, and holds no later step back for it", () => {
+    const resting = input({ status: status({ background_cooldown_remaining_s: 42 }) });
+    const [server, model] = steps(resting);
+    expect(server.state).toBe("done");
+    expect(server.line).toContain("resting it for background work");
+    expect(server.line).toContain("chat isn't affected");
+    expect(model.state).not.toBe("waiting");
+    expect(standing(resting)).toBe(
+      "PM is resting your model server for background work for a moment, after several jobs in a row took too long. Chat isn't affected.",
     );
   });
 
