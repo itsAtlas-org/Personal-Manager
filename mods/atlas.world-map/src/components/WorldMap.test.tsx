@@ -1,0 +1,349 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The page a person sees, over a stand-in PM and a drawing that draws nothing: what is offered when, what
+// each button does, and that the credit is always there.
+
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { boot, type Running } from "../frame/boot";
+import { connectPm, type TileId } from "../lib/pm";
+import {
+  area,
+  fakeDrawing,
+  memoryPm,
+  refuse,
+  status,
+  type Answers,
+  type FakeDrawing,
+  type MemoryPm,
+} from "../testing";
+import { PLAIN_CREDIT } from "./WorldMap";
+
+let running: Running | null = null;
+afterEach(() => {
+  act(() => running?.root.unmount());
+  running = null;
+  cleanup();
+  connectPm(null);
+});
+
+interface Page {
+  pm: MemoryPm;
+  drawing: FakeDrawing;
+  press(name: string): Promise<void>;
+  /** PM tells the page something. */
+  tell(name: string, payload?: unknown): Promise<void>;
+}
+
+async function open(
+  answers: Answers = {},
+  { seed, broken = false }: { seed?: Record<string, unknown>; broken?: boolean } = {},
+): Promise<Page> {
+  document.body.innerHTML = '<div id="root"></div>';
+  const pm = await memoryPm({ answers, seed });
+  const drawing = fakeDrawing();
+  drawing.isBroken = broken;
+  await act(async () => {
+    const started = boot({
+      doc: document,
+      win: window,
+      connect: async () => pm.host,
+      startEngine: drawing.start,
+    });
+    await pm.quiet();
+    running = await started;
+  });
+  const doing = (what: () => void) =>
+    act(async () => {
+      what();
+      // Storage is written a moment later, on the page's own clock.
+      await new Promise((done) => setTimeout(done, 5));
+      await pm.quiet();
+    });
+  return {
+    pm,
+    drawing,
+    press: (name) => doing(() => fireEvent.click(screen.getByRole("button", { name }))),
+    tell: (name, payload) => doing(() => pm.tell(name, { payload })),
+  };
+}
+
+const buttons = () =>
+  screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
+const notice = () => screen.getByRole("status").textContent;
+const credit = () => document.querySelector("[data-help=world-map-credit]") as HTMLElement;
+const STREAMING = { "map.status": status({ streaming: true }) };
+
+/** The squares in the fake drawing's view answer `answer`, and the map comes to rest. */
+async function rest({ pm, drawing }: Page, ...ids: TileId[]) {
+  await act(async () => {
+    for (const id of ids) void drawing.options().desk.want(id, new AbortController().signal);
+    await pm.quiet();
+    drawing.options().events.settled();
+  });
+}
+const IN_VIEW: TileId = { z: 12, x: 1706, y: 1621 };
+
+describe("the first time", () => {
+  it("shows the outline and the two choices, and asks PM for no part of the map", async () => {
+    const page = await open();
+    expect(screen.getByRole("heading").textContent).toBe("Choose a map");
+    expect(buttons()).toEqual(["Closer", "Further away", "Stream the map", "Download an area"]);
+    expect(page.drawing.scenes.every((scene) => !scene.hasData)).toBe(true);
+    await rest(page, IN_VIEW);
+    expect(page.pm.methods().sort()).toEqual(["map.status", "storage.get", "theme.get"]);
+    expect(notice()).toBe("");
+  });
+
+  it("both choices open PM's own window and do no more", async () => {
+    const page = await open();
+    await page.press("Stream the map");
+    await page.press("Download an area");
+    expect(page.pm.of("ui.openMapData")).toEqual([{}, {}]);
+    expect(page.pm.of("map.tile")).toEqual([]);
+    expect(screen.getByRole("heading").textContent).toBe("Choose a map");
+  });
+
+  it("goes over to the map once PM says something was chosen", async () => {
+    const page = await open();
+    page.pm.answer("map.status", status({ streaming: true }));
+    await page.tell("map.changed");
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(page.drawing.now()?.hasData).toBe(true);
+    // The drawing asks by itself for what is new to it.
+    expect(page.drawing.told).toEqual(["start"]);
+    await rest(page, IN_VIEW);
+    expect(page.pm.of("map.tile")).toEqual([IN_VIEW]);
+  });
+});
+
+describe("the map", () => {
+  it("moves by PM's own buttons, and offers to turn north up only when it is turned", async () => {
+    const page = await open(STREAMING);
+    expect(buttons()).toEqual(["Map data", "Download this area", "Closer", "Further away"]);
+    await page.press("Closer");
+    await page.press("Further away");
+    act(() => page.drawing.options().events.moved({ lng: -30, lat: 35, zoom: 12, bearing: 40 }));
+    await page.press("Turn north up");
+    expect(page.drawing.told).toEqual(["start", "closer", "further", "north"]);
+    act(() => page.drawing.options().events.moved({ lng: -30, lat: 35, zoom: 12, bearing: 0 }));
+    expect(screen.queryByRole("button", { name: "Turn north up" })).toBeNull();
+  });
+
+  it("opens where it was left", async () => {
+    const view = { lng: -30, lat: 35, zoom: 9, bearing: 12 };
+    const { drawing } = await open(STREAMING, { seed: { view } });
+    expect(drawing.options().view).toEqual(view);
+  });
+
+  it("Download this area opens PM's window on the part in view, and Map data opens it plainly", async () => {
+    const page = await open(STREAMING);
+    await page.press("Download this area");
+    await page.press("Map data");
+    expect(page.pm.of("ui.openMapData")).toEqual([
+      { area: { bounds: [-30.1, 34.9, -29.9, 35.1] } },
+      {},
+    ]);
+  });
+
+  it("draws the edges of what was downloaded until they are switched off, and remembers that", async () => {
+    const there = [area(), area({ id: "b", state: "partial" })];
+    const page = await open({
+      "map.status": status({
+        areas: [
+          ...there,
+          area({ id: "c", state: "missing" }),
+          area({ id: "d", state: "downloading" }),
+        ],
+      }),
+    });
+    expect(page.drawing.now()?.areas).toEqual(there);
+    const toggle = screen.getByRole("switch", { name: "Show downloaded areas" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await act(async () => {
+      fireEvent.click(toggle);
+      await new Promise((done) => setTimeout(done, 5));
+      await page.pm.quiet();
+    });
+    expect(page.drawing.now()?.areas).toEqual([]);
+    expect(page.pm.storage.get("settings")?.value).toEqual({ showAreas: false });
+  });
+
+  it("has no such switch while nothing is downloaded", async () => {
+    await open(STREAMING);
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("asks for everything in view again when what it is drawn from changes", async () => {
+    const page = await open(STREAMING);
+    page.pm.answer("map.status", status({ streaming: true, areas: [area()] }));
+    await page.tell("map.changed");
+    expect(page.drawing.told).toEqual(["start", "reload"]);
+  });
+});
+
+describe("when PM takes the page down", () => {
+  it("it goes ahead only once where the map is has been stored", async () => {
+    const page = await open(STREAMING);
+    let store = (): void => undefined;
+    page.pm.answer(
+      "storage.set",
+      () => new Promise((done) => (store = () => done({ revision: 1 }))),
+    );
+    const view = { lng: 5, lat: 6, zoom: 7, bearing: 0 };
+    act(() => page.drawing.options().events.moved(view));
+    expect(page.pm.of("storage.set")).toEqual([]);
+    await page.tell("lifecycle.suspend", { reason: "tab" });
+    expect(page.pm.of("storage.set")).toEqual([{ key: "view", value: view, expectedRevision: 0 }]);
+    expect(page.pm.pm.stats.flushes).toBe(0);
+    store();
+    await page.pm.quiet();
+    expect(page.pm.pm.stats.flushes).toBe(1);
+  });
+});
+
+describe("the one line", () => {
+  it("says that this part isn't here, and its button opens PM's window on it", async () => {
+    const page = await open({
+      "map.status": status({ areas: [area()] }),
+      "map.tile": { status: "unavailable" },
+    });
+    await rest(page, IN_VIEW);
+    expect(notice()).toBe("This part isn't on your computer.Get this part");
+    await page.press("Get this part");
+    expect(page.pm.of("ui.openMapData")).toEqual([
+      { area: { bounds: [-30.1, 34.9, -29.9, 35.1] } },
+    ]);
+  });
+
+  it("is one line however many squares failed, and tries again when asked", async () => {
+    const page = await open({ ...STREAMING, "map.tile": refuse("MOD-2001") });
+    await rest(page, IN_VIEW, { ...IN_VIEW, x: 1707 }, { ...IN_VIEW, y: 1622 });
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(notice()).toMatch(/^World Map isn't allowed to use map data/);
+    await page.press("Try again");
+    expect(page.drawing.told).toEqual(["start", "reload"]);
+    expect(notice()).toBe("");
+  });
+
+  it("opens PM's window where streets are held back", async () => {
+    const page = await open({ ...STREAMING, "map.tile": { status: "held" } });
+    await rest(page, IN_VIEW);
+    expect(notice()).toMatch(/^Streets aren't streamed while people are shown/);
+    fireEvent.click(screen.getByRole("status").querySelector("button") as HTMLElement);
+    await act(() => page.pm.quiet());
+    expect(page.pm.of("ui.openMapData")).toEqual([{}]);
+  });
+
+  it("lets go of a window that didn't open once it is dealt with", async () => {
+    const page = await open({ ...STREAMING, "ui.openMapData": refuse("MOD-2001") });
+    await page.press("Map data");
+    expect(notice()).toMatch(/^World Map isn't allowed to use map data/);
+    await page.press("Try again");
+    expect(notice()).toBe("");
+    // And PM was asked again whether it is allowed.
+    expect(page.pm.of("map.status")).toHaveLength(2);
+  });
+
+  it("asks PM once more when it couldn't say what there is", async () => {
+    const page = await open({ "map.status": refuse("MOD-9001") });
+    expect(notice()).toMatch(/^PM couldn't say/);
+    // The outline is there all the same.
+    expect(page.drawing.told).toEqual(["start"]);
+    page.pm.answer("map.status", status({ streaming: true }));
+    await page.press("Try again");
+    expect(notice()).toBe("");
+    expect(page.drawing.now()?.hasData).toBe(true);
+  });
+});
+
+describe("the credit", () => {
+  const WORDS = "OpenFreeMap © OpenMapTiles Data from OpenStreetMap · Outline: Natural Earth";
+
+  it("is there at the first choice, on the map, and when there is no picture", async () => {
+    const page = await open();
+    expect(credit().textContent).toBe(WORDS);
+    page.pm.answer("map.status", status({ streaming: true }));
+    await page.tell("map.changed");
+    expect(credit().textContent).toBe(WORDS);
+    act(() => page.drawing.options().events.lost());
+    expect(credit().textContent).toBe(WORDS);
+  });
+
+  it("stands by itself, last in the column, in the one row that never gives way", async () => {
+    await open(STREAMING);
+    expect(credit().closest("button, details, [hidden], [aria-hidden=true]")).toBeNull();
+    const row = credit().parentElement as HTMLElement;
+    const column = row.parentElement as HTMLElement;
+    expect(row.lastElementChild).toBe(credit());
+    expect(column.lastElementChild).toBe(row);
+    // Laid out from the bottom up: what doesn't fit goes off the top, and everything above gives way.
+    expect(column.className).toMatch(/\bflex-col\b.*\bjustify-end\b/);
+    expect(row.className).toMatch(/\bshrink-0\b/);
+    for (const above of [...column.children].slice(0, -1)) {
+      expect(above.className).toMatch(/\bmin-h-0\b/);
+      expect(above.className).not.toMatch(/\bshrink-0\b/);
+    }
+  });
+
+  it("is PM's words as they are, as plain text, and the usual ones when PM sends none", async () => {
+    await open({ "map.status": status({ attribution: '<img src=x onerror="alert(1)">\u202e' }) });
+    expect(credit().querySelector("img")).toBeNull();
+    expect(credit().querySelector("bdi")?.textContent).toBe('<img src=x onerror="alert(1)">\u202e');
+    act(() => running?.root.unmount());
+    await open({ "map.status": status({ attribution: "  " }) });
+    expect(credit().textContent).toBe(`${PLAIN_CREDIT} · Outline: Natural Earth`);
+  });
+});
+
+describe("the drawing", () => {
+  it("is made anew when motion is turned off or on, where the map was", async () => {
+    const page = await open({
+      ...STREAMING,
+      "theme.get": { vars: {}, mode: "dark", reduceMotion: true },
+    });
+    expect(page.drawing.options().calm).toBe(true);
+    const view = { lng: 5, lat: 6, zoom: 7, bearing: 0 };
+    act(() => page.drawing.options().events.moved(view));
+    await page.tell("theme.changed", { vars: {}, mode: "dark", reduceMotion: false });
+    expect(page.drawing.told).toEqual(["start", "destroy", "start"]);
+    expect(page.drawing.options()).toMatchObject({ calm: false, view });
+  });
+
+  it("wears a new theme as it stands", async () => {
+    const page = await open(STREAMING);
+    const before = page.drawing.now();
+    await page.tell("theme.changed", {
+      vars: { "--bg": "#ffffff", "--ink": "#000000", "--font-scale": "1.3" },
+      mode: "light",
+    });
+    expect(page.drawing.told).toEqual(["start"]);
+    expect(page.drawing.now()?.colors.land).toBe("rgb(255, 255, 255)");
+    expect(page.drawing.now()?.textScale).toBe(1.3);
+    expect(before?.textScale).toBe(1);
+  });
+
+  it("says so when this computer can't draw it, and tries again when asked", async () => {
+    const page = await open({}, { broken: true });
+    expect(screen.getByRole("alert").textContent).toMatch(/^The map can't be drawn/);
+    expect(screen.queryByRole("button", { name: "Closer" })).toBeNull();
+    page.drawing.isBroken = false;
+    await page.press("Try again");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(page.drawing.told).toEqual(["start"]);
+  });
+
+  it("says so when the picture is lost, until it comes back or is drawn again", async () => {
+    const page = await open(STREAMING);
+    act(() => page.drawing.options().events.lost());
+    expect(screen.getByRole("alert").textContent).toMatch(/^The map lost its picture/);
+    act(() => page.drawing.options().events.back());
+    expect(screen.queryByRole("alert")).toBeNull();
+    act(() => page.drawing.options().events.lost());
+    await page.press("Draw it again");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(page.drawing.told).toEqual(["start", "destroy", "start"]);
+  });
+});
