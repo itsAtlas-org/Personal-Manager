@@ -2146,13 +2146,14 @@ mod tests {
     #[tokio::test]
     async fn a_connect_that_runs_out_of_time_is_an_unreachable_host_not_a_slow_reply() {
         let brief = std::time::Duration::from_millis(100);
+        // Any name does: the resolver above never answers, so nothing on this computer is reached.
         let asleep = reqwest::Client::builder()
             .no_proxy()
             .dns_resolver(std::sync::Arc::new(NeverResolves))
             .connect_timeout(brief)
             .build()
             .unwrap()
-            .get("http://asleep.invalid/v1/models")
+            .get("http://localhost/v1/models")
             .send()
             .await
             .expect_err("it never connects");
