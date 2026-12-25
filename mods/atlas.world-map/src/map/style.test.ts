@@ -75,6 +75,39 @@ describe("the map with data", () => {
     );
   });
 
+  it("names a city before the region it is in, and a country before both", () => {
+    // The library places the last layer's names first, and leaves out what no longer fits: the other way
+    // round, "Île-de-France" takes the place of Paris.
+    const ids = buildStyle(scene()).layers.map(({ id }) => id);
+    const order = ["state-name", "city-name", "country-name"].map((id) => ids.indexOf(id));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it("names only the ways it draws, from where it draws them, and so no ferry", () => {
+    /** Each kind of way in a layer of the data, and the zoom it first shows at. */
+    const firstSeen = (sourceLayer: string) => {
+      const seen = new Map<string, number>();
+      for (const layer of buildStyle(scene()).layers) {
+        if (!("source-layer" in layer) || layer["source-layer"] !== sourceLayer) continue;
+        const kinds = /\["get","class"\],\["literal",\["([^\]]*)"\]/.exec(
+          JSON.stringify(layer.filter),
+        );
+        // A layer that takes any kind there is.
+        for (const kind of kinds?.[1].split('","') ?? ["any"]) {
+          seen.set(kind, Math.min(seen.get(kind) ?? 99, layer.minzoom ?? 0));
+        }
+      }
+      return seen;
+    };
+    const drawn = firstSeen("transportation");
+    const named = [...firstSeen("transportation_name")];
+    expect(named.map(([kind]) => kind)).toContain("minor");
+    for (const [kind, zoom] of named) {
+      expect([kind, zoom >= (drawn.get(kind) ?? 99)]).toEqual([kind, true]);
+    }
+  });
+
   it("grows its names with PM's text size", () => {
     const sizes = (textScale: number) =>
       buildStyle(scene({ textScale }))
