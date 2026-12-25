@@ -299,7 +299,6 @@ impl CardDetail {
             from_date: self.from_date.clone(),
             to_date: self.to_date.clone(),
             is_current: self.is_current,
-            place: None,
         }
     }
 }

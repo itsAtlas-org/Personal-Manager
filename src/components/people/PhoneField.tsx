@@ -21,7 +21,7 @@ import {
   type PhoneLib,
 } from "../../lib/phoneNumber";
 import type { EditorRow } from "../../lib/personDraft";
-import { Button, Input, Popover } from "../ui";
+import { Button, Input, Popover, intoPanel, outOfPanel } from "../ui";
 
 /** How many countries the list shows at once; the filter narrows the rest. */
 const MAX_LISTED = 60;
@@ -47,17 +47,27 @@ interface Props {
   /** What the row is called to a screen reader: "Phone 1". */
   name: string;
   onChange: (patch: Partial<EditorRow>) => void;
+  /** A WhatsApp box, which takes a username too: letters can be typed, the country is put away
+   *  while there are some, and a number read back from its link (bare digits) is laid out. */
+  handle?: boolean;
 }
 
-export function PhoneField({ row, name, onChange }: Props) {
+export function PhoneField({ row, name, onChange, handle = false }: Props) {
   const lib = usePhoneLib();
   const numberRef = useRef<HTMLInputElement>(null);
   const shown = lib ? shownCountry(lib, row.value, row.country) : row.country;
   const international = row.value.trimStart().startsWith("+");
+  const lettered = handle && /[a-z]/i.test(row.value);
+  const text =
+    handle && lib && /^\+\d+$/.test(row.value)
+      ? typePhone(lib, row.value, null, true).value
+      : row.value;
+  // Digits in a WhatsApp box may be the start of a username, so only a "+" number is laid out there.
+  const laysOut = (typed: string) => !handle || typed.trimStart().startsWith("+");
 
   return (
     <div data-help="people-phone" className="flex min-w-0 items-stretch gap-2">
-      {lib && (
+      {lib && !lettered && (
         <CountryPicker
           lib={lib}
           name={name}
@@ -69,7 +79,7 @@ export function PhoneField({ row, name, onChange }: Props) {
             onChange({
               country: iso,
               // The number is laid out for the country just picked; with none, it stays as it is.
-              value: iso ? typePhone(lib, row.value, iso, true).value : row.value,
+              value: iso ? typePhone(lib, row.value, iso, laysOut(row.value)).value : row.value,
             });
             // The list goes with the pick, and the number is what comes next.
             numberRef.current?.focus();
@@ -80,9 +90,9 @@ export function PhoneField({ row, name, onChange }: Props) {
         <Input
           ref={numberRef}
           aria-label={name}
-          placeholder="Phone number"
-          inputMode="tel"
-          value={row.value}
+          placeholder={handle ? "Username or phone number" : "Phone number"}
+          inputMode={handle ? "text" : "tel"}
+          value={text}
           onChange={(e) => {
             const next = e.target.value;
             if (!lib) {
@@ -91,9 +101,9 @@ export function PhoneField({ row, name, onChange }: Props) {
             }
             // Only text added at the end is laid out: a backspace over a space, or an edit in the
             // middle, must not be put straight back (and would throw the cursor to the end).
-            const adding = next.length > row.value.length;
+            const adding = next.length > text.length;
             const atEnd = e.target.selectionStart === next.length;
-            onChange(typePhone(lib, next, row.country, adding && atEnd));
+            onChange(typePhone(lib, next, row.country, adding && atEnd && laysOut(next)));
           }}
         />
       </div>
@@ -122,6 +132,8 @@ function CountryPicker({
   const listed = matches.slice(0, MAX_LISTED);
   const label = value && code ? `${value} +${code}` : "Country";
   const current = all.find((o) => o.iso === value);
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
 
   return (
     <Popover
@@ -132,6 +144,7 @@ function CountryPicker({
       rootClassName="flex"
       trigger={({ open, toggle }) => (
         <Button
+          ref={button}
           variant="secondary"
           size="sm"
           className="min-w-[5.5rem]"
@@ -143,13 +156,20 @@ function CountryPicker({
             if (!open) setFilter("");
             toggle();
           }}
+          onKeyDown={(e) => {
+            if (open) intoPanel(e, panel.current);
+          }}
         >
           <span className="whitespace-nowrap font-mono text-xs">{label}</span>
         </Button>
       )}
     >
       {({ close }) => (
-        <div className="flex flex-col gap-1">
+        <div
+          ref={panel}
+          className="flex flex-col gap-1"
+          onKeyDown={(e) => outOfPanel(e, panel.current, button.current, close)}
+        >
           <Input
             autoFocus
             aria-label={`Search ${name} countries`}

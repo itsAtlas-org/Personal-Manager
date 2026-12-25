@@ -17,7 +17,6 @@ import { LocalFolderConnection } from "./LocalFolderConnection";
 import { GoogleCredentialBlock } from "./GoogleCredentialBlock";
 import { MicrosoftCredentialBlock } from "./MicrosoftCredentialBlock";
 import { IcsFeedSubscription } from "./IcsFeedSubscription";
-import { AddressSearchSettings } from "./AddressSearchSettings";
 
 /**
  * The **Connectors** hub (Stage 3, §8.1) — where external accounts are connected so the Archivist
@@ -62,7 +61,6 @@ export function ConnectorsSettings({
       <MicrosoftProvider />
       <AppleProvider />
       <ThisDevice />
-      <AddressSearch />
       <CalendarSubscriptions />
     </div>
   );
@@ -247,16 +245,6 @@ function AppleProvider() {
       <IcsFeedSubscription provider="apple" />
       <Divider />
       <ComingSoonRow name="iCloud Drive" detail="Apple — coming later." />
-    </ConnectorGroup>
-  );
-}
-
-/** The **Address search** group: what Find in People sends, to whom, and the switch that hides it.
- *  Belongs to no provider account (OpenStreetMap through a Photon server, no sign-in or key). */
-function AddressSearch() {
-  return (
-    <ConnectorGroup title="Address search" id={CONNECTOR_ANCHORS.addressSearch}>
-      <AddressSearchSettings />
     </ConnectorGroup>
   );
 }

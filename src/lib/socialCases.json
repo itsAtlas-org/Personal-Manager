@@ -1,0 +1,14 @@
+[
+  ["instagram", "ada.example", "https://www.instagram.com/ada.example/"],
+  ["linkedin", "ada-example-123", "https://www.linkedin.com/in/ada-example-123/"],
+  ["linkedin", "company/example-co", "https://www.linkedin.com/company/example-co/"],
+  ["linkedin", "zoë-example", "https://www.linkedin.com/in/zo%C3%AB-example/"],
+  ["facebook", "ada.example", "https://www.facebook.com/ada.example"],
+  [
+    "facebook",
+    "profile.php?id=100000000000001",
+    "https://www.facebook.com/profile.php?id=100000000000001"
+  ],
+  ["whatsapp", "ada_example", "https://wa.me/ada_example"],
+  ["whatsapp", "+442079460000", "https://wa.me/442079460000"]
+]

@@ -275,7 +275,7 @@ export function headerExportChoices(
     count,
     filter: "All",
   });
-  if (typeof filter === "object") {
+  if (typeof filter === "object" && "Label" in filter) {
     return [
       {
         key: "label",

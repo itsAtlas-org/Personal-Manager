@@ -686,13 +686,14 @@ fn an_account_says_what_it_has_no_box_for() {
         "former_name",
         "custom",
         "location",
+        "to_you",
         "work_dates",
         "met",
     ];
     assert_eq!(
         said,
         [
-            (PROVIDER_GOOGLE, false, &["location", "met"][..]),
+            (PROVIDER_GOOGLE, false, &["location", "to_you", "met"][..]),
             (PROVIDER_ICLOUD, true, &none_in_icloud[..]),
         ]
     );

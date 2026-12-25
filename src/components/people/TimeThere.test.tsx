@@ -2,26 +2,16 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// A person's time on the three screens that show it: the list's chip, the record's line (with Find
-// on map where the place is too wide) and a guest on the meeting card. "Here" is set by the test, so
-// nothing depends on the machine's zone or the hour it runs. Invented people; public landmarks.
+// A person's time on the three screens that show it: the list's chip, the record's line (which says
+// what would settle it where the place is too wide) and a guest on the meeting card. "Here" is set by
+// the test, so nothing depends on the machine's zone or the hour it runs. Invented people.
 
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  OwedMeeting,
-  Person,
-  PersonDetail,
-  PersonRow,
-  PlaceMatch,
-  ZoneHint,
-} from "../../lib/types";
+import type { OwedMeeting, Person, PersonDetail, PersonRow, ZoneHint } from "../../lib/types";
 
 const ipc = vi.hoisted(() => ({
   getPerson: vi.fn(),
-  getPlaceSearch: vi.fn(),
-  searchPlaces: vi.fn(),
-  pinAddress: vi.fn(),
 }));
 vi.mock("../../lib/ipc", () => {
   const known: Record<string, unknown> = { ...ipc };
@@ -45,7 +35,6 @@ vi.mock("../../theme", async (original) => ({
 }));
 
 import { formatClock } from "../../lib/format";
-import { resetPlaceSearchState } from "../../lib/placeSearchState";
 import { ThemeProvider } from "../../theme";
 import { MeetCard } from "./MeetCard";
 import { PeopleList } from "./PeopleList";
@@ -157,14 +146,6 @@ async function show(p: Person) {
 
 const line = () => document.querySelector('[data-help="people-time"]');
 
-const DOWNING: PlaceMatch = {
-  title: "10 Downing Street",
-  subtitle: "London, England, United Kingdom",
-  parts: { street: "10 Downing Street", city: "London", country: "United Kingdom" },
-  text: "10 Downing Street\nLondon\nUnited Kingdom",
-  pin: { lat: 51.503488, lon: -0.127697, precision: "building", country_code: "GB" },
-};
-
 beforeAll(() => {
   if (!("ResizeObserver" in globalThis)) {
     (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
@@ -183,16 +164,6 @@ beforeEach(() => {
   // Only the clock is held still: promises and timers run as ever.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-01-15T09:40:00Z"));
-  resetPlaceSearchState();
-  ipc.getPlaceSearch.mockResolvedValue({
-    on: true,
-    service: "https://photon.komoot.io",
-    default_service: "https://photon.komoot.io",
-    is_default: true,
-    agreed: true,
-  });
-  ipc.searchPlaces.mockResolvedValue({ status: "found", matches: [DOWNING] });
-  ipc.pinAddress.mockResolvedValue(undefined);
 });
 afterEach(() => {
   cleanup();
@@ -280,62 +251,22 @@ describe("the record", () => {
     expect(line()).toBeNull();
   });
 
-  it("says why there is no time, offers Find on map once, and focuses the time it settles", async () => {
-    const view = await show(person(hint({ country: "US" })));
+  it("says why there is no time, and what in the address would settle it", async () => {
+    await show(person(hint({ country: "US" })));
     // True of a whole country and of words PM can't place ("my mum's") alike.
     expect(line()!.textContent).toContain(
       "PM can't tell the time there: the place is too wide, or not one it knows · from their home address",
     );
-    const find = screen.getAllByRole("combobox", { name: "Find on map, Home" });
-    expect(find).toHaveLength(1);
-    expect(line()!.contains(find[0])).toBe(true);
-    find[0].focus();
-    await act(async () => {
-      fireEvent.click(find[0]);
-    });
-    await act(async () => {});
-    // A match is picked on mouse down, before the button can lose focus.
-    fireEvent.mouseDown(screen.getByRole("option", { name: /10 Downing Street/ }));
-    ipc.getPerson.mockResolvedValue(person(hint({ zone: "Europe/London", country: "GB" })));
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Pin it" }));
-    });
-    expect(ipc.pinAddress).toHaveBeenCalledWith(1, 5, DOWNING.pin, null);
-    await act(async () => {
-      view.rerender(record(1));
-    });
-    await act(async () => {});
-    expect(line()!.textContent).toContain("Same time as you");
-    expect(document.activeElement).toBe(line());
-    // The button is back under the address, where it lives the rest of the time.
-    expect(screen.getAllByRole("combobox", { name: "Find on map, Home" })).toHaveLength(1);
+    expect(line()!.textContent).toContain(
+      "A country in the address helps, and for a big country the state or region too. So does saying where they are now.",
+    );
+    expect(line()!.querySelector("button, [role='combobox']")).toBeNull();
   });
 
-  it("can only pin a place someone is at now, not replace its words", async () => {
+  it("says what would settle a place they are at now", async () => {
     const at = detail({ id: 9, kind: "location", label: "", value: "somewhere in the States" });
-    ipc.getPlaceSearch.mockResolvedValue({
-      on: true,
-      service: "https://photon.komoot.io",
-      default_service: "https://photon.komoot.io",
-      is_default: true,
-      agreed: false,
-    });
     await show(person(hint({ source: "now", detail_id: 9, country: "US" }), [at]));
-    const find = screen.getByRole("combobox", { name: "Find on map, place" });
-    await act(async () => {
-      fireEvent.click(find);
-    });
-    // Nothing is sent until the question is answered, and it says what would be.
-    expect(ipc.searchPlaces).not.toHaveBeenCalled();
-    const ask = screen.getByRole("group", { name: "Place search: before the first search" });
-    expect(ask.textContent).toContain("Find on map sends this saved place to");
-    await act(async () => {
-      fireEvent.click(within(ask).getByRole("button", { name: "Find" }));
-    });
-    await act(async () => {});
-    fireEvent.mouseDown(screen.getByRole("option", { name: /10 Downing Street/ }));
-    expect(screen.getByRole("group", { name: "Pin this place" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Use this address" })).toBeNull();
+    expect(line()!.textContent).toContain("Adding the country to where they are now helps");
   });
 });
 

@@ -26,7 +26,7 @@ use serde_json::Value;
 
 use super::card::{Card, CardDetail};
 use super::vcard::network_of_label;
-use super::{get_person_core, refuse};
+use super::{get_person_core, refuse, social};
 use crate::error::Result;
 
 /// Who an export covers.
@@ -248,17 +248,35 @@ pub fn write_card(out: &mut String, card: &Card) {
                 };
                 w.labelled("ADR", "address", &d.label, "", &adr);
             }
-            "web" => match network_of_label(&d.label) {
-                Some(n) => w.line(None, "X-SOCIALPROFILE", &format!(";TYPE={}", n.key), &value),
-                None if d.label.is_empty() || d.label == "Website" => {
-                    w.line(None, "URL", "", &value);
+            "web" => {
+                let network = network_of_label(&d.label);
+                let name = network.and_then(|n| social::name_in(n.key, &d.value));
+                // An iPhone shows an empty box for Instagram or WhatsApp given as an address: it
+                // takes the name, the way it writes its own. A number, or a text that is no
+                // profile link, goes as a labelled link, which can still be tapped.
+                let by_name = network.is_some_and(|n| matches!(n.key, "instagram" | "whatsapp"));
+                match (network, name) {
+                    (Some(n), Some(name)) if by_name && !name.starts_with('+') => {
+                        let params = format!(";TYPE={};X-USER={name}", n.label);
+                        w.line(None, "X-SOCIALPROFILE", &params, &format!("x-apple:{name}"));
+                    }
+                    (Some(n), name) if !by_name => {
+                        let user = name
+                            .filter(|name| !name.contains(['/', '?']))
+                            .map_or(String::new(), |name| format!(";X-USER={name}"));
+                        let params = format!(";TYPE={}{user}", n.key);
+                        w.line(None, "X-SOCIALPROFILE", &params, &value);
+                    }
+                    _ if d.label.is_empty() || d.label == "Website" => {
+                        w.line(None, "URL", "", &value);
+                    }
+                    _ => {
+                        let g = w.next_group();
+                        w.line(Some(g), "URL", "", &value);
+                        w.line(Some(g), "X-ABLabel", "", &esc(&d.label));
+                    }
                 }
-                None => {
-                    let g = w.next_group();
-                    w.line(Some(g), "URL", "", &value);
-                    w.line(Some(g), "X-ABLabel", "", &esc(&d.label));
-                }
-            },
+            }
             "date" => {
                 if d.label == "Anniversary" {
                     w.line(None, "ANNIVERSARY", "", &value);
@@ -326,7 +344,8 @@ pub fn write_card(out: &mut String, card: &Card) {
                     w.line(Some(g), "X-ABLabel", "", &esc(&d.label));
                 }
             }
-            // A nickname went above.
+            // A nickname went above. What they are to you (`to_you`) is left out: the file is for
+            // another address book, and that is about you, not them.
             _ => {}
         }
     }

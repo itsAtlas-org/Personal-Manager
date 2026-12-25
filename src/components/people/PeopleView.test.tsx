@@ -20,6 +20,8 @@ const ipc = vi.hoisted(() => ({
   listPeople: vi.fn(),
   searchPeople: vi.fn(),
   listLabels: vi.fn(),
+  listRelations: vi.fn(async (): Promise<string[][]> => []),
+  relatePeople: vi.fn(async () => 1),
   starPeople: vi.fn(),
   trashPeople: vi.fn(),
   restorePeople: vi.fn(),
@@ -110,6 +112,8 @@ function answer(filter: PeopleFilter): PersonRow[] {
   if (filter === "All") return live;
   if (filter === "Starred") return live.filter((r) => r.starred);
   if (filter === "Unlabelled") return live.filter((r) => r.labels.length === 0);
+  if ("Relations" in filter)
+    return live.filter((r) => r.relations?.some((v) => filter.Relations.includes(v)));
   return live.filter((r) => r.labels.some((l) => l.id === filter.Label));
 }
 
@@ -155,6 +159,7 @@ beforeEach(() => {
   ipc.listeners.length = 0;
   ipc.listPeople.mockImplementation(async (filter: PeopleFilter) => answer(filter));
   ipc.listLabels.mockImplementation(async () => store.labels);
+  ipc.listRelations.mockImplementation(async () => []);
   ipc.searchPeople.mockImplementation(async () => store.results);
   ipc.starPeople.mockResolvedValue(1);
   ipc.trashPeople.mockImplementation(async (ids: number[]) => {
@@ -407,6 +412,47 @@ describe("filters", () => {
 
     await pick("All");
     expect(names()).toHaveLength(4);
+  });
+
+  it("offers relations to you once somebody has one, and sets them on those ticked", async () => {
+    store.rows = [
+      { ...ADA, relations: ["mum"] },
+      { ...BEN, relations: ["friend", "colleague"] },
+    ];
+    ipc.listRelations.mockResolvedValue([["mum"], ["friend", "colleague"]]);
+    ipc.relatePeople.mockResolvedValue(1);
+    await view();
+    const rail = within(screen.getByRole("list", { name: "Relation to you" }));
+    expect(rail.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Family1",
+      "Mum1",
+      "Friends1",
+      "Friend1",
+      "Colleague1",
+    ]);
+    expect(within(rowOf("Ben Sample")).getByText("Friend · Colleague")).toBeTruthy();
+
+    await pick("Mum");
+    expect(ipc.listPeople).toHaveBeenLastCalledWith({ Relations: ["mum"] }, null, "First");
+    // The name line, with the word beside the name.
+    expect(names()).toEqual(["Ada ExampleMum"]);
+    expect(screen.getByRole("region", { name: "Mum" })).toBeTruthy();
+
+    await pick("All");
+    tick("Ada Example");
+    tick("Ben Sample");
+    fireEvent.click(screen.getByRole("button", { name: "Relation" }));
+    const box = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+    // Only one of the two is your mum.
+    expect(box("Mum").indeterminate).toBe(true);
+    fireEvent.click(box("Mum"));
+    expect(ipc.relatePeople).toHaveBeenLastCalledWith([1, 2], "mum", true);
+    fireEvent.change(screen.getByRole("textbox", { name: "Other relation" }), {
+      target: { value: "Godmother" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(ipc.relatePeople).toHaveBeenLastCalledWith([1, 2], "Godmother", true);
+    await act(async () => {});
   });
 
   it("never draws the last filter's people under the new one while its read is out or failed", async () => {

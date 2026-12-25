@@ -225,6 +225,17 @@ describe("the country list", () => {
     expect(sentPhones()).toEqual(["+1 212 555 0100"]);
   });
 
+  it("closes when Shift+Tab leaves its search box, with focus on its button", async () => {
+    await open(null);
+    await addPhone();
+    press(/^Phone 1 country/);
+    const search = screen.getByLabelText("Search Phone 1 countries");
+    search.focus();
+    fireEvent.keyDown(search, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(picker());
+    expect(screen.queryByRole("group", { name: "Phone 1 country" })).toBeNull();
+  });
+
   it("offers every country that shares +1 or +7 by name", async () => {
     await open(null);
     await addPhone();
@@ -364,5 +375,70 @@ describe("numbers already saved", () => {
     typeNumber("Phone 1", "+44 (0)20 7946 0009");
     await save();
     expect(sentPhones()).toEqual(["+44 20 7946 0009"]);
+  });
+});
+
+describe("a WhatsApp number", () => {
+  const addWhatsApp = async () => {
+    press("Add a social");
+    const menu = screen.getByRole("group", { name: "Add a social" });
+    fireEvent.click(within(menu).getByRole("button", { name: "WhatsApp" }));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+  };
+  const sentLinks = () => {
+    const draft =
+      ipc.updatePerson.mock.calls.length > 0
+        ? ipc.updatePerson.mock.calls[0][1]
+        : ipc.createPerson.mock.calls[0][0];
+    return (draft.details as { kind: string; value: string }[])
+      .filter((d) => d.kind === "web")
+      .map((d) => d.value);
+  };
+
+  it("typed the national way stays as typed and is saved as its link", async () => {
+    await open(cal([]));
+    await addWhatsApp();
+    typeNumber("Social 1, WhatsApp", "02079460000");
+    expect(box("Social 1, WhatsApp").value).toBe("02079460000");
+    await save();
+    expect(sentLinks()).toEqual(["https://wa.me/442079460000"]);
+  });
+
+  it.each([
+    ["America/New_York", "2024ada"],
+    ["Europe/London", "007bond"],
+  ])("leaves a username that starts with digits as typed (%s)", async (zone, name) => {
+    await open(cal([]), zone);
+    await addWhatsApp();
+    for (const key of name) typeNumber("Social 1, WhatsApp", box("Social 1, WhatsApp").value + key);
+    expect(box("Social 1, WhatsApp").value).toBe(name);
+    await save();
+    expect(sentLinks()).toEqual([`https://wa.me/${name}`]);
+  });
+
+  it("lays a + number out, and leaves digits alone when a country is picked", async () => {
+    await open(cal([]));
+    await addWhatsApp();
+    typeNumber("Social 1, WhatsApp", "+351912345678");
+    expect(box("Social 1, WhatsApp").value).toBe("+351 912 345 678");
+    typeNumber("Social 1, WhatsApp", "2024");
+    press(/^Social 1, WhatsApp country/);
+    fireEvent.change(screen.getByLabelText("Search Social 1, WhatsApp countries"), {
+      target: { value: "United States" },
+    });
+    press(/^United States\s*\+1$/);
+    expect(box("Social 1, WhatsApp").value).toBe("2024");
+  });
+
+  it("is laid out when read back from its link, and a username can be typed", async () => {
+    await open(cal([{ ...phone("https://wa.me/442079460000"), kind: "web", label: "WhatsApp" }]));
+    expect(box("Social 1, WhatsApp").value).toBe("+44 20 7946 0000");
+    expect(box("Social 1, WhatsApp").getAttribute("inputmode")).toBe("text");
+    typeNumber("Social 1, WhatsApp", "cal_example");
+    expect(screen.queryByRole("button", { name: /^Social 1, WhatsApp country/ })).toBeNull();
+    await save();
+    expect(sentLinks()).toEqual(["https://wa.me/cal_example"]);
   });
 });

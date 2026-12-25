@@ -51,6 +51,8 @@ pub(super) struct Contact {
     pub(super) uid: Option<String>,
     /// Their emails as Google holds them, whatever PM doesn't model included; `None` for the usual one.
     pub(super) mails: Option<Value>,
+    /// Their links, when they have any.
+    pub(super) urls: Option<Value>,
     etag: u64,
     at: u64,
 }
@@ -72,6 +74,9 @@ impl Contact {
         }
         if let Some(mails) = &self.mails {
             p["emailAddresses"] = mails.clone();
+        }
+        if let Some(urls) = &self.urls {
+            p["urls"] = urls.clone();
         }
         if let Some(uid) = &self.uid {
             p["clientData"] = json!([{ "key": "pm.uid", "value": uid }]);
@@ -297,6 +302,7 @@ impl World {
                     groups: BTreeSet::new(),
                     uid: body["clientData"][0]["value"].as_str().map(str::to_string),
                     mails: body.get("emailAddresses").cloned(),
+                    urls: body.get("urls").cloned(),
                     etag: 1,
                     at,
                 };
@@ -330,6 +336,9 @@ impl World {
                         }
                         if let Some(mails) = body.get("emailAddresses") {
                             c.mails = Some(mails.clone());
+                        }
+                        if let Some(urls) = body.get("urls") {
+                            c.urls = Some(urls.clone());
                         }
                         if let Some(names) = body.get("names") {
                             let text = |key: &str| names[0][key].as_str().map(str::to_string);
@@ -411,6 +420,7 @@ impl Google {
                 groups: groups.iter().map(|g| g.to_string()).collect(),
                 uid: None,
                 mails: None,
+                urls: None,
                 etag: 1,
                 at,
             });

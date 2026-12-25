@@ -11,18 +11,33 @@
 
 import { formatDate, formatDateOnly } from "./format";
 import { formatPartial } from "./partialDate";
+import { isSocial } from "./social";
 import type { Person, PersonDetail, PersonDetailKind, PersonSource } from "./types";
 
 // --- sections ----------------------------------------------------------------------------------------
 
 /** The record's sections, and the editor's. `met` and `notes` hold columns, not details. */
 export type SectionId =
-  "name" | "contact" | "work" | "dates" | "met" | "now" | "relations" | "custom" | "notes";
+  | "name"
+  | "you"
+  | "contact"
+  | "social"
+  | "work"
+  | "dates"
+  | "met"
+  | "now"
+  | "relations"
+  | "custom"
+  | "notes";
 
 /** Which kinds of detail a section holds, in the order the section lists them. */
 export const SECTION_KINDS: Record<SectionId, readonly PersonDetailKind[]> = {
   name: ["nickname", "former_name"],
+  // What they are to the user; the record shows it under the name, not as a section.
+  you: ["to_you"],
   contact: ["email", "phone", "address", "web"],
+  // Social rows are link rows too: `detailsOfSection` tells the two apart by label and host.
+  social: [],
   work: ["work", "school"],
   dates: ["date"],
   met: [],
@@ -34,12 +49,14 @@ export const SECTION_KINDS: Record<SectionId, readonly PersonDetailKind[]> = {
 
 export const SECTION_TITLES: Record<SectionId, string> = {
   name: "Names",
+  you: "Relation to you",
   contact: "Contact",
+  social: "Social",
   work: "Work and school",
   dates: "Dates",
   met: "Where you met",
   now: "Where they are now",
-  relations: "Relations",
+  relations: "Their relations",
   custom: "Custom fields",
   notes: "Notes",
 };
@@ -65,6 +82,13 @@ export function detailsOfKinds(
   );
 }
 
+/** What one section lists: its kinds, with the link rows split between Contact and Social. */
+export function detailsOfSection(person: Pick<Person, "details">, id: SectionId): PersonDetail[] {
+  const social = (d: PersonDetail) => d.kind === "web" && isSocial(d.label, d.value);
+  if (id === "social") return detailsOfKinds(person, ["web"]).filter(social);
+  return detailsOfKinds(person, SECTION_KINDS[id]).filter((d) => !social(d));
+}
+
 /** Whether a section has anything to show on this person. */
 export function sectionHasContent(person: Person, id: SectionId): boolean {
   switch (id) {
@@ -75,14 +99,16 @@ export function sectionHasContent(person: Person, id: SectionId): boolean {
     case "dates":
       return !!person.birthday || detailsOfKinds(person, SECTION_KINDS.dates).length > 0;
     default:
-      return detailsOfKinds(person, SECTION_KINDS[id]).length > 0;
+      return detailsOfSection(person, id).length > 0;
   }
 }
 
 /** The sections "Add details" offers: the ones the person has nothing in yet, in the record's order. */
 export function emptySections(person: Person): SectionId[] {
   const order: SectionId[] = [
+    "you",
     "contact",
+    "social",
     "work",
     "dates",
     "met",
@@ -91,7 +117,10 @@ export function emptySections(person: Person): SectionId[] {
     "custom",
     "notes",
   ];
-  const out = order.filter((id) => !sectionHasContent(person, id));
+  // You have no relation to yourself.
+  const out = order.filter(
+    (id) => !(id === "you" && person.is_me) && !sectionHasContent(person, id),
+  );
   // Nicknames and former names show in the name block, so they are offered here, not as a section.
   if (!sectionHasContent(person, "name")) out.push("name");
   return out;

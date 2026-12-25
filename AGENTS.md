@@ -180,9 +180,7 @@ release remain the open post-v1 work.
     `calendar_ask.rs` (whom to ask for edit access to a Google calendar shared to view only, and the
     email PM opens for the user to send, pure: Google has no API for it);
     `calendar_write/` + `commands/calendar_edit.rs` (Google event writes, fenced off from every
-    model path: INVARIANTS.md I-22); `places.rs` is the address search behind Find in People (one request to a
-    Photon server over the shared fetch core, only on a press and after a per-computer yes kept like the
-    travel check's location opt-in); Google Contacts has its own entry above. Everything fetched is
+    model path: INVARIANTS.md I-22); Google Contacts has its own entry above. Everything fetched is
     untrusted DATA (rule #6).
   - **Backup** — `backup/`: portable passphrase-encrypted zstd `.pmbackup`; a
     `destination.rs` enum fans out to the Proton Drive CLI (`proton.rs`) + Google Drive REST

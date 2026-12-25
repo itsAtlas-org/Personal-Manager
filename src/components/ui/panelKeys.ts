@@ -27,7 +27,8 @@ export function intoPanel(e: ReactKeyboardEvent, panel: HTMLElement | null): voi
 }
 
 /** In the panel: Tab off either end closes it. Forwards, focus is put on the trigger and the key left
- *  to carry on from there, to whatever follows it; backwards, the trigger is where it was going. */
+ *  to carry on from there, to whatever follows it (in a dialog, whose panel comes last, the focus trap
+ *  has already spent the key, so focus stays on the trigger); backwards, that is where it was going. */
 export function outOfPanel(
   e: ReactKeyboardEvent,
   panel: HTMLElement | null,

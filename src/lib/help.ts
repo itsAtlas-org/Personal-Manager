@@ -34,7 +34,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-list": {
     title: "The People list",
-    body: "Pick a filter on the left: everyone, starred people, a label (with the labels under it), people with no label, or Trash. Sort by first name, last name or who you met most recently, and tick Starred first to keep starred people at the top of the list (not while you search); both choices are remembered on this computer. Tick the box beside someone to select them, and Shift-click a second box to tick everyone between. The box at the top of the list ticks everyone it shows, or clears them all. Once anyone is ticked, a bar offers Star, Label, Export and Move to Trash for all of them, and Merge when exactly two are ticked. Birthdays in the next 30 days show at the top of the full list. Right-click a person (or press the Menu key) for the same actions.",
+    body: "Pick a filter on the left: everyone, starred people, a label (with the labels under it), people with no label, or Trash. Once someone has a relation to you, the same list offers Family, Friends and each relation in use, with how many people have it; searching for one, such as mum, finds them. Sort by first name, last name or who you met most recently, and tick Starred first to keep starred people at the top of the list (not while you search); both choices are remembered on this computer. Tick the box beside someone to select them, and Shift-click a second box to tick everyone between. The box at the top of the list ticks everyone it shows, or clears them all. Once anyone is ticked, a bar offers Star, Label, Relation, Export and Move to Trash for all of them, and Merge when exactly two are ticked. Birthdays in the next 30 days show at the top of the full list. Right-click a person (or press the Menu key) for the same actions.",
+  },
+  "people-me": {
+    title: "This is me",
+    body: "Tell PM which person in the list is you: choose yourself from the line above the list, or use This is me in a person's ⋯ or right-click menu. You are then marked You and kept first in the list, your email addresses count as you when PM asks who you met, and you are left out of birthday reminders and time differences. You still appear in search, labels, export and sync. Google and Apple aren't told. This isn't me undoes it, and Don't ask again hides the line.",
   },
   "people-record": {
     title: "A person's record",
@@ -42,23 +46,27 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-time": {
     title: "Their time",
-    body: "How far their clock is from this computer's, worked out on this computer with nothing looked up online. PM reads a current “Where they are now” entry first, else the address labelled home, else the first one. A pin at a town or closer settles it; otherwise the country, then a US, Canadian or Australian state, then a town that names a time zone. A place PM can't settle on one clock gets no time: Find on map can pin it. The list shows a difference only when there is one.",
+    body: "How far their clock is from this computer's, worked out on this computer with nothing looked up online. PM reads a current “Where they are now” entry first, else the address labelled home, else the first one. A pin at a town or closer settles it; otherwise the country, then a US, Canadian or Australian state, then a town that names a time zone. A place PM can't settle on one clock gets no time: a country in the address (for a big country, the state or region too) or where they are now helps. The list shows a difference only when there is one.",
   },
   "people-editor": {
     title: "Adding and editing a person",
     body: "Fill in what you know: names, emails, phone numbers, addresses, links and socials, work and school, a birthday, where you met, and your own custom fields. Each value has a label, and you can pick one of the suggestions or choose Other label and write your own. Use the arrows to put values in order: the first of each kind is their main one. Dates are three small boxes, day, month and year, and a birthday's year is optional. For a birthday on 29 February PM asks which day to mark it on in other years, 28 February or 1 March, because people born that day differ; until you say, PM uses 28 February. When PM is sending changes to a Google or Apple account, a new person can be added to it with the In Google Contacts or In iCloud Contacts box: ticked the first time, then as you last left it. Nothing is saved until you press Save. If this person changed somewhere else while you were editing, PM keeps what you typed, says so, and lets you load their latest details instead.",
+  },
+  "people-relation": {
+    title: "Relation to you",
+    body: "What someone is to you: Mum, Friend, Colleague or your own word, as many as fit. It shows under their name, the People list filters by it, and searching for one finds them. It is kept in PM only: Google and Apple aren't told, and an exported file leaves it out. Their relations is something else: who they are related to, by name.",
+  },
+  "people-social": {
+    title: "Social profiles",
+    body: "Instagram, LinkedIn, Facebook and WhatsApp take a username, with or without the @, or a profile link you paste. PM shows the username and opens the profile. For a company on LinkedIn, write company/ before its name. WhatsApp takes a phone number too: type it, or press Use beside a number they already have. WhatsApp is still bringing usernames in, so a username's link may not work for everyone yet. Anything PM can't read as a username or that network's own link stays as the text you typed, and is not made into a link. Every one is optional. They travel to Google and Apple contacts and into vCard files as profile links under the network's name.",
   },
   "people-phone": {
     title: "A phone number's country",
     body: "The button beside a phone number shows its country, like GB +44. A new number starts with the country of your time zone, and the button opens a list of countries by name with their calling codes, because several countries share +1 and +7. The number lays itself out as you type, and when you save, it is kept in its international form, so 020 7946 0000 becomes +44 20 7946 0000. Start a number with a plus and the country follows it. Short numbers like 999, codes like *123 and anything PM can't read are saved exactly as typed, an extension such as ext. 12 is kept, and PM never refuses a number. A number saved earlier stays as it is until you change it or pick a country for it. Search finds a saved number typed either way.",
   },
   "people-address": {
-    title: "Finding an address",
-    body: "Find, beside an address or a place, looks up real places in OpenStreetMap and shows up to six under the box: the name and street on one line, the town, region and country on the next. Pick one and PM fills in the street, town, postcode and country, writes the address the way that country does, and keeps its position on the map and how exact it is: the building, the street, the town and so on. The first time on this computer, PM says what Find sends and to whom, and asks. It sends only what is in that box, never while you type, and never anything else about the person. Flat, floor or unit is its own box: type it before or after Find and it stays. On an address PM only has as plain text, one you typed without picking a match, a flat is just a line in that text, so it does not come back into the box when you reopen the address. In an address box Enter presses Find and Shift+Enter starts a new line. Edit the address text yourself and the pin goes, because it was for the old words. On a saved address, Find on map pins it without changing it, or Use this address writes the match into it. A pin stays in PM and is never sent to Google or Apple. Turn Find off, or point it at your own server, in Settings under Connectors.",
-  },
-  "settings-address-search": {
-    title: "Address search",
-    body: "Find in People looks addresses up in OpenStreetMap through a Photon server: komoot's free public one unless you give another address. Only when you press Find, and only after this computer has said yes, it sends the text in that one box, the language PM is in and your IP address, and nothing else. komoot publishes no terms on what it keeps, so PM can't promise that. The switch hides every Find button; addresses and the flat box then work as plain text. A server of your own may use https if it is public, or http if it is on this computer or a private network. The yes is for the server that was set when you gave it: change the address and Find asks again. Ask me again makes the next Find explain and ask once more.",
+    title: "An address",
+    body: "Type the address as you would write it. PM looks nothing up online. Flat, floor or unit is its own box. On an address PM only has as plain text, a flat is just a line in that text, so it does not come back into the box when you reopen the address. Some addresses saved earlier have a pin on the map, shown as how exact it is, such as Pinned to the building. Edit the address text yourself and the pin goes, because it was for the old words. A pin stays in PM and is never sent to Google or Apple.",
   },
   "people-labels": {
     title: "Labels",
@@ -78,7 +86,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-export": {
     title: "Exporting people",
-    body: "Export writes people to a vCard file (.vcf) you can open in any address book or phone. Use it from the header for everyone, from a label for the people in it and in the labels under it, or from the selection bar for the people you ticked. PM asks where to save the file; it never writes anywhere else. Tick Include the timeline to also get a spreadsheet file, people-timeline.csv, with one row for each person and each time you met. People in Trash are left out. A file exported from PM and imported again adds nobody twice. Copy as table, in the same menu, writes no file: it puts the people you ticked, or else the ones the list shows, on your clipboard as a table to paste into a spreadsheet, a document or a Pinboard note.",
+    body: "Export writes people to a vCard file (.vcf) you can open in any address book or phone. Use it from the header for everyone, from a label for the people in it and in the labels under it, or from the selection bar for the people you ticked. PM asks where to save the file; it never writes anywhere else. Tick Include the timeline to also get a spreadsheet file, people-timeline.csv, with one row for each person and each time you met. People in Trash are left out, and so is what each person is to you. A file exported from PM and imported again adds nobody twice. Copy as table, in the same menu, writes no file: it puts the people you ticked, or else the ones the list shows, on your clipboard as a table to paste into a spreadsheet, a document or a Pinboard note.",
   },
   "people-timeline": {
     title: "A person's timeline",

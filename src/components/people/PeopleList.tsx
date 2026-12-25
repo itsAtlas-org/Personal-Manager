@@ -19,11 +19,13 @@ import { formatDate } from "../../lib/format";
 import { personCircleBackground, personInitials, secondaryLine } from "../../lib/people";
 import { isLongChip, rowChips } from "../../lib/peopleLabels";
 import { minutesFrom } from "../../lib/personTime";
+import { relationWords } from "../../lib/relations";
 import type { PersonRow } from "../../lib/types";
 import { Button } from "../ui";
 import { ShortLabelName } from "./LabelChipName";
 import { TimeChip } from "./TimeThere";
 import { useZoneClock } from "./useZoneClock";
+import { YouBadge } from "./YouBadge";
 
 /** The height of a row's content before it is drawn (its padding and edge are added to it), so
  *  `content-visibility: auto` keeps the scrollbar steady. */
@@ -121,7 +123,9 @@ export function PeopleList({
         const isChecked = checked.has(row.id);
         const isActive = row.id === activeId;
         const tab = row.id === tabId ? 0 : -1;
-        const apart = inTrash ? null : minutesFrom(clock.mine, row.zone_hint, clock.now);
+        // Your own clock is the one the others are measured against.
+        const apart =
+          inTrash || row.is_me ? null : minutesFrom(clock.mine, row.zone_hint, clock.now);
         const left = inTrash || apart ? room - EXTRA_REM : room;
         const chips = rowChips(row.labels, labelsAbove, chipNames, left);
         const allLabels = row.labels.map((l) => l.name).join(", ");
@@ -166,7 +170,16 @@ export function PeopleList({
               // Less in a narrow list, where a time beside it would push the star off the row.
               className="min-w-[min(7rem,24%)] flex-1 text-left"
             >
-              <span className="block truncate text-sm text-ink">{row.display_name}</span>
+              <span className="flex items-center gap-1.5 text-sm text-ink">
+                <span className="truncate">{row.display_name}</span>
+                {row.is_me && <YouBadge />}
+                {/* What they are to you, quietly; it narrows before the name does. */}
+                {!!row.relations?.length && (
+                  <span className="min-w-0 shrink-[4] truncate text-xs text-ink3">
+                    {relationWords(row.relations)}
+                  </span>
+                )}
+              </span>
               {second && <span className="block truncate text-xs text-ink3">{second}</span>}
             </button>
             <TimeChip minutes={apart} />

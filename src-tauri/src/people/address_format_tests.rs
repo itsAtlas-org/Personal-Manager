@@ -6,10 +6,9 @@
 
 use serde_json::{json, Map, Value};
 
-use super::address_format::{by_code, by_name, compose, pick_parts, street_line, Row, TABLE};
+use super::address_format::{by_code, by_name, compose, street_line, Row, TABLE};
 use super::fold::fold_key;
 use super::vcard::address_value;
-use crate::places::Place;
 
 fn parts(v: Value) -> Map<String, Value> {
     v.as_object().cloned().expect("an object")
@@ -185,36 +184,6 @@ fn a_region_is_written_when_no_town_or_postcode_says_where_it_is() {
 }
 
 #[test]
-fn a_picked_region_reads_as_that_region() {
-    for (kind, name, cc, country, text) in [
-        (
-            "state",
-            "Scotland",
-            "GB",
-            "United Kingdom",
-            "Scotland\nUnited Kingdom",
-        ),
-        (
-            "county",
-            "Kent",
-            "GB",
-            "United Kingdom",
-            "Kent\nUnited Kingdom",
-        ),
-        ("state", "Bavaria", "DE", "Germany", "Bavaria\nGermany"),
-    ] {
-        let place = Place {
-            name: name.into(),
-            kind: kind.into(),
-            countrycode: cc.into(),
-            country: country.into(),
-            ..Place::default()
-        };
-        assert_eq!(super::address_format::match_of(&place).text, text);
-    }
-}
-
-#[test]
 fn an_unknown_or_missing_country_composes_exactly_as_it_always_did() {
     let old = |p: &Map<String, Value>| {
         let get = |k: &str| {
@@ -302,145 +271,4 @@ fn the_street_takes_its_number_on_the_countrys_side() {
     // A building placed by its locality has a number and no street: the number is kept.
     assert_eq!(street_line(code("DE"), "", "77"), "77");
     assert_eq!(street_line(code("DE"), "", ""), "");
-}
-
-#[test]
-fn a_house_with_a_number_and_no_street_keeps_its_number() {
-    let mut p = house("", "", "12", "", "", "GB", "United Kingdom");
-    p.locality = "Example Hamlet".into();
-    let parts = pick_parts(&p);
-    assert_eq!(parts["street"], "12");
-    assert_eq!(parts["city"], "Example Hamlet");
-    let m = super::address_format::match_of(&p);
-    assert!(m.title.contains("12"), "{}", m.title);
-}
-
-fn house(
-    name: &str,
-    street: &str,
-    number: &str,
-    post: &str,
-    city: &str,
-    cc: &str,
-    country: &str,
-) -> Place {
-    Place {
-        name: name.into(),
-        street: street.into(),
-        housenumber: number.into(),
-        postcode: post.into(),
-        city: city.into(),
-        countrycode: cc.into(),
-        country: country.into(),
-        kind: "house".into(),
-        lat: 51.5,
-        lon: -0.12,
-        ..Place::default()
-    }
-}
-
-#[test]
-fn a_picked_house_fills_the_parts_in_the_countrys_order() {
-    let uk = pick_parts(&house(
-        "10 Downing Street",
-        "Downing Street",
-        "10",
-        "SW1A 2AA",
-        "London",
-        "GB",
-        "United Kingdom",
-    ));
-    assert_eq!(uk["street"], "10 Downing Street");
-    assert_eq!(uk["city"], "London");
-    assert_eq!(uk["postal_code"], "SW1A 2AA");
-    assert_eq!(uk["country"], "United Kingdom");
-    assert_eq!(
-        address_value(&uk),
-        "10 Downing Street\nLondon\nSW1A 2AA\nUnited Kingdom"
-    );
-    let de = pick_parts(&house(
-        "Adlon",
-        "Unter den Linden",
-        "77",
-        "10117",
-        "Berlin",
-        "DE",
-        "Germany",
-    ));
-    assert_eq!(de["street"], "Unter den Linden 77");
-    assert_eq!(
-        address_value(&de),
-        "Unter den Linden 77\n10117 Berlin\nGermany"
-    );
-    // No flat and no PO box come from a pick.
-    assert!(!de.contains_key("extended") && !de.contains_key("po_box"));
-}
-
-#[test]
-fn the_country_is_the_tables_english_name_for_the_code_not_the_services_wording() {
-    let mut p = house(
-        "",
-        "Example Street",
-        "1",
-        "10001",
-        "New York",
-        "US",
-        "United States",
-    );
-    p.state = "New York".into();
-    let parts = pick_parts(&p);
-    assert_eq!(parts["country"], "United States of America");
-    assert_eq!(parts["region"], "New York");
-    // A code the table doesn't have keeps the service's own wording, and the number goes first.
-    let mut q = house("", "Example Street", "1", "", "Nowhere", "ZZ", "Zedland");
-    q.countrycode = "ZZ".into();
-    let parts = pick_parts(&q);
-    assert_eq!(parts["country"], "Zedland");
-    assert_eq!(parts["street"], "1 Example Street");
-}
-
-#[test]
-fn the_town_comes_from_the_city_else_the_locality_else_the_district() {
-    let mut p = house("", "Example Street", "1", "", "", "DE", "Germany");
-    p.locality = "Altstadt".into();
-    p.district = "Mitte".into();
-    assert_eq!(pick_parts(&p)["city"], "Altstadt");
-    p.locality.clear();
-    assert_eq!(pick_parts(&p)["city"], "Mitte");
-    p.city = "Berlin".into();
-    assert_eq!(pick_parts(&p)["city"], "Berlin");
-}
-
-#[test]
-fn a_town_a_county_and_a_street_result_name_what_they_are() {
-    let town = Place {
-        name: "Lisbon".into(),
-        kind: "city".into(),
-        state: "Lisbon".into(),
-        country: "Portugal".into(),
-        countrycode: "PT".into(),
-        ..Place::default()
-    };
-    let parts = pick_parts(&town);
-    assert_eq!(parts["city"], "Lisbon");
-    assert!(!parts.contains_key("street"));
-    let county = Place {
-        kind: "county".into(),
-        ..Place {
-            name: "Lisbon District".into(),
-            ..town.clone()
-        }
-    };
-    let parts = pick_parts(&county);
-    assert_eq!(parts["region"], "Lisbon District");
-    assert!(!parts.contains_key("city"));
-    let street = Place {
-        name: "Rua Exemplo".into(),
-        kind: "street".into(),
-        city: "Lisbon".into(),
-        countrycode: "PT".into(),
-        country: "Portugal".into(),
-        ..Place::default()
-    };
-    assert_eq!(pick_parts(&street)["street"], "Rua Exemplo");
 }

@@ -194,7 +194,8 @@ export function upcomingBirthdays(
 ): UpcomingBirthday[] {
   const out: UpcomingBirthday[] = [];
   for (const row of rows) {
-    if (row.trashed_at) continue;
+    // Nobody needs reminding of their own.
+    if (row.trashed_at || row.is_me) continue;
     const born = parseBornOn(row.birthday);
     if (!born) continue;
     const { inDays, year, month, day } = nextOccurrence(born, row.leap_day, today);
@@ -263,6 +264,11 @@ export function writeStarredFirst(on: boolean): void {
  *  group; done here rather than in the backend's ORDER BY so it never multiplies the three sorts. */
 export function starredFirst<T extends { starred: boolean }>(rows: readonly T[]): T[] {
   return [...rows.filter((r) => r.starred), ...rows.filter((r) => !r.starred)];
+}
+
+/** The user's own row first, above the starred ones. */
+export function youFirst<T extends { is_me?: boolean }>(rows: readonly T[]): T[] {
+  return [...rows.filter((r) => r.is_me), ...rows.filter((r) => !r.is_me)];
 }
 
 // --- selection ---------------------------------------------------------------------------------------

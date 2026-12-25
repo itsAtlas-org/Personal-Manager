@@ -43,6 +43,7 @@ use serde_json::{Map, Value};
 
 use super::card::{truncate_bytes, truncate_chars, Card, CardDetail};
 use super::partial_date::{normalise_any, PartialDate};
+use super::social;
 
 /// The biggest file read. Photo-heavy exports are big; the message that refuses a bigger one says
 /// that an export without photos works.
@@ -1061,7 +1062,7 @@ pub(super) struct Network {
 
 /// The short table of networks (spec 5.1): a URL on one of these hosts, or a social profile of one
 /// of these types, gets the network as its label.
-pub(super) const NETWORKS: [Network; 9] = [
+pub(super) const NETWORKS: [Network; 10] = [
     Network {
         label: "LinkedIn",
         key: "linkedin",
@@ -1071,7 +1072,13 @@ pub(super) const NETWORKS: [Network; 9] = [
     Network {
         label: "Instagram",
         key: "instagram",
-        hosts: &["instagram.com"],
+        hosts: &["instagram.com", "instagr.am"],
+        aliases: &[],
+    },
+    Network {
+        label: "WhatsApp",
+        key: "whatsapp",
+        hosts: &["wa.me", "api.whatsapp.com", "web.whatsapp.com"],
         aliases: &[],
     },
     Network {
@@ -1270,7 +1277,7 @@ fn parse_card_date(raw: &str, omit_year: Option<&str>) -> Option<String> {
 /// the state kept in the US). An address with no country, or one the table can't read, is written the
 /// old way: the street, the extra line and the PO box, then the city, region and postcode on one
 /// line, then the country. This is the one composer: a file's import, Google's and iCloud's
-/// mapping, the merge, the editor's save and `search_places` all call it, so the text PM writes and
+/// mapping, the merge and the editor's save all call it, so the text PM writes and
 /// the text a sync would compose from the same parts never disagree. Public so the Google mapping
 /// composes an address's text the same way a file's does.
 pub fn address_value(parts: &Map<String, Value>) -> String {
@@ -1588,11 +1595,7 @@ fn build_card(props: &[Prop], warnings: &mut BTreeMap<Warning, usize>) -> Built 
                     .unwrap_or("")
                     .trim()
                     .to_string();
-                let value = if value.is_empty() {
-                    handle
-                } else {
-                    value.to_string()
-                };
+                let value = social::profile_value(&kind.to_ascii_lowercase(), value, &handle);
                 if value.is_empty() {
                     continue;
                 }
@@ -1634,8 +1637,12 @@ fn build_card(props: &[Prop], warnings: &mut BTreeMap<Warning, usize>) -> Built 
                     };
                     (label, rest)
                 };
+                let shown = match social::apple(value) {
+                    Some(rest) => social::apple_address(rest),
+                    None => shown.to_string(),
+                };
                 found.push(Found {
-                    detail: plain("web", label, shown.to_string()),
+                    detail: plain("web", label, shown),
                     pref: p.is_pref(),
                 });
             }

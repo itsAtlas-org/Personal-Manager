@@ -41,14 +41,17 @@ pub mod fold;
 pub mod guest_matches;
 pub mod import;
 pub mod labels;
+pub mod me;
 pub mod meet;
 pub mod merge;
 pub mod outbox;
 pub mod pairs;
 pub mod partial_date;
 pub mod place;
+pub(crate) mod social;
 pub mod sources;
 pub mod timeline;
+pub mod to_you;
 pub mod unreadable;
 pub mod vcard;
 pub mod zone_hint;
@@ -62,6 +65,8 @@ mod import_tests;
 #[cfg(test)]
 mod labels_tests;
 #[cfg(test)]
+mod me_tests;
+#[cfg(test)]
 mod meet_tests;
 #[cfg(test)]
 mod merge_tests;
@@ -72,11 +77,13 @@ mod tests;
 #[cfg(test)]
 mod timeline_tests;
 #[cfg(test)]
+mod to_you_tests;
+#[cfg(test)]
 mod vcard_tests;
 #[cfg(test)]
 mod zone_hint_tests;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
@@ -91,7 +98,8 @@ use sources::SourceInfo;
 
 /// `person_details.kind`. `web` covers websites and socials (the label carries "Instagram"); `date`
 /// is anniversaries and other dates (a birthday is a column); `location` is "where they are now".
-pub const DETAIL_KINDS: [&str; 12] = [
+/// `relation` is who they are related to, by name; `to_you` is what they are to the user ([`to_you`]).
+pub const DETAIL_KINDS: [&str; 13] = [
     "email",
     "phone",
     "address",
@@ -104,6 +112,7 @@ pub const DETAIL_KINDS: [&str; 12] = [
     "relation",
     "custom",
     "location",
+    "to_you",
 ];
 /// `person_sources.provider` (and `label_sources.provider`).
 #[allow(dead_code)] // the sync names the members; a test pins the list's width (I-12)
@@ -175,6 +184,7 @@ const KIND_LOCATION: &str = "location";
 const KIND_WORK: &str = "work";
 const KIND_NICKNAME: &str = "nickname";
 const KIND_DATE: &str = "date";
+const KIND_TO_YOU: &str = "to_you";
 
 // --- the caps, matching Google's so a sync can never fail on size -------------------------------
 
@@ -322,9 +332,6 @@ pub struct DetailDraft {
     pub from_date: Option<String>,
     pub to_date: Option<String>,
     pub is_current: bool,
-    /// A pin picked in this editing session (Find), for an address or a "where they are now" row.
-    /// `None` is not "no pin": a saved row keeps the pin it has until its text or parts change.
-    pub place: Option<place::PlaceDraft>,
 }
 
 impl std::fmt::Debug for DetailDraft {
@@ -442,6 +449,8 @@ pub struct Person {
     pub projects: Vec<String>,
     /// Where on the clock they are, for the record. Only [`get_person`] fills it, like the pins.
     pub zone_hint: Option<zone_hint::ZoneHint>,
+    /// This person is the user ([`me`]). Only [`get_person`] fills it.
+    pub is_me: bool,
 }
 
 impl std::fmt::Debug for Person {
@@ -483,6 +492,10 @@ pub struct PersonRow {
     pub leap_day: Option<LeapDay>,
     /// Where on the clock they are: a zone name or a country and town, never a position.
     pub zone_hint: Option<zone_hint::ZoneHint>,
+    /// This person is the user ([`me`]).
+    pub is_me: bool,
+    /// What they are to the user ([`to_you`]). None for the user's own row.
+    pub relations: Vec<String>,
 }
 
 impl std::fmt::Debug for PersonRow {
@@ -511,7 +524,7 @@ impl std::fmt::Debug for PersonSaved {
 }
 
 /// Which people a list shows. Everything but `Trash` hides people in Trash.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub enum ListFilter {
     All,
     Starred,
@@ -519,6 +532,8 @@ pub enum ListFilter {
     Label(i64),
     Trash,
     Unlabelled,
+    /// Everyone who is any of these to the user ("Family" is several of them), the user aside.
+    Relations(Vec<String>),
 }
 
 /// How a list is ordered.
@@ -660,7 +675,6 @@ struct CleanDetail {
     from_date: Option<String>,
     to_date: Option<String>,
     is_current: bool,
-    place: Option<place::PlaceDraft>,
 }
 
 struct CleanDraft {
@@ -706,17 +720,6 @@ fn clean_parts(value: &Value, multiline: bool, depth: usize) -> Result<Value> {
         }
         other => other.clone(),
     })
-}
-
-/// The pin a draft row carries, checked (kept only for an address or a "where they are now" row; for
-/// any other kind it is nothing). The date is the writer's, so only the shape is checked here.
-fn clean_pin(d: &DetailDraft) -> Result<Option<place::PlaceDraft>> {
-    let Some(pin) = &d.place else { return Ok(None) };
-    if d.kind != KIND_ADDRESS && d.kind != KIND_LOCATION {
-        return Ok(None);
-    }
-    place::pin_from_draft(pin, "")?;
-    Ok(Some(pin.clone()))
 }
 
 /// The text a country writes for an address's parts (`vcard::address_value`, the one composer).
@@ -832,13 +835,17 @@ fn clean_draft(draft: &PersonDraft) -> Result<CleanDraft> {
         details.push(CleanDetail {
             id: d.id,
             kind: d.kind.clone(),
-            label: single("label", &d.label)?,
+            // What they are to you is the value alone.
+            label: if d.kind == KIND_TO_YOU {
+                String::new()
+            } else {
+                single("label", &d.label)?
+            },
             value,
             parts,
             from_date: clean_date("from date", &d.from_date, partial_date::normalise_dated)?,
             to_date: clean_date("to date", &d.to_date, partial_date::normalise_dated)?,
             is_current: d.is_current,
-            place: clean_pin(d)?,
         });
     }
     Ok(CleanDraft {
@@ -939,6 +946,37 @@ pub(crate) fn rekey_person(tx: &Connection, person_id: i64) -> Result<()> {
         params![person_id, fold::sort_key(&display), search],
     )?;
     Ok(())
+}
+
+/// Put the usernames and WhatsApp numbers of link rows into the search keys written before a key held
+/// them. Run at every open, since an older build sharing the vault writes keys without them; it reads
+/// the link rows once and writes nothing when none is missing. Returns how many people it changed.
+pub(crate) fn refresh_link_keys(conn: &Connection) -> Result<usize> {
+    let rows: Vec<(i64, String, String)> = conn
+        .prepare(
+            "SELECT p.id, p.search_key, d.value FROM person_details d \
+               JOIN people p ON p.id = d.person_id WHERE d.kind = 'web'",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    let missing: BTreeSet<i64> = rows
+        .iter()
+        .filter(|(_, key, value)| {
+            let (words, phones) = key.split_once(fold::KEY_SPLIT).unwrap_or((key, ""));
+            social::username(value).is_some_and(|name| !words.contains(&fold_key(&name)))
+                || social::number_key(value).is_some_and(|number| !phones.contains(&number))
+        })
+        .map(|(id, ..)| *id)
+        .collect();
+    if missing.is_empty() {
+        return Ok(0);
+    }
+    in_tx(conn, |tx| {
+        for id in &missing {
+            rekey_person(tx, *id)?;
+        }
+        Ok(missing.len())
+    })
 }
 
 /// What a display name is composed from: the stored display name, the name parts, and the
@@ -1042,15 +1080,6 @@ pub(crate) fn note_former_name(
 
 // --- create and update ----------------------------------------------------------------------------------
 
-/// The pin the editor picked for this row in this save, as the column's text (`None`: it picked
-/// none). The day is the store clock's, never the page's.
-fn new_pin(d: &CleanDetail, stamp: &str) -> Result<Option<String>> {
-    d.place
-        .as_ref()
-        .map(|p| place::pin_from_draft(p, stamp).map(|pin| place::to_text(&pin)))
-        .transpose()
-}
-
 /// A stored detail as an update reads it before the save.
 struct OldDetail {
     id: i64,
@@ -1078,11 +1107,10 @@ fn insert_detail(
     stamp: &str,
 ) -> Result<()> {
     let key = value_key(&d.kind, &d.value, d.parts.as_ref());
-    let pin = new_pin(d, stamp)?;
     tx.execute(
         "INSERT INTO person_details(person_id, kind, label, value, parts, from_date, to_date, \
-                                    is_current, position, value_key, created_at, updated_at, place) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12)",
+                                    is_current, position, value_key, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
         params![
             person_id,
             d.kind,
@@ -1094,8 +1122,7 @@ fn insert_detail(
             d.is_current,
             position,
             key,
-            stamp,
-            pin
+            stamp
         ],
     )?;
     Ok(())
@@ -1297,7 +1324,7 @@ pub fn update_person_in(
                 .then(|| o.place.clone())
                 .flatten()
         });
-        pins.push(new_pin(d, &stamp)?.or(kept));
+        pins.push(kept);
     }
     if clean
         .details
@@ -1422,93 +1449,6 @@ pub fn update_person(
     Ok(saved)
 }
 
-/// Find on map: pin a saved address or "where they are now" row to a picked place, in the caller's
-/// transaction.
-///
-/// With `replace` None only the pin is stored: the text and parts stay as they are, so nothing
-/// Google or iCloud holds changes and nothing is sent (the pin is PM's alone). With `replace`
-/// (Use this address) the parts and the text composed from them replace the row's, a normal edit
-/// that is sent when sending is on. Refuses a row that isn't this person's address or place, and a
-/// person in Trash.
-pub fn pin_address_in(
-    tx: &Connection,
-    person_id: i64,
-    detail_id: i64,
-    pin: &place::PlaceDraft,
-    replace: Option<&Value>,
-) -> Result<()> {
-    require_transaction(tx)?;
-    let trashed: Option<Option<String>> = tx
-        .query_row(
-            "SELECT trashed_at FROM people WHERE id = ?1",
-            params![person_id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    match trashed {
-        None => return Err(no_such_person()),
-        Some(Some(_)) => return Err(refuse("That person is in Trash. Restore them to edit.")),
-        Some(None) => {}
-    }
-    let kind: Option<String> = tx
-        .query_row(
-            "SELECT kind FROM person_details WHERE id = ?1 AND person_id = ?2",
-            params![detail_id, person_id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let Some(kind) = kind else {
-        return Err(refuse("A detail doesn't belong to this person."));
-    };
-    if kind != KIND_ADDRESS && kind != KIND_LOCATION {
-        return Err(refuse("Only an address or a place can be pinned."));
-    }
-    let stamp = now(tx)?;
-    let text = place::to_text(&place::pin_from_draft(pin, &stamp)?);
-    let Some(parts) = replace else {
-        tx.execute(
-            "UPDATE person_details SET place = ?2, updated_at = ?3 WHERE id = ?1",
-            params![detail_id, text, stamp],
-        )?;
-        touch_people(tx, &[person_id])?;
-        return Ok(());
-    };
-    if kind != KIND_ADDRESS {
-        return Err(refuse("Only an address has parts to replace."));
-    }
-    let parts = clean_parts(parts, true, 0)?;
-    if !parts.is_object() || parts.to_string().len() > PARTS_MAX_BYTES {
-        return Err(refuse("An address's parts aren't usable."));
-    }
-    let Some(value) = composed_from(&parts) else {
-        return Err(refuse("An address needs something in it."));
-    };
-    check_len(KIND_ADDRESS, &value)?;
-    let watch = outbox::Watch::begin(tx, &[person_id])?;
-    tx.execute(
-        "UPDATE person_details SET value = ?2, parts = ?3, place = ?4, updated_at = ?5 \
-          WHERE id = ?1",
-        params![detail_id, value, parts.to_string(), text, stamp],
-    )?;
-    rekey_person(tx, person_id)?;
-    touch_people(tx, &[person_id])?;
-    watch.finish(tx)?;
-    Ok(())
-}
-
-/// [`pin_address_in`] in a transaction of its own.
-pub fn pin_address(
-    conn: &Connection,
-    person_id: i64,
-    detail_id: i64,
-    pin: &place::PlaceDraft,
-    replace: Option<&Value>,
-) -> Result<()> {
-    in_tx(conn, |tx| {
-        pin_address_in(tx, person_id, detail_id, pin, replace)
-    })
-}
-
 // --- reading one person -----------------------------------------------------------------------------------
 
 fn labels_of(conn: &Connection, id: i64) -> Result<Vec<LabelRef>> {
@@ -1548,6 +1488,7 @@ pub fn get_person(conn: &Connection, id: i64) -> Result<Person> {
         }
     }
     person.zone_hint = zone_hint::hints(conn, &[id], &zone_hint::today(conn))?.remove(&id);
+    person.is_me = me::me(conn)? == Some(id);
     Ok(person)
 }
 
@@ -1682,6 +1623,7 @@ pub(crate) fn get_person_core(conn: &Connection, id: i64) -> Result<Person> {
         sources: sources::sources_of(conn, id)?,
         projects,
         zone_hint: None,
+        is_me: false,
     })
 }
 
@@ -1794,6 +1736,16 @@ fn query_rows(
                 .into(),
         ),
         ListFilter::Trash => wheres.push("p.trashed_at IS NOT NULL".into()),
+        ListFilter::Relations(words) => {
+            wheres.push(format!(
+                "p.trashed_at IS NULL AND EXISTS (SELECT 1 FROM person_details d \
+                  WHERE d.person_id = p.id AND d.kind = '{KIND_TO_YOU}' \
+                    AND d.value_key IN (SELECT value FROM json_each(?))) AND p.id IS NOT ?"
+            ));
+            let keys: Vec<String> = words.iter().map(|w| fold_key(w)).collect();
+            values.push(SqlValue::Text(Value::from(keys).to_string()));
+            values.push(me::me(conn)?.map_or(SqlValue::Null, SqlValue::Integer));
+        }
     }
     if let Some(q) = query {
         let clause = search_clause(q, &mut values);
@@ -1864,6 +1816,8 @@ fn query_rows(
                         .as_deref()
                         .and_then(LeapDay::from_word),
                     zone_hint: None,
+                    is_me: false,
+                    relations: Vec::new(),
                 },
             })
         })?
@@ -1922,12 +1876,16 @@ fn query_rows(
     drop(stmt);
     let ids: Vec<i64> = raws.iter().map(|raw| raw.row.id).collect();
     let mut hints = zone_hint::hints(conn, &ids, &zone_hint::today(conn))?;
+    let you = me::me(conn)?;
+    let mut relations = to_you::by_person(conn)?;
     Ok(raws
         .into_iter()
         .map(|mut raw| {
+            raw.row.relations = relations.remove(&raw.row.id).unwrap_or_default();
             raw.row.labels = by_person.remove(&raw.row.id).unwrap_or_default();
             raw.row.link_states = links.remove(&raw.row.id).unwrap_or_default();
             raw.row.zone_hint = hints.remove(&raw.row.id);
+            raw.row.is_me = you == Some(raw.row.id);
             raw.row
         })
         .collect())
@@ -2430,6 +2388,9 @@ pub fn delete_people_in(tx: &Connection, ids: &[i64]) -> Result<usize> {
         if let Some(all) = sources::idents_of(tx, *id)? {
             idents.extend(all);
         }
+    }
+    for id in &doomed {
+        me::forget(tx, *id)?;
     }
     // Step 2.
     sources::retire(tx, &doomed)?;

@@ -28,6 +28,7 @@ function handlers() {
     merge: vi.fn(),
     exportThem: vi.fn(),
     logMeeting: vi.fn(),
+    setMe: vi.fn(),
   };
 }
 
@@ -56,6 +57,7 @@ describe("personMenuItems", () => {
       "Star",
       "Merge with…",
       "Log a meeting…",
+      "This is me",
       "—",
       "Label: Family",
       "Label: Climbing",
@@ -64,6 +66,19 @@ describe("personMenuItems", () => {
       "Move to Trash",
     ]);
     expect(items[items.length - 1]).toMatchObject({ label: "Move to Trash", danger: true });
+  });
+
+  it("offers This is me and its way back for one person, and no meeting with yourself", () => {
+    const h = handlers();
+    pick(personMenuItems(state(), h), "This is me").onSelect();
+    expect(h.setMe).toHaveBeenLastCalledWith(true);
+    const mine = personMenuItems(state({ isMe: true }), h);
+    expect(names(mine)).not.toContain("Log a meeting…");
+    pick(mine, "This isn't me").onSelect();
+    expect(h.setMe).toHaveBeenLastCalledWith(false);
+    for (const over of [{ count: 2 }, { trashed: true }]) {
+      expect(names(personMenuItems(state(over), h))).not.toContain("This is me");
+    }
   });
 
   it("ticks the labels everyone carries", () => {
@@ -166,6 +181,7 @@ describe("personMenuItems", () => {
       "Star",
       "Merge with…",
       "Log a meeting…",
+      "This is me",
       "—",
       "New label…",
       "—",

@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use super::test_support::{as_written_before_country_order, changed, contact};
 use super::tests::{env, incremental, seed, Env};
-use crate::people::place::{self, PlaceDraft};
+use crate::people::place::{self, PlacePin};
 
 const OLD_ORDER: &str = "Unter den Linden 77\nBerlin 10117\nGermany";
 
@@ -27,12 +27,14 @@ fn berlin() -> Value {
     c
 }
 
-fn pin() -> PlaceDraft {
-    PlaceDraft {
-        lat: 52.5155757,
-        lon: 13.3800699,
+fn pin() -> PlacePin {
+    PlacePin {
+        lat: 52.515576,
+        lon: 13.38007,
         precision: "building".into(),
         country_code: "DE".into(),
+        source: "photon".into(),
+        at: "2026-12-18".into(),
     }
 }
 
@@ -55,7 +57,7 @@ async fn pinned_alex(env: &Env) -> (i64, i64) {
             rusqlite::params![detail, OLD_ORDER],
         )
         .unwrap();
-        let text = place::to_text(&place::pin_from_draft(&pin(), "2026-12-18").unwrap());
+        let text = place::to_text(&pin());
         c.execute(
             "UPDATE person_details SET place = ?2 WHERE id = ?1",
             rusqlite::params![detail, text],
@@ -185,7 +187,7 @@ async fn addresses_with_no_street_or_town_from_before_the_order_stay_the_same_ro
     };
     env.store.read(|c| {
         as_written_before_country_order(c);
-        let text = place::to_text(&place::pin_from_draft(&pin(), "2026-12-18").unwrap());
+        let text = place::to_text(&pin());
         c.execute(
             "UPDATE person_details SET place = ?1 WHERE kind = 'address'",
             [text],

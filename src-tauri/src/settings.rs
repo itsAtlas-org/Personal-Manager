@@ -1432,14 +1432,6 @@ mod tests {
             !WEBVIEW_PREFS.contains(&crate::location::opt_in::SETTING),
             "the location opt-in is Rust's alone"
         );
-        // The address search's yes and its service address: only `places` reads or writes them, so
-        // no page can say yes for this computer or point searches somewhere.
-        for key in [
-            crate::location::opt_in::PLACES.setting(),
-            crate::places::SETTING,
-        ] {
-            assert!(!WEBVIEW_PREFS.contains(&key), "{key} is Rust's alone");
-        }
         // Whether a job's text may go to the cloud when chat interrupts it: asked per computer.
         let key = opt_in::BACKGROUND_CLOUD.setting();
         assert!(!WEBVIEW_PREFS.contains(&key), "{key} is Rust's alone");

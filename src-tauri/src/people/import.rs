@@ -623,7 +623,6 @@ fn apply_card(tx: &Connection, id: i64, card: &Card) -> Result<Applied> {
                 from_date: d.from_date.clone(),
                 to_date: d.to_date.clone(),
                 is_current: d.is_current,
-                place: None,
             })
             .collect(),
     };

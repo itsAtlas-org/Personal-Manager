@@ -5,6 +5,9 @@
 //! exact that is (`person_details.place`, v67), kept in PM alone: for the person's time
 //! difference ([`super::zone_hint`]), and the World Map when it comes.
 //!
+//! **Nothing writes a new one.** The stored pins came from the online address search, which was
+//! taken out (#1306): they stay, and are carried, moved by a merge and dropped by the rule below.
+//!
 //! A pin is a separate column, never part of `parts`: nothing that builds a card, a vCard or a
 //! Google or iCloud request selects the column (they name their own), so a position can't leak to
 //! Google or Apple, and an address whose parts held only a pin can't break a writer that exports
@@ -16,30 +19,15 @@
 //! two writers that change a detail (the editor's save and the sync's apply); a person merge
 //! carries a pin only onto an equal row that has none.
 //!
-//! Pure: no database, no clock (the caller passes the date).
+//! Pure: no database, no clock.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
-use super::{refuse, Result};
 
 /// How exact a pin is, finest first.
 pub const PRECISIONS: [&str; 6] = [
     "building", "street", "postcode", "city", "region", "country",
 ];
-
-/// The only source PM records a pin from.
-pub const SOURCE: &str = "photon";
-
-/// A pin the editor picked this session, as the page sends it. The source and the date are PM's to
-/// write, not the page's.
-#[derive(Clone, Serialize, Deserialize)]
-pub struct PlaceDraft {
-    pub lat: f64,
-    pub lon: f64,
-    pub precision: String,
-    pub country_code: String,
-}
 
 /// A stored pin, as the `place` column holds it (JSON) and the record reads it.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -49,6 +37,7 @@ pub struct PlacePin {
     pub precision: String,
     /// ISO 3166-1 alpha-2, or empty when the service gave none.
     pub country_code: String,
+    /// Where it came from: `photon`, the search's server, on every pin there is.
     pub source: String,
     /// `YYYY-MM-DD`: the day it was picked.
     pub at: String,
@@ -64,39 +53,6 @@ impl std::fmt::Debug for PlacePin {
             .field("at", &self.at)
             .finish_non_exhaustive()
     }
-}
-
-/// Six decimals is about a tenth of a metre: finer than any service knows, and the same number
-/// however the page rounded it.
-fn six(v: f64) -> f64 {
-    (v * 1_000_000.0).round() / 1_000_000.0
-}
-
-/// A draft as a pin to store (checked: a position on Earth, a precision PM knows, a country code
-/// that is two capitals or nothing). The refusal names no value.
-pub fn pin_from_draft(d: &PlaceDraft, at: &str) -> Result<PlacePin> {
-    let ok_position = d.lat.is_finite()
-        && d.lon.is_finite()
-        && (-90.0..=90.0).contains(&d.lat)
-        && (-180.0..=180.0).contains(&d.lon);
-    if !ok_position {
-        return Err(refuse("That place has no position on the map."));
-    }
-    if !PRECISIONS.contains(&d.precision.as_str()) {
-        return Err(refuse("That place has a precision PM doesn't know."));
-    }
-    let code = d.country_code.trim().to_ascii_uppercase();
-    if !(code.is_empty() || (code.len() == 2 && code.bytes().all(|b| b.is_ascii_uppercase()))) {
-        return Err(refuse("That place has a country code PM doesn't know."));
-    }
-    Ok(PlacePin {
-        lat: six(d.lat),
-        lon: six(d.lon),
-        precision: d.precision.clone(),
-        country_code: code,
-        source: SOURCE.to_string(),
-        at: at.chars().take(10).collect(),
-    })
 }
 
 /// The column's text for a pin.

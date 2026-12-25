@@ -14,12 +14,19 @@ import { useEffect, useRef, useState } from "react";
 import { composeAddress } from "../../lib/ipc";
 import { labelWords } from "../../lib/people";
 import { hasDates, type EditorRow, type Problems } from "../../lib/personDraft";
-import { OSM_CREDIT, oneLine, pinLine } from "../../lib/places";
-import type { PersonDetailKind, PlaceMatch } from "../../lib/types";
-import { Button, Input, Select } from "../ui";
+import {
+  NETWORK_NAMES,
+  SOCIAL_SUGGESTIONS,
+  isSocial,
+  networkOf,
+  shownName,
+  socialAddress,
+  socialValue,
+} from "../../lib/social";
+import type { PersonDetailKind } from "../../lib/types";
+import { Button, Input, Select, Textarea } from "../ui";
 import { PartialDateFields } from "./PartialDateFields";
 import { PhoneField } from "./PhoneField";
-import { PlaceField } from "./PlaceField";
 
 /** The labels each kind suggests, as they are stored: the predefined ones lowercase (the words vCard
  *  and Google use), drawn capitalised by `labelWords`. */
@@ -27,7 +34,7 @@ const SUGGESTIONS: Partial<Record<PersonDetailKind, readonly string[]>> = {
   email: ["home", "work"],
   phone: ["mobile", "home", "work"],
   address: ["home", "work"],
-  web: ["Website", "Instagram", "LinkedIn", "Spotify", "Discord"],
+  web: ["Website"],
   date: ["Anniversary"],
 };
 
@@ -60,34 +67,43 @@ interface Props {
   onChange: (patch: Partial<EditorRow>) => void;
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
+  /** The person's own phone numbers, offered beside a WhatsApp box. */
+  numbers?: readonly { value: string; country: string | null }[];
 }
 
-export function DetailRow({ row, name, problems, first, last, onChange, onMove, onRemove }: Props) {
+export function DetailRow({
+  row,
+  name,
+  problems,
+  first,
+  last,
+  onChange,
+  onMove,
+  onRemove,
+  numbers = [],
+}: Props) {
   const at = (field: string) => problems[`row:${row.key}:${field}`];
-  const suggestions = SUGGESTIONS[row.kind];
+  const suggestions = row.social ? SOCIAL_SUGGESTIONS : SUGGESTIONS[row.kind];
+  const network = row.social ? networkOf(row.label, row.storedValue || row.value) : null;
+  // A number with a country is put into its "+" form on Save, so it isn't "just text" yet.
+  const readable =
+    !network ||
+    row.value.trim() === "" ||
+    (row.value === shownName(network, row.storedValue)
+      ? socialAddress(network, row.storedValue)
+      : socialAddress(network, row.value)) !== null ||
+    (network === "whatsapp" && !!row.country && /^[\d\s().-]{5,}$/.test(row.value));
+  // A saved row says it is a social only by its name or its link's host.
+  const movesToLinks =
+    row.social &&
+    row.value.trim() !== "" &&
+    !isSocial(row.label, socialValue(row.label, row.value, row.storedValue));
   const [otherPicked, setOtherPicked] = useState(false);
   // The row as it is now, for an answer that arrives after a keystroke (the composed text of a flat).
   const latest = useRef(row);
   useEffect(() => {
     latest.current = row;
   });
-
-  /** A pick fills an address from the match: its parts (the flat kept, a PO box gone), the text Rust
-   *  composes from them, and the pin. The page never writes the address itself. */
-  async function pickAddress(m: PlaceMatch) {
-    const flat = row.flat.trim();
-    const parts: Record<string, string> = { ...m.parts };
-    if (flat) parts.extended = flat;
-    let text = m.text;
-    if (flat) {
-      try {
-        text = await composeAddress(parts);
-      } catch {
-        // Rust composes it again on Save.
-      }
-    }
-    onChange({ parts, value: text, storedValue: text, place: m.pin });
-  }
 
   /** A flat typed on an address that has parts is its `extended` part: the text is composed again
    *  (by Rust), and what that makes isn't a hand edit. */
@@ -113,14 +129,10 @@ export function DetailRow({ row, name, problems, first, last, onChange, onMove, 
       );
   }
 
-  /** A hand edit of an address's text is the person's own words: the parts and any pin picked
-   *  describe the old text, so they go (and the flat field, which was one of the parts). */
+  /** A hand edit of an address's text is the person's own words: the parts describe the old text, so
+   *  they go (and the flat field, which was one of them). */
   function editAddressText(value: string) {
-    onChange({
-      value,
-      ...(row.parts ? { parts: null, flat: "" } : {}),
-      ...(row.place ? { place: null } : {}),
-    });
+    onChange({ value, ...(row.parts ? { parts: null, flat: "" } : {}) });
   }
   // aria-disabled, not disabled, on the arrows (below): a row that reaches the end of its kind would
   // otherwise disable the very button that has focus, and focus would fall to the page.
@@ -264,15 +276,16 @@ export function DetailRow({ row, name, problems, first, last, onChange, onMove, 
   } else if (row.kind === "address") {
     body = (
       <div data-help="people-address" className="flex min-w-48 flex-1 flex-col gap-2">
-        <PlaceField
-          name={name}
-          multiline
-          placeholder="Street, town, postcode, country"
-          value={row.value}
-          onText={editAddressText}
-          onPick={pickAddress}
-          error={err("value")}
-        />
+        <div className="flex flex-col gap-1">
+          <Textarea
+            rows={3}
+            aria-label={name}
+            placeholder="Street, town, postcode, country"
+            value={row.value}
+            onChange={(e) => editAddressText(e.target.value)}
+          />
+          {err("value")}
+        </div>
         <div className="flex flex-col gap-1">
           {/* A visible name for the box, which a placeholder stops being once something is typed. */}
           <span className="text-xs text-ink3" aria-hidden="true">
@@ -285,11 +298,52 @@ export function DetailRow({ row, name, problems, first, last, onChange, onMove, 
             onChange={(e) => changeFlat(e.target.value)}
           />
         </div>
-        {row.place && (
+      </div>
+    );
+  } else if (row.social) {
+    body = (
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        {network === "whatsapp" ? (
+          <>
+            <PhoneField row={row} name={name} onChange={onChange} handle />
+            {numbers.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {numbers.map((n) => (
+                  <Button
+                    key={n.value}
+                    variant="tertiary"
+                    size="xs"
+                    onClick={() => onChange({ value: n.value, country: n.country })}
+                  >
+                    {`Use ${n.value}`}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="min-w-40">
+            <Input
+              aria-label={name}
+              placeholder={network ? "Username or profile link" : "Link or handle"}
+              value={row.value}
+              onChange={(e) => onChange({ value: e.target.value })}
+            />
+          </div>
+        )}
+        {movesToLinks && (
           <p className="text-xs text-ink3">
-            {pinLine(row.place)}. {OSM_CREDIT}
+            Once saved, this goes under Links: PM doesn’t know it as a social network.
           </p>
         )}
+        {!readable && network && (
+          <p className="text-xs text-ink3">
+            {`PM keeps this as text: it doesn't read as ${network === "instagram" ? "an" : "a"} ${NETWORK_NAMES[network]} username or link${
+              network === "whatsapp" ? ", or a number starting with +" : ""
+            }.`}
+          </p>
+        )}
+        {err("value")}
       </div>
     );
   } else {
@@ -297,23 +351,6 @@ export function DetailRow({ row, name, problems, first, last, onChange, onMove, 
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         {row.kind === "phone" ? (
           <PhoneField row={row} name={name} onChange={onChange} />
-        ) : row.kind === "location" ? (
-          <>
-            <PlaceField
-              name={name}
-              multiline={false}
-              placeholder={VALUE_WORDS.location ?? "Value"}
-              value={row.value}
-              // A place's pin is for the words it was picked with: edit them and it goes.
-              onText={(value) => onChange({ value, ...(row.place ? { place: null } : {}) })}
-              onPick={(m) => onChange({ value: oneLine(m.text), place: m.pin })}
-            />
-            {row.place && (
-              <p className="text-xs text-ink3">
-                {pinLine(row.place)}. {OSM_CREDIT}
-              </p>
-            )}
-          </>
         ) : (
           <div className="min-w-40">
             <Input

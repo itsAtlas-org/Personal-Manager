@@ -4368,7 +4368,8 @@ export type PersonDetailKind =
   | "date"
   | "relation"
   | "custom"
-  | "location";
+  | "location"
+  | "to_you";
 
 /** One stored detail of a person (an email, a phone, an address, a job…). `parts` is the flat
  *  string map a structured kind (address, work, school) keeps beside its one-line `value`. */
@@ -4390,51 +4391,17 @@ export interface PersonDetail {
 /** How exact a pin is, finest first (`people::place::PRECISIONS`). */
 export type PlacePrecision = "building" | "street" | "postcode" | "city" | "region" | "country";
 
-/** A pin the editor picked this session, as it travels back in a save (`people::place::PlaceDraft`):
- *  Rust rounds it, dates it and names the source. */
-export interface PlaceDraft {
+/** A stored pin (`people::place::PlacePin`). Nothing writes a new one since the online address
+ *  search was taken out. */
+export interface PlacePin {
   lat: number;
   lon: number;
   precision: PlacePrecision;
   /** ISO 3166-1 alpha-2, or empty when the service gave none. */
   country_code: string;
-}
-
-/** A stored pin (`people::place::PlacePin`). */
-export interface PlacePin extends PlaceDraft {
   source: "photon";
   /** `YYYY-MM-DD`: the day it was picked. */
   at: string;
-}
-
-/** One line of Find's dropdown, and what choosing it fills (`people::address_format::PlaceMatch`):
- *  the address's parts and the text the one composer makes of them, and the pin. */
-export interface PlaceMatch {
-  title: string;
-  subtitle: string;
-  parts: Record<string, string>;
-  text: string;
-  pin: PlaceDraft;
-}
-
-/** What a press of Find came to (`commands::PlaceSearch`). Never the typed text or the reply. */
-export type PlaceSearch =
-  | { status: "off" }
-  | { status: "needs_consent"; host: string }
-  | { status: "empty" }
-  | { status: "failed"; why: "unreachable" | "refused" | "unreadable" }
-  | { status: "found"; matches: PlaceMatch[] };
-
-/** The address search's switch, service address and this computer's yes (`places::PlaceSearchState`). */
-export interface PlaceSearchState {
-  /** The off switch: off hides every Find button. */
-  on: boolean;
-  service: string;
-  default_service: string;
-  /** Whether the service is komoot's public server, whose retention terms nobody has published. */
-  is_default: boolean;
-  /** Whether this computer has said yes to sending a search there. */
-  agreed: boolean;
 }
 
 /** A label as a person carries it, by its whole name ("Friends/Hiking"). */
@@ -4538,6 +4505,8 @@ export interface Person {
   notes: string;
   starred: boolean;
   /** When they went to Trash, or null. */
+  /** This person is the user. Absent reads as not. */
+  is_me?: boolean;
   trashed_at: string | null;
   created_at: string;
   /** Moves on every change; the editor sends it back as `base_updated_at`. */
@@ -4639,6 +4608,16 @@ export interface PersonRow {
   /** The 29 February answer, so the strip needs no second trip. */
   leap_day: LeapDay | null;
   zone_hint?: ZoneHint | null;
+  /** This person is the user. Absent reads as not. */
+  is_me?: boolean;
+  /** What they are to the user ("mum", or an own word). Absent reads as none. */
+  relations?: string[];
+}
+
+/** Whether People offers its "This is me" line, and who the picker starts on (`people::me`). */
+export interface MePrompt {
+  offer: boolean;
+  suggested: { id: number; name: string } | null;
 }
 
 /** One detail to save (`people::DetailDraft`). A detail that carries its `id` is updated in
@@ -4652,9 +4631,6 @@ export interface PersonDetailDraft {
   from_date: string | null;
   to_date: string | null;
   is_current: boolean;
-  /** A pin picked in this editing session. Left out (not null) when none was: a saved row keeps its
-   *  pin until its text or parts change, and Rust decides that. */
-  place?: PlaceDraft;
 }
 
 /** One person to create or save (`people::PersonDraft`): the whole record. Every field is
@@ -4828,7 +4804,14 @@ export interface PersonSaved {
 }
 
 /** Which people the list shows. Everything but "Trash" hides people in Trash. */
-export type PeopleFilter = "All" | "Starred" | "Trash" | "Unlabelled" | { Label: number };
+export type PeopleFilter =
+  | "All"
+  | "Starred"
+  | "Trash"
+  | "Unlabelled"
+  | { Label: number }
+  /** Anyone who is any of these to you. */
+  | { Relations: string[] };
 
 /** How the list is ordered. */
 export type PeopleSort = "First" | "Last" | "RecentlyMet";

@@ -118,7 +118,7 @@ export const hasOwnThings = (p: Person): boolean =>
   p.leap_day !== null ||
   p.projects.length > 0 ||
   p.timeline.entries.length > 0 ||
-  p.details.some((d) => d.kind === "location" || !!d.place);
+  p.details.some((d) => d.kind === "location" || !!d.place || (d.kind === "to_you" && !p.is_me));
 
 /** Said once for the labels, for accounts whose lists are left alone or were copied once. */
 export function labelsApartWords(stored: StoredWhere | null, person: Person): string | null {
@@ -195,6 +195,7 @@ const BOXES = {
   former_name: "former names",
   custom: "custom fields",
   location: "“Where they are now”",
+  to_you: "“Relation to you”",
   met: "where and when you met",
   work_dates: "the dates of a job",
 } as const;

@@ -1,34 +1,46 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The pin an address or a place carries (`person_details.place`): who may write it, when it goes,
-//! what a merge does with it, and that nothing which builds a card or a request reads it. Every
-//! person is invented; the places are public landmarks.
+//! The pin an address or a place carries (`person_details.place`): when it goes, what a merge does
+//! with it, and that nothing which builds a card or a request reads it. Nothing in PM writes a new
+//! one (the online address search that did was taken out, #1306), so these store one as that search
+//! left it. Every person is invented; the places are public landmarks.
 
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
 use super::merge::{self, MergeChoices};
-use super::place::{self, PlaceDraft, PlacePin};
-use super::tests::{detail, draft, person, store};
+use super::place::{self, PlacePin};
+use super::tests::{detail, draft, store};
 use super::*;
 
-fn building() -> PlaceDraft {
-    PlaceDraft {
-        lat: 51.50348781234,
-        lon: -0.12769651234,
-        precision: "building".into(),
-        country_code: "gb".into(),
+/// A pin as the column holds one.
+pub(super) fn pin(lat: f64, lon: f64, precision: &str, code: &str) -> PlacePin {
+    PlacePin {
+        lat,
+        lon,
+        precision: precision.into(),
+        country_code: code.into(),
+        source: "photon".into(),
+        at: "2026-12-18".into(),
     }
 }
 
-fn town() -> PlaceDraft {
-    PlaceDraft {
-        lat: 38.7077507,
-        lon: -9.1365919,
-        precision: "city".into(),
-        country_code: "PT".into(),
-    }
+/// Puts `pin` on a stored row, straight into the column.
+pub(super) fn set_pin(conn: &Connection, detail_id: i64, pin: &PlacePin) {
+    conn.execute(
+        "UPDATE person_details SET place = ?2 WHERE id = ?1",
+        params![detail_id, place::to_text(pin)],
+    )
+    .unwrap();
+}
+
+fn building() -> PlacePin {
+    pin(51.503488, -0.127697, "building", "GB")
+}
+
+fn town() -> PlacePin {
+    pin(38.707751, -9.136592, "city", "PT")
 }
 
 fn uk_parts() -> Value {
@@ -38,13 +50,12 @@ fn uk_parts() -> Value {
     })
 }
 
-fn address(parts: Value, pin: Option<PlaceDraft>) -> DetailDraft {
+fn address(parts: Value) -> DetailDraft {
     DetailDraft {
         kind: "address".into(),
         label: "Home".into(),
         value: "the text a page sent".into(),
         parts: Some(parts),
-        place: pin,
         ..Default::default()
     }
 }
@@ -96,62 +107,28 @@ fn save(
     update_person(conn, id, &d, &p.updated_at).unwrap()
 }
 
+/// The id of the person's first detail.
+fn detail_id(conn: &Connection, id: i64) -> i64 {
+    get_person(conn, id).unwrap().details[0].id
+}
+
 fn pinned_person(conn: &Connection) -> i64 {
-    create_person(conn, &with(vec![address(uk_parts(), Some(building()))])).unwrap()
+    let id = create_person(conn, &with(vec![address(uk_parts())])).unwrap();
+    set_pin(conn, detail_id(conn, id), &building());
+    id
 }
 
 // --- the pin itself ---------------------------------------------------------------------------------
 
 #[test]
-fn a_pin_is_checked_rounded_to_six_decimals_and_dated_by_pm_not_the_page() {
-    let pin = place::pin_from_draft(&building(), "2026-12-18T10:00:00.000Z").unwrap();
-    assert_eq!((pin.lat, pin.lon), (51.503488, -0.127697));
-    assert_eq!(pin.precision, "building");
-    assert_eq!(pin.country_code, "GB");
-    assert_eq!(pin.source, "photon");
-    assert_eq!(pin.at, "2026-12-18");
-    for bad in [
-        PlaceDraft {
-            lat: 91.0,
-            ..building()
-        },
-        PlaceDraft {
-            lat: f64::NAN,
-            ..building()
-        },
-        PlaceDraft {
-            lon: -181.0,
-            ..building()
-        },
-        PlaceDraft {
-            precision: "roof".into(),
-            ..building()
-        },
-        PlaceDraft {
-            country_code: "GBR".into(),
-            ..building()
-        },
-        PlaceDraft {
-            country_code: "g1".into(),
-            ..building()
-        },
-    ] {
-        assert!(place::pin_from_draft(&bad, "2026-12-18").is_err());
-    }
-    // No code is allowed (a service that gave none).
-    let none = PlaceDraft {
-        country_code: String::new(),
-        ..building()
-    };
-    assert_eq!(
-        place::pin_from_draft(&none, "2026-12-18")
-            .unwrap()
-            .country_code,
-        ""
-    );
-    // The text round-trips, and a damaged column reads as no pin.
-    assert_eq!(place::from_text(Some(&place::to_text(&pin))), Some(pin));
+fn a_stored_pin_reads_back_and_a_damaged_column_reads_as_no_pin() {
+    // The column as the address search wrote it.
+    let text = r#"{"lat":51.503488,"lon":-0.127697,"precision":"building","country_code":"GB","source":"photon","at":"2026-12-18"}"#;
+    assert_eq!(place::from_text(Some(text)), Some(building()));
+    assert_eq!(place::to_text(&building()), text);
+    let unknown = text.replace("building", "roof");
     for junk in [
+        Some(unknown.as_str()),
         None,
         Some(""),
         Some("nope"),
@@ -251,17 +228,11 @@ fn a_free_text_address_keeps_its_pin_for_the_same_text_or_a_flat_line_added_or_t
 // --- the editor's save -----------------------------------------------------------------------------------
 
 #[test]
-fn a_pick_saved_with_a_new_address_is_stored_as_a_pin_and_read_back_for_the_record() {
+fn a_stored_pin_is_read_back_for_the_record() {
     let (_d, conn) = store();
     let id = pinned_person(&conn);
     let d = stored(&conn, id, "address");
-    let pin: PlacePin = d.place.expect("the record reads the pin");
-    assert_eq!(
-        (pin.lat, pin.lon, pin.precision.as_str()),
-        (51.503488, -0.127697, "building")
-    );
-    assert_eq!(pin.source, "photon");
-    assert_eq!(pin.at.len(), 10);
+    assert_eq!(d.place, Some(building()));
     // The text is the country's, composed in Rust, not the page's.
     assert_eq!(
         d.value,
@@ -348,28 +319,10 @@ fn a_hand_edit_of_the_text_drops_the_parts_and_the_pin_with_them() {
 }
 
 #[test]
-fn a_new_pick_replaces_the_pin_and_a_pick_with_the_row_unmoved_still_wins() {
-    let (_d, conn) = store();
-    let id = pinned_person(&conn);
-    save(&conn, id, "address", |d| d.place = Some(town()));
-    let pin = stored(&conn, id, "address").place.unwrap();
-    assert_eq!(pin.precision, "city");
-    assert_eq!(pin.country_code, "PT");
-}
-
-#[test]
 fn a_where_they_are_now_row_keeps_its_pin_for_the_same_text_and_loses_it_when_the_text_changes() {
     let (_d, conn) = store();
-    let id = create_person(
-        &conn,
-        &with(vec![DetailDraft {
-            kind: "location".into(),
-            value: "Lisbon, Portugal".into(),
-            place: Some(town()),
-            ..Default::default()
-        }]),
-    )
-    .unwrap();
+    let id = create_person(&conn, &with(vec![detail("location", "Lisbon, Portugal")])).unwrap();
+    set_pin(&conn, detail_id(&conn, id), &town());
     assert_eq!(
         stored(&conn, id, "location").place.unwrap().precision,
         "city"
@@ -383,41 +336,11 @@ fn a_where_they_are_now_row_keeps_its_pin_for_the_same_text_and_loses_it_when_th
 }
 
 #[test]
-fn only_an_address_or_a_place_can_hold_a_pin() {
-    let (_d, conn) = store();
-    let id = create_person(
-        &conn,
-        &with(vec![DetailDraft {
-            kind: "email".into(),
-            value: "alex@example.com".into(),
-            place: Some(building()),
-            ..Default::default()
-        }]),
-    )
-    .unwrap();
-    let n: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM person_details WHERE person_id = ?1 AND place IS NOT NULL",
-            [id],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(n, 0);
-    // A pin the page sends that isn't one is refused, naming no value.
-    let bad = PlaceDraft {
-        precision: "roof".into(),
-        ..building()
-    };
-    let err = create_person(&conn, &with(vec![address(uk_parts(), Some(bad))])).unwrap_err();
-    assert!(!err.to_string().contains("roof"), "{err}");
-}
-
-#[test]
 fn a_save_over_unchanged_parts_leaves_an_address_stored_in_the_old_order_untouched() {
     let (_d, conn) = store();
     let id = create_person(
         &conn,
-        &with(vec![address(json!({"street": "X", "city": "Y"}), None)]),
+        &with(vec![address(json!({"street": "X", "city": "Y"}))]),
     )
     .unwrap();
     // A German address, as PM wrote it before the table: the town before the postcode.
@@ -451,126 +374,26 @@ fn a_save_over_unchanged_parts_leaves_an_address_stored_in_the_old_order_untouch
     assert_eq!(stored(&conn, id, "address").value, old_order);
 }
 
-// --- Find on map ----------------------------------------------------------------------------------------------
-
-fn detail_id(conn: &Connection, id: i64) -> i64 {
-    get_person(conn, id).unwrap().details[0].id
-}
-
-#[test]
-fn find_on_map_stores_only_the_pin_and_leaves_the_text_and_parts() {
-    let (_d, conn) = store();
-    let id = create_person(
-        &conn,
-        &with(vec![DetailDraft {
-            kind: "address".into(),
-            value: "10 Downing Street\nLondon".into(),
-            ..Default::default()
-        }]),
-    )
-    .unwrap();
-    let before = get_person(&conn, id).unwrap();
-    pin_address(&conn, id, detail_id(&conn, id), &building(), None).unwrap();
-    let after = get_person(&conn, id).unwrap();
-    assert_eq!(after.details[0].value, before.details[0].value);
-    assert!(after.details[0].parts.is_none());
-    assert_eq!(
-        after.details[0].place.as_ref().unwrap().precision,
-        "building"
-    );
-    // The record moved (an open editor is told), and a later save of the same text keeps the pin.
-    assert_ne!(after.updated_at, before.updated_at);
-    save(&conn, id, "address", |_| {});
-    assert!(stored(&conn, id, "address").place.is_some());
-}
-
-#[test]
-fn use_this_address_replaces_the_text_and_parts_and_pins() {
-    let (_d, conn) = store();
-    let id = create_person(
-        &conn,
-        &with(vec![DetailDraft {
-            kind: "address".into(),
-            value: "number ten".into(),
-            ..Default::default()
-        }]),
-    )
-    .unwrap();
-    pin_address(
-        &conn,
-        id,
-        detail_id(&conn, id),
-        &building(),
-        Some(&uk_parts()),
-    )
-    .unwrap();
-    let d = stored(&conn, id, "address");
-    assert_eq!(
-        d.value,
-        "10 Downing Street\nLondon\nSW1A 2AA\nUnited Kingdom"
-    );
-    assert_eq!(d.parts.as_ref().unwrap()["postal_code"], "SW1A 2AA");
-    assert!(d.place.is_some());
-}
-
-#[test]
-fn find_on_map_refuses_another_persons_row_a_row_of_another_kind_and_a_person_in_trash() {
-    let (_d, conn) = store();
-    let a = pinned_person(&conn);
-    let b = person(&conn, "Bo", "Sample");
-    let mail = create_person(&conn, &with(vec![detail("email", "x@example.com")])).unwrap();
-    let a_detail = detail_id(&conn, a);
-    assert!(pin_address(&conn, b, a_detail, &town(), None).is_err());
-    assert!(pin_address(&conn, mail, detail_id(&conn, mail), &town(), None).is_err());
-    assert!(pin_address(&conn, 9999, a_detail, &town(), None).is_err());
-    let bad = PlaceDraft {
-        lat: 200.0,
-        ..town()
-    };
-    assert!(pin_address(&conn, a, a_detail, &bad, None).is_err());
-    assert!(pin_address(&conn, a, a_detail, &town(), Some(&json!("text"))).is_err());
-    trash_people(&conn, &[a], &[]).unwrap();
-    assert!(pin_address(&conn, a, a_detail, &town(), None).is_err());
-}
-
-#[test]
-fn find_on_map_without_replacing_changes_nothing_google_would_send() {
-    let (_d, conn) = store();
-    let id = pinned_person(&conn);
-    let digest = |c: &Connection| outbox::mapped_digest(c, id).unwrap();
-    let before = digest(&conn);
-    pin_address(&conn, id, detail_id(&conn, id), &town(), None).unwrap();
-    assert_eq!(
-        digest(&conn),
-        before,
-        "the pin is no part of what a card carries"
-    );
-}
-
 // --- a merge ----------------------------------------------------------------------------------------------
 
-fn merged_pin(into_pin: Option<PlaceDraft>, from_pin: Option<PlaceDraft>) -> Option<PlacePin> {
+fn merged_pin(into_pin: Option<PlacePin>, from_pin: Option<PlacePin>) -> Option<PlacePin> {
     let (_d, conn) = store();
-    let a = create_person(
-        &conn,
-        &PersonDraft {
-            given_name: "Ann".into(),
-            family_name: "Lee".into(),
-            details: vec![address(uk_parts(), into_pin)],
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    let b = create_person(
-        &conn,
-        &PersonDraft {
-            given_name: "Ann".into(),
-            family_name: "Lee".into(),
-            details: vec![address(uk_parts(), from_pin)],
-            ..Default::default()
-        },
-    )
-    .unwrap();
+    let [a, b] = [into_pin, from_pin].map(|had| {
+        let id = create_person(
+            &conn,
+            &PersonDraft {
+                given_name: "Ann".into(),
+                family_name: "Lee".into(),
+                details: vec![address(uk_parts())],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        if let Some(had) = had {
+            set_pin(&conn, detail_id(&conn, id), &had);
+        }
+        id
+    });
     merge::merge_people(&conn, a, b, &MergeChoices::default()).unwrap();
     stored(&conn, a, "address").place
 }
@@ -614,11 +437,12 @@ fn a_merge_that_moves_a_row_moves_its_pin_and_its_undo_puts_both_back() {
         &PersonDraft {
             given_name: "Ann".into(),
             family_name: "Lee".into(),
-            details: vec![address(uk_parts(), Some(building()))],
+            details: vec![address(uk_parts())],
             ..Default::default()
         },
     )
     .unwrap();
+    set_pin(&conn, detail_id(&conn, b), &building());
     let (_, step) = merge::merge_people(&conn, a, b, &MergeChoices::default()).unwrap();
     assert!(stored(&conn, a, "address").place.is_some());
     merge::undo_steps(&conn, &[step]).unwrap();
@@ -651,8 +475,8 @@ fn what_builds_a_card_a_vcard_or_a_request_never_reads_the_pin() {
 }
 
 /// Every file whose SQL mentions both `person_details` and the column: the editor's save and the
-/// record's read, Find on map and the merge (`people/mod.rs`, `people/merge.rs`), the sync's apply
-/// and the migration. A file that builds a card, a vCard or a Google or iCloud request is not among
+/// record's read and the merge (`people/mod.rs`, `people/merge.rs`), the sync's apply and the
+/// migration. A file that builds a card, a vCard or a Google or iCloud request is not among
 /// them, and a new one has to be added here on purpose.
 #[test]
 fn only_the_writers_and_the_records_read_name_the_column() {

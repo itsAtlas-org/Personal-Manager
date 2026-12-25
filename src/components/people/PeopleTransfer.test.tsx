@@ -113,7 +113,7 @@ const PEOPLE = [
 function answer(filter: PeopleFilter): PersonRow[] {
   if (filter === "Trash") return [];
   if (filter === "All") return PEOPLE;
-  if (typeof filter === "object")
+  if (typeof filter === "object" && "Label" in filter)
     return PEOPLE.filter((r) => r.labels.some((l) => l.id === filter.Label));
   return PEOPLE;
 }
