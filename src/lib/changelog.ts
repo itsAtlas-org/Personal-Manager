@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.238.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "If your Background list has a local model with a cloud model below it, you can now let a job your chat interrupts carry on with the cloud one instead of waiting. It is off unless you turn it on, on each computer, in Settings → AI & Models.",
+      "A slow background job no longer makes PM rest your local model for chat. When PM rests it for background work only, it now says so.",
+    ],
+  },
+  {
     version: "3.237.0-alpha",
     date: "2026-12-25",
     highlights: [

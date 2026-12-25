@@ -204,6 +204,7 @@ const statusFix = (over: Partial<LocalLlmStatus> = {}): LocalLlmStatus => ({
   reachable: true,
   in_cooldown: false,
   cooldown_remaining_s: 0,
+  background_cooldown_remaining_s: 0,
   probed_now: false,
   chat_local_model: null,
   background_local_model: null,
@@ -695,6 +696,17 @@ describe("a configured endpoint that isn't answering", () => {
     // The unreachable line would be wrong here: the server may be perfectly fine and PM is simply
     // not asking it yet.
     expect(screen.queryByText(/PM can't reach it at the moment/)).toBeNull();
+  });
+
+  it("says a rest that is for background work only, and that chat is unaffected", async () => {
+    localLlmStatus.mockResolvedValue(
+      statusFix({ reachable: true, background_cooldown_remaining_s: 42 }),
+    );
+    await loaded();
+
+    expect(await screen.findByText(/resting this model for background work only/)).toBeTruthy();
+    expect(screen.getByText(/Resting for background work \(\d+s\)/)).toBeTruthy();
+    expect(screen.queryByText(/resting the connection/)).toBeNull();
   });
 
   it("says nothing extra while the endpoint is healthy", async () => {

@@ -8,12 +8,14 @@ import { dayMonthYear, directInfo, isDirect, localRowName } from "../../lib/dire
 import { formatWhen } from "../../lib/format";
 import {
   costSummary,
+  getSettings,
   hasOpenRouterBackgroundKey,
   hasOpenRouterKey,
   importAiMemory,
   openrouterLimitState,
   refreshPricing,
   routeReset,
+  setBackgroundCloudWhenPushedAside,
   setOpenRouterBackgroundKey,
   setOpenRouterKey,
   settingsDefaults,
@@ -125,6 +127,9 @@ export function AiModelsSettings({
   // Whether Review asks the model to suggest a project/tags/importance per item. A per-device frontend
   // gate (localStorage), shared with the Review tab's "Turn on AI" banner — off by default.
   const [reviewAi, setReviewAi] = useState(readReviewAiEnabled);
+  // Whether background work chat pushes off the local model may use the cloud (#787). Stored by
+  // PM; off until it says otherwise, so a read that fails shows the safe answer.
+  const [pushedToCloud, setPushedToCloud] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The Local AI switch (D7): while it is off, this tab carries the way back on and a cloud model
   // for any role that was routed to a local one. `null` until it answers, which shows neither.
@@ -169,6 +174,12 @@ export function AiModelsSettings({
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  useEffect(() => {
+    getSettings()
+      .then((s) => setPushedToCloud(!!s.background_cloud_when_pushed_aside))
+      .catch(() => {});
   }, []);
 
   // Cost summary loads on its own (its first read may trigger a daily pricing fetch, which the backend
@@ -255,6 +266,16 @@ export function AiModelsSettings({
     writeReviewAiEnabled(on); // shared with the Review tab's "Turn on AI" banner
   }
 
+  async function changePushedToCloud(on: boolean) {
+    setError(null);
+    try {
+      await setBackgroundCloudWhenPushedAside(on);
+      setPushedToCloud(on);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
   function copyPrompt() {
     void navigator.clipboard?.writeText(IMPORT_PROMPT).then(() => {
       setPromptCopied(true);
@@ -323,6 +344,14 @@ export function AiModelsSettings({
     return route?.entries.find((e) => e.kind === "cloud")?.model ?? null;
   }
   const orKey = { chat: keyAlreadySet, background: keyAlreadySet || bgKeyAlreadySet };
+  // The choice only matters with a local model running and a cloud model below it in the same list:
+  // a job chat pushed aside is never sent back up the list.
+  const backgroundRows = routes.background?.entries ?? [];
+  const localAt = backgroundRows.findIndex((e) => e.kind === "local");
+  const canPushToCloud =
+    !!localAi?.on &&
+    localAt >= 0 &&
+    backgroundRows.slice(localAt + 1).some((e) => e.kind === "cloud");
   // An edit answered with the list as it now is. The own-keys card reads which provider each role is
   // on from the same list, so it is read again too.
   function onRoute(role: RoleName, route: RouteView) {
@@ -485,6 +514,26 @@ export function AiModelsSettings({
           defaultRoute={defaults?.background_route}
           failed={routes.failed}
         />
+        {canPushToCloud && (
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <SectionLabel>Use the cloud when a chat interrupts</SectionLabel>
+              <p className="mt-1 text-xs text-ink4">
+                When a chat takes your local model away from background work, send that job to the
+                next cloud model in the Background list. Whatever the job is working on (documents,
+                chats, notes, tasks, calendar entries, what PM has learned about you, or what a mod
+                sends) then goes to the cloud company chosen in that list, under the same privacy
+                rules and daily limits as any other cloud request. Off, the job waits and tries your
+                local model again later.
+              </p>
+            </div>
+            <Toggle
+              checked={pushedToCloud}
+              onChange={(on) => void changePushedToCloud(on)}
+              ariaLabel="Use the cloud when a chat interrupts"
+            />
+          </div>
+        )}
         {/* A pointer, deliberately not a mirror: this computer's model, server and battery rules keep
          *  one home, in the Local AI tab. Where this computer SITS in each list is set here, in the
          *  lists above, and the Local AI tab says so the other way round. While Local AI is off that
@@ -865,10 +914,11 @@ export function AiModelsSettings({
 
       <TabResetSection
         tabName="AI & Models"
-        isDefault={chatRoleIsDefault && backgroundRoleIsDefault && !reviewAi}
+        isDefault={chatRoleIsDefault && backgroundRoleIsDefault && !reviewAi && !pushedToCloud}
         onReset={async () => {
           changeReviewAi(false);
           try {
+            if (pushedToCloud) await changePushedToCloud(false);
             await resetRoles();
           } catch (e) {
             // Like the tab's other writes: say so instead of an unhandled rejection.
@@ -880,9 +930,10 @@ export function AiModelsSettings({
         confirmBody={
           <>
             Puts the chat and background lists back to PM&apos;s default model on OpenRouter, and
-            turns Review filing suggestions back off. Your saved API keys, and which providers
-            you&apos;ve turned on, aren&apos;t affected. Nor are your daily limits: they only ever
-            hold spending back, so a reset leaves them as they are.
+            turns Review filing suggestions and using the cloud when a chat interrupts back off.
+            Your saved API keys, and which providers you&apos;ve turned on, aren&apos;t affected.
+            Nor are your daily limits: they only ever hold spending back, so a reset leaves them as
+            they are.
           </>
         }
       />

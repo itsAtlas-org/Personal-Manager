@@ -236,10 +236,16 @@ fn redacted_transport_detail(e: reqwest::Error) -> String {
     }
 }
 
-/// Map a reqwest send/stream error to a typed failure. Connect refusal → dead host; a timeout →
-/// `Timeout`; anything else transport-level is treated as a dead host (fallback-eligible).
+/// Map a reqwest send/stream error to a typed failure. A deadline that ran out on a server PM had
+/// reached is `Timeout`; anything else transport-level is treated as a dead host
+/// (fallback-eligible).
+///
+/// reqwest calls a connect that ran out of time a timeout too (a sleeping machine that drops
+/// packets). It is asked about first: only a reply that was too slow may count against background
+/// work alone (`LocalRuntime::record_background_failure`), a host nobody can reach is down for chat
+/// as well.
 fn classify_send_error(e: &reqwest::Error) -> LocalFailKind {
-    if e.is_timeout() {
+    if e.is_timeout() && !e.is_connect() {
         LocalFailKind::Timeout
     } else {
         // is_connect() and the residual transport errors (reset, unreachable) all mean "the local
@@ -687,8 +693,8 @@ pub fn chat_body(
 /// the answer. Measured on Ollama 0.33.0 with gemma 4 12b Q3_K_M (an RTX 5060 Laptop GPU), filing one
 /// invoice title into one of four projects: **1353–1580 completion tokens and 48–61 s** with nothing
 /// sent, against **20 tokens and 0.9 s** with `"none"` — the same answer either way. At that cost a
-/// long background job runs into `BACKGROUND_TOTAL_TIMEOUT`, and three of those cool the endpoint
-/// down for chat too. Ollama thinks for that model even though its `/api/show` lists no "thinking"
+/// long background job runs into `BACKGROUND_TOTAL_TIMEOUT`, and three of those rest the model for
+/// background work. Ollama thinks for that model even though its `/api/show` lists no "thinking"
 /// capability, so PM cannot ask the model first; it asks the server instead.
 ///
 /// `"none"` is the only safe value, measured on the same server: Qwen2.5 7B and gemma 3 4b, which
@@ -1637,7 +1643,7 @@ pub async fn complete(
 /// The same call with the deadline named by the caller.
 ///
 /// Background work gets [`tunables::BACKGROUND_TOTAL_TIMEOUT`], which is a budget: three of them in
-/// a row are three strikes and a cooled-down endpoint, so it has to be short enough to fail fast. A
+/// a row rest the model for background work, so it has to be short enough to fail fast. A
 /// test the user is watching is the opposite — it exists to find out whether the thing works at all,
 /// a cold load is the slow case it most needs to survive, and it records no health outcome either
 /// way. Two different questions, so two different deadlines, both named in `tunables`.
@@ -1673,10 +1679,15 @@ async fn complete_within_capped(
         max_tokens,
     )
     .await?;
-    let value: serde_json::Value = response
-        .json()
-        .await
-        .map_err(|e| LocalFailure::new(LocalFailKind::UnrecognisedResponse, e.to_string()))?;
+    let value: serde_json::Value = response.json().await.map_err(|e| {
+        // The deadline covers the body too: a reply that stalls after its headers is a slow one.
+        let kind = if e.is_timeout() {
+            LocalFailKind::Timeout
+        } else {
+            LocalFailKind::UnrecognisedResponse
+        };
+        LocalFailure::new(kind, e.to_string())
+    })?;
     let text = value["choices"][0]["message"]["content"]
         .as_str()
         .map(str::to_string)
@@ -2119,6 +2130,81 @@ mod tests {
         assert!(
             matches!(&events[0], SseEvent::Error(m) if m.contains("upstream provider is down"))
         );
+    }
+
+    /// A name that never resolves, so a connect runs out of time without leaving this computer.
+    struct NeverResolves;
+
+    impl reqwest::dns::Resolve for NeverResolves {
+        fn resolve(&self, _: reqwest::dns::Name) -> reqwest::dns::Resolving {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    /// reqwest reports both as a timeout. Only the slow reply is one to PM: the unreachable host is
+    /// down, which rests it for chat as well as for background work.
+    #[tokio::test]
+    async fn a_connect_that_runs_out_of_time_is_an_unreachable_host_not_a_slow_reply() {
+        let brief = std::time::Duration::from_millis(100);
+        let asleep = reqwest::Client::builder()
+            .no_proxy()
+            .dns_resolver(std::sync::Arc::new(NeverResolves))
+            .connect_timeout(brief)
+            .build()
+            .unwrap()
+            .get("http://asleep.invalid/v1/models")
+            .send()
+            .await
+            .expect_err("it never connects");
+        assert!(asleep.is_timeout(), "{asleep:?}");
+        assert_eq!(classify_send_error(&asleep), LocalFailKind::Refused);
+
+        // Connects (the backlog takes it), and is never answered.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let slow = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .get(url)
+            .timeout(brief)
+            .send()
+            .await
+            .expect_err("nobody answers");
+        assert_eq!(classify_send_error(&slow), LocalFailKind::Timeout);
+    }
+
+    #[tokio::test]
+    async fn a_body_that_outruns_the_deadline_is_a_timeout_not_an_unreadable_reply() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        // Sends the chat reply's headers, then holds the connection open with the body still owed.
+        // Anything asked first (the version probe) gets a short 404.
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut request = [0u8; 4096];
+                let read = stream.read(&mut request).unwrap_or(0);
+                if request[..read].starts_with(b"POST ") {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 64\r\n\r\n",
+                    );
+                    held.push(stream);
+                } else {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 404 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                }
+            }
+        });
+        let deadline = std::time::Duration::from_millis(500);
+        let asked = complete_within(&url, "m", None, &[msg("user", "hi")], deadline).await;
+        let Err(failure) = asked else {
+            panic!("the body never comes");
+        };
+        assert_eq!(failure.kind, LocalFailKind::Timeout, "{}", failure.detail);
     }
 
     #[test]

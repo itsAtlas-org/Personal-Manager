@@ -18,6 +18,7 @@ const st = (over: Partial<LocalLlmStatus>): LocalLlmStatus => ({
   reachable: true,
   in_cooldown: false,
   cooldown_remaining_s: 0,
+  background_cooldown_remaining_s: 0,
   probed_now: true,
   chat_local_model: null,
   background_local_model: null,
@@ -65,6 +66,7 @@ describe("ProviderChip", () => {
     for (const [state, over] of [
       ["connected", { reachable: true }],
       ["resting", { in_cooldown: true }],
+      ["resting_background", { background_cooldown_remaining_s: 42 }],
       ["unreachable", { reachable: false }],
     ] as const) {
       const { container } = render(<ProviderChip status={st(over)} />);

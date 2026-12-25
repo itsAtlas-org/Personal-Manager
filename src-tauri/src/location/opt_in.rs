@@ -6,11 +6,12 @@
 //! [`MAX_DEVICES`] entries, newest last. A device is opted in only while its credential is listed.
 //! The location commands read it before every read, so the webview's toggle is never the authority.
 //!
-//! **One record shape, two records.** The address search's "yes, send my search to the service"
-//! (`place_lookup`, [`PLACES`]) is the same per-computer record under its own key and its own
-//! credential domain, so one record's entry is no use in the other. [`Kind`] names a record; the
-//! module-level [`is_on`], [`switch`] and [`SETTING`] are the location check's own, unchanged, and
-//! [`all_off`] empties every record at a restore.
+//! **One record shape, three records.** The address search's "yes, send my search to the service"
+//! (`place_lookup`, [`PLACES`]) and the yes to "a background job a chat interrupts may use the
+//! cloud" (`background_cloud_when_pushed_aside`, [`BACKGROUND_CLOUD`], #787) are the same
+//! per-computer record under their own keys and credential domains, so one record's entry is no use
+//! in another. [`Kind`] names a record; the module-level [`is_on`], [`switch`] and [`SETTING`] are
+//! the location check's own, unchanged, and [`all_off`] empties every record at a restore.
 //!
 //! **Never the raw device id.** An entry is `tab::device::credential("pm-travel-location-v1",
 //! <device id>)`, the domain-separated SHA-256 the Mods disclaimer and developer mode use under
@@ -58,8 +59,16 @@ pub(crate) const PLACES: Kind = Kind {
     credential_domain: "pm-place-lookup-v1",
 };
 
+/// The background's cloud yes: a job chat pushes off the local model may send what it is working on
+/// to the cloud model in the Background list. Given per computer, because it is that computer's key
+/// that is billed and its person who is asked.
+pub(crate) const BACKGROUND_CLOUD: Kind = Kind {
+    setting: "background_cloud_when_pushed_aside",
+    credential_domain: "pm-background-cloud-v1",
+};
+
 /// Every record this module keeps, for the restore's reset.
-const ALL: [Kind; 2] = [LOCATION, PLACES];
+const ALL: [Kind; 3] = [LOCATION, PLACES, BACKGROUND_CLOUD];
 
 /// The location record's `settings` key (the tests name it; the code reads it through [`LOCATION`]).
 #[cfg(test)]

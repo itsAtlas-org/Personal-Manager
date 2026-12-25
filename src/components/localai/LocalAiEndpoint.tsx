@@ -237,6 +237,16 @@ export function LocalAiEndpoint({
               back, in which case the server is the place to look.
             </p>
           )}
+          {status?.reachable &&
+            !status.in_cooldown &&
+            status.background_cooldown_remaining_s > 0 && (
+              <p className="mt-1 text-xs text-ink4">
+                PM is resting this model for background work only, after several jobs in a row took
+                too long to answer. Chat isn't affected. Until the rest ends, a background job goes
+                to the next model in your Background list if there is one, and otherwise waits. If
+                this keeps happening, a smaller model may answer in time.
+              </p>
+            )}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {/* Asks first: it forgets more than the address — the token and both jobs' models go
                 with it, and what each job does afterwards depends on its routing. */}
@@ -452,17 +462,23 @@ function StatusChip({ status }: { status: LocalLlmStatus | null }) {
   }
   const [, setTick] = useState(0);
   useEffect(() => {
-    if (!status?.in_cooldown) return;
+    if (!status?.in_cooldown && !(status && status.background_cooldown_remaining_s > 0)) return;
     const id = setInterval(() => setTick((n) => n + 1), 1000);
     return () => clearInterval(id);
   }, [status]);
+  const countdown = (seconds: number, words: string) => {
+    const elapsed = Math.floor((Date.now() - receivedAt.current) / 1000);
+    const remaining = Math.max(0, seconds - elapsed);
+    return remaining > 0 ? `${words} (${remaining}s)` : "Ready to retry";
+  };
   let label = "Checking…";
   let token = "--ink4";
   if (status) {
     if (status.in_cooldown) {
-      const elapsed = Math.floor((Date.now() - receivedAt.current) / 1000);
-      const remaining = Math.max(0, (status.cooldown_remaining_s ?? 0) - elapsed);
-      label = remaining > 0 ? `Cooling down (${remaining}s)` : "Ready to retry";
+      label = countdown(status.cooldown_remaining_s ?? 0, "Cooling down");
+      token = "--st-look";
+    } else if (status.reachable && status.background_cooldown_remaining_s > 0) {
+      label = countdown(status.background_cooldown_remaining_s, "Resting for background work");
       token = "--st-look";
     } else if (status.reachable) {
       label = "Connected";

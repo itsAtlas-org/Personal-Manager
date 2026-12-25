@@ -72,8 +72,9 @@ export function useLocalLlmStatus(ready: boolean): LocalLlmStatus | null {
         }
         // A cooldown lifts by a timer, not an event — schedule the one refetch that catches it
         // (a second past the deadline, so the backend has already cleared it).
-        if (s.in_cooldown && s.cooldown_remaining_s > 0) {
-          cooldownTimer.current = setTimeout(refetch, (s.cooldown_remaining_s + 1) * 1000);
+        const resting = s.in_cooldown ? s.cooldown_remaining_s : s.background_cooldown_remaining_s;
+        if (resting > 0) {
+          cooldownTimer.current = setTimeout(refetch, (resting + 1) * 1000);
         }
       })
       .catch(() => {

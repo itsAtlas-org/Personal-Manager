@@ -124,6 +124,23 @@ fn client(flavour: &Flavour) -> &'static reqwest::Client {
     }
 }
 
+/// Where a flavour's one-shot completion goes. A test can point it at a loopback server of its own,
+/// so what left this computer is read off the wire.
+fn completion_url(flavour: &Flavour) -> String {
+    #[cfg(test)]
+    if let Some(url) = TEST_COMPLETION_URL.with(|u| u.borrow().clone()) {
+        return url;
+    }
+    flavour.endpoint.to_string()
+}
+
+// Per thread: a `#[tokio::test]` runs on its own, so one test's server is never another's.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TEST_COMPLETION_URL: std::cell::RefCell<Option<String>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 /// Cut a failed response's body to [`MAX_ERROR_BODY`] characters, no more.
 pub(crate) fn bounded_error_body(text: &str) -> String {
     text.chars().take(MAX_ERROR_BODY).collect()
@@ -458,7 +475,7 @@ pub(crate) async fn complete(
 ) -> Result<Completion> {
     // Through `wire_mark::send` so a mod's `ai.complete` can tell a request that never connected
     // (its booking is given back) from one that may have left; a plain send for everyone else.
-    let mut request = client(flavour).post(flavour.endpoint);
+    let mut request = client(flavour).post(completion_url(flavour));
     if !flavour.patient {
         // A total deadline fits here (unlike `stream`): the whole answer arrives at once. A patient
         // flavour has none, and its own `complete` is a drained stream anyway.

@@ -18,7 +18,11 @@ const {
   getLocalAiSwitch,
   getLocalLlmConfig,
   routeStatus,
+  getSettings,
+  setBackgroundCloud,
 } = vi.hoisted(() => ({
+  getSettings: vi.fn(),
+  setBackgroundCloud: vi.fn(),
   costSummary: vi.fn(),
   setOpenRouterKey: vi.fn(),
   setOpenRouterBackgroundKey: vi.fn(),
@@ -47,7 +51,8 @@ vi.mock("../../lib/ipc", async (importOriginal) => ({
   costSummary: () => costSummary(),
   hasOpenRouterKey: () => Promise.resolve(false),
   hasOpenRouterBackgroundKey: () => Promise.resolve(false),
-  getSettings: () => Promise.resolve(SETTINGS),
+  getSettings: () => getSettings(),
+  setBackgroundCloudWhenPushedAside: (on: boolean) => setBackgroundCloud(on),
   settingsDefaults: () => Promise.resolve(SETTINGS),
   getLocalAiSwitch: () => getLocalAiSwitch(),
   getLocalLlmConfig: () => getLocalLlmConfig(),
@@ -62,7 +67,7 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
   useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
 }));
 
-import { orRow, routeView } from "../../lib/routeFixture";
+import { localRow, orRow, routeView } from "../../lib/routeFixture";
 import { AiModelsSettings } from "./AiModelsSettings";
 
 /** An empty Usage payload in the shape the backend sends (types.ts `CostSummary`). */
@@ -86,6 +91,8 @@ beforeEach(() => {
   setOpenRouterKey.mockResolvedValue(undefined);
   setOpenRouterBackgroundKey.mockResolvedValue(undefined);
   routeStatus.mockRejectedValue(new Error("not in this test"));
+  getSettings.mockResolvedValue(SETTINGS);
+  setBackgroundCloud.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -481,5 +488,96 @@ describe("the pointer to the Local AI row", () => {
     });
     render(<AiModelsSettings />);
     await waitFor(() => expect(document.body.textContent).toContain(sentence));
+  });
+});
+
+describe("the cloud for background work a chat interrupts (#787)", () => {
+  const NAME = "Use the cloud when a chat interrupts";
+
+  /** The page with the background list holding `rows`, and Local AI on or off. */
+  async function open(rows: ReturnType<typeof orRow>[], localAiOn = true) {
+    getLocalAiSwitch.mockResolvedValue({
+      on: localAiOn,
+      chat_needs_model: false,
+      background_needs_model: false,
+      server_saved: true,
+    });
+    routeStatus.mockResolvedValue({
+      chat: routeView([orRow("some/chat")]),
+      background: routeView(rows),
+    });
+    render(<AiModelsSettings />);
+    // Both lists drawn (the chat one has a single row), so an absent switch is a decision.
+    await waitFor(() =>
+      expect(document.querySelectorAll("[data-row-key]")).toHaveLength(1 + rows.length),
+    );
+  }
+
+  it("is offered, off, when the Background list has this computer and a cloud model", async () => {
+    await open([localRow(), orRow("some/model")]);
+    const toggle = await screen.findByRole("switch", { name: NAME });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    // Said where it is chosen: everything that can go, and to whom.
+    const words = screen.getByText(/goes to the cloud company/).textContent ?? "";
+    for (const kind of [
+      "documents",
+      "chats",
+      "notes",
+      "tasks",
+      "calendar entries",
+      "what PM has learned about you",
+      "what a mod sends",
+    ]) {
+      expect(words.replace(/\s+/g, " ")).toContain(kind);
+    }
+    fireEvent.click(toggle);
+    await waitFor(() => expect(setBackgroundCloud).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+  });
+
+  it("shows what is stored", async () => {
+    getSettings.mockResolvedValue({ ...SETTINGS, background_cloud_when_pushed_aside: true });
+    await open([localRow(), orRow("some/model")]);
+    await waitFor(() =>
+      expect(screen.getByRole("switch", { name: NAME }).getAttribute("aria-checked")).toBe("true"),
+    );
+  });
+
+  it("stays off when PM couldn't save it", async () => {
+    setBackgroundCloud.mockRejectedValue(new Error("the store is locked"));
+    await open([localRow(), orRow("some/model")]);
+    const toggle = await screen.findByRole("switch", { name: NAME });
+    fireEvent.click(toggle);
+    await screen.findByText(/the store is locked/);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("is not offered when it couldn't matter", async () => {
+    for (const [rows, on] of [
+      [[localRow()], true],
+      [[orRow("some/model")], true],
+      // A pushed job is never sent back up the list.
+      [[orRow("some/model"), localRow()], true],
+      [[localRow(), orRow("some/model")], false],
+    ] as const) {
+      await open([...rows], on);
+      expect(screen.queryByRole("switch", { name: NAME })).toBeNull();
+      cleanup();
+    }
+  });
+});
+
+describe("resetting AI & Models", () => {
+  it("turns the cloud for interrupted work back off", async () => {
+    getSettings.mockResolvedValue({ ...SETTINGS, background_cloud_when_pushed_aside: true });
+    render(<AiModelsSettings />);
+    // On is not the default, so the tab offers its reset for this alone.
+    const button = await screen.findByRole("button", { name: "Reset to defaults" });
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(button);
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: /reset|restore/i }),
+    );
+    await waitFor(() => expect(setBackgroundCloud).toHaveBeenCalledWith(false));
   });
 });

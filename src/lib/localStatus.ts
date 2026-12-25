@@ -3,9 +3,10 @@
 
 import type { LocalLlmStatus } from "./types";
 
-/** The tri-state health of a configured local endpoint. `resting` = inside the dead-host cooldown
- *  (repeated failures), during which background work goes to cloud until it lifts. */
-export type LocalEndpointState = "connected" | "resting" | "unreachable";
+/** The health of a configured local endpoint. `resting` = inside the dead-host cooldown (repeated
+ *  failures), during which background work goes to cloud until it lifts. `resting_background` =
+ *  only background work is leaving it alone, after several slow replies; chat isn't affected. */
+export type LocalEndpointState = "connected" | "resting" | "resting_background" | "unreachable";
 
 /**
  * Classify a local-endpoint status snapshot into its health, or `null` when no endpoint is
@@ -16,7 +17,8 @@ export type LocalEndpointState = "connected" | "resting" | "unreachable";
 export function localEndpointState(status: LocalLlmStatus | null): LocalEndpointState | null {
   if (!status || !status.configured) return null;
   if (status.in_cooldown) return "resting";
-  return status.reachable ? "connected" : "unreachable";
+  if (!status.reachable) return "unreachable";
+  return status.background_cooldown_remaining_s > 0 ? "resting_background" : "connected";
 }
 
 /**
@@ -30,6 +32,7 @@ export function localEndpointState(status: LocalLlmStatus | null): LocalEndpoint
 export const LOCAL_STATE_LABEL: Record<LocalEndpointState, string> = {
   connected: "connected",
   resting: "resting (using cloud)",
+  resting_background: "resting for background work",
   unreachable: "unreachable",
 };
 
@@ -37,5 +40,6 @@ export const LOCAL_STATE_LABEL: Record<LocalEndpointState, string> = {
 export const LOCAL_STATE_TOKEN: Record<LocalEndpointState, string> = {
   connected: "--st-quick",
   resting: "--st-look",
+  resting_background: "--st-look",
   unreachable: "--st-due",
 };

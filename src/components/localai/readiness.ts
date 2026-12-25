@@ -575,6 +575,8 @@ export function standing(i: ReadinessInput): string {
     return `PM has paused calls to your model server for a moment, after several failed in a row.${consequence(chat, background)}`;
   if (!status.reachable)
     return `PM can't reach your model server right now.${consequence(chat, background)}`;
+  if (status.background_cooldown_remaining_s > 0)
+    return "PM is resting your model server for background work for a moment, after several jobs in a row took too long. Chat isn't affected.";
 
   if (i.servedLoaded && chatCapable(i).length === 0) {
     return i.served.length > 0
@@ -771,7 +773,12 @@ function serverStep(i: ReadinessInput): Step {
         line: `PM can't reach your server at ${url} — usually that means it isn't running.`,
         action: toEndpoint,
       };
-    return { ...step, state: "done", line: `Your server is answering at ${url}.` };
+    // Still done: the server answers, so nothing later in the list waits on it.
+    const resting =
+      status.background_cooldown_remaining_s > 0
+        ? " PM is resting it for background work after several slow jobs in a row; chat isn't affected."
+        : "";
+    return { ...step, state: "done", line: `Your server is answering at ${url}.${resting}` };
   }
 
   // Not connected. Once connected, this step reads only the status — never the probe.

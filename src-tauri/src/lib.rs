@@ -2166,6 +2166,7 @@ pub fn run() {
             settings::set_reranking,
             settings::get_wipe_on_delete,
             settings::set_wipe_on_delete,
+            settings::set_background_cloud_when_pushed_aside,
             duplicates::scan_duplicates,
             duplicates::duplicate_snapshot,
             duplicates::dismiss_duplicate_pair,

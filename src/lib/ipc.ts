@@ -450,6 +450,11 @@ export const macosVersion = () => invoke<string | null>("macos_version");
  *  triggers a Rebuild; the effect lands on the next query. */
 export const setReranking = (enabled: boolean) => invoke<void>("set_reranking", { enabled });
 
+/** Whether background work chat pushes off the local model may use the cloud (#787). Off unless the
+ *  person turns it on. */
+export const setBackgroundCloudWhenPushedAside = (enabled: boolean) =>
+  invoke<void>("set_background_cloud_when_pushed_aside", { enabled });
+
 /** Scan the WHOLE library for documents held twice (#282), by identical opening text and by
  *  near-identical embeddings. It reports — nothing is deleted or merged. Replaces whatever the
  *  background check last found, since a full sweep answers every question those only sampled. */
