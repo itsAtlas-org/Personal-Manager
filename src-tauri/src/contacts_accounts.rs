@@ -805,31 +805,12 @@ pub const API_DISABLED_MARKER: &str = "People API isn't turned on";
 /// body carries one on a Google console host (it is the user's project number, and no contact data),
 /// else [`PEOPLE_API_ENABLE_URL`]. The only thing taken from the body is that link.
 pub fn api_disabled_error(body: &str) -> Error {
-    let link = enable_link(body).unwrap_or_else(|| PEOPLE_API_ENABLE_URL.to_string());
+    let link = crate::google_refusal::enable_link(body)
+        .unwrap_or_else(|| PEOPLE_API_ENABLE_URL.to_string());
     Error::Other(format!(
         "Google's {API_DISABLED_MARKER} for your Google Cloud project, so Contacts can't reach \
          Google yet. Turn it on at {link}, wait a minute, then try again."
     ))
-}
-
-/// The first console link in a Google error body, if it is on a Google console host and made of
-/// URL characters only.
-fn enable_link(body: &str) -> Option<String> {
-    const HOSTS: [&str; 2] = [
-        "https://console.developers.google.com/",
-        "https://console.cloud.google.com/",
-    ];
-    let (start, host) = HOSTS
-        .iter()
-        .filter_map(|h| body.find(h).map(|at| (at, *h)))
-        .min_by_key(|(at, _)| *at)?;
-    let link: String = body[start..]
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || "/._-?=&%:~".contains(*c))
-        .collect();
-    let link = link.trim_end_matches(['.', ',', ':']).to_string();
-    // Longer than the host it matched: a bare host isn't where to turn the API on.
-    (link.len() > host.len()).then_some(link)
 }
 
 // --- what Connectors shows ---

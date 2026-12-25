@@ -53,6 +53,23 @@ const SUPPORTED: &[&str] = &[
 /// sides together or the reader would refuse a type ingest happily accepts.
 pub(crate) const PHOTO_EXTS: &[&str] = &["jpg", "jpeg", "png", "webp", "heic"];
 
+/// Whether a file's name says it is a photo PM reads when it is handed one.
+pub(crate) fn is_photo_name(name: &str) -> bool {
+    extension(Path::new(name)).is_some_and(|e| PHOTO_EXTS.contains(&e.as_str()))
+}
+
+/// Why a sync left out a file it found no text in. PM reads photos, but only the ones handed to it
+/// ([`ingest_photo`]): a connected account or a watched folder is read for text alone, and calling a
+/// photo there "unsupported" sent people looking for a fault in the picture.
+pub(crate) fn no_text_reason(name: &str) -> &'static str {
+    if is_photo_name(name) {
+        "PM doesn't read photos in connected accounts or watched folders. Add the photo to PM \
+         yourself to have it read"
+    } else {
+        "No text found in it. It may be empty, too large, or a kind of file PM can't read"
+    }
+}
+
 /// Spreadsheet extensions routed to the dedicated spreadsheet processor ([`ingest_spreadsheet`])
 /// instead of MarkItDown — the sidecar parses them values-only into a metadata chunk + self-describing
 /// row chunks (see [`crate::spreadsheets`]). Like `PHOTO_EXTS`, these are NOT in `SUPPORTED`, so a
@@ -5115,6 +5132,22 @@ impl OptionalExists for std::result::Result<(), rusqlite::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_photo_left_out_of_a_sync_is_not_called_unsupported() {
+        for photo in ["shot.png", "Holiday.JPG", "a.b.heic"] {
+            assert!(
+                no_text_reason(photo).contains("doesn't read photos in"),
+                "{photo}"
+            );
+        }
+        for other in ["notes.txt", "scan.tiff", "no extension", ""] {
+            assert!(
+                no_text_reason(other).starts_with("No text found"),
+                "{other}"
+            );
+        }
+    }
 
     #[test]
     fn note_ids_from_the_pinboard_and_chat_are_accepted() {

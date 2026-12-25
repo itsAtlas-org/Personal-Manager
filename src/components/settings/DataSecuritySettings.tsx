@@ -179,12 +179,11 @@ export function DataSecuritySettings() {
         </div>
         <SectionInfo title="About your data & export">
           <p>
-            Your documents are Markdown files in that folder, stored unencrypted so any tool can
-            read them — unless your vault keeps them encrypted at rest, which the vault card below
-            says either way; PM&rsquo;s own store (projects, chats, the search index) sits beside
-            them and is always encrypted. To protect the Markdown when your machine is off or logged
-            out, turn on full-disk encryption (BitLocker on Windows, FileVault on macOS, LUKS on
-            Linux).
+            Your documents and chats are kept as Markdown files in that folder, unencrypted so any
+            tool can read them, unless your vault encrypts them. The vault card below says which.
+            PM&rsquo;s own database (projects, chats, the search index) sits beside them and is
+            always encrypted. To protect the Markdown when your machine is off or logged out, turn
+            on full-disk encryption (BitLocker on Windows, FileVault on macOS, LUKS on Linux).
           </p>
           <p>
             <span className="font-medium">Export</span> offers everything or just your documents,

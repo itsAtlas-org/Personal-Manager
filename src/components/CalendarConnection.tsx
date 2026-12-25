@@ -12,6 +12,7 @@ import {
   setCalendarEditingPaused,
   syncCalendar,
 } from "../lib/ipc";
+import { calendarApiDisabled } from "../lib/calendarApiDisabled";
 import { CalendarPicks, calendarsOf, useCalendarPicks } from "./CalendarPicks";
 import type {
   Calendar,
@@ -569,15 +570,4 @@ function EditingControl({
       </Button>
     </div>
   );
-}
-
-/** Recognise Google's "the Calendar API isn't enabled for your Cloud project" 403 and pull the
- *  project-specific enable URL out of the message. Returns null for any other error (shown verbatim). */
-function calendarApiDisabled(error: string | null): { enableUrl: string } | null {
-  if (!error) return null;
-  if (!/has not been used in project|accessNotConfigured/i.test(error)) return null;
-  const url = error.match(/https?:\/\/[^\s"']+/)?.[0];
-  return {
-    enableUrl: url ?? "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com",
-  };
 }

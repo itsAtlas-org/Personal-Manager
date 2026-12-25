@@ -1892,14 +1892,11 @@ fn failure_category(e: &Error) -> String {
             .map_or_else(|| "network".into(), |s| format!("HTTP {}", s.as_u16())),
         Error::Other(m) if m == DavError::Offline.sentence() => "no connection".into(),
         Error::Other(m) if m == DavError::Busy(None).sentence() => "busy".into(),
-        // Google's refusals read "Google API request failed (403 Forbidden): <body>", iCloud's end
-        // "(HTTP 403)": keep only the three digits.
+        Error::Google(refusal) => format!("HTTP {}", refusal.status().as_u16()),
+        // iCloud's refusals end "(HTTP 403)": keep only the three digits.
         Error::Other(m) => m
-            .strip_prefix("Google API request failed (")
-            .or_else(|| {
-                m.strip_prefix(DavError::Status(0).sentence())
-                    .and_then(|rest| rest.strip_prefix(" (HTTP "))
-            })
+            .strip_prefix(DavError::Status(0).sentence())
+            .and_then(|rest| rest.strip_prefix(" (HTTP "))
             .and_then(|rest| rest.get(..3))
             .filter(|code| code.bytes().all(|b| b.is_ascii_digit()))
             .map_or_else(|| "other".into(), |code| format!("HTTP {code}")),
@@ -3024,11 +3021,11 @@ mod tests {
         // What must never reach a line. (Not printed on failure either: the line alone shows the leak.)
         let never_logged = ["me@x.com", "gcal:", "token", "SECRET", "calendars/"];
         let errors = [
-            Error::Other(
-                "Google API request failed (403 Forbidden): me@x.com gcal:me@x.com token=SECRET \
-                 https://www.googleapis.com/calendar/v3/calendars/me@x.com/events"
-                    .into(),
-            ),
+            Error::Google(crate::google_refusal::GoogleRefusal::new(
+                reqwest::StatusCode::FORBIDDEN,
+                "me@x.com gcal:me@x.com token=SECRET \
+                 https://www.googleapis.com/calendar/v3/calendars/me@x.com/events",
+            )),
             Error::Reauth("stored Google token unreadable: me@x.com SECRET".into()),
             Error::Other("bad calendar source id: gcal:me@x.com".into()),
             Error::Other("Google API request failed (me@x.com".into()),

@@ -2852,16 +2852,16 @@ pub enum FolderLookup {
     Retry,
 }
 
-/// Classify a failed `files.get` on a folder. String-matched off the error, the same way
-/// [`is_rate_limited`] and [`is_cursor_expired`] already are — `google::json_or_err` formats the
-/// status into the message and there is no typed status to reach for.
+/// Classify a failed `files.get` on a folder. Matched on [`Error::technical`], the same way
+/// [`is_rate_limited`] and [`is_cursor_expired`] already are: the sentence on screen leaves out the
+/// reason these need.
 pub(crate) fn classify_folder_failure(err: &Error) -> FolderLookup {
     // Drive's other throttle shape is a 403, indistinguishable from an auth 403 without reading the
     // body — which `is_rate_limited` does, so it is asked FIRST.
     if is_rate_limited(err) {
         return FolderLookup::Retry;
     }
-    let s = err.to_string();
+    let s = err.technical();
     // Only these two are the folder saying no. A 400 (a fields-mask fault — PM's own bug), a 401
     // (the account needs reconnecting), a 5xx and a bare transport error all mean "not now".
     if s.contains("(403") || s.contains("(404") {
@@ -2915,7 +2915,7 @@ pub async fn fetch_folder_node(token_key: &str, folder_id: &str) -> FolderLookup
 /// True if a Drive API error is the "page token expired" 410 — the signal to discard the cursor and
 /// re-baseline with a full `files.list`.
 pub fn is_cursor_expired(err: &Error) -> bool {
-    err.to_string().contains("(410")
+    err.technical().contains("(410")
 }
 
 /// True if a Drive error is transient rate-limiting rather than an auth problem. Google surfaces a
@@ -2926,11 +2926,8 @@ pub fn is_cursor_expired(err: &Error) -> bool {
 /// truncated error body; a 403 with no usage-limit reason (e.g. `insufficientPermissions`) is a real
 /// auth failure and is NOT matched here.
 pub fn is_rate_limited(err: &Error) -> bool {
-    let s = err.to_string();
-    (s.contains("(429") || s.contains("(403"))
-        && (s.contains("rateLimitExceeded")
-            || s.contains("userRateLimitExceeded")
-            || s.contains("usageLimits"))
+    let s = err.technical();
+    (s.contains("(429") || s.contains("(403")) && crate::google_refusal::names_a_usage_limit(&s)
 }
 
 /// True if a Drive API error is an auth failure (revoked/expired) for the whole account — the signal
@@ -2941,7 +2938,7 @@ pub fn is_auth_failure(err: &Error) -> bool {
     if is_rate_limited(err) {
         return false;
     }
-    let s = err.to_string();
+    let s = err.technical();
     s.contains("(401") || s.contains("(403")
 }
 
@@ -2953,7 +2950,7 @@ pub fn is_item_forbidden_or_missing(err: &Error) -> bool {
     if is_rate_limited(err) {
         return false;
     }
-    let s = err.to_string();
+    let s = err.technical();
     s.contains("(403") || s.contains("(404")
 }
 
@@ -2961,7 +2958,7 @@ pub fn is_item_forbidden_or_missing(err: &Error) -> bool {
 /// account-wide: a revoked or downgraded grant answers 401/403, so a walk may always skip a 404 subtree
 /// without doubting the grant itself. Splits the two halves of [`is_item_forbidden_or_missing`].
 pub(crate) fn is_item_missing(err: &Error) -> bool {
-    err.to_string().contains("(404")
+    err.technical().contains("(404")
 }
 
 /// Whether a folder walk that SKIPPED one or more forbidden subtrees must still fail the whole account.
@@ -3227,8 +3224,7 @@ fn sheet_api_disabled_body(file: &DriveFile) -> Option<String> {
 /// rather than because the caller lacks the grant. Matched on the two markers Google's 403 body
 /// carries for this case.
 fn is_api_disabled(err: &Error) -> bool {
-    let s = err.to_string();
-    s.contains("SERVICE_DISABLED") || s.contains("has not been used in project")
+    crate::google_refusal::says_api_disabled(&err.technical())
 }
 
 /// Choose the fallback body when the Sheets metadata read errored *after* the scope check passed. A
@@ -4529,7 +4525,7 @@ mod tests {
 
     #[test]
     fn rate_limit_403_is_retryable_not_an_auth_failure() {
-        // The exact error shape `json_or_err` builds for a Drive quota blip.
+        // What `Error::technical` reads for a Drive quota blip.
         let err = Error::Other(
             "Google API request failed (403): {\"error\":{\"errors\":[{\"domain\":\"usageLimits\",\
              \"reason\":\"rateLimitExceeded\",\"message\":\"Rate Limit Exceeded\"}],\"code\":403}}"
@@ -4588,6 +4584,35 @@ mod tests {
         assert!(is_item_forbidden_or_missing(&err));
         assert!(!is_item_missing(&err));
         assert!(walk_gap_is_account_wide(false, false, true));
+    }
+
+    /// Every check here reads the refusal, not the sentence the person sees, which leaves out the
+    /// reason that tells a throttle from a lost sign-in.
+    #[test]
+    fn the_checks_read_a_refusal_from_google_and_not_its_sentence() {
+        let refused = |code: u16, reply: &str| {
+            Error::Google(crate::google_refusal::GoogleRefusal::new(
+                reqwest::StatusCode::from_u16(code).unwrap(),
+                reply,
+            ))
+        };
+        let throttled = refused(403, r#"{"errors":[{"reason":"userRateLimitExceeded"}]}"#);
+        assert!(is_rate_limited(&throttled) && !is_auth_failure(&throttled));
+        assert!(!is_item_forbidden_or_missing(&throttled));
+        assert_eq!(classify_folder_failure(&throttled), FolderLookup::Retry);
+        assert!(is_rate_limited(&refused(429, "rateLimitExceeded")));
+
+        let denied = refused(403, r#"{"errors":[{"reason":"insufficientPermissions"}]}"#);
+        assert!(is_auth_failure(&denied) && is_item_forbidden_or_missing(&denied));
+        assert!(!is_item_missing(&denied) && !is_api_disabled(&denied));
+        assert_eq!(classify_folder_failure(&denied), FolderLookup::Unreachable);
+        assert!(is_auth_failure(&refused(401, "")));
+
+        let gone = refused(404, "File not found");
+        assert!(is_item_missing(&gone) && !is_auth_failure(&gone));
+        assert!(is_cursor_expired(&refused(410, "")));
+        assert!(is_api_disabled(&refused(403, "SERVICE_DISABLED")));
+        assert!(!is_auth_failure(&refused(503, "backendError")));
     }
 
     #[test]
