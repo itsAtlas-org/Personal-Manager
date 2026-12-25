@@ -7,6 +7,7 @@ import {
   describeFailures,
   describeForgetConsequences,
   isOpaquePhase,
+  missedBackupWords,
   noDestinationWarning,
   protonReach,
   scheduledDestinations,
@@ -169,14 +170,24 @@ describe("which destinations this computer can use", () => {
   });
 
   it("calls a failed Proton check unknown, not a sign-out, so nothing is warned about", () => {
-    const failed = protonReach(installed, { connected: false, account: null, error: "offline" });
+    const failed = protonReach(installed, {
+      connected: false,
+      account: null,
+      error: "offline",
+      version: null,
+    });
     expect(failed.usable).toBeNull();
     expect(failed.note).toBe("couldn’t be checked just now");
     expect(noDestinationWarning([reached(failed)])).toBeNull();
   });
 
   it("counts only usable destinations", () => {
-    const signedOut = protonReach(installed, { connected: false, account: null, error: null });
+    const signedOut = protonReach(installed, {
+      connected: false,
+      account: null,
+      error: null,
+      version: null,
+    });
     expect(noDestinationWarning([reached(signedOut)])).toMatch(/won’t run/);
     expect(noDestinationWarning([])).toBe(
       "Turn on at least one destination above for scheduled backups to run.",
@@ -202,5 +213,20 @@ describe("which destinations this computer can use", () => {
     const used = { ...plan, proton_last_backup_at: "2026-12-01T10:00:00Z" };
     expect(named(used, ready)).toEqual(["Proton Drive", "Google Drive"]);
     expect(named(plan, { usable: false, note: "no access on this computer" })).toHaveLength(2);
+  });
+});
+
+describe("missedBackupWords", () => {
+  it("names each place the run didn't reach, and why", () => {
+    const said = missedBackupWords({
+      at: "2025-12-08T09:00:00Z",
+      missed: [
+        { kind: "proton", why: "tool_failed" },
+        { kind: "gdrive", why: "no_access" },
+      ],
+    });
+    expect(said).toMatch(/^The automatic backup on 08-12-2025 didn’t reach Proton Drive \(/);
+    expect(said).toContain("may be out of date");
+    expect(said).toContain("or Google Drive (PM has no permission to save there");
   });
 });

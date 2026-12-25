@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { formatDate } from "./format";
 import type {
+  BackupMissedNote,
   BackupPhase,
   BackupSchedule,
   GdriveBackupStatus,
@@ -181,6 +183,25 @@ export function scheduledDestinations(
       lastAt: schedule.gdrive_last_backup_at,
     },
   ];
+}
+
+const MISSED_NAME: Record<BackupMissedNote["missed"][number]["kind"], string> = {
+  proton: "Proton Drive",
+  gdrive: "Google Drive",
+};
+const MISSED_WHY: Record<BackupMissedNote["missed"][number]["why"], string> = {
+  tool_missing: "PM can’t find the proton-drive tool on this computer",
+  signed_out: "you’re signed out of it on this computer",
+  tool_failed:
+    "the proton-drive tool didn’t work: check your connection, and if that’s fine the tool may be out of date",
+  no_access: "PM has no permission to save there from this computer",
+  failed: "the backup there failed",
+};
+
+/** What the strip says about an automatic backup that didn't reach every ticked destination. */
+export function missedBackupWords(note: BackupMissedNote): string {
+  const each = note.missed.map((m) => `${MISSED_NAME[m.kind]} (${MISSED_WHY[m.why]})`);
+  return `The automatic backup on ${formatDate(note.at)} didn’t reach ${each.join(" or ")}.`;
 }
 
 /** Why no scheduled backup can run, or null when one can (or PM can't tell yet). */

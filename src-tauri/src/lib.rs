@@ -2849,6 +2849,8 @@ pub fn run() {
             commands::backup_to_proton,
             commands::restore_from_proton,
             commands::get_backup_schedule,
+            commands::backup_missed,
+            commands::dismiss_backup_missed,
             commands::get_backup_mod_data,
             commands::save_backup_mod_data,
             commands::set_backup_schedule,

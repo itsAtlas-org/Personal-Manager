@@ -169,7 +169,12 @@ beforeEach(() => {
   listGdriveBackups.mockResolvedValue([]);
   listProtonBackups.mockResolvedValue([]);
   protonCliStatus.mockResolvedValue({ installed: true, path: "/proton", install_url: "" });
-  protonStatus.mockResolvedValue({ connected: true, account: "me@proton.me", error: null });
+  protonStatus.mockResolvedValue({
+    connected: true,
+    account: "me@proton.me",
+    error: null,
+    version: null,
+  });
   backupArchivePrefix.mockResolvedValue("pm-vault-");
   backupStatus.mockResolvedValue({
     running: false,
@@ -272,7 +277,7 @@ describe("Proton's own usage reporting", () => {
     // And what reconnecting can't stop: a crash before the tool has read the setting.
     expect(screen.getByText(/fails while starting up/)).toBeTruthy();
     cleanup();
-    protonStatus.mockResolvedValue({ connected: false, account: null, error: null });
+    protonStatus.mockResolvedValue({ connected: false, account: null, error: null, version: null });
     await mountPanel();
     expect(await screen.findByText(/Collect usage diagnostics/)).toBeTruthy();
     expect(screen.getByText(/Privacy and data collection/)).toBeTruthy();
@@ -283,6 +288,43 @@ describe("Proton's own usage reporting", () => {
     await mountPanel();
     await screen.findByText(/isn.t installed/);
     expect(screen.queryByText(/Collect usage diagnostics/)).toBeNull();
+  });
+});
+
+describe("The proton-drive tool", () => {
+  it("shows its version once it is there", async () => {
+    protonStatus.mockResolvedValue({
+      connected: true,
+      account: "me@proton.me",
+      error: null,
+      version: "0.6.0",
+    });
+    await mountPanel();
+    expect(await screen.findByText(/tool on this computer is version 0\.6\.0/)).toBeTruthy();
+  });
+
+  // A tool too old for Proton's servers isn't a sign-out, so signing in is not what is offered first.
+  it("says it may be out of date when it fails, and offers the newest one", async () => {
+    protonCliStatus.mockResolvedValue({
+      installed: true,
+      path: "/proton",
+      install_url: "https://x",
+    });
+    protonStatus.mockResolvedValue({
+      connected: false,
+      account: null,
+      error: "Proton Drive CLI error: unsupported",
+      version: "0.6.0",
+    });
+    await mountPanel();
+    expect(await screen.findByText(/the tool may be out of date/)).toBeTruthy();
+    const proton = within(section("Proton Drive"));
+    expect(proton.getByRole("button", { name: /Get the newest tool/ })).toBeTruthy();
+    expect(proton.queryByRole("button", { name: "Connect Proton Drive" })).toBeNull();
+    expect(proton.getByText(/Proton Drive CLI error: unsupported/)).toBeTruthy();
+    const asked = protonStatus.mock.calls.length;
+    fireEvent.click(proton.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(protonStatus.mock.calls.length).toBe(asked + 1));
   });
 });
 
@@ -419,7 +461,7 @@ describe("the automatic schedule saves as it changes", () => {
   });
 
   it("warns when nothing ticked can be used on this computer", async () => {
-    protonStatus.mockResolvedValue({ connected: false, account: null, error: null });
+    protonStatus.mockResolvedValue({ connected: false, account: null, error: null, version: null });
     backupGdriveStatus.mockResolvedValue(gdriveStatus({ has_write_scope: false }));
     await mountPanel();
     expect(await screen.findByText(/scheduled backups won.t run/)).toBeTruthy();
