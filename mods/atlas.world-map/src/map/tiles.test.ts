@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { CODE, PmAnswerError, PmError, type TileAnswer, type TileId } from "../lib/pm";
 import { testClock } from "../testing";
-import { MOST_OUT, RETRY_MS, TileDesk, type Square } from "./tiles";
+import { MOST_OUT, PAUSE_MS, RETRY_MS, TileDesk, type Square } from "./tiles";
 
 /** A desk over a PM whose every answer the test gives by hand. */
 function desk({ open = true } = {}) {
@@ -127,6 +127,45 @@ describe("the queue", () => {
     await d.answer("14/0/0", { status: "ok", data: bytes(1, 2) });
     expect(await second).toEqual({ kind: "data", data: bytes(1, 2) });
     expect(d.asked).toEqual(["14/0/0"]);
+  });
+});
+
+describe("when PM says that it is asked too fast", () => {
+  it("the whole desk waits a moment, and nothing has failed", async () => {
+    const d = desk();
+    const wanted = Array.from({ length: MOST_OUT + 1 }, (_, x) => d.desk.want(id(5, x), forever()));
+    await d.fail("5/1/0", CODE.tooFast);
+    await d.answer("5/0/0", { status: "empty" });
+    // Two places are free, and neither is used yet.
+    expect(d.asked).toHaveLength(MOST_OUT);
+    d.advance(PAUSE_MS);
+    expect(d.asked.slice(MOST_OUT)).toEqual(["5/1/0", `5/${MOST_OUT}/0`]);
+    await d.answer("5/1/0", { status: "empty" });
+    expect(await wanted[1]).toEqual({ kind: "empty" });
+    expect(d.seen.most).toBe(MOST_OUT);
+    expect(d.desk.lastFailure).toBeNull();
+  });
+
+  it("a square dropped meanwhile isn't asked for again", async () => {
+    const d = desk();
+    const gone = new AbortController();
+    const dropped = ended(d.desk.want(id(5), gone.signal));
+    await d.fail("5/0/0", CODE.tooFast);
+    gone.abort();
+    expect(await dropped).toBe("AbortError");
+    d.advance(PAUSE_MS);
+    expect(d.asked).toEqual(["5/0/0"]);
+  });
+
+  it("a square it says so to for ever fails in the end", async () => {
+    const d = desk();
+    const wanted = d.desk.want(id(5), forever());
+    for (let i = 0; i < 7; i += 1) {
+      await d.fail("5/0/0", CODE.tooFast);
+      d.advance(RETRY_MS);
+    }
+    expect(await wanted).toEqual({ kind: "miss", why: "failed" });
+    expect(d.asked).toHaveLength(7);
   });
 });
 

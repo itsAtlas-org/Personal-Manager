@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { area } from "../testing";
 import { palette } from "./colors";
 import { GROUND_LAYER } from "./ground";
-import { areaLabel, buildStyle, type Scene } from "./style";
+import { areaLabel, buildStyle, dataAddress, type Scene } from "./style";
 
 const scene = (over: Partial<Scene> = {}): Scene => ({
   colors: palette({}),
@@ -33,7 +33,7 @@ describe("the map with data", () => {
     const style = buildStyle(scene());
     expect(style.sources.map).toMatchObject({
       type: "vector",
-      tiles: ["pmtile://t/{z}/{x}/{y}"],
+      tiles: ["pmtile://0/{z}/{x}/{y}"],
       maxzoom: 14,
       sparse: true,
     });
@@ -41,6 +41,13 @@ describe("the map with data", () => {
     expect(style).not.toHaveProperty("sprite");
     expect(JSON.stringify(style).match(/[a-z]+:\/\//g)).toEqual(["pmtile://"]);
     expect(JSON.stringify(style)).not.toMatch(/"(?:icon|fill|line|background)-(?:image|pattern)"/);
+  });
+
+  it("asks for its data under a new address each round, and changes nothing else", () => {
+    const style = buildStyle(scene(), 3);
+    expect(style.sources.map).toMatchObject({ tiles: [dataAddress(3)] });
+    expect(dataAddress(3)).not.toBe(dataAddress(4));
+    expect(style.layers).toEqual(buildStyle(scene()).layers);
   });
 
   it("draws the ground first of all the data, over the outline and under the names", () => {
@@ -106,6 +113,8 @@ describe("the areas", () => {
   it("a name is one plain line: nothing unseen in it, and cut when it is long", () => {
     expect(areaLabel("  Merrow\n Isle ")).toBe("Merrow Isle");
     expect(areaLabel("مرسى")).toBe("مرسى");
+    // Persian parts two letters of a word with a mark of its own.
+    expect(areaLabel("خانه\u200cی ما")).toBe("خانه\u200cی ما");
     expect(areaLabel("\u202eelsI worreM\u202c")).toBe("elsI worreM");
     const cut = areaLabel(HOSTILE);
     expect([...cut]).toHaveLength(40);

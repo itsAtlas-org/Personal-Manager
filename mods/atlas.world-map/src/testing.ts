@@ -225,14 +225,16 @@ export function fakeDrawing(): FakeDrawing {
     start(options) {
       if (drawing.isBroken) throw new Error("No WebGL 2.");
       current = options;
+      // The library's own picture can hold the keyboard; here the element it is drawn in does.
+      options.container.tabIndex = -1;
       drawing.told.push("start");
       drawing.scenes.push(options.scene);
       const engine: MapEngine = {
         show: (scene) => void drawing.scenes.push(scene),
         bounds: () => [-30.1, 34.9, -29.9, 35.1],
-        view: () => drawing.view,
         zoom: (step) => void drawing.told.push(step === 1 ? "closer" : "further"),
         faceNorth: () => void drawing.told.push("north"),
+        focus: () => options.container.focus(),
         reload: () => void drawing.told.push("reload"),
         destroy: () => {
           drawing.told.push("destroy");

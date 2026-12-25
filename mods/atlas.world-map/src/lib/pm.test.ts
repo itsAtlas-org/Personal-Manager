@@ -75,7 +75,7 @@ describe("map.tile", () => {
   });
 
   it("goes through the kit's own method once it has one, which can carry the data", async () => {
-    const data = Uint8Array.of(1, 2, 3).buffer;
+    const data = Uint8Array.of(26, 1, 0).buffer;
     const asked: unknown[] = [];
     connectPm({
       call: () => Promise.reject(new Error("not this way")),
@@ -86,6 +86,31 @@ describe("map.tile", () => {
     } as unknown as ModHost);
     expect(await mapTile({ ...SQUARE, extra: 1 } as typeof SQUARE)).toEqual({ status: "ok", data });
     expect(asked).toEqual([SQUARE]);
+  });
+
+  /** What a kit with a method of its own hands over for these bytes. */
+  const given = (...bytes: number[]) => {
+    const data = Uint8Array.from(bytes).buffer;
+    connectPm({ mapTile: async () => ({ status: "ok", data }) } as unknown as ModHost);
+    return mapTile(SQUARE);
+  };
+
+  it.each([
+    ["no pieces at all", []],
+    ["two pieces", [26, 1, 0, 26, 2, 0, 0]],
+    ["a piece longer than one byte can say", [26, 128, 1, ...Array<number>(128).fill(0)]],
+  ])("takes data of %s", async (_, bytes) => {
+    expect(await given(...bytes)).toMatchObject({ status: "ok" });
+  });
+
+  it.each([
+    ["still packed", [31, 139, 8, 0, 0, 0]],
+    ["cut short", [26, 1, 0, 26, 9, 0, 0]],
+    ["cut short inside a length", [26, 128]],
+    ["cut short after a piece's number", [26]],
+    ["a web page", [...new TextEncoder().encode("<!doctype html>")]],
+  ])("refuses data that is %s", async (_, bytes) => {
+    await expect(given(...bytes)).rejects.toBeInstanceOf(PmAnswerError);
   });
 
   it.each([null, {}, { status: "ok" }, { status: "ok", data: [1] }, { status: "later" }])(
@@ -147,6 +172,7 @@ describe("what goes wrong", () => {
       unknownCall: rust("UnknownMethod"),
       badArgs: rust("BadArgs"),
       permissionOff: rust("NotGranted"),
+      tooFast: rust("RateLimited"),
       staleRevision: rust("StaleRevision"),
     });
   });

@@ -10,10 +10,11 @@ import type { TileDesk } from "./tiles";
 import type { View } from "./view";
 
 export interface EngineEvents {
-  /** The map came to rest somewhere. */
-  moved(view: View): void;
-  /** Everything in view is drawn, or has failed: what the desk says about it is final for now. */
-  settled(): void;
+  /** The map came to rest somewhere, and that is as far away as this window lets it go or not. */
+  moved(view: View, isFurthest: boolean): void;
+  /** Everything in view is drawn, or a part of it has just failed: time to see what the desk says about it.
+   *  `zoom` is the map's own, not rounded as a `View` is. */
+  settled(zoom: number): void;
   /** The computer took its graphics away and didn't give them back. */
   lost(): void;
   /** They came back after all. */
@@ -35,10 +36,11 @@ export interface MapEngine {
   show(scene: Scene): void;
   /** What is in view, a little more than that when the map is turned. */
   bounds(): Bounds;
-  view(): View;
   /** One step closer (1) or further away (-1). */
   zoom(step: 1 | -1): void;
   faceNorth(): void;
+  /** Put the keyboard on the map. */
+  focus(): void;
   /** Ask the desk for everything in view again. */
   reload(): void;
   destroy(): void;

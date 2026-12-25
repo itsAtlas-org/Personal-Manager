@@ -65,19 +65,25 @@ const SHORES: Shapes = {
   },
 };
 
-const DATA_SOURCE: SourceSpecification = {
+/** Where the library asks for PM's data. `round` goes up when all of it must be asked for again: the library
+ *  keeps pieces it cut from a square by the square's address, whatever came since. */
+export const dataAddress = (round: number): string => `${SCHEME}://${round}/{z}/{x}/{y}`;
+
+const dataSource = (round: number): SourceSpecification => ({
   type: "vector",
-  tiles: [`${SCHEME}://t/{z}/{x}/{y}`],
+  tiles: [dataAddress(round)],
   minzoom: 0,
   maxzoom: DEEPEST_ZOOM,
   // A square that isn't there is drawn from the nearest coarser one that is.
   sparse: true,
-};
+});
 
 /** The longest name of an area drawn on the map. */
 const LONGEST_NAME = 40;
-/** Characters that draw nothing themselves but can turn or hide the text round them. */
-const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/gu; // eslint-disable-line no-control-regex
+/** Characters that draw nothing themselves but can turn or hide the text round them. The two that join and
+ *  part letters (U+200C, U+200D) aren't among them: Persian is spelt with one. */
+const UNSEEN =
+  /[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]/gu; // eslint-disable-line no-control-regex
 
 /** An area's name as the map draws it: one plain line, cut when it is long. */
 export function areaLabel(name: string): string {
@@ -505,7 +511,10 @@ function areaLayers(c: Palette, textScale: number): LayerSpecification[] {
 }
 
 /** The whole map for a scene. */
-export function buildStyle({ colors, textScale, hasData, areas }: Scene): StyleSpecification {
+export function buildStyle(
+  { colors, textScale, hasData, areas }: Scene,
+  round = 0,
+): StyleSpecification {
   return {
     version: 8,
     // A new theme is worn at once.
@@ -514,7 +523,7 @@ export function buildStyle({ colors, textScale, hasData, areas }: Scene): StyleS
       outline: OUTLINE,
       shores: SHORES,
       areas: areaShapes(areas),
-      ...(hasData ? { [DATA]: DATA_SOURCE } : {}),
+      ...(hasData ? { [DATA]: dataSource(round) } : {}),
     },
     layers: [
       { id: "sea", type: "background", paint: { "background-color": colors.sea } },

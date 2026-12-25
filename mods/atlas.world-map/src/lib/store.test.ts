@@ -252,4 +252,26 @@ describe("PM's Map data window", () => {
     await pm.quiet();
     expect(said().windowProblem).toBeNull();
   });
+
+  it("says so only until the map moves or its data changes: the line is needed for those", async () => {
+    const { pm, store, said } = await started({
+      answers: {
+        "map.status": status({ streaming: true }),
+        "ui.openMapData": refuse("MOD-9001"),
+      },
+    });
+    const fail = async () => {
+      void store.openWindow();
+      await pm.quiet();
+      expect(said().windowProblem).not.toBeNull();
+    };
+    await fail();
+    store.moved(HERE);
+    expect(said().windowProblem).toBeNull();
+    await fail();
+    pm.answer("map.status", status({ areas: [area()] }));
+    pm.tell("map.changed");
+    await pm.quiet();
+    expect(said().windowProblem).toBeNull();
+  });
 });

@@ -94,7 +94,7 @@ beforeAll(async () => {
   await doing(() => {
     const { desk, events } = drawing.options();
     void desk.want({ z: 0, x: 0, y: 0 }, new AbortController().signal);
-    events.moved(drawing.view);
+    events.moved(drawing.view, false);
   }, VIEW_SAVE_MS + 50);
   await doing(() => fireEvent.click(screen.getByRole("switch")));
   act(() => void window.dispatchEvent(new Event("pagehide")));
@@ -115,6 +115,10 @@ describe("what the page does is covered by what the manifest asks for", () => {
     ];
     expect(named).toEqual([...calls, ...EVENTS].sort());
     expect(run.methods().sort()).toEqual(calls);
+    // Every call as it is written, so that a name PM doesn't have, or a call nothing reaches, is seen too.
+    const written = Array.from(CODE.matchAll(/\bhost\.call\(\s*"([^"]*)"/g)).map((m) => m[1]);
+    expect([...new Set(written)].sort()).toEqual(calls);
+    expect(written).toHaveLength(CODE.split(/\bhost\.call\(/).length - 1);
   });
 
   it("asks for storage, a tab and map data, and nothing else", () => {

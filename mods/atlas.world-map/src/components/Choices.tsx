@@ -50,7 +50,7 @@ export function Choices({
         />
         <Choice
           name="Download an area"
-          about="PM keeps an area on your computer. You can then look at it without the internet, and no one sees where you look."
+          about="PM keeps an area on your computer, so you can look at it without the internet. The map service can see your internet address and which area you download, but not where you look in it afterwards."
           onPick={onDownload}
         />
       </div>

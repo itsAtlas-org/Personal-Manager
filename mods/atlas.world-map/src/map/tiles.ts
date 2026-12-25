@@ -13,6 +13,8 @@
 //   deepest data, up to sixteen parts of the screen are cut from the same square.
 // - A square that isn't on this computer, or that PM won't stream, stays so until PM says that something
 //   changed, so it isn't asked for again before that.
+// - PM also counts calls by the second. When it says "too fast", the call goes back to the front of the
+//   queue and the whole desk waits a moment: that is the desk's own haste, not a failure.
 // - A call that failed is made once more, a little later. After that the square has failed; it is asked
 //   for again when the map next wants it.
 
@@ -22,6 +24,10 @@ import { CODE, PmAnswerError, PmError, type TileAnswer, type TileId } from "../l
 export const MOST_OUT = 8;
 /** How long a failed call waits before its one retry. */
 export const RETRY_MS = 1500;
+/** How long the desk waits when PM says "too fast", and how often a call may be told so before that counts
+ *  as a failure like any other. */
+export const PAUSE_MS = 500;
+const MOST_PAUSES = 5;
 /** How many answers with data are kept, the ones used longest ago going first. */
 const MOST_KEPT = 24;
 /** Squares whose last outcome is remembered. */
@@ -47,6 +53,8 @@ interface Job {
   state: "queued" | "out" | "resting";
   timer: unknown;
   tried: boolean;
+  /** How often PM said "too fast" to it. */
+  pauses: number;
 }
 
 const keyOf = ({ z, x, y }: TileId): string => `${z}/${x}/${y}`;
@@ -71,6 +79,8 @@ export class TileDesk {
   private readonly outcomes = new Map<string, Outcome>();
   private isOpen = false;
   private out = 0;
+  /** Set while the desk waits because PM said "too fast". */
+  private pause: unknown = null;
   /** Counts how often what is known was thrown away: an answer asked for before that is not kept. */
   private age = 0;
   /** The last call that failed for good. */
@@ -149,7 +159,14 @@ export class TileDesk {
   }
 
   private newJob(key: string, id: TileId): Job {
-    const job: Job = { id, wanted: new Set(), state: "queued", timer: null, tried: false };
+    const job: Job = {
+      id,
+      wanted: new Set(),
+      state: "queued",
+      timer: null,
+      tried: false,
+      pauses: 0,
+    };
     this.jobs.set(key, job);
     this.queue.push(job);
     return job;
@@ -157,7 +174,7 @@ export class TileDesk {
 
   /** Send what may go, first come first served. */
   private pump(): void {
-    while (this.out < MOST_OUT) {
+    while (this.pause === null && this.out < MOST_OUT) {
       const job = this.queue.shift();
       if (!job) return;
       void this.send(job);
@@ -169,6 +186,7 @@ export class TileDesk {
     this.out += 1;
     const age = this.age;
     let square: Square | null = null;
+    let isTooFast = false;
     try {
       const answer = await this.ask(job.id);
       square =
@@ -179,7 +197,8 @@ export class TileDesk {
             : { kind: "miss", why: answer.status };
     } catch (raw) {
       const error = raw instanceof PmError ? raw : new PmError(String(raw));
-      if (job.tried || isFinal(error)) {
+      isTooFast = error.code === CODE.tooFast && job.pauses < MOST_PAUSES;
+      if (!isTooFast && (job.tried || isFinal(error))) {
         square = { kind: "miss", why: "failed" };
         if (age === this.age) this.failure = error;
       }
@@ -190,10 +209,23 @@ export class TileDesk {
       this.finish(job, square);
     } else if (job.wanted.size === 0 || !this.isOpen) {
       this.finish(job, { kind: "miss", why: "failed" });
+    } else if (isTooFast) {
+      this.waitWith(job);
     } else {
       this.rest(job);
     }
     this.pump();
+  }
+
+  /** Put the call back where it was, and send nothing for a moment. */
+  private waitWith(job: Job): void {
+    job.state = "queued";
+    job.pauses += 1;
+    this.queue.unshift(job);
+    this.pause ??= this.clock.set(() => {
+      this.pause = null;
+      this.pump();
+    }, PAUSE_MS);
   }
 
   /** Wait a little, then ask the second and last time. */

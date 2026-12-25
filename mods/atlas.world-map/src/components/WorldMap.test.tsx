@@ -27,6 +27,9 @@ afterEach(() => {
   running = null;
   cleanup();
   connectPm(null);
+  // As in PM's frame, which has no storage: with a theme kept from an earlier test, the kit starts another way.
+  localStorage.clear();
+  delete document.documentElement.dataset.reducedMotion;
 });
 
 interface Page {
@@ -72,6 +75,8 @@ async function open(
 
 const buttons = () =>
   screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
+/** The element the map is drawn in, which stands in for the map itself. */
+const holder = () => document.querySelector("[data-help=world-map-move]") as HTMLElement;
 const notice = () => screen.getByRole("status").textContent;
 const credit = () => document.querySelector("[data-help=world-map-credit]") as HTMLElement;
 const STREAMING = { "map.status": status({ streaming: true }) };
@@ -81,7 +86,7 @@ async function rest({ pm, drawing }: Page, ...ids: TileId[]) {
   await act(async () => {
     for (const id of ids) void drawing.options().desk.want(id, new AbortController().signal);
     await pm.quiet();
-    drawing.options().events.settled();
+    drawing.options().events.settled(12);
   });
 }
 const IN_VIEW: TileId = { z: 12, x: 1706, y: 1621 };
@@ -125,11 +130,38 @@ describe("the map", () => {
     expect(buttons()).toEqual(["Map data", "Download this area", "Closer", "Further away"]);
     await page.press("Closer");
     await page.press("Further away");
-    act(() => page.drawing.options().events.moved({ lng: -30, lat: 35, zoom: 12, bearing: 40 }));
+    act(() =>
+      page.drawing.options().events.moved({ lng: -30, lat: 35, zoom: 12, bearing: 40 }, false),
+    );
+    screen.getByRole("button", { name: "Turn north up" }).focus();
     await page.press("Turn north up");
+    // The button is about to go, so the keyboard goes to the map.
+    expect(document.activeElement).toBe(holder());
     expect(page.drawing.told).toEqual(["start", "closer", "further", "north"]);
-    act(() => page.drawing.options().events.moved({ lng: -30, lat: 35, zoom: 12, bearing: 0 }));
+    act(() =>
+      page.drawing.options().events.moved({ lng: -30, lat: 35, zoom: 12, bearing: 0 }, false),
+    );
     expect(screen.queryByRole("button", { name: "Turn north up" })).toBeNull();
+  });
+
+  it("marks a button that has reached its end, and leaves the keyboard on it", async () => {
+    const page = await open(STREAMING);
+    const ends = () =>
+      ["Closer", "Further away"].map((name) =>
+        screen.getByRole("button", { name }).getAttribute("aria-disabled"),
+      );
+    const at = (zoom: number, isFurthest: boolean) =>
+      act(() => page.drawing.options().events.moved({ ...page.drawing.view, zoom }, isFurthest));
+    expect(ends()).toEqual([null, null]);
+    at(18, false);
+    expect(ends()).toEqual(["true", null]);
+    const further = screen.getByRole("button", { name: "Further away" });
+    further.focus();
+    at(0.57, true);
+    expect(ends()).toEqual([null, "true"]);
+    expect(document.activeElement).toBe(further);
+    at(3, false);
+    expect(ends()).toEqual([null, null]);
   });
 
   it("opens where it was left", async () => {
@@ -193,7 +225,7 @@ describe("when PM takes the page down", () => {
       () => new Promise((done) => (store = () => done({ revision: 1 }))),
     );
     const view = { lng: 5, lat: 6, zoom: 7, bearing: 0 };
-    act(() => page.drawing.options().events.moved(view));
+    act(() => page.drawing.options().events.moved(view, false));
     expect(page.pm.of("storage.set")).toEqual([]);
     await page.tell("lifecycle.suspend", { reason: "tab" });
     expect(page.pm.of("storage.set")).toEqual([{ key: "view", value: view, expectedRevision: 0 }]);
@@ -226,6 +258,7 @@ describe("the one line", () => {
     await page.press("Try again");
     expect(page.drawing.told).toEqual(["start", "reload"]);
     expect(notice()).toBe("");
+    expect(document.activeElement).toBe(holder());
   });
 
   it("opens PM's window where streets are held back", async () => {
@@ -245,6 +278,26 @@ describe("the one line", () => {
     expect(notice()).toBe("");
     // And PM was asked again whether it is allowed.
     expect(page.pm.of("map.status")).toHaveLength(2);
+  });
+
+  it("goes and comes back when trying again does no better, so that it is noticed", async () => {
+    const page = await open({
+      "map.status": refuse("MOD-9001"),
+      "ui.openMapData": refuse("MOD-9001"),
+    });
+    const line = screen.getByRole("status");
+    const heard: string[] = [];
+    const watch = new MutationObserver(() => heard.push(line.textContent ?? ""));
+    watch.observe(line, { childList: true, subtree: true, characterData: true });
+    await page.press("Try again");
+    expect(heard).toEqual(["", expect.stringMatching(/^PM couldn't say/)]);
+    page.pm.answer("map.status", status({ streaming: true }));
+    await page.press("Try again");
+    await page.press("Map data");
+    heard.length = 0;
+    await page.press("Map data");
+    expect(heard).toEqual(["", expect.stringMatching(/^PM couldn't open/)]);
+    watch.disconnect();
   });
 
   it("asks PM once more when it couldn't say what there is", async () => {
@@ -282,6 +335,15 @@ describe("the credit", () => {
     // Laid out from the bottom up: what doesn't fit goes off the top, and everything above gives way.
     expect(column.className).toMatch(/\bflex-col\b.*\bjustify-end\b/);
     expect(row.className).toMatch(/\bshrink-0\b/);
+    // The page is as high as the window, and the map lies under everything else.
+    const page = screen.getByRole("main");
+    expect(page.className).toMatch(/\bh-full\b/);
+    expect(page.firstElementChild).toBe(holder());
+    expect(holder().className).toBe("absolute inset-0");
+    // Nothing from the credit up to the page hides it, or does so at some size only.
+    for (let part = credit(); part !== page; part = part.parentElement as HTMLElement) {
+      expect(part.className).not.toMatch(/(?:^|\s)(?:hidden|invisible|sr-only|opacity-|[\w-]+:)/);
+    }
     for (const above of [...column.children].slice(0, -1)) {
       expect(above.className).toMatch(/\bmin-h-0\b/);
       expect(above.className).not.toMatch(/\bshrink-0\b/);
@@ -306,7 +368,7 @@ describe("the drawing", () => {
     });
     expect(page.drawing.options().calm).toBe(true);
     const view = { lng: 5, lat: 6, zoom: 7, bearing: 0 };
-    act(() => page.drawing.options().events.moved(view));
+    act(() => page.drawing.options().events.moved(view, false));
     await page.tell("theme.changed", { vars: {}, mode: "dark", reduceMotion: false });
     expect(page.drawing.told).toEqual(["start", "destroy", "start"]);
     expect(page.drawing.options()).toMatchObject({ calm: false, view });
@@ -329,10 +391,18 @@ describe("the drawing", () => {
     const page = await open({}, { broken: true });
     expect(screen.getByRole("alert").textContent).toMatch(/^The map can't be drawn/);
     expect(screen.queryByRole("button", { name: "Closer" })).toBeNull();
+    expect(screen.getByRole("alert").textContent).not.toContain("That didn't work.");
+    const button = screen.getByRole("button", { name: "Try again" });
+    button.focus();
+    await page.press("Try again");
+    // No better: it says so, and the button is still under the person's finger.
+    expect(screen.getByRole("alert").textContent).toContain("That didn't work.");
+    expect(document.activeElement).toBe(button);
     page.drawing.isBroken = false;
     await page.press("Try again");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(page.drawing.told).toEqual(["start"]);
+    expect(document.activeElement).toBe(holder());
   });
 
   it("says so when the picture is lost, until it comes back or is drawn again", async () => {
@@ -345,5 +415,13 @@ describe("the drawing", () => {
     await page.press("Draw it again");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(page.drawing.told).toEqual(["start", "destroy", "start"]);
+  });
+
+  it("is not kept under that when it starts afresh for another reason", async () => {
+    const page = await open(STREAMING);
+    act(() => page.drawing.options().events.lost());
+    await page.tell("theme.changed", { vars: {}, mode: "dark", reduceMotion: true });
+    expect(page.drawing.told).toEqual(["start", "destroy", "start"]);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

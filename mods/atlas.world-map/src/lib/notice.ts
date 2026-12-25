@@ -16,6 +16,16 @@ export interface Notice {
 const RETRY = { does: "retry", label: "Try again" } as const;
 const WINDOW = { does: "window", label: "Map data" } as const;
 
+/** There is an area here, and it is all on this computer: what is missing is only closer detail. */
+const isHere = ({ status, view }: MapState): boolean =>
+  status !== null &&
+  status.areas.some(({ state, bounds: [w, s, e, n] }) => {
+    const { lng, lat } = view;
+    // An area across the 180 degree line has its west side east of its east side.
+    const isBetween = w <= e ? lng >= w && lng <= e : lng >= w || lng <= e;
+    return state === "ready" && isBetween && lat >= s && lat <= n;
+  });
+
 /** What stops the map whichever call met it. */
 function blocked(problem: PmError): Notice | null {
   if (problem.gone) {
@@ -76,13 +86,13 @@ export function noticeFor(state: MapState): Notice | null {
     };
   }
   if (missing.unavailable !== "none") {
-    return {
-      text:
-        missing.unavailable === "all"
-          ? "This part isn't on your computer."
-          : "Some of this part isn't on your computer.",
-      action: { does: "area", label: "Get this part" },
-    };
+    let text = "Some of this part isn't on your computer.";
+    if (missing.unavailable === "all") {
+      text = isHere(state)
+        ? "Closer detail of this part isn't on your computer."
+        : "This part isn't on your computer.";
+    }
+    return { text, action: { does: "area", label: "Get this part" } };
   }
   return null;
 }

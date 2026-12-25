@@ -12,12 +12,16 @@ import type { FrameThemeStore } from "../frame/theme";
 import { noticeFor, type Notice } from "../lib/notice";
 import { canDraw, downloaded, type MapStore } from "../lib/store";
 import type { StartEngine } from "../map/engine";
+import { CLOSEST_ZOOM } from "../map/view";
 import { Choices } from "./Choices";
 import { MinusIcon, NorthIcon, PlusIcon } from "./icons";
 import { useMapEngine, useMapState } from "./useMapEngine";
 
 /** What the map is credited to when PM's own words for it are missing. */
 export const PLAIN_CREDIT = "OpenFreeMap © OpenMapTiles Data from OpenStreetMap";
+
+/** A button at the end of its range says so, and keeps the keyboard where it is, as `disabled` wouldn't. */
+const AT_END = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 /** A solid ground for a button that stands on the map. */
 function OnMap({ children }: { children: ReactNode }) {
@@ -56,7 +60,15 @@ function Credit({ text }: { text: string | null }) {
   );
 }
 
-function NoPicture({ wasLost, onRetry }: { wasLost: boolean; onRetry: () => void }) {
+function NoPicture({
+  wasLost,
+  hasTriedAgain,
+  onRetry,
+}: {
+  wasLost: boolean;
+  hasTriedAgain: boolean;
+  onRetry: () => void;
+}) {
   return (
     <section
       role="alert"
@@ -66,6 +78,7 @@ function NoPicture({ wasLost, onRetry }: { wasLost: boolean; onRetry: () => void
         {wasLost ? "The map lost its picture" : "The map can't be drawn"}
       </h2>
       <p className="mb-3 mt-1 text-sm leading-relaxed text-ink2">
+        {!wasLost && hasTriedAgain && "That didn't work. "}
         {wasLost
           ? "Your computer took back the graphics the map is drawn with. That can happen after it sleeps."
           : "The map needs your computer's graphics (WebGL 2), and PM can't use them right now. Closing other heavy apps or starting PM again can help."}
@@ -85,7 +98,11 @@ export function WorldMap({
   startEngine: StartEngine;
 }) {
   const state = useMapState(store);
-  const { holder, engine, picture, drawAgain } = useMapEngine(store, theme, startEngine);
+  const { holder, engine, picture, isFurthest, hasTriedAgain, drawAgain } = useMapEngine(
+    store,
+    theme,
+    startEngine,
+  );
   const switchId = useId();
   const { status } = state;
   const notice = noticeFor(state);
@@ -95,8 +112,11 @@ export function WorldMap({
   const openHere = () => void store.openWindow(engine()?.bounds());
   const openPlain = () => void store.openWindow();
   const act = () => {
-    if (notice?.action?.does === "retry") store.retry();
-    else if (notice?.action?.does === "area") openHere();
+    if (notice?.action?.does === "retry") {
+      // The line and its button go: the keyboard goes to the map instead of nowhere.
+      engine()?.focus();
+      store.retry();
+    } else if (notice?.action?.does === "area") openHere();
     else openPlain();
   };
 
@@ -139,12 +159,24 @@ export function WorldMap({
           {picture === "drawn" && (
             <div role="group" aria-label="Move the map" className="flex shrink-0 flex-col gap-1">
               <OnMap>
-                <Button size="sm" aria-label="Closer" onClick={() => engine()?.zoom(1)}>
+                <Button
+                  size="sm"
+                  aria-label="Closer"
+                  aria-disabled={state.view.zoom >= CLOSEST_ZOOM || undefined}
+                  className={AT_END}
+                  onClick={() => engine()?.zoom(1)}
+                >
                   <PlusIcon />
                 </Button>
               </OnMap>
               <OnMap>
-                <Button size="sm" aria-label="Further away" onClick={() => engine()?.zoom(-1)}>
+                <Button
+                  size="sm"
+                  aria-label="Further away"
+                  aria-disabled={isFurthest || undefined}
+                  className={AT_END}
+                  onClick={() => engine()?.zoom(-1)}
+                >
                   <MinusIcon />
                 </Button>
               </OnMap>
@@ -153,7 +185,11 @@ export function WorldMap({
                   <Button
                     size="sm"
                     aria-label="Turn north up"
-                    onClick={() => engine()?.faceNorth()}
+                    onClick={() => {
+                      // The button goes once north is up, so the keyboard goes to the map.
+                      engine()?.focus();
+                      engine()?.faceNorth();
+                    }}
                   >
                     <NorthIcon />
                   </Button>
@@ -164,7 +200,11 @@ export function WorldMap({
         </div>
         <div className="flex min-h-0 flex-1 items-center justify-center px-2">
           {picture !== "drawn" ? (
-            <NoPicture wasLost={picture === "lost"} onRetry={drawAgain} />
+            <NoPicture
+              wasLost={picture === "lost"}
+              hasTriedAgain={hasTriedAgain}
+              onRetry={drawAgain}
+            />
           ) : (
             mustChoose && <Choices onStream={openPlain} onDownload={openPlain} />
           )}
