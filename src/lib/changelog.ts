@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.238.1-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "Review's suggestions now work when your model on this computer is chosen for Background only. PM was looking at Chat's, and saying no AI model was linked.",
+      "With only a model on this computer, PM now catches up on chat titles, summaries and preferences left unfinished when you closed it.",
+      "The window's close button is easier to see when you point at it in light mode.",
+      "Under the hood: a steadier weekly and monthly routine for keeping the pieces PM is built from up to date.",
+    ],
+  },
+  {
     version: "3.238.0-alpha",
     date: "2026-12-25",
     highlights: [

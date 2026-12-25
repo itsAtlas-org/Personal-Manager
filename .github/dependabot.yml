@@ -1,4 +1,4 @@
-# Dependabot — keep PM's dependencies current across its three ecosystems.
+# Dependabot — keep PM's dependencies current across its four ecosystems.
 #
 # The gtk-rs / Linux-WebKit stack is intentionally ignored: it compiles only into
 # Tauri's Linux WebKit backend, and these crates move as one unit with Tauri (PM's
@@ -10,6 +10,20 @@
 # anyway. Majors still arrive one per PR, because each needs its own decision (typescript 7,
 # jsdom 31) and closing a major's PR is how Dependabot remembers that it is held. Security
 # updates are not grouped, so a fix never waits behind an unrelated bump.
+#
+# The weekly batch: all four ecosystems open on Monday, so the week's updates are worked through in
+# one sitting. A release is proposed only once it is 7 days old (`cooldown`), which gives a broken or
+# hijacked release time to be noticed and pulled. Security updates do not wait: cooldown applies to
+# version updates only. It is deliberately not ONE pull request across ecosystems
+# (`multi-ecosystem-groups`): such a group takes its members by name (`patterns`) and offers no
+# `update-types`, so majors could not be kept apart from it.
+#
+# The sidecar's TRANSITIVE pins (sidecar/requirements*.lock) are not Dependabot's: the monthly
+# .github/workflows/sidecar-lock-refresh.yml watches those, with the same 7-day wait. A pip batch
+# from here edits requirements*.txt only, so lock it with `PM_LOCK_MIN_AGE_DAYS=7 just lock-regen`
+# (add `PM_LOCK_KEEP=1` when only the bumped pins should move): a plain run takes every transitive
+# release, today's included. An aged run, with or without it, also steps back a locked release
+# younger than 7 days (a security fix taken early), so check the lock diff for downgrades.
 version: 2
 updates:
   # --- Rust backend (src-tauri/Cargo.toml + Cargo.lock) ---
@@ -20,6 +34,9 @@ updates:
     directory: "/src-tauri"
     schedule:
       interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     groups:
       cargo-minor-and-patch:
@@ -43,6 +60,9 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     groups:
       npm-minor-and-patch:
@@ -59,6 +79,9 @@ updates:
     directory: "/sidecar"
     schedule:
       interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     groups:
       pip-minor-and-patch:
@@ -70,6 +93,9 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns: ["*"]

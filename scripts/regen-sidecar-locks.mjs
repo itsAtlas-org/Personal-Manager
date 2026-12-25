@@ -26,6 +26,15 @@
 // have upgraded some thirty unrelated packages, majors among them, for every user. A new lock
 // prefers what the base lock held, so a package that moves out of the base keeps its version and
 // an installed copy stays valid.
+//
+// `PM_LOCK_MIN_AGE_DAYS=7 just lock-regen` takes no release uploaded in the last 7 days, the same
+// wait .github/dependabot.yml gives its proposals. The cut decides VERSIONS only: each lock is then
+// hashed by a second, uncut resolution (see `withHashesFrom`). The monthly check
+// (scripts/sidecar-lock-drift.mjs) resolves this way, so its advice is to regenerate this way too.
+// So is a weekly Dependabot sidecar batch, which edits requirements*.txt and not the locks; add
+// `PM_LOCK_KEEP=1` when only the bumped pins, and what they force, should move.
+// An aged run, even with it, also steps back a locked release younger than 7 days, such as a security
+// fix taken early: uv ignores a preference the cut excludes. Check the lock diff for downgrades.
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -33,6 +42,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { normalise, parseEntries, parseRequirements } from "./check-requirements-lock.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SIDECAR_RS = "src-tauri/src/sidecar.rs";
@@ -106,7 +117,60 @@ export function preferenceFor(path, committed) {
   return committed[path] ?? committed[BASE_LOCK] ?? null;
 }
 
-function compile({ label, args, stdin, stamps, prefer }) {
+/**
+ * The uv arguments for `PM_LOCK_MIN_AGE_DAYS` (none when it is unset). The pins a person wrote
+ * (`exact`) are exempt: each names one version, so the wait cannot let anything newer in through
+ * them, and without the exemption a pin moved within the week (a security fix) would not resolve.
+ */
+export function ageArgs(days, exact, now = new Date()) {
+  if (!days) return [];
+  const n = Number(days);
+  if (!Number.isInteger(n) || n < 1) {
+    throw new Error(`PM_LOCK_MIN_AGE_DAYS must be a whole number of days, not "${days}"`);
+  }
+  const cutoff = new Date(now.getTime() - n * 86_400_000).toISOString();
+  return [
+    "--exclude-newer",
+    cutoff,
+    ...exact.flatMap((name) => ["--exclude-newer-package", `${name}=${now.toISOString()}`]),
+  ];
+}
+
+/**
+ * `body` with each entry's hashes replaced by those `full`, an uncut resolution of the same pins,
+ * carries. `--exclude-newer` filters single FILES, not releases: a release uploaded across the
+ * cutoff is still picked, but its later wheels get no hash, `--require-hashes` then refuses them on
+ * that platform, and a later keep-mode run carries the short list forward.
+ */
+export function withHashesFrom(body, full) {
+  const key = (name, version) => `${normalise(name)}==${version}`;
+  const hashes = new Map(parseEntries(full).map((e) => [key(e.name, e.version), e.hashes]));
+  return body.replace(
+    /^([A-Za-z0-9._-]+)==([^\s;\\]+)(.*) \\\n(?:[ \t]+--hash=.*\n)+/gm,
+    (_, name, version, rest) => {
+      const all = hashes.get(key(name, version));
+      if (!all?.length) throw new Error(`no uncut hashes for ${name}==${version}`);
+      const lines = all.map((h) => `    --hash=sha256:${h}`).join(" \\\n");
+      return `${name}==${version}${rest} \\\n${lines}\n`;
+    },
+  );
+}
+
+const UV = ["pip", "compile", "--universal", "--generate-hashes", "--no-header"];
+
+/** uv's output. It emits CRLF on Windows and `.gitattributes` pins the tree to LF, so normalise
+ *  here rather than leaving a file that reports as modified when it is checked out elsewhere. */
+function uv(args, input) {
+  const out = execFileSync("uv", args, {
+    cwd: ROOT,
+    input,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return out.replace(/\r\n/g, "\n").replace(/^\n+/, "");
+}
+
+function compile({ label, args, age, floor, stdin, stamps, prefer }) {
   process.stderr.write(`lock-regen: resolving ${label} ...\n`);
   // uv reads preferences only from its `--output-file`, so keep mode hands it a scratch copy; the
   // result is still taken from stdout, and the copy is thrown away.
@@ -119,22 +183,20 @@ function compile({ label, args, stdin, stamps, prefer }) {
   }
   let body;
   try {
-    body = execFileSync("uv", [...args, ...outArgs], {
-      cwd: ROOT,
-      input: stdin,
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-    });
+    body = uv([...args, ...age, ...outArgs], stdin);
   } finally {
     if (scratch) rmSync(scratch, { recursive: true, force: true });
   }
-  // uv emits CRLF on Windows; `.gitattributes` pins the tree to LF, so normalise here rather
-  // than leaving a file that reports as modified the moment it is checked out elsewhere.
-  const normalised = body.replace(/\r\n/g, "\n").replace(/^\n+/, "");
-  return header(stamps) + normalised;
+  if (age.length) {
+    // The same pins again with no cutoff and no preferences, for the whole list of hashes.
+    const pinned = parseEntries(body).map(
+      (e) => `${e.name}==${e.version}${e.marker && ` ; ${e.marker}`}\n`,
+    );
+    const only = ["--no-deps", "--no-annotate", "--python-version", floor, "-"];
+    body = withHashesFrom(body, uv([...UV, ...only], pinned.join("")));
+  }
+  return header(stamps) + body;
 }
-
-const UV = ["pip", "compile", "--universal", "--generate-hashes", "--no-header"];
 
 function main() {
   const rust = read(SIDECAR_RS);
@@ -150,6 +212,11 @@ function main() {
   );
   if (keep) process.stderr.write("lock-regen: keep mode, the committed locks are preferences\n");
   const prefer = (path) => (keep ? preferenceFor(path, committed) : null);
+  const exact = parseRequirements([read(BASE_INPUT), ...Object.values(pins).flat()].join("\n"));
+  const age = ageArgs(
+    process.env.PM_LOCK_MIN_AGE_DAYS,
+    exact.map((p) => p.name),
+  );
 
   // `--override` on the base compile only: it lifts a dependency's declared bound (see that
   // file's header). The optional locks inherit the result through the
@@ -157,6 +224,8 @@ function main() {
   const base = compile({
     label: BASE_LOCK,
     args: [...UV, BASE_INPUT, "--override", BASE_OVERRIDE, "--python-version", floor],
+    age,
+    floor,
     stamps: [
       "# pm-lock: 1",
       `# pm-python-floor: ${floor}`,
@@ -177,6 +246,8 @@ function main() {
     const body = compile({
       label: out,
       args: [...UV, "-", "--python-version", floor, "--constraint", BASE_LOCK],
+      age,
+      floor,
       stdin: list.join("\n") + "\n",
       stamps: [
         "# pm-lock: 1",

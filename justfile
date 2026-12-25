@@ -372,6 +372,11 @@ model-licences:
 # Every run also takes whatever upstream released since the last one; `PM_LOCK_KEEP=1 just
 # lock-regen` keeps the versions the committed locks hold unless an input forces a move, for a
 # change that only moves packages between locks (scripts/regen-sidecar-locks.mjs says more).
+# `PM_LOCK_MIN_AGE_DAYS=7 just lock-regen` leaves out releases younger than 7 days, which is how the
+# monthly "document engine" issue (sidecar-lock-refresh.yml) asks for it to be done, and how to lock
+# a weekly Dependabot sidecar batch (add `PM_LOCK_KEEP=1` when only the bumped pins should move).
+# An aged run, even with it, also steps back a locked release younger than 7 days (a security fix
+# taken early), so check the lock diff for downgrades.
 # `sidecar/licences.json` is one of the few generated files Prettier still owns, and
 # `JSON.stringify(…, null, 2)` never collapses a short array the way Prettier does — so the
 # generator's own output failed `just prettier` every single time it ran. Format it here rather

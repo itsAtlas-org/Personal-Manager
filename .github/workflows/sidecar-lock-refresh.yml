@@ -1,0 +1,76 @@
+# SPDX-FileCopyrightText: 2026 Bobby Yu
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Document engine lock refresh: once a month, resolve sidecar/requirements*.lock again and keep ONE
+# issue listing what would move. Dependabot bumps the pins a person writes but not the locks'
+# transitive pins, and those are what parse untrusted files. Releases younger than 7 days wait, as
+# they do in .github/dependabot.yml. It never commits, pushes or opens a PR: a person runs
+# `just lock-regen`, reads any new licence and opens one (scripts/sidecar-lock-drift.mjs).
+#
+# A run that cannot resolve goes red and touches no issue. It is not a required check.
+#
+# SECURITY: schedule and manual dispatch only, never `pull_request`. No secrets, no environment and no
+# `id-token`. The job that reads PyPI has `contents: read` and nothing else; the job that posts has
+# `issues: write` and takes from the first only package names and version numbers, checked for shape.
+# Actions are SHA-pinned, with the version Dependabot reads in the trailing comment.
+name: Document engine lock refresh
+
+on:
+  schedule:
+    - cron: "43 6 1 * *" # the 1st of the month, 06:43 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# So a manual run and the scheduled one never both open the issue.
+concurrency:
+  group: sidecar-lock-refresh
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Resolve the locks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      changes: ${{ steps.resolve.outputs.changes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        run: pip install uv==0.12.5
+      - name: Compare a fresh resolution with the committed locks
+        id: resolve
+        run: node scripts/sidecar-lock-drift.mjs
+
+  # No `if:` here on purpose: a failed or skipped resolve skips this job, so it never closes the issue.
+  report:
+    name: Report
+    needs: [resolve]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write # opens, updates and closes its one issue; this job holds no secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: File, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGES: ${{ needs.resolve.outputs.changes }}
+        run: node scripts/sidecar-lock-drift.mjs report

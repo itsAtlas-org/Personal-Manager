@@ -29,6 +29,7 @@ import { ChatBadge } from "./ChatBadge";
 import { rankImportance } from "../lib/importance";
 import { useReader } from "../lib/reader";
 import { readReviewAiEnabled, writeReviewAiEnabled } from "../lib/reviewPrefs";
+import { backgroundAiReady } from "../lib/aiGate";
 import {
   currentProposalRun,
   proposalCache,
@@ -272,10 +273,8 @@ export function ReviewView({ onChanged, onOpenSettings }: Props) {
         // file by hand" note rather than a red error, and never blocks manual filing.
         const status = await aiProviderStatus();
         if (runRef.current !== myRun) return;
-        // The BACKGROUND role's key: this is background work, and Chat's key can be present while
-        // Background's (a provider of its own) is not.
-        if (!status.background_has_cloud_key && !status.local_configured) {
-          setAiError("no AI model is linked yet");
+        if (!backgroundAiReady(status)) {
+          setAiError("no AI model is set up for background work yet");
           return;
         }
         await proposeMetadata((event) => {
