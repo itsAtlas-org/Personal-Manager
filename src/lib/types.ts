@@ -3960,7 +3960,10 @@ export interface AiProviderStatus {
   /** Whether BACKGROUND has one. Background work gates on this: a restore can leave Chat keyed and
    *  Background on a provider with no key on this device. */
   background_has_cloud_key: boolean;
+  /** Whether CHAT has a model on this computer. The first-run gate asks this one. */
   local_configured: boolean;
+  /** Whether BACKGROUND has one. Background work gates on this. */
+  background_local_configured: boolean;
   onboarding_done: boolean;
 }
 

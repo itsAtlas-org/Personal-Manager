@@ -143,8 +143,10 @@ function CaptionButton({
       onClick={onClick}
       className={cn(
         "flex w-11 items-center justify-center text-sm text-ink3 transition-colors hover:text-ink",
+        // The percentage is `tone.ts`'s `TONE_MIX.fillHover`, spelled out so Tailwind can see it: at
+        // a deeper tint the red ✕ fell under 3:1 in light (contrast.test.ts measures it).
         danger
-          ? "hover:bg-[color-mix(in_oklab,var(--st-due)_30%,transparent)] hover:text-st-due"
+          ? "hover:bg-[color-mix(in_oklab,var(--st-due)_24%,transparent)] hover:text-st-due"
           : "hover:bg-surface",
       )}
     >

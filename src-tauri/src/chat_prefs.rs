@@ -377,7 +377,7 @@ where
     op(app.clone()).await;
 }
 
-/// Whether the vault is unlocked and the Background role has a cloud key — the minimum to extract (a
+/// Whether the vault is unlocked and the Background role has a model — the minimum to extract (a
 /// pure model call, no sidecar). The rule lives in [`crate::llm_gateway::background_ready`].
 fn ready(app: &AppHandle) -> bool {
     crate::llm_gateway::background_ready(app)

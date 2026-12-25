@@ -404,7 +404,10 @@ pub struct AiProviderStatus {
     /// Background on your own provider (no key here): background work must gate on its own role or
     /// the gate passes and every job fails.
     pub background_has_cloud_key: bool,
+    /// Whether CHAT has a model on this computer, for the first-run gate.
     pub local_configured: bool,
+    /// Whether BACKGROUND has one: either role can have a local model without the other.
+    pub background_local_configured: bool,
     pub onboarding_done: bool,
 }
 
@@ -413,19 +416,22 @@ pub fn ai_provider_status(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AiProviderStatus> {
-    // Keychain read first (safe even when the store is locked), then the two store-backed reads.
+    // Keychain read first (safe even when the store is locked), then the store-backed reads.
     // The Chat role's key is the one this has always reported (the primary key).
     // Both reads take their own short lock to learn the role's provider, so they come BEFORE the guard
     // below is taken (the mutex is not reentrant).
     let has_cloud_key = crate::llm_gateway::try_role_has_cloud(&app, Role::Chat)?;
     let background_has_cloud_key = crate::llm_gateway::try_role_has_cloud(&app, Role::Background)?;
     let conn = state.conn()?;
-    let local_configured = crate::llm_gateway::local_chat_configured(&conn)?;
+    let local_configured = crate::llm_gateway::local_configured(&conn, Role::Chat)?;
+    let background_local_configured =
+        crate::llm_gateway::local_configured(&conn, Role::Background)?;
     let onboarding_done = db::get_bool(&conn, ONBOARDING_DONE_KEY, false)?;
     Ok(AiProviderStatus {
         has_cloud_key,
         background_has_cloud_key,
         local_configured,
+        background_local_configured,
         onboarding_done,
     })
 }

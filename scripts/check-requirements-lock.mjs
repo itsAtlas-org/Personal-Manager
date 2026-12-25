@@ -24,8 +24,8 @@
 //   * the optional locks cover exactly the pins whose source of truth is sidecar.rs.
 //
 // What it does NOT prove: that the resolution is what uv would produce today. That needs the
-// network. `just lock-regen` + a clean `git status` is the check for that, and Dependabot is
-// what surfaces the upgrades.
+// network. `just lock-regen` + a clean `git status` is the check for that. Dependabot surfaces the
+// upgrades to the pins a person writes, and the monthly sidecar-lock-drift.mjs those to the rest.
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";

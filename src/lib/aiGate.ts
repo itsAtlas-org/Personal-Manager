@@ -10,10 +10,18 @@ import type { AiProviderStatus } from "./types";
  * key-only gate — no migration, no backfill, and a keyed user who later deletes the key falls back
  * to the wizard exactly as before.
  *
- * `has_cloud_key` is CHAT's key (its provider's), deliberately: onboarding asks "can PM answer a
- * chat?". Background work asks `background_has_cloud_key` instead, since a restore can leave Chat on
- * OpenRouter and Background on your own provider with no key on this device.
+ * `has_cloud_key` and `local_configured` are CHAT's, deliberately: onboarding asks "can PM answer a
+ * chat?". Background work asks [`backgroundAiReady`] instead.
  */
 export function aiReady(s: AiProviderStatus): boolean {
   return s.onboarding_done || s.has_cloud_key || s.local_configured;
+}
+
+/**
+ * Whether background work (Review's suggestions) has a model to run on. It asks the Background role
+ * alone, since either role can have one without the other: a local model for one role only, or a
+ * restore that leaves Chat on OpenRouter and Background on your own provider with no key here.
+ */
+export function backgroundAiReady(s: AiProviderStatus): boolean {
+  return s.background_has_cloud_key || s.background_local_configured;
 }

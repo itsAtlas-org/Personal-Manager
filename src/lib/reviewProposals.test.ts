@@ -8,6 +8,7 @@ import {
   proposalsPending,
   proposeOnArrival,
   resetArrivalProposals,
+  runProposalsAfterSync,
   seedReviewEdit,
   subscribeToProposalRun,
   withProposalRun,
@@ -17,11 +18,12 @@ import type { Document, MetadataProposal } from "./types";
 
 const aiProviderStatus = vi.hoisted(() => vi.fn());
 const proposeMetadata = vi.hoisted(() => vi.fn());
+const reviewQueue = vi.hoisted(() => vi.fn(async (): Promise<unknown[]> => []));
 vi.mock("./ipc", () => ({
   aiProviderStatus,
   proposeMetadata,
   cachedProposals: vi.fn(async () => []),
-  reviewQueue: vi.fn(async () => []),
+  reviewQueue,
 }));
 
 const proposal: MetadataProposal = {
@@ -350,5 +352,49 @@ describe("proposeOnArrival", () => {
       resetArrivalProposals();
       expect(proposalsPending()).toBe(false);
     });
+  });
+});
+
+// A model on this computer is chosen per role, so these gates ask Background's: Review's suggestions
+// are background work, and either role can have one without the other. Both the live arrival path and
+// the sweep after a sync gate on it.
+describe("a model on this computer for one role only", () => {
+  const paths = [
+    ["an arrival", () => proposeOnArrival([{ id: 1, reviewed: false } as unknown as Document])],
+    ["the sweep after a sync", () => void runProposalsAfterSync()],
+  ] as const;
+  const local = (chat: boolean, background: boolean) => ({
+    has_cloud_key: false,
+    background_has_cloud_key: false,
+    local_configured: chat,
+    background_local_configured: background,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetArrivalProposals();
+    proposalCache.clear();
+    localStorage.setItem(REVIEW_AI_KEY, "true");
+    proposeMetadata.mockResolvedValue(undefined);
+    reviewQueue.mockResolvedValue([{ id: 1 }]);
+  });
+  afterEach(() => {
+    resetArrivalProposals();
+    localStorage.clear();
+    reviewQueue.mockResolvedValue([]);
+  });
+
+  it.each(paths)("%s asks the model when only Background has one", async (_, start) => {
+    aiProviderStatus.mockResolvedValue(local(false, true));
+    start();
+    await vi.waitFor(() => expect(proposeMetadata).toHaveBeenCalledTimes(1), { timeout: 3000 });
+  });
+
+  it.each(paths)("%s stays quiet when only Chat has one", async (_, start) => {
+    aiProviderStatus.mockResolvedValue(local(true, false));
+    start();
+    await vi.waitFor(() => expect(aiProviderStatus).toHaveBeenCalled(), { timeout: 3000 });
+    await vi.waitFor(() => expect(proposalsPending()).toBe(false));
+    expect(proposeMetadata).not.toHaveBeenCalled();
   });
 });

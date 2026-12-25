@@ -232,6 +232,35 @@ describe("a document that lands during the load window", () => {
   });
 });
 
+describe("a model on this computer for one role only", () => {
+  /** Review with suggestions on, one file waiting, and no cloud key at all. */
+  async function mountWithLocal(chat: boolean, background: boolean) {
+    localStorage.setItem(REVIEW_AI_KEY, "true");
+    reviewQueue.mockResolvedValue([doc(41)]);
+    aiProviderStatus.mockResolvedValue({
+      has_cloud_key: false,
+      background_has_cloud_key: false,
+      local_configured: chat,
+      background_local_configured: background,
+    });
+    await act(async () => {
+      mount();
+    });
+  }
+
+  it("asks for suggestions when only Background has one", async () => {
+    await mountWithLocal(false, true);
+    expect(proposeMetadata).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/no AI model is set up/)).toBeNull();
+  });
+
+  it("says background work has no model when only Chat has one", async () => {
+    await mountWithLocal(true, false);
+    expect(proposeMetadata).not.toHaveBeenCalled();
+    expect(screen.getByText(/no AI model is set up for background work yet/)).toBeTruthy();
+  });
+});
+
 describe("a document that lands while the view is open", () => {
   it("survives being edited — an unseeded row blanks the whole window on the first keystroke", async () => {
     // With suggestions off (the default) nothing else ever seeds an arrival, so this needs no race.

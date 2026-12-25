@@ -695,7 +695,7 @@ where
     op(app.clone()).await;
 }
 
-/// Whether the vault is unlocked and the Background role has a cloud key — the minimum to summarise.
+/// Whether the vault is unlocked and the Background role has a model — the minimum to summarise.
 /// (Unlike the indexer we do not need the sidecar: summarising is a pure model call, no local
 /// embedder.) The rule lives in [`crate::llm_gateway::background_ready`], once for all three jobs.
 fn ready(app: &AppHandle) -> bool {

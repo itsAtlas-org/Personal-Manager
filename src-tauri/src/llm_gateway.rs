@@ -751,16 +751,20 @@ pub(crate) fn try_role_has_cloud(app: &AppHandle, role: Role) -> Result<bool> {
     failed.map_or(Ok(false), Err)
 }
 
-/// Whether the vault is open and the Background role has a cloud key: the gate the three
-/// follow-up jobs (chat summary, preferences, title) share.
+/// Whether the vault is open and the Background role has a model, a cloud key or one chosen on this
+/// computer: the gate the three follow-up jobs (chat summary, preferences, title) share.
 ///
 /// The `let` is the point. Written inline as `conn().is_ok() && role_has_cloud(..)`, the guard that
 /// `conn()` returns is a temporary that lives to the end of the statement, so it would still be held
 /// while `role_has_cloud` took the lock again to read the role's provider, and the non-reentrant
 /// mutex would deadlock the app. A source scan pins the call sites.
 pub(crate) fn background_ready(app: &AppHandle) -> bool {
-    let open = app.state::<AppState>().conn().is_ok();
-    open && role_has_cloud(app, Role::Background)
+    // `Err` is a closed store. The closure drops the guard before the key read below.
+    let open = app
+        .state::<AppState>()
+        .conn()
+        .map(|conn| local_configured(&conn, Role::Background));
+    open.is_ok_and(|local| local.unwrap_or(false) || role_has_cloud(app, Role::Background))
 }
 
 /// Which provider actually served a completion — recorded on every usage row so cost/latency
@@ -1784,21 +1788,22 @@ fn local_arm(app: &AppHandle, role: Role) -> Result<Option<LocalArm>> {
     }))
 }
 
-/// Whether a local endpoint is usable as a CHAT provider from settings alone — a base URL and a chat
-/// model, both present and non-blank. This is the settings half of [`local_arm`] for [`Role::Chat`]
-/// minus the keychain token read, factored out as a pure `&Connection` predicate so the keyless-
-/// onboarding gate (#295) can ask "is this user AI-ready via a local model?" and so it is unit-
-/// testable. The routing preference is deliberately ignored: leniency errs toward the honest
-/// `no_provider_message()` guard rather than re-showing a local-only user the onboarding wizard.
+/// Whether a local endpoint is usable for a role from settings alone — a base URL and the role's own
+/// model, both present and non-blank. This is the settings half of [`local_arm`] minus the keychain
+/// token read, factored out as a pure `&Connection` predicate so a gate can ask it: the first-run
+/// wizard (#295) asks for Chat, background work (Review's suggestions) for Background, and one
+/// role's model says nothing about the other's. The routing preference is deliberately ignored:
+/// leniency errs toward the honest `no_provider_message()` guard rather than re-showing a local-only
+/// user the onboarding wizard.
 ///
 /// Local AI switched off is never ready: switching off deletes the chat model anyway, and a store
 /// that somehow still holds one while off has nothing that would answer with it.
-pub(crate) fn local_chat_configured(conn: &Connection) -> Result<bool> {
+pub(crate) fn local_configured(conn: &Connection, role: Role) -> Result<bool> {
     if !crate::local_ai_switch::read(conn)? {
         return Ok(false);
     }
     let base_url = db::get_setting(conn, LOCAL_BASE_URL_KEY)?;
-    let model = db::get_setting(conn, LOCAL_CHAT_MODEL_KEY)?;
+    let model = db::get_setting(conn, local_model_keys(role).0)?;
     Ok(match (base_url, model) {
         (Some(b), Some(m)) => !b.trim().is_empty() && !m.trim().is_empty(),
         _ => false,
@@ -4919,6 +4924,11 @@ mod tests {
         let asks = body.find(concat!("role_has_", "cloud(")).expect("it asks");
         assert!(open < asks);
         assert!(!body.contains("conn().is_ok() &&"), "{body}");
+        // A model on this computer is a model too, so it asks for Background's.
+        assert!(
+            body.contains("local_configured(&conn, Role::Background)"),
+            "{body}"
+        );
         // The three jobs use it and nothing else.
         for file in [
             include_str!("chat_summary.rs"),
@@ -5710,19 +5720,34 @@ mod tests {
     }
 
     #[test]
-    fn local_chat_configured_requires_a_nonblank_base_url_and_chat_model() {
-        let conn = mem_conn();
-        assert!(!local_chat_configured(&conn).unwrap()); // nothing set
-        db::set_setting(&conn, LOCAL_BASE_URL_KEY, "http://localhost:11434").unwrap();
-        assert!(!local_chat_configured(&conn).unwrap()); // base URL only
-        db::set_setting(&conn, LOCAL_CHAT_MODEL_KEY, "   ").unwrap();
-        assert!(!local_chat_configured(&conn).unwrap()); // model present but blank
-        db::set_setting(&conn, LOCAL_CHAT_MODEL_KEY, "llama3").unwrap();
-        assert!(local_chat_configured(&conn).unwrap()); // both present and non-blank
+    fn local_configured_requires_a_nonblank_base_url_and_the_roles_own_model() {
+        for (role, other) in [
+            (Role::Chat, Role::Background),
+            (Role::Background, Role::Chat),
+        ] {
+            let conn = mem_conn();
+            let key = local_model_keys(role).0;
+            assert!(!local_configured(&conn, role).unwrap()); // nothing set
+            db::set_setting(&conn, LOCAL_BASE_URL_KEY, "http://localhost:11434").unwrap();
+            assert!(!local_configured(&conn, role).unwrap()); // base URL only
+            db::set_setting(&conn, key, "   ").unwrap();
+            assert!(!local_configured(&conn, role).unwrap()); // model present but blank
+            db::set_setting(&conn, key, "llama3").unwrap();
+            assert!(local_configured(&conn, role).unwrap()); // both present and non-blank
+            assert!(!local_configured(&conn, other).unwrap()); // and it is this role's only
 
-        // Local AI switched off is never ready, whatever is stored.
-        db::set_bool(&conn, crate::local_ai_switch::LOCAL_AI_ENABLED_KEY, false).unwrap();
-        assert!(!local_chat_configured(&conn).unwrap());
+            // Local AI switched off is never ready, whatever is stored.
+            db::set_bool(&conn, crate::local_ai_switch::LOCAL_AI_ENABLED_KEY, false).unwrap();
+            assert!(!local_configured(&conn, role).unwrap());
+        }
+    }
+
+    /// The command takes an `AppHandle`, which a test can't build, so its wiring is read instead.
+    #[test]
+    fn the_provider_status_asks_each_role_for_its_own_local_model() {
+        let status = include_str!("settings.rs");
+        assert!(status.contains("local_configured(&conn, Role::Chat)?"));
+        assert!(status.contains("local_configured(&conn, Role::Background)?"));
     }
 
     #[test]

@@ -17,7 +17,9 @@
 import { describe, expect, it } from "vitest";
 import { boost, themeVars, type ThemeVars } from "./tokens";
 import { oklabLCH, oklchLuminance, contrastRatio } from "./oklab";
-import { SYSTEMS, MODES, ACCENTS, STATUS_KEYS } from "./profiles";
+import { SYSTEMS, MODES, ACCENTS, CONTRASTS, STATUS_KEYS } from "./profiles";
+import { fillLum, labOf, lumOfLab } from "./paint";
+import { TONE_MIX } from "../kit/ui/tone";
 
 // Luminance of a token value, whether it's an oklch(L C H) string or a #hex (the mono --bg pin).
 function lumOf(value: string): number {
@@ -312,3 +314,46 @@ describe("form-control edges clear 3:1 on every surface (1.4.11)", () => {
   });
 });
 // ===== END form-control edges (#1105) =======================================================
+
+// ===== The title bar's close button, hovered ================================================
+// Its ✕ is an icon, so it owes 3:1 (1.4.11) against the hover tint it sits on. The tint and the ✕ are
+// the same --st-due, so a deeper tint eats the contrast: at 30% it was 2.94:1 (slate/light/mono on
+// --surface). The percentage is read from the component, so the measurement is of what is painted:
+// `tone.ts`'s own hover step. Over all three surfaces, as every case here is, though the bar itself
+// is --panel.
+describe("the title bar's close ✕ clears 3:1 on its hover tint", () => {
+  const RAW = import.meta.glob("../components/ui/TitleBar.tsx", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }) as Record<string, string>;
+  const hover =
+    /hover:bg-\[color-mix\(in_oklab,var\(--st-due\)_(\d+)%,transparent\)\] hover:text-st-due/.exec(
+      Object.values(RAW)[0],
+    );
+
+  it("mixes the tint at tone.ts's hover step", () => {
+    expect(Number(hover?.[1])).toBe(TONE_MIX.fillHover);
+  });
+
+  it("on every surface, in every look, mode, accent and Contrast level", () => {
+    let worst = Infinity;
+    for (const system of SYSTEMS) {
+      for (const mode of MODES) {
+        for (const contrast of CONTRASTS) {
+          for (const anyAccent of ACCENTS[system]) {
+            for (const colorblind of [false, true]) {
+              const v = themeVars(system, mode, anyAccent, colorblind, contrast);
+              const red = labOf(v["--st-due"]);
+              for (const bg of TEXT_BGS) {
+                const tint = fillLum(red, Number(hover?.[1]) / 100, labOf(v[`--${bg}`]), false);
+                worst = Math.min(worst, contrastRatio(lumOfLab(red), tint));
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(worst).toBeGreaterThanOrEqual(3);
+  });
+});

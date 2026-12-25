@@ -268,7 +268,7 @@ where
     op(app.clone()).await;
 }
 
-/// Whether the vault is unlocked and the Background role has a cloud key — the minimum to title (no
+/// Whether the vault is unlocked and the Background role has a model — the minimum to title (no
 /// sidecar needed; this is a pure model call). The rule lives in
 /// [`crate::llm_gateway::background_ready`].
 fn ready(app: &AppHandle) -> bool {
