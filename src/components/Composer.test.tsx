@@ -198,6 +198,21 @@ describe("what the box says it will do", () => {
     render(<Composer disabled busy onSend={vi.fn()} />);
     expect(screen.getByPlaceholderText(/Waiting for the queue to clear/)).toBeTruthy();
   });
+
+  // After a failure the box is quiet again, but Enter isn't an ordinary send: the waiting messages go
+  // first. And a full queue that has stopped never clears by itself, so there is nothing to wait for.
+  it("says the waiting messages go first once the queue has stopped", () => {
+    render(<Composer disabled={false} stalled onSend={vi.fn()} />);
+    expect(screen.getByPlaceholderText(/Enter sends the waiting ones first/)).toBeTruthy();
+    expect(screen.queryByPlaceholderText(/Ask anything/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Queue" })).toBeTruthy();
+  });
+
+  it("does not ask anyone to wait for a queue that has stopped", () => {
+    render(<Composer disabled stalled onSend={vi.fn()} />);
+    expect(screen.getByPlaceholderText(/The queue has stopped/)).toBeTruthy();
+    expect(screen.queryByPlaceholderText(/Waiting for the queue/)).toBeNull();
+  });
 });
 
 describe("milestones in the @ list", () => {

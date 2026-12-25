@@ -1580,6 +1580,7 @@ export default function App() {
                       // what Enter does changes mid-answer, so the box has to say which it is.
                       disabled={queue.full}
                       busy={chat.sending}
+                      stalled={queue.stalled}
                       onSend={(text) => queue.enqueue(text)}
                       leftTools={
                         <div className="flex items-center gap-2">

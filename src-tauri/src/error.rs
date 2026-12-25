@@ -134,6 +134,11 @@ pub enum Error {
     #[error("archive error: {0}")]
     Zip(#[from] zip::result::ZipError),
 
+    /// A request Google refused. It reads as a plain sentence; code that has to tell one refusal
+    /// from another reads [`Error::technical`].
+    #[error("{}", .0.sentence())]
+    Google(crate::google_refusal::GoogleRefusal),
+
     /// A classified vault-path failure (see [`VaultFault`]). Serializes as a flat JSON
     /// object so the frontend can branch on `code`; its Display stays the friendly
     /// sentence so a generic `String(e)` still renders cleanly.
@@ -646,6 +651,18 @@ impl From<reqwest::Error> for Error {
             // Never panic inside an error path: an unparseable authority just loses the host.
             Err(_) => e.without_url(),
         })
+    }
+}
+
+impl Error {
+    /// What the checks that tell one failure from another read: for a request Google refused, its
+    /// status and the start of its reply, which the sentence on screen leaves out; for anything else
+    /// the same words. Never shown and never logged.
+    pub fn technical(&self) -> String {
+        match self {
+            Error::Google(refusal) => refusal.technical(),
+            other => other.to_string(),
+        }
     }
 }
 

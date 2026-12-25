@@ -10,11 +10,18 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ChunkSpan, Document, DocumentEditPolicy, ImageData } from "../lib/types";
+import type {
+  ChunkSpan,
+  Document,
+  DocumentEditPolicy,
+  DocumentLocation,
+  ImageData,
+} from "../lib/types";
 import { Button, IconButton, Popover } from "./ui";
 import {
   documentChunkSpans,
   documentEditPolicy,
+  documentLocations,
   fetchIndexOnlyBody,
   openSource,
   readDocumentBody,
@@ -25,6 +32,7 @@ import { Markdown } from "../lib/markdown";
 import { parentGroupStarts, segmentByLeaves, shadeLeaves } from "../lib/chunkOverlay";
 import { formatDate } from "../lib/format";
 import { isPinboardNote } from "../lib/documentFolders";
+import { placeToOpen } from "../lib/placeToOpen";
 import { sourceFacts } from "../lib/sourceFacts";
 import { DocumentBreadcrumb } from "./DocumentBreadcrumb";
 import { DocumentPlaces } from "./DocumentPlaces";
@@ -361,7 +369,9 @@ export function DocumentReader({
           <dl className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs">
             {sourceFacts(doc).map((fact) => (
               <div key={fact.key} className="flex items-baseline gap-1">
-                <dt className="text-ink4">{fact.label}</dt>
+                <dt className="text-ink4" title={fact.note}>
+                  {fact.label}
+                </dt>
                 <dd className={fact.known ? "text-ink3" : "text-ink4"}>{fact.value}</dd>
               </div>
             ))}
@@ -688,13 +698,29 @@ function IndexOnlyBody({
   fallbackReason: string | null;
   chunk: ChunkPanel;
 }) {
-  const isLocal = doc.source_id?.startsWith("local:") ?? false;
+  // Where the button goes. The document carries its first copy's address, but a file kept in several
+  // places is opened, and read, from one that is still there.
+  const [place, setPlace] = useState<DocumentLocation | null>(null);
+  useEffect(() => {
+    let gone = false;
+    setPlace(null);
+    documentLocations(doc.id)
+      .then((places) => {
+        if (!gone) setPlace(placeToOpen(places));
+      })
+      .catch(() => {}); // The document's own address stands.
+    return () => {
+      gone = true;
+    };
+  }, [doc.id]);
+  const address = place?.external_ref ?? doc.external_ref;
+  const isLocal = (place?.source_id ?? doc.source_id)?.startsWith("local:") ?? false;
   return (
     <div>
-      {doc.external_ref && (
+      {address && (
         <OpenSourceButton
           docId={doc.id}
-          location={doc.external_ref}
+          location={address}
           label={isLocal ? "Reveal in file manager" : "Open source"}
           isLocal={isLocal}
         />

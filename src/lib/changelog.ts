@@ -24,6 +24,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.241.1-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "Setup and Settings now say plainly what PM encrypts. Its database always is. The Markdown files of your documents and chats aren't, unless your vault is a shared one with a passphrase, so turn on your computer's disk encryption if you want those protected too.",
+      "When Google refuses something, PM tells you in a plain sentence what happened and what to do, instead of showing you Google's technical reply.",
+      "If a message doesn't send and others are waiting behind it, the message box now says that the waiting ones go first, and no longer asks you to wait for a queue that has stopped.",
+      "Open source goes to a copy that is still there when a file lives in several places. And a photo in a connected account or watched folder is no longer called an unsupported file: PM says it only reads photos you add yourself.",
+      "Smaller words put right: a calendar account's calendars all start ticked, where the dates Created and Updated come from, and that a connected file you delete in PM can come back at the next sync.",
+    ],
+  },
+  {
     version: "3.241.0-alpha",
     date: "2026-12-25",
     highlights: [

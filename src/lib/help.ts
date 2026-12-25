@@ -483,11 +483,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "documents-col-created": {
     title: "Created",
-    body: "When the original file was created, as its source reported it, or Unknown. The year is left off for dates in the current year.",
+    body: "When the document was created, or Unknown. For a file on this computer PM takes the date written inside it; if there is none, it's the day this copy was put on the disk, which can be later than Updated. For a connected account it's the date the account gives. The year is left off for dates in the current year.",
   },
   "documents-col-updated": {
     title: "Updated",
-    body: "When the original file last changed, as its source reported it, or Unknown. That's about the file, not about PM; Last synced is the PM side.",
+    body: "When the file last changed, by the disk or the connected account it lives in, or Unknown. That's about the file, not about PM; Last synced is the PM side.",
   },
   "documents-col-size": {
     title: "Size",
@@ -572,7 +572,7 @@ export const HELP: Record<string, HelpEntry> = {
   // Chat
   "chat-composer": {
     title: "Message box",
-    body: "Type a question and press Enter. PM retrieves the most relevant chunks of your documents and answers from them. Type @ to point at a project, a label or a milestone: a project brings its files and its milestones, and a milestone brings its date and how far along it is.",
+    body: "Type a question and press Enter. PM retrieves the most relevant chunks of your documents and answers from them. Type @ to point at a project, a label or a milestone: a project brings its files and its milestones, and a milestone brings its date and how far along it is. If messages are waiting because one didn't send, Enter puts yours behind them and tries the waiting ones first.",
   },
   "chat-answer-actions": {
     title: "Copy and save an answer",
@@ -864,7 +864,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-connectors": {
     title: "Connectors",
-    body: "Connect external accounts so PM can find and use what's in them, grouped by provider — Google, Microsoft, Apple. A provider's sign-in is set up once at the top of its group and shared across all of that provider's services (Google: Calendar, Contacts and Drive; Microsoft: OneDrive + Outlook Calendar). Apple is linked with an app-specific password, for Calendar (read-only) and Contacts. Calendar subscriptions (iCal) need no sign-in and sit in their own section. Every connection is independently opt-in and removable, and nothing cascades or auto-enables. Credentials and tokens live only in your keychain.",
+    body: "Connect external accounts so PM can find and use what's in them, grouped by provider — Google, Microsoft, Apple. A provider's sign-in is set up once at the top of its group and shared across all of that provider's services (Google: Calendar, Contacts and Drive; Microsoft: OneDrive + Outlook Calendar). Apple is linked with an app-specific password, for Calendar (read-only) and Contacts. Calendar subscriptions (iCal) need no sign-in and sit in their own section. Every connection is made and removed on its own: connecting one service never connects another. When you connect a calendar account, all its calendars start ticked, and you untick any you don't want. Credentials and tokens live only in your keychain.",
   },
   "connectors-google-multiaccount": {
     title: "More than one Google account",
@@ -953,7 +953,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-data": {
     title: "Your data",
-    body: "Everything you keep in PM lives in one folder, named above the buttons so you can see exactly where 'Open data folder' will take you. It holds the Markdown vault of your documents plus PM's encrypted store (settings, pinboard, projects, chats, and the search index). Your documents are stored unencrypted so any tool can read them; their at-rest protection relies on your OS full-disk encryption (BitLocker on Windows, FileVault on macOS, LUKS on Linux), so turn that on. If you have moved or joined a vault, PM also names its own settings folder on this account separately — they are genuinely two places, and backing up the wrong one is the mistake worth avoiding. 'Wipe deleted data', on unless you turn it off, writes over what you delete from PM's store. 'Export' lets you choose how much to take (everything, or just your documents) and in what form: plain means readable Markdown, with PM's store still encrypted inside the archive; encrypted writes the same .pmbackup file a backup does, which needs a passphrase to open and restores anywhere.",
+    body: "Everything you keep in PM lives in one folder, named above the buttons so you can see exactly where 'Open data folder' will take you. It holds your documents and chats as Markdown files, plus PM's encrypted database (settings, pinboard, projects, chats, and the search index). On a vault that is private to this device the Markdown files are not encrypted, so any tool can read them; to protect them when the computer is off, turn on its disk encryption (BitLocker on Windows, FileVault on macOS, LUKS on Linux). A shared vault with a passphrase encrypts them too. If you have moved or joined a vault, PM also names its own settings folder on this account separately — they are genuinely two places, and backing up the wrong one is the mistake worth avoiding. 'Wipe deleted data', on unless you turn it off, writes over what you delete from PM's database. 'Export' lets you choose how much to take (everything, or just your documents) and in what form: plain means readable Markdown, with PM's store still encrypted inside the archive; encrypted writes the same .pmbackup file a backup does, which needs a passphrase to open and restores anywhere.",
   },
   // Help mode highlighted the most destructive surface in Settings and then showed nothing on hover
   // — the one place where "what does this actually do?" most deserves an answer.
@@ -963,7 +963,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-vault": {
     title: "Vault mode",
-    body: "Whether this vault is private to this device or shared. A private vault is tied to this device's keychain — zero friction, nothing to remember, and what almost everyone wants. Sharing protects it with a passphrase instead and moves it where other Windows accounts on this PC can reach it, so the same documents, chats, and projects open from each account (one writes at a time; PM hands over cleanly). The passphrase is the only way in and can't be recovered, so keep it safe. A shared vault also encrypts your Markdown at rest, and you can copy it to another machine and open it there with the same passphrase. Setting one up is Windows-only: on macOS and Linux PM can open a shared vault that already exists, but it can't discover the other accounts on the machine or grant them access, so it can't create one for you.",
+    body: "Whether this vault is private to this device or shared. A private vault is tied to this device's keychain — zero friction, nothing to remember, and what almost everyone wants. Its database is encrypted, but the Markdown files of your documents and chats are plain text that any tool can read. Sharing protects it with a passphrase instead and moves it where other Windows accounts on this PC can reach it, so the same documents, chats, and projects open from each account (one writes at a time; PM hands over cleanly). The passphrase is the only way in and can't be recovered, so keep it safe. A shared vault also encrypts your Markdown at rest, and you can copy it to another machine and open it there with the same passphrase. Setting one up is Windows-only: on macOS and Linux PM can open a shared vault that already exists, but it can't discover the other accounts on the machine or grant them access, so it can't create one for you.",
   },
   "settings-vault-share": {
     title: "Share with other accounts",

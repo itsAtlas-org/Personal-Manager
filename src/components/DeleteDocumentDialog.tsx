@@ -40,7 +40,7 @@ function consequence(doc: Document): string {
     case "chat":
       return "This is a saved chat, so deleting it removes the conversation and its messages too — not just the transcript PM searches.";
     case "pointer":
-      return "This file is indexed from a connected account or a watched folder, so only PM’s copy of the index is removed. The file itself is not touched.";
+      return "This file is indexed from a connected account or a watched folder, so only PM’s copy of the index is removed. The file itself is not touched, and PM may add it again as a new, unsorted file the next time it syncs that account or folder.";
     case "photo":
       // Two things live in the vault for a photo — the text PM read out of the image, and the image
       // itself when "keep a copy" was ticked. `Document` doesn't say which, so the wording covers

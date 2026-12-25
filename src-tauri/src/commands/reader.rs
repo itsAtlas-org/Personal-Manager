@@ -426,6 +426,22 @@ pub(crate) fn reveal_in_file_manager(path: &str) -> Result<()> {
     ))
 }
 
+/// The address "Open source" goes to: the copy PM reads the text from ([`crate::locations::fetchable`]).
+/// `documents.external_ref` is always the first copy's, and on a file kept in several places that can
+/// be the one that is gone while PM reads another. A document with no places keeps its own address.
+fn ref_to_open(conn: &rusqlite::Connection, doc_id: i64) -> Result<Option<String>> {
+    if let Some(place) = crate::locations::fetchable(conn, doc_id)? {
+        if place.external_ref.is_some() {
+            return Ok(place.external_ref);
+        }
+    }
+    Ok(conn.query_row(
+        "SELECT external_ref FROM documents WHERE id = ?1",
+        params![doc_id],
+        |r| r.get(0),
+    )?)
+}
+
 /// Open a document's source. An index-only web link (Drive/OneDrive `webViewLink`) opens in the system
 /// browser through the http(s) guard; a local-folder file path is revealed-and-selected in the OS file
 /// manager. Web links never reach the file-manager reveal and local paths never reach `open::that`.
@@ -433,15 +449,11 @@ pub(crate) fn reveal_in_file_manager(path: &str) -> Result<()> {
 /// blocking pool, as `open_url`'s does: a launcher can wait until what it started quits.
 #[tauri::command]
 pub async fn open_source(app: AppHandle, state: State<'_, AppState>, doc_id: i64) -> Result<()> {
-    let external_ref: Option<String> = {
+    let refr = {
         let conn = state.conn()?;
-        conn.query_row(
-            "SELECT external_ref FROM documents WHERE id = ?1",
-            params![doc_id],
-            |r| r.get(0),
-        )?
+        ref_to_open(&conn, doc_id)?
     };
-    let refr = external_ref.ok_or_else(|| Error::Other("This item has no source link.".into()))?;
+    let refr = refr.ok_or_else(|| Error::Other("This item has no source link.".into()))?;
     let kind = classify_source_ref(&refr);
     if kind == SourceRefKind::LocalPath {
         // L-5 defense-in-depth: this path comes from the document row (populated by the
@@ -566,6 +578,59 @@ mod reader_tests {
             std::fs::canonicalize(dir.path().join("screenshot.png")).unwrap()
         );
         assert_eq!(mime, "image/png");
+    }
+
+    #[test]
+    fn open_source_goes_to_the_copy_that_is_still_there() {
+        use crate::index_only::SourceState;
+        let key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), key).unwrap();
+        conn.execute(
+            "INSERT INTO documents (vault_path, title, content_hash, project, source_type, \
+                 source_id, source_state, external_ref) \
+             VALUES ('idx://gdrive:a@example.com:F1', 'T', 'h', 'Unsorted', 'index_only', \
+                 'gdrive:a@example.com:F1', 'ok', 'https://drive.example/first')",
+            [],
+        )
+        .unwrap();
+        let doc = conn.last_insert_rowid();
+        // No places recorded: the document's own address.
+        assert_eq!(
+            super::ref_to_open(&conn, doc).unwrap().as_deref(),
+            Some("https://drive.example/first")
+        );
+        let place = |id: &str, link: &str, state| crate::locations::Location {
+            source_id: id.into(),
+            state,
+            external_ref: Some(link.into()),
+            source_modified_at: None,
+            source_content_hash: None,
+            source_parent_folder_id: None,
+            source_parent_folder_name: None,
+            source_folder_path: None,
+            anchor: false,
+        };
+        let first = "gdrive:a@example.com:F1";
+        for p in [
+            place(first, "https://drive.example/first", SourceState::Ok),
+            place(
+                "gdrive:swm:R:F1",
+                "https://drive.example/second",
+                SourceState::Ok,
+            ),
+        ] {
+            crate::locations::record(&conn, doc, &p).unwrap();
+        }
+        let opens = || super::ref_to_open(&conn, doc).unwrap();
+        assert_eq!(opens().as_deref(), Some("https://drive.example/first"));
+
+        // The first copy is gone. PM reads the second, so that is the one to open.
+        crate::locations::set_state(&conn, first, SourceState::SourceMissing).unwrap();
+        assert_eq!(opens().as_deref(), Some("https://drive.example/second"));
+        // Every copy is gone: the first one's address, as before.
+        crate::locations::set_state(&conn, "gdrive:swm:R:F1", SourceState::SourceMissing).unwrap();
+        assert_eq!(opens().as_deref(), Some("https://drive.example/first"));
     }
 
     #[test]

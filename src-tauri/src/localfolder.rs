@@ -2385,7 +2385,7 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
                         &mut issues,
                         &mut issues_truncated,
                         &name,
-                        "No extractable text (unsupported or empty file)",
+                        crate::ingest::no_text_reason(&name),
                     );
                 }
                 PresentOutcome::Failed(reason) => {
@@ -2635,7 +2635,12 @@ async fn reconcile_present_file(
         )
     });
     if needs_body {
-        let built = build_local_pointer(app, file, &hash, current_iso.clone()).await;
+        // A HEIC or a WebP is refused outright where another photo comes back empty. Both are a photo
+        // left out, not a file that couldn't be read: that keeps the whole folder marked as failed.
+        let built = match build_local_pointer(app, file, &hash, current_iso.clone()).await {
+            Err(e) if crate::cloud_sync::is_refused_photo(&path_str, &e) => Ok(None),
+            built => built,
+        };
         match body_step(built, known.is_none(), || holds_its_id(file, root)) {
             BodyStep::Done(outcome) => Ok(outcome),
             BodyStep::Apply(input) => {

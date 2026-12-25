@@ -27,6 +27,12 @@ interface Props {
    * unchanged "Ask anything…" is the one remaining reason to believe it was.
    */
   busy?: boolean;
+  /**
+   * The queue stopped because a message didn't send (`SendQueue.stalled`). Enter still queues, but
+   * it also starts the queue again from the message that is waiting first, so the box says that; and
+   * a full queue won't clear by itself, so the box doesn't tell anyone to wait for it.
+   */
+  stalled?: boolean;
   onSend: (text: string) => void;
   /** Compact chat tool anchored at the FAR LEFT of the row (the context meter) — it and the
    *  matching {@link rightTools} bracket the input·send cluster so the input stays visually
@@ -36,7 +42,7 @@ interface Props {
   rightTools?: ReactNode;
 }
 
-export function Composer({ disabled, busy, onSend, leftTools, rightTools }: Props) {
+export function Composer({ disabled, busy, stalled, onSend, leftTools, rightTools }: Props) {
   const [text, setText] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -263,15 +269,19 @@ export function Composer({ disabled, busy, onSend, leftTools, rightTools }: Prop
             rows={1}
             placeholder={
               disabled
-                ? "Waiting for the queue to clear…"
-                : busy
-                  ? "Queue a message…  (Enter to queue, @ for a tag or milestone)"
-                  : "Ask anything…  (Enter to send, @ for a tag or milestone)"
+                ? stalled
+                  ? "The queue has stopped. Start it again or remove a message above."
+                  : "Waiting for the queue to clear…"
+                : stalled && !busy
+                  ? "Queue a message…  (Enter sends the waiting ones first)"
+                  : busy
+                    ? "Queue a message…  (Enter to queue, @ for a tag or milestone)"
+                    : "Ask anything…  (Enter to send, @ for a tag or milestone)"
             }
             className="flex-1 px-4 py-2"
           />
           <Button variant="primary" size="lg" onClick={submit} disabled={disabled || !text.trim()}>
-            {busy ? "Queue" : "Send"}
+            {busy || stalled ? "Queue" : "Send"}
           </Button>
         </div>
 

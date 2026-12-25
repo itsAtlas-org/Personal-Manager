@@ -181,6 +181,24 @@ describe("VaultCard, when a change is over", () => {
   });
 });
 
+describe("VaultCard, what is encrypted", () => {
+  const line = async () => (await screen.findByText(/This vault is/)).textContent;
+
+  it("says the Markdown files are readable on a vault that is private to this device", async () => {
+    vaultStatus.mockResolvedValue(status({ mode: "device", markdown_encrypted: false }));
+    render(<VaultCard />);
+    const said = await line();
+    expect(said).toContain("private to this device. PM’s database is encrypted.");
+    expect(said).toMatch(/documents and chats are not, so any tool can read them/);
+  });
+
+  it("says they are encrypted too on a vault that encrypts them", async () => {
+    vaultStatus.mockResolvedValue(status());
+    render(<VaultCard />);
+    expect(await line()).toMatch(/database is encrypted\. So are the Markdown files/);
+  });
+});
+
 describe("VaultCard — the vault owner gate", () => {
   it("starts with sharing folded away", async () => {
     // #712 demoted it deliberately: sharing one vault between accounts on one PC is niche, and it

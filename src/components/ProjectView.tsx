@@ -682,6 +682,7 @@ export function ProjectView({
             // `sending` drives the WORDING instead: Enter queues rather than sends mid-answer.
             disabled={chat.queue.full}
             busy={chat.sending}
+            stalled={chat.queue.stalled}
             onSend={(text) => chat.queue.enqueue(text)}
             leftTools={
               <div className="flex items-center gap-2">

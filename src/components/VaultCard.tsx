@@ -188,7 +188,10 @@ export function VaultCard() {
           <span className="font-medium text-ink3">
             {shareable ? "shareable (passphrase-protected)" : "private to this device"}
           </span>
-          {shareable && status.markdown_encrypted ? ", with Markdown encrypted at rest" : ""}.
+          . PM&rsquo;s database is encrypted.{" "}
+          {status.markdown_encrypted
+            ? "So are the Markdown files of your documents and chats."
+            : "The Markdown files of your documents and chats are not, so any tool can read them."}
         </p>
       )}
 

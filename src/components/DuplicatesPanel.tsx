@@ -118,7 +118,9 @@ function SideCard({
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
         {sourceFacts(doc).map((fact) => (
           <Fragment key={fact.key}>
-            <dt className="text-ink4">{fact.label}</dt>
+            <dt className="text-ink4" title={fact.note}>
+              {fact.label}
+            </dt>
             <dd className={`break-words ${fact.known ? "text-ink2" : "text-ink4"}`}>
               {fact.value}
             </dd>

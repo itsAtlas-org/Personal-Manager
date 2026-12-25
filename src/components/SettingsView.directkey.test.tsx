@@ -230,7 +230,9 @@ describe("the line about sharing a vault with another account", () => {
       desktop.is = os;
       await mount(closed());
       expect(screen.queryByText(line)).toBeNull();
-      expect(screen.getByText(/one encrypted store on this device/)).toBeTruthy();
+      expect(
+        screen.getByText(/s database \(projects, notes, chats, the search index\)/),
+      ).toBeTruthy();
     },
   );
 });

@@ -31,7 +31,7 @@ import { IcsFeedSubscription } from "./IcsFeedSubscription";
  * "Add another account" flow); grouping by provider gives them one obvious home.
  *
  * Calendar subscriptions (zero-auth iCal) are provider-agnostic, so they get their own section at the
- * bottom. Every connection is **independently opt-in and removable** — set up a provider's client and
+ * bottom. Every connection is **made and removed on its own** — set up a provider's client and
  * connect nothing, subscribe to a calendar URL only, connect Drive only; nothing cascades.
  */
 export function ConnectorsSettings({
@@ -48,8 +48,9 @@ export function ConnectorsSettings({
         <p>
           Connect external accounts so PM can find and use what’s in them, grouped by provider. Set
           up a provider’s sign-in once and it’s shared across that provider’s services. Every
-          connection is independently opt-in and removable — nothing cascades. Credentials and
-          tokens live only in your keychain.
+          connection is made and removed on its own. When you connect a calendar account, all its
+          calendars start ticked; untick any you don’t want. Credentials and tokens live only in
+          your keychain.
         </p>
       </SectionInfo>
 
@@ -154,7 +155,7 @@ function GoogleProvider() {
     <ConnectorGroup
       title="Google"
       id={CONNECTOR_ANCHORS.google}
-      blurb="One sign-in powers Calendar, Contacts and Drive (Gmail later). Set it up once below; each calendar and account stays independently opt-in."
+      blurb="One sign-in powers Calendar, Contacts and Drive (Gmail later). Set it up once below; each account and service is connected separately."
     >
       <GoogleCredentialBlock configured={configured} onChange={onClientChange} />
       {configured && <GoogleMultiAccountHelp />}

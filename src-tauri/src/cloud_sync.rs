@@ -628,6 +628,14 @@ fn is_permanently_unindexable(err: &Error) -> bool {
         || s.contains("sidecar convert failed [unconvertible]:")
 }
 
+/// Whether the document engine answered that it can't read this photo at all.
+pub(crate) fn is_refused_photo(name: &str, err: &Error) -> bool {
+    crate::ingest::is_photo_name(name)
+        && err
+            .to_string()
+            .contains("sidecar convert failed [unconvertible]:")
+}
+
 /// Drive both cloud sync engines: the detached, single-flight, crash-resumable lifecycle around one
 /// [`run_cloud_pass`]. **My Drive / the whole drive** (on by default) uses the efficient delta cursor —
 /// the first sync enumerates everything (the slow one the UI warns about), later syncs apply only the
@@ -909,7 +917,7 @@ async fn run_cloud_pass<C: CloudDriver>(
                             &mut issues,
                             &mut issues_truncated,
                             &name,
-                            "No extractable text (unsupported file type or empty)",
+                            crate::ingest::no_text_reason(&name),
                         );
                         emit_progress::<C>(
                             app,
@@ -923,12 +931,14 @@ async fn run_cloud_pass<C: CloudDriver>(
                     }
                     Err(e) => {
                         processed += 1;
-                        record_issue(
-                            &mut issues,
-                            &mut issues_truncated,
-                            &name,
-                            &format!("Couldn't fetch from {}: {e}", C::PROVIDER_LABEL),
-                        );
+                        // The engine refuses a HEIC or a WebP outright, where another photo merely
+                        // comes back empty: the same reason, not its technical words.
+                        let reason = if is_refused_photo(&name, &e) {
+                            crate::ingest::no_text_reason(&name).to_string()
+                        } else {
+                            format!("Couldn't fetch from {}: {e}", C::PROVIDER_LABEL)
+                        };
+                        record_issue(&mut issues, &mut issues_truncated, &name, &reason);
                         // A failure this file will hit again on every future pass — a per-item
                         // revoke/removal/lock, or a body PM can never index — skips just this file
                         // (recorded as an issue, account stays healthy) instead of failing the whole
@@ -2613,6 +2623,16 @@ mod tests {
                 "{msg}",
             );
         }
+    }
+
+    #[test]
+    fn only_a_photo_the_engine_refuses_counts_as_a_photo_left_out() {
+        let refused = Error::Other("sidecar convert failed [unconvertible]: cannot handle".into());
+        let broken = Error::Other("sidecar convert failed: No module named 'markitdown'".into());
+        assert!(is_refused_photo("IMG_1.HEIC", &refused));
+        // The engine being broken is still a failure, and another file isn't a photo.
+        assert!(!is_refused_photo("IMG_1.HEIC", &broken));
+        assert!(!is_refused_photo("notes.xyz", &refused));
     }
 
     #[test]
