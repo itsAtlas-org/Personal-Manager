@@ -144,6 +144,13 @@ export class TileDesk {
     this.failure = null;
   }
 
+  /** What failed is asked for anew: whether that is still so, only a new answer can say. */
+  forgetFailures(): void {
+    for (const [key, outcome] of [...this.outcomes]) {
+      if (outcome === "failed") this.outcomes.delete(key);
+    }
+  }
+
   private remembered(key: string): Square | null {
     const data = this.kept.get(key);
     if (data) {

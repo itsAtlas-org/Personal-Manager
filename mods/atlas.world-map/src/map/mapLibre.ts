@@ -42,16 +42,20 @@ class NothingToDraw extends Error {
 
 const ADDRESS = /\/(\d+)\/(\d+)\/(\d+)$/;
 
-/** Answer the library's requests for data from the desk, and say when one failed. */
-function serve(desk: TileDesk, onFailed: () => void): void {
+/** Answer the library's requests for data from the desk. Say when one failed, and when one that had failed
+ *  is there after all. */
+function serve(desk: TileDesk, onFailed: () => void, onMended: () => void): void {
   addProtocol(SCHEME, async ({ url }, { signal }) => {
     const [z, x, y] = (ADDRESS.exec(url) ?? []).slice(1).map(Number);
-    const square = await desk.want({ z, x, y }, signal);
+    const id = { z, x, y };
+    const hadFailed = desk.outcome(id) === "failed";
+    const square = await desk.want(id, signal);
     if (square.kind === "miss") {
       if (square.why === "failed") onFailed();
       throw new NothingToDraw(`Nothing to draw: ${square.why}.`);
     }
-    return { data: square.kind === "data" ? withGround(square.data) : new ArrayBuffer(0) };
+    if (hadFailed) onMended();
+    return { data: withGround(square.kind === "data" ? square.data : new ArrayBuffer(0)) };
   });
 }
 
@@ -61,9 +65,13 @@ export const startMapLibre: StartEngine = ({ container, view, scene, calm, desk,
   const report = () => {
     if (!isOver) events.settled(map.getZoom());
   };
+  /** Everything is to be asked for again, as soon as nothing is on its way any more. */
+  let again = false;
   // The page hears of a failure at once. The library is done only when it has tried every coarser square in
-  // turn, and without a network that takes a while.
-  serve(desk, report);
+  // turn, and without a network that takes a while. It keeps what it drew instead of a failed square, also
+  // while that is out of view, and doesn't ask for the square again: so if the square turns up later, for a
+  // closer view, everything is asked for again.
+  serve(desk, report, () => (again = true));
   try {
     map = new LibreMap({
       container,
@@ -118,14 +126,15 @@ export const startMapLibre: StartEngine = ({ container, view, scene, calm, desk,
     isLost = false;
   });
 
-  // Everything asked for once more, under a new address. What is drawn stays until the answer is there. A
-  // square whose first answer is still on its way is left as it is by the library, and that answer may be
-  // from before the change: once all of them are in, everything is asked for one more time.
-  let again = false;
+  // Everything asked for once more, under a new address. What is drawn stays until the answer is there.
+  // While anything is still on its way this waits: a square that is asked for a second time meanwhile keeps
+  // both requests, and the older one, from before the change or for a coarser square, may well end last.
   const reload = () => {
     const source = isReady ? map.getSource<VectorTileSource>(DATA) : undefined;
     if (!source) return;
     again = !map.areTilesLoaded();
+    if (again) return;
+    desk.forgetFailures();
     round += 1;
     source.setTiles([dataAddress(round)]);
   };
@@ -134,21 +143,20 @@ export const startMapLibre: StartEngine = ({ container, view, scene, calm, desk,
     else report();
   });
 
+  // The furthest depends on the window, and comes out a hair off what the map then stands at.
+  const isFurthest = () => map.getZoom() <= map.getMinZoom(true) + 0.005;
   const now = (): View => {
     const { lng, lat } = map.getCenter();
     return roundView({ lng, lat, zoom: map.getZoom(), bearing: map.getBearing() });
   };
-  map.on("moveend", () => {
-    // The furthest depends on the window, and comes out a hair off what the map then stands at.
-    const isFurthest = map.getZoom() <= map.getMinZoom(true) + 0.005;
-    events.moved(now(), isFurthest);
-  });
+  map.on("moveend", () => events.moved(now(), isFurthest()));
 
   const engine: MapEngine = {
     show(next) {
       wanted = next;
       draw();
     },
+    isFurthest,
     bounds(): Bounds {
       const area = map.getBounds();
       return [area.getWest(), area.getSouth(), area.getEast(), area.getNorth()];

@@ -3,7 +3,7 @@
   "name": "World Map",
   "description": "A map of the world in PM's own colours. Stream it as you look, or keep the areas you choose on your computer. It fetches nothing until you pick one.",
   "version": "1.0.0",
-  "apiVersion": { "min": "1.2", "target": "1.2" },
+  "apiVersion": { "min": "1.1", "target": "1.1" },
   "publisher": {
     "tier": "first",
     "author": "Atlas",

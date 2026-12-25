@@ -6,7 +6,7 @@
 // each button does, and that the credit is always there.
 
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { boot, type Running } from "../frame/boot";
 import { connectPm, type TileId } from "../lib/pm";
 import {
@@ -22,7 +22,15 @@ import {
 import { PLAIN_CREDIT } from "./WorldMap";
 
 let running: Running | null = null;
+/** The person is in this page, and not in one of PM's own windows over it. */
+let isHere = true;
+beforeEach(() => {
+  isHere = true;
+  vi.spyOn(document, "hasFocus").mockImplementation(() => isHere);
+});
 afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   act(() => running?.root.unmount());
   running = null;
   cleanup();
@@ -42,12 +50,17 @@ interface Page {
 
 async function open(
   answers: Answers = {},
-  { seed, broken = false }: { seed?: Record<string, unknown>; broken?: boolean } = {},
+  {
+    seed,
+    broken = false,
+    furthest = false,
+  }: { seed?: Record<string, unknown>; broken?: boolean; furthest?: boolean } = {},
 ): Promise<Page> {
   document.body.innerHTML = '<div id="root"></div>';
   const pm = await memoryPm({ answers, seed });
   const drawing = fakeDrawing();
   drawing.isBroken = broken;
+  drawing.isFurthest = furthest;
   await act(async () => {
     const started = boot({
       doc: document,
@@ -75,8 +88,10 @@ async function open(
 
 const buttons = () =>
   screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
-/** The element the map is drawn in, which stands in for the map itself. */
+/** The element the map is drawn in, and the picture of it, which can hold the keyboard. */
 const holder = () => document.querySelector("[data-help=world-map-move]") as HTMLElement;
+const picture = () => holder().querySelector("canvas") as HTMLElement;
+const button = (name: string) => screen.getByRole("button", { name });
 const notice = () => screen.getByRole("status").textContent;
 const credit = () => document.querySelector("[data-help=world-map-credit]") as HTMLElement;
 const STREAMING = { "map.status": status({ streaming: true }) };
@@ -133,15 +148,14 @@ describe("the map", () => {
     act(() =>
       page.drawing.options().events.moved({ lng: -30, lat: 35, zoom: 12, bearing: 40 }, false),
     );
-    screen.getByRole("button", { name: "Turn north up" }).focus();
+    button("Turn north up").focus();
     await page.press("Turn north up");
-    // The button is about to go, so the keyboard goes to the map.
-    expect(document.activeElement).toBe(holder());
     expect(page.drawing.told).toEqual(["start", "closer", "further", "north"]);
     act(() =>
       page.drawing.options().events.moved({ lng: -30, lat: 35, zoom: 12, bearing: 0 }, false),
     );
     expect(screen.queryByRole("button", { name: "Turn north up" })).toBeNull();
+    expect(document.activeElement).toBe(picture());
   });
 
   it("marks a button that has reached its end, and leaves the keyboard on it", async () => {
@@ -162,6 +176,11 @@ describe("the map", () => {
     expect(document.activeElement).toBe(further);
     at(3, false);
     expect(ends()).toEqual([null, null]);
+  });
+
+  it("marks it from the start when the map opens there", async () => {
+    await open(STREAMING, { furthest: true });
+    expect(button("Further away").getAttribute("aria-disabled")).toBe("true");
   });
 
   it("opens where it was left", async () => {
@@ -258,7 +277,6 @@ describe("the one line", () => {
     await page.press("Try again");
     expect(page.drawing.told).toEqual(["start", "reload"]);
     expect(notice()).toBe("");
-    expect(document.activeElement).toBe(holder());
   });
 
   it("opens PM's window where streets are held back", async () => {
@@ -374,6 +392,24 @@ describe("the drawing", () => {
     expect(page.drawing.options()).toMatchObject({ calm: false, view });
   });
 
+  it("is made anew at once when the system's own setting changes", async () => {
+    const heard = new Set<() => void>();
+    const query = {
+      matches: false,
+      addEventListener: (_: string, listener: () => void) => heard.add(listener),
+      removeEventListener: (_: string, listener: () => void) => heard.delete(listener),
+    };
+    vi.stubGlobal("matchMedia", () => query);
+    const page = await open({ ...STREAMING, "theme.get": { vars: {}, mode: "dark" } });
+    expect(page.drawing.options().calm).toBe(false);
+    act(() => {
+      query.matches = true;
+      for (const listener of [...heard]) listener();
+    });
+    expect(page.drawing.told).toEqual(["start", "destroy", "start"]);
+    expect(page.drawing.options().calm).toBe(true);
+  });
+
   it("wears a new theme as it stands", async () => {
     const page = await open(STREAMING);
     const before = page.drawing.now();
@@ -392,17 +428,30 @@ describe("the drawing", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/^The map can't be drawn/);
     expect(screen.queryByRole("button", { name: "Closer" })).toBeNull();
     expect(screen.getByRole("alert").textContent).not.toContain("That didn't work.");
-    const button = screen.getByRole("button", { name: "Try again" });
-    button.focus();
+    const again = button("Try again");
+    again.focus();
     await page.press("Try again");
     // No better: it says so, and the button is still under the person's finger.
-    expect(screen.getByRole("alert").textContent).toContain("That didn't work.");
-    expect(document.activeElement).toBe(button);
+    const words = screen.getByText("That didn't work.");
+    expect(document.activeElement).toBe(again);
+    // The next time too, in words that are new to a screen reader.
+    await page.press("Try again");
+    expect(screen.getByText("That didn't work.")).not.toBe(words);
     page.drawing.isBroken = false;
     await page.press("Try again");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(page.drawing.told).toEqual(["start"]);
-    expect(document.activeElement).toBe(holder());
+    expect(document.activeElement).toBe(picture());
+  });
+
+  it("doesn't say that something didn't work when nobody tried anything", async () => {
+    const page = await open(STREAMING);
+    act(() => page.drawing.options().events.lost());
+    await page.press("Draw it again");
+    page.drawing.isBroken = true;
+    await page.tell("theme.changed", { vars: {}, mode: "dark", reduceMotion: true });
+    expect(screen.getByRole("alert").textContent).toMatch(/^The map can't be drawn/);
+    expect(screen.queryByText("That didn't work.")).toBeNull();
   });
 
   it("says so when the picture is lost, until it comes back or is drawn again", async () => {
@@ -423,5 +472,92 @@ describe("the drawing", () => {
     await page.tell("theme.changed", { vars: {}, mode: "dark", reduceMotion: true });
     expect(page.drawing.told).toEqual(["start", "destroy", "start"]);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+// A keyboard on something that goes away is on nothing at all: the arrow keys do nothing, and the next Tab
+// starts from the top.
+describe("the keyboard", () => {
+  const CALM = { vars: {}, mode: "dark", reduceMotion: true };
+
+  it.each<[string, Answers, (page: Page) => Promise<void>]>([
+    ["Stream the map", {}, async () => undefined],
+    ["Map data", STREAMING, async () => undefined],
+    ["Try again", { ...STREAMING, "map.tile": refuse("MOD-2001") }, (page) => rest(page, IN_VIEW)],
+    ["Draw it again", STREAMING, async (page) => act(() => page.drawing.options().events.lost())],
+  ])("goes from %s to the map when that button goes", async (name, answers, before) => {
+    const page = await open(answers);
+    await before(page);
+    const held = button(name);
+    held.focus();
+    if (name === "Try again") await page.press(name);
+    else if (name === "Draw it again") act(() => page.drawing.options().events.back());
+    else {
+      // The person changed what there is to draw from, in PM's window.
+      page.pm.answer("map.status", status({ streaming: name === "Stream the map" }));
+      await page.tell("map.changed");
+    }
+    expect(held.isConnected).toBe(false);
+    expect(document.activeElement).toBe(picture());
+  });
+
+  it("goes to the map when PM's window doesn't open and the line loses its button", async () => {
+    const page = await open({
+      "map.status": status({ areas: [area()] }),
+      "map.tile": { status: "unavailable" },
+      "ui.openMapData": refuse("MOD-9001"),
+    });
+    await rest(page, IN_VIEW);
+    button("Get this part").focus();
+    await page.press("Get this part");
+    expect(notice()).toMatch(/^PM couldn't open/);
+    expect(document.activeElement).toBe(picture());
+  });
+
+  it("stays where it is when something else goes", async () => {
+    const page = await open(STREAMING);
+    act(() => page.drawing.options().events.lost());
+    button("Map data").focus();
+    act(() => page.drawing.options().events.back());
+    expect(document.activeElement).toBe(button("Map data"));
+    // And whoever has it nowhere, using the mouse, isn't given it.
+    button("Map data").blur();
+    act(() => page.drawing.options().events.lost());
+    act(() => page.drawing.options().events.back());
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("stays on the map when that starts afresh, and isn't put there otherwise", async () => {
+    const page = await open(STREAMING);
+    await page.tell("theme.changed", CALM);
+    expect(document.activeElement).toBe(document.body);
+    picture().focus();
+    const before = picture();
+    await page.tell("theme.changed", { ...CALM, reduceMotion: false });
+    expect(picture()).not.toBe(before);
+    expect(document.activeElement).toBe(picture());
+  });
+
+  it("is never taken out of PM's own window, and is on the map once the person is back", async () => {
+    const page = await open(STREAMING);
+    picture().focus();
+    // Reduced motion is switched in PM's Settings, over this page.
+    isHere = false;
+    await page.tell("theme.changed", CALM);
+    expect(document.activeElement).toBe(document.body);
+    isHere = true;
+    fireEvent.focus(window);
+    expect(document.activeElement).toBe(picture());
+    // Only that once.
+    picture().blur();
+    fireEvent.focus(window);
+    expect(document.activeElement).toBe(document.body);
+    // And not when they come back to a button.
+    picture().focus();
+    isHere = false;
+    await page.tell("theme.changed", { ...CALM, reduceMotion: false });
+    button("Map data").focus();
+    fireEvent.focus(window);
+    expect(document.activeElement).toBe(button("Map data"));
   });
 });

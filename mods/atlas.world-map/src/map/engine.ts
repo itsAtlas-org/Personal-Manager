@@ -34,6 +34,8 @@ export interface EngineOptions {
 export interface MapEngine {
   /** Draw this from now on. */
   show(scene: Scene): void;
+  /** The map is as far away as this window lets it go. */
+  isFurthest(): boolean;
   /** What is in view, a little more than that when the map is turned. */
   bounds(): Bounds;
   /** One step closer (1) or further away (-1). */
@@ -41,7 +43,7 @@ export interface MapEngine {
   faceNorth(): void;
   /** Put the keyboard on the map. */
   focus(): void;
-  /** Ask the desk for everything in view again. */
+  /** Ask the desk for everything in view again, once nothing is on its way any more. */
   reload(): void;
   destroy(): void;
 }
