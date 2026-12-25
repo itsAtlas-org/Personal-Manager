@@ -896,6 +896,20 @@ export interface TagSummary {
   documents: number;
 }
 
+/** A milestone as the `@` menu offers it (`milestones::mentions`, which owns what `name` is). */
+export interface MilestoneMention {
+  id: number;
+  /** What goes after the `@`: the title, or `title (project)` where the title alone is not enough. */
+  name: string;
+  /** `title (project)`, which reaches it whether or not the menu needs that form just now. */
+  qualified: string;
+  title: string;
+  project: string;
+  done: boolean;
+  /** Finished, or its project is archived: listed after everything else. */
+  set_aside: boolean;
+}
+
 export interface Document {
   id: number;
   title: string;

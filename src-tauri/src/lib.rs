@@ -2199,6 +2199,7 @@ pub fn run() {
             commands::discard_tag_proposals,
             commands::commit_retag,
             commands::list_tags,
+            commands::list_milestone_mentions,
             commands::review_queue,
             commands::review_queue_count,
             commands::cached_proposals,

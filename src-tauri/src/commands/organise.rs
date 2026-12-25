@@ -32,6 +32,16 @@ pub fn list_tags(state: State<'_, AppState>) -> Result<Vec<crate::tags::TagSumma
     crate::tags::list_all(&conn)
 }
 
+/// Every milestone as the composer's `@` menu offers it, beside the tags.
+#[tauri::command]
+pub fn list_milestone_mentions(
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::milestones::mentions::MilestoneMention>> {
+    let conn = state.conn()?;
+    let today = crate::clock::today_sql_in(super::resolve_zone(&conn));
+    crate::milestones::mentions::list(&conn, &today)
+}
+
 /// Distinct project labels across all documents — feeds the review project picker
 /// and biases the AI proposal toward projects that already exist.
 #[tauri::command]

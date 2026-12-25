@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const ipc = vi.hoisted(() => ({
   listTags: vi.fn(async () => []),
+  listMilestoneMentions: vi.fn(async () => []),
   answerFeedback: vi.fn(async () => ({ rating: null })),
   rateAnswer: vi.fn(async () => {}),
   recordCitationClick: vi.fn(async () => {}),
