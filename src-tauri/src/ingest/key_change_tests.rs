@@ -323,16 +323,33 @@ fn import(state: &AppState, path: &Path) -> Result<Document> {
 }
 
 /// `run` for each of `these` and each kind of change, every one of them tried before the test fails.
-fn with_every_change<T: Copy + std::fmt::Debug>(these: &[T], run: impl Fn(T, Change)) {
-    let every = CHANGES
-        .into_iter()
-        .flat_map(|change| these.iter().map(move |this| (*this, change)));
-    let went_wrong: Vec<_> = every
-        .filter(|(this, change)| {
-            let one = std::panic::AssertUnwindSafe(|| run(*this, *change));
-            std::panic::catch_unwind(one).is_err()
-        })
-        .collect();
+///
+/// The kinds go side by side: most of the time goes to PM's own flushes and to deriving a backup's key. Each
+/// has a vault of its own, and what a test sets for a moment (`EACH_MOMENT`) is kept by thread.
+fn with_every_change<T: Copy + std::fmt::Debug + Sync>(
+    these: &[T],
+    run: impl Fn(T, Change) + Sync,
+) {
+    let run = &run;
+    let went_wrong: Vec<_> = std::thread::scope(|scope| {
+        let kinds = CHANGES.map(|change| {
+            scope.spawn(move || {
+                let failed = |this: &&T| {
+                    let one = std::panic::AssertUnwindSafe(|| run(**this, change));
+                    std::panic::catch_unwind(one).is_err()
+                };
+                let failed: Vec<_> = these.iter().filter(failed).collect();
+                failed
+                    .into_iter()
+                    .map(|this| format!("{this:?} {change:?}"))
+                    .collect::<Vec<_>>()
+            })
+        });
+        kinds
+            .into_iter()
+            .flat_map(|kind| kind.join().unwrap())
+            .collect()
+    });
     assert!(went_wrong.is_empty(), "{went_wrong:?}");
 }
 
