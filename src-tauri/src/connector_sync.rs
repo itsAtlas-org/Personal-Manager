@@ -328,16 +328,27 @@ where
         rerun: false,
     };
     let mut result;
+    let mut vault;
     loop {
-        // The crash-resume marker, rewritten per pass. A run can now sweep several targets in turn,
-        // and resuming the one that was actually interrupted beats resuming one that already
-        // finished. Only the pass in flight is durable: the rest of the queue lives in memory, so a
-        // crash still loses what was merely waiting — the same exposure the old single marker had.
-        if let Ok(conn) = st.conn() {
-            let marker = serde_json::to_string(&req.target).unwrap_or_else(|_| "null".to_string());
-            let _ = db::set_setting(&conn, pending_key, &marker);
-        }
-        result = pass(req.clone()).await;
+        // Each pass is of the vault that is open when it begins, and ends with it: what it has listed
+        // belongs to that vault's connections, and the cursor it would move is where that vault got to.
+        // A request that came in since is of the vault that is open now, and is still done.
+        vault = st.store_epoch();
+        result = st
+            .sync_in_one_vault(async {
+                // The crash-resume marker, rewritten per pass. A run can now sweep several targets in
+                // turn, and resuming the one that was actually interrupted beats resuming one that
+                // already finished. Only the pass in flight is durable: the rest of the queue lives in
+                // memory, so a crash still loses what was merely waiting — the same exposure the old
+                // single marker had.
+                if let Ok(conn) = st.conn() {
+                    let marker =
+                        serde_json::to_string(&req.target).unwrap_or_else(|_| "null".to_string());
+                    let _ = db::set_setting(&conn, pending_key, &marker);
+                }
+                pass(req.clone()).await
+            })
+            .await;
         let stopped = cancel.load(Ordering::SeqCst);
         // The guard drains the queue and clears `running` under one lock, so a request landing
         // exactly as we finish isn't lost to a race against clearing `running`.
@@ -352,10 +363,13 @@ where
         }
     }
 
-    // Clean exit (finished or stopped): drop the crash-resume marker so launch doesn't re-run it.
+    // Clean exit (finished or stopped): drop the crash-resume marker so launch doesn't re-run it. Another
+    // vault's marker, if that is open by now, is about a sync of its own.
     {
         if let Ok(conn) = st.conn() {
-            let _ = db::delete_setting(&conn, pending_key);
+            if st.store_epoch() == vault {
+                let _ = db::delete_setting(&conn, pending_key);
+            }
         }
     }
     // The run is over — announce it once, however it ended. Deliberately before the `result` is
@@ -540,6 +554,20 @@ fn flush_manifest(app: &AppHandle) -> Result<()> {
     if let Err(e) = index_only::write_synced(&conn, &vault_root, &cipher) {
         index_only::mark_manifest_stale(&conn);
         return Err(e);
+    }
+    Ok(())
+}
+
+/// At the end of a pass: write the manifest if something other than an applied item left it behind, such
+/// as files found again after a reconnect, or a shared drive that was lost. Left to the next start, it
+/// would by then outrank what another computer sharing the vault wrote in the meantime. A write that
+/// fails is only logged: the note stays, and the next pass or start tries again.
+pub fn settle_manifest(app: &AppHandle) -> Result<()> {
+    let behind = index_only::manifest_is_stale(&*app.state::<AppState>().conn()?);
+    if behind {
+        if let Err(e) = flush_manifest(app) {
+            eprintln!("index_only: the manifest is still behind after a sync ({e})");
+        }
     }
     Ok(())
 }

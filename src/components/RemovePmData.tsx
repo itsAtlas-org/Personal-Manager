@@ -26,13 +26,16 @@ import { useEffect, useRef, useState } from "react";
 import { exit } from "@tauri-apps/plugin-process";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  checkWipe,
   confirmWipeIdentity,
   destroyBriefingWindow,
   destroyCalendarWindow,
   launchUninstaller,
+  listOldVaults,
   revealAppInFinder,
   wipePmData,
 } from "../lib/ipc";
+import { beforeLosingText, closeEditor } from "../lib/docEditor/shown";
 import { formatBytes } from "../lib/format";
 import { GOOGLE_PERMISSIONS_URL } from "../lib/googleGrantNote";
 import { beginTeardown } from "../lib/teardown";
@@ -147,6 +150,21 @@ export function RemovePmData({ biometricAvailable }: Props) {
   // exactly once.
   const [uninstallHint, setUninstallHint] = useState<string | null>(null);
   const finishingRef = useRef(false);
+  // What the erase leaves on purpose, said before anything is ticked and not only afterwards. It names each
+  // folder at the end as well, whatever comes of this.
+  const [oldVaults, setOldVaults] = useState<{ count: number; bytes: number } | null>(null);
+  const choosing = stage === "select";
+  useEffect(() => {
+    if (!choosing) return;
+    listOldVaults()
+      .then((all) =>
+        setOldVaults({
+          count: all.length,
+          bytes: all.reduce((sum, vault) => sum + vault.size_bytes, 0),
+        }),
+      )
+      .catch(() => setOldVaults(null));
+  }, [choosing]);
 
   const anySelected = sel.regenerable || sel.vaultAndDb || sel.keychain || sel.localStorage;
   const selectedItems = ITEMS.filter((i) => sel[i.key]);
@@ -222,8 +240,8 @@ export function RemovePmData({ biometricAvailable }: Props) {
     setError(null);
     // Whether the irreversible frontend prologue below has run. Declared OUT here, not in the `try`,
     // because the `catch` is the only place that reads it — a `try`-scoped `let` is not in scope
-    // there. `wipePmData` can still REFUSE after the prologue — a backup in flight, or a database
-    // file held open by antivirus — and both refusals say "Nothing was deleted", which is true of
+    // there. `wipePmData` can still REFUSE after the prologue — a backup started since `checkWipe`, or
+    // a database file held open by antivirus — and both refusals say "Nothing was deleted", true of
     // the BACKEND and false of this window: the preferences are already cleared, the theme provider
     // is latched off and the briefing window is destroyed until restart. Dropping back to the
     // type-to-confirm gate then invited a retry in an app that silently no longer works properly.
@@ -231,6 +249,8 @@ export function RemovePmData({ biometricAvailable }: Props) {
     // the honest fix is to stop describing the result as a clean no-op.
     let prologueRan = false;
     try {
+      // Whatever stands in the way now is said before anything is touched.
+      await checkWipe(sel);
       // Clear the webview's own store FIRST, before the backend removes the OS-level store behind
       // it. The order matters on macOS: `~/Library/WebKit/<id>` is a live WKWebView store, and
       // emptying it in here leaves nothing for the webview to flush back over the top of the
@@ -288,6 +308,9 @@ export function RemovePmData({ biometricAvailable }: Props) {
           localStorage: sel.localStorage,
         });
       }
+      // What was typed was let go before this began, and its vault may be gone: closing PM from here
+      // must not ask about it again.
+      closeEditor();
       setReport(rep);
       setStage("done");
     } catch (e) {
@@ -433,6 +456,10 @@ export function RemovePmData({ biometricAvailable }: Props) {
               Removing your saved keys also removes the vault &amp; database — the database&apos;s
               only key lives in the keychain, so the store can&apos;t be kept without it. Both are
               permanent.
+              {oldVaults && oldVaults.count > 0
+                ? " Nothing can open the database of an old vault or copy without a passphrase after " +
+                  "that either."
+                : ""}
             </Callout>
           )}
 
@@ -444,6 +471,15 @@ export function RemovePmData({ biometricAvailable }: Props) {
               Google Drive backups live outside PM — delete those yourself at the destination if you
               want them gone.
             </p>
+            {oldVaults && oldVaults.count > 0 && (
+              <p className="mt-2 text-xs text-ink4">
+                <span className="font-medium text-ink3">Old vaults and copies</span> aren&apos;t
+                removed here either. PM keeps {oldVaults.count} on this computer (
+                {formatBytes(oldVaults.bytes)}). If you want {oldVaults.count === 1 ? "it" : "them"}{" "}
+                gone too, first go to Settings → Storage and delete{" "}
+                {oldVaults.count === 1 ? "it" : "them"} there.
+              </p>
+            )}
           </div>
 
           {error && <p className="mt-2 text-xs text-st-due">{error}</p>}
@@ -533,7 +569,7 @@ export function RemovePmData({ biometricAvailable }: Props) {
             <Button
               variant="danger"
               disabled={confirmText !== CONFIRM_PHRASE}
-              onClick={() => void runWipe()}
+              onClick={() => beforeLosingText("restart", () => void runWipe())}
             >
               Delete PM data
             </Button>

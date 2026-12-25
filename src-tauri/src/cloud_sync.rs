@@ -28,6 +28,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{Error, Result};
+use crate::vault::hold::spawn_blocking;
 use crate::{connector_sync, db, drive, index_only, onedrive, AppState};
 
 // --- unified report / progress types (shared by both cloud connectors) ---------------------------
@@ -122,6 +123,9 @@ struct AccountWork<Item> {
     /// the cursor past changes a failed gather never saw. Distinct from `coverage_incomplete`, which
     /// is a *successful* but truncated pass.
     gather_failed: bool,
+    /// What phase 1 has to tell the person about one part of the account (a shared drive it can't open
+    /// any more), while the rest of it syncs as usual.
+    notes: Vec<CloudSyncIssue>,
 }
 
 /// The phase-2 resolution of one gathered work item: either a no-op to skip (a changes-feed entry that
@@ -185,6 +189,16 @@ trait CloudDriver: Send + Sync + Clone {
     /// The stored item state for a source id (drives the reducer + the `known` change mapping).
     fn read_item_state(conn: &Connection, source_id: &str)
         -> Result<Option<index_only::ItemState>>;
+    /// Whether `email` still reaches the place at `source_id`: an account disconnected, or a drive
+    /// unticked, while a pass is running has just had its files marked unreachable, and the items this
+    /// pass gathered before that must not mark them reachable again.
+    fn still_reached(conn: &Connection, email: &str, _source_id: &str) -> Result<bool> {
+        Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM connector_sources WHERE id = ?1)",
+            [format!("{}:{email}", Self::SOURCE_KIND)],
+            |r| r.get(0),
+        )?)
+    }
     /// Flag an account `error` (whole-account auth failure — its cursor is left unadvanced).
     fn set_error_state(conn: &Connection, email: &str) -> Result<()>;
     /// Persist the pass for one account: commit (cursor advance + `ok`) when clean, or flag `error`
@@ -364,7 +378,9 @@ fn emit_run_finished<C: CloudDriver>(app: &AppHandle) {
 
 /// True if the running sync has been asked to stop.
 fn sync_cancelled<C: CloudDriver>(app: &AppHandle) -> bool {
-    C::cancel_flag(app.state::<AppState>().inner()).load(Ordering::SeqCst)
+    let state = app.state::<AppState>();
+    // A pass whose vault has gone has nothing to do any more either.
+    C::cancel_flag(state.inner()).load(Ordering::SeqCst) || state.check_begun_here().is_err()
 }
 
 /// How one item's phase-2 processing ended.
@@ -625,6 +641,14 @@ fn is_permanently_unindexable(err: &Error) -> bool {
         || s.contains("sidecar convert failed [unconvertible]:")
 }
 
+/// Whether the document engine answered that it can't read this photo at all.
+pub(crate) fn is_refused_photo(name: &str, err: &Error) -> bool {
+    crate::ingest::is_photo_name(name)
+        && err
+            .to_string()
+            .contains("sidecar convert failed [unconvertible]:")
+}
+
 /// Drive both cloud sync engines: the detached, single-flight, crash-resumable lifecycle around one
 /// [`run_cloud_pass`]. **My Drive / the whole drive** (on by default) uses the efficient delta cursor —
 /// the first sync enumerates everything (the slow one the UI warns about), later syncs apply only the
@@ -777,7 +801,7 @@ async fn run_cloud_pass<C: CloudDriver>(
                 None,
             );
             let app2 = app.clone();
-            if let Ok(Ok(dirtied)) = tokio::task::spawn_blocking(move || {
+            if let Ok(Ok(dirtied)) = spawn_blocking(move || {
                 connector_sync::apply_connector_actions(&app2, &actions, None)
             })
             .await
@@ -801,10 +825,15 @@ async fn run_cloud_pass<C: CloudDriver>(
             issues.push(CloudSyncIssue {
                 name: w.email.clone(),
                 reason: "Only part of this account could be listed this sync. Nothing was \
-                         removed; the rest is picked up on the next sync."
+                         removed, and PM tries the rest again at the next sync. If this keeps \
+                         coming back, a folder you chose may be gone: choose your folders again \
+                         in Connectors."
                     .to_string(),
             });
         }
+
+        // Beside the coverage note, and past the per-file cap for the same reason.
+        issues.extend(w.notes.iter().cloned());
 
         for item in &w.items {
             // Stop requested mid-account? Halt after the current file — already-indexed files stay.
@@ -855,6 +884,13 @@ async fn run_cloud_pass<C: CloudDriver>(
             // manifest carries no source facts, so dirtying it here would rewrite and re-encrypt the
             // whole mirror every idle pass for a change it does not even hold.
             if let Some(f) = file {
+                {
+                    let state = app.state::<AppState>();
+                    let conn = state.conn()?;
+                    if C::still_reached(&conn, &w.email, &source_id)? {
+                        crate::locations::seen_at(&conn, &source_id)?;
+                    }
+                }
                 let facts = driver
                     .refresh_facts(&w.token_key, f, &stored_folder, &mut folder_cache)
                     .await;
@@ -906,7 +942,7 @@ async fn run_cloud_pass<C: CloudDriver>(
                             &mut issues,
                             &mut issues_truncated,
                             &name,
-                            "No extractable text (unsupported file type or empty)",
+                            crate::ingest::no_text_reason(&name),
                         );
                         emit_progress::<C>(
                             app,
@@ -920,12 +956,14 @@ async fn run_cloud_pass<C: CloudDriver>(
                     }
                     Err(e) => {
                         processed += 1;
-                        record_issue(
-                            &mut issues,
-                            &mut issues_truncated,
-                            &name,
-                            &format!("Couldn't fetch from {}: {e}", C::PROVIDER_LABEL),
-                        );
+                        // The engine refuses a HEIC or a WebP outright, where another photo merely
+                        // comes back empty: the same reason, not its technical words.
+                        let reason = if is_refused_photo(&name, &e) {
+                            crate::ingest::no_text_reason(&name).to_string()
+                        } else {
+                            format!("Couldn't fetch from {}: {e}", C::PROVIDER_LABEL)
+                        };
+                        record_issue(&mut issues, &mut issues_truncated, &name, &reason);
                         // A failure this file will hit again on every future pass — a per-item
                         // revoke/removal/lock, or a body PM can never index — skips just this file
                         // (recorded as an issue, account stays healthy) instead of failing the whole
@@ -958,7 +996,7 @@ async fn run_cloud_pass<C: CloudDriver>(
             };
 
             let app2 = app.clone();
-            let apply = tokio::task::spawn_blocking(move || {
+            let apply = spawn_blocking(move || {
                 connector_sync::apply_connector_actions(&app2, &actions, fetched)
             })
             .await
@@ -1024,6 +1062,7 @@ async fn run_cloud_pass<C: CloudDriver>(
     // Persist the tail of the batched manifest — reached on a normal finish AND on a Stop that broke the
     // loop. A hard `?` bail earlier is covered by the flusher's Drop (bounded to < MANIFEST_FLUSH_EVERY).
     manifest_flush.flush()?;
+    connector_sync::settle_manifest(app)?;
 
     let report = CloudSyncReport {
         indexed: counts.indexed,
@@ -1236,7 +1275,7 @@ fn drive_reconciled(r: index_only::ReconcileItem<drive::DriveFile>) -> DriveItem
 /// file we simply didn't reach must never be read as absent (F-30).
 fn drive_baseline_items(
     files: Vec<drive::DriveFile>,
-    known: std::collections::HashSet<String>,
+    known: impl Into<index_only::Known>,
     truncated: bool,
     source_id_of: impl Fn(&str) -> String,
 ) -> Vec<DriveItem> {
@@ -1300,12 +1339,10 @@ async fn gather_shared_folders(
         files.extend(root_files);
         truncated |= rt;
     }
-    let known: std::collections::HashSet<String> = {
+    let known = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        drive::known_shared_source_ids(&conn, drive_id)?
-            .into_iter()
-            .collect()
+        drive::known_shared(&conn, drive_id)?
     };
     let items = drive_baseline_items(files, known, truncated, |file_id| {
         drive::shared_source_id(drive_id, file_id)
@@ -1335,12 +1372,10 @@ async fn gather_my_drive_folders(
         files.extend(root_files);
         truncated |= rt;
     }
-    let known: std::collections::HashSet<String> = {
+    let known = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        drive::known_my_drive_source_ids(&conn, email)?
-            .into_iter()
-            .collect()
+        drive::known_my_drive(&conn, email)?
     };
     let items = drive_baseline_items(files, known, truncated, |file_id| {
         drive::source_id_for(email, file_id)
@@ -1358,7 +1393,7 @@ async fn gather_my_drive_folders(
 /// because a partial re-list can't be baselined — the next sync re-enumerates from scratch (F-30).
 ///
 /// Shared-with-me files are deliberately out of both sides of the diff: `enumerate_drive` filters
-/// `sharedWithMe = false` and `known_my_drive_source_ids` matches only the `gdrive:<email>:` prefix,
+/// `sharedWithMe = false` and `drive::known_my_drive` matches only the `gdrive:<email>:` prefix,
 /// while that corpus lives under `gdrive:swm:<rootId>:` and reconciles per root in
 /// [`gather_shared_with_me`]. Do NOT union the two known sets.
 ///
@@ -1377,12 +1412,10 @@ async fn baseline_my_drive(
 ) -> Result<(Vec<DriveItem>, Option<String>, bool)> {
     let (files, truncated) = drive::enumerate_drive(token_key, cancel).await?;
     let cursor = drive::start_page_token(token_key, None).await?;
-    let known: std::collections::HashSet<String> = {
+    let known = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        drive::known_my_drive_source_ids(&conn, email)?
-            .into_iter()
-            .collect()
+        drive::known_my_drive(&conn, email)?
     };
     let items = drive_baseline_items(files, known, truncated, |file_id| {
         drive::source_id_for(email, file_id)
@@ -1405,7 +1438,7 @@ async fn gather_shared_whole(
     let cursor = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        drive::get_shared_cursor(&conn, email, drive_id)?
+        drive::resume_shared_cursor(&conn, email, drive_id)?
     };
 
     // First sync / 410 reset: the whole drive re-enumerated and reconciled against what is already
@@ -1422,12 +1455,10 @@ async fn gather_shared_whole(
         let (files, truncated) =
             drive::enumerate_shared(token_key, drive_id, None, &[], cancel).await?;
         let new_cursor = drive::start_page_token(token_key, Some(drive_id)).await?;
-        let known: std::collections::HashSet<String> = {
+        let known = {
             let state = app.state::<AppState>();
             let conn = state.conn()?;
-            drive::known_shared_source_ids(&conn, drive_id)?
-                .into_iter()
-                .collect()
+            drive::known_shared(&conn, drive_id)?
         };
         let items = drive_baseline_items(files, known, truncated, |file_id| {
             drive::shared_source_id(drive_id, file_id)
@@ -1644,6 +1675,68 @@ async fn gather_shared_with_me(
     Ok((items, truncated))
 }
 
+/// Whether a folder-scoped listing got an answer out of Google, which proves the sign-in. Choosing
+/// folders with none chosen asks for nothing, and folders that are all missing list nothing.
+fn listing_answered(folders: &[String], root_files: bool, empty: bool, truncated: bool) -> bool {
+    let asked = !folders.is_empty() || root_files;
+    asked && !(empty && truncated)
+}
+
+/// What came of the shared drives that refused PM in one pass ([`settle_refused`]).
+#[derive(Default)]
+struct Settled {
+    auth_failed: bool,
+    err: Option<Error>,
+    incomplete: bool,
+    notes: Vec<CloudSyncIssue>,
+}
+
+/// Judge each refused shared drive ([`drive::judge_shared_refusal`]) and release the lost ones. `None`
+/// beside a selection: Google answered, and not one of the folders chosen in that drive could be opened.
+fn settle_refused(
+    conn: &Connection,
+    email: &str,
+    refused: Vec<(&drive::SharedSelection, Option<Error>)>,
+    answered: bool,
+    listing: &Result<(Vec<drive::SharedDrive>, bool)>,
+) -> Result<Settled> {
+    let mut out = Settled::default();
+    for (sel, err) in refused {
+        let reason = match drive::judge_shared_refusal(&sel.drive_id, answered, listing) {
+            drive::SharedRefusal::Account => {
+                out.auth_failed = true;
+                out.err = err.or(out.err);
+                continue;
+            }
+            drive::SharedRefusal::Lost => {
+                drive::lose_shared_drive(conn, email, &sel.drive_id)?;
+                "This account can't open this shared drive any more. You may have left it, or it was \
+                 deleted. Its files stay findable here. To stop PM looking for it, untick it in \
+                 Connectors."
+            }
+            // The drive is on the account's list, or the list didn't come. Nothing is removed, and the
+            // other drives keep what they synced.
+            drive::SharedRefusal::NotNow if err.is_some() => {
+                "Google didn't let PM read this shared drive this time. Nothing was removed; PM tries \
+                 again at the next sync."
+            }
+            drive::SharedRefusal::NotNow if listing.is_ok() => {
+                "A folder you chose in this shared drive can't be opened any more. Choose its folders \
+                 again in Connectors."
+            }
+            drive::SharedRefusal::NotNow => {
+                out.incomplete = true;
+                continue;
+            }
+        };
+        out.notes.push(CloudSyncIssue {
+            name: sel.name.clone(),
+            reason: reason.to_string(),
+        });
+    }
+    Ok(out)
+}
+
 /// The Google Drive connector's [`CloudDriver`] — see [`crate::commands::sync_drive`] /
 /// [`crate::commands::resume_drive_sync`]. Honours each account's scope: **My Drive** (on by default)
 /// uses the efficient delta cursor (first sync enumerates everything, later syncs the changes feed);
@@ -1706,6 +1799,9 @@ impl CloudDriver for DriveDriver {
     ) -> Result<Option<index_only::ItemState>> {
         drive::read_item_state(conn, source_id)
     }
+    fn still_reached(conn: &Connection, email: &str, source_id: &str) -> Result<bool> {
+        drive::still_reached(conn, email, source_id)
+    }
     fn set_error_state(conn: &Connection, email: &str) -> Result<()> {
         drive::set_state(conn, email, "error")
     }
@@ -1751,6 +1847,10 @@ impl CloudDriver for DriveDriver {
         let mut auth_failed = false;
         let mut coverage_incomplete = false;
         let mut last_err: Option<Error> = None;
+        let mut notes: Vec<CloudSyncIssue> = Vec::new();
+        // Whether anything of this account listed: the proof that its sign-in is good, which a refusal
+        // from one shared drive is weighed against.
+        let mut answered = false;
 
         // --- My Drive. Whole-drive uses the cheap delta cursor; folder-scoped re-enumerates +
         // reconciles (like a folder-scoped shared drive), advancing no cursor. ---
@@ -1769,6 +1869,12 @@ impl CloudDriver for DriveDriver {
                     .await
                     {
                         Ok((mut recon, truncated)) => {
+                            answered |= listing_answered(
+                                folders,
+                                scope.my_drive_include_root_files,
+                                recon.is_empty(),
+                                truncated,
+                            );
                             items.append(&mut recon);
                             coverage_incomplete |= truncated;
                         }
@@ -1784,7 +1890,7 @@ impl CloudDriver for DriveDriver {
                     let cursor = {
                         let state = app.state::<AppState>();
                         let conn = state.conn()?;
-                        drive::get_cursor(&conn, &email)?
+                        drive::resume_cursor(&conn, &email)?
                     };
                     // The 2nd element is the cursor to PERSIST: `None` = withhold, `Some` = advance. The
                     // changes feed advances even when truncated — its page token is a resumable
@@ -1829,6 +1935,7 @@ impl CloudDriver for DriveDriver {
                         };
                     match outcome {
                         Ok((mut my_items, persist_cursor, truncated)) => {
+                            answered = true;
                             items.append(&mut my_items);
                             new_cursor = persist_cursor;
                             coverage_incomplete |= truncated;
@@ -1850,6 +1957,9 @@ impl CloudDriver for DriveDriver {
         // another account is skipped here — that owner already indexes it (the scope UI greys it out).
         // Whole-drive selections return an advanced cursor to persist; folder-scoped ones return None. ---
         if !auth_failed {
+            // Drives Google refused, and folder choices in which it found not one folder. Judged after
+            // the rest has had its say, so that one lost drive never speaks for the account.
+            let mut refused: Vec<(&drive::SharedSelection, Option<Error>)> = Vec::new();
             for sel in &scope.shared {
                 let owns = {
                     let state = app.state::<AppState>();
@@ -1860,7 +1970,21 @@ impl CloudDriver for DriveDriver {
                     continue;
                 }
                 match gather_shared(app, &token_key, &email, sel, &cancel).await {
+                    Ok((recon, _, true))
+                        if recon.is_empty() && sel.folders.is_some() && !cancel() =>
+                    {
+                        refused.push((sel, None));
+                    }
                     Ok((mut recon, cursor, truncated)) => {
+                        answered |= match sel.folders.as_deref() {
+                            Some(folders) => listing_answered(
+                                folders,
+                                sel.include_root_files,
+                                recon.is_empty(),
+                                truncated,
+                            ),
+                            None => true,
+                        };
                         items.append(&mut recon);
                         coverage_incomplete |= truncated;
                         // A truncated shared drive returns no cursor, so nothing is pushed here — it
@@ -1868,6 +1992,9 @@ impl CloudDriver for DriveDriver {
                         if let Some(advanced) = cursor {
                             extra_cursors.push(advanced);
                         }
+                    }
+                    Err(e) if drive::is_item_forbidden_or_missing(&e) => {
+                        refused.push((sel, Some(e)));
                     }
                     Err(e) => {
                         if drive::is_auth_failure(&e) {
@@ -1879,6 +2006,16 @@ impl CloudDriver for DriveDriver {
                         }
                     }
                 }
+            }
+            if !refused.is_empty() && !auth_failed {
+                let listing = drive::shared_drive_listing(&token_key).await;
+                let state = app.state::<AppState>();
+                let conn = state.conn()?;
+                let settled = settle_refused(&conn, &email, refused, answered, &listing)?;
+                auth_failed = settled.auth_failed;
+                last_err = settled.err.or(last_err);
+                coverage_incomplete |= settled.incomplete;
+                notes.extend(settled.notes);
             }
         }
 
@@ -1922,6 +2059,7 @@ impl CloudDriver for DriveDriver {
                 auth_failed,
                 coverage_incomplete,
                 gather_failed,
+                notes,
             },
             last_err,
         ))
@@ -2086,7 +2224,7 @@ fn onedrive_reconciled(r: index_only::ReconcileItem<onedrive::DriveItem>) -> One
 /// the delta cursor was dead (a deletion OR an edit) was ever noticed.
 fn onedrive_baseline_items(
     files: Vec<onedrive::DriveItem>,
-    known: std::collections::HashSet<String>,
+    known: impl Into<index_only::Known>,
     truncated: bool,
     source_id_of: impl Fn(&str) -> String,
 ) -> Vec<OneDriveItem> {
@@ -2110,12 +2248,10 @@ async fn gather_onedrive_folders(
 ) -> Result<(Vec<OneDriveItem>, bool)> {
     let (items, truncated) =
         onedrive::enumerate_folders(token_key, folders, exclude, cancel).await?;
-    let known: std::collections::HashSet<String> = {
+    let known = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        onedrive::known_source_ids(&conn, email)?
-            .into_iter()
-            .collect()
+        onedrive::known(&conn, email)?
     };
     let work = onedrive_baseline_items(items, known, truncated, |id| {
         onedrive::source_id_for(email, id)
@@ -2143,12 +2279,10 @@ async fn baseline_onedrive(
     let (deltas, link, truncated) = onedrive::list_delta(token_key, None, cancel).await?;
     // A no-token delta carries no tombstones, so the live-file payloads ARE the enumeration.
     let files: Vec<onedrive::DriveItem> = deltas.into_iter().filter_map(|d| d.file).collect();
-    let known: std::collections::HashSet<String> = {
+    let known = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        onedrive::known_source_ids(&conn, email)?
-            .into_iter()
-            .collect()
+        onedrive::known(&conn, email)?
     };
     let items = onedrive_baseline_items(files, known, truncated, |id| {
         onedrive::source_id_for(email, id)
@@ -2193,7 +2327,7 @@ impl CloudDriver for OneDriveDriver {
         onedrive::read_item_state(conn, source_id)
     }
     fn set_error_state(conn: &Connection, email: &str) -> Result<()> {
-        onedrive::set_state(conn, email, "error")
+        onedrive::sign_in_failed(conn, email)
     }
     fn finalize_or_flag(
         conn: &Connection,
@@ -2268,7 +2402,7 @@ impl CloudDriver for OneDriveDriver {
                 let cursor = {
                     let state = app.state::<AppState>();
                     let conn = state.conn()?;
-                    onedrive::get_cursor(&conn, &email)?
+                    onedrive::resume_cursor(&conn, &email)?
                 };
                 let outcome: Result<(Vec<OneDriveItem>, String, bool)> = match &cursor {
                     None => baseline_onedrive(app, &token_key, &email, &cancel).await,
@@ -2319,6 +2453,7 @@ impl CloudDriver for OneDriveDriver {
                 auth_failed,
                 coverage_incomplete,
                 gather_failed,
+                notes: Vec::new(),
             },
             last_err,
         ))
@@ -2610,6 +2745,109 @@ mod tests {
                 "{msg}",
             );
         }
+    }
+
+    #[test]
+    fn only_a_photo_the_engine_refuses_counts_as_a_photo_left_out() {
+        let refused = Error::Other("sidecar convert failed [unconvertible]: cannot handle".into());
+        let broken = Error::Other("sidecar convert failed: No module named 'markitdown'".into());
+        assert!(is_refused_photo("IMG_1.HEIC", &refused));
+        // The engine being broken is still a failure, and another file isn't a photo.
+        assert!(!is_refused_photo("IMG_1.HEIC", &broken));
+        assert!(!is_refused_photo("notes.xyz", &refused));
+    }
+
+    #[test]
+    fn a_refused_shared_drive_is_settled_on_its_own() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let me = "me@example.com";
+        drive::upsert_account(&conn, me, "Me").unwrap();
+        let sel = |id: &str| drive::SharedSelection {
+            drive_id: id.into(),
+            name: format!("Drive {id}"),
+            folders: None,
+            exclude: Vec::new(),
+            include_root_files: false,
+        };
+        let refusal = |code: u16| {
+            Error::Google(crate::google_refusal::GoogleRefusal::new(
+                reqwest::StatusCode::from_u16(code).unwrap(),
+                "",
+            ))
+        };
+        let (gone, kept, folders) = (sel("GONE"), sel("KEPT"), sel("FOLDERS"));
+        for s in [&gone, &kept, &folders] {
+            assert!(drive::claim_or_skip_shared_drive(&conn, me, &s.drive_id, &s.name).unwrap());
+        }
+        let on_list = |id: &str| drive::SharedDrive {
+            id: id.into(),
+            name: id.into(),
+        };
+        let listing = Ok((vec![on_list("KEPT"), on_list("FOLDERS")], false));
+        let refused = vec![
+            (&gone, Some(refusal(403))),
+            (&kept, Some(refusal(404))),
+            (&folders, None),
+        ];
+        let out = settle_refused(&conn, me, refused, false, &listing).unwrap();
+        // The account goes on, and each drive is told apart.
+        assert!(!out.auth_failed && out.err.is_none() && !out.incomplete);
+        let said: Vec<(&str, bool, bool, bool)> = out
+            .notes
+            .iter()
+            .map(|n| {
+                (
+                    n.name.as_str(),
+                    n.reason.contains("untick it"),
+                    n.reason.contains("tries again"),
+                    n.reason.contains("Choose its folders again"),
+                )
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("Drive GONE", true, false, false),
+                ("Drive KEPT", false, true, false),
+                ("Drive FOLDERS", false, false, true),
+            ]
+        );
+        // Only the lost one was let go: another account may take it.
+        let owned: Vec<String> = conn
+            .prepare("SELECT drive_id FROM shared_drive_access ORDER BY drive_id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert_eq!(owned, ["FOLDERS", "KEPT"]);
+
+        // Nothing answers, the list included: the sign-in, and nothing is let go.
+        let none = Err(refusal(403));
+        let refused = vec![(&kept, Some(refusal(403)))];
+        let out = settle_refused(&conn, me, refused, false, &none).unwrap();
+        assert!(out.auth_failed && out.err.is_some() && out.notes.is_empty());
+    }
+
+    #[test]
+    fn a_listing_that_asked_for_nothing_proves_nothing() {
+        let some = ["F1".to_string()];
+        assert!(listing_answered(&some, false, false, true));
+        assert!(listing_answered(&some, false, true, false));
+        assert!(
+            !listing_answered(&some, false, true, true),
+            "every folder is missing"
+        );
+        assert!(
+            !listing_answered(&[], false, true, false),
+            "no folder chosen"
+        );
+        assert!(
+            listing_answered(&[], true, true, false),
+            "the drive's own loose files"
+        );
     }
 
     #[test]

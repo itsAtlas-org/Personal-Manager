@@ -43,14 +43,16 @@
 //! the file can't be removed — never leaving a keyless, unreadable store behind (the boot "wrong key
 //! or corrupt file" brick). See [`wipe_pm_data`] for the ordered sequence.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use crate::error::{Error, Result};
-use crate::{google, paths, secrets, vault, AppState, BusyGuard};
+use crate::{google, paths, secrets, vault, AppState, BusyGuard, IndexClaim};
+
+pub mod old_vaults;
 
 /// The data-dir-relative folder every restore extracts into (`restored-vaults/restore-<ts>/`). Three
 /// concerns must agree on this name or a restored, decryptable vault copy leaks: the restore writers
@@ -410,13 +412,12 @@ fn remove_db_files_retrying(db_path: &Path) -> bool {
 }
 
 /// Delete the non-DB vault artifacts: metadata, the encrypted entity-rules file, the index-only
-/// manifest, lock batons, the migration journal + its pre-migration backup (kept at the DATA DIR,
-/// which differs from the vault root for a relocated vault — clearing at the root stranded a full
-/// decryptable backup copy, B1-4), the Markdown tree, abandoned restore staging, a backup's or
-/// export's unfinished copies, and the relocation pointer. A relocated vault's user-chosen root is only removed if PM had it to itself (never
-/// wholesale — that would take the user's unrelated files, F-03). Returns the approximate bytes
-/// freed by the tree removals it sizes. Kept separate from [`remove_db_files_retrying`] so the DB
-/// file is confirmed gone first; shared by the wipe and the boot-error "start fresh" recovery. The
+/// manifest, lock batons, the migration journal (not the backup that goes with it: a vault that doesn't
+/// open can need that, so only the wipe removes it, [`erase_the_copy`]), the Markdown tree, a backup's or
+/// export's unfinished copies, and the relocation pointer. A relocated vault's user-chosen root is only
+/// removed if PM had it to itself (never wholesale — that would take the user's unrelated files, F-03).
+/// Returns the approximate bytes freed by the tree removals it sizes. Kept separate from
+/// [`remove_db_files_retrying`] so the DB file is confirmed gone first. The
 /// vault's installed mods (`data_dir/mods/<vault_id>/`) go too: the ledger that named them went with
 /// the store (Mods spec §6). The caller holds `mods::ledger::quiesce` meanwhile.
 fn remove_vault_artifacts(resolved: &vault::ResolvedVault, data_dir: &Path) -> u64 {
@@ -434,11 +435,9 @@ fn remove_vault_artifacts(resolved: &vault::ResolvedVault, data_dir: &Path) -> u
     for file in vault::migrate::vault_sidecar_files(&resolved.vault_root) {
         let _ = std::fs::remove_file(file);
     }
+    let _ = std::fs::remove_file(resolved.vault_root.join(vault::whole::BEING_PUT_BACK));
     let _ = vault::lock::clear_baton_files(&resolved.vault_root);
     let _ = vault::migrate::clear_journal(data_dir);
-    let migration_backup = vault::migrate::backup_dir(data_dir);
-    freed += dir_size(&migration_backup);
-    remove_dir_all_retrying(&migration_backup);
     remove_dir_all_retrying(&resolved.markdown_dir);
     // A relocated vault lives in a folder the *user* chose, which may hold unrelated files — its PM
     // artifacts were removed individually above, so take the root itself only if it's now empty.
@@ -448,13 +447,8 @@ fn remove_vault_artifacts(resolved: &vault::ResolvedVault, data_dir: &Path) -> u
     let _ = vault::pointer::clear(data_dir);
     // The rejoin breadcrumb goes too — "remove the vault" means every trace of it.
     let _ = vault::pointer::clear_retired(data_dir);
-    // Restore staging: full, DECRYPTABLE vault copies left by every inspected restore. PM owns this
-    // whole tree (each `restore-*` is a PM-chosen path under the data dir), so it's safe to remove
-    // wholesale — leaving decryptable copies behind after "remove the vault" would be a footgun.
-    let restore_staging = data_dir.join(RESTORE_STAGING_DIR);
-    freed += dir_size(&restore_staging);
-    remove_dir_all_retrying(&restore_staging);
-    // The same for a backup's or export's copies in progress (`backup::strip::WORK_DIR`): the wipe
+    let _ = std::fs::remove_file(data_dir.join(crate::lock_session::LAST_RUN_FILENAME));
+    // A backup's or export's copies in progress (`backup::strip::WORK_DIR`): the wipe
     // holds the backup single-flight, so only a crashed run's leftovers can be there.
     let copies = data_dir.join(crate::backup::strip::WORK_DIR);
     freed += dir_size(&copies);
@@ -463,6 +457,82 @@ fn remove_vault_artifacts(resolved: &vault::ResolvedVault, data_dir: &Path) -> u
         freed += remove_mod_files(data_dir, &vault_id);
     }
     freed
+}
+
+/// Restore staging: full, DECRYPTABLE vault copies left by every inspected restore. PM owns this whole tree
+/// (each `restore-*` is a PM-chosen path under the data dir), so it's safe to remove wholesale — leaving
+/// decryptable copies behind after "remove the vault" would be a footgun. For the erase only: some can be
+/// vaults that were used, which [`sweep_restore_staging`] spares.
+fn remove_restore_staging(data_dir: &Path) -> u64 {
+    let restore_staging = data_dir.join(RESTORE_STAGING_DIR);
+    let freed = dir_size(&restore_staging);
+    remove_dir_all_retrying(&restore_staging);
+    freed
+}
+
+/// The copy of the vault that an interrupted change left at the DATA DIR, which differs from the vault root
+/// for a relocated vault (clearing at the root stranded a full decryptable copy, B1-4). It goes with the
+/// vault. When that stays, for whoever else uses it, it can be what the vault still needs, so it is put
+/// aside. Those that were put aside, old vaults among them, PM never deletes by itself, this erase
+/// included: they are named instead. The person deletes them one by one ([`old_vaults`]).
+fn erase_the_copy(data_dir: &Path, vault_goes: bool, keys_go: bool, report: &mut WipeReport) {
+    let copy = vault::migrate::backup_dir(data_dir);
+    for done in vault::kept::all_done(data_dir) {
+        remove_dir_all_retrying(&done);
+    }
+    if vault_goes {
+        report.freed_bytes += dir_size(&copy);
+        remove_dir_all_retrying(&copy);
+    } else if let Err(e) = vault::kept::set_aside(data_dir) {
+        eprintln!("wipe: the copy of the vault stays where it is: {e}");
+    }
+    name_what_is_kept(data_dir, keys_go, report);
+}
+
+/// The old vaults and copies of one that PM keeps in `folder`, and what is lost for them if PM's saved
+/// keys go too.
+fn name_what_is_kept(folder: &Path, keys_go: bool, report: &mut WipeReport) {
+    for kept in vault::kept::all_kept(folder) {
+        let what = match vault::kept::is_a_copy(&kept) {
+            true => "a copy of a vault that PM kept when a change to it was interrupted",
+            false => "an old vault that PM put aside to make room for another one",
+        };
+        let key = match keys_go {
+            true if vault::kept::has_a_passphrase(&kept) => {
+                " Its passphrase is the only thing left that opens it."
+            }
+            true => {
+                " Its key was one of the saved keys you removed, so nothing can open its database any more. \
+                 Notes in it that weren't encrypted can still be read."
+            }
+            false => "",
+        };
+        report.leave_behind(
+            kept.display(),
+            format!(
+                "{what}.{key} PM never deletes one by itself, so delete the folder if you don't need it"
+            ),
+        );
+    }
+}
+
+/// Empty PM's own folder and delete it, but for the copies of a vault that are kept in it.
+fn remove_data_dir(data_dir: &Path) {
+    let kept = vault::kept::all_kept(data_dir);
+    if kept.is_empty() {
+        return remove_dir_all_retrying(data_dir);
+    }
+    for entry in std::fs::read_dir(data_dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if kept.contains(&path) {
+            continue;
+        }
+        if path.is_dir() {
+            remove_dir_all_retrying(&path);
+        } else {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
 }
 
 /// Remove one vault's installed mods, `data_dir/mods/<vault_id>/` with its quarantine (Mods spec
@@ -786,8 +856,17 @@ fn arm_full_uninstall(app: &AppHandle, report: &mut WipeReport) {
     // reported a full purge. Gated, so the leftover sweep below is the last word off Windows.
     #[cfg(target_os = "windows")]
     {
-        // The marker lives in the webview folder (which survives the app deleting its own data dir).
-        if let Ok(marker) = paths::uninstall_purge_marker(app) {
+        // The hook takes PM's folder whole, so not when a copy of a vault is kept in there.
+        let kept = paths::data_dir(app).is_ok_and(|at| !vault::kept::all_kept(&at).is_empty());
+        if kept {
+            if let Ok(webview) = paths::webview_data_dir(app) {
+                report.leave_behind(
+                    webview.display(),
+                    "in use while PM is running. Delete it by hand once PM is removed",
+                );
+            }
+        } else if let Ok(marker) = paths::uninstall_purge_marker(app) {
+            // The marker lives in the webview folder (which survives the app deleting its own data dir).
             if let Some(parent) = marker.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
@@ -796,7 +875,7 @@ fn arm_full_uninstall(app: &AppHandle, report: &mut WipeReport) {
     }
     // Remove the `Personal Manager` data dir itself — it's entirely PM-owned (a relocated vault
     // lives elsewhere and was handled by the vault branch), so unlike a user-chosen relocation root
-    // this is safe to take wholesale. `paths::data_dir` recreates it empty; delete that. If a stray
+    // this is safe to take wholesale, but for a copy of a vault that is kept in it. `paths::data_dir` recreates it empty; delete that. If a stray
     // handle blocks it, the marker-driven uninstaller hook is the backstop.
     // Latch BEFORE the removal, never after: between the two, any background poll that touches
     // `data_dir` would put the folder straight back. Windows never saw this because it exits into
@@ -804,11 +883,11 @@ fn arm_full_uninstall(app: &AppHandle, report: &mut WipeReport) {
     // running.
     paths::mark_data_dir_purged();
     if let Ok(data_dir) = paths::data_dir(app) {
-        remove_dir_all_retrying(&data_dir);
+        remove_data_dir(&data_dir);
         // Truthful, not assumed. This used to be set unconditionally, so off Windows — where no
         // uninstaller follows to sweep up — the summary said "everything PM stored is gone" over a
-        // folder that might still be sitting there.
-        if data_dir.exists() {
+        // folder that might still be sitting there. The copies kept in it have been named.
+        if data_dir.exists() && vault::kept::all_kept(&data_dir).is_empty() {
             report.leave_behind(
                 data_dir.display(),
                 "PM could not remove its own folder — most likely a file still open in another \
@@ -856,7 +935,7 @@ pub fn final_sweep_after_purge(app: &AppHandle) {
         }
     }
     if let Ok(data_dir) = paths::data_dir(app) {
-        remove_dir_all_retrying(&data_dir);
+        remove_data_dir(&data_dir);
     }
 }
 
@@ -993,9 +1072,9 @@ fn remove_os_leftovers(app: &AppHandle, report: &mut WipeReport) -> usize {
 /// Boot-time GC of abandoned restore staging. Each `restored-vaults/restore-*` folder holds a full,
 /// DECRYPTABLE copy of a vault that a restore extracted for the user to inspect before committing. If
 /// they committed (`switch_to_vault`), its key was promoted into the keychain and that folder IS the
-/// live vault — keep it. Every other copy's key lived only in `pending_restore_keys` (in memory) and
-/// died with the process that restored it, so it can never be opened again: it's pure plaintext-leak
-/// residue and is removed. Best-effort; a still-locked entry just waits for the next boot. (F-25)
+/// live vault — keep it, also once PM has gone on to another one ([`WAS_USED`]). Every other copy's key
+/// lived only in `pending_restore_keys` (in memory) and died with the process that restored it, so it can
+/// never be opened again: it's pure plaintext-leak residue and is removed. Best-effort; a still-locked entry just waits for the next boot. (F-25)
 ///
 /// Deletion is fail-safe: we canonicalise the active root once and skip the whole sweep if it won't
 /// resolve, then only ever remove a candidate whose *canonical* path resolves and differs from it — so
@@ -1017,10 +1096,31 @@ pub fn sweep_restore_staging(data_dir: &Path, active_vault_root: &Path) {
         // Only remove a folder we can positively resolve AND prove is not the live vault. A candidate
         // that won't canonicalise is left alone (a lingering copy is harmless; a wrong delete is not).
         match path.canonicalize() {
-            Ok(canon) if canon != active => remove_dir_all_retrying(&path),
+            Ok(canon) if canon != active && !was_used(&path) => remove_dir_all_retrying(&path),
+            // For a vault that was in use before PM said so there.
+            Ok(canon) if canon == active => spare_from_the_sweep(data_dir, &path),
             _ => {}
         }
     }
+}
+
+/// A file in a restored vault that this profile has used. It is somebody's library then, not a copy to look
+/// at, and its key is in the keychain: once PM goes to another vault it stays where it is, as every vault
+/// that PM leaves does.
+const WAS_USED: &str = ".pm-was-used";
+
+/// Say in the vault at `root`, if a restore put it there, that PM uses it. Best-effort: until PM leaves it,
+/// the next launch says it as well.
+pub(crate) fn spare_from_the_sweep(data_dir: &Path, root: &Path) {
+    if root.starts_with(data_dir.join(RESTORE_STAGING_DIR)) {
+        let _ = std::fs::write(root.join(WAS_USED), "");
+    }
+}
+
+/// Not when the vault has been moved away since, unless PM put something aside there for good.
+fn was_used(root: &Path) -> bool {
+    root.join(WAS_USED).exists() && vault::meta_path(root).exists()
+        || !vault::kept::all_kept(root).is_empty()
 }
 
 /// Remove PM's own files from a vault folder the user chose the location of, once
@@ -1198,6 +1298,83 @@ const BACKUP_IN_FLIGHT_REFUSAL: &str =
      it. Wait for it to finish, or press Stop in Settings → Backup, then run Remove again. \
      Nothing was deleted: your vault, database and keychain are untouched.";
 
+/// What the erase says when it would delete the only thing that can put a half-changed vault back, and
+/// leave the vault.
+const ROLLBACK_OWED_REFUSAL: &str =
+    "A change to your vault didn't finish, and PM still has to put the vault back. Erasing PM's data now \
+     would delete what it needs for that, and leave the vault broken for everybody who uses it. Restart \
+     PM first: it puts the vault right, or offers you to leave the vault and keep the copy. Then run \
+     Remove again. Nothing was deleted: your vault, database and keychain are untouched.";
+
+/// What keeps everything else still while the erase runs: backups and restores, and whoever writes the
+/// vault's files. Their work would come out after the erase, some of it in plain text.
+struct Erasing<'a> {
+    _backup_slot: BusyGuard<'a>,
+    _vault: Option<IndexClaim<'a>>,
+}
+
+/// Whether the erase may run now. Refused, with nothing deleted, while something is at work that would
+/// outlive it, or while a half-changed vault that it would leave behind still has to be put back.
+async fn may_erase<'a>(
+    state: &'a AppState,
+    data_dir: &Path,
+    selection: WipeSelection,
+) -> Result<Erasing<'a>> {
+    let _backup_slot = BusyGuard::acquire(&state.backup_busy)
+        .ok_or_else(|| Error::Other(BACKUP_IN_FLIGHT_REFUSAL.into()))?;
+    let mut _vault = None;
+    if selection.vault_and_db || selection.keychain {
+        _vault = Some(vault::migrate::claim_vault_change_async(state).await?);
+        if vault::migrate::rollback_is_owed(data_dir) {
+            let pointed = pointed_vault(state, data_dir);
+            // Where the change was made, or where this profile's vault is if the journal can't say.
+            let broken = match (vault::migrate::read_journal(data_dir), &pointed) {
+                (Ok(Some(journal)), _) => journal.from_root,
+                (_, Some((root, ..))) => root.clone(),
+                _ => data_dir.to_path_buf(),
+            };
+            let goes_too = broken == data_dir
+                || pointed.is_some_and(|(root, verdict, _)| {
+                    root == broken && verdict == PointedVaultVerdict::Delete
+                });
+            if !goes_too {
+                return Err(Error::Other(ROLLBACK_OWED_REFUSAL.into()));
+            }
+        }
+    }
+    Ok(Erasing {
+        _backup_slot,
+        _vault,
+    })
+}
+
+/// The vault this profile points at outside its own folder, and whether the erase may delete it.
+fn pointed_vault(
+    state: &AppState,
+    data_dir: &Path,
+) -> Option<(PathBuf, PointedVaultVerdict, Option<vault::VaultMeta>)> {
+    let root = vault::pointer::load(data_dir).ok().flatten()?.vault_root;
+    let meta = vault::load_meta(&root).ok().flatten();
+    let verdict = pointed_vault_verdict(
+        meta.as_ref().map(vault::vault_ownership),
+        state.meta_warning().is_some(),
+    );
+    Some((root, verdict, meta))
+}
+
+/// Whether [`wipe_pm_data`] would refuse right now. The page asks before it clears its own preferences,
+/// which it has to do first and can't undo.
+#[tauri::command]
+pub async fn check_wipe(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    selection: WipeSelection,
+) -> Result<()> {
+    may_erase(&state, &paths::data_dir(&app)?, selection)
+        .await
+        .map(drop)
+}
+
 /// Execute the confirmed removal. The UI has already gated this behind the full confirmation ladder
 /// (explicit checkboxes → "are you sure" itemisation → optional Windows Hello → type-to-confirm), so
 /// this simply carries it out in a safe order and reports what happened.
@@ -1210,7 +1387,8 @@ const BACKUP_IN_FLIGHT_REFUSAL: &str =
 ///   0. claim the backup/restore single-flight for the whole run, or refuse with
 ///      [`BACKUP_IN_FLIGHT_REFUSAL`] — an upload finishing after the erase would strand a fully
 ///      decryptable copy of the "removed" vault on a remote, and a restore finishing after it would
-///      strand one in `restored-vaults/`;
+///      strand one in `restored-vaults/`; and the claim a change to the vault takes, since an import or
+///      a chat turn finishing after it would leave a note of its own ([`may_erase`]);
 ///   1. gather the keychain plan from the open store — but revoke/delete nothing yet;
 ///   2. close + delete the DB file **reliably**, and if it can't be removed, ABORT with the store
 ///      fully intact (its key still opens it) rather than pressing on to brick it;
@@ -1230,9 +1408,10 @@ pub async fn wipe_pm_data(
     //        this airtight in both directions: a run already in flight loses the `compare_exchange`
     //        and we refuse, and while we hold it every backup/restore door's own
     //        `begin_backup_run` fails, so none can slip in between this check and the deletes.
-    //        A named binding, never `let _`, which would drop here and re-open the race. ---
-    let _backup_slot = BusyGuard::acquire(&state.backup_busy)
-        .ok_or_else(|| Error::Other(BACKUP_IN_FLIGHT_REFUSAL.into()))?;
+    //        A named binding, never `let _`, which would drop here and re-open the race.
+    //        The same goes for whatever writes the vault's files, and for a change to the vault that
+    //        stopped half-way (`may_erase`). ---
+    let _held = may_erase(&state, &paths::data_dir(&app)?, selection).await?;
 
     let mut report = WipeReport::default();
 
@@ -1256,16 +1435,9 @@ pub async fn wipe_pm_data(
         // moved device vault keeps PLAINTEXT notes. Readable notes with a destroyed key is the worst
         // of both. So the two cases are now told apart by evidence, and the local state at the
         // DEFAULT location is wiped either way.
-        let pointed = vault::pointer::load(&data_dir).ok().flatten();
-        let pointed_root = pointed.as_ref().map(|p| p.vault_root.clone());
-        let pointed_verdict = pointed_root.as_ref().map(|root| {
-            let meta = vault::load_meta(root).ok().flatten();
-            let verdict = pointed_vault_verdict(
-                meta.as_ref().map(vault::vault_ownership),
-                state.meta_warning().is_some(),
-            );
-            (verdict, meta)
-        });
+        let (pointed_root, pointed_verdict) = pointed_vault(&state, &data_dir)
+            .map(|(root, verdict, meta)| (root, (verdict, meta)))
+            .unzip();
         let resolved = if pointed_root.is_some() {
             let _ = state.take_conn();
             let _ = state.clear_vault_runtime();
@@ -1282,8 +1454,10 @@ pub async fn wipe_pm_data(
 
         // Drop the live connection (its `Drop` releases SQLite's file lock), then delete the store.
         // Its mods stop being served with it (I-30): a removal that fails below returns with the
-        // store closed (here, or by the pointed vault's take above) and nothing re-engages it.
+        // store closed (here, or by the pointed vault's take above) and nothing re-engages it. The
+        // folder and the cipher go too, so that nothing can ask to write there afterwards.
         let _ = state.take_conn();
+        let _ = state.clear_vault_runtime();
         crate::mods::ledger::on_store_closed(&app);
 
         if !remove_db_files_retrying(&resolved.db_path) {
@@ -1304,6 +1478,9 @@ pub async fn wipe_pm_data(
         // block, before the keychain step's first `.await`.
         let _mods = crate::mods::ledger::quiesce(&app);
         report.freed_bytes += remove_vault_artifacts(&resolved, &data_dir);
+        report.freed_bytes += remove_restore_staging(&data_dir);
+        let stays = matches!(&pointed_verdict, Some((PointedVaultVerdict::Leave(_), _)));
+        erase_the_copy(&data_dir, !stays, selection.keychain, &mut report);
         // `delete_vault_artifacts` spares `vault.lock` for its boot-recovery callers, and the wipe
         // inherited that without inheriting the reason: here the lock is this profile's own, and
         // left behind it names the OS profile that held it.
@@ -1343,6 +1520,7 @@ pub async fn wipe_pm_data(
                     .map(|m| vault::access::principals(root, &m.vault_id))
                     .unwrap_or_default();
                 remove_pointed_vault(&app, &state, root, meta.as_ref(), &mut report);
+                name_what_is_kept(root, selection.keychain, &mut report);
                 report.removed.push(format!(
                     "Vault & encrypted database, including {}",
                     root.display()
@@ -1512,9 +1690,9 @@ pub fn reveal_app_in_finder() -> Result<()> {
 
 /// Whether a carried boot open-error message denotes a genuine, non-transient brick — a wrong key or
 /// a corrupt file, the deterministic failure whose data can't be recovered. Transient lock / disk-I/O
-/// messages (which `db::open` tags distinctly) return `false`, so the destructive "start fresh" reset
-/// can never delete a healthy vault that was only momentarily unavailable. Pure, so the safety gate
-/// is unit-tested without a live store.
+/// messages (which `db::open` tags distinctly) return `false`, so "start fresh" is never the answer to a
+/// healthy vault that was only momentarily unavailable. Pure, so the safety gate is unit-tested without a
+/// live store.
 fn is_genuine_brick(boot_error: &str) -> bool {
     boot_error.contains(crate::db::WRONG_KEY_OR_CORRUPT_MSG)
 }
@@ -1533,10 +1711,9 @@ fn reset_refusal(fault: &crate::error::VaultFault) -> Option<&'static str> {
     }
     if fault.code == crate::error::VaultFaultCode::StoreMissing {
         return Some(
-            "PM's store file isn't there to delete — and this reset would also remove the \
-             Markdown vault, which may be the only remaining copy of your notes and the one \
-             thing a Rebuild could restore your library from. Use \"Start a new empty store\" \
-             instead; it deletes nothing.",
+            "PM's store file is missing, and starting fresh would also move your notes away, which \
+             are the one thing a Rebuild could restore your library from. Use \"Start a new empty \
+             store\" instead: it leaves them where they are.",
         );
     }
     // A newer PM's store opened fine and is whole; it only needs that newer build (I-28). Checked
@@ -1545,6 +1722,15 @@ fn reset_refusal(fault: &crate::error::VaultFault) -> Option<&'static str> {
         return Some(
             "This vault isn't broken: a newer version of PM wrote it. Update PM to open it — \
              nothing needs deleting, and nothing has been changed.",
+        );
+    }
+    if matches!(
+        fault.code,
+        crate::error::VaultFaultCode::HalfChanged | crate::error::VaultFaultCode::PuttingRight
+    ) {
+        return Some(
+            "This vault isn't broken: a change to it is part-way through, and PM still has \
+             everything it needs to put it back. Nothing needs deleting.",
         );
     }
     if !is_genuine_brick(&fault.message) {
@@ -1557,38 +1743,46 @@ fn reset_refusal(fault: &crate::error::VaultFault) -> Option<&'static str> {
     None
 }
 
-/// Recover from a boot-time vault-open failure by deleting the unreadable store and starting fresh.
+/// Recover from a boot-time vault-open failure by putting the vault aside and starting a new one.
 /// This is the escape hatch behind the VaultOpenError screen's "Start fresh": a Device vault whose
 /// key was lost (e.g. an interrupted "Remove PM data", or the historical delete-key-before-file bug)
 /// regenerates a fresh key at boot that can't decrypt the old `pm.sqlite`, so the open-error screen
-/// loops forever. Deleting the orphaned store + metadata lets the next boot create a clean, empty
-/// vault (onboarding). The caller relaunches the app afterwards.
+/// loops forever.
 ///
-/// **Permitted ONLY for a genuine wrong-key / corrupt-file failure** — a deterministic brick whose
-/// data is unrecoverable regardless. A boot open-error is *also* raised for a transient AV /
-/// Windows-Search lock or a disk-I/O blip on a perfectly healthy vault (the B1-6 Retry path); that
-/// lock can clear on its own, so deleting then would destroy a recoverable vault. `db::open` already
-/// tags the genuine brick with a distinct message ([`crate::db::WRONG_KEY_OR_CORRUPT_MSG`]); we key
-/// on exactly that and refuse otherwise, sending the user back to "Try again". Keychain secrets are
-/// left untouched — the regenerated DB key simply becomes the key for the new empty store.
-#[tauri::command]
+/// **It deletes nothing.** The whole vault goes to a folder of its own beside the new one, in one step
+/// ([`vault::kept::make_room`]): if that fails it is where it was, and there is no new vault. Notes in it
+/// that aren't encrypted can still be read there, and the rest can be opened again should its key turn up.
+/// The person deletes it when they want to ([`old_vaults`]), and is told where it is until then. Nothing
+/// in the keychain is changed: the new vault gets an id of its own, and opens with this account's device
+/// key, which is the old one's too or has replaced it before this. A key that is the old vault's alone
+/// stays under its id, and is kept for the folder as well (`secrets::keep_vault_key_for`).
+///
+/// **Permitted ONLY for a genuine wrong-key / corrupt-file failure** — a deterministic brick. A boot
+/// open-error is *also* raised for a transient AV / Windows-Search lock or a disk-I/O blip on a perfectly
+/// healthy vault (the B1-6 Retry path); that lock can clear on its own, and "Try again" is all it needs.
+/// `db::open` already tags the genuine brick with a distinct message
+/// ([`crate::db::WRONG_KEY_OR_CORRUPT_MSG`]); we key on exactly that and refuse otherwise.
+#[tauri::command(async)]
 pub fn reset_after_open_error(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    let data_dir = paths::data_dir(&app)?;
+    // First, since whoever has the claim can be opening the vault again, or putting it aside: what is wrong
+    // with it is asked once they are done. It can be healthy by then, and only wait for its passphrase.
+    let claim = vault::migrate::claim_vault_switch(&state, &data_dir)?;
     let Some(fault) = state.vault_fault() else {
         return Err(Error::Other(
             "The vault opened normally — there's nothing to reset.".into(),
         ));
     };
     // The pure gate: denied is never a brick, transient hiccups get "Try again" — only the
-    // deterministic wrong-key / corrupt-file failure may delete anything.
+    // deterministic wrong-key / corrupt-file failure may move anything.
     if let Some(refusal) = reset_refusal(&fault) {
         return Err(Error::Other(refusal.into()));
     }
 
-    let data_dir = paths::data_dir(&app)?;
-    // Never delete a vault this profile only POINTS at (a joined/shared vault): the folder isn't
-    // ours to destroy, and the owner still opens it fine. A pointed vault that stops answering
+    // Never touch a vault this profile only POINTS at (a joined/shared vault): the folder isn't
+    // ours to empty, and the owner still opens it fine. A pointed vault that stops answering
     // (owner made it private, revoked access, changed the passphrase) is recovered by stepping
-    // back to a local vault — `detach_from_shared_vault` — not by wiping the shared folder.
+    // back to a local vault — `detach_from_shared_vault` — not by emptying the shared folder.
     if vault::pointer::load(&data_dir)?.is_some() {
         return Err(Error::Other(
             "This vault lives in a shared folder that PM is only pointed at, so it can't be reset \
@@ -1598,21 +1792,33 @@ pub fn reset_after_open_error(app: AppHandle, state: State<'_, AppState>) -> Res
         ));
     }
 
-    let resolved = vault::resolve(&app)?;
+    // A vault that is open has no fault. But were there ever one left standing, this would take it away.
+    if state.is_unlocked() {
+        return Err(Error::Other(
+            "Your vault is open by now, so nothing was moved.".into(),
+        ));
+    }
     // The store never opened, so there's no live connection (nor a mod served) — but be safe.
     let _ = state.take_conn();
     crate::mods::ledger::on_store_closed(&app);
-    if !remove_db_files_retrying(&resolved.db_path) {
-        return Err(Error::Other(
-            "Couldn't remove the vault file — it may be held open by antivirus or Windows Search. \
-             Close other apps and try again."
-                .into(),
-        ));
+    let aside = vault::kept::make_room(&data_dir).inspect_err(|e| {
+        // It couldn't all be put back either: Try again does that first, and this isn't offered meanwhile.
+        if let Error::Vault(fault) = e {
+            state.set_vault_fault(Some(fault.clone()));
+        }
+    })?;
+    if let Some(aside) = &aside {
+        state.set_fresh_start(aside);
     }
-    let _mods = crate::mods::ledger::quiesce(&app);
-    remove_vault_artifacts(&resolved, &data_dir);
-    state.set_vault_fault(None);
-    Ok(())
+    crate::commands::step_back(&app, &state, &data_dir, claim).map_err(|e| {
+        let aside = aside.unwrap_or(data_dir);
+        Error::Other(format!(
+            "Your old vault is in {}, and nothing was deleted. But PM couldn't set up a new one ({}). \
+             Restart PM to go on.",
+            aside.display(),
+            e.to_string().trim_end_matches('.')
+        ))
+    })
 }
 
 /// Launch the Windows uninstaller (`uninstall.exe`, alongside the running executable) and return so
@@ -2206,6 +2412,14 @@ mod tests {
             crate::db::NEWER_STORE_MSG,
         );
         assert!(reset_refusal(&folded).is_some());
+        // A half-changed one has its rollback waiting: refused by code as well.
+        for code in [
+            crate::error::VaultFaultCode::HalfChanged,
+            crate::error::VaultFaultCode::PuttingRight,
+        ] {
+            let half = fault_with(code, crate::db::WRONG_KEY_OR_CORRUPT_MSG);
+            assert!(reset_refusal(&half).unwrap().contains("part-way through"));
+        }
     }
 
     #[test]
@@ -2256,12 +2470,174 @@ mod tests {
         );
     }
 
+    const VAULT_ONLY: WipeSelection = WipeSelection {
+        regenerable: false,
+        vault_and_db: true,
+        keychain: false,
+        local_storage: false,
+    };
+
+    fn ask<'a>(
+        state: &'a AppState,
+        data_dir: &Path,
+        selection: WipeSelection,
+    ) -> Result<Erasing<'a>> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        runtime.block_on(may_erase(state, data_dir, selection))
+    }
+
+    fn refusal(state: &AppState, data_dir: &Path, selection: WipeSelection) -> Option<String> {
+        ask(state, data_dir, selection).err().map(|e| e.to_string())
+    }
+
+    /// What puts a half-changed vault back is in PM's data. It isn't erased while the vault itself stays:
+    /// one another account made, or, off Windows, any that is shared.
+    #[test]
+    fn what_a_half_changed_vault_needs_is_not_erased_without_it() {
+        use vault::migrate::{backup_dir, write_journal, MigrationJournal, MigrationStage};
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        let (data_dir, root) = (dir.path().join("data"), dir.path().join("shared"));
+        let mut meta = vault::VaultMeta::new_device();
+        vault::store_meta(&root, &meta).unwrap();
+        vault::pointer::store(&data_dir, &vault::pointer::VaultPointer::new(root.clone())).unwrap();
+        std::fs::create_dir_all(backup_dir(&data_dir)).unwrap();
+        let stopped_at = |from_root: &Path| {
+            let journal = MigrationJournal {
+                stage: MigrationStage::Markdown,
+                started_at: "2026-12-24T00:00:00Z".into(),
+                from_root: from_root.to_path_buf(),
+                backup_dir: Some(backup_dir(&data_dir)),
+                target_location: None,
+                instance: None,
+                about: None,
+            };
+            write_journal(&data_dir, &journal).unwrap();
+        };
+
+        // This account's alone, wherever it is: it goes too.
+        stopped_at(&root);
+        assert_eq!(refusal(&state, &data_dir, VAULT_ONLY), None);
+        meta.key_mode = vault::KeyMode::Passphrase;
+        vault::store_meta(&root, &meta).unwrap();
+        for selection in [
+            VAULT_ONLY,
+            WipeSelection {
+                vault_and_db: false,
+                keychain: true,
+                ..VAULT_ONLY
+            },
+        ] {
+            let refused = refusal(&state, &data_dir, selection);
+            assert_eq!(refused.as_deref(), Some(ROLLBACK_OWED_REFUSAL));
+        }
+        assert!(state.index_holder().is_none(), "nothing is left held");
+        // The one in PM's own folder always goes.
+        stopped_at(&data_dir);
+        assert_eq!(refusal(&state, &data_dir, VAULT_ONLY), None);
+        // A journal that can't say which.
+        std::fs::write(
+            data_dir.join(vault::migrate::JOURNAL_FILENAME),
+            "half a jour",
+        )
+        .unwrap();
+        assert!(refusal(&state, &data_dir, VAULT_ONLY).is_some());
+        // Nothing it needs is touched by the rest.
+        let rest = WipeSelection {
+            regenerable: true,
+            vault_and_db: false,
+            local_storage: true,
+            ..VAULT_ONLY
+        };
+        assert_eq!(refusal(&state, &data_dir, rest), None);
+        vault::migrate::clear_journal(&data_dir).unwrap();
+        assert_eq!(refusal(&state, &data_dir, VAULT_ONLY), None);
+    }
+
+    /// The copy of the vault goes with it, and is kept while the vault stays. What is kept outlives the
+    /// removal of PM itself, and is named.
+    #[test]
+    fn a_copy_of_a_vault_that_stays_is_kept_and_named() {
+        for vault_goes in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let data_dir = dir.path().join("data");
+            let copy = vault::migrate::backup_dir(&data_dir);
+            for folder in [&copy, &data_dir.join("vault-backup-done-2026-12-24-1")] {
+                std::fs::create_dir_all(folder).unwrap();
+                std::fs::write(folder.join("pm.sqlite"), "store").unwrap();
+            }
+            std::fs::write(data_dir.join("settings.json"), "{}").unwrap();
+            let mut report = WipeReport::default();
+            erase_the_copy(&data_dir, vault_goes, false, &mut report);
+            assert!(vault::kept::all_done(&data_dir).is_empty());
+            let kept = vault::kept::all_kept(&data_dir);
+            assert_eq!(kept.is_empty(), vault_goes);
+            let named: Vec<&str> = report.could_not_remove.iter().map(|l| &*l.path).collect();
+            assert_eq!(
+                named,
+                kept.iter().map(|k| k.to_str().unwrap()).collect::<Vec<_>>()
+            );
+            for _ in 0..2 {
+                remove_data_dir(&data_dir);
+                assert_eq!(data_dir.exists(), !vault_goes);
+            }
+            for copy in &kept {
+                assert!(copy.join("pm.sqlite").exists());
+                assert_eq!(std::fs::read_dir(&data_dir).unwrap().count(), 1);
+                // What it takes to open it, when the saved keys go as well.
+                let said = |keys_go| {
+                    let mut report = WipeReport::default();
+                    name_what_is_kept(&data_dir, keys_go, &mut report);
+                    report.could_not_remove[0].reason.clone()
+                };
+                let mut meta = vault::VaultMeta::new_device();
+                vault::store_meta(copy, &meta).unwrap();
+                assert!(!said(false).contains("open"));
+                assert!(said(true).contains("nothing can open its database"));
+                meta.key_mode = vault::KeyMode::Passphrase;
+                vault::store_meta(copy, &meta).unwrap();
+                assert!(said(true).contains("passphrase is the only thing"));
+            }
+        }
+        // What becomes of the copy is decided there alone.
+        let source = include_str!("wipe.rs");
+        let body = &source[source.find("fn remove_vault_artifacts(").unwrap()..];
+        assert!(!body[..body.find("\n}\n").unwrap()].contains("backup_dir("));
+    }
+
+    /// An import or a chat turn would write its file after the erase, so it is waited for or named, and no
+    /// new one begins.
+    #[test]
+    fn the_erase_waits_for_who_writes_the_vaults_files() {
+        use vault::hold::HeldFor;
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        let import = state.hold_vault(HeldFor::Import).unwrap();
+        let refused = refusal(&state, dir.path(), VAULT_ONLY).unwrap();
+        assert!(refused.contains("adding files"), "{refused}");
+        drop(import);
+        let erasing = ask(&state, dir.path(), VAULT_ONLY).unwrap();
+        assert!(state.hold_vault(HeldFor::Import).is_err());
+        assert!(BusyGuard::acquire(&state.backup_busy).is_none());
+        drop(erasing);
+        assert!(state.hold_vault(HeldFor::Import).is_ok());
+        // Both commands ask, and the erase before it has done anything. By their text.
+        let source = include_str!("wipe.rs");
+        let body = &source[source.find("pub async fn wipe_pm_data(").unwrap()..];
+        let asked = body.find("may_erase(").unwrap();
+        assert!(asked < body.find("plan_keychain_wipe(").unwrap());
+        assert!(asked < body.find("take_conn()").unwrap());
+    }
+
     #[test]
     fn only_a_genuine_brick_arms_the_reset() {
-        // The deterministic wrong-key / corrupt-file failure is the one (and only) case reset deletes.
+        // The deterministic wrong-key / corrupt-file failure is the one (and only) case for the reset.
         assert!(is_genuine_brick(crate::db::WRONG_KEY_OR_CORRUPT_MSG));
-        // The transient messages db::open tags distinctly must NOT arm deletion — the vault may still
-        // open once the lock clears, so destroying it here would lose a healthy vault.
+        // The transient messages db::open tags distinctly must NOT arm it — the vault may still
+        // open once the lock clears, so nobody should be sent away from a healthy vault.
         assert!(!is_genuine_brick(
             "the database is in use by another program; close other copies of PM (or your \
              antivirus's lock) and try again"
@@ -2270,6 +2646,62 @@ mod tests {
             "could not read the database file (disk I/O error): some os error"
         ));
         assert!(!is_genuine_brick(""));
+    }
+
+    /// Starting fresh asks everything before it moves anything, moves the vault in one step, and deletes
+    /// nothing. By its text, since it needs the app's handle.
+    #[test]
+    fn starting_fresh_moves_the_vault_and_deletes_nothing() {
+        let source = include_str!("wipe.rs");
+        let body = &source[source.find("pub fn reset_after_open_error(").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        let mut from = 0;
+        for step in [
+            "claim_vault_switch(",
+            "state.vault_fault()",
+            "return Err(",
+            "reset_refusal(&fault)",
+            "return Err(",
+            "pointer::load(&data_dir)?.is_some()",
+            "return Err(",
+            "state.is_unlocked()",
+            "return Err(",
+            "kept::make_room(&data_dir)",
+            "set_vault_fault(",
+            "})?;",
+            "set_fresh_start(",
+            "step_back(",
+        ] {
+            let at = body[from..].find(step);
+            from += at.unwrap_or_else(|| panic!("{step} isn't there, or too early"));
+        }
+        for gone in ["remove_", "delete_", "clear", "secrets::"] {
+            assert!(!body.contains(gone), "{gone}");
+        }
+    }
+
+    /// What the person reads about an old vault that the erase leaves is true of it.
+    #[test]
+    fn an_old_vault_is_named_for_what_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "vault-copy-kept-2026-12-24-1",
+            "vault-put-aside-2026-12-24-1",
+        ] {
+            std::fs::create_dir(dir.path().join(name)).unwrap();
+        }
+        let mut report = WipeReport::default();
+        erase_the_copy(dir.path(), true, true, &mut report);
+        let said: Vec<&str> = report.could_not_remove.iter().map(|l| &*l.reason).collect();
+        assert!(said[0].starts_with("a copy of a vault"), "{said:?}");
+        assert!(said[1].starts_with("an old vault"), "{said:?}");
+        assert!(said.iter().all(|why| why.contains("nothing can open")));
+        remove_data_dir(dir.path());
+        assert_eq!(
+            vault::old::all(dir.path()).len(),
+            2,
+            "removing PM leaves them"
+        );
     }
 
     #[test]
@@ -2384,9 +2816,19 @@ mod tests {
         let copies = root.join(crate::backup::strip::WORK_DIR);
         std::fs::create_dir_all(copies.join("pm-backup-x")).unwrap();
         std::fs::write(copies.join("pm-backup-x").join("pm.sqlite"), b"x").unwrap();
+        // Other vaults, which have a step of their own.
+        let restored = root.join(RESTORE_STAGING_DIR).join("restore-1");
+        std::fs::create_dir_all(&restored).unwrap();
+        // It would be taken for the next vault's here.
+        let being_put_back = root.join(vault::whole::BEING_PUT_BACK);
+        std::fs::write(&being_put_back, "").unwrap();
 
         let resolved = vault::resolve_layout(&root, None);
         remove_vault_artifacts(&resolved, &root);
+        assert!(!being_put_back.exists());
+        assert!(restored.exists());
+        remove_restore_staging(&root);
+        assert!(!restored.exists());
 
         for file in vault::migrate::vault_sidecar_files(&root) {
             assert!(!file.exists(), "{} survived the erase", file.display());
@@ -2507,6 +2949,21 @@ mod tests {
         );
         assert!(active.join("pm.sqlite").exists());
         assert!(!stale.exists(), "an abandoned restore copy must be swept");
+
+        // PM goes to another vault. The one it used is no copy to look at: it stays, unless it has been
+        // moved away and only its folder is left.
+        vault::store_meta(&active, &vault::VaultMeta::new_device()).unwrap();
+        sweep_restore_staging(data_dir, data_dir);
+        assert!(active.join("pm.sqlite").exists());
+        std::fs::remove_file(vault::meta_path(&active)).unwrap();
+        // PM has said that it never deletes this.
+        let aside = active.join("vault-put-aside-2026-12-24-1");
+        std::fs::create_dir(&aside).unwrap();
+        sweep_restore_staging(data_dir, data_dir);
+        assert!(aside.exists());
+        std::fs::remove_dir(&aside).unwrap();
+        sweep_restore_staging(data_dir, data_dir);
+        assert!(!active.exists());
     }
 
     #[test]

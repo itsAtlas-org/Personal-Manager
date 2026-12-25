@@ -13,6 +13,7 @@ use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
 use crate::google;
 use crate::ingest::{self, Document};
+use crate::vault::hold::HeldFor;
 use crate::{
     cloud_sync, db, drive, index_only, localfolder, microsoft, onedrive, pathguard, secrets,
     AppState,
@@ -22,7 +23,8 @@ use super::archivist::refuse_if_rebuilding;
 use super::shared::own_client;
 use super::shared::{
     forget_write_grants, google_grant_token_keys, google_grant_users, pin_existing_grants,
-    release_plan, saved_project_account, wrong_account, GoogleDisconnect, GoogleUse, GrantRelease,
+    release_plan, saved_project_account, store_unchanged, wrong_account, GoogleDisconnect,
+    GoogleUse, GrantRelease,
 };
 use super::vaults::require_vault_owner;
 
@@ -61,6 +63,7 @@ pub async fn connect_drive(
     let own = own_client(client_id, client_secret)?;
     let saved_account = saved_project_account(account);
     let state = app.state::<AppState>();
+    let epoch = state.store_epoch();
     // Request read-only Drive AND read-only Sheets together (space-joined per OAuth), so the account
     // grants both in one consent. Sheets powers the metadata-only Google Sheets index; an account that
     // last consented before Sheets existed keeps working for Drive and re-grants Sheets on reconnect
@@ -91,6 +94,7 @@ pub async fn connect_drive(
             return Err(wrong_account(expected, &email));
         }
     }
+    store_unchanged(&state, epoch, "Google")?;
     if let Some((id, secret)) = &own {
         let keys = google_grant_token_keys(&*state.conn()?, &email)?;
         pin_existing_grants(&keys).await?;
@@ -98,6 +102,7 @@ pub async fn connect_drive(
     }
     google::save_consented_token(&drive::account_token_key(&email), &token).await?;
     let conn = state.conn()?;
+    store_unchanged(&state, epoch, "Google")?;
     drive::upsert_account(&conn, &email, &name)?;
     drive::list_accounts(&conn)?
         .into_iter()
@@ -122,6 +127,7 @@ pub async fn disconnect_drive(
     // archives the old one uploaded, so backup retention would silently 403 on its next run. Only
     // revoke when nothing else is using the account. Read under a short lock, released before the
     // revoke's await (rule #4).
+    let epoch = state.store_epoch();
     let plan = {
         let conn = state.conn()?;
         release_plan(&google_grant_users(&conn, &email)?, GoogleUse::Drive)
@@ -139,6 +145,7 @@ pub async fn disconnect_drive(
         // it), so a refresh already in flight can't save its token back after the delete.
         let _refresh = crate::oauth_loopback::refresh_lock(&drive::account_token_key(&email)).await;
         let conn = state.conn()?;
+        state.check_same_vault(epoch)?;
         drive::forget_account(&conn, &email, drive_credentials(&plan))?;
         if plan.revoke {
             // The revoke ended the whole grant, a calendar or contacts write scope included.
@@ -331,7 +338,7 @@ pub async fn reindex_drive(app: AppHandle, account: String) -> Result<usize> {
     // background poll then found none and re-enumerated the entire estate: a full walk nobody asked
     // for, announced nowhere, against the "manual only, no background full walk" constraint this
     // feature was designed around. A refusal must leave the account exactly as it found it.
-    refuse_if_rebuilding(&app, "a re-index would be indexing into a moving target")?;
+    refuse_if_rebuilding(&app, "a re-index would be indexing into a moving target").await?;
     {
         let state = app.state::<AppState>();
         if sync_snapshot(&state.drive_sync, "drive")?.running {
@@ -348,7 +355,7 @@ pub async fn reindex_drive(app: AppHandle, account: String) -> Result<usize> {
 #[tauri::command]
 pub async fn reindex_onedrive(app: AppHandle, account: String) -> Result<usize> {
     // Before the clear, for the reason spelled out in [`reindex_drive`].
-    refuse_if_rebuilding(&app, "a re-index would be indexing into a moving target")?;
+    refuse_if_rebuilding(&app, "a re-index would be indexing into a moving target").await?;
     {
         let state = app.state::<AppState>();
         if sync_snapshot(&state.onedrive_sync, "onedrive")?.running {
@@ -400,7 +407,7 @@ fn reset_connector_rows(tx: &rusqlite::Connection) -> Result<Vec<i64>> {
 /// of the same request is parked: a vault file's filing lives in its own front-matter, so it needs a
 /// rewrite rather than a delete.
 ///
-/// **Guarded like a Rebuild, for the same reason [`reindex_drive`] is.** It holds `ingest_busy` for
+/// **Guarded like a Rebuild, for the same reason [`reindex_drive`] is.** It holds the index for
 /// the destructive part, which makes every UI-started sync and ingest refuse, and refuses itself when
 /// a sync is already running: that pass would finish by writing a FRESH cursor over the cleared one
 /// and then never re-enumerate. Unlike `reindex_drive` this is deliberately "all" — the dialog in
@@ -412,12 +419,10 @@ pub async fn reset_connector_documents(app: AppHandle) -> Result<usize> {
     let deleted = spawn_blocking_result("connector reset", move || -> Result<usize> {
         let app = worker;
         let state = app.state::<AppState>();
-        let Some(_busy) = crate::BusyGuard::acquire(&state.ingest_busy) else {
-            return Err(Error::Other(
-                "PM is rebuilding or importing right now. Try the reset again once that's finished."
-                    .into(),
-            ));
-        };
+        // Waits a little for a save or the Documents list's check. This is the blocking pool.
+        let _claim = state
+            .wait_to_claim_index(crate::IndexHolder::ConnectorReset)
+            .map_err(|holder| Error::Other(holder.busy_message().into()))?;
         if state.sync_active() {
             return Err(Error::Other(
                 "A sync is running. Wait for it to finish, then reset — a sync finishing after the \
@@ -467,7 +472,7 @@ pub async fn sync_drive(
     account: Option<String>,
     include_shared_with_me: Option<bool>,
 ) -> Result<usize> {
-    refuse_if_rebuilding(&app, "a sync would be indexing into a moving target")?;
+    refuse_if_rebuilding(&app, "a sync would be indexing into a moving target").await?;
     cloud_sync::drive_sync_core(&app, account, include_shared_with_me.unwrap_or(true)).await
 }
 
@@ -579,7 +584,7 @@ pub fn stop_local_folder_sync(state: State<'_, AppState>) -> Result<()> {
 /// Sync one tracked folder (or every folder when `folder` is `None`) — the "Sync now" command.
 #[tauri::command]
 pub async fn sync_local_folder(app: AppHandle, folder: Option<String>) -> Result<usize> {
-    refuse_if_rebuilding(&app, "a sync would be indexing into a moving target")?;
+    refuse_if_rebuilding(&app, "a sync would be indexing into a moving target").await?;
     localfolder::local_sync_core(&app, folder).await
 }
 
@@ -744,12 +749,15 @@ pub async fn fetch_index_only_body(app: AppHandle, doc_id: i64) -> Result<IndexO
 /// to the encrypted manifest so a reconcile-on-open can't revert it. Returns the exact body it embedded.
 /// The shared core of the reader's on-demand "Re-index this item" and the Rebuild-time bulk upgrade.
 pub(super) async fn reindex_index_only_core(app: &AppHandle, doc_id: i64) -> Result<String> {
+    // Before the item is looked up: another vault has a document by the same number.
+    let epoch = app.state::<AppState>().store_epoch();
     let (body, location) = fetch_index_only_text(app, doc_id).await?;
     let app2 = app.clone();
     let embedded = body.clone();
     spawn_blocking_result("reindex", move || -> Result<()> {
         let state = app2.state::<AppState>();
         state.sidecar.ensure_installed()?;
+        let _hold = state.hold_same_vault(HeldFor::AMoment, epoch)?;
         let input = {
             let conn = state.conn()?;
             index_only::reindex_input(&conn, doc_id, &location, embedded)?
@@ -808,13 +816,15 @@ pub async fn reindex_index_only(app: AppHandle, doc_id: i64) -> Result<IndexOnly
 /// index-only sources (Docs, PDFs) have no grid to import this way. Returns the updated document.
 #[tauri::command]
 pub async fn promote_index_only(app: AppHandle, doc_id: i64) -> Result<Document> {
-    let (source_type, source_id, source_state): (String, Option<String>, String) = {
+    // With the vault it is asked in: another one has a document by the same number.
+    let (source_type, source_id, source_state, epoch): (String, Option<String>, String, u64) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
+        let epoch = state.store_epoch();
         conn.query_row(
             "SELECT source_type, source_id, source_state FROM documents WHERE id = ?1",
             params![doc_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, epoch)),
         )?
     };
     if source_type != ingest::SOURCE_TYPE_INDEX_ONLY {
@@ -870,20 +880,12 @@ pub async fn promote_index_only(app: AppHandle, doc_id: i64) -> Result<Document>
     spawn_blocking_result("import", move || {
         let state = app2.state::<AppState>();
         let build = || -> Result<Document> {
-            let (vault, cipher) = state.markdown_io()?;
+            let hold = state.hold_same_vault(HeldFor::Import, epoch)?;
             let gateway = {
                 let conn = state.conn()?;
                 state.gateway_for_write(&conn)?
             };
-            ingest::promote_spreadsheet(
-                state.inner(),
-                &gateway,
-                &vault,
-                &cipher,
-                doc_id,
-                &path,
-                Some("xlsx"),
-            )
+            ingest::promote_spreadsheet(&hold, &gateway, doc_id, &path, Some("xlsx"))
         };
         let out = build();
         let _ = std::fs::remove_file(&path);
@@ -959,11 +961,13 @@ pub fn clear_microsoft_client(app: AppHandle, state: State<'_, AppState>) -> Res
 #[tauri::command]
 pub async fn connect_onedrive(app: AppHandle) -> Result<onedrive::OneDriveAccount> {
     require_vault_owner(&app)?;
+    let state = app.state::<AppState>();
+    let epoch = state.store_epoch();
     let token = microsoft::run_consent(&app, microsoft::ONEDRIVE_SCOPE, "OneDrive").await?;
     let (email, name) = onedrive::me_account(&token).await?;
-    microsoft::save_token(&onedrive::account_token_key(&email), &token)?;
-    let state = app.state::<AppState>();
     let conn = state.conn()?;
+    store_unchanged(&state, epoch, "Microsoft")?;
+    microsoft::save_token(&onedrive::account_token_key(&email), &token)?;
     onedrive::upsert_account(&conn, &email, &name)?;
     onedrive::list_accounts(&conn)?
         .into_iter()
@@ -1032,7 +1036,7 @@ pub fn onedrive_sync_status(state: State<'_, AppState>) -> Result<crate::CloudSy
 /// "Sync now" calls; see [`cloud_sync::onedrive_sync_core`] for the behaviour.
 #[tauri::command]
 pub async fn sync_onedrive(app: AppHandle, account: Option<String>) -> Result<usize> {
-    refuse_if_rebuilding(&app, "a sync would be indexing into a moving target")?;
+    refuse_if_rebuilding(&app, "a sync would be indexing into a moving target").await?;
     cloud_sync::onedrive_sync_core(&app, account).await
 }
 

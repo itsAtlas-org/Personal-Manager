@@ -47,8 +47,12 @@ export function QueuedMessages({
   const inputRef = useRef<HTMLInputElement>(null);
 
   // The hold is released on unmount too: leaving the chat with an editor open would otherwise freeze
-  // the next conversation's queue with nothing on screen to explain it.
-  useEffect(() => () => onHold(false), [onHold]);
+  // the next conversation's queue with nothing on screen to explain it. On unmount ONLY, through a ref:
+  // letting go is what sets the queue going, so doing it whenever `onHold` changed could send a message
+  // nobody had asked to send.
+  const latestHold = useRef(onHold);
+  latestHold.current = onHold;
+  useEffect(() => () => latestHold.current(false), []);
 
   // A held message can still be removed from under the editor (or the queue cleared on a chat
   // switch). If the row being edited is gone, close the editor and release rather than holding

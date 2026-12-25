@@ -13,14 +13,20 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { HELP } from "../lib/help";
 import type { StorageComponent, StorageReport } from "../lib/types";
 
 const listStorageComponents = vi.fn();
 const removeStorageComponent = vi.fn();
 const installOptionalOcr = vi.fn();
 const getLocalAiSwitch = vi.fn();
+const listOldVaults = vi.fn();
+const deleteOldVault = vi.fn();
 vi.mock("../lib/ipc", () => ({
   listStorageComponents: () => listStorageComponents(),
+  listOldVaults: () => listOldVaults(),
+  deleteOldVault: (id: string) => deleteOldVault(id),
+  showOldVault: () => Promise.resolve(),
   removeStorageComponent: (id: string) => removeStorageComponent(id),
   installOptionalOcr: () => installOptionalOcr(),
   onOcrInstall: () => Promise.resolve(() => {}),
@@ -88,8 +94,49 @@ beforeEach(() => {
     f.mockReset();
   getLocalAiSwitch.mockReset();
   getLocalAiSwitch.mockRejectedValue(new Error("unknown"));
+  listOldVaults.mockReset();
+  listOldVaults.mockResolvedValue([]);
+  deleteOldVault.mockReset();
 });
 afterEach(cleanup);
+
+describe("old vaults and copies", () => {
+  const old = (n: number) => ({
+    id: `vault-put-aside-2020-03-04-${n}`,
+    folder: `/data/pm/vault-put-aside-2020-03-04-${n}`,
+    is_copy: false,
+    put_there: "2020-03-04",
+    size_bytes: n * 1024 * 1024,
+  });
+  const section = () => screen.queryByRole("button", { name: /Old vaults and copies/ });
+
+  it("is a section only when there is one, with their own total", async () => {
+    listStorageComponents.mockResolvedValue(report(ocr));
+    const { unmount } = render(<StorageSettings onNavigate={() => {}} />);
+    await screen.findByText(ocr.label);
+    expect(section()).toBeNull();
+    unmount();
+
+    listOldVaults.mockResolvedValue([old(2), old(1)]);
+    render(<StorageSettings onNavigate={() => {}} />);
+    await waitFor(() => expect(section()?.textContent).toContain("3 MB"));
+    expect(HELP["settings-storage-old-vaults"]).toBeDefined();
+    expect(document.querySelector('[data-help="settings-storage-old-vaults"]')).toBeTruthy();
+    // The built-in total isn't silently short of them: it counts what it lists.
+    expect(screen.getByRole("button", { name: /Built in/ }).textContent).toContain("100 B");
+  });
+
+  it("goes once the last one is deleted", async () => {
+    listStorageComponents.mockResolvedValue(report(ocr));
+    listOldVaults.mockResolvedValueOnce([old(1)]);
+    deleteOldVault.mockResolvedValue(undefined);
+    render(<StorageSettings onNavigate={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Delete…/ }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(section()).toBeNull());
+    expect(deleteOldVault).toHaveBeenCalledWith(old(1).id);
+  });
+});
 
 describe("installing photo text recognition", () => {
   it("installs from its row, shows the download, then reads the inventory again", async () => {

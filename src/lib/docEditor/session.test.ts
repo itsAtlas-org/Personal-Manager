@@ -1,0 +1,572 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The document being edited (#1135): nothing typed is lost or called saved that isn't, whatever a write
+// comes to.
+
+import { Selection } from "prosemirror-state";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Document, DocumentEdit, DocumentWrite } from "../types";
+
+const ipc = vi.hoisted(() => ({
+  saveDocumentText: vi.fn(),
+  createDocument: vi.fn(),
+  documentEditText: vi.fn(),
+  sidecarStatus: vi.fn(),
+  ensureSidecar: vi.fn(),
+}));
+vi.mock("../ipc", () => ipc);
+
+import { onDocumentWritten, withWritten } from "../documentWrites";
+import { MAX_TEXT_BYTES, RICH_TEXT_BYTES } from "./open";
+import { DocumentSession } from "./session";
+import {
+  answerUnsavedAsk,
+  beforeLosingText,
+  closeEditor,
+  editDocument,
+  editorShown,
+  newDocument,
+} from "./shown";
+
+const row = (over: Partial<Document> = {}) =>
+  ({ id: 7, title: "Notes", project: "Kitchen", linked_projects: [], ...over }) as Document;
+const edit = (over: Partial<DocumentEdit> = {}): DocumentEdit => ({
+  id: 7,
+  title: "Notes",
+  policy: { mode: "in_place", reason: "" },
+  body: "Hello\n\n* one",
+  base_hash: "h1",
+  ...over,
+});
+const saved = (over: Partial<Document> = {}, hash = "h2"): DocumentWrite => ({
+  status: "saved",
+  document: row(over),
+  base_hash: hash,
+  changed: true,
+  original_gone: false,
+});
+
+function type(session: DocumentSession, words: string) {
+  const { state } = session.rich!;
+  session.setState(state.apply(state.tr.insertText(words, 1)));
+}
+
+/** A promise held open until it is told. */
+function held<T>() {
+  let give!: (v: T) => void;
+  const promise = new Promise<T>((r) => (give = r));
+  return { promise, give };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  ipc.sidecarStatus.mockResolvedValue({ state: "ready" });
+  closeEditor();
+});
+
+/** A page with a comment the person took the end off, which hides the rest of the document. */
+function broken(id = 7): DocumentSession {
+  const s = DocumentSession.of(edit({ id, body: "<!-- note -->\n\nAfter" }), "");
+  const { state } = s.rich!;
+  s.setState(state.apply(state.tr.delete(11, 14)));
+  return s;
+}
+
+describe("saving", () => {
+  it("sends the whole text with the hash it was read under, and the next save the new one", async () => {
+    ipc.saveDocumentText.mockResolvedValue(saved());
+    const s = DocumentSession.of(edit(), "Kitchen");
+    expect(s.dirty()).toBe(false);
+    type(s, "Oh. ");
+    expect(s.dirty()).toBe(true);
+    await s.save();
+    expect(ipc.saveDocumentText).toHaveBeenLastCalledWith(7, "h1", "Oh. Hello\n\n* one");
+    expect(s.dirty()).toBe(false);
+    expect(s.notice).toEqual({ kind: "saved", text: "Saved" });
+    type(s, "Again. ");
+    expect(s.notice).toBeNull();
+    await s.save();
+    expect(ipc.saveDocumentText).toHaveBeenLastCalledWith(7, "h2", "Again. Oh. Hello\n\n* one");
+  });
+
+  it("can't be pressed twice, and what is typed meanwhile stays unsaved", async () => {
+    const write = held<DocumentWrite>();
+    ipc.saveDocumentText.mockReturnValue(write.promise);
+    const s = DocumentSession.of(edit(), "");
+    type(s, "A");
+    const first = s.save();
+    void s.save();
+    expect(s.saving).toBe("save");
+    type(s, "B");
+    write.give(saved());
+    await first;
+    expect(ipc.saveDocumentText).toHaveBeenCalledTimes(1);
+    expect(s.saving).toBeNull();
+    expect(s.dirty()).toBe(true);
+    expect(s.text()).toBe("BAHello\n\n* one");
+  });
+
+  it("isn't fooled by the Markdown switch pressed during a save", async () => {
+    const write = held<DocumentWrite>();
+    ipc.saveDocumentText.mockReturnValue(write.promise);
+    const s = DocumentSession.of(edit(), "");
+    type(s, "A");
+    const first = s.save();
+    s.showMarkdown(true);
+    s.setPlain(`${s.plain}!`);
+    write.give(saved());
+    await first;
+    expect(s.dirty()).toBe(true);
+    s.setPlain(s.plain.slice(0, -1));
+    expect(s.dirty()).toBe(false);
+  });
+
+  it("says so when Markdown can't say what the page shows, and saves it only when asked again", async () => {
+    ipc.saveDocumentText.mockResolvedValue(saved());
+    const s = broken();
+    await s.save();
+    await s.save();
+    expect(ipc.saveDocumentText).not.toHaveBeenCalled();
+    expect(s.notice?.kind).toBe("misread");
+    expect(s.notice?.text).toContain("“<!-- note”");
+    expect(s.dirty()).toBe(true);
+    await s.save(true);
+    expect(ipc.saveDocumentText).toHaveBeenCalledWith(7, "h1", "<!-- note \n\nAfter");
+    expect(s.notice).toEqual({ kind: "saved", text: "Saved" });
+    expect(s.dirty()).toBe(false);
+  });
+
+  it("stops saying it once the page changes or the Markdown is looked at, and saves that", async () => {
+    ipc.saveDocumentText.mockResolvedValue(saved());
+    const s = broken();
+    await s.save();
+    const { state } = s.rich!;
+    s.setState(state.apply(state.tr.insertText("-->", 11)));
+    expect(s.notice).toBeNull();
+    await s.save();
+    expect(ipc.saveDocumentText).toHaveBeenLastCalledWith(7, "h1", "<!-- note -->\n\nAfter");
+    const other = broken();
+    await other.save();
+    other.showMarkdown(true);
+    expect(other.notice).toBeNull();
+    await other.save();
+    expect(ipc.saveDocumentText).toHaveBeenLastCalledWith(7, "h1", "<!-- note \n\nAfter");
+  });
+
+  it("doesn't say it of what is saved", async () => {
+    ipc.saveDocumentText.mockResolvedValue(saved());
+    // Saved from the Markdown, the page then shows what the file says.
+    const s = broken();
+    await s.save();
+    s.showMarkdown(true);
+    await s.save();
+    s.showMarkdown(false);
+    expect(s.rich!.state.doc.childCount).toBe(1);
+    expect(s.dirty()).toBe(false);
+    await s.save();
+    expect(s.notice).toEqual({ kind: "saved", text: "Saved" });
+    // A look without a save still finds the page as it was.
+    const other = broken();
+    other.showMarkdown(true);
+    other.showMarkdown(false);
+    expect(other.rich!.state.doc.childCount).toBe(2);
+    await other.save(true);
+    await other.save();
+    expect(other.notice).toEqual({ kind: "saved", text: "Saved" });
+  });
+
+  it("says it is saving before it stops to write what takes long", async () => {
+    ipc.saveDocumentText.mockResolvedValue(saved());
+    const s = DocumentSession.of(edit({ body: "" }), "");
+    type(s, "*a* ".repeat(2001));
+    const done = s.save();
+    expect(s.saving).toBe("save");
+    expect(ipc.saveDocumentText).not.toHaveBeenCalled();
+    await done;
+    expect(ipc.saveDocumentText).toHaveBeenCalledTimes(1);
+    expect(s.saving).toBeNull();
+    expect(s.dirty()).toBe(false);
+  });
+
+  it("says it in Save as too, and there the next press saves", async () => {
+    ipc.createDocument.mockResolvedValue(saved({ id: 9, title: "Mine" }));
+    const s = broken();
+    expect(await s.create("Mine", "")).toMatchObject({
+      kind: "misread",
+      text: expect.stringMatching(/Press Save again to save it anyway\.$/),
+    });
+    expect(s.saving).toBeNull();
+    expect(ipc.createDocument).not.toHaveBeenCalled();
+    expect(await s.create("Mine", "")).toBeNull();
+    expect(ipc.createDocument).toHaveBeenCalledWith("Mine", "", "<!-- note \n\nAfter", 7);
+  });
+
+  it.each(["stale", "gone", "rebuilding", "another_writer", "engine_not_ready"] as const)(
+    "refused as %s keeps the text and shows the sentence",
+    async (because) => {
+      ipc.saveDocumentText.mockResolvedValue({ status: "refused", because, message: "No." });
+      const s = DocumentSession.of(edit(), "");
+      type(s, "Mine. ");
+      await s.save();
+      expect(s.notice).toEqual({ kind: "refused", because, text: "No." });
+      expect(s.text()).toBe("Mine. Hello\n\n* one");
+      expect(s.dirty()).toBe(true);
+      // Typing on doesn't take the reason away.
+      type(s, "x");
+      expect(s.notice?.text).toBe("No.");
+    },
+  );
+
+  it("says what a failure says, and keeps the text", async () => {
+    ipc.saveDocumentText.mockRejectedValue("The disk is full.");
+    const s = DocumentSession.of(edit(), "");
+    type(s, "Mine. ");
+    await s.save();
+    expect(s.notice).toEqual({ kind: "failed", text: "The disk is full." });
+    expect(s.dirty()).toBe(true);
+  });
+
+  it("isn't there for a document that can only be copied", async () => {
+    const s = DocumentSession.of(edit({ policy: { mode: "copy_only", reason: "A PDF." } }), "");
+    expect(s.canSave).toBe(false);
+    await s.save();
+    expect(ipc.saveDocumentText).not.toHaveBeenCalled();
+  });
+});
+
+describe("Save as", () => {
+  it("goes on with the copy, says the original is unchanged, and announces both ids", async () => {
+    ipc.createDocument.mockResolvedValue(saved({ id: 9, title: "Mine", project: "Unsorted" }));
+    const heard = vi.fn();
+    const off = onDocumentWritten(heard);
+    const s = DocumentSession.of(edit(), "Kitchen");
+    type(s, "Mine. ");
+    expect(await s.create("Mine", "")).toBeNull();
+    off();
+    expect(ipc.createDocument).toHaveBeenCalledWith("Mine", "", "Mine. Hello\n\n* one", 7);
+    expect(s.id).toBe(9);
+    expect(s.project).toBe("");
+    expect(s.canSave).toBe(true);
+    expect(s.dirty()).toBe(false);
+    expect(s.notice).toEqual({
+      kind: "saved",
+      text: "Saved as “Mine”. The original is unchanged.",
+      original: { id: 7, title: "Notes" },
+    });
+    expect(heard).toHaveBeenCalledWith(expect.objectContaining({ id: 9 }), 7);
+  });
+
+  it("refused, changes nothing and gives the sentence back", async () => {
+    const no = { status: "refused", because: "title_too_long", message: "Too long." };
+    ipc.createDocument.mockResolvedValue(no);
+    const s = DocumentSession.of(edit(), "");
+    type(s, "Mine. ");
+    expect(await s.create("x", "")).toMatchObject({ text: "Too long." });
+    expect(s.id).toBe(7);
+    expect(s.dirty()).toBe(true);
+  });
+
+  it("never calls an original unchanged that has been deleted, as the write says it was", async () => {
+    ipc.createDocument.mockResolvedValue({
+      ...saved({ id: 9, title: "Mine" }),
+      original_gone: true,
+    });
+    const s = DocumentSession.of(edit(), "");
+    type(s, "x");
+    await s.create("Mine", "");
+    expect(s.notice).toEqual({
+      kind: "saved",
+      text: "Saved as “Mine”. The original has been deleted.",
+    });
+  });
+});
+
+describe("the document engine", () => {
+  const open = async () => {
+    ipc.documentEditText.mockResolvedValue(edit());
+    await editDocument(row());
+    const shown = editorShown();
+    if (shown.state !== "open") throw new Error(shown.state);
+    await Promise.resolve();
+    return shown.session;
+  };
+
+  it("is asked after as the editor opens, and set up with the text kept", async () => {
+    ipc.sidecarStatus.mockResolvedValue({ state: "not_installed" });
+    const setUp = held<void>();
+    ipc.ensureSidecar.mockReturnValue(setUp.promise);
+    const s = await open();
+    expect(s.engine).toEqual({ state: "missing", failed: undefined });
+    type(s, "Mine. ");
+    const done = s.setUpEngine();
+    void s.setUpEngine();
+    expect(s.engine).toEqual({ state: "working" });
+    type(s, "More. ");
+    setUp.give();
+    await done;
+    expect(ipc.ensureSidecar).toHaveBeenCalledOnce();
+    expect(s.engine).toEqual({ state: "ready" });
+    expect(s.notice?.text).toBe("The document engine is ready. You can save now.");
+    expect(s.text()).toBe("More. Mine. Hello\n\n* one");
+    expect(s.dirty()).toBe(true);
+  });
+
+  it("says why it couldn't be set up, and can be tried again", async () => {
+    ipc.sidecarStatus.mockResolvedValue({ state: "not_installed" });
+    ipc.ensureSidecar.mockRejectedValueOnce("No internet.").mockResolvedValueOnce(undefined);
+    const s = await open();
+    await s.setUpEngine();
+    expect(s.engine).toEqual({ state: "missing", failed: "No internet." });
+    await s.setUpEngine();
+    expect(s.engine).toEqual({ state: "ready" });
+  });
+
+  it("is known to be missing from a save it refused, and waited for where it is on its way", async () => {
+    ipc.saveDocumentText.mockResolvedValue({
+      status: "refused",
+      because: "engine_not_ready",
+      message: "Not set up.",
+    });
+    const s = await open();
+    expect(s.engine).toEqual({ state: "ready" });
+    type(s, "x");
+    await s.save();
+    expect(s.engine).toEqual({ state: "missing" });
+    closeEditor();
+    ipc.sidecarStatus.mockResolvedValue({ state: "installing" });
+    ipc.ensureSidecar.mockReturnValue(new Promise(() => {}));
+    expect((await open()).engine).toEqual({ state: "working" });
+  });
+
+  it("is there once a save has worked, whoever set it up", async () => {
+    ipc.sidecarStatus.mockResolvedValue({ state: "error", message: "No.", kind: "pip_failed" });
+    ipc.saveDocumentText.mockResolvedValue(saved());
+    const s = await open();
+    expect(s.engine).toEqual({ state: "missing", failed: "No." });
+    type(s, "x");
+    await s.save();
+    expect(s.engine).toEqual({ state: "ready" });
+  });
+
+  it("set up while a save worked anyway, says neither that it is ready nor that it failed", async () => {
+    ipc.saveDocumentText.mockResolvedValue(saved());
+    for (const failed of [false, true]) {
+      const setUp = held<void>();
+      ipc.ensureSidecar.mockReturnValue(
+        setUp.promise.then(() => (failed ? Promise.reject(new Error("No.")) : undefined)),
+      );
+      const s = DocumentSession.of(edit(), "");
+      const done = s.setUpEngine();
+      type(s, "x");
+      await s.save();
+      setUp.give();
+      await done;
+      expect(s.engine).toEqual({ state: "ready" });
+      expect(s.notice?.text).toBe("Saved");
+    }
+  });
+
+  it("keeps why it couldn't be set up when a save is refused for it", async () => {
+    ipc.sidecarStatus.mockResolvedValue({ state: "error", message: "No.", kind: "pip_failed" });
+    ipc.saveDocumentText.mockResolvedValue({
+      status: "refused",
+      because: "engine_not_ready",
+      message: "Not set up.",
+    });
+    const s = await open();
+    const before = s.engine;
+    type(s, "x");
+    await s.save();
+    expect(s.engine).toEqual(before);
+    expect(s.engine).not.toBe(before);
+  });
+
+  it("ready again takes no other reason away", async () => {
+    ipc.saveDocumentText.mockResolvedValue({ status: "refused", because: "stale", message: "No." });
+    ipc.ensureSidecar.mockResolvedValue(undefined);
+    const s = DocumentSession.of(edit(), "");
+    type(s, "x");
+    await s.save();
+    await s.setUpEngine();
+    expect(s.notice?.text).toBe("No.");
+    // Saved, but search still has the old text.
+    ipc.saveDocumentText.mockRejectedValue("Search has the old text.");
+    await s.save();
+    await s.setUpEngine();
+    expect(s.notice?.text).toBe("Search has the old text.");
+    const b = broken();
+    await b.save();
+    await b.setUpEngine();
+    expect(b.notice?.kind).toBe("misread");
+  });
+});
+
+describe("Reload", () => {
+  it("takes the document as it is now", async () => {
+    ipc.documentEditText.mockResolvedValue(edit({ body: "Newer", base_hash: "h9" }));
+    ipc.saveDocumentText.mockResolvedValue(saved());
+    const s = DocumentSession.of(edit(), "");
+    type(s, "Mine. ");
+    await s.reload();
+    expect(s.text()).toBe("Newer");
+    expect(s.dirty()).toBe(false);
+    await s.save();
+    expect(ipc.saveDocumentText).toHaveBeenCalledWith(7, "h9", "Newer");
+  });
+
+  it("that fails keeps what was typed", async () => {
+    ipc.documentEditText.mockRejectedValue("It's gone.");
+    const s = DocumentSession.of(edit(), "");
+    type(s, "Mine. ");
+    await s.reload();
+    expect(s.text()).toBe("Mine. Hello\n\n* one");
+    expect(s.notice).toEqual({ kind: "failed", text: "It's gone." });
+  });
+});
+
+describe("Reload, with more typed while it is on its way", () => {
+  it("keeps what was typed", async () => {
+    const now = held<DocumentEdit>();
+    ipc.documentEditText.mockReturnValue(now.promise);
+    const s = DocumentSession.of(edit(), "");
+    const done = s.reload();
+    type(s, "Mine. ");
+    now.give(edit({ body: "Newer", base_hash: "h9" }));
+    await done;
+    expect(s.text()).toBe("Mine. Hello\n\n* one");
+    expect(s.dirty()).toBe(true);
+    expect(s.reloading).toBe(false);
+  });
+});
+
+describe("the Markdown switch", () => {
+  it.each([
+    ["1. a\n1. b", "1. a\n2. b"],
+    ["a\n\n\nb", "a\n\nb"],
+    ["- a\n    - b", "- a\n  - b"],
+    ["| A |\n|---|\n| 1 |", "| A   |\n| --- |\n| 1   |"],
+  ])("%j made %j is not saved yet, though the page looks the same", async (body, now) => {
+    ipc.saveDocumentText.mockResolvedValue(saved());
+    const s = DocumentSession.of(edit({ body }), "");
+    s.showMarkdown(true);
+    s.setPlain(now);
+    s.showMarkdown(false);
+    expect(s.dirty()).toBe(true);
+    // Typing something and taking it back doesn't make it so either.
+    const { state } = s.rich!;
+    const at = Selection.atStart(state.doc).from;
+    s.setState(state.apply(state.tr.insertText("x", at)));
+    s.setState(s.rich!.state.apply(s.rich!.state.tr.delete(at, at + 1)));
+    expect(s.rich!.state.doc.eq(state.doc)).toBe(true);
+    expect(s.dirty()).toBe(true);
+    await s.save();
+    expect(ipc.saveDocumentText).toHaveBeenLastCalledWith(7, "h1", now);
+    expect(s.dirty()).toBe(false);
+    s.showMarkdown(true);
+    s.showMarkdown(false);
+    expect(s.dirty()).toBe(false);
+  });
+
+  it("shows the same document's text, and a look finds the page as it was", () => {
+    const s = DocumentSession.of(edit(), "");
+    type(s, "x");
+    const { state } = s.rich!;
+    s.showMarkdown(true);
+    expect(s.plain).toBe("xHello\n\n* one");
+    s.showMarkdown(false);
+    expect(s.rich!.state).toBe(state);
+  });
+
+  it("carries an edit back to the page, and still knows what was saved", () => {
+    const s = DocumentSession.of(edit(), "");
+    s.showMarkdown(true);
+    s.setPlain("Hello\n\n* one\n* two");
+    s.showMarkdown(false);
+    expect(s.rich!.state.doc.textContent).toBe("Helloonetwo");
+    expect(s.dirty()).toBe(true);
+    s.showMarkdown(true);
+    s.setPlain("Hello\n\n* one");
+    s.showMarkdown(false);
+    expect(s.dirty()).toBe(false);
+  });
+});
+
+describe("size", () => {
+  it("opens a long document as Markdown, and says so", () => {
+    const long = "word ".repeat(RICH_TEXT_BYTES / 5 + 10).trimEnd();
+    const s = DocumentSession.of(edit({ body: long }), "");
+    expect(s.rich).toBeNull();
+    expect(s.plainOnly).toMatch(/long document/);
+    expect(s.longText).toBe(true);
+    expect(s.tooLong).toBe(false);
+  });
+
+  it("opens a document with a very long table as Markdown, and says why", () => {
+    const s = DocumentSession.of(edit({ body: `| A |\n|---|${"\n| 1 |".repeat(1200)}` }), "");
+    expect(s.rich).toBeNull();
+    expect(s.plainOnly).toMatch(/table rows/);
+    expect(s.longText).toBe(true);
+  });
+
+  it("says it is too long while it is typed, not at the save", async () => {
+    const s = DocumentSession.of(edit({ body: "x".repeat(MAX_TEXT_BYTES) }), "");
+    expect(s.tooLong).toBe(false);
+    s.setPlain(`${s.plain}é`);
+    expect(s.tooLong).toBe(true);
+    await s.save();
+    expect(ipc.saveDocumentText).not.toHaveBeenCalled();
+    s.setPlain(s.plain.slice(0, -1));
+    expect(s.tooLong).toBe(false);
+  });
+});
+
+describe("opening", () => {
+  it("shows the document, or why it can't be edited", async () => {
+    ipc.documentEditText.mockResolvedValueOnce(edit());
+    await editDocument(row());
+    const shown = editorShown();
+    expect(shown.state === "open" && shown.session.project).toBe("Kitchen");
+    closeEditor();
+    ipc.documentEditText.mockResolvedValueOnce(
+      edit({ body: null, policy: { mode: "none", reason: "A chat." } }),
+    );
+    await editDocument(row());
+    expect(editorShown()).toEqual({ state: "failed", title: "Notes", message: "A chat." });
+  });
+
+  it("never replaces a document that is open", async () => {
+    await newDocument("Unsorted");
+    const shown = editorShown();
+    expect(shown.state === "open" && shown.session.project).toBe("");
+    await editDocument(row());
+    expect(editorShown()).toBe(shown);
+    expect(ipc.documentEditText).not.toHaveBeenCalled();
+  });
+
+  it("goes ahead unless something would be lost", async () => {
+    const go = vi.fn();
+    beforeLosingText("restart", go);
+    await newDocument();
+    beforeLosingText("restart", go);
+    expect(go).toHaveBeenCalledTimes(2);
+    const shown = editorShown();
+    if (shown.state === "open") type(shown.session, "x");
+    beforeLosingText("restart", go);
+    expect(go).toHaveBeenCalledTimes(2);
+    answerUnsavedAsk(false);
+    expect(go).toHaveBeenCalledTimes(2);
+    beforeLosingText("restart", go);
+    answerUnsavedAsk(true);
+    expect(go).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("the lists that show documents", () => {
+  it("put a new one first and a changed one in its place", () => {
+    const list = [row({ id: 1 }), row({ id: 2 })];
+    expect(withWritten(list, row({ id: 3 })).map((d) => d.id)).toEqual([3, 1, 2]);
+    expect(withWritten(list, row({ id: 2, title: "New" }))[1].title).toBe("New");
+  });
+});

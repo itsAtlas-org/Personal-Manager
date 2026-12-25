@@ -50,6 +50,7 @@ import { CapabilityProvider } from "../lib/capabilities";
 import { ThemeProvider } from "../theme";
 import { ContextMenuHost } from "./ui/ContextMenuHost";
 import { closeContextMenu } from "../lib/contextMenu";
+import { announceWritten } from "../lib/documentWrites";
 import type { ProjectChat } from "../lib/useProjectChat";
 
 function doc(over: Partial<Document> = {}): Document {
@@ -167,9 +168,25 @@ describe("a project file row's menu", () => {
     const menu = screen.getByRole("menu", { name: "Document Pitch deck" });
     expect([...menu.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent)).toEqual([
       "Open",
+      "Open in the editor",
       "Copy title",
       "Delete…",
     ]);
+  });
+
+  it("shows what the editor filed here, and not what it filed elsewhere", async () => {
+    data.docs = [doc()];
+    await view();
+    act(() => announceWritten(doc({ id: 9, title: "Essay" })));
+    act(() => announceWritten(doc({ id: 10, title: "Elsewhere", project: "Beta" })));
+    act(() => announceWritten(doc({ id: 1, title: "Pitch deck 2" })));
+    expect(screen.getByText("Essay")).toBeTruthy();
+    expect(screen.getByText("Pitch deck 2")).toBeTruthy();
+    expect(screen.queryByText("Elsewhere")).toBeNull();
+    // Refiled since this list was read, and then saved from the editor.
+    act(() => announceWritten(doc({ id: 1, title: "Pitch deck 2", project: "Beta" })));
+    expect(screen.queryByText("Pitch deck 2")).toBeNull();
+    expect(screen.getByText("Essay")).toBeTruthy();
   });
 
   it("Delete… asks the existing question and deletes only when it is answered", async () => {

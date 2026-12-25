@@ -33,9 +33,10 @@ export const TONE_TOKEN: Record<Tone, string> = {
   danger: "--st-due",
 };
 
-/** The token a tone's own *text* takes. Info diverges: `--accent` is the raw brand hue and can be
- *  too light to read as body text, while `--accent-text` is the contrast-corrected sibling
- *  `tokens.ts` derives for exactly this use. The status tokens are already text-calibrated. */
+/** The token a tone's own *text* takes on a plain surface (on a tint, `toneSurface`). Info diverges:
+ *  `--accent` is the raw brand hue and can be too light to read as body text, while `--accent-text` is
+ *  the contrast-corrected sibling `tokens.ts` derives for exactly this use. The status tokens are
+ *  already text-calibrated. */
 export const TONE_TEXT_TOKEN: Record<Tone, string> = {
   info: "--accent-text",
   warning: "--st-look",
@@ -43,7 +44,7 @@ export const TONE_TEXT_TOKEN: Record<Tone, string> = {
 };
 
 /**
- * The tint ratios, as percentages mixed into `transparent`. Four numbers, one home.
+ * The tint ratios, as percentages mixed into `transparent` (`text` into `--ink`). One home.
  *
  * `border`/`surface` at 40/12 is the median of the five danger recipes that were live in the tree,
  * so collapsing to it is the smallest possible visual move across ~45 sites (and it was already
@@ -56,15 +57,36 @@ export const TONE_MIX = {
   border: 40,
   /** Background of a callout. */
   surface: 12,
+  /** The tone's share of a callout's own text; the rest is `--ink`. The text tokens clear 4.5:1 on
+   *  `--bg`, `--panel` and `--surface`, but not on this tint of themselves: 3.90:1 at worst in a light
+   *  theme (4.33 in a dark one, for info). At 80 every System, Mode, accent and palette clears it, the
+   *  worst at 4.69, and the hue still says which tone it is. `contrast.test.ts` measures it. */
+  text: 80,
+  /** Background of a badge or chip in a token's own colour, its words mixed as a callout's are: 4.56:1
+   *  at worst. At 15 they fell to 4.49. */
+  badge: 14,
   /** Background of a tinted control (`Button variant="danger"`). */
   fill: 15,
   /** Hover background of a tinted control. */
   fillHover: 24,
+  /** The tone's share of such a control's label. Less than `text`, for the hover fill's sake: the bare
+   *  token was 3.72:1 at rest and 3.24 on hover, and at 60 it is 5.40 and 4.72 at worst. */
+  fillText: 60,
 } as const;
 
 /** The one place the `color-mix()` string itself is spelled. */
 export function toneMix(token: string, percent: number): string {
   return `color-mix(in oklab, var(${token}) ${percent}%, transparent)`;
+}
+
+/** The colour of words that take a token's hue and sit on a tint of it. */
+function wordsOnTint(token: string): string {
+  return `color-mix(in oklab, var(${token}) ${TONE_MIX.text}%, var(--ink))`;
+}
+
+/** The recipe for a badge or chip in a status token's colour ("--st-due"): its fill and its words. */
+export function tintedBadge(token: string): CSSProperties {
+  return { color: wordsOnTint(token), background: toneMix(token, TONE_MIX.badge) };
 }
 
 /**
@@ -80,6 +102,6 @@ export function toneSurface(tone: Tone, body: "tone" | "ink" = "tone"): CSSPrope
   return {
     background: toneMix(TONE_TOKEN[tone], TONE_MIX.surface),
     borderColor: toneMix(TONE_TOKEN[tone], TONE_MIX.border),
-    ...(body === "tone" ? { color: `var(${TONE_TEXT_TOKEN[tone]})` } : {}),
+    ...(body === "tone" ? { color: wordsOnTint(TONE_TEXT_TOKEN[tone]) } : {}),
   };
 }

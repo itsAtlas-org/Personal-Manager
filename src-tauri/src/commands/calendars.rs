@@ -35,7 +35,7 @@ use super::shared::resolve_zone;
 use super::shared::{
     caller_may_write, forget_write_grants, google_account_emails, google_grant_token_keys,
     google_grant_users, pin_existing_grants, release_plan, require_calendar_window,
-    saved_project_account, wrong_account, GoogleDisconnect, GoogleUse,
+    saved_project_account, store_unchanged, wrong_account, GoogleDisconnect, GoogleUse,
 };
 use super::vaults::require_vault_owner;
 
@@ -364,6 +364,7 @@ async fn do_connect_google_calendar(
     saved_account: Option<String>,
 ) -> Result<calendar::CalendarAccount> {
     let state = app.state::<AppState>();
+    let epoch = state.store_epoch();
     let token = match (&own, &saved_account) {
         (Some((id, secret)), _) => {
             google::run_consent_with_client(
@@ -403,6 +404,7 @@ async fn do_connect_google_calendar(
         }
     }
     let account = calendar::google_account_id(&email);
+    store_unchanged(&state, epoch, "Google")?;
     if let Some((id, secret)) = &own {
         let keys = google_grant_token_keys(&*state.conn()?, &email)?;
         pin_existing_grants(&keys).await?;
@@ -415,6 +417,7 @@ async fn do_connect_google_calendar(
     let default_length = calendar::fetch_default_length(&google_calendar_token_key(&email)).await;
     let auto_meet = calendar::fetch_auto_meet(&google_calendar_token_key(&email)).await;
     let conn = state.conn()?;
+    store_unchanged(&state, epoch, "Google")?;
     calendar::upsert_source(&conn, &account, "google", Some(&email), &email)?;
     // A nicety, so a store that can't take it never fails the connect. The same guarded store as a
     // sync's (the source was registered just above, under this lock).
@@ -461,6 +464,7 @@ pub async fn disconnect_google_calendar_account(
 ) -> Result<GoogleDisconnect> {
     require_vault_owner(&app)?;
     // Read the account's users under a short lock, released before the revoke's await (rule #4).
+    let epoch = state.store_epoch();
     let plan = {
         let conn = state.conn()?;
         release_plan(&google_grant_users(&conn, &email)?, GoogleUse::Calendar)
@@ -478,6 +482,7 @@ pub async fn disconnect_google_calendar_account(
     // may carry the calendar write scope) with no account left to disconnect it.
     let _refresh = crate::oauth_loopback::refresh_lock(&google_calendar_token_key(&email)).await;
     let conn = state.conn()?;
+    state.check_same_vault(epoch)?;
     // Clear the OAuth token FIRST and propagate a real failure (a locked keychain): dropping the DB
     // source before an un-clearable token would orphan the token with no source left to re-clear it.
     // `secrets::delete` treats a missing entry as success, so a returned Err is a genuine failure.
@@ -532,6 +537,7 @@ pub async fn enable_calendar_editing(
             .any(|a| a.id == account))
     };
     let state = app.state::<AppState>();
+    let epoch = state.store_epoch();
     if !connected(&*state.conn()?)? {
         return Err(Error::Other(
             "Connect this Google Calendar account first.".into(),
@@ -574,6 +580,7 @@ pub async fn enable_calendar_editing(
     // `disconnect_google_calendar_account`: refresh lock, then DB.
     let _refresh = crate::oauth_loopback::refresh_lock(&token_key).await;
     let conn = state.conn()?;
+    store_unchanged(&state, epoch, "Google")?;
     // Disconnected while Google's page was open: saving now would leave a token no account owns.
     if !connected(&conn)? {
         return Err(Error::Other(
@@ -679,17 +686,20 @@ async fn migrate_legacy_google_calendar(app: &AppHandle) -> Result<()> {
 #[tauri::command]
 pub async fn connect_outlook_calendar(app: AppHandle) -> Result<calendar::CalendarAccount> {
     require_vault_owner(&app)?;
+    let state = app.state::<AppState>();
+    let epoch = state.store_epoch();
     let token = microsoft::run_consent(&app, microsoft::CALENDAR_SCOPE, "Outlook Calendar").await?;
     let (email, name) = outlook_calendar::me_account(&token).await?;
     // Normalise the account identity so a differently-cased reconnect doesn't duplicate the account
     // (Graph's `mail`/`userPrincipalName` casing can vary); keep `name` for the human-readable label.
     let email = email.trim().to_lowercase();
     let token_key = outlook_calendar::account_token_key(&email);
+    store_unchanged(&state, epoch, "Microsoft")?;
     microsoft::save_token(&token_key, &token)?;
     let (raw, _) = outlook_calendar::list_calendars(&token_key).await?;
     let account = outlook_calendar::account_id(&email);
-    let state = app.state::<AppState>();
     let conn = state.conn()?;
+    store_unchanged(&state, epoch, "Microsoft")?;
     calendar::upsert_source(&conn, &account, "microsoft", Some(&email), &name)?;
     // Upsert-only on connect (never prune); the first `sync_calendar` reconcile prunes off a complete list.
     calendar::register_calendars(&conn, &account, "microsoft", &raw, false, |_| true)?;
@@ -748,6 +758,7 @@ pub async fn add_ics_feed(
     // Resolve the user's zone (for floating/all-day ICS times) and the live band under a short lock,
     // then drop it before the network sync (rule #4). A feed is one download, so its whole history
     // comes with it.
+    let epoch = app.state::<AppState>().store_epoch();
     let (tz, live) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
@@ -763,6 +774,7 @@ pub async fn add_ics_feed(
     );
     let state = app.state::<AppState>();
     let conn = state.conn()?;
+    state.check_same_vault(epoch)?;
     calendar::save_new_feed(&feed)?;
     calendar::register_feed_source(&conn, &feed)?;
     calendar::replace_band(&conn, &feed.id, &band, &events, complete)?;
@@ -1535,6 +1547,11 @@ async fn list_icloud_calendars<'a>(
 /// signal is the state, not a toast.
 #[tauri::command]
 pub async fn sync_calendar(app: AppHandle) -> Result<usize> {
+    let sync = sync_every_calendar(app.clone());
+    app.state::<AppState>().sync_in_one_vault(sync).await
+}
+
+async fn sync_every_calendar(app: AppHandle) -> Result<usize> {
     // One sync at a time (the Refresh button, the poll): an older fetch finishing after a newer one
     // has settled a save would show the event as it was before the save (plan A23).
     let state = app.state::<AppState>();
@@ -1761,9 +1778,13 @@ pub async fn sync_calendar(app: AppHandle) -> Result<usize> {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             let state = app.state::<AppState>();
-            let _single = state.calendar_edit.sync_lock.lock().await;
-            let due: Vec<&calendar::Calendar> = due.iter().collect();
-            sync_histories(&app, &due, &live, tz).await;
+            state
+                .in_one_vault(async {
+                    let _single = state.calendar_edit.sync_lock.lock().await;
+                    let due: Vec<&calendar::Calendar> = due.iter().collect();
+                    sync_histories(&app, &due, &live, tz).await;
+                })
+                .await;
         });
     }
 
@@ -1871,14 +1892,11 @@ fn failure_category(e: &Error) -> String {
             .map_or_else(|| "network".into(), |s| format!("HTTP {}", s.as_u16())),
         Error::Other(m) if m == DavError::Offline.sentence() => "no connection".into(),
         Error::Other(m) if m == DavError::Busy(None).sentence() => "busy".into(),
-        // Google's refusals read "Google API request failed (403 Forbidden): <body>", iCloud's end
-        // "(HTTP 403)": keep only the three digits.
+        Error::Google(refusal) => format!("HTTP {}", refusal.status().as_u16()),
+        // iCloud's refusals end "(HTTP 403)": keep only the three digits.
         Error::Other(m) => m
-            .strip_prefix("Google API request failed (")
-            .or_else(|| {
-                m.strip_prefix(DavError::Status(0).sentence())
-                    .and_then(|rest| rest.strip_prefix(" (HTTP "))
-            })
+            .strip_prefix(DavError::Status(0).sentence())
+            .and_then(|rest| rest.strip_prefix(" (HTTP "))
             .and_then(|rest| rest.get(..3))
             .filter(|code| code.bytes().all(|b| b.is_ascii_digit()))
             .map_or_else(|| "other".into(), |code| format!("HTTP {code}")),
@@ -1981,6 +1999,11 @@ enum CheckOutcome {
 /// in again waits for a full sync.
 #[tauri::command]
 pub async fn check_google_calendars(app: AppHandle) -> Result<CalendarCheck> {
+    let check = check_every_google_calendar(app.clone());
+    app.state::<AppState>().in_one_vault(check).await
+}
+
+async fn check_every_google_calendar(app: AppHandle) -> Result<CalendarCheck> {
     let state = app.state::<AppState>();
     let Ok(_single) = state.calendar_edit.sync_lock.try_lock() else {
         return Ok(CalendarCheck::default());
@@ -2232,6 +2255,11 @@ const LOAD_MAX_DAYS: i64 = 4 * 365;
 /// events it read; the views re-read on `calendar://synced`.
 #[tauri::command]
 pub async fn load_calendar_months(app: AppHandle, from: String, to: String) -> Result<usize> {
+    let load = load_every_calendars_months(app.clone(), from, to);
+    app.state::<AppState>().in_one_vault(load).await
+}
+
+async fn load_every_calendars_months(app: AppHandle, from: String, to: String) -> Result<usize> {
     let at = |s: &str| {
         crate::calendar_history::start_instant(s)
             .ok_or_else(|| Error::Other(format!("bad calendar date {s:?}")))
@@ -2993,11 +3021,11 @@ mod tests {
         // What must never reach a line. (Not printed on failure either: the line alone shows the leak.)
         let never_logged = ["me@x.com", "gcal:", "token", "SECRET", "calendars/"];
         let errors = [
-            Error::Other(
-                "Google API request failed (403 Forbidden): me@x.com gcal:me@x.com token=SECRET \
-                 https://www.googleapis.com/calendar/v3/calendars/me@x.com/events"
-                    .into(),
-            ),
+            Error::Google(crate::google_refusal::GoogleRefusal::new(
+                reqwest::StatusCode::FORBIDDEN,
+                "me@x.com gcal:me@x.com token=SECRET \
+                 https://www.googleapis.com/calendar/v3/calendars/me@x.com/events",
+            )),
             Error::Reauth("stored Google token unreadable: me@x.com SECRET".into()),
             Error::Other("bad calendar source id: gcal:me@x.com".into()),
             Error::Other("Google API request failed (me@x.com".into()),

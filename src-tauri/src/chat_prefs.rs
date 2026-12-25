@@ -137,9 +137,10 @@ fn persist_extraction(
 /// Returns how many records were inserted. Mirrors `chat_title::generate_title`'s lock discipline.
 pub(crate) async fn extract_for_session(app: &AppHandle, conversation_id: i64) -> Result<usize> {
     // 1. Short read lock: how far have we read, and what are the new turns?
-    let (mut cursor_to, mut pairs) = {
+    let (mut cursor_to, mut pairs, epoch) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
+        let epoch = state.store_epoch();
         let cursor: Option<Option<i64>> = conn
             .query_row(
                 "SELECT prefs_covers_up_to_turn_id FROM chat_sessions WHERE conversation_id = ?1",
@@ -166,7 +167,7 @@ pub(crate) async fn extract_for_session(app: &AppHandle, conversation_id: i64) -
         let Some(cursor_to) = pairs.iter().map(|p| p.turn_id).max() else {
             return Ok(0); // caught up
         };
-        (cursor_to, pairs)
+        (cursor_to, pairs, epoch)
     };
     let mut user_turns = extractable_user_turns(&pairs);
 
@@ -317,6 +318,8 @@ pub(crate) async fn extract_for_session(app: &AppHandle, conversation_id: i64) -
     let inserted = {
         let state = app.state::<AppState>();
         let mut conn = state.conn()?;
+        // In the vault the turns were read from: another has a conversation by the same number.
+        state.check_same_vault(epoch)?;
         let inserted = persist_extraction(&mut conn, conversation_id, &drafts, cursor_to)?;
         let model = completion
             .model
@@ -377,7 +380,7 @@ where
     op(app.clone()).await;
 }
 
-/// Whether the vault is unlocked and the Background role has a cloud key — the minimum to extract (a
+/// Whether the vault is unlocked and the Background role has a model — the minimum to extract (a
 /// pure model call, no sidecar). The rule lives in [`crate::llm_gateway::background_ready`].
 fn ready(app: &AppHandle) -> bool {
     crate::llm_gateway::background_ready(app)

@@ -19,8 +19,10 @@ use chacha20poly1305::{Key, KeyInit, XChaCha20Poly1305};
 
 use crate::error::{Error, Result};
 use crate::secret::Secret;
+use crate::vault::hold::VaultMark;
 use crate::vault::kdf;
 use crate::vault::{self, KeyMode, MarkdownEncryption, VaultMeta};
+use crate::AppState;
 
 use super::{bundle, format, manifest, BackupPhase, ProgressReader};
 
@@ -72,8 +74,49 @@ impl Source {
     }
 }
 
-/// Produce the `.pmbackup` at `dest`. `report(phase, fraction)` is called during the
+/// Produce the `.pmbackup` of the open vault at `dest`. `report(phase, fraction)` is called during the
 /// pack; `cancel` aborts between reads. Blocking — call inside `spawn_blocking`.
+///
+/// `since` is the vault as it was before its metadata was read and its store copied
+/// ([`AppState::mark_vault`]). The files are read afterwards, without keeping anybody from changing the
+/// vault, and a key change in between leaves an archive that packs, uploads and restores, and then holds
+/// documents nothing can open. So one that finds a change is thrown away before it takes its name: what
+/// was at `dest` stays there.
+pub(crate) fn pack_open_vault(
+    state: &AppState,
+    since: VaultMark,
+    inputs: PackInputs,
+    dest: &Path,
+    passphrase: &str,
+    report: impl FnMut(BackupPhase, f32),
+    cancel: &AtomicBool,
+) -> Result<()> {
+    let unchanged = || {
+        if state.is_as_marked(since) {
+            Ok(())
+        } else {
+            Err(Error::Other(VAULT_CHANGED.into()))
+        }
+    };
+    unchanged()?;
+    pack_as(
+        inputs,
+        dest,
+        passphrase,
+        report,
+        cancel,
+        format::FORMAT_VERSION,
+        unchanged,
+    )
+    // A file that went missing half-way is the change's doing, not a fault to report.
+    .map_err(|e| unchanged().err().unwrap_or(e))
+}
+
+/// What a backup says when it threw its archive away ([`pack_open_vault`]).
+const VAULT_CHANGED: &str = "Your vault changed while PM was backing it up. Back up again.";
+
+/// [`pack_open_vault`] for files nobody is changing.
+#[cfg(test)]
 pub fn pack(
     inputs: PackInputs,
     dest: &Path,
@@ -88,12 +131,13 @@ pub fn pack(
         report,
         cancel,
         format::FORMAT_VERSION,
+        || Ok(()),
     )
 }
 
-/// [`pack`], writing container version `format_version` (one this build can read back). Only
-/// `pack`, with the current version, and the restore tests, with format 1 to prove a pre-mods
-/// archive still restores, call it.
+/// The pack itself, writing container version `format_version` (one this build can read back; only the
+/// restore tests ask for another, format 1, to prove a pre-mods archive still restores). `finished` is
+/// asked once everything has been read and before the archive takes its name; its refusal discards it.
 pub(super) fn pack_as(
     inputs: PackInputs,
     dest: &Path,
@@ -101,6 +145,7 @@ pub(super) fn pack_as(
     mut report: impl FnMut(BackupPhase, f32),
     cancel: &AtomicBool,
     format_version: u16,
+    finished: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     let sources = enumerate_sources(&inputs)?;
     let total: u64 = sources.iter().map(Source::len).sum();
@@ -162,8 +207,12 @@ pub(super) fn pack_as(
                     };
                     bundle::write_entry(&mut zstd_w, path, data.len() as u64, &mut pr)?;
                 }
-                Source::File { path, disk, len } => {
+                Source::File { path, disk, .. } => {
                     let f = File::open(disk)?;
+                    // Its size now, not when the folder was listed: a document saved since then has
+                    // another file under the same name (`vault::write_atomic` renames one into place),
+                    // and this handle keeps to the one it opened. `len` is only the progress bar's.
+                    let len = f.metadata()?.len();
                     let mut pr = ProgressReader {
                         inner: f,
                         done: &mut done,
@@ -173,7 +222,7 @@ pub(super) fn pack_as(
                         report: &mut report,
                         cancel,
                     };
-                    bundle::write_entry(&mut zstd_w, path, *len, &mut pr)?;
+                    bundle::write_entry(&mut zstd_w, path, len, &mut pr)?;
                 }
             }
         }
@@ -185,6 +234,7 @@ pub(super) fn pack_as(
         file.sync_all()?;
     }
 
+    finished()?;
     tmp.persist(dest)
         .map_err(|e| finish_failed(e.error, "could not save the backup file"))?;
     report(BackupPhase::Pack, 1.0);
@@ -470,6 +520,12 @@ mod tests {
             vec![b'x'; 11],
         )
         .unwrap();
+        // An old vault beside it goes into no backup.
+        let old = dir.path().join("vault-put-aside-2026-12-24-1");
+        std::fs::create_dir_all(old.join("vault")).unwrap();
+        for file in [vault::DB_FILENAME, vault::META_FILENAME, "vault/old.md"] {
+            std::fs::write(old.join(file), vec![b'x'; 900]).unwrap();
+        }
         let inputs = PackInputs {
             vault_root: dir.path().to_path_buf(),
             db_snapshot: snap,
@@ -481,8 +537,12 @@ mod tests {
             mods_index: None,
             mods: None,
         };
-        let packed_besides_the_db: u64 = enumerate_sources(&inputs)
-            .unwrap()
+        let packed = enumerate_sources(&inputs).unwrap();
+        assert!(packed.iter().all(|s| match s {
+            Source::File { disk, .. } => !disk.starts_with(&old),
+            Source::Bytes { .. } => true,
+        }));
+        let packed_besides_the_db: u64 = packed
             .iter()
             .filter_map(|s| match s {
                 Source::File { path, len, .. } if path != vault::DB_FILENAME => Some(*len),
@@ -504,6 +564,44 @@ mod tests {
             beside_db_bytes(&dir.path().join("gone"), &dir.path().join("nope")),
             0
         );
+    }
+
+    /// A document saved after the vault folder was listed and before its turn in the archive has another
+    /// size. That is a document being worked on, not a broken backup.
+    #[test]
+    fn a_document_saved_while_the_backup_runs_does_not_fail_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let meta = vault::ensure_device_meta(dir.path()).unwrap();
+        let snap = dir.path().join("snap.sqlite");
+        std::fs::write(&snap, vec![7u8; 50_000]).unwrap();
+        let markdown_dir = dir.path().join("vault");
+        std::fs::create_dir(&markdown_dir).unwrap();
+        let note = markdown_dir.join("note.md");
+        std::fs::write(&note, b"short").unwrap();
+        let inputs = PackInputs {
+            vault_root: dir.path().to_path_buf(),
+            db_snapshot: snap,
+            markdown_dir,
+            meta,
+            db_key_hex: Secret::from("00".repeat(32)),
+            app_version: "test".into(),
+            created_at: "2026-12-24T00:00:00Z".into(),
+            mods_index: None,
+            mods: None,
+        };
+        let dest = dir.path().join("mine.pmbackup");
+        let mut saves = 0;
+        // The manifest is packed first, so the first progress of the pack comes before the note.
+        let save_meanwhile = |phase: BackupPhase, _: f32| {
+            if saves == 0 && matches!(phase, BackupPhase::Pack) {
+                vault::write_atomic(&note, b"a good deal longer than it was").unwrap();
+                saves += 1;
+            }
+        };
+        let cancel = AtomicBool::new(false);
+        pack(inputs, &dest, "a passphrase", save_meanwhile, &cancel).unwrap();
+        assert_eq!(saves, 1, "the note did change under it");
+        assert!(dest.exists());
     }
 
     #[test]

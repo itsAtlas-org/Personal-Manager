@@ -15,8 +15,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const listTags = vi.fn();
+const listMilestoneMentions = vi.fn();
 vi.mock("../lib/ipc", () => ({
   listTags: () => listTags(),
+  listMilestoneMentions: () => listMilestoneMentions(),
 }));
 // The same stub the other component tests use: <Textarea>/<Button> reach for `useTheme`, and the
 // real ThemeProvider pulls in IPC.
@@ -56,6 +58,7 @@ beforeEach(() => {
 });
 
 beforeEach(() => {
+  listMilestoneMentions.mockResolvedValue([]);
   listTags.mockResolvedValue([
     { name: "marketing", kind: "group", documents: 9 },
     { name: "market-research", kind: "group", documents: 4 },
@@ -182,10 +185,81 @@ describe("what the box says it will do", () => {
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
   });
 
+  it("says that @ reaches milestones as well as tags, sending or queueing", () => {
+    const { rerender } = render(<Composer disabled={false} onSend={vi.fn()} />);
+    expect(screen.getByPlaceholderText(/@ for a tag or milestone/)).toBeTruthy();
+    rerender(<Composer disabled={false} busy onSend={vi.fn()} />);
+    expect(screen.getByPlaceholderText(/@ for a tag or milestone/)).toBeTruthy();
+  });
+
   // The one state where the box genuinely refuses. Saying "queue a message" into a disabled box
   // would be an offer PM is not making.
   it("says why it is refusing when the queue is full", () => {
     render(<Composer disabled busy onSend={vi.fn()} />);
     expect(screen.getByPlaceholderText(/Waiting for the queue to clear/)).toBeTruthy();
+  });
+
+  // After a failure the box is quiet again, but Enter isn't an ordinary send: the waiting messages go
+  // first. And a full queue that has stopped never clears by itself, so there is nothing to wait for.
+  it("says the waiting messages go first once the queue has stopped", () => {
+    render(<Composer disabled={false} stalled onSend={vi.fn()} />);
+    expect(screen.getByPlaceholderText(/Enter sends the waiting ones first/)).toBeTruthy();
+    expect(screen.queryByPlaceholderText(/Ask anything/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Queue" })).toBeTruthy();
+  });
+
+  it("does not ask anyone to wait for a queue that has stopped", () => {
+    render(<Composer disabled stalled onSend={vi.fn()} />);
+    expect(screen.getByPlaceholderText(/The queue has stopped/)).toBeTruthy();
+    expect(screen.queryByPlaceholderText(/Waiting for the queue/)).toBeNull();
+  });
+});
+
+describe("milestones in the @ list", () => {
+  const deck = {
+    id: 7,
+    name: "Send deck (Pitch)",
+    qualified: "Send deck (Pitch)",
+    title: "Send deck",
+    project: "Pitch",
+    done: false,
+    set_aside: false,
+  };
+
+  beforeEach(() => {
+    listTags.mockResolvedValue([{ name: "send-outs", kind: "group", documents: 2 }]);
+    listMilestoneMentions.mockReset();
+    listMilestoneMentions.mockResolvedValue([deck]);
+  });
+
+  async function typeAt() {
+    render(<Composer disabled={false} onSend={vi.fn()} />);
+    const input = screen.getByPlaceholderText(/Ask anything/) as HTMLTextAreaElement;
+    type(input, "what about @send");
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+    return input;
+  }
+
+  it("lists them under the tags, by title with their project, and inserts the full name", async () => {
+    const input = await typeAt();
+    const group = screen.getByRole("group", { name: "Milestones" });
+    expect(group.textContent).toContain("Send deck");
+    expect(group.textContent).toContain("Pitch");
+    // One list to the arrow keys: down from the tag reaches the milestone.
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyUp(input, { key: "ArrowDown" });
+    expect(highlighted(input)).toBe("Send deck");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe('what about @"Send deck (Pitch)" ');
+  });
+
+  it("reads them again for each new @, so one added beside the chat is there", async () => {
+    const input = await typeAt();
+    expect(listMilestoneMentions).toHaveBeenCalledTimes(1);
+    type(input, "what about @sen");
+    expect(listMilestoneMentions).toHaveBeenCalledTimes(1);
+    type(input, "what about ");
+    type(input, "what about @");
+    expect(listMilestoneMentions).toHaveBeenCalledTimes(2);
   });
 });

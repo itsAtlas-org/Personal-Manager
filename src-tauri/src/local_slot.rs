@@ -47,6 +47,12 @@ use crate::openai_compat::{LocalFailKind, WindowInfo};
 // failure (refused / timeout / 5xx) skips the loop and falls back to cloud, or defers to the circuit
 // breaker + the next scheduler tick.
 //
+// A PREEMPTED job goes to the cloud only if the person has asked for that (#787): otherwise it waits.
+// A job chat has pushed aside that then runs out of time, or finds the model still loading, stays off
+// the cloud the same way, though the failure is counted and reported as what it is. A background
+// TIMEOUT never counts against chat: it has a breaker of its own
+// (`LocalRuntime::background_timeouts`).
+//
 // COMPOUND WORST CASE for one background job on the local path: LOADING_RETRY_BUDGET (~120s of fast
 // "503 loading" rechecks) PLUS — only if a final recheck then accepts the request and hangs — one
 // BACKGROUND_TOTAL_TIMEOUT (180s) before that Timeout strikes and exits: ~5 min absolute maximum, but
@@ -156,8 +162,9 @@ pub mod tunables {
     /// How long PM will wait for a test call the user is watching.
     ///
     /// Longer than the background budget, and for the opposite reason that one is short: a
-    /// background timeout is a strike, so it must give up before three of them cool the endpoint
-    /// down, while a test records nothing at all and exists precisely to sit through the slow case.
+    /// background timeout is a strike against background use (three of them rest it), so it must
+    /// give up early, while a test records nothing at all and exists precisely to sit through the
+    /// slow case.
     /// Long enough for a cold load of a large model on a machine that is swapping (measured cold
     /// loads on the dev machine: 2.6-4.2s; a 30B model on a busy laptop is minutes), short enough
     /// that a wedged server eventually says so instead of spinning forever.
@@ -734,6 +741,11 @@ impl LocalSlot {
 pub struct LocalRuntime {
     pub slot: LocalSlot,
     health: Mutex<HealthState>,
+    /// Background calls that ran out of time, counted apart from [`Self::health`] (#787). The
+    /// background budget is one flat deadline over a whole reply, so a long job or a slow model
+    /// overruns it on a server that is answering chat perfectly well: these rest the BACKGROUND's
+    /// use of the model and never chat's. Every other failure is the host's, and stays shared.
+    background_timeouts: Mutex<HealthState>,
     windows: Mutex<std::collections::HashMap<String, (WindowInfo, Instant)>>,
     /// The (endpoint, model) pairs PM has itself caused to be loaded.
     ///
@@ -932,9 +944,61 @@ impl LocalRuntime {
         self.health.lock().map(|h| *h).unwrap_or_default()
     }
 
-    /// Whether the local host may be attempted right now (not in cooldown).
+    /// Whether the local host may be attempted right now (not in cooldown). Chat's question; the
+    /// background's is [`Self::background_available`].
     pub fn available(&self) -> bool {
         self.health().available(Instant::now())
+    }
+
+    /// How an unattended call was answered. As [`Self::record`], and an answer (usable or not) also
+    /// ends the background's own run of timeouts. A chat answer doesn't: it says nothing about
+    /// whether a background reply can finish inside its deadline.
+    pub fn record_background(&self, outcome: CallOutcome) {
+        if matches!(outcome, CallOutcome::Ok | CallOutcome::Alive) {
+            if let Ok(mut h) = self.background_timeouts.lock() {
+                h.observe(outcome, Instant::now());
+            }
+        }
+        self.record(outcome);
+    }
+
+    /// How an unattended call failed. A timeout is counted against the background alone; anything
+    /// else is what [`CallOutcome::for_failure`] says it is, for chat too.
+    pub fn record_background_failure(&self, kind: &LocalFailKind) {
+        if *kind == LocalFailKind::Timeout {
+            if let Ok(mut h) = self.background_timeouts.lock() {
+                h.observe(CallOutcome::Strike, Instant::now());
+            }
+        } else {
+            self.record_background(CallOutcome::for_failure(kind));
+        }
+    }
+
+    /// How long background work must still leave the local model alone: the host's cooldown or its
+    /// own, whichever is longer.
+    pub fn background_cooldown_remaining(&self) -> Duration {
+        let now = Instant::now();
+        let own = self
+            .background_timeouts
+            .lock()
+            .map(|h| h.cooldown_remaining(now))
+            .unwrap_or_default();
+        self.health().cooldown_remaining(now).max(own)
+    }
+
+    /// How long background work ALONE is resting: its own run of timeouts while the server as a
+    /// whole isn't resting. For the status surfaces, which have their own words for that.
+    pub fn background_only_cooldown_remaining(&self) -> Duration {
+        if self.available() {
+            self.background_cooldown_remaining()
+        } else {
+            Duration::ZERO
+        }
+    }
+
+    /// Whether background work may attempt the local model right now.
+    pub fn background_available(&self) -> bool {
+        self.background_cooldown_remaining().is_zero()
     }
 
     /// The cache key for a context window: the endpoint and model together (a restart can change
@@ -1480,6 +1544,23 @@ mod tests {
     }
 
     // ---- cooldown reducer ----
+
+    /// The status surfaces say a rest of the background's own apart from the host's (#787).
+    #[test]
+    fn a_rest_of_the_backgrounds_own_is_reported_apart_from_the_hosts() {
+        let rt = LocalRuntime::default();
+        for _ in 0..tunables::COOLDOWN_FAILURE_THRESHOLD {
+            rt.record_background_failure(&LocalFailKind::Timeout);
+        }
+        assert!(rt.available());
+        assert!(!rt.background_only_cooldown_remaining().is_zero());
+        // Once the whole host rests, that is what is said, and only that.
+        for _ in 0..tunables::COOLDOWN_FAILURE_THRESHOLD {
+            rt.record(CallOutcome::Strike);
+        }
+        assert!(!rt.available());
+        assert_eq!(rt.background_only_cooldown_remaining(), Duration::ZERO);
+    }
 
     #[test]
     fn strikes_below_threshold_do_not_trip_cooldown() {

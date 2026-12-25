@@ -33,6 +33,7 @@ use rusqlite::Connection;
 use tauri::State;
 
 use crate::error::{Error, Result};
+use crate::vault::hold::VaultHold;
 use crate::{db, settings, AppState};
 
 /// Set once the user has approved or dismissed the sweep, so the banner never returns.
@@ -178,9 +179,11 @@ fn safe_join(vault: &Path, rel: &str) -> Result<PathBuf> {
 }
 
 /// Walk the vault, diff it against the database, and decide. Shared by the scan and the delete, so
-/// the delete can never act on a picture older than itself.
-fn current_plan(state: &AppState) -> Result<SweepPlan> {
-    let (vault_dir, _cipher) = state.markdown_io()?;
+/// the delete can never act on a picture older than itself. Under a hold on the vault, because a key
+/// change renames files and their rows together: one between the rows read here and the walk would make
+/// every file in the vault look like a leftover.
+fn current_plan(hold: &VaultHold<'_>) -> Result<SweepPlan> {
+    let (state, vault_dir) = (hold.state, &hold.vault);
 
     let known = {
         let conn = state.conn()?;
@@ -200,8 +203,8 @@ fn current_plan(state: &AppState) -> Result<SweepPlan> {
         // non-reentrant, and a vault walk is slow).
     };
 
-    let (markdown, markdown_unreadable) = crate::ingest::walk_vault_markdown(&vault_dir)?;
-    let (photos, photos_unreadable) = crate::ingest::walk_vault_photos(&vault_dir)?;
+    let (markdown, markdown_unreadable) = crate::ingest::walk_vault_markdown(vault_dir)?;
+    let (photos, photos_unreadable) = crate::ingest::walk_vault_photos(vault_dir)?;
     let mut files: Vec<String> = markdown
         .into_iter()
         .chain(photos)
@@ -226,8 +229,9 @@ fn current_plan(state: &AppState) -> Result<SweepPlan> {
 
 /// What the sweep would delete, or why it will not say. Read-only.
 #[tauri::command]
-pub fn scan_orphan_files(state: State<'_, AppState>) -> Result<SweepPlan> {
-    current_plan(&state)
+pub async fn scan_orphan_files(state: State<'_, AppState>) -> Result<SweepPlan> {
+    let hold = state.hold_vault_async().await?;
+    current_plan(&hold)
 }
 
 /// Delete the approved leftovers. Returns how many files actually went.
@@ -238,22 +242,26 @@ pub fn scan_orphan_files(state: State<'_, AppState>) -> Result<SweepPlan> {
 /// re-check is the whole safety story of this command, since PM has no record of these files and
 /// nothing could detect the mistake afterwards.
 #[tauri::command]
-pub fn delete_orphan_files(state: State<'_, AppState>, paths: Vec<String>) -> Result<usize> {
-    let fresh = current_plan(&state)?;
+pub async fn delete_orphan_files(state: State<'_, AppState>, paths: Vec<String>) -> Result<usize> {
+    delete_orphans(&state, paths).await
+}
+
+pub(crate) async fn delete_orphans(state: &AppState, paths: Vec<String>) -> Result<usize> {
+    let hold = state.hold_vault_async().await?;
+    let fresh = current_plan(&hold)?;
     if let Some(refusal) = fresh.refusal {
         return Err(Error::Other(format!(
             "the vault changed since it was scanned, so nothing was deleted ({refusal:?})"
         )));
     }
     let deletable: BTreeSet<String> = fresh.orphans.into_iter().collect();
-    let (vault_dir, _cipher) = state.markdown_io()?;
 
     let mut removed = 0usize;
     for rel in paths {
         if !deletable.contains(&rel) {
             continue;
         }
-        match std::fs::remove_file(safe_join(&vault_dir, &rel)?) {
+        match std::fs::remove_file(safe_join(&hold.vault, &rel)?) {
             Ok(()) => removed += 1,
             // Already gone is the outcome we wanted; anything else is a real failure worth
             // surfacing rather than silently under-reporting.

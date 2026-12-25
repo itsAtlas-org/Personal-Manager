@@ -43,6 +43,8 @@ export interface PersonMenuHandlers {
   exportThem: () => void;
   /** Log a meeting with this person (the record's own "Log a meeting"). */
   logMeeting: () => void;
+  /** Mark this person as the user (`true`), or nobody (`false`). */
+  setMe: (on: boolean) => void;
 }
 
 export interface PersonMenuState {
@@ -53,6 +55,8 @@ export interface PersonMenuState {
   count: number;
   /** The row is in Trash (and so is everyone with it). */
   trashed: boolean;
+  /** The one person the menu acts on is the user. */
+  isMe?: boolean;
   /** Everyone the menu acts on is starred already. */
   allStarred: boolean;
   /** Every label there is. */
@@ -64,6 +68,11 @@ export interface PersonMenuState {
 /** The menu's accessible name: "Person Ada Lovelace", or "People: 3 selected". */
 export function personMenuLabel(name: string, count: number): string {
   return count > 1 ? `People: ${count} selected` : `Person ${name}`;
+}
+
+/** "This is me" and its way back: the row menu's item, and the record's ⋯. */
+export function meMenuItem(isMe: boolean, setMe: (on: boolean) => void): MenuItem {
+  return { label: isMe ? "This isn't me" : "This is me", onSelect: () => setMe(!isMe) };
 }
 
 export function personMenuItems(s: PersonMenuState, h: PersonMenuHandlers): MenuItem[] {
@@ -93,7 +102,11 @@ export function personMenuItems(s: PersonMenuState, h: PersonMenuHandlers): Menu
       onSelect: () => h.star(!s.allStarred),
     },
     ...merge,
-    ...(s.count === 1 ? [{ label: "Log a meeting…", onSelect: h.logMeeting } as MenuItem] : []),
+    // Not with yourself.
+    ...(s.count === 1 && !s.isMe
+      ? [{ label: "Log a meeting…", onSelect: h.logMeeting } as MenuItem]
+      : []),
+    ...(s.count === 1 ? [meMenuItem(s.isMe === true, h.setMe)] : []),
     ...(s.canExport ? [{ label: "Export…", onSelect: h.exportThem } as MenuItem] : []),
     { kind: "separator" },
     ...s.labels.map((l): MenuItem => ({

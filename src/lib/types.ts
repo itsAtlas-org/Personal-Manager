@@ -28,6 +28,10 @@ export interface Settings {
   background_models: string[];
   chat_auto_switch: boolean;
   background_auto_switch: boolean;
+  /** A background job chat pushes off the local model may use the next cloud model in the
+   *  Background list (#787). Optional so an older-shaped mock still types; the backend always
+   *  sends it. */
+  background_cloud_when_pushed_aside?: boolean;
   /** When on, hovering a section shows an explanation panel (Step 4b help mode). */
   help_mode: boolean;
   /** The user's IANA time zone (e.g. "Europe/London"), or "" if not yet set — the UI
@@ -415,7 +419,9 @@ export type SmartAppControlState = "off" | "enforced" | "evaluation" | "unknown"
  *  honest gone-folder story, `store-missing` the create-don't-delete recovery (the vault
  *  survived, only pm.sqlite is gone), `wrong-passphrase` its own message, `corrupt` the
  *  damaged-store guidance, `newer-store` "update PM" and never a destructive recovery (a newer
- *  PM wrote this healthy store; INVARIANTS.md I-28), `other` the generic Retry surface. */
+ *  PM wrote this healthy store; INVARIANTS.md I-28), `half-changed` which account's PM has to be opened
+ *  or closed first (again never a destructive one), `putting-right` a change that stopped and that the
+ *  page has only to ask to be put right, `other` the generic Retry surface. */
 export type VaultFaultCode =
   | "denied"
   | "not-found"
@@ -424,6 +430,8 @@ export type VaultFaultCode =
   | "wrong-passphrase"
   | "corrupt"
   | "newer-store"
+  | "half-changed"
+  | "putting-right"
   | "other";
 
 /** A vault failure the UI can branch on AND display verbatim — mirrors Rust `VaultFault`.
@@ -511,6 +519,33 @@ export interface VaultStatus {
    *  the app subscribes to events, and because the condition now persists: a failed integrity
    *  check is no longer signed away on the next launch. Null when there is nothing to report. */
   meta_warning: string | null;
+  /** What PM did, this time it was started, about a change to the vault that had stopped: put the
+   *  vault back as it was, or found the change done. Null when there was none. */
+  notice: string | null;
+  /** Whether a change to this vault stopped and is still to be put right, so that leaving the vault means
+   *  `leaveVaultKeepCopy`. */
+  change_unfinished: boolean;
+  /** How the copy from before that change opens: with its passphrase, or (`device`) with a key only this
+   *  account has. Null when there is no copy in its place. */
+  copy_mode: "device" | "passphrase" | null;
+  /** The vault that "Start fresh" put aside since PM was started, for as long as it is there. */
+  fresh_start: OldVault | null;
+}
+
+/** An old vault, or a copy of one, that PM keeps in a folder of its own until the person deletes it. */
+export interface OldVault {
+  /** The name PM gave that folder: all the page may name it by. */
+  id: string;
+  folder: string;
+  /** The copy from before a change to a vault, not a vault that made room for another. */
+  is_copy: boolean;
+  /** The day it was put there, YYYY-MM-DD. */
+  put_there: string;
+}
+
+/** One of them in Settings → Storage. */
+export interface SizedVault extends OldVault {
+  size_bytes: number;
 }
 
 /** Non-fatal warnings from a vault operation (a folder-ACL or discovery-marker hiccup);
@@ -552,13 +587,26 @@ export interface LocalAccount {
 }
 
 /** Cooperative single-writer state for a shared vault. `active` = this instance is the
- *  writer (always true for a device vault); `contended` = another live profile holds it
- *  (the curtain shows); `stale` = that holder looks crashed, so a warned force-take is
- *  offered; `other_profile` names it for the UI. */
+ *  writer (always true for a device vault), and the curtain shows when it isn't; `contended` =
+ *  another profile holds it (nobody does after a failed take-over, or once the one PM handed it
+ *  to has closed); `stale` = that holder looks crashed, so a warned force-take is offered;
+ *  `other_profile` names it for the UI. */
 export interface VaultLockStatus {
   active: boolean;
   contended: boolean;
   stale: boolean;
+  /** The holder is part-way through changing the vault's key: it can't be taken over until PM has
+   *  finished, or been opened again, in that account. */
+  half_changed: boolean;
+  /** PM is finding out whether the holder is still there (a few seconds), and opens the vault by itself
+   *  if not. */
+  checking: boolean;
+  /** "Continue here" was pressed, and PM is waiting for the holder to hand over. */
+  requesting: boolean;
+  /** PM can't look who has it (`problem` says why): the folder isn't there, or can't be read. */
+  unseen: boolean;
+  /** Why the last try to get the vault came to nothing, as a sentence to show. */
+  problem: string | null;
   other_profile: string | null;
 }
 
@@ -896,6 +944,20 @@ export interface TagSummary {
   documents: number;
 }
 
+/** A milestone as the `@` menu offers it (`milestones::mentions`, which owns what `name` is). */
+export interface MilestoneMention {
+  id: number;
+  /** What goes after the `@`: the title, or `title (project)` where the title alone is not enough. */
+  name: string;
+  /** `title (project)`, which reaches it whether or not the menu needs that form just now. */
+  qualified: string;
+  title: string;
+  project: string;
+  done: boolean;
+  /** Finished, or its project is archived: listed after everything else. */
+  set_aside: boolean;
+}
+
 export interface Document {
   id: number;
   title: string;
@@ -967,6 +1029,63 @@ export interface Document {
    *  is a refresh too, and is therefore never null in practice. */
   pm_refreshed_at: string | null;
 }
+
+/** What the editor may do with a document (#1135), and one line to show for it.
+ *  "in_place": Save writes the document's own file, and Save as is offered too. "copy_only": the text
+ *  opens and can be changed, but only kept as a new document. "none": it isn't opened in the editor. */
+export interface DocumentEditPolicy {
+  mode: "in_place" | "copy_only" | "none";
+  reason: string;
+}
+
+/** What the document editor opens with. */
+export interface DocumentEdit {
+  id: number;
+  title: string;
+  policy: DocumentEditPolicy;
+  /** The text alone: the header PM keeps at the top of the vault file is never sent. Line ends are
+   *  "\n", with no blank lines at either end. Null when `policy.mode` is "none". */
+  body: string | null;
+  /** Names `body`. A save sends it back, so one based on text that has since changed is refused. */
+  base_hash: string | null;
+}
+
+/** Why a save or a new document was turned down. Nothing was written, so the editor keeps the text. */
+export type DocumentRefusal =
+  /** The document's text changed after it was opened. Save as keeps this version. */
+  | "stale"
+  /** A Rebuild is running, or something else that can't share the index or the vault (a change of key, a
+   *  move). `message` says which. */
+  | "rebuilding"
+  /** The document engine isn't set up. */
+  | "engine_not_ready"
+  /** Another person or computer has the shared vault. */
+  | "another_writer"
+  /** Past 2 MiB of text. */
+  | "too_long"
+  /** Past 200 characters. */
+  | "title_too_long"
+  /** Past 200 characters. */
+  | "project_too_long"
+  /** The policy says no; `message` is its reason. */
+  | "not_editable"
+  /** The document has been deleted. Save as keeps the text. */
+  | "gone";
+
+/** What `saveDocumentText` and `createDocument` came to. `message` is ready to show. A failure
+ *  part-way is a rejection instead, and its words say what state it left. */
+export type DocumentWrite =
+  | {
+      status: "saved";
+      document: Document;
+      /** The `base_hash` for the editor's next save. */
+      base_hash: string;
+      /** False when the text was already exactly what is saved, so nothing was written. */
+      changed: boolean;
+      /** A copy whose original had been deleted by the time it was made. */
+      original_gone: boolean;
+    }
+  | { status: "refused"; because: DocumentRefusal; message: string };
 
 /**
  * One chunk's span in a document, for the reader's chunk-boundary overlay. `start_offset`/`end_offset`
@@ -2139,6 +2258,18 @@ export interface ProtonConnStatus {
   /** The signed-in account email, when the CLI surfaced it. */
   account: string | null;
   error: string | null;
+  /** The tool's own version ("0.6.0"), when it says one. */
+  version: string | null;
+}
+
+/** What the last automatic backup didn't reach (`backup::missed`). */
+export interface BackupMissedNote {
+  /** When that run was, RFC3339. */
+  at: string;
+  missed: {
+    kind: "proton" | "gdrive";
+    why: "tool_missing" | "signed_out" | "tool_failed" | "no_access" | "failed";
+  }[];
 }
 
 /** A browser sign-in PM is waiting on (`signin://open`, oauth_loopback.rs `SignInPage`): Google's,
@@ -3942,7 +4073,10 @@ export interface AiProviderStatus {
   /** Whether BACKGROUND has one. Background work gates on this: a restore can leave Chat keyed and
    *  Background on a provider with no key on this device. */
   background_has_cloud_key: boolean;
+  /** Whether CHAT has a model on this computer. The first-run gate asks this one. */
   local_configured: boolean;
+  /** Whether BACKGROUND has one. Background work gates on this. */
+  background_local_configured: boolean;
   onboarding_done: boolean;
 }
 
@@ -4041,6 +4175,10 @@ export interface LocalLlmStatus {
   reachable: boolean;
   in_cooldown: boolean;
   cooldown_remaining_s: number;
+  /** Seconds the model is still left alone by background work only, after several of its replies in
+   *  a row overran their deadline; chat isn't affected. 0 when not, and while the whole server is
+   *  resting. */
+  background_cooldown_remaining_s: number;
   probed_now: boolean;
   /** The local model bound to Chat, but only when chat routing actually sends chat to it — null
    *  while the role goes to cloud, including while the On battery policy has moved it, so the cloud
@@ -4242,7 +4380,8 @@ export type PersonDetailKind =
   | "date"
   | "relation"
   | "custom"
-  | "location";
+  | "location"
+  | "to_you";
 
 /** One stored detail of a person (an email, a phone, an address, a job…). `parts` is the flat
  *  string map a structured kind (address, work, school) keeps beside its one-line `value`. */
@@ -4264,51 +4403,17 @@ export interface PersonDetail {
 /** How exact a pin is, finest first (`people::place::PRECISIONS`). */
 export type PlacePrecision = "building" | "street" | "postcode" | "city" | "region" | "country";
 
-/** A pin the editor picked this session, as it travels back in a save (`people::place::PlaceDraft`):
- *  Rust rounds it, dates it and names the source. */
-export interface PlaceDraft {
+/** A stored pin (`people::place::PlacePin`). Nothing writes a new one since the online address
+ *  search was taken out. */
+export interface PlacePin {
   lat: number;
   lon: number;
   precision: PlacePrecision;
   /** ISO 3166-1 alpha-2, or empty when the service gave none. */
   country_code: string;
-}
-
-/** A stored pin (`people::place::PlacePin`). */
-export interface PlacePin extends PlaceDraft {
   source: "photon";
   /** `YYYY-MM-DD`: the day it was picked. */
   at: string;
-}
-
-/** One line of Find's dropdown, and what choosing it fills (`people::address_format::PlaceMatch`):
- *  the address's parts and the text the one composer makes of them, and the pin. */
-export interface PlaceMatch {
-  title: string;
-  subtitle: string;
-  parts: Record<string, string>;
-  text: string;
-  pin: PlaceDraft;
-}
-
-/** What a press of Find came to (`commands::PlaceSearch`). Never the typed text or the reply. */
-export type PlaceSearch =
-  | { status: "off" }
-  | { status: "needs_consent"; host: string }
-  | { status: "empty" }
-  | { status: "failed"; why: "unreachable" | "refused" | "unreadable" }
-  | { status: "found"; matches: PlaceMatch[] };
-
-/** The address search's switch, service address and this computer's yes (`places::PlaceSearchState`). */
-export interface PlaceSearchState {
-  /** The off switch: off hides every Find button. */
-  on: boolean;
-  service: string;
-  default_service: string;
-  /** Whether the service is komoot's public server, whose retention terms nobody has published. */
-  is_default: boolean;
-  /** Whether this computer has said yes to sending a search there. */
-  agreed: boolean;
 }
 
 /** A label as a person carries it, by its whole name ("Friends/Hiking"). */
@@ -4412,6 +4517,8 @@ export interface Person {
   notes: string;
   starred: boolean;
   /** When they went to Trash, or null. */
+  /** This person is the user. Absent reads as not. */
+  is_me?: boolean;
   trashed_at: string | null;
   created_at: string;
   /** Moves on every change; the editor sends it back as `base_updated_at`. */
@@ -4513,6 +4620,16 @@ export interface PersonRow {
   /** The 29 February answer, so the strip needs no second trip. */
   leap_day: LeapDay | null;
   zone_hint?: ZoneHint | null;
+  /** This person is the user. Absent reads as not. */
+  is_me?: boolean;
+  /** What they are to the user ("mum", or an own word). Absent reads as none. */
+  relations?: string[];
+}
+
+/** Whether People offers its "This is me" line, and who the picker starts on (`people::me`). */
+export interface MePrompt {
+  offer: boolean;
+  suggested: { id: number; name: string } | null;
 }
 
 /** One detail to save (`people::DetailDraft`). A detail that carries its `id` is updated in
@@ -4526,9 +4643,6 @@ export interface PersonDetailDraft {
   from_date: string | null;
   to_date: string | null;
   is_current: boolean;
-  /** A pin picked in this editing session. Left out (not null) when none was: a saved row keeps its
-   *  pin until its text or parts change, and Rust decides that. */
-  place?: PlaceDraft;
 }
 
 /** One person to create or save (`people::PersonDraft`): the whole record. Every field is
@@ -4702,7 +4816,14 @@ export interface PersonSaved {
 }
 
 /** Which people the list shows. Everything but "Trash" hides people in Trash. */
-export type PeopleFilter = "All" | "Starred" | "Trash" | "Unlabelled" | { Label: number };
+export type PeopleFilter =
+  | "All"
+  | "Starred"
+  | "Trash"
+  | "Unlabelled"
+  | { Label: number }
+  /** Anyone who is any of these to you. */
+  | { Relations: string[] };
 
 /** How the list is ordered. */
 export type PeopleSort = "First" | "Last" | "RecentlyMet";
@@ -4897,4 +5018,29 @@ export interface PeopleExportDone {
   people: number;
   /** The files written, the vCard first. */
   files: string[];
+}
+
+/** What was chosen for opening PM from anywhere (Rust `open_anywhere::store::Saved`). */
+export interface OpenAnywhereChoice {
+  enabled: boolean;
+  /** What it opens: `last`, a tab's id, `calendar-window`, `briefing-window` or `new-document`. */
+  target: string;
+  /** Where a window on another desktop comes up. */
+  go: "there" | "here";
+  /** The key PM recorded (Windows and macOS). */
+  accelerator: string | null;
+}
+
+/** The same, with how it is doing (Rust `open_anywhere::OpenAnywhereStatus`). */
+export interface OpenAnywhereStatus extends OpenAnywhereChoice {
+  can_choose_desktop: boolean;
+  /** Who has the key: the desktop, PM itself, or nobody (only the command works). */
+  method: "desktop" | "keys" | "command";
+  state: "off" | "waiting" | "ready" | "no_key" | "failed";
+  key_label: string;
+  /** The desktop has a window for changing the key. */
+  can_change: boolean;
+  error: string | null;
+  /** How to start this PM from a command line, without `--open`. */
+  command: string;
 }

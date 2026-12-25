@@ -385,10 +385,12 @@ mod tests {
             },
             "both roles lost a model they were routed to"
         );
-        assert!(
-            !llm_gateway::local_chat_configured(&conn).unwrap(),
-            "off is never a ready local provider"
-        );
+        for role in [Role::Chat, Role::Background] {
+            assert!(
+                !llm_gateway::local_configured(&conn, role).unwrap(),
+                "off is never a ready local provider"
+            );
+        }
     }
 
     /// A stored list keeps its "This computer" row when Local AI goes off (R11: this replaces the

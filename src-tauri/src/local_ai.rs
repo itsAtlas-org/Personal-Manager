@@ -922,6 +922,10 @@ pub struct LocalLlmStatus {
     pub in_cooldown: bool,
     /// Seconds left on the cooldown (0 when not in one).
     pub cooldown_remaining_s: u64,
+    /// Seconds the model is still left alone by BACKGROUND work only, after several of its replies
+    /// in a row overran their deadline; chat isn't affected. 0 when not, and while the whole host is
+    /// resting, which the two fields above say.
+    pub background_cooldown_remaining_s: u64,
     /// Whether the reachability figure came from a fresh probe this call, or is the last-known value
     /// (a probe was skipped by the debounce so a fast-polling UI can't spam the user's server).
     pub probed_now: bool,
@@ -1294,6 +1298,7 @@ pub async fn local_llm_status(app: AppHandle) -> Result<LocalLlmStatus> {
             reachable: false,
             in_cooldown: false,
             cooldown_remaining_s: 0,
+            background_cooldown_remaining_s: 0,
             probed_now: false,
             chat_local_model: None,
             background_local_model: None,
@@ -1352,6 +1357,11 @@ pub async fn local_llm_status(app: AppHandle) -> Result<LocalLlmStatus> {
             health.cooldown_remaining(now).as_secs(),
         )
     };
+    let background_cooldown_remaining_s = app
+        .state::<AppState>()
+        .local_ai
+        .background_only_cooldown_remaining()
+        .as_secs();
 
     // Debounced reachability probe: only actually hit the server if enough time has passed.
     let probe_now = {
@@ -1527,6 +1537,7 @@ pub async fn local_llm_status(app: AppHandle) -> Result<LocalLlmStatus> {
         reachable,
         in_cooldown,
         cooldown_remaining_s,
+        background_cooldown_remaining_s,
         probed_now: probe_now,
         chat_answering,
         background_answering,
@@ -2550,9 +2561,13 @@ pub fn release_gpu_on_exit(app: &AppHandle) {
     // Read every setting up front and drop the guard before the first await — the DB mutex is not
     // reentrant, and this runs while the rest of the app is still alive. A locked vault falls back to
     // what the release timer last read, for the reason that cache exists: quitting with the library
-    // locked is still quitting, and the model PM loaded is still on the card.
-    let (policy, configured) = match state.conn() {
-        Ok(conn) => (
+    // locked is still quitting, and the model PM loaded is still on the card. So does one that is in use:
+    // a change of the vault can keep it for minutes, and quitting never waits for that here.
+    let conn = (!state.store_is_busy())
+        .then(|| state.conn().ok())
+        .flatten();
+    let (policy, configured) = match conn {
+        Some(conn) => (
             residency::ReleasePolicy::from_setting(
                 db::get_setting(&conn, residency::RELEASE_POLICY_KEY)
                     .ok()
@@ -2561,7 +2576,7 @@ pub fn release_gpu_on_exit(app: &AppHandle) {
             ),
             db::get_setting(&conn, LOCAL_BASE_URL_KEY).ok().flatten(),
         ),
-        Err(_) => match state.local_ai.cached_release_policy() {
+        None => match state.local_ai.cached_release_policy() {
             Some(cfg) => (cfg.policy, state.local_ai.cached_release_endpoint()),
             // Never read at all: PM has no policy to honour, so it does nothing.
             None => return,

@@ -53,6 +53,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => ({
   onModsChanged: () => Promise.resolve(() => {}),
 }));
 vi.mock("./TrayIconRow", () => ({ TrayIconRow: () => null }));
+vi.mock("./OpenAnywhereSettings", () => ({ OpenAnywhereSettings: () => null }));
 vi.mock("../../theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   // This computer's zone, as the webview reports it; `null` is a webview that can't name one.

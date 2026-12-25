@@ -149,9 +149,10 @@ fn apply_title(conn: &mut Connection, conversation_id: i64, title: &str) -> Resu
 /// title was written. Mirrors `chat_summary::extend_summary`'s lock discipline.
 pub(crate) async fn generate_title(app: &AppHandle, conversation_id: i64) -> Result<bool> {
     // 1. Short read lock: is this conversation due, and what are its opening turns?
-    let segment = {
+    let (segment, epoch) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
+        let epoch = state.store_epoch();
         let title_state: Option<String> = conn
             .query_row(
                 "SELECT title_state FROM chat_sessions WHERE conversation_id = ?1",
@@ -167,7 +168,7 @@ pub(crate) async fn generate_title(app: &AppHandle, conversation_id: i64) -> Res
         if !should_generate(&title_state, pairs.len()) {
             return Ok(false);
         }
-        pairs
+        (pairs, epoch)
     };
 
     // 2. Resolve the background model + key off the lock; no key ⇒ we cannot title (a later launch retries
@@ -196,9 +197,12 @@ pub(crate) async fn generate_title(app: &AppHandle, conversation_id: i64) -> Res
         return Ok(false);
     };
 
-    // 4. Short write lock: apply the title (guarded on `pending`) and log the spend.
+    // 4. Short write lock: apply the title (guarded on `pending`) and log the spend. Under a hold on the
+    //    vault with the mirror below, so a key change comes before both or after both. In the vault the
+    //    conversation was read from: another has one by the same number.
+    let state = app.state::<AppState>();
+    let _hold = state.hold_same_vault_async(epoch).await?;
     let applied = {
-        let state = app.state::<AppState>();
         let mut conn = state.conn()?;
         let applied = apply_title(&mut conn, conversation_id, &title)?;
         if applied {
@@ -215,7 +219,6 @@ pub(crate) async fn generate_title(app: &AppHandle, conversation_id: i64) -> Res
     // Off the write lock above; a no-op until the chat is indexed. Only when the title actually landed —
     // if a rename raced in first (`applied == false`), that path did its own mirror.
     if applied {
-        let state = app.state::<AppState>();
         crate::chat_index::mirror_title(state.inner(), conversation_id, &title)?;
     }
     Ok(applied)
@@ -268,7 +271,7 @@ where
     op(app.clone()).await;
 }
 
-/// Whether the vault is unlocked and the Background role has a cloud key — the minimum to title (no
+/// Whether the vault is unlocked and the Background role has a model — the minimum to title (no
 /// sidecar needed; this is a pure model call). The rule lives in
 /// [`crate::llm_gateway::background_ready`].
 fn ready(app: &AppHandle) -> bool {

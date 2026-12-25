@@ -342,7 +342,9 @@ describe("RecurrenceSelect", () => {
     // Moved here, so the browser's own Tab mustn't move it again.
     expect(fireEvent.keyDown(checked()!, { key: "Tab" })).toBe(false);
     expect(document.activeElement).toBe(customRow());
-    fireEvent.keyDown(customRow(), { key: "Tab", shiftKey: true });
+    // As WebKitGTK sends it (kit/lib/tabKey): React names it from its keyCode, so a React handler here
+    // and in the other panels needs nothing of its own.
+    fireEvent.keyDown(customRow(), { key: "Unidentified", keyCode: 9, shiftKey: true });
     expect(document.activeElement).toBe(radio("Weekly on Tuesday"));
     // Shift+Tab out of the rules.
     fireEvent.keyDown(radio("Weekly on Tuesday"), { key: "Tab", shiftKey: true });

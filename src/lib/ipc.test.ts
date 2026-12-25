@@ -141,6 +141,36 @@ describe("argument marshalling", () => {
     expect(invokeMock).toHaveBeenCalledWith("set_indexing_speed", { speed: "gentle" });
   });
 
+  it("passes the document editor's arguments under the names the Rust commands take", async () => {
+    const refusal = { status: "refused", because: "stale", message: "Changed since." };
+    invokeMock.mockResolvedValue(refusal);
+    await ipc.documentEditPolicy(7);
+    expect(invokeMock).toHaveBeenCalledWith("document_edit_policy", { docId: 7 });
+    await ipc.documentEditText(7);
+    expect(invokeMock).toHaveBeenCalledWith("document_edit_text", { docId: 7 });
+    // A refusal is an answer to branch on, and a save is not a setting: no "Saved ✓" in the footer.
+    expect(await savedTicks(() => ipc.saveDocumentText(7, "h", "Text"))).toBe(0);
+    expect(invokeMock).toHaveBeenCalledWith("save_document_text", {
+      docId: 7,
+      baseHash: "h",
+      text: "Text",
+    });
+    await expect(ipc.createDocument("New", "", "Text")).resolves.toEqual(refusal);
+    expect(invokeMock).toHaveBeenCalledWith("create_document", {
+      title: "New",
+      project: "",
+      text: "Text",
+      copyOf: null,
+    });
+    await ipc.createDocument("Copy", "Atlas", "Text", 7);
+    expect(invokeMock).toHaveBeenCalledWith("create_document", {
+      title: "Copy",
+      project: "Atlas",
+      text: "Text",
+      copyOf: 7,
+    });
+  });
+
   it("passes the provider-key commands' arguments under the names the Rust commands take", async () => {
     invokeMock.mockResolvedValue(undefined);
     await ipc.directProvidersState();

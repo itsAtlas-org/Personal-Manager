@@ -40,6 +40,7 @@ import { ModsStrips } from "./mods/ModsStrips";
 import { PinboardMoveStrips } from "./mods/PinboardMoveStrips";
 import { SignInStrip } from "./SignInStrip";
 import { StorageSettings } from "./StorageSettings";
+import { VaultChangeFailedStrip } from "./VaultChange";
 import type { LanguageOptions } from "../lib/types";
 import { useScrollSpy } from "../lib/useScrollSpy";
 import { scrollBehavior } from "../theme";
@@ -369,7 +370,8 @@ export function SettingsView({
   if (onboarding) {
     return (
       <div className="flex h-full items-center justify-center p-6">
-        <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[var(--radius)] border border-border bg-panel p-6 shadow-xl">
+        {/* As high as there is room, not as the window: a strip can be above it. */}
+        <div className="max-h-full w-full max-w-2xl overflow-y-auto rounded-[var(--radius)] border border-border bg-panel p-6 shadow-xl">
           <div className="flex items-center gap-2">
             <h1 className="font-head text-lg font-semibold text-ink">Welcome to PM</h1>
             <span
@@ -380,9 +382,9 @@ export function SettingsView({
             </span>
           </div>
           <p className="mt-1 text-sm text-ink3">
-            PM is a private, local-first assistant — your documents, notes, and chats live in an
-            encrypted store on this device. Two quick things to set up below: an AI provider key,
-            and how your vault is protected.
+            PM is a private, local-first assistant: your documents, notes and chats are kept on this
+            device. Two quick things to set up below: an AI provider key, and how your vault is
+            protected.
           </p>
 
           <div className="mt-5 border-t border-border pt-4">
@@ -476,8 +478,14 @@ export function SettingsView({
             <div className="mt-5 border-t border-border pt-4">
               <SectionLabel>Your vault</SectionLabel>
               <p className="mt-1 text-xs text-ink4">
-                Your documents and notes live in one encrypted store on this device — the key stays
-                in this device's keychain, so there's nothing to remember.
+                PM&rsquo;s database (projects, notes, chats, the search index) is encrypted. Its key
+                stays in this device&rsquo;s keychain, so there&rsquo;s nothing to remember.
+              </p>
+              <p className="mt-2 text-xs text-ink4">
+                Your documents and chats, and notes you save as documents, are also kept as Markdown
+                files that any tool can open. Those are <strong>not encrypted</strong> by PM. To
+                protect them when this computer is off, turn on its disk encryption (BitLocker on
+                Windows, FileVault on macOS, LUKS on Linux).
               </p>
               {/* Windows only: the guided share flow it points at is offered nowhere else (VaultCard),
                   so on a Mac or Linux the line named a button that isn't there. */}
@@ -578,6 +586,8 @@ export function SettingsView({
       {/* A browser sign-in started from a tab here, with its link for another browser. It has to
           be in here: the app's own strip is under this dialog's scrim. */}
       <SignInStrip />
+      {/* A change to the vault that stopped half-way: App's copy is under this scrim too. */}
+      <VaultChangeFailedStrip />
       {/* The safety list's notices (a mod paused or removed): App's copy is under this scrim too. */}
       <ModsStrips variant="app" />
       {/* What a mod said through `notify`: App's copy is under this scrim too. */}

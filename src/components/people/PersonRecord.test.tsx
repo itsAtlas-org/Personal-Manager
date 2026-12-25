@@ -41,6 +41,7 @@ vi.mock("../../lib/linkFailure", async (orig) => ({
 
 import { ThemeProvider } from "../../theme";
 import { PersonRecord } from "./PersonRecord";
+import { ContextMenuHost } from "../ui/ContextMenuHost";
 
 const row: PersonRow = {
   id: 1,
@@ -221,7 +222,7 @@ describe("the sections", () => {
       "Dates",
       "Where you met",
       "Where they are now",
-      "Relations",
+      "Their relations",
       "Custom fields",
       "Notes",
       "Projects",
@@ -240,7 +241,7 @@ describe("the sections", () => {
     expect(within(region("Work and school")!).getByText("Example Ltd")).toBeTruthy();
     expect(within(region("Work and school")!).getByText("Engineer")).toBeTruthy();
     expect(within(region("Where they are now")!).getByText(/Leeds/)).toBeTruthy();
-    expect(within(region("Relations")!).getByText("Bea Example")).toBeTruthy();
+    expect(within(region("Their relations")!).getByText("Bea Example")).toBeTruthy();
     expect(within(region("Custom fields")!).getByText("Biscuit")).toBeTruthy();
     expect(within(region("Where you met")!).getByText("A climbing wall in Leeds")).toBeTruthy();
     expect(within(region("Notes")!).getByText(/Likes tea/)).toBeTruthy();
@@ -254,7 +255,7 @@ describe("the sections", () => {
       "Dates",
       "Where you met",
       "Where they are now",
-      "Relations",
+      "Their relations",
       "Custom fields",
       "Notes",
       "Sources",
@@ -265,9 +266,21 @@ describe("the sections", () => {
     expect(region("Projects")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add details" }));
     const offered = screen.getAllByRole("button").map((b) => b.textContent);
-    for (const word of ["Contact", "Work and school", "Dates", "Notes", "Other names"]) {
+    for (const word of ["Relation to you", "Contact", "Work and school", "Dates", "Notes"]) {
       expect(offered).toContain(word);
     }
+    expect(offered).toContain("Other names");
+  });
+
+  it("says what they are to you under the name, and says nothing of yours", async () => {
+    const details = [detail("to_you", "friend"), detail("to_you", "Godmother", { position: 1 })];
+    await show(bare({ details }));
+    expect(screen.getByText("Friend · Godmother")).toBeTruthy();
+    cleanup();
+    await show(bare({ details, is_me: true }));
+    expect(screen.queryByText("Friend · Godmother")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add details" }));
+    expect(screen.queryByRole("button", { name: "Relation to you" })).toBeNull();
   });
 
   it("opens the editor at the section Add details names", async () => {
@@ -485,6 +498,48 @@ describe("dates", () => {
   });
 });
 
+describe("socials", () => {
+  const social = () =>
+    bare({
+      details: [
+        detail("web", "https://example.com/ada", { label: "Website" }),
+        detail("web", "@ada.example", { label: "Instagram", position: 1 }),
+        detail("web", "https://www.linkedin.com/in/ada-example/", { position: 2 }),
+        detail("web", "https://wa.me/442079460000", { label: "WhatsApp", position: 3 }),
+        detail("web", "https://evil.example/ada", { label: "Facebook", position: 4 }),
+      ],
+    });
+
+  it("lists them apart, by label or host, as usernames that open the profile", async () => {
+    await show(social());
+    const list = within(region("Social")!);
+    expect(within(region("Contact")!).queryByText("ada.example")).toBeNull();
+    fireEvent.click(list.getByRole("button", { name: "ada.example" }));
+    expect(opened).toHaveBeenLastCalledWith("https://www.instagram.com/ada.example/");
+    // Named by its host, with no label of its own.
+    expect(list.getByText("LinkedIn")).toBeTruthy();
+    fireEvent.click(list.getByRole("button", { name: "ada-example" }));
+    expect(opened).toHaveBeenLastCalledWith("https://www.linkedin.com/in/ada-example/");
+    const number = await list.findByRole("button", { name: "+44 20 7946 0000" });
+    fireEvent.click(number);
+    expect(opened).toHaveBeenLastCalledWith("https://wa.me/442079460000");
+    fireEvent.click(list.getByRole("button", { name: "Copy +44 20 7946 0000" }));
+    expect(copied).toHaveBeenLastCalledWith("+44 20 7946 0000", "Phone number copied");
+  });
+
+  it("never links another site under a network's name", async () => {
+    await show(social());
+    const list = within(region("Social")!);
+    expect(list.getByText("https://evil.example/ada")).toBeTruthy();
+    expect(list.queryByRole("button", { name: "https://evil.example/ada" })).toBeNull();
+  });
+
+  it("shows no Social heading for a person with none", async () => {
+    await show(bare({ details: [detail("web", "https://example.com/ada")] }));
+    expect(region("Social")).toBeFalsy();
+  });
+});
+
 describe("links and Copy", () => {
   it("opens an https address and a mailto one through the one link choke point", async () => {
     await show(full());
@@ -494,14 +549,12 @@ describe("links and Copy", () => {
     expect(opened).toHaveBeenLastCalledWith("mailto:ada@example.com");
   });
 
-  it("shows a javascript: value and a bare handle as inert text, never a link", async () => {
+  it("shows a javascript: value as inert text, never a link", async () => {
     await show(full());
     const contact = within(region("Contact")!);
     expect(contact.getByText("javascript:alert(1)")).toBeTruthy();
     expect(contact.queryByRole("button", { name: "javascript:alert(1)" })).toBeNull();
     expect(contact.queryByRole("link")).toBeNull();
-    expect(contact.getByText("@ada_example")).toBeTruthy();
-    expect(contact.queryByRole("button", { name: "@ada_example" })).toBeNull();
     // Nothing in the record is ever a tel: or javascript: target.
     expect(document.querySelector('[href^="tel:"], [href^="javascript:"]')).toBeNull();
     expect(opened).not.toHaveBeenCalled();
@@ -512,8 +565,8 @@ describe("links and Copy", () => {
     expect(screen.queryByRole("button", { name: "555-0101" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Copy 555-0101" }));
     expect(copied).toHaveBeenCalledWith("555-0101", "Phone number copied");
-    fireEvent.click(screen.getByRole("button", { name: "Copy @ada_example" }));
-    expect(copied).toHaveBeenLastCalledWith("@ada_example", "Link copied");
+    fireEvent.click(screen.getByRole("button", { name: "Copy ada_example" }));
+    expect(copied).toHaveBeenLastCalledWith("ada_example", "Username copied");
     fireEvent.click(screen.getByRole("button", { name: "Copy ada@example.com" }));
     expect(copied).toHaveBeenLastCalledWith("ada@example.com", "Email address copied");
   });
@@ -717,5 +770,18 @@ describe("projects", () => {
     await show(full(), { onOpenProject: undefined });
     expect(screen.queryByRole("button", { name: "Open project Atlas" })).toBeNull();
     expect(within(region("Projects")!).getByText("Atlas")).toBeTruthy();
+  });
+});
+
+describe("This is me (#1307)", () => {
+  it("marks your own record You, offers the way back under ⋯ and no meeting with yourself", async () => {
+    const onSetMe = vi.fn();
+    render(<ContextMenuHost />);
+    await show({ ...full(), is_me: true }, { onSetMe, onLogMeeting: vi.fn() });
+    expect(screen.getByText("You")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Log a meeting" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: `More for ${full().display_name}` }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "This isn't me" }));
+    expect(onSetMe).toHaveBeenCalledWith(false);
   });
 });

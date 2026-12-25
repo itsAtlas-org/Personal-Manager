@@ -20,12 +20,19 @@
 // lands somewhere in the window behind it. See lib/useDialogLayer.ts for the Escape half of the
 // same problem.
 //
+// FOCUS ON NOTHING. A click on the dimmed page or on the title bar, or the control that had focus
+// going away, leaves focus on the body, outside the container and its listener. The next Tab carries on
+// from there: to a control of this dialog, which is left alone, or to one behind it, from which focus
+// is brought back in. Only the topmost dialog does this.
+//
 // WHEN THE OPENER IS GONE. Restoring needs the opener still in the page, and it can go while the
 // dialog is up: the row that opened it re-renders away, or it was the link notice's ×, which moves
 // into the topmost dialog as a new element (LinkNotice). An opener that was the body (blurred before
-// the dialog opened) counts as none. If focus fell with the dialog, it then goes to the dialog this
-// one was opened over, if any, so it stays inside that dialog's trap instead of on the body outside
-// it; focus something has been given since (the event editor's Save, from a timer) is left alone.
+// the dialog opened) counts as none, and so does one that can't take focus (the button that began a
+// change of the vault is disabled until its answer is in). If focus fell with the dialog, it then goes
+// to the dialog this one was opened over, if any, so it stays inside that dialog's trap instead of on
+// the body outside it; focus something has been given since (the event editor's Save, from a timer) is
+// left alone.
 // And an opener marked `data-focus-return="<name>"` is handed on: the notice's new × mounts a
 // commit after this cleanup (once useDialogLayer's change re-renders it), claims the name from its
 // layout effect (`claimFocusReturn`), and takes focus if focus is still where this left it. React
@@ -38,6 +45,8 @@
 // hands on to the notice's × by name just as a direct open does.
 
 import { useEffect, useRef, type RefObject } from "react";
+import { isTabKey } from "./tabKey";
+import { findTopmostModal } from "./useDialogLayer";
 
 /** An opener's mark: the name of the element that stands in for it once it's gone. */
 const FOCUS_RETURN = "data-focus-return";
@@ -107,6 +116,12 @@ function focusable(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE));
 }
 
+/** Focus is on no control at all, which the DOM calls the body. */
+function onNothing(): boolean {
+  const at = document.activeElement;
+  return at === null || at === document.body;
+}
+
 export function useFocusTrap(active: boolean, containerRef: RefObject<HTMLElement | null>): void {
   // Capture the opener during render, before the dialog's child autoFocus can steal it (see header).
   const openerRef = useRef<HTMLElement | null>(null);
@@ -137,7 +152,7 @@ export function useFocusTrap(active: boolean, containerRef: RefObject<HTMLElemen
     }
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Tab") return;
+      if (!isTabKey(e)) return;
       if (deeperDialogHasFocus(container)) return;
       const items = focusable(container);
       if (items.length === 0) {
@@ -162,22 +177,45 @@ export function useFocusTrap(active: boolean, containerRef: RefObject<HTMLElemen
       }
     };
 
+    // Focus on nothing (see header): `onKey` never hears a key pressed there.
+    let tabbedFromNothing: "first" | "last" | null = null;
+    const onKeyAnywhere = (e: KeyboardEvent) => {
+      tabbedFromNothing = null;
+      if (!isTabKey(e) || e.defaultPrevented || !onNothing()) return;
+      if (findTopmostModal() !== container) return;
+      tabbedFromNothing = e.shiftKey ? "last" : "first";
+      // The engine moves focus as soon as the key has been heard; anything later is another matter.
+      setTimeout(() => (tabbedFromNothing = null), 0);
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      const edge = tabbedFromNothing;
+      tabbedFromNothing = null;
+      if (edge === null || container.contains(e.target as Node)) return;
+      const items = focusable(container);
+      (items[edge === "first" ? 0 : items.length - 1] ?? container).focus();
+    };
+
     container.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKeyAnywhere);
+    document.addEventListener("focusin", onFocusIn);
     return () => {
       container.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKeyAnywhere);
+      document.removeEventListener("focusin", onFocusIn);
       const opener = openerRef.current;
       if (opener && opener !== document.body && document.contains(opener)) {
         opener.focus();
-        return;
+        if (document.activeElement === opener) return;
       }
-      // Gone (or never anything). Focus someone has put somewhere since (the event editor's Save,
-      // from a timer) stays there; focus that fell with this dialog goes to the dialog underneath.
-      const at = document.activeElement;
-      if (at !== null && at !== document.body) return;
+      // Gone, or disabled meanwhile (or never anything). Focus someone has put somewhere since (the
+      // event editor's Save, from a timer) stays there; focus that fell with this dialog goes to the
+      // dialog underneath.
+      if (!onNothing()) return;
       let left: Element | null = null;
-      if (outer && document.contains(outer)) {
-        outer.focus();
-        left = outer;
+      const under = outer && document.contains(outer) ? outer : findTopmostModal();
+      if (under) {
+        under.focus();
+        left = under;
       }
       const name = opener?.getAttribute(FOCUS_RETURN);
       if (name) {

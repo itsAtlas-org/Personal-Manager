@@ -572,27 +572,28 @@ pub async fn fetch_events(
             if let Some(tok) = &page_token {
                 url.query_pairs_mut().append_pair("pageToken", tok);
             }
-            let value =
-                match google::authorized_get_dated(
-                    token_key,
-                    url.as_str(),
-                    google::SendPolicy::BACKGROUND,
-                )
-                .await?
-                {
-                    google::Dated::Body { body, server_time } => {
-                        if let Ok(mut first) = first_answer.lock() {
-                            if first.is_none() {
-                                *first = server_time;
-                            }
+            let value = match google::authorized_get_dated(
+                token_key,
+                url.as_str(),
+                google::SendPolicy::BACKGROUND,
+            )
+            .await?
+            {
+                google::Dated::Body { body, server_time } => {
+                    if let Ok(mut first) = first_answer.lock() {
+                        if first.is_none() {
+                            *first = server_time;
                         }
-                        body
                     }
-                    google::Dated::Gone => return Err(Error::Other(
-                        "Google API request failed (410 Gone): this calendar is no longer there."
-                            .into(),
-                    )),
-                };
+                    body
+                }
+                google::Dated::Gone => {
+                    return Err(Error::Google(crate::google_refusal::GoogleRefusal::new(
+                        reqwest::StatusCode::GONE,
+                        "",
+                    )))
+                }
+            };
             let next = value
                 .get("nextPageToken")
                 .and_then(|v| v.as_str())

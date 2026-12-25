@@ -176,35 +176,26 @@ describe("CommandPalette's Go to", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("finds the address search by what it is, and opens it rather than Settings at large", async () => {
-    expect(await gotoLabels()).not.toContain("Address search");
+  it("finds New document once it is typed for, and closes before it opens", async () => {
+    expect(await gotoLabels()).not.toContain("New document");
     cleanup();
-    const onClose = vi.fn();
-    const onOpenSettings = vi.fn();
-    const onOpenAddressSearch = vi.fn();
-    const { getByRole, findByRole, queryByRole } = render(
+    const calls: string[] = [];
+    const { getByRole, findByRole } = render(
       <CommandPalette
-        onClose={onClose}
+        onClose={() => calls.push("close")}
         onOpenProject={noop}
         onOpenConversation={noop}
         onOpenEvent={noop}
         onOpenPerson={noop}
         onNavigate={noop}
-        onOpenSettings={onOpenSettings}
-        onOpenAddressSearch={onOpenAddressSearch}
+        onOpenSettings={noop}
+        onNewDocument={() => calls.push("new")}
       />,
     );
     await waitFor(() => expect(listDocuments).toHaveBeenCalled());
-    for (const typed of ["address", "OpenStreetMap", "photon"]) {
-      fireEvent.change(getByRole("combobox"), { target: { value: typed } });
-      expect(await findByRole("option", { name: /Address search/ })).toBeTruthy();
-    }
-    // The words lead to one place: Settings on its own no longer answers to them.
-    expect(queryByRole("option", { name: /^Settings/ })).toBeNull();
-    fireEvent.click(await findByRole("option", { name: /Address search/ }));
-    expect(onOpenAddressSearch).toHaveBeenCalledTimes(1);
-    expect(onOpenSettings).not.toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.change(getByRole("combobox"), { target: { value: "new doc" } });
+    fireEvent.click(await findByRole("option", { name: /New document/ }));
+    expect(calls).toEqual(["close", "new"]);
   });
 
   it("leaves out what Minimal leaves out, as it did", async () => {

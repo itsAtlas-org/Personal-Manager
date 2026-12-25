@@ -6,11 +6,13 @@
 //! [`MAX_DEVICES`] entries, newest last. A device is opted in only while its credential is listed.
 //! The location commands read it before every read, so the webview's toggle is never the authority.
 //!
-//! **One record shape, two records.** The address search's "yes, send my search to the service"
-//! (`place_lookup`, [`PLACES`]) is the same per-computer record under its own key and its own
-//! credential domain, so one record's entry is no use in the other. [`Kind`] names a record; the
-//! module-level [`is_on`], [`switch`] and [`SETTING`] are the location check's own, unchanged, and
-//! [`all_off`] empties every record at a restore.
+//! **One record shape, two records.** The yes to "a background job a chat interrupts may use the
+//! cloud" (`background_cloud_when_pushed_aside`, [`BACKGROUND_CLOUD`], #787) is the same
+//! per-computer record under its own key and credential domain, so one record's entry is no use in
+//! the other. [`Kind`] names a record; the module-level [`is_on`], [`switch`] and [`SETTING`] are
+//! the location check's own, unchanged, and [`all_off`] empties every record at a restore.
+//! (`place_lookup`, the online address search's record, was a third until #1306 took the search
+//! out. `SYNC-SET.md`: its key is never reused.)
 //!
 //! **Never the raw device id.** An entry is `tab::device::credential("pm-travel-location-v1",
 //! <device id>)`, the domain-separated SHA-256 the Mods disclaimer and developer mode use under
@@ -51,15 +53,16 @@ pub(crate) const LOCATION: Kind = Kind {
     credential_domain: "pm-travel-location-v1",
 };
 
-/// The address search: this computer may send what is typed in an address field to the search
-/// service when Find is pressed.
-pub(crate) const PLACES: Kind = Kind {
-    setting: "place_lookup",
-    credential_domain: "pm-place-lookup-v1",
+/// The background's cloud yes: a job chat pushes off the local model may send what it is working on
+/// to the cloud model in the Background list. Given per computer, because it is that computer's key
+/// that is billed and its person who is asked.
+pub(crate) const BACKGROUND_CLOUD: Kind = Kind {
+    setting: "background_cloud_when_pushed_aside",
+    credential_domain: "pm-background-cloud-v1",
 };
 
 /// Every record this module keeps, for the restore's reset.
-const ALL: [Kind; 2] = [LOCATION, PLACES];
+const ALL: [Kind; 2] = [LOCATION, BACKGROUND_CLOUD];
 
 /// The location record's `settings` key (the tests name it; the code reads it through [`LOCATION`]).
 #[cfg(test)]
@@ -159,7 +162,7 @@ pub(crate) fn is_on(conn: &Connection, device: &str) -> Result<bool> {
 /// Opt every device out of every record this module keeps: empty records. The restore's reset only
 /// (`backup::adopt_mods::reset_for_adopt`): a backup comes from another computer or from this one
 /// at another time, and this computer's id survives a restore onto it, so without this a restore
-/// would quietly switch location back on here, and let the address search send again with no new
+/// would quietly switch location back on here, and let background work go to the cloud with no new
 /// yes.
 pub(crate) fn all_off(conn: &Connection) -> Result<()> {
     for kind in ALL {
@@ -274,44 +277,51 @@ mod tests {
     }
 
     #[test]
-    fn the_address_search_has_its_own_record_and_its_own_credentials() {
+    fn the_backgrounds_cloud_yes_has_its_own_record_and_its_own_credentials() {
         let (_dir, conn) = store();
-        assert_eq!(PLACES.setting(), "place_lookup");
-        assert_ne!(PLACES.setting(), LOCATION.setting());
-        assert!(!PLACES.is_on(&conn, A).unwrap());
-        assert!(PLACES.switch(&conn, A, true).unwrap());
-        assert!(PLACES.is_on(&conn, A).unwrap());
+        assert_eq!(
+            BACKGROUND_CLOUD.setting(),
+            "background_cloud_when_pushed_aside"
+        );
+        assert_ne!(BACKGROUND_CLOUD.setting(), LOCATION.setting());
+        assert!(!BACKGROUND_CLOUD.is_on(&conn, A).unwrap());
+        assert!(BACKGROUND_CLOUD.switch(&conn, A, true).unwrap());
+        assert!(BACKGROUND_CLOUD.is_on(&conn, A).unwrap());
         // Another computer, and the location read on this one, are unaffected.
-        assert!(!PLACES.is_on(&conn, B).unwrap());
+        assert!(!BACKGROUND_CLOUD.is_on(&conn, B).unwrap());
         assert!(!is_on(&conn, A).unwrap());
         // And the other way round.
         assert!(switch(&conn, B, true).unwrap());
-        assert!(!PLACES.is_on(&conn, B).unwrap());
+        assert!(!BACKGROUND_CLOUD.is_on(&conn, B).unwrap());
         // One record's entry is no use in the other.
-        assert_ne!(PLACES.credential(A), credential(A));
-        let places_row = db::get_setting(&conn, PLACES.setting()).unwrap().unwrap();
-        assert!(!places_row.contains(&credential(A)), "{places_row}");
-        assert!(!places_row.contains(A), "{places_row}");
+        assert_ne!(BACKGROUND_CLOUD.credential(A), credential(A));
+        let cloud_row = db::get_setting(&conn, BACKGROUND_CLOUD.setting())
+            .unwrap()
+            .unwrap();
+        assert!(!cloud_row.contains(&credential(A)), "{cloud_row}");
+        assert!(!cloud_row.contains(A), "{cloud_row}");
     }
 
     #[test]
     fn a_restores_reset_empties_every_record_here() {
         let (_dir, conn) = store();
         assert!(switch(&conn, A, true).unwrap());
-        assert!(PLACES.switch(&conn, A, true).unwrap());
-        assert!(PLACES.switch(&conn, B, true).unwrap());
+        assert!(BACKGROUND_CLOUD.switch(&conn, A, true).unwrap());
+        assert!(BACKGROUND_CLOUD.switch(&conn, B, true).unwrap());
         all_off(&conn).unwrap();
         for device in [A, B] {
             assert!(!is_on(&conn, device).unwrap());
-            assert!(!PLACES.is_on(&conn, device).unwrap());
+            assert!(!BACKGROUND_CLOUD.is_on(&conn, device).unwrap());
         }
         assert_eq!(row(&conn).as_deref(), Some(r#"{"v":1,"devices":[]}"#));
         assert_eq!(
-            db::get_setting(&conn, PLACES.setting()).unwrap().as_deref(),
+            db::get_setting(&conn, BACKGROUND_CLOUD.setting())
+                .unwrap()
+                .as_deref(),
             Some(r#"{"v":1,"devices":[]}"#)
         );
         // A yes given afterwards is this computer's own, and works.
-        assert!(PLACES.switch(&conn, A, true).unwrap());
+        assert!(BACKGROUND_CLOUD.switch(&conn, A, true).unwrap());
     }
 
     #[test]

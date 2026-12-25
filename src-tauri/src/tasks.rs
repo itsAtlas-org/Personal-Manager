@@ -360,10 +360,13 @@ fn stack_exists(conn: &Connection, id: i64) -> Result<bool> {
 /// project surface, rename, merge and delete would miss (they all match the exact name).
 ///
 /// In order: a name a project already goes by exactly (its `projects` row, or its entity's
-/// canonical name, since a project can be an entity before it has a triage row); then the same,
-/// case-insensitively, preferring an entity's canonical name; then the entity aliases, the way
-/// canon.rs resolves a name (`entities::resolve_project`, exact). Otherwise the typed name, trimmed:
+/// canonical name, since a project can be an entity before it has a triage row); then the entity
+/// aliases, the way canon.rs resolves a name (`entities::resolve_project`, exact); then a project's
+/// name in another casing, preferring an entity's canonical name. Otherwise the typed name, trimmed:
 /// a genuinely new project, whose row [`ensure_project`] then mints.
+///
+/// The alias before the other casing, because an alias is something the person said: "atlas" merged into
+/// "Phoenix" means Phoenix, whatever an "Atlas" next to it looks like.
 pub fn canonical_project(conn: &Connection, typed: &str) -> Result<String> {
     Ok(lookup_project(conn, typed)?.unwrap_or_else(|| typed.trim().to_string()))
 }
@@ -407,19 +410,16 @@ fn lookup_project(conn: &Connection, typed: &str) -> Result<Option<String>> {
     if names.iter().any(|(n, _)| n == typed) {
         return Ok(Some(typed.to_string()));
     }
+    if let Some(id) = crate::entities::resolve_project(conn, typed, false)? {
+        return Ok(Some(crate::entities::canonical_name(conn, id)?));
+    }
     // Rust's case folding, not SQLite's `lower()`, which folds ASCII only.
     let folded = typed.to_lowercase();
-    if let Some((name, _)) = names
-        .iter()
+    Ok(names
+        .into_iter()
         .filter(|(n, _)| n.to_lowercase() == folded)
         .min_by(|(a, a_entity), (b, b_entity)| b_entity.cmp(a_entity).then_with(|| a.cmp(b)))
-    {
-        return Ok(Some(name.clone()));
-    }
-    match crate::entities::resolve_project(conn, typed, false)? {
-        Some(id) => Ok(Some(crate::entities::canonical_name(conn, id)?)),
-        None => Ok(None),
-    }
+        .map(|(name, _)| name))
 }
 
 /// Make the project a task names exist the way a typed project does (see
@@ -1794,6 +1794,34 @@ mod tests {
             canonical_project(&conn, "personal MANAGER").unwrap(),
             "personal MANAGER"
         );
+    }
+
+    /// A taught name comes before a look-alike: "atlas" was merged into Phoenix, and an "Atlas" that is
+    /// another project altogether doesn't take it back.
+    #[test]
+    fn an_exact_alias_wins_over_another_project_in_another_casing() {
+        let (_dir, conn) = store();
+        let project = |name: &str| {
+            crate::entities::resolve_project(&conn, name, true)
+                .unwrap()
+                .unwrap()
+        };
+        let (_atlas, merged, phoenix) = (project("Atlas"), project("atlas"), project("Phoenix"));
+        crate::entities::merge_entities(&conn, merged, phoenix).unwrap();
+        for (typed, means) in [
+            ("atlas", "Phoenix"),
+            (" atlas ", "Phoenix"),
+            ("Atlas", "Atlas"),
+            ("ATLAS", "Atlas"),
+            ("phoenix", "Phoenix"),
+        ] {
+            assert_eq!(canonical_project(&conn, typed).unwrap(), means, "{typed:?}");
+            // A document is filed where a task goes.
+            let (filed, _) = crate::commands::resolve_canonical(&conn, typed).unwrap();
+            assert_eq!(filed, means, "{typed:?}, filing a document");
+        }
+        let id = add(&conn, &in_project("a", "atlas"), SOURCE_USER).unwrap();
+        assert_eq!(get(&conn, id).project_name.as_deref(), Some("Phoenix"));
     }
 
     #[test]

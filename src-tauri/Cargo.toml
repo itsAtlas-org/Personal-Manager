@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.235.1-alpha"
+version = "3.243.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -221,6 +221,11 @@ windows = { version = "0.61", features = [
     # environment PM creates itself so that WebView2's crash reports stay on this computer
     # (src/mods/engine.rs). A feature of a crate already locked, so no new package or licence.
     "Win32_Globalization",
+    # A log-out or shutdown with an unsaved document (src/unsaved.rs): answering the system's question
+    # and saying why. Features of the crate already locked, so no new package or licence.
+    "Win32_System_Shutdown",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 windows-future = "0.2"
 # Mods (spec §1.4): WebView2's own SmartScreen setting (`ICoreWebView2Settings8`), switched off on
@@ -231,6 +236,13 @@ windows-future = "0.2"
 # Apache-2.0, already allow-listed), so no new package or licence.
 webview2-com = "0.39"
 windows-core = "0.62"
+
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+# The key that opens PM from anywhere (src/open_anywhere/keys.rs). The crate under Tauri's own
+# global-shortcut plugin, used directly: the plugin adds commands that let the page register keys, and
+# pins an older version that can't tell on a Mac that another app holds the key. Not built on Linux,
+# where the desktop keeps the key (src/open_anywhere/portal.rs). Apache-2.0 OR MIT.
+global-hotkey = "0.11"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
@@ -256,6 +268,10 @@ block2 = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service"] }
+# Coming to the front with the token a desktop hands over beside a global key press
+# (src/open_anywhere/portal.rs): GTK takes it as a window's startup id, and Tauri has no call for that.
+# Already in Cargo.lock through tauri, tao and wry (MIT, already allow-listed), so no new package.
+gtk = "0.19"
 # Sidecar OS sandbox (#286, PR2d): confine the untrusted-file worker on Linux. `landlock` builds the
 # filesystem ruleset (its value is the ABI-compat matrix across kernels); `libc` supplies the raw
 # prctl/seccomp/landlock/close_range syscalls we impose in the child's pre_exec. Both are also pulled

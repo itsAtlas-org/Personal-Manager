@@ -94,7 +94,7 @@ fn not_yet() -> Result<UsableFix, LocationFault> {
 /// `GetClient`, the two property writes) shares [`SETUP_WAIT`], `Start()` gets [`START_WAIT`], the
 /// polls never outlast [`WAIT_FOR_FIX`], and `Stop()` with `DeleteClient` share [`CLEANUP_WAIT`].
 #[cfg(target_os = "linux")]
-mod geoclue {
+pub(crate) mod geoclue {
     use std::ffi::OsStr;
     use std::future::Future;
     use std::path::{Path, PathBuf};
@@ -118,7 +118,7 @@ mod geoclue {
 
     /// The id PM's client gives itself: the name of the installed `PM.desktop` (the rpm's). The
     /// service's agent looks it up to name the app it asks about, and refuses an id it can't find.
-    pub(super) const DESKTOP_ID: &str = "PM";
+    pub(crate) const DESKTOP_ID: &str = "PM";
 
     /// GeoClue's NEIGHBORHOOD accuracy level (its enum: none 0, country 1, city 4, neighborhood 5,
     /// street 6, exact 8). City level and coarser can be answered from the IP address alone, which
@@ -149,13 +149,18 @@ mod geoclue {
     /// connection closes, at the end of the session.
     const CLEANUP_WAIT: Duration = Duration::from_secs(5);
 
-    pub(super) fn read(cancelled: &dyn Fn() -> bool) -> Result<UsableFix, LocationFault> {
-        let dirs = data_dirs(
+    /// Whether the system knows PM by its installed `PM.desktop` ([`DESKTOP_ID`]). The global shortcuts
+    /// portal asks the same of an app (`open_anywhere::portal`).
+    pub(crate) fn pm_desktop_file_installed() -> bool {
+        desktop_id_installed(&data_dirs(
             std::env::var_os("XDG_DATA_HOME").as_deref(),
             std::env::var_os("XDG_DATA_DIRS").as_deref(),
             std::env::var_os("HOME").as_deref().map(Path::new),
-        );
-        if !desktop_id_installed(&dirs) {
+        ))
+    }
+
+    pub(super) fn read(cancelled: &dyn Fn() -> bool) -> Result<UsableFix, LocationFault> {
+        if !pm_desktop_file_installed() {
             return Err(LocationFault::NotInstalled);
         }
         if cancelled() {

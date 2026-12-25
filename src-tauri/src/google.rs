@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::error::{Error, Result};
+use crate::google_refusal::GoogleRefusal;
 use crate::oauth_loopback;
 use crate::secret::Secret;
 use crate::secrets;
@@ -486,11 +487,7 @@ pub async fn authorized_get_bytes_with_keys(
     })
     .await?;
     if !resp.status().is_success() {
-        let status = resp.status();
-        let detail = crate::error::truncate_detail(&resp.text().await.unwrap_or_default());
-        return Err(Error::Other(format!(
-            "Google API request failed ({status}): {detail}"
-        )));
+        return Err(refused(resp).await);
     }
     read_capped_bytes(resp, max_bytes).await
 }
@@ -510,8 +507,8 @@ pub async fn get_json_with_token(token: &Token, url: &str) -> Result<serde_json:
 /// As [`get_json_with_token`], but hands back the status and the body text whatever the status, and
 /// never builds an error from the body. For a caller whose body can hold a person's data (the
 /// userinfo reply that names a Contacts account): it reads what it needs out of a success and
-/// answers a failure in fixed words of its own, where [`json_or_err`] would copy the start of
-/// Google's reply into the error.
+/// answers a failure in fixed words of its own, where [`json_or_err`] would keep the start of
+/// Google's reply inside the error.
 pub async fn get_raw_with_token(token: &Token, url: &str) -> Result<(u16, String)> {
     let resp = http()?
         .get(url)
@@ -656,13 +653,17 @@ async fn read_capped_bytes(resp: reqwest::Response, max: usize) -> Result<Vec<u8
     Ok(buf)
 }
 
+/// A refusal as an error, noted in the log by its status and reason codes only.
+async fn refused(resp: reqwest::Response) -> Error {
+    let status = resp.status();
+    let refusal = GoogleRefusal::new(status, &resp.text().await.unwrap_or_default());
+    eprintln!("{}", refusal.log_line());
+    Error::Google(refusal)
+}
+
 async fn json_or_err(resp: reqwest::Response) -> Result<serde_json::Value> {
     if !resp.status().is_success() {
-        let status = resp.status();
-        let detail = crate::error::truncate_detail(&resp.text().await.unwrap_or_default());
-        return Err(Error::Other(format!(
-            "Google API request failed ({status}): {detail}"
-        )));
+        return Err(refused(resp).await);
     }
     resp.json().await.map_err(Error::from)
 }

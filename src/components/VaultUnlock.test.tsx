@@ -15,6 +15,7 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { VaultStatus } from "../lib/types";
 import { VaultUnlock } from "./VaultUnlock";
 
 const unlockVault = vi.fn();
@@ -55,6 +56,12 @@ async function failUnlock(message: string) {
   fireEvent.click(screen.getByRole("button", { name: /^unlock$/i }));
   return screen.findByRole("alert");
 }
+
+it("says which passphrase it is after a change of it that stopped", () => {
+  const notice = "The change was made, so if you set a new passphrase, that is the one to use now.";
+  render(<VaultUnlock status={{ notice } as VaultStatus} onUnlocked={() => {}} />);
+  expect(screen.getByText(notice)).toBeTruthy();
+});
 
 beforeEach(() => {
   vi.clearAllMocks();

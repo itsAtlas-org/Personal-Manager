@@ -7,11 +7,13 @@
 //! builds are one command (spec §6, §8.7).
 
 mod migrations;
+pub(crate) use migrations::newest_store;
 
 use std::path::Path;
 use std::sync::Once;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::config::DbConfig;
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 use crate::error::{Error, Result};
 
@@ -411,8 +413,8 @@ fn register_sqlite_vec() {
 /// corrupt file, as opposed to a recoverable transient lock / disk-I/O error, which get distinct
 /// messages (see the error-code mapping in [`open_keyed`]). This one is deterministic: the store
 /// will never open, so it — and ONLY it — is what the boot-error "Start fresh" recovery keys on
-/// before it deletes an unreadable store (`wipe::reset_after_open_error`). Sharing the literal
-/// keeps the two in lockstep so a message tweak can never silently arm deletion for a transient
+/// before it puts an unreadable vault aside (`wipe::reset_after_open_error`). Sharing the literal
+/// keeps the two in lockstep so a message tweak can never silently arm that for a transient
 /// failure (or disarm it for a real brick).
 pub const WRONG_KEY_OR_CORRUPT_MSG: &str = "could not open database (wrong key or corrupt file)";
 
@@ -429,7 +431,221 @@ pub const NEWER_STORE_MSG: &str =
 pub fn open(path: &Path, key: &str) -> Result<Connection> {
     let conn = open_keyed(path, key)?;
     migrations::run(&conn)?;
+    apply_wipe_on_delete(&conn, get_bool(&conn, WIPE_ON_DELETE_KEY, true)?)?;
     Ok(conn)
+}
+
+/// `settings` key of "Wipe deleted data" (Settings > Data & Security): `"true"` or `"false"`, on
+/// when absent. Per vault, in the store's own `settings`.
+pub const WIPE_ON_DELETE_KEY: &str = "wipe_on_delete";
+
+/// `settings` key that says deleted words are still in the keyword index: set by the trigger below,
+/// cleared by [`wipe_step`]. In the store, so a quit or a crash doesn't forget.
+const WORDS_DUE_KEY: &str = "wipe_words_due";
+
+/// `settings` key: when a merge of the keyword index last started (RFC 3339). Absent, the store has
+/// never been swept, so one is due: it may hold what was deleted before this, or with wiping off.
+const MERGE_STARTED_KEY: &str = "wipe_words_merge_started";
+
+/// `settings` key: chunks deleted since a merge last finished, counted by the trigger below. A merge
+/// cut short leaves the count alone.
+const WORDS_DELETED_KEY: &str = "wipe_words_deleted";
+
+/// How long after one merge starts before the next may. A merge writes the whole index again,
+/// however little was deleted, so a file saved over and over must not buy one a minute.
+const MERGE_GAP: chrono::Duration = chrono::Duration::hours(1);
+
+/// A merge doesn't wait out [`MERGE_GAP`] once one chunk in this many has been deleted. A share and
+/// not a count, so that what a merge writes stays in proportion to what was deleted.
+const MERGE_SHARE: i64 = 10;
+
+/// Forget that the store was ever swept, so the next turn merges whatever is there.
+pub(crate) fn sweep_again(conn: &Connection) -> Result<()> {
+    delete_setting(conn, MERGE_STARTED_KEY)
+}
+
+/// Make `conn`, a live store, overwrite what it deletes (or stop doing so), from the next statement.
+///
+/// `secure_delete` zeroes freed rows and pages (and sqlite-vec zeroes a deleted vector itself).
+/// SQLCipher turns it on for every keyed connection, so turning the switch off is what changes it;
+/// it is set here all the same, so that it can be turned back on and doesn't rest on that default.
+/// Two places keep the old bytes whatever it says, and [`wipe_step`] clears them afterwards: the
+/// WAL, and the keyword index, where a delete only adds a marker and the words stay until their
+/// segment is merged. A temporary trigger notes that a merge is due, and counts the chunks deleted.
+///
+/// FTS5's own `secure-delete` option is not used: it rewrites the index for every deleted row, which
+/// made deleting and re-syncing several times slower, and a large re-sync wrote gigabytes.
+pub(crate) fn apply_wipe_on_delete(conn: &Connection, on: bool) -> Result<()> {
+    if on {
+        // `OR REPLACE` puts a merge already under way back to the start, so it takes these too.
+        conn.execute_batch(&format!(
+            "PRAGMA secure_delete = ON; \
+             CREATE TEMP TRIGGER IF NOT EXISTS wipe_words AFTER DELETE ON main.chunks BEGIN \
+               INSERT OR REPLACE INTO settings(key, value) VALUES ('{WORDS_DUE_KEY}', 'new'); \
+               INSERT INTO settings(key, value) VALUES ('{WORDS_DELETED_KEY}', 1) \
+                 ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1; \
+             END;"
+        ))?;
+    } else {
+        conn.execute_batch("PRAGMA secure_delete = OFF; DROP TRIGGER IF EXISTS temp.wipe_words;")?;
+    }
+    Ok(())
+}
+
+/// One bounded step of clearing what a delete left behind, while `conn` wipes: first the keyword
+/// index is merged into one segment, a few hundred pages a call, and once that is done the WAL is
+/// copied into the store and cut to nothing. `true` means there is more to merge. The one step with
+/// no bound is the rebuild a merge can end in ([`rebuild_unless_merged_to_top`]), which `quitting`
+/// leaves for later.
+///
+/// `carrying_on` is a caller's second and later steps. Something deleted between two of them leaves
+/// the merge to a later turn: starting over at once would merge without end all through a re-sync.
+/// That turn waits out the gap like any other.
+/// A merge starts at most once in [`MERGE_GAP`], except when `quitting` or when much of the index has
+/// been deleted ([`MERGE_SHARE`]). The WAL is emptied whether or not there is a merge, and even when
+/// the merge fails.
+pub(crate) fn wipe_step(conn: &Connection, carrying_on: bool, quitting: bool) -> Result<bool> {
+    let wiping: i64 = conn.query_row("PRAGMA secure_delete", [], |r| r.get(0))?;
+    if wiping != 1 {
+        return Ok(false);
+    }
+    let merged = merge_step(conn, carrying_on, quitting);
+    if matches!(merged, Ok(true)) {
+        return merged;
+    }
+    let emptied = empty_wal(conn);
+    merged.and(emptied).map(|()| false)
+}
+
+/// [`wipe_step`]'s share of the keyword index: `true` while the merge has more to do.
+fn merge_step(conn: &Connection, carrying_on: bool, quitting: bool) -> Result<bool> {
+    let started = get_setting_time(conn, MERGE_STARTED_KEY);
+    let due = get_setting(conn, WORDS_DUE_KEY)?.or_else(|| started.is_none().then(|| "new".into()));
+    let Some(due) = due.filter(|due| !carrying_on || due == "merging") else {
+        return Ok(false);
+    };
+    // FTS5's incremental `optimize`: a negative count starts it, a positive one carries on, and a
+    // call that changes fewer than two rows found nothing left to merge.
+    let pages: i64 = if due == "merging" {
+        500
+    } else {
+        let now = chrono::Utc::now();
+        // A start "in the future" is a clock that has since been set back: don't wait on it.
+        let lately = started.is_some_and(|at| at <= now && now - at < MERGE_GAP);
+        if lately && !quitting && !much_deleted(conn)? {
+            return Ok(false);
+        }
+        // Owed before it is stamped as started: a first sweep has no note from a delete, so one
+        // that failed or was cut off would otherwise never be tried again.
+        set_setting(conn, WORDS_DUE_KEY, "new")?;
+        set_setting(conn, MERGE_STARTED_KEY, &now.to_rfc3339())?;
+        // The later calls pass over a level with fewer segments than this (4 by default). Writes
+        // between two of them leave such levels below the merge under way, and it would stop there.
+        conn.execute(
+            "INSERT INTO chunks_fts(chunks_fts, rank) VALUES ('usermerge', 2)",
+            [],
+        )?;
+        -500
+    };
+    let before = conn.total_changes();
+    conn.execute(
+        "INSERT INTO chunks_fts(chunks_fts, rank) VALUES ('merge', ?1)",
+        [pages],
+    )?;
+    if conn.total_changes() - before >= 2 {
+        set_setting(conn, WORDS_DUE_KEY, "merging")?;
+        return Ok(true);
+    }
+    // The rebuild this would end in can't be cut short, so quitting leaves it owed. As "merging",
+    // the next launch's first turn comes back to it without waiting out the gap.
+    if quitting && !merged_to_top(conn)? {
+        set_setting(conn, WORDS_DUE_KEY, "merging")?;
+        return Ok(false);
+    }
+    // Back to waiting out the gap first: a rebuild that fails (a full disk) would otherwise be tried
+    // again every minute, whole.
+    set_setting(conn, WORDS_DUE_KEY, "new")?;
+    delete_setting(conn, WORDS_DELETED_KEY)?;
+    rebuild_unless_merged_to_top(conn)?;
+    delete_setting(conn, WORDS_DUE_KEY)?;
+    Ok(false)
+}
+
+/// Call once a merge of the keyword index has nothing left to do. FTS5 drops a delete's marker, and
+/// the words under it, only when a merge writes into the highest level the index has had. Once a
+/// large write has moved the old segment down beside the new ones, a merge can stop short of that,
+/// and merging the one segment left does nothing. `rebuild` indexes the stored text afresh. It is one
+/// statement and several times dearer than a merge, so only that case pays for it. Its time grows
+/// with the index and nothing cuts it short.
+pub(crate) fn rebuild_unless_merged_to_top(conn: &Connection) -> Result<()> {
+    if !merged_to_top(conn)? {
+        conn.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')", [])?;
+    }
+    Ok(())
+}
+
+fn merged_to_top(conn: &Connection) -> Result<bool> {
+    // Row 10 is FTS5's own record of which segment sits on which level.
+    let structure: Vec<u8> =
+        conn.query_row("SELECT block FROM chunks_fts_data WHERE id = 10", [], |r| {
+            r.get(0)
+        })?;
+    Ok(top_level_occupied(&structure))
+}
+
+/// Read that record: four bytes of config cookie, then SQLite varints for the number of levels, of
+/// segments and of writes, then for each level its merge inputs, its segment count and three numbers
+/// per segment. Anything it can't read counts as not occupied, which only costs a rebuild.
+fn top_level_occupied(structure: &[u8]) -> bool {
+    let mut bytes = structure.iter().skip(4);
+    let mut varint = || {
+        let mut value = 0u64;
+        loop {
+            let byte = *bytes.next()?;
+            value = (value << 7) | u64::from(byte & 0x7f);
+            if byte < 0x80 {
+                return Some(value);
+            }
+        }
+    };
+    let mut read = || {
+        let levels = varint()?;
+        let (_segments, _writes) = (varint()?, varint()?);
+        let mut on_level = 0;
+        for _ in 0..levels {
+            let _merging = varint()?;
+            on_level = varint()?;
+            for _ in 0..on_level.saturating_mul(3) {
+                varint()?;
+            }
+        }
+        Some(on_level > 0)
+    };
+    read().unwrap_or(false)
+}
+
+/// Whether the chunks deleted and not yet merged away are [`MERGE_SHARE`]'s part of the index.
+fn much_deleted(conn: &Connection) -> Result<bool> {
+    let deleted: i64 = get_setting(conn, WORDS_DELETED_KEY)?
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
+    if deleted == 0 {
+        return Ok(false);
+    }
+    let live: i64 = conn.query_row("SELECT count(*) FROM chunks", [], |r| r.get(0))?;
+    Ok(deleted.saturating_mul(MERGE_SHARE) >= live + deleted)
+}
+
+/// Copy the WAL into the store and cut it to nothing. An error when another connection kept that
+/// from finishing, so the old pages are still there.
+pub(crate) fn empty_wal(conn: &Connection) -> Result<()> {
+    let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+    if busy != 0 {
+        return Err(Error::Other(
+            "the store's working file is still in use".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Test-only: a keyed store with NO migrations run, at whatever `user_version` the file carries, for
@@ -446,6 +662,39 @@ pub(crate) fn open_unmigrated(path: &Path, key: &str) -> Result<Connection> {
 pub(crate) fn open_at_version(path: &Path, key: &str, n: usize) -> Result<Connection> {
     migrations::apply_through(&open_keyed(path, key)?, n)?;
     open_keyed(path, key)
+}
+
+/// Test-only: a keyword index whose next merge keeps a deleted word, which is returned. Two merges
+/// leave the old segment two levels up; a write bigger than it then has FTS5 move it down beside the
+/// new ones, so the next merge stops one level short of the top.
+#[cfg(test)]
+pub(crate) fn plant_a_word_a_merge_keeps(conn: &Connection) -> String {
+    let word = "qzvxwkjhgfdsmnbp";
+    let add = |rowid: i64, text: &str| {
+        conn.execute(
+            "INSERT INTO chunks_fts(rowid, content) VALUES (?1, ?2)",
+            rusqlite::params![rowid, text],
+        )
+        .unwrap();
+    };
+    let words =
+        |n: std::ops::Range<u32>| n.map(|n| format!("w{n:07}")).collect::<Vec<_>>().join(" ");
+    let merge = "INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')";
+    // Tiny index pages, so that sizes in pages differ between a few short rows.
+    conn.execute(
+        "INSERT INTO chunks_fts(chunks_fts, rank) VALUES ('pgsz', 32)",
+        [],
+    )
+    .unwrap();
+    add(1, word);
+    add(2, &words(0..20));
+    conn.execute(merge, []).unwrap();
+    add(3, "one");
+    conn.execute(merge, []).unwrap();
+    add(4, &words(100..300));
+    conn.execute("DELETE FROM chunks_fts WHERE rowid = 1", [])
+        .unwrap();
+    word.to_string()
 }
 
 /// Open + unlock the encrypted store WITHOUT running migrations: the returned
@@ -467,10 +716,45 @@ pub(crate) fn open_snapshot(path: &Path, key: &str) -> Result<Connection> {
     open_keyed_as(path, key, false)
 }
 
+/// The store at `path` to look at and nothing more, for one that may be half-changed: neither it nor what is
+/// beside it is written or deleted, whether or not the key is its own. An ordinary open folds a left-over
+/// `-wal` into the store when it is closed again. To read one SQLite makes a `-shm`, and leaves it.
+pub(crate) fn open_to_look(path: &Path, key: &str) -> Result<Connection> {
+    register_sqlite_vec();
+    let mut wal = path.as_os_str().to_owned();
+    wal.push("-wal");
+    let wal = std::path::PathBuf::from(wal);
+    let conn = match reqwest::Url::from_file_path(path) {
+        // With nothing else to read, SQLite is told that nobody changes the store, or it would make the two
+        // files that go beside it. It takes no address of another computer.
+        Ok(uri) if !wal.exists() && !uri.has_host() => Connection::open_with_flags(
+            format!("{uri}?immutable=1"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+        )?,
+        // A `-wal` has the last changes in it.
+        _ => Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?,
+    };
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+    unlock(&conn, key)?;
+    Ok(conn)
+}
+
 fn open_keyed_as(path: &Path, key: &str, wal: bool) -> Result<Connection> {
     register_sqlite_vec();
     let conn = Connection::open(path)?;
+    unlock(&conn, key)?;
 
+    // journal_mode returns a row, so consume it via query rather than execute.
+    if wal {
+        conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+    }
+    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+    register_functions(&conn)?;
+
+    Ok(conn)
+}
+
+fn unlock(conn: &Connection, key: &str) -> Result<()> {
     // Unlock first — SQLCipher requires `PRAGMA key` before any other access.
     // `key` should be 32 bytes hex (64 chars); validate to avoid malformed input.
     if key.len() != 64 || !key.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -512,16 +796,7 @@ fn open_keyed_as(path: &Path, key: &str, wal: bool) -> Result<Connection> {
                 }
                 _ => Error::Other(WRONG_KEY_OR_CORRUPT_MSG.into()),
             }
-        })?;
-
-    // journal_mode returns a row, so consume it via query rather than execute.
-    if wal {
-        conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-    }
-    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
-    register_functions(&conn)?;
-
-    Ok(conn)
+        })
 }
 
 /// PM's own SQL functions, registered once per connection as it opens: registering again later
@@ -1846,5 +2121,495 @@ mod tests {
             .query_row("PRAGMA schema_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(after, cookie, "nothing ran");
+    }
+
+    // ---- wipe on delete ------------------------------------------------------------------------
+
+    use crate::backup::strip::decrypted_file;
+
+    fn random_hex() -> String {
+        crate::vault::random_array::<8>()
+            .unwrap()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    fn holds(haystack: &[u8], needle: &[u8]) -> bool {
+        haystack.windows(needle.len()).any(|w| w == needle)
+    }
+
+    /// Every page the WAL holds, decrypted. Page 1 of the store goes first only because the reader
+    /// expects a file to start with it.
+    fn decrypted_wal(path: &Path) -> Vec<u8> {
+        let wal = std::fs::read(path.with_extension("sqlite-wal")).unwrap();
+        let mut pages = std::fs::read(path).unwrap()[..4096].to_vec();
+        for frame in wal
+            .get(32..)
+            .unwrap_or_default()
+            .as_chunks::<{ 24 + 4096 }>()
+            .0
+        {
+            pages.extend_from_slice(&frame[24..]);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("pages");
+        std::fs::write(&copy, pages).unwrap();
+        decrypted_file(&copy, KEY)
+    }
+
+    /// What one planted document can be found by: its text, a word only the keyword index was
+    /// given, and its vector.
+    struct Planted {
+        id: i64,
+        text: String,
+        word: String,
+        vector: Vec<u8>,
+    }
+
+    impl Planted {
+        /// Which of the three are still somewhere in `bytes`. The word is looked for by its tail,
+        /// because the index stores a term as what differs from the one before it.
+        fn found_in(&self, bytes: &[u8]) -> [bool; 3] {
+            [
+                holds(bytes, self.text.as_bytes()),
+                holds(bytes, &self.word.as_bytes()[4..]),
+                holds(bytes, &self.vector[..32]),
+            ]
+        }
+    }
+
+    /// Enough documents, each in its own write, that deleting every other one frees whole pages,
+    /// rebalances others and leaves the keyword index in several segments.
+    fn plant(conn: &Connection) -> Vec<Planted> {
+        (0..120u32)
+            .map(|n| {
+                let (text, word) = (random_hex(), random_hex());
+                // Between 1 and 2, with the document's number in the bits: a vector that two of them
+                // shared would still be found after one was deleted.
+                let random = u16::from_le_bytes(crate::vault::random_array::<2>().unwrap());
+                let value = f32::from_bits(0x3f80_0000 | (n << 16) | u32::from(random));
+                let vector: Vec<u8> = std::iter::repeat_n(value.to_le_bytes(), 384)
+                    .flatten()
+                    .collect();
+                let body = format!("{text} ").repeat(if n % 10 == 0 { 600 } else { 60 });
+                conn.execute_batch("BEGIN").unwrap();
+                conn.execute(
+                    "INSERT INTO documents(vault_path, title, content_hash, ext) \
+                     VALUES (?1, ?2, ?1, 'md')",
+                    params![format!("{n}.md"), text],
+                )
+                .unwrap();
+                let id = conn.last_insert_rowid();
+                conn.execute(
+                    "INSERT INTO chunks(document_id, ordinal, content, char_count) \
+                     VALUES (?1, 0, ?2, 1)",
+                    params![id, body],
+                )
+                .unwrap();
+                let chunk = conn.last_insert_rowid();
+                conn.execute(
+                    "INSERT INTO chunk_vec(rowid, embedding) VALUES (?1, ?2)",
+                    params![chunk, vector],
+                )
+                .unwrap();
+                conn.execute(
+                    "INSERT INTO chunks_fts(rowid, content) VALUES (?1, ?2)",
+                    params![chunk, format!("{body} {word}")],
+                )
+                .unwrap();
+                conn.execute_batch("COMMIT").unwrap();
+                Planted {
+                    id,
+                    text,
+                    word,
+                    vector,
+                }
+            })
+            .collect()
+    }
+
+    fn delete_every_other(conn: &Connection, planted: &[Planted]) {
+        let tx = conn.unchecked_transaction().unwrap();
+        for doc in planted.iter().step_by(2) {
+            crate::ingest::delete_document(&tx, doc.id).unwrap();
+        }
+        tx.commit().unwrap();
+    }
+
+    #[test]
+    fn what_is_deleted_is_gone_from_the_store_and_its_wal() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        let conn = open(&path, KEY).unwrap();
+        // Keep every frame in the WAL, so the control below doesn't depend on when SQLite would
+        // next have checkpointed by itself.
+        conn.execute_batch("PRAGMA wal_autocheckpoint = 0").unwrap();
+        let planted = plant(&conn);
+        delete_every_other(&conn, &planted);
+        // The control: until the WAL is emptied, the pages from before the delete are still in it.
+        assert!(holds(&decrypted_wal(&path), planted[0].text.as_bytes()));
+
+        while wipe_step(&conn, false, false).unwrap() {}
+        let wal = path.with_extension("sqlite-wal");
+        assert_eq!(std::fs::metadata(wal).unwrap().len(), 0);
+        let bytes = decrypted_file(&path, KEY);
+        for (n, doc) in planted.iter().enumerate() {
+            let expected = [n % 2 == 1; 3];
+            assert_eq!(
+                doc.found_in(&bytes),
+                expected,
+                "document {n}: [text, index word, vector]"
+            );
+        }
+    }
+
+    #[test]
+    fn the_switch_is_on_until_turned_off_and_stays_as_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        let pragma = |conn: &Connection| -> i64 {
+            conn.query_row("PRAGMA secure_delete", [], |r| r.get(0))
+                .unwrap()
+        };
+        {
+            let conn = open(&path, KEY).unwrap();
+            assert_eq!(pragma(&conn), 1, "on by default");
+            set_bool(&conn, WIPE_ON_DELETE_KEY, false).unwrap();
+        }
+        let conn = open(&path, KEY).unwrap();
+        assert_eq!(pragma(&conn), 0);
+
+        // Off, a delete leaves its bytes behind, which is also what shows the test above can see.
+        let planted = plant(&conn);
+        delete_every_other(&conn, &planted);
+        assert!(!wipe_step(&conn, false, false).unwrap());
+        assert!(
+            std::fs::metadata(path.with_extension("sqlite-wal"))
+                .unwrap()
+                .len()
+                > 0,
+            "off, the WAL is left alone"
+        );
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .unwrap();
+        let bytes = decrypted_file(&path, KEY);
+        let left = |what: usize| {
+            planted
+                .iter()
+                .step_by(2)
+                .any(|doc| doc.found_in(&bytes)[what])
+        };
+        assert!(left(0), "deleted text should still be in the free space");
+        assert!(left(1), "the keyword index should still hold deleted words");
+    }
+
+    /// How many of the keyword index's blocks hold `word`, looked for by its tail: the index stores
+    /// a term as what differs from the one before it.
+    fn indexed(conn: &Connection, word: &str) -> i64 {
+        conn.query_row(
+            "SELECT count(*) FROM chunks_fts_data WHERE instr(block, ?1) > 0",
+            [&word.as_bytes()[4..]],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    /// Documents added between two steps leave a few new segments below the ones being merged,
+    /// fewer than the four FTS5 would otherwise ask of a level: that isn't the merge finishing.
+    #[test]
+    fn documents_added_between_two_steps_do_not_end_the_merge_early() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(&dir.path().join("pm.sqlite"), KEY).unwrap();
+        // Tiny index pages, so that these few documents take more than one step to merge.
+        conn.execute(
+            "INSERT INTO chunks_fts(chunks_fts, rank) VALUES ('pgsz', 32)",
+            [],
+        )
+        .unwrap();
+        let planted = plant(&conn);
+        while wipe_step(&conn, false, false).unwrap() {}
+        crate::ingest::delete_document(&conn, planted[0].id).unwrap();
+        assert!(wipe_step(&conn, false, true).unwrap(), "more to merge");
+        for rowid in [1001, 1002] {
+            conn.execute(
+                "INSERT INTO chunks_fts(rowid, content) VALUES (?1, 'added')",
+                [rowid],
+            )
+            .unwrap();
+        }
+        while wipe_step(&conn, true, false).unwrap() {}
+        assert_eq!(indexed(&conn, &planted[0].word), 0);
+    }
+
+    /// A merge that stops short of the top level keeps the delete's marker and the words under it,
+    /// and no later merge of that one segment takes them out.
+    #[test]
+    fn words_a_merge_would_keep_are_cleared_all_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(&dir.path().join("pm.sqlite"), KEY).unwrap();
+        let word = plant_a_word_a_merge_keeps(&conn);
+        while wipe_step(&conn, false, false).unwrap() {}
+        assert_eq!(indexed(&conn, &word), 0);
+    }
+
+    /// The quit limit can't cut a rebuild short, so quitting leaves it owed, and the next launch's
+    /// turn runs it without waiting out the hour.
+    #[test]
+    fn quitting_leaves_the_rebuild_to_a_later_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(&dir.path().join("pm.sqlite"), KEY).unwrap();
+        let word = plant_a_word_a_merge_keeps(&conn);
+        while wipe_step(&conn, false, true).unwrap() {}
+        assert!(indexed(&conn, &word) > 0, "no rebuild while quitting");
+        while wipe_step(&conn, false, false).unwrap() {}
+        assert_eq!(indexed(&conn, &word), 0);
+    }
+
+    /// A rebuild costs the whole index, so one that fails isn't tried again every minute.
+    #[test]
+    fn a_rebuild_that_fails_waits_for_the_gap() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(&dir.path().join("pm.sqlite"), KEY).unwrap();
+        plant_a_word_a_merge_keeps(&conn);
+        // As if much had been deleted, which is what lets a merge start inside the gap.
+        set_setting(&conn, WORDS_DELETED_KEY, "1000").unwrap();
+        // A merge never touches this table and a rebuild empties it.
+        conn.execute_batch("DROP TABLE chunks_fts_docsize").unwrap();
+        while wipe_step(&conn, false, false).is_ok_and(|more| more) {}
+        assert_eq!(
+            get_setting(&conn, WORDS_DUE_KEY).unwrap().as_deref(),
+            Some("new"),
+            "still owed"
+        );
+        assert!(
+            !wipe_step(&conn, false, false).expect("the next minute doesn't try"),
+            "nothing to do yet"
+        );
+    }
+
+    /// Reading FTS5's record wrong in that direction would rebuild the index after every merge, and
+    /// nothing else here would notice.
+    #[test]
+    fn a_merge_that_reaches_the_top_level_needs_no_rebuild() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(&dir.path().join("pm.sqlite"), KEY).unwrap();
+        let occupied = || {
+            let structure: Vec<u8> = conn
+                .query_row("SELECT block FROM chunks_fts_data WHERE id = 10", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            top_level_occupied(&structure)
+        };
+        let add = |rowid: i64, text: &str| {
+            conn.execute(
+                "INSERT INTO chunks_fts(rowid, content) VALUES (?1, ?2)",
+                rusqlite::params![rowid, text],
+            )
+            .unwrap();
+        };
+        // Tiny index pages and two long rows, so that the merged segment is bigger in pages than
+        // the write after it, which would otherwise move it down.
+        conn.execute(
+            "INSERT INTO chunks_fts(chunks_fts, rank) VALUES ('pgsz', 32)",
+            [],
+        )
+        .unwrap();
+        let long = (0..20).map(|n| format!("w{n:07} ")).collect::<String>();
+        add(1, &long);
+        add(2, &long);
+        conn.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')", [])
+            .unwrap();
+        assert!(occupied());
+        // A later write sits below it.
+        add(3, "one");
+        assert!(occupied());
+    }
+
+    #[test]
+    fn a_delete_in_the_middle_of_a_merge_leaves_it_to_the_next_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(&dir.path().join("pm.sqlite"), KEY).unwrap();
+        let planted = plant(&conn);
+        delete_every_other(&conn, &planted);
+        assert!(wipe_step(&conn, false, false).unwrap(), "more to merge");
+        crate::ingest::delete_document(&conn, planted[1].id).unwrap();
+        assert!(!wipe_step(&conn, true, false).unwrap());
+        assert_eq!(
+            get_setting(&conn, WORDS_DUE_KEY).unwrap().as_deref(),
+            Some("new")
+        );
+        // Half of everything is deleted, so the next turn doesn't wait out the hour: the merge was
+        // cut short and the count was kept. Under the share it waits like any other.
+        assert!(wipe_step(&conn, false, false).unwrap());
+        while wipe_step(&conn, true, false).unwrap() {}
+        assert_eq!(get_setting(&conn, WORDS_DUE_KEY).unwrap(), None);
+    }
+
+    fn started_minutes_ago(conn: &Connection, minutes: i64) {
+        let at = chrono::Utc::now() - chrono::Duration::minutes(minutes);
+        set_setting(conn, MERGE_STARTED_KEY, &at.to_rfc3339()).unwrap();
+    }
+
+    /// An hour is too long to keep the words of something big: one chunk in ten deleted since the
+    /// last merge brings the next one at once.
+    #[test]
+    fn a_large_share_deleted_does_not_wait_the_hour() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(&dir.path().join("pm.sqlite"), KEY).unwrap();
+        let planted = plant(&conn);
+        while wipe_step(&conn, false, false).unwrap() {}
+        started_minutes_ago(&conn, 1);
+
+        // 11 of 120 is under a tenth.
+        for doc in &planted[..11] {
+            crate::ingest::delete_document(&conn, doc.id).unwrap();
+        }
+        assert!(!wipe_step(&conn, false, false).unwrap());
+        crate::ingest::delete_document(&conn, planted[11].id).unwrap();
+        assert!(wipe_step(&conn, false, false).unwrap());
+        while wipe_step(&conn, true, false).unwrap() {}
+
+        // Counted from that merge: one more is nowhere near.
+        started_minutes_ago(&conn, 1);
+        crate::ingest::delete_document(&conn, planted[12].id).unwrap();
+        assert!(!wipe_step(&conn, false, false).unwrap());
+    }
+
+    fn wal_bytes(path: &Path) -> u64 {
+        std::fs::metadata(path.with_extension("sqlite-wal"))
+            .unwrap()
+            .len()
+    }
+
+    /// A merge writes the whole index, so a file saved over and over must not buy one a minute. The
+    /// WAL is emptied every turn all the same.
+    #[test]
+    fn a_merge_starts_at_most_once_an_hour_unless_quitting() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        let conn = open(&path, KEY).unwrap();
+        let planted = plant(&conn);
+        delete_every_other(&conn, &planted);
+        while wipe_step(&conn, false, false).unwrap() {}
+
+        crate::ingest::delete_document(&conn, planted[1].id).unwrap();
+        for minutes in [0, 59] {
+            started_minutes_ago(&conn, minutes);
+            assert!(!wipe_step(&conn, false, false).unwrap(), "{minutes} min");
+            assert_eq!(wal_bytes(&path), 0);
+            assert_eq!(
+                get_setting(&conn, WORDS_DUE_KEY).unwrap().as_deref(),
+                Some("new"),
+                "still owed"
+            );
+        }
+        assert!(holds(
+            &decrypted_file(&path, KEY),
+            &planted[1].word.as_bytes()[4..]
+        ));
+
+        // Quitting doesn't wait, and nor does a clock that has been set back since.
+        started_minutes_ago(&conn, 1);
+        assert!(wipe_step(&conn, false, true).unwrap());
+        crate::ingest::delete_document(&conn, planted[3].id).unwrap();
+        started_minutes_ago(&conn, -90);
+        assert!(wipe_step(&conn, false, false).unwrap());
+    }
+
+    /// Words deleted before a store was ever swept (an older PM noted nothing) are merged away
+    /// without waiting for another delete.
+    #[test]
+    fn what_was_deleted_before_the_first_sweep_is_merged_away_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        let planted = {
+            let conn = open(&path, KEY).unwrap();
+            conn.execute_batch("DROP TRIGGER temp.wipe_words").unwrap();
+            let planted = plant(&conn);
+            delete_every_other(&conn, &planted);
+            planted
+        };
+        let conn = open(&path, KEY).unwrap();
+        while wipe_step(&conn, false, false).unwrap() {}
+        let bytes = decrypted_file(&path, KEY);
+        assert!(planted
+            .iter()
+            .step_by(2)
+            .all(|doc| !doc.found_in(&bytes)[1]));
+    }
+
+    /// Only the live index is swept: what a delete freed while wiping was off stays in free space,
+    /// which is why this looks in the index's own blocks and not in the file.
+    #[test]
+    fn turning_wiping_back_on_sweeps_what_was_deleted_while_it_was_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(&dir.path().join("pm.sqlite"), KEY).unwrap();
+        let planted = plant(&conn);
+        while wipe_step(&conn, false, false).unwrap() {}
+        let indexed = || indexed(&conn, &planted[0].word);
+        crate::settings::save_wipe_on_delete(&conn, false).unwrap();
+        crate::ingest::delete_document(&conn, planted[0].id).unwrap();
+        assert!(indexed() > 0, "a delete only adds a marker");
+        crate::settings::save_wipe_on_delete(&conn, true).unwrap();
+        while wipe_step(&conn, false, false).unwrap() {}
+        assert_eq!(indexed(), 0);
+    }
+
+    /// The first sweep has no note from a delete behind it: failing (a full disk, a quit that
+    /// couldn't wait) must not be the last anyone hears of it.
+    #[test]
+    fn a_merge_that_fails_is_still_owed_and_the_wal_is_emptied() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        let conn = open(&path, KEY).unwrap();
+        conn.execute_batch("DROP TABLE chunks_fts").unwrap();
+        assert!(wal_bytes(&path) > 0);
+        assert!(wipe_step(&conn, false, false).is_err());
+        assert_eq!(wal_bytes(&path), 0);
+        assert_eq!(
+            get_setting(&conn, WORDS_DUE_KEY).unwrap().as_deref(),
+            Some("new")
+        );
+    }
+
+    #[test]
+    fn a_wal_another_reader_holds_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        let conn = open(&path, KEY).unwrap();
+        conn.busy_timeout(std::time::Duration::ZERO).unwrap();
+        let reader = open_unmigrated(&path, KEY).unwrap();
+        reader
+            .execute_batch("BEGIN; SELECT count(*) FROM settings")
+            .unwrap();
+        set_setting(&conn, "something", "written").unwrap();
+        assert!(empty_wal(&conn).is_err());
+        reader.execute_batch("COMMIT").unwrap();
+        empty_wal(&conn).unwrap();
+        assert_eq!(wal_bytes(&path), 0);
+    }
+
+    #[test]
+    fn a_merge_still_due_is_remembered_when_the_store_is_shut() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        let planted = {
+            let conn = open(&path, KEY).unwrap();
+            // Swept already, so only the note of the delete can bring the next merge.
+            while wipe_step(&conn, false, false).unwrap() {}
+            let planted = plant(&conn);
+            delete_every_other(&conn, &planted);
+            planted
+        };
+        let conn = open(&path, KEY).unwrap();
+        while wipe_step(&conn, false, true).unwrap() {}
+        let bytes = decrypted_file(&path, KEY);
+        assert!(planted
+            .iter()
+            .step_by(2)
+            .all(|doc| doc.found_in(&bytes) == [false; 3]));
+        assert_eq!(get_setting(&conn, WORDS_DUE_KEY).unwrap(), None);
     }
 }

@@ -5,6 +5,7 @@ import { invoke as tauriInvoke, Channel } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
 import { pushLanding } from "./documentFeed";
+import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
   FollowOutcome,
   LocationReason,
@@ -53,6 +54,7 @@ import type {
   AppLockStatus,
   BackupEntry,
   BackupEvent,
+  BackupMissedNote,
   AgendaEvent,
   BackupSchedule,
   BackupState,
@@ -67,6 +69,8 @@ import type {
   ContextStatus,
   Conversation,
   EntryRef,
+  OpenAnywhereChoice,
+  OpenAnywhereStatus,
   PassphraseScore,
   CostSummary,
   DailyBriefing,
@@ -85,7 +89,10 @@ import type {
   RouteEdited,
   RouteStatusResult,
   Document,
+  DocumentEdit,
+  DocumentEditPolicy,
   DocumentLocation,
+  DocumentWrite,
   DraftPreference,
   DriveAccount,
   DriveFolder,
@@ -177,11 +184,9 @@ import type {
   InteractionDraft,
   MeetingAnswer,
   MeetingAnswered,
+  MePrompt,
   OwedMeeting,
   PeopleGuestMatch,
-  PlaceDraft,
-  PlaceSearch,
-  PlaceSearchState,
   PersonRef,
   TimelineCursor,
   TimelinePage,
@@ -215,6 +220,7 @@ import type {
   ProtonCliStatus,
   ProtonConnStatus,
   SignInPage,
+  SizedVault,
   StoredWhere,
   ReviewDecision,
   RetagEvent,
@@ -243,6 +249,7 @@ import type {
   SmartAppControlState,
   SweepPlan,
   TagSummary,
+  MilestoneMention,
   WipeReport,
   WipeSelection,
   CalendarWriteLanded,
@@ -298,6 +305,29 @@ function isVaultFaultShaped(e: unknown): e is VaultFault {
   return typeof f.code === "string" && typeof f.op === "string" && typeof f.message === "string";
 }
 
+/** What may still be sent while the vault is changing: these touch no store, and something waits for
+ *  each (the cover, the frozen-page watchdog, a frame's last save before PM quits, who closes PM anyway, a
+ *  quit that ends without the page if it isn't answered in time). */
+const NEEDS_NO_VAULT = new Set([
+  "vault_change_status",
+  "mods_heartbeat",
+  "mod_frame_flushed",
+  "quit_during_change",
+  "set_unsaved_text",
+  "answer_quit",
+]);
+
+/** Questions Local AI asks on a timer, every second at the quickest, and never with arguments. While the
+ *  vault is changing one of each waits and answers for all that come after it: a change can take
+ *  minutes, and they would all go out at once at the end. */
+const ASKED_ON_A_TIMER = new Set([
+  "local_llm_status",
+  "list_local_llm_models",
+  "active_local_pull",
+  "active_local_test",
+]);
+const askedAlready = new Map<string, Promise<unknown>>();
+
 /** The one invoke used by every wrapper below: passes results and string rejections
  *  through untouched, and normalizes the single structured rejection shape into a
  *  `VaultError` — so no caller can ever see `[object Object]`, and no vault-path command
@@ -306,8 +336,27 @@ function isVaultFaultShaped(e: unknown): e is VaultFault {
  *  It is also where a successful settings write announces itself, for that same reason: the
  *  Settings footer's "Saved ✓" is fed from here rather than from a list of wrappers someone has to
  *  remember to extend (see lib/settingsSaved.ts). Only on success — a rejected write must never
- *  claim to have saved — and never for a `Channel`-streaming command, none of which are settings. */
+ *  claim to have saved — and never for a `Channel`-streaming command, none of which are settings.
+ *
+ *  And it holds everything back while PM changes the vault's key or place (see lib/vaultChange.ts). */
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const still = NEEDS_NO_VAULT.has(cmd) ? null : vaultStill();
+  if (still && ASKED_ON_A_TIMER.has(cmd)) {
+    let asked = askedAlready.get(cmd);
+    if (!asked) {
+      asked = still.then(() => {
+        askedAlready.delete(cmd);
+        return send<T>(cmd);
+      });
+      askedAlready.set(cmd, asked);
+    }
+    return asked as Promise<T>;
+  }
+  if (still) await still;
+  return send<T>(cmd, args);
+}
+
+async function send<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   try {
     const out = await tauriInvoke<T>(cmd, args);
     if (isSettingWrite(cmd)) announceSettingSaved();
@@ -449,6 +498,11 @@ export const macosVersion = () => invoke<string | null>("macos_version");
  *  triggers a Rebuild; the effect lands on the next query. */
 export const setReranking = (enabled: boolean) => invoke<void>("set_reranking", { enabled });
 
+/** Whether background work chat pushes off the local model may use the cloud (#787). Off unless the
+ *  person turns it on. */
+export const setBackgroundCloudWhenPushedAside = (enabled: boolean) =>
+  invoke<void>("set_background_cloud_when_pushed_aside", { enabled });
+
 /** Scan the WHOLE library for documents held twice (#282), by identical opening text and by
  *  near-identical embeddings. It reports — nothing is deleted or merged. Replaces whatever the
  *  background check last found, since a full sweep answers every question those only sampled. */
@@ -553,6 +607,13 @@ export const refreshPricing = () => invoke<CostSummary>("refresh_pricing");
 /** Toggle the UI help/explain mode (Step 4b). */
 export const setHelpMode = (enabled: boolean) => invoke<void>("set_help_mode", { enabled });
 
+/** Whether PM overwrites what it deletes from its store. */
+export const getWipeOnDelete = () => invoke<boolean>("get_wipe_on_delete");
+
+/** Turn wiping of deleted data on or off; it holds from the next delete. */
+export const setWipeOnDelete = (enabled: boolean) =>
+  invoke<void>("set_wipe_on_delete", { enabled });
+
 // --- Biometric app-lock (soft UI gate, opt-in — spec §16.2) ---
 
 /** Whether the app-lock is on, and whether this device can perform an OS verification. */
@@ -579,6 +640,11 @@ export const vaultStatus = () => invoke<VaultStatus>("vault_status");
  *  file lock, disk I/O). Resolves once the store opens (or falls through to the unlock prompt);
  *  rejects with the fresh error if it still can't open. */
 export const retryOpenVault = () => invoke<void>("retry_open_vault");
+
+/** Look through a vault that says it is part-way through a change, with its passphrase, and let it be
+ *  opened again if it is whole (then `retryOpenVault`). Rejects, with nothing changed, when it isn't. */
+export const checkHalfChangedVault = (passphrase: string) =>
+  invoke<void>("check_half_changed_vault", { passphrase });
 
 /** Create a fresh, empty store after PM found `pm.sqlite` missing. Deletes nothing — the
  *  Markdown vault, the metadata and the saved keys are all left in place, so a recovered
@@ -630,6 +696,16 @@ export const moveVault = async (folder: string) => {
   return invoke<VaultOpOutcome>("move_vault", { folder });
 };
 
+/** Whether PM is changing the vault's key or place right now, or stopped half-way. Answered during one. */
+export const vaultChangeStatus = () => invoke<VaultChange>("vault_change_status");
+
+/** Close PM in the middle of a change, which it was going to finish first. The next launch undoes it. */
+export const quitDuringChange = () => invoke<void>("quit_during_change");
+
+/** Subscribe to `vault://change`: one began, or ended, and how. */
+export const onVaultChange = (handler: (status: VaultChange) => void): Promise<UnlistenFn> =>
+  listen<VaultChange>("vault://change", (e) => handler(e.payload));
+
 /** Unlock the current passphrase vault for this session and cache the key on this
  *  profile, so the next launch is silent. */
 export const unlockVault = (passphrase: string) => invoke<void>("unlock_vault", { passphrase });
@@ -640,7 +716,8 @@ export const scorePassphrase = (passphrase: string) =>
   invoke<PassphraseScore>("score_passphrase", { passphrase });
 
 /** Subscribe to the non-blocking warning emitted when a vault's metadata was repaired on open (M-3):
- *  a silently-downgraded encryption policy that PM forced back on, or a failed integrity check. */
+ *  a silently-downgraded encryption policy that PM forced back on, or a failed integrity check. Also when
+ *  another account asks for a shared vault with a PM that is too old to open it. */
 export const onVaultMetaWarning = (handler: (message: string) => void): Promise<UnlistenFn> =>
   listen<string>("vault://meta-warning", (e) => handler(e.payload));
 
@@ -674,6 +751,12 @@ export const detachFromSharedVault = async () => {
   await suspendModFrames("vault");
   return invoke<void>("detach_from_shared_vault");
 };
+
+/** Give up on a vault that a change was stopped in and that PM can't put right (`change_unfinished`), and go
+ *  to a vault of this account's own. Deletes nothing: the vault stays as it is, the copy from before the
+ *  change is kept until the person deletes it, and the next `vaultStatus` says in `notice` where both are. No
+ *  store is open then, so there are no mods to ask. Callers confirm first. */
+export const leaveVaultKeepCopy = () => invoke<void>("leave_vault_keep_copy");
 
 /** Owner-side repair for a vault folder the OS is refusing (`fault.code === "denied"`):
  *  re-grant this account, restore the intended lockdown, and reopen the session. Works
@@ -726,6 +809,9 @@ export const continueHere = () => invoke<void>("continue_here");
  *  "may not have saved its last change" warning before calling. */
 export const forceTakeVault = () => invoke<void>("force_take_vault");
 
+/** "Stop waiting", after "Continue here": the vault stays where it is, and isn't asked for any more. */
+export const stopWaitingForVault = () => invoke<void>("stop_waiting_for_vault");
+
 /** The reason this instance was curtained: it found another writer on open
  *  ("other-active"), or it handed the baton over on request ("handed-off"). */
 export interface VaultCurtainEvent {
@@ -737,9 +823,24 @@ export interface VaultCurtainEvent {
 export const onVaultCurtain = (handler: (e: VaultCurtainEvent) => void): Promise<UnlistenFn> =>
   listen<VaultCurtainEvent>("vault://curtain", (e) => handler(e.payload));
 
-/** Subscribe to the acquired event (this instance became the active writer; lift curtain). */
+/** Subscribe to the acquired event (this instance took the vault over; lift the curtain). The store can
+ *  still be closed: the passphrase may have been changed meanwhile, so read `vaultStatus()` first. */
 export const onVaultAcquired = (handler: () => void): Promise<UnlistenFn> =>
   listen("vault://acquired", () => handler());
+
+// --- Unsaved text and a quit (#1135; src-tauri/src/unsaved.rs) ---
+
+/** Whether the document editor holds text that isn't saved: while it does, a quit asks first. */
+export const setUnsavedText = (unsaved: boolean): Promise<void> =>
+  invoke<void>("set_unsaved_text", { unsaved });
+
+/** Answer a quit the backend holds. Without `goOn` it only hears that the page is asking; with it, PM
+ *  quits and the text goes. */
+export const answerQuit = (goOn: boolean): Promise<void> => invoke<void>("answer_quit", { goOn });
+
+/** Subscribe to a held quit. Unanswered for a few seconds, the backend quits without the page. */
+export const onQuitHeld = (handler: () => void): Promise<UnlistenFn> =>
+  listen("quit://held", () => handler());
 
 // --- Structured preferences (spec §4.5 — the typed model that replaces the Learning-You blob) ---
 
@@ -879,6 +980,32 @@ export interface NoteIngest {
 export const ingestNote = (widgetId: string, title: string, text: string) =>
   invoke<NoteIngest>("ingest_note", { widgetId, title, text });
 
+// The document editor (#1135). A refusal is an answer (`status: "refused"`), not a rejection, so a
+// caller can branch on `because`; both writes embed the text first, so they can take a while.
+
+/** Whether a document can be edited in place, only saved as a new one, or neither, and why. */
+export const documentEditPolicy = (docId: number) =>
+  invoke<DocumentEditPolicy>("document_edit_policy", { docId });
+
+/** What the editor opens with. */
+export const documentEditText = (docId: number) =>
+  invoke<DocumentEdit>("document_edit_text", { docId });
+
+/** Save over the document's own vault file. `baseHash` is the one the text was opened with, or the one
+ *  the last save answered with. */
+export const saveDocumentText = (docId: number, baseHash: string, text: string) =>
+  invoke<DocumentWrite>("save_document_text", { docId, baseHash, text });
+
+/** New document, or Save as when `copyOf` is the document the text was opened from (the copy takes its
+ *  tags and importance). An empty `project` leaves it Unsorted, where Review proposes a filing. An empty
+ *  `title` is taken from the text's first line. */
+export const createDocument = (
+  title: string,
+  project: string,
+  text: string,
+  copyOf: number | null = null,
+) => invoke<DocumentWrite>("create_document", { title, project, text, copyOf });
+
 /**
  * Dev-only (debug builds): drive the index-only substrate (board card 3) through its reducer without
  * a real connector. `kind` is "add" (ingest `body` as a new index-only item titled `title`), "update"
@@ -1001,6 +1128,9 @@ export const retrievalDiagnose = (symptom: string, query: string, explain: DevRe
 /** Every tag in the registry — projects and free-form labels — with its kind and use count (#276).
  *  Feeds the composer's `@` autocomplete, which is how anyone discovers that pinning a tag exists. */
 export const listTags = () => invoke<TagSummary[]>("list_tags");
+
+/** Every milestone as the `@` menu offers it: live ones soonest first, finished and archived last. */
+export const listMilestoneMentions = () => invoke<MilestoneMention[]>("list_milestone_mentions");
 
 /** Distinct project labels across all documents. */
 export const listProjects = () => invoke<string[]>("list_projects");
@@ -1356,6 +1486,15 @@ export const onTasksChanged = (handler: () => void): Promise<UnlistenFn> =>
 // `eventGuests`, and `answerMeeting`, which writes) may come from the main window or the pop-out
 // Calendar; everything else is the main window's, and the backend refuses it elsewhere.
 
+/** Whether to offer the "This is me" line, and who its picker starts on. */
+export const peopleMePrompt = () => invoke<MePrompt>("people_me_prompt");
+
+/** Say which person is the user, or (null) that nobody is. */
+export const choosePeopleMe = (id: number | null) => invoke<void>("choose_people_me", { id });
+
+/** Dismiss the "This is me" line for good. */
+export const dismissPeopleMePrompt = () => invoke<void>("dismiss_people_me_prompt");
+
 /** The People list: one filter, an optional search, one sort. Trash shows only under "Trash". */
 export const listPeople = (filter: PeopleFilter, query: string | null, sort: PeopleSort) =>
   invoke<PersonRow[]>("list_people", { filter, query, sort });
@@ -1388,6 +1527,13 @@ export const starPeople = (ids: number[], starred: boolean) =>
 
 /** Every label, the one it is under, and how many people (outside Trash) are in it, by whole name. */
 export const listLabels = () => invoke<PersonLabel[]>("list_labels");
+
+/** The relations to you in use, a list per person outside Trash who has any. */
+export const listRelations = () => invoke<string[][]>("list_relations");
+
+/** Give people a relation to you, or take it off them. Resolves to how many changed. */
+export const relatePeople = (ids: number[], relation: string, on: boolean) =>
+  invoke<number>("relate_people", { ids, relation, on });
 
 /** Add a label. With a parent, `name` is its own name under it (no "/"). With none, "Friends/Hiking" goes
  *  under "Friends" if that is a label, and is an ordinary label if not. Resolves to its id. */
@@ -1456,43 +1602,10 @@ export const searchPeople = (query: string, limit: number) =>
 export const peopleGuestMatches = (query: string, limit: number) =>
   invoke<PeopleGuestMatch[]>("people_guest_matches", { query, limit });
 
-// --- People: finding an address (the address search) ---
-//
-// One request to a Photon server, only when Find is pressed and only after this computer has said yes
-// once (`setPlaceLookup`). Rust makes it; the page only sees the answer's status and the matches. The
-// text is composed in Rust too (`composeAddress`): the page never writes an address.
-
-/** Find: search the address service for the text in an address or "where they are now" field. The
- *  answer says whether to show the disclosure, the dropdown or the quiet failure; it never carries the
- *  typed text. `lang` is the page's language ("en-GB"). */
-export const searchPlaces = (text: string, lang: string | null) =>
-  invoke<PlaceSearch>("search_places", { text, lang });
-
-/** The text an address's parts make, the way its country writes it. Reads and writes nothing. */
+/** The text an address's parts make, the way its country writes it (Rust composes it: the page never
+ *  writes an address). Reads and writes nothing. */
 export const composeAddress = (parts: Record<string, string>) =>
   invoke<string>("compose_address", { parts });
-
-/** Find on map: pin a saved address or place to a picked match. With `parts` ("Use this address")
- *  the row's parts and the text composed from them are replaced too, a normal edit that is sent when
- *  sending is on; without, only the pin is stored and nothing Google or Apple holds changes. */
-export const pinAddress = (
-  id: number,
-  detailId: number,
-  pin: PlaceDraft,
-  parts: Record<string, string> | null,
-) => invoke<void>("pin_address", { id, detailId, pin, parts });
-
-/** The address search's switch, service address and this computer's yes. */
-export const getPlaceSearch = () => invoke<PlaceSearchState>("get_place_search");
-
-/** Save the switch and the service address (blank is the default). A refused address rejects with
- *  words for the field and changes nothing. */
-export const setPlaceSearch = (on: boolean, service: string) =>
-  invoke<PlaceSearchState>("set_place_search", { on, service });
-
-/** Say yes (or take it back) to sending a search to the service from this computer. Resolves to what
- *  it is now, read back. */
-export const setPlaceLookup = (on: boolean) => invoke<boolean>("set_place_lookup", { on });
 
 /** One page of a person's timeline, newest first. Pass the last page's `next` as `before` for the
  *  following page; `limit` defaults to 20 and is capped at 100. Main window only. */
@@ -2509,6 +2622,28 @@ export const openCalendarWindow = () => invoke<void>("open_calendar_window");
 /** Destroy the pop-out Calendar, for "Remove PM data" (a second JS context on the same store). */
 export const destroyCalendarWindow = () => invoke<void>("destroy_calendar_window");
 
+/** Opening PM from anywhere (#1310): what was chosen, and how its key is doing. */
+export const getOpenAnywhere = () => invoke<OpenAnywhereStatus>("get_open_anywhere");
+
+/** Keep a choice and put it into force. Refused, with nothing changed, for a key PM can't have. */
+export const setOpenAnywhere = (choice: OpenAnywhereChoice) =>
+  invoke<OpenAnywhereStatus>("set_open_anywhere", { choice });
+
+/** Open the desktop's own window for changing the key (Linux). */
+export const changeOpenAnywhereKey = () => invoke<void>("change_open_anywhere_key");
+
+/** What the main window was asked to open and hasn't yet, as a word, once, or null. Ask only past every
+ *  lock screen: what is taken is gone. */
+export const takeOpenRequest = () => invoke<string | null>("take_open_request");
+
+/** Subscribe to `open-anywhere://pending`: something is waiting for {@link takeOpenRequest}. */
+export const onOpenRequested = (handler: () => void): Promise<UnlistenFn> =>
+  listen("open-anywhere://pending", () => handler());
+
+/** Subscribe to `open-anywhere://status`: the key changed, or the desktop answered. */
+export const onOpenAnywhereStatus = (handler: () => void): Promise<UnlistenFn> =>
+  listen("open-anywhere://status", () => handler());
+
 /** Where the main window should go, from a link in the pop-out Calendar. */
 export interface MainNavigate {
   view: string;
@@ -2578,16 +2713,31 @@ export const exportAllData = (destPath: string) => invoke<void>("export_all_data
 export const wipePmData = (selection: WipeSelection) =>
   invoke<WipeReport>("wipe_pm_data", { selection });
 
+/** Rejects with the reason when `wipePmData` would refuse right now. Asked before the page clears its
+ *  own preferences, which can't be undone. */
+export const checkWipe = (selection: WipeSelection) => invoke<void>("check_wipe", { selection });
+
 /** Run an OS user-presence check (Windows Hello / Touch ID) as the penultimate gate of the wipe
  *  ladder. `true` on success, `false` on cancel/failure, and it rejects when the verifier can't run
  *  at all (the caller treats that like a cancel). No session side effect. */
 export const confirmWipeIdentity = () => invoke<boolean>("confirm_wipe_identity");
 
 /** Recover from a bricked boot (the store is present but its key was lost, so it fails to open with
- *  "wrong key or corrupt file"): delete the unreadable store + metadata so the next launch starts a
- *  clean, empty vault. Only permitted while a boot open-error is actually carried; keychain secrets
- *  (API keys, etc.) are left intact. The caller relaunches the app afterwards. */
+ *  "wrong key or corrupt file"): put the whole vault aside in a folder of its own, and open a new, empty
+ *  one. Deletes nothing, and if the vault can't be moved it is where it was and there is no new one. Only
+ *  permitted while a boot open-error is actually carried; keychain secrets (API keys, etc.) are left
+ *  intact. The next `vaultStatus` says in `fresh_start` where the old vault is. */
 export const resetAfterOpenError = () => invoke<void>("reset_after_open_error");
+
+/** The old vaults and copies that PM keeps until they are deleted here, the newest first, measured. */
+export const listOldVaults = () => invoke<SizedVault[]>("list_old_vaults");
+
+/** Show one of them in the file manager. */
+export const showOldVault = (id: string) => invoke<void>("show_old_vault", { id });
+
+/** Delete one of them for good, with the key that was kept for it. Refused, with nothing deleted, while it
+ *  is in use or PM may still need it to put a vault right. Callers ask first. */
+export const deleteOldVault = (id: string) => invoke<void>("delete_old_vault", { id });
 
 /** After a full "remove PM completely" wipe, launch the Windows uninstaller (which also removes the
  *  leftover data + WebView2 folders) so nothing of PM remains, then the caller exits. Rejects on
@@ -2700,6 +2850,17 @@ export const pruneOwnBackups = (destination: "proton" | "gdrive") =>
 
 /** The current automatic-backup schedule (cadence + retention + keychain opt-in + last run). */
 export const getBackupSchedule = () => invoke<BackupSchedule>("get_backup_schedule");
+
+/** What the last automatic backup didn't reach, or null. A destination that has had a backup since, or
+ *  is no longer ticked, isn't in it. */
+export const backupMissed = () => invoke<BackupMissedNote | null>("backup_missed");
+
+/** Put that note away until a later run misses something. */
+export const dismissBackupMissed = () => invoke<void>("dismiss_backup_missed");
+
+/** The scheduler wrote a new note, or cleared the old one: read {@link backupMissed} again. */
+export const onBackupMissed = (handler: () => void): Promise<UnlistenFn> =>
+  listen<null>("backup://missed", () => handler());
 
 /** Set the automatic-backup cadence + keep-last-N retention. A non-`off` cadence requires a
  *  stored passphrase first ({@link setBackupPassphrase}) or the command rejects. */

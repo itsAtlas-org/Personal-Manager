@@ -23,6 +23,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { CalendarView } from "./components/calendar/CalendarView";
+import { VaultChangeFailedStrip } from "./components/VaultChange";
 import { Button } from "./components/ui";
 import {
   appLockStatus,
@@ -89,6 +90,7 @@ export default function CalendarWindow() {
   if (gate === "open")
     return (
       <main className="flex h-full min-h-0 flex-1 flex-col">
+        <VaultChangeFailedStrip canRestart={false} />
         <CalendarView
           // No sidebar here, so the calendar list rides in the header as "Calendars n/m".
           rosterInHeader

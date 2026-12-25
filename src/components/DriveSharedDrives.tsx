@@ -111,6 +111,10 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
       });
   };
 
+  // Ticked drives that Google no longer lists for this account: it left them, or they were deleted. The
+  // rows below come from Google's list, so without these there would be nothing left to untick.
+  const lost = drives ? scope.shared.filter((s) => !drives.some((d) => d.id === s.drive_id)) : [];
+
   const setMyDrive = (on: boolean) => commit({ ...scope, my_drive: on });
 
   const myWhole = scope.my_drive_folders == null;
@@ -231,7 +235,7 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
               Retry
             </button>
           </p>
-        ) : drives && drives.length === 0 ? (
+        ) : drives && drives.length === 0 && lost.length === 0 ? (
           <p className="mt-1 text-xs text-ink4">No shared drives are available on this account.</p>
         ) : (
           <ul className="mt-2 divide-y divide-rule">
@@ -298,6 +302,22 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
                 </li>
               );
             })}
+            {lost.map((s) => (
+              <li key={s.drive_id} className="py-2 first:pt-0 last:pb-0">
+                <label className="flex items-center gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    checked
+                    onChange={() => toggleDrive({ id: s.drive_id, name: s.name }, false)}
+                  />
+                  <span className="truncate text-ink2">{s.name}</span>
+                </label>
+                <p className="mt-0.5 pl-5 text-[0.6875rem] text-ink4">
+                  This account can’t open it any more: you may have left it, or it was deleted.
+                  Untick it to stop PM looking for it. Its files stay findable here.
+                </p>
+              </li>
+            ))}
           </ul>
         )}
       </div>

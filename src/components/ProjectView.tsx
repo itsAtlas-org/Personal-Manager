@@ -41,6 +41,8 @@ import { useReader } from "../lib/reader";
 import { useArchiveProject } from "../lib/archiveProject";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { documentMenuItems, documentMenuLabel } from "../lib/documentMenu";
+import { useDocumentWrites, withWritten } from "../lib/documentWrites";
+import { editDocument } from "../lib/docEditor/shown";
 import {
   readMilestoneSort,
   milestoneVisibility,
@@ -276,6 +278,14 @@ export function ProjectView({
       .catch((e) => chat.setError(String(e)));
   };
 
+  // The document editor's saves, and what it filed here.
+  useDocumentWrites((doc) => {
+    // Filed somewhere else since this list was read, it goes.
+    setDocuments((prev) =>
+      belongsHere(doc) ? withWritten(prev, doc) : prev.filter((d) => d.id !== doc.id),
+    );
+  });
+
   useEffect(() => {
     // Load this project's documents and milestones. The chat session (App-owned) re-inits itself on
     // the same project change.
@@ -420,6 +430,7 @@ export function ProjectView({
                   documentMenuLabel(d),
                   documentMenuItems(d, {
                     open: () => openReader(d),
+                    editText: () => void editDocument(d),
                     // Inside this project, its own page is already the one on screen.
                     openProject: d.project !== project ? onOpenProject : undefined,
                     askDelete: () => setDeleting(d),
@@ -627,6 +638,7 @@ export function ProjectView({
             providers={chat.providers}
             showProvenance={!!localAi?.configured}
             streaming={chat.streaming}
+            unsavedReply={chat.unsavedReply}
             streamingThought={chat.streamingThought}
             thoughts={chat.thoughts}
             onLiveFold={chat.noteLiveFold}
@@ -670,6 +682,7 @@ export function ProjectView({
             // `sending` drives the WORDING instead: Enter queues rather than sends mid-answer.
             disabled={chat.queue.full}
             busy={chat.sending}
+            stalled={chat.queue.stalled}
             onSend={(text) => chat.queue.enqueue(text)}
             leftTools={
               <div className="flex items-center gap-2">

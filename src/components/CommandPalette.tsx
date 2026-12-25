@@ -36,8 +36,10 @@ interface Props {
   onOpenSettings: () => void;
   /** Settings → Connectors, on the Apple (iCloud) accounts. */
   onOpenAppleAccounts?: () => void;
-  /** Settings → Connectors, on the address search (Find in People). */
-  onOpenAddressSearch?: () => void;
+  /** Settings → General, at Open PM from anywhere. */
+  onOpenAnywhereSettings?: () => void;
+  /** Open the document editor on a new document. */
+  onNewDocument?: () => void;
 }
 
 type ItemKind = "project" | "person" | "file" | "conversation" | "event" | "goto";
@@ -121,7 +123,8 @@ export function CommandPalette({
   onNavigate,
   onOpenSettings,
   onOpenAppleAccounts,
-  onOpenAddressSearch,
+  onOpenAnywhereSettings,
+  onNewDocument,
 }: Props) {
   const { showPower } = useDepth();
   // The tabs to offer under "Go to": the sidebar's, in its order, then any the user hid there —
@@ -161,7 +164,8 @@ export function CommandPalette({
     onNavigate,
     onOpenSettings,
     onOpenAppleAccounts,
-    onOpenAddressSearch,
+    onOpenAnywhereSettings,
+    onNewDocument,
   });
   cbRef.current = {
     onClose,
@@ -172,7 +176,8 @@ export function CommandPalette({
     onNavigate,
     onOpenSettings,
     onOpenAppleAccounts,
-    onOpenAddressSearch,
+    onOpenAnywhereSettings,
+    onNewDocument,
   };
   const q = normalizeQuery(query);
   // People are searched by the user's own words: `normalizeQuery` drops every "@" (the chat's pin
@@ -320,15 +325,27 @@ export function CommandPalette({
         },
       },
       {
-        id: "goto:address-search",
+        id: "goto:open-anywhere",
         kind: "goto",
-        label: "Address search",
+        label: "Open PM from anywhere",
         sublabel: "Settings",
         searchOnly: true,
-        search: "address search openstreetmap photon find map settings go to",
+        search: "open pm from anywhere global shortcut hotkey key copilot settings go to",
         activate: () => {
-          cbRef.current.onOpenAddressSearch?.();
+          cbRef.current.onOpenAnywhereSettings?.();
           cbRef.current.onClose();
+        },
+      },
+      {
+        id: "goto:new-document",
+        kind: "goto",
+        label: "New document",
+        sublabel: "Write in PM",
+        searchOnly: true,
+        search: "new document write create note text editor",
+        activate: () => {
+          cbRef.current.onClose();
+          cbRef.current.onNewDocument?.();
         },
       },
     ];

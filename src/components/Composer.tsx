@@ -10,9 +10,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { listTags } from "../lib/ipc";
-import { completeMention, matchTags, mentionAtCaret } from "../lib/mentions";
-import type { TagSummary } from "../lib/types";
+import { listMilestoneMentions, listTags } from "../lib/ipc";
+import { completeMention, matchMilestones, matchTags, mentionAtCaret } from "../lib/mentions";
+import type { MilestoneMention, TagSummary } from "../lib/types";
 import { MentionSuggest } from "./MentionSuggest";
 import { Button, Textarea } from "./ui";
 
@@ -27,6 +27,12 @@ interface Props {
    * unchanged "Ask anything…" is the one remaining reason to believe it was.
    */
   busy?: boolean;
+  /**
+   * The queue stopped because a message didn't send (`SendQueue.stalled`). Enter still queues, but
+   * it also starts the queue again from the message that is waiting first, so the box says that; and
+   * a full queue won't clear by itself, so the box doesn't tell anyone to wait for it.
+   */
+  stalled?: boolean;
   onSend: (text: string) => void;
   /** Compact chat tool anchored at the FAR LEFT of the row (the context meter) — it and the
    *  matching {@link rightTools} bracket the input·send cluster so the input stays visually
@@ -36,7 +42,7 @@ interface Props {
   rightTools?: ReactNode;
 }
 
-export function Composer({ disabled, busy, onSend, leftTools, rightTools }: Props) {
+export function Composer({ disabled, busy, stalled, onSend, leftTools, rightTools }: Props) {
   const [text, setText] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -59,7 +65,11 @@ export function Composer({ disabled, busy, onSend, leftTools, rightTools }: Prop
   const [active, setActive] = useState(0);
   const listboxId = useId();
   const optionId = (i: number) => `${listboxId}-opt-${i}`;
-  const suggestions = mentionQuery === null ? [] : matchTags(tags, mentionQuery);
+  const [milestones, setMilestones] = useState<MilestoneMention[]>([]);
+  const shownTags = mentionQuery === null ? [] : matchTags(tags, mentionQuery);
+  const shownMilestones = mentionQuery === null ? [] : matchMilestones(milestones, mentionQuery);
+  // One list to the arrow keys: the tags, then the milestones.
+  const suggestions = [...shownTags, ...shownMilestones];
   const open = suggestions.length > 0;
   // Clamped at the point of use: the highlight is reset by an effect, which runs after the render
   // that shortened the list, so for one render `active` can point past the end.
@@ -80,6 +90,24 @@ export function Composer({ disabled, busy, onSend, leftTools, rightTools }: Prop
       live = false;
     };
   }, []);
+
+  // Milestones are read as each `@` is typed, not once: they are added and ticked off beside an
+  // open chat. The tags are already on screen while this arrives, and it lands below them.
+  const mentioning = mentionQuery !== null;
+  useEffect(() => {
+    if (!mentioning) return;
+    let live = true;
+    listMilestoneMentions()
+      .then((m) => {
+        if (live) setMilestones(m);
+      })
+      .catch(() => {
+        /* as with the tags: discovery only */
+      });
+    return () => {
+      live = false;
+    };
+  }, [mentioning]);
 
   // Re-read the token under the caret after any change to the text or the caret position.
   //
@@ -175,7 +203,8 @@ export function Composer({ disabled, busy, onSend, leftTools, rightTools }: Prop
             `relative` anchors the `@` suggestion panel to this cluster. */}
         <div className="relative flex items-end gap-2">
           <MentionSuggest
-            items={suggestions}
+            items={shownTags}
+            milestones={shownMilestones}
             active={activeIndex}
             listboxId={listboxId}
             optionId={optionId}
@@ -240,15 +269,19 @@ export function Composer({ disabled, busy, onSend, leftTools, rightTools }: Prop
             rows={1}
             placeholder={
               disabled
-                ? "Waiting for the queue to clear…"
-                : busy
-                  ? "Queue a message…  (Enter to queue, @ to pin a tag)"
-                  : "Ask anything…  (Enter to send, @ to pin a tag)"
+                ? stalled
+                  ? "The queue has stopped. Start it again or remove a message above."
+                  : "Waiting for the queue to clear…"
+                : stalled && !busy
+                  ? "Queue a message…  (Enter sends the waiting ones first)"
+                  : busy
+                    ? "Queue a message…  (Enter to queue, @ for a tag or milestone)"
+                    : "Ask anything…  (Enter to send, @ for a tag or milestone)"
             }
             className="flex-1 px-4 py-2"
           />
           <Button variant="primary" size="lg" onClick={submit} disabled={disabled || !text.trim()}>
-            {busy ? "Queue" : "Send"}
+            {busy || stalled ? "Queue" : "Send"}
           </Button>
         </div>
 

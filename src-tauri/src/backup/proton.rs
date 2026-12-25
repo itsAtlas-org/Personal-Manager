@@ -237,6 +237,16 @@ fn run_proton_polled(
     args: &[&str],
     cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<String> {
+    run_proton_within(cli, args, cancel, CLI_TIMEOUT)
+}
+
+/// [`run_proton_polled`] under a ceiling of the caller's own.
+fn run_proton_within(
+    cli: &Path,
+    args: &[&str],
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+    timeout: Duration,
+) -> Result<String> {
     use std::sync::atomic::Ordering;
 
     let mut cmd = Command::new(cli);
@@ -269,7 +279,7 @@ fn run_proton_polled(
         buf
     });
 
-    let deadline = Instant::now() + CLI_TIMEOUT;
+    let deadline = Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -474,6 +484,29 @@ pub struct ProtonConnStatus {
     pub connected: bool,
     pub account: Option<String>,
     pub error: Option<String>,
+    /// The CLI's own version ("0.6.0"), when it says one.
+    pub version: Option<String>,
+}
+
+/// The longest PM waits for the CLI to say its version, which needs neither network nor sign-in.
+const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The CLI's version. `None` when it doesn't say, which is no reason to stop using it.
+pub(crate) fn version(cli: &Path) -> Option<String> {
+    parse_version(&run_proton_within(cli, &["version"], None, VERSION_TIMEOUT).ok()?)
+}
+
+/// "0.6.0" from "Proton Drive CLI cli-drive@0.6.0+f8e16aac" (as 0.6.0 prints it).
+fn parse_version(stdout: &str) -> Option<String> {
+    let rest = &stdout[stdout.find("cli-drive@")? + "cli-drive@".len()..];
+    let version: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
+        .take(40)
+        .collect();
+    version
+        .starts_with(|c: char| c.is_ascii_digit())
+        .then_some(version)
 }
 
 /// Probe whether the CLI has an active session, via a cheap auth-required listing of the root.
@@ -484,16 +517,19 @@ pub(crate) fn connection(cli: &Path) -> ProtonConnStatus {
             connected: true,
             account: first_owner_email(&stdout),
             error: None,
+            version: None,
         },
         Err(e) if e.to_string() == NOT_CONNECTED_MSG => ProtonConnStatus {
             connected: false,
             account: None,
             error: None,
+            version: None,
         },
         Err(e) => ProtonConnStatus {
             connected: false,
             account: None,
             error: Some(e.to_string()),
+            version: None,
         },
     }
 }
@@ -1006,6 +1042,21 @@ mod tests {
                 PathBuf::from("/home/u").join("Desktop"),
             ]
         );
+    }
+
+    #[test]
+    fn the_version_is_read_from_what_the_cli_prints() {
+        // Captured from 0.6.0.
+        let printed =
+            "Proton Drive CLI cli-drive@0.6.0+f8e16aac\nProton Drive SDK js@0.19.2+f8e16aac\n";
+        assert_eq!(parse_version(printed).as_deref(), Some("0.6.0"));
+        assert_eq!(
+            parse_version("cli-drive@1.0.0-beta.2").as_deref(),
+            Some("1.0.0-beta.2")
+        );
+        for other in ["", "cli-drive@", "cli-drive@next", "js@0.19.2"] {
+            assert_eq!(parse_version(other), None, "{other}");
+        }
     }
 
     #[test]

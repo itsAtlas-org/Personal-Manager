@@ -16,6 +16,7 @@
 //!   account's address ("My addresses"), Google's own `self` guest, and, for a calendar that has an
 //!   account (Outlook, whose guests carry no `self`), the guest with that account's address. A feed
 //!   with no account at all (ICS) can't tell: the meeting counts as not declined and Skip answers it.
+//!   When someone is marked "This is me" (#1307), their email addresses are the user's too.
 //! - **One entry per occurrence.** The same meeting on two calendars is one card, keyed on the iCal
 //!   id and the occurrence's start (every occurrence of a series shares an id). It counts as declined
 //!   only when every copy that names the user says so, as the Calendar tab strikes a merged row.
@@ -235,9 +236,17 @@ pub struct MeetingAnswered {
 
 // --- the guest list ---------------------------------------------------------------------------------
 
-/// The addresses that are the user's own: every connected account's that the user signs in to
-/// ([`crate::calendar::SIGNED_IN_PROVIDERS`]), never a subscription's.
+/// The addresses that are the user's own: every connected account's ([`account_addresses`]) and,
+/// when someone is "you" ([`super::me`]), theirs.
 fn my_addresses(conn: &Connection) -> Result<HashSet<String>> {
+    let mut mine = account_addresses(conn)?;
+    mine.extend(super::me::my_emails(conn)?);
+    Ok(mine)
+}
+
+/// The address of every connected account the user signs in to
+/// ([`crate::calendar::SIGNED_IN_PROVIDERS`]), never a subscription's, as matching keys.
+pub(super) fn account_addresses(conn: &Connection) -> Result<HashSet<String>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT DISTINCT account_email FROM connector_sources \
           WHERE provider IN {} AND account_email IS NOT NULL",
@@ -458,6 +467,7 @@ pub fn owed_meetings_at(
     let rfc = |t: DateTime<Utc>| t.to_rfc3339_opts(SecondsFormat::Secs, true);
     let (now_text, since_text) = (rfc(now), rfc(now - Duration::days(OWED_DAYS)));
     let mine = my_addresses(conn)?;
+    let yours = super::me::my_emails(conn)?;
 
     // Candidates by id, calendar, kind and the clock; guests, answers and links are judged in Rust
     // below. An all-day event's `end` is the day after its last day, so it has ended when that date
@@ -516,7 +526,12 @@ pub fn owed_meetings_at(
         }
         let series: Option<String> = r.get(6)?;
         o.recurs |= r.get::<_, i64>(5)? != 0 || series.is_some_and(|s| !s.is_empty());
-        if let Some(me) = the_user(&list, acct.as_deref()) {
+        // A guest at one of your own addresses is you too, so your "no" there counts.
+        let you = the_user(&list, acct.as_deref()).or_else(|| {
+            list.iter()
+                .find(|a| address_of(a).is_some_and(|e| yours.contains(&email_key(e))))
+        });
+        if let Some(me) = you {
             o.named = true;
             o.all_declined &= me.response.as_deref() == Some("declined");
         }

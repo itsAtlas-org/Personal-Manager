@@ -66,7 +66,7 @@ from, or sync both ways with, **Google Contacts**; **project
 milestones** and a **structured flag layer**; **encrypted
 portable backups** (Proton Drive / Google Drive); the **Document Map** and the **Pinboard**, two mods
 PM downloads once for people who used them; **spreadsheet**
-and **photo/OCR** ingestion; a **document reader**; runtime **developer
+and **photo/OCR** ingestion; a **document reader** and a **document editor**; runtime **developer
 mode**; and the **V2 design system** (below). The deliberate cuts still stand (Google Tasks;
 everything in spec §10); design/polish, a pre-release security pass, and the public-repo
 release remain the open post-v1 work.
@@ -91,6 +91,8 @@ release remain the open post-v1 work.
     `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
     `calendar/` (the unified calendar view, incl. a Terminal fork), `people/` (the People tab: list,
     record, editor, duplicates and merge, import and export, the timeline and the meeting prompt),
+    `docEditor/` (the document editor, over `src/lib/docEditor/`: the Markdown codec, the commands and
+    the session that holds unsaved text; ProseMirror, loaded when a document is opened),
     `TeachView` / `TeachPreferences` (entities + preferences), `DevView`
     (read-only inspectors), `ConnectorsSettings` + per-provider connection components,
     `SettingsView` (tabbed: keys/model, appearance, storage, backup, security, developer…),
@@ -121,7 +123,9 @@ release remain the open post-v1 work.
     I-28); `vault/` (the Markdown vault
     + its crypto / KDF / ACL / pointer / migration).
   - **Ingestion & retrieval** — `ingest.rs` (convert → hash → chunk → embed → vault + index;
-    the `write_document_truth` truth-writer seam; `rebuild`), `splitter.rs` (structure-aware
+    the `write_document_truth` truth-writer seam; `rebuild`), `ingest/edit.rs` (the document
+    editor's Save, Save as and New document, and which documents may be edited: INVARIANTS.md
+    I-43), `splitter.rs` (structure-aware
     token-sized chunker), `retrieval.rs` (hybrid sqlite-vec KNN + FTS5 fused with Reciprocal
     Rank Fusion → grounding prompt + citations), `registry.rs` / `retrieval_config.rs` /
     `model_gateway.rs` (model roles, the config stamp, the model gateway), `retrieval_diag.rs`,
@@ -176,9 +180,7 @@ release remain the open post-v1 work.
     `calendar_ask.rs` (whom to ask for edit access to a Google calendar shared to view only, and the
     email PM opens for the user to send, pure: Google has no API for it);
     `calendar_write/` + `commands/calendar_edit.rs` (Google event writes, fenced off from every
-    model path: INVARIANTS.md I-22); `places.rs` is the address search behind Find in People (one request to a
-    Photon server over the shared fetch core, only on a press and after a per-computer yes kept like the
-    travel check's location opt-in); Google Contacts has its own entry above. Everything fetched is
+    model path: INVARIANTS.md I-22); Google Contacts has its own entry above. Everything fetched is
     untrusted DATA (rule #6).
   - **Backup** — `backup/`: portable passphrase-encrypted zstd `.pmbackup`; a
     `destination.rs` enum fans out to the Proton Drive CLI (`proton.rs`) + Google Drive REST

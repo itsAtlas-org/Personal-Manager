@@ -144,6 +144,28 @@ impl TokenCounter for ModelGateway<'_> {
     }
 }
 
+/// What indexing one document's text asks of the models: token counts to size its chunks by, and one
+/// passage vector per leaf. [`ModelGateway`] is the only one the app has. It is a trait so the paths
+/// that overwrite a person's own file (a save in the document editor, and the Rebuild that has to
+/// reproduce it) can be tested end to end, which nothing that needs the real engine can be.
+pub trait IndexEngine: TokenCounter {
+    /// The embedder the vectors come from: its width is checked, and it must still be the vault's when
+    /// they are written.
+    fn embedder(&self) -> &ModelEntry;
+    /// One vector per passage, in order.
+    fn embed_documents(&self, texts: &[String]) -> Result<Vec<Vec<f32>>>;
+}
+
+impl IndexEngine for ModelGateway<'_> {
+    fn embedder(&self) -> &ModelEntry {
+        ModelGateway::embedder(self)
+    }
+
+    fn embed_documents(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
+        ModelGateway::embed_documents(self, texts)
+    }
+}
+
 /// The query-time rerank seam — runs the paired cross-encoder on the candidate passages. It is
 /// **best-effort**: any sidecar failure (e.g. the model is still downloading on first use)
 /// degrades to `Ok(None)`, so the fused order stands and search never breaks. The caller gates

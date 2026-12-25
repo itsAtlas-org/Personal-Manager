@@ -92,7 +92,7 @@ export function PersonTimeline({ person, trashed, today, rev, onLog, onEdit, onD
       >
         <div className="mt-2 flex flex-col gap-3 pl-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {open && lastMet}
+            {open && (person.is_me ? <span /> : lastMet)}
             {!trashed && (
               <Button variant="secondary" size="xs" onClick={onLog}>
                 + Log

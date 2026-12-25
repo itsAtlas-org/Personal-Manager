@@ -10,6 +10,7 @@ import { useTheme } from "../../theme";
 import type { StatusKey } from "../../theme";
 import type { ProjectStatus } from "../../lib/types";
 import { cn } from "./cn";
+import { tintedBadge, toneMix } from "./tone";
 
 const STATUS_KEY: Record<ProjectStatus, StatusKey> = {
   due_soon: "due",
@@ -36,7 +37,8 @@ export interface StatusBadgeProps {
 
 export function StatusBadge({ status, label, className }: StatusBadgeProps) {
   const { system } = useTheme();
-  const color = `var(--st-${STATUS_KEY[status]})`;
+  const token = `--st-${STATUS_KEY[status]}`;
+  const color = `var(${token})`;
   const text = label ?? STATUS_LABEL[status];
 
   if (system === "slate") {
@@ -46,11 +48,7 @@ export function StatusBadge({ status, label, className }: StatusBadgeProps) {
           "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium",
           className,
         )}
-        style={{
-          color,
-          background: `color-mix(in oklab, ${color} 14%, transparent)`,
-          borderColor: `color-mix(in oklab, ${color} 30%, transparent)`,
-        }}
+        style={{ ...tintedBadge(token), borderColor: toneMix(token, 30) }}
       >
         {text}
       </span>

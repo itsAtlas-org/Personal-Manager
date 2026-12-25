@@ -64,8 +64,8 @@ const CONTEXT_FLOOR: u32 = 4096;
 /// for memory generation or channel population — so the honest options are a per-OS seam or a
 /// constant, and a constant that is wrong on two platforms is not better than one that is low on
 /// three. And the direction matters: a RAM-resident config is the one that trips
-/// `BACKGROUND_TOTAL_TIMEOUT`, where three slow calls in a row cool the endpoint down. Under-
-/// promising costs a missed recommendation; over-promising costs a dead endpoint. CALIBRATE against
+/// `BACKGROUND_TOTAL_TIMEOUT`, where three slow calls in a row rest it for background work.
+/// Under-promising costs a missed recommendation; over-promising costs a model that can't do the job. CALIBRATE against
 /// a real rig before raising it — nobody has yet.
 const SYSTEM_BANDWIDTH_GBPS: f64 = 40.0;
 
@@ -929,7 +929,7 @@ const ESTIMATE_TOLERANCE: f64 = 0.15;
 /// the outcome of exceeding the budget is eviction and reloading, not a crash — every alternation
 /// between the chat role and the background role paying an unload plus a cold load (measured at
 /// 2.6-4.2 s on a laptop GPU, 30-08-2026). That compounds against the flat 180 s background timeout
-/// whose third strike cools the endpoint down for chat as well.
+/// whose third strike rests the model for background work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CoResidency {

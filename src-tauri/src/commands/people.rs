@@ -17,14 +17,10 @@
 //! the same card and its guest field offers People; everything else is the main window's. A table in the tests pins every command's
 //! tier.
 //!
-//! The address commands are the main window's too: `compose_address` is pure (no network, no
-//! person read), `pin_address` writes one detail's pin, and `search_places` is the one command here
-//! that sends anything out: the text of one field, to the address search service in Settings, only
-//! after this computer's yes for that service (`crate::places`).
+//! `compose_address` is the main window's too: pure (no network, no person read).
 
 use std::time::Instant;
 
-use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
 
@@ -32,18 +28,15 @@ use crate::blocking::spawn_blocking_result;
 use crate::calendar::Attendee;
 use crate::contacts_sync::label_undo;
 use crate::error::{Error, Result};
-use crate::people::address_format::{self, PlaceMatch};
 use crate::people::dupes::DupesReport;
 use crate::people::export::{ExportDone, ExportScope, TableRow};
 use crate::people::import::{ImportOptions, ImportPreview, ImportResult};
 use crate::people::meet::{EventGuests, MeetingAnswer, MeetingAnswered, OwedMeeting, PersonRef};
 use crate::people::merge::{MergeChoices, MergeDone, MergePreview};
-use crate::people::place::PlaceDraft;
 use crate::people::timeline::{InteractionDraft, TimelineCursor, TimelinePage};
 use crate::people::{
     self, Label, ListFilter, ListSort, Person, PersonDraft, PersonRow, PersonSaved,
 };
-use crate::places::{self, Lookup};
 use crate::AppState;
 
 use super::shared::{require_people_main_window, require_people_window};
@@ -101,53 +94,7 @@ pub fn people_guest_matches(
     people::guest_matches::guest_matches(&conn, &query, limit)
 }
 
-// --- finding an address (main window) ------------------------------------------------------------------------
-
-/// What a press of Find came to: the page shows the disclosure, the dropdown, or the quiet failure
-/// from the status alone. Never the typed text, an address or any of the reply.
-#[derive(Serialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub enum PlaceSearch {
-    /// Settings has the address search off.
-    Off,
-    /// This computer hasn't said yes yet; `host` is where the search would go.
-    NeedsConsent {
-        host: String,
-    },
-    /// Nothing was typed.
-    Empty,
-    /// No matches could be had: `unreachable`, `refused` or `unreadable`.
-    Failed {
-        why: String,
-    },
-    Found {
-        matches: Vec<PlaceMatch>,
-    },
-}
-
-/// Search the address service for the text in an address field (one request, after the once-per-
-/// computer yes, never as you type). Reads the store only for the switch and the yes, and drops the
-/// guard before the network.
-#[tauri::command]
-pub async fn search_places(
-    window: tauri::Window,
-    app: AppHandle,
-    text: String,
-    lang: Option<String>,
-) -> Result<PlaceSearch> {
-    require_people_main_window(&window)?;
-    Ok(match places::lookup(&app, &text, lang.as_deref()).await? {
-        Lookup::Off => PlaceSearch::Off,
-        Lookup::NeedsConsent { host } => PlaceSearch::NeedsConsent { host },
-        Lookup::Empty => PlaceSearch::Empty,
-        Lookup::Failed(e) => PlaceSearch::Failed {
-            why: e.word().to_string(),
-        },
-        Lookup::Found(found) => PlaceSearch::Found {
-            matches: found.iter().map(address_format::match_of).collect(),
-        },
-    })
-}
+// --- writing out an address (main window) ---------------------------------------------------------------------
 
 /// The text an address's parts make, the way its country writes it (the one composer, so the page
 /// never composes). Reads and writes nothing.
@@ -155,27 +102,6 @@ pub async fn search_places(
 pub fn compose_address(window: tauri::Window, parts: Value) -> Result<String> {
     require_people_main_window(&window)?;
     people::compose_address(&parts)
-}
-
-/// Find on map: pin a saved address or place to a picked match. With `parts` ("Use this address")
-/// the row's parts and the text composed from them are replaced too, a normal edit; without, only
-/// the pin is stored and nothing Google or iCloud holds changes.
-#[tauri::command]
-pub fn pin_address(
-    window: tauri::Window,
-    app: AppHandle,
-    state: State<'_, AppState>,
-    id: i64,
-    detail_id: i64,
-    pin: PlaceDraft,
-    parts: Option<Value>,
-) -> Result<()> {
-    require_people_main_window(&window)?;
-    let conn = state.conn()?;
-    people::pin_address(&conn, id, detail_id, &pin, parts.as_ref())?;
-    drop(conn);
-    people::announce_changed(&app);
-    Ok(())
 }
 
 // --- people (main window) ---------------------------------------------------------------------------------------
@@ -283,6 +209,80 @@ pub fn star_people(
     require_people_main_window(&window)?;
     let conn = state.conn()?;
     let changed = people::star_people(&conn, &ids, starred)?;
+    drop(conn);
+    people::announce_changed(&app);
+    Ok(changed)
+}
+
+// --- "This is me" (main window) ----------------------------------------------------------------------------------
+
+/// Whether to offer the "This is me" line, and who its picker starts on.
+#[tauri::command]
+pub fn people_me_prompt(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+) -> Result<people::me::MePrompt> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    people::me::prompt(&conn)
+}
+
+/// Say which person is the user, or (`None`) that nobody is.
+#[tauri::command]
+pub fn choose_people_me(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: Option<i64>,
+) -> Result<()> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    people::me::set_me(&conn, id)?;
+    drop(conn);
+    people::announce_changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn dismiss_people_me_prompt(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<()> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    people::me::dismiss_prompt(&conn)?;
+    drop(conn);
+    people::announce_changed(&app);
+    Ok(())
+}
+
+// --- relation to you (main window) -------------------------------------------------------------------------------
+
+/// The relations to you in use, a list per person outside Trash who has any.
+#[tauri::command]
+pub fn list_relations(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+) -> Result<Vec<Vec<String>>> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    people::to_you::in_use(&conn)
+}
+
+/// Give people a relation to you, or take it off them. Returns how many changed.
+#[tauri::command]
+pub fn relate_people(
+    window: tauri::Window,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<i64>,
+    relation: String,
+    on: bool,
+) -> Result<usize> {
+    require_people_main_window(&window)?;
+    let conn = state.conn()?;
+    let changed = people::to_you::set(&conn, &ids, &relation, on)?;
     drop(conn);
     people::announce_changed(&app);
     Ok(changed)
@@ -1000,15 +1000,18 @@ mod tests {
         ("get_person", Tier::Read),
         ("search_people", Tier::Read),
         ("people_guest_matches", Tier::Read),
-        ("search_places", Tier::Main),
         ("compose_address", Tier::Main),
-        ("pin_address", Tier::Main),
         ("create_person", Tier::Main),
         ("update_person", Tier::Main),
         ("trash_people", Tier::Main),
         ("restore_people", Tier::Main),
         ("delete_people_now", Tier::Main),
         ("star_people", Tier::Main),
+        ("people_me_prompt", Tier::Main),
+        ("choose_people_me", Tier::Main),
+        ("dismiss_people_me_prompt", Tier::Main),
+        ("list_relations", Tier::Main),
+        ("relate_people", Tier::Main),
         ("list_labels", Tier::Main),
         ("create_label", Tier::Main),
         ("preview_label_change", Tier::Main),
@@ -1050,11 +1053,10 @@ mod tests {
     /// Main-window commands that only read (they announce nothing).
     const MAIN_READS: &[&str] = &[
         "list_labels",
+        "list_relations",
         "preview_label_change",
         "count_people_below_label",
-        // The address search reads the store only for its switch and consent (in `places`) and
-        // writes nothing; the composer touches no store at all.
-        "search_places",
+        // The composer touches no store at all.
         "compose_address",
         "people_duplicates_snapshot",
         "merge_people_preview",
@@ -1064,6 +1066,7 @@ mod tests {
         "export_people",
         "people_table_rows",
         "list_timeline",
+        "people_me_prompt",
     ];
 
     /// The shipped part of this file, and each command's body in it (name, body).
@@ -1239,6 +1242,10 @@ mod tests {
             ("\"Trash\"", ListFilter::Trash),
             ("\"Unlabelled\"", ListFilter::Unlabelled),
             ("{\"Label\":3}", ListFilter::Label(3)),
+            (
+                "{\"Relations\":[\"mum\",\"dad\"]}",
+                ListFilter::Relations(vec!["mum".into(), "dad".into()]),
+            ),
         ] {
             assert_eq!(
                 serde_json::from_str::<ListFilter>(json).unwrap(),

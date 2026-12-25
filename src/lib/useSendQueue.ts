@@ -87,11 +87,25 @@ export interface SendQueue {
  *
  * `send` resolves `true` when the exchange completed and `false` when it did not; it must never
  * reject (both chat views already swallow their own errors into visible state).
+ *
+ * `answering` is the exchange under way in the chat on screen, if any (lib/chatAnswering): one the
+ * queue didn't send itself counts too, and nothing is sent into that chat before it is over.
  */
-export function useSendQueue(send: (text: string) => Promise<boolean>): SendQueue {
+export function useSendQueue(
+  send: (text: string) => Promise<boolean>,
+  answering: () => Promise<boolean> | undefined = () => undefined,
+): SendQueue {
   const [queued, setQueued] = useState<QueuedMessage[]>([]);
-  const [stalled, setStalled] = useState(false);
+  const [stalled, setStalledState] = useState(false);
   const [failedId, setFailedId] = useState<number | null>(null);
+  // `stalled` as it is now, for `hold`. Read from a render, it made `hold` a new function each time a
+  // send failed. `QueuedMessages` then let go of the one it had, which still said "not stalled", and
+  // the message that had just failed was sent again: two requests, perhaps two bills, for one press.
+  const stalledNow = useRef(false);
+  const setStalled = useCallback((on: boolean) => {
+    stalledNow.current = on;
+    setStalledState(on);
+  }, []);
 
   // The queue itself lives in a ref, with `queued` as its render mirror. The drain loop reads it
   // between awaits, and state read through a closure would be whatever it was when the loop started.
@@ -108,6 +122,8 @@ export function useSendQueue(send: (text: string) => Promise<boolean>): SendQueu
   const nextId = useRef(1);
   const sendRef = useRef(send);
   sendRef.current = send;
+  const answeringRef = useRef(answering);
+  answeringRef.current = answering;
 
   // Publish the render mirror, and drop the "this one failed" marker if that message is no longer
   // waiting. Every mutation goes through here, so the marker cannot outlive its message — whether it
@@ -122,6 +138,19 @@ export function useSendQueue(send: (text: string) => Promise<boolean>): SendQueu
     draining.current = true;
     try {
       while (pending.current.length > 0 && !held.current) {
+        const answered = answeringRef.current();
+        if (answered) {
+          // A question that didn't come through here is being answered in this chat. The message keeps
+          // its place on screen and goes once that answer is in; if there was none, it waits for a word,
+          // as after any failure. The loop ends meanwhile: it would hold up the next chat's messages.
+          const asked = generation.current;
+          void answered.then((ok) => {
+            if (asked !== generation.current || pending.current.length === 0) return;
+            if (ok) void drain();
+            else setStalled(true);
+          });
+          return;
+        }
         const [head, ...rest] = pending.current;
         // Removed BEFORE sending: from here on it is in flight, and the chips must show only what is
         // still waiting.
@@ -150,7 +179,7 @@ export function useSendQueue(send: (text: string) => Promise<boolean>): SendQueu
     } finally {
       draining.current = false;
     }
-  }, [publish]);
+  }, [publish, setStalled]);
 
   const enqueue = useCallback(
     (text: string) => {
@@ -161,7 +190,7 @@ export function useSendQueue(send: (text: string) => Promise<boolean>): SendQueu
       void drain();
       return true;
     },
-    [drain, publish],
+    [drain, publish, setStalled],
   );
 
   const remove = useCallback(
@@ -172,7 +201,7 @@ export function useSendQueue(send: (text: string) => Promise<boolean>): SendQueu
       // and leaving the warning up would describe a state that no longer exists.
       if (pending.current.length === 0) setStalled(false);
     },
-    [publish],
+    [publish, setStalled],
   );
 
   const edit = useCallback(
@@ -186,7 +215,7 @@ export function useSendQueue(send: (text: string) => Promise<boolean>): SendQueu
       publish();
       if (pending.current.length === 0) setStalled(false);
     },
-    [publish],
+    [publish, setStalled],
   );
 
   const hold = useCallback(
@@ -194,15 +223,15 @@ export function useSendQueue(send: (text: string) => Promise<boolean>): SendQueu
       held.current = on;
       // Releasing restarts the loop, which the hold may have exited. Not on stall: a stalled queue
       // waits for an explicit retry, and closing an editor is not one.
-      if (!on && !stalled) void drain();
+      if (!on && !stalledNow.current) void drain();
     },
-    [drain, stalled],
+    [drain],
   );
 
   const resume = useCallback(() => {
     setStalled(false);
     void drain();
-  }, [drain]);
+  }, [drain, setStalled]);
 
   const clear = useCallback(() => {
     pending.current = [];
@@ -214,7 +243,7 @@ export function useSendQueue(send: (text: string) => Promise<boolean>): SendQueu
     // Anything already in flight was written for the conversation being left — see `drain`. Only
     // here, so an ordinary failure (and its retry) keeps behaving exactly as it always has.
     generation.current += 1;
-  }, [publish]);
+  }, [publish, setStalled]);
 
   return {
     queued,

@@ -447,23 +447,137 @@ describe("rows", () => {
   });
 
   it("opens the free field for a label that isn't a suggestion", async () => {
-    await open(ada({ details: [detail("web", "@ada_example", { label: "Mastodon" })] }));
-    expect((screen.getByLabelText("Link 1 own label") as HTMLInputElement).value).toBe("Mastodon");
+    await open(ada({ details: [detail("web", "@ada_example", { label: "Guestbook" })] }));
+    expect((screen.getByLabelText("Link 1 own label") as HTMLInputElement).value).toBe("Guestbook");
   });
 
-  it("suggests the social labels for a link", async () => {
+  const options = (label: string) =>
+    [...(screen.getByLabelText(label) as HTMLSelectElement).options].map((o) => o.textContent);
+
+  it("keeps websites under Contact and offers the socials in a section of their own", async () => {
     await open(null);
-    press("Add a link or social");
-    const select = screen.getByLabelText("Link 1 label") as HTMLSelectElement;
-    expect([...select.options].map((o) => o.textContent)).toEqual([
-      "No label",
-      "Website",
+    press("Add a link");
+    expect(options("Link 1 label")).toEqual(["No label", "Website", "Other label…"]);
+    press("Add a social");
+    const menu = screen.getByRole("group", { name: "Add a social" });
+    expect(
+      within(menu)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Instagram", "LinkedIn", "Facebook", "WhatsApp", "Spotify", "Discord", "Other"]);
+    fireEvent.click(within(menu).getByRole("button", { name: "Instagram" }));
+    expect((screen.getByLabelText("Social 1, Instagram label") as HTMLSelectElement).value).toBe(
       "Instagram",
-      "LinkedIn",
-      "Spotify",
-      "Discord",
-      "Other label…",
+    );
+  });
+
+  const addSocial = (name: string) => {
+    press("Add a social");
+    const menu = screen.getByRole("group", { name: "Add a social" });
+    fireEvent.click(within(menu).getByRole("button", { name }));
+  };
+  const links = () =>
+    (sentDraft().details as { kind: string; label: string; value: string }[])
+      .filter((d) => d.kind === "web")
+      .map((d) => [d.label, d.value]);
+
+  it("says when an Other social will be kept under Links", async () => {
+    await open(ada());
+    const moved = () => screen.queryByText(/this goes under Links/);
+    addSocial("Other");
+    type("Social 1", "ada.example");
+    expect(moved()).toBeTruthy();
+    type("Social 1", "https://www.tiktok.com/@ada.example");
+    expect(moved()).toBeNull();
+  });
+
+  it("saves a typed username or pasted link as the profile's address, and other text as typed", async () => {
+    await open(ada());
+    addSocial("Instagram");
+    type("Social 1, Instagram", "@ada.example");
+    addSocial("LinkedIn");
+    type("Social 2, LinkedIn", "uk.linkedin.com/in/ada-example?trk=x");
+    addSocial("Facebook");
+    type("Social 3, Facebook", "ada on facebook");
+    expect(screen.getByText(/doesn't read as a Facebook username or link/)).toBeTruthy();
+    await save();
+    expect(links()).toEqual([
+      ["Instagram", "https://www.instagram.com/ada.example/"],
+      ["LinkedIn", "https://www.linkedin.com/in/ada-example/"],
+      ["Facebook", "ada on facebook"],
     ]);
+  });
+
+  it("shows a stored link as its username and saves it untouched as it was", async () => {
+    const stored = "http://instagram.com/ada.example?igsh=1";
+    await open(ada({ details: [detail("web", stored, { label: "Instagram" })] }));
+    expect((screen.getByLabelText("Social 1, Instagram") as HTMLInputElement).value).toBe(
+      "ada.example",
+    );
+    fireEvent.change(notes(), { target: { value: "Edited." } });
+    await save();
+    expect(links()).toEqual([["Instagram", stored]]);
+  });
+
+  it("names a social with no label after its site, and leaves one it already had alone", async () => {
+    const old = "https://www.tiktok.com/@ada.example";
+    await open(ada({ details: [detail("web", old)] }));
+    expect(screen.getByLabelText("Social 1, TikTok")).toBeTruthy();
+    addSocial("Other");
+    type("Social 2", "https://bsky.app/profile/ada.example");
+    await save();
+    expect(links()).toEqual([
+      ["", old],
+      ["Bluesky", "https://bsky.app/profile/ada.example"],
+    ]);
+  });
+
+  it("says an Instagram, not a", async () => {
+    await open(ada());
+    addSocial("Instagram");
+    type("Social 1, Instagram", "ada on insta");
+    expect(screen.getByText(/doesn't read as an Instagram username or link/)).toBeTruthy();
+  });
+
+  // The panel is at the end of the dialog, so on its own Tab would pass it by for the next control.
+  it.each([
+    ["Add a social", "Add a social", "Instagram", "Other"],
+    ["Choose", "Relation to you", "Partner", "Other relation"],
+  ])(
+    "Tab goes from %s into its open panel, and off its ends closes it",
+    async (name, group, a, z) => {
+      await open(ada());
+      const button = screen.getByRole("button", { name });
+      const panel = () => screen.queryByRole("group", { name: group });
+      const stop = (label: string) =>
+        within(panel()!).queryByRole("button", { name: label }) ??
+        within(panel()!).getByLabelText(label);
+      const tab = (shiftKey = false) =>
+        fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey });
+      button.focus();
+      press(name);
+      tab();
+      expect(document.activeElement).toBe(stop(a));
+      tab(true);
+      expect(document.activeElement).toBe(button);
+      expect(panel()).toBeNull();
+      press(name);
+      stop(z).focus();
+      tab();
+      expect(document.activeElement).toBe(button);
+      expect(panel()).toBeNull();
+    },
+  );
+
+  it("takes a WhatsApp username, or one press on a number they already have", async () => {
+    await open(ada({ details: [detail("phone", "+44 20 7946 0000")] }));
+    addSocial("WhatsApp");
+    type("Social 1, WhatsApp", "ada_example");
+    addSocial("WhatsApp");
+    fireEvent.click(screen.getAllByRole("button", { name: "Use +44 20 7946 0000" })[1]);
+    await save();
+    expect(links().map(([, value]) => value)).toContain("https://wa.me/ada_example");
+    expect(links().map(([, value]) => value)).toContain("https://wa.me/442079460000");
   });
 
   it("offers Anniversary for a date and writes it as a date row", async () => {
@@ -593,5 +707,55 @@ describe("changed elsewhere", () => {
     expect(screen.getByText("That person is in Trash. Restore them to edit.")).toBeTruthy();
     expect(screen.queryByText(/changed somewhere else/)).toBeNull();
     expect((notes() as HTMLTextAreaElement).value).toBe("My edit.");
+  });
+});
+
+describe("relation to you", () => {
+  it("takes several, and an own word, and saves a row for each", async () => {
+    await open(ada({ details: [detail("to_you", "friend")] }));
+    const chosen = () => screen.getByRole("list", { name: "Chosen relations" }).textContent;
+    press("Choose");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Colleague" }));
+    type("Other relation", " godmother ");
+    press("Add");
+    expect(chosen()).toBe("Friend×Colleague×godmother×");
+    // Add goes off as the box empties: focus waits in the box, not on the page.
+    expect(document.activeElement).toBe(screen.getByLabelText("Other relation"));
+    // Your own word's tick box goes with the last tick.
+    const own = screen.getByRole("checkbox", { name: "godmother" });
+    own.focus();
+    fireEvent.click(own);
+    expect(document.activeElement).toBe(screen.getByLabelText("Other relation"));
+    type("Other relation", "godmother");
+    press("Add");
+    // A chip's × takes itself away: focus goes to the next chip, the one before, then Choose.
+    const remove = (name: string) => {
+      screen.getByRole("button", { name }).focus();
+      press(name);
+    };
+    const focused = () => document.activeElement?.getAttribute("aria-label");
+    remove("Remove Friend");
+    expect(focused()).toBe("Remove Colleague");
+    await save();
+    expect(sentDraft().details.map((d: PersonDetail) => [d.kind, d.label, d.value])).toEqual([
+      ["to_you", "", "colleague"],
+      ["to_you", "", "godmother"],
+    ]);
+  });
+
+  it("moves focus to Choose when the last relation is removed", async () => {
+    await open(ada({ details: [detail("to_you", "friend")] }));
+    const remove = screen.getByRole("button", { name: "Remove Friend" });
+    remove.focus();
+    fireEvent.click(remove);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Choose" }));
+  });
+
+  it("isn't offered on you, and keeps what was chosen before", async () => {
+    await open(ada({ is_me: true, details: [detail("to_you", "partner")] }));
+    expect(screen.queryByRole("button", { name: "Choose" })).toBeNull();
+    fireEvent.change(notes(), { target: { value: "Mine." } });
+    await save();
+    expect(sentDraft().details.map((d: PersonDetail) => d.value)).toEqual(["partner"]);
   });
 });

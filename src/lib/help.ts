@@ -34,7 +34,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-list": {
     title: "The People list",
-    body: "Pick a filter on the left: everyone, starred people, a label (with the labels under it), people with no label, or Trash. Sort by first name, last name or who you met most recently, and tick Starred first to keep starred people at the top of the list (not while you search); both choices are remembered on this computer. Tick the box beside someone to select them, and Shift-click a second box to tick everyone between. The box at the top of the list ticks everyone it shows, or clears them all. Once anyone is ticked, a bar offers Star, Label, Export and Move to Trash for all of them, and Merge when exactly two are ticked. Birthdays in the next 30 days show at the top of the full list. Right-click a person (or press the Menu key) for the same actions.",
+    body: "Pick a filter on the left: everyone, starred people, a label (with the labels under it), people with no label, or Trash. Once someone has a relation to you, the same list offers Family, Friends and each relation in use, with how many people have it; searching for one, such as mum, finds them. Sort by first name, last name or who you met most recently, and tick Starred first to keep starred people at the top of the list (not while you search); both choices are remembered on this computer. Tick the box beside someone to select them, and Shift-click a second box to tick everyone between. The box at the top of the list ticks everyone it shows, or clears them all. Once anyone is ticked, a bar offers Star, Label, Relation, Export and Move to Trash for all of them, and Merge when exactly two are ticked. Birthdays in the next 30 days show at the top of the full list. Right-click a person (or press the Menu key) for the same actions.",
+  },
+  "people-me": {
+    title: "This is me",
+    body: "Tell PM which person in the list is you: choose yourself from the line above the list, or use This is me in a person's ⋯ or right-click menu. You are then marked You and kept first in the list, your email addresses count as you when PM asks who you met, and you are left out of birthday reminders and time differences. You still appear in search, labels, export and sync. Google and Apple aren't told. This isn't me undoes it, and Don't ask again hides the line.",
   },
   "people-record": {
     title: "A person's record",
@@ -42,23 +46,27 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-time": {
     title: "Their time",
-    body: "How far their clock is from this computer's, worked out on this computer with nothing looked up online. PM reads a current “Where they are now” entry first, else the address labelled home, else the first one. A pin at a town or closer settles it; otherwise the country, then a US, Canadian or Australian state, then a town that names a time zone. A place PM can't settle on one clock gets no time: Find on map can pin it. The list shows a difference only when there is one.",
+    body: "How far their clock is from this computer's, worked out on this computer with nothing looked up online. PM reads a current “Where they are now” entry first, else the address labelled home, else the first one. A pin at a town or closer settles it; otherwise the country, then a US, Canadian or Australian state, then a town that names a time zone. A place PM can't settle on one clock gets no time: a country in the address (for a big country, the state or region too) or where they are now helps. The list shows a difference only when there is one.",
   },
   "people-editor": {
     title: "Adding and editing a person",
     body: "Fill in what you know: names, emails, phone numbers, addresses, links and socials, work and school, a birthday, where you met, and your own custom fields. Each value has a label, and you can pick one of the suggestions or choose Other label and write your own. Use the arrows to put values in order: the first of each kind is their main one. Dates are three small boxes, day, month and year, and a birthday's year is optional. For a birthday on 29 February PM asks which day to mark it on in other years, 28 February or 1 March, because people born that day differ; until you say, PM uses 28 February. When PM is sending changes to a Google or Apple account, a new person can be added to it with the In Google Contacts or In iCloud Contacts box: ticked the first time, then as you last left it. Nothing is saved until you press Save. If this person changed somewhere else while you were editing, PM keeps what you typed, says so, and lets you load their latest details instead.",
+  },
+  "people-relation": {
+    title: "Relation to you",
+    body: "What someone is to you: Mum, Friend, Colleague or your own word, as many as fit. It shows under their name, the People list filters by it, and searching for one finds them. It is kept in PM only: Google and Apple aren't told, and an exported file leaves it out. Their relations is something else: who they are related to, by name.",
+  },
+  "people-social": {
+    title: "Social profiles",
+    body: "Instagram, LinkedIn, Facebook and WhatsApp take a username, with or without the @, or a profile link you paste. PM shows the username and opens the profile. For a company on LinkedIn, write company/ before its name. WhatsApp takes a phone number too: type it, or press Use beside a number they already have. WhatsApp is still bringing usernames in, so a username's link may not work for everyone yet. Anything PM can't read as a username or that network's own link stays as the text you typed, and is not made into a link. Every one is optional. They travel to Google and Apple contacts and into vCard files as profile links under the network's name.",
   },
   "people-phone": {
     title: "A phone number's country",
     body: "The button beside a phone number shows its country, like GB +44. A new number starts with the country of your time zone, and the button opens a list of countries by name with their calling codes, because several countries share +1 and +7. The number lays itself out as you type, and when you save, it is kept in its international form, so 020 7946 0000 becomes +44 20 7946 0000. Start a number with a plus and the country follows it. Short numbers like 999, codes like *123 and anything PM can't read are saved exactly as typed, an extension such as ext. 12 is kept, and PM never refuses a number. A number saved earlier stays as it is until you change it or pick a country for it. Search finds a saved number typed either way.",
   },
   "people-address": {
-    title: "Finding an address",
-    body: "Find, beside an address or a place, looks up real places in OpenStreetMap and shows up to six under the box: the name and street on one line, the town, region and country on the next. Pick one and PM fills in the street, town, postcode and country, writes the address the way that country does, and keeps its position on the map and how exact it is: the building, the street, the town and so on. The first time on this computer, PM says what Find sends and to whom, and asks. It sends only what is in that box, never while you type, and never anything else about the person. Flat, floor or unit is its own box: type it before or after Find and it stays. On an address PM only has as plain text, one you typed without picking a match, a flat is just a line in that text, so it does not come back into the box when you reopen the address. In an address box Enter presses Find and Shift+Enter starts a new line. Edit the address text yourself and the pin goes, because it was for the old words. On a saved address, Find on map pins it without changing it, or Use this address writes the match into it. A pin stays in PM and is never sent to Google or Apple. Turn Find off, or point it at your own server, in Settings under Connectors.",
-  },
-  "settings-address-search": {
-    title: "Address search",
-    body: "Find in People looks addresses up in OpenStreetMap through a Photon server: komoot's free public one unless you give another address. Only when you press Find, and only after this computer has said yes, it sends the text in that one box, the language PM is in and your IP address, and nothing else. komoot publishes no terms on what it keeps, so PM can't promise that. The switch hides every Find button; addresses and the flat box then work as plain text. A server of your own may use https if it is public, or http if it is on this computer or a private network. The yes is for the server that was set when you gave it: change the address and Find asks again. Ask me again makes the next Find explain and ask once more.",
+    title: "An address",
+    body: "Type the address as you would write it. PM looks nothing up online. Flat, floor or unit is its own box. On an address PM only has as plain text, a flat is just a line in that text, so it does not come back into the box when you reopen the address. Some addresses saved earlier have a pin on the map, shown as how exact it is, such as Pinned to the building. Edit the address text yourself and the pin goes, because it was for the old words. A pin stays in PM and is never sent to Google or Apple.",
   },
   "people-labels": {
     title: "Labels",
@@ -78,7 +86,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "people-export": {
     title: "Exporting people",
-    body: "Export writes people to a vCard file (.vcf) you can open in any address book or phone. Use it from the header for everyone, from a label for the people in it and in the labels under it, or from the selection bar for the people you ticked. PM asks where to save the file; it never writes anywhere else. Tick Include the timeline to also get a spreadsheet file, people-timeline.csv, with one row for each person and each time you met. People in Trash are left out. A file exported from PM and imported again adds nobody twice. Copy as table, in the same menu, writes no file: it puts the people you ticked, or else the ones the list shows, on your clipboard as a table to paste into a spreadsheet, a document or a Pinboard note.",
+    body: "Export writes people to a vCard file (.vcf) you can open in any address book or phone. Use it from the header for everyone, from a label for the people in it and in the labels under it, or from the selection bar for the people you ticked. PM asks where to save the file; it never writes anywhere else. Tick Include the timeline to also get a spreadsheet file, people-timeline.csv, with one row for each person and each time you met. People in Trash are left out, and so is what each person is to you. A file exported from PM and imported again adds nobody twice. Copy as table, in the same menu, writes no file: it puts the people you ticked, or else the ones the list shows, on your clipboard as a table to paste into a spreadsheet, a document or a Pinboard note.",
   },
   "people-timeline": {
     title: "A person's timeline",
@@ -338,6 +346,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Tray / menu bar icon",
     body: "Puts a small PM icon in your system tray (Windows), menu bar (Mac) or panel (Linux). Click it — or right-click and choose 'Today's briefing' — to pop the briefing up without going to find PM's window. While this is on, closing PM's window leaves it running behind the icon instead of quitting, and 'Quit PM' moves to the icon's menu; switch it off and closing the window quits as it always has. On Linux a left click does nothing (the desktop never tells applications about it), so use the right-click menu — and the icon only appears if your desktop shows tray icons at all: KDE Plasma, XFCE, Cinnamon and MATE do, while GNOME needs its AppIndicator extension installed.",
   },
+  "settings-open-anywhere": {
+    title: "Open PM from anywhere",
+    body: "A key that brings PM up while you are in another program. You choose the key, and what it opens: PM as you left it, one of its tabs, the Calendar or today's briefing in a window of its own, or a new document. It works while PM is running, behind its tray icon as well, and it never skips a lock: a locked PM comes up on its lock screen, and what you asked for opens if you unlock it within five minutes. With a dialog open in PM, a tab or a new document doesn't replace it: PM comes up as it is, so nothing you were typing is lost. On Linux your desktop asks for the key and keeps it, if PM is installed as a package (KDE Plasma does, and GNOME should from version 48); on KDE you can also choose whether you go to the desktop PM is on or PM comes to yours. On other Linux desktops, with the AppImage, and to start PM when it isn't running, use the command shown there in your system's own shortcut settings. A few desktops only light PM up in the task bar then, instead of bringing it forward. The choice belongs to this computer and is in no backup.",
+  },
   "settings-focus": {
     title: "Focus",
     body: "What this section covers is where today's briefing shows up outside the Focus tab — pinned in the sidebar, floating inside PM, or in its own always-on-top window — plus the tray icon. The Focus tab's own controls (Split/Stacked, the Upcoming list-or-days toggle and its hours, and which panels the tab shows) live on that tab, in its header, beside the thing they change; there is nothing to mirror here. 'Reset Focus' still puts all of it back, the tab's controls included.",
@@ -403,7 +415,31 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "documents-view": {
     title: "All files, Folders or Projects",
-    body: "How the list is laid out. All files is every document in one list. Folders sorts them by where each one came from: a folder for each Google account's Drive, Shared with you, shared drives, each OneDrive, each folder PM watches on this computer, and the files you added to PM yourself, your photos, pinboard notes and chats. Inside a connected account you find the same folders as in the account itself. Projects gives each project a folder; a document in several projects is in each of their folders. Click a folder to open it, and the path at the top to go back up. The files in a folder are listed with the same columns and sorting as All files. PM remembers the layout and the folder you had open on this computer. Right-click a file (Shift+F10 on its row) for Open, Open source, Open project, Copy title and Delete…, which asks first.",
+    body: "How the list is laid out. All files is every document in one list. Folders sorts them by where each one came from: a folder for each Google account's Drive, Shared with you, shared drives, each OneDrive, each folder PM watches on this computer, the files you added, what you wrote in PM, your photos, pinboard notes and chats. Inside a connected account you find the same folders as in the account itself. Projects gives each project a folder; a document in several projects is in each of them. Click a folder to open it, and the path at the top to go back up. A folder's files have the same columns and sorting as All files. PM remembers the layout and the open folder on this computer. Right-click a file (Shift+F10 on its row) for Open, Open in the editor, Open source, Open project, Copy title and Delete…, which asks first.",
+  },
+  "documents-new": {
+    title: "New document",
+    body: "Opens a blank page to write on. Nothing is kept until you save it: Save asks for a title and a project, and from then on it's a document like any other, that search and chat can find. With a project's folder open in the Projects layout, that project is filled in for you. Ctrl K (⌘K on a Mac) has New document too, and starts it in the project you're in.",
+  },
+  "document-edit": {
+    title: "Edit",
+    body: "Opens the document's text to change it. Edit changes the document PM holds: for a file you added, that's PM's copy, and the file on your computer stays as it was. Edit a copy is there when PM shouldn't write over the text, because it came out of a PDF, a chat or a note: you can change anything, and save it as a new document. A file that lives in Google Drive, OneDrive or one of your folders is edited there, and PM picks up the change.",
+  },
+  "document-editor": {
+    title: "The document",
+    body: "Write here as you would in any document. Typing works as a shortcut too: # and a space starts a heading, - a list, [ ] a checkbox, > a quote. Tab moves a list item in, or goes to the next cell of a table; right-click a table for its rows and columns. Ctrl+Enter (⌘Enter on a Mac) ticks a checkbox. F10 goes to the buttons and Escape comes back. Hold Ctrl (⌘) and click a link to open it. Anything PM can't draw, such as a picture or a footnote, is shown as its own Markdown. What you don't touch is saved exactly as it was.",
+  },
+  "document-editor-format": {
+    title: "Formatting",
+    body: "Each button acts on the words you've selected, or on what you type next. Point at one for its name and shortcut. Table adds one with three rows and columns; in a table, the same button lists what you can do with its rows and columns. The left and right arrow keys move along the buttons, and Escape goes back to the text.",
+  },
+  "document-editor-markdown": {
+    title: "Markdown",
+    body: "Shows the document as plain text with its Markdown marks: # for a heading, ** round bold words. It's the same document either way, so you can change it here and switch back. A very long document, or one PM can't show with its formatting without changing it, is only shown like this.",
+  },
+  "document-editor-save": {
+    title: "Save and Save as",
+    body: "Save (Ctrl+S, ⌘S on a Mac) writes your changes over the document. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new document and leaves the original alone; you go on with the new one. Choose its title and project there. Leave the project empty and it's Unsorted, which puts it in Review. PM doesn't save by itself: close the document or quit PM with something unsaved and it asks first. If the document changed since you opened it, PM won't write over it: Save as keeps your version, and Reload shows the newer one and drops yours.",
   },
   "documents-review-banner": {
     title: "Documents to review",
@@ -451,11 +487,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "documents-col-created": {
     title: "Created",
-    body: "When the original file was created, as its source reported it, or Unknown. The year is left off for dates in the current year.",
+    body: "When the document was created, or Unknown. For a file on this computer PM takes the date written inside it; if there is none, it's the day this copy was put on the disk, which can be later than Updated. For a connected account it's the date the account gives. The year is left off for dates in the current year.",
   },
   "documents-col-updated": {
     title: "Updated",
-    body: "When the original file last changed, as its source reported it, or Unknown. That's about the file, not about PM; Last synced is the PM side.",
+    body: "When the file last changed, by the disk or the connected account it lives in, or Unknown. That's about the file, not about PM; Last synced is the PM side.",
   },
   "documents-col-size": {
     title: "Size",
@@ -540,7 +576,7 @@ export const HELP: Record<string, HelpEntry> = {
   // Chat
   "chat-composer": {
     title: "Message box",
-    body: "Type a question and press Enter. PM retrieves the most relevant chunks of your documents and answers from them.",
+    body: "Type a question and press Enter. PM retrieves the most relevant chunks of your documents and answers from them. Type @ to point at a project, a label or a milestone: a project brings its files and its milestones, and a milestone brings its date and how far along it is. If messages are waiting because one didn't send, Enter puts yours behind them and tries the waiting ones first.",
   },
   "chat-answer-actions": {
     title: "Copy and save an answer",
@@ -752,7 +788,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-localai-roles": {
     title: "Assign roles",
-    body: "Choose which local model each job uses. Where your Local AI row sits in each job's list is set in AI & Models: as the first row it is tried first, and the next row answers when your server can't (it isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model). Each line says what will really happen with your keys and server as they are. The On battery section is separate: it can move a job whose first row is your Local AI row onto the cloud row after it while the battery is low, and asks before it first does.",
+    body: "Choose which local model each job uses. Where your Local AI row sits in each job's list is set in AI & Models: as the first row it is tried first, and the next row answers when your server can't (it isn't reachable, a reply fails or times out before anything is shown, or a request is too long for the window the server gives the model). A background job your chat has interrupted waits for your server instead, unless you let it use the cloud in AI & Models. Each line says what will really happen with your keys and server as they are. The On battery section is separate: it can move a job whose first row is your Local AI row onto the cloud row after it while the battery is low, and asks before it first does.",
   },
   "settings-localai-power": {
     title: "On battery",
@@ -776,7 +812,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-storage": {
     title: "Storage",
-    body: "What PM keeps on this device, in two sections you can fold: Built in, which is what PM downloaded, and Mods, which is what each installed mod keeps. PM remembers which you folded.",
+    body: "What PM keeps on this device, in sections you can fold: Built in, which is what PM downloaded, and Mods, which is what each installed mod keeps. If PM has put an old vault or a copy of one aside, there is a third for those. PM remembers which you folded.",
+  },
+  "settings-storage-old-vaults": {
+    title: "Old vaults and copies",
+    body: "Vaults that PM couldn't open or put right, which made room for another one when you started fresh or left them, and copies from before a change to a vault that was interrupted. Each is in a folder of its own, with the day it was put there and the room it takes. PM never deletes one by itself, and backups and exports don't include them. 'Show in folder' shows where it is. 'Delete…' asks once, then deletes the folder with every note in it, and that can't be undone. PM won't delete one that you are using as your vault, or that it may still need to put a vault right.",
   },
   "settings-storage-builtin": {
     title: "Built in",
@@ -828,7 +868,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-connectors": {
     title: "Connectors",
-    body: "Connect external accounts so PM can find and use what's in them, grouped by provider — Google, Microsoft, Apple. A provider's sign-in is set up once at the top of its group and shared across all of that provider's services (Google: Calendar, Contacts and Drive; Microsoft: OneDrive + Outlook Calendar). Apple is linked with an app-specific password, for Calendar (read-only) and Contacts. Calendar subscriptions (iCal) need no sign-in and sit in their own section. Every connection is independently opt-in and removable, and nothing cascades or auto-enables. Credentials and tokens live only in your keychain.",
+    body: "Connect external accounts so PM can find and use what's in them, grouped by provider — Google, Microsoft, Apple. A provider's sign-in is set up once at the top of its group and shared across all of that provider's services (Google: Calendar, Contacts and Drive; Microsoft: OneDrive + Outlook Calendar). Apple is linked with an app-specific password, for Calendar (read-only) and Contacts. Calendar subscriptions (iCal) need no sign-in and sit in their own section. Every connection is made and removed on its own: connecting one service never connects another. When you connect a calendar account, all its calendars start ticked, and you untick any you don't want. Credentials and tokens live only in your keychain.",
   },
   "connectors-google-multiaccount": {
     title: "More than one Google account",
@@ -877,7 +917,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-drive-shared": {
     title: "Shared drives & scope",
-    body: "Choose what each account indexes. Your personal My Drive is indexed whole by default. Shared drives (Team Drives) are opt-in and folder-scoped by default — pick the folders you want (everything inside is indexed) or switch to the entire drive. Saving re-syncs: newly-in-scope files get indexed, and files that fall out of scope are kept findable but marked 'source missing'. Still index-only — the files stay in Drive. PM re-checks Drive when you open it and every 15 minutes after that, so files added to an indexed folder appear on their own; Sync now is there for when you don't want to wait. 'Shared with me' is the one exception — Google offers no change feed for it, so it has to be re-listed in full and that runs about once an hour instead. Under 'Shared with me', the contents of anything you've chosen are re-checked on each sync, but an item somebody shares with you later is only picked up automatically if you've chosen 'Everything' — otherwise open this list again and tick it. If someone stops sharing something, its files are kept findable and marked 'source missing' on the next sync.",
+    body: "Choose what each account indexes. Your personal My Drive is indexed whole by default. Shared drives (Team Drives) are opt-in and folder-scoped by default — pick the folders you want (everything inside is indexed) or switch to the entire drive. Saving re-syncs: newly-in-scope files get indexed, and files that fall out of scope are kept findable but marked 'source missing'. Still index-only — the files stay in Drive. PM re-checks Drive when you open it and every 15 minutes after that, so files added to an indexed folder appear on their own; Sync now is there for when you don't want to wait. 'Shared with me' is the one exception — Google offers no change feed for it, so it has to be re-listed in full and that runs about once an hour instead. Under 'Shared with me', the contents of anything you've chosen are re-checked on each sync, but an item somebody shares with you later is only picked up automatically if you've chosen 'Everything' — otherwise open this list again and tick it. If someone stops sharing something, its files are kept findable and marked 'source missing' on the next sync. A shared drive this account can't open any more keeps its row, so you can untick it; until then its files stay findable and read as unreachable, and everything else in the account syncs as usual.",
   },
   "settings-drive-report": {
     title: "Sync results",
@@ -917,7 +957,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-data": {
     title: "Your data",
-    body: "Everything you keep in PM lives in one folder, named above the buttons so you can see exactly where 'Open data folder' will take you. It holds the Markdown vault of your documents plus PM's encrypted store (settings, pinboard, projects, chats, and the search index). Your documents are stored unencrypted so any tool can read them; their at-rest protection relies on your OS full-disk encryption (BitLocker on Windows, FileVault on macOS, LUKS on Linux), so turn that on. If you have moved or joined a vault, PM also names its own settings folder on this account separately — they are genuinely two places, and backing up the wrong one is the mistake worth avoiding. 'Export' lets you choose how much to take (everything, or just your documents) and in what form: plain means readable Markdown, with PM's store still encrypted inside the archive; encrypted writes the same .pmbackup file a backup does, which needs a passphrase to open and restores anywhere.",
+    body: "Everything you keep in PM lives in one folder, named above the buttons so you can see exactly where 'Open data folder' will take you. It holds your documents and chats as Markdown files, plus PM's encrypted database (settings, pinboard, projects, chats, and the search index). On a vault that is private to this device the Markdown files are not encrypted, so any tool can read them; to protect them when the computer is off, turn on its disk encryption (BitLocker on Windows, FileVault on macOS, LUKS on Linux). A shared vault with a passphrase encrypts them too. If you have moved or joined a vault, PM also names its own settings folder on this account separately — they are genuinely two places, and backing up the wrong one is the mistake worth avoiding. 'Wipe deleted data', on unless you turn it off, writes over what you delete from PM's database. 'Export' lets you choose how much to take (everything, or just your documents) and in what form: plain means readable Markdown, with PM's store still encrypted inside the archive; encrypted writes the same .pmbackup file a backup does, which needs a passphrase to open and restores anywhere.",
   },
   // Help mode highlighted the most destructive surface in Settings and then showed nothing on hover
   // — the one place where "what does this actually do?" most deserves an answer.
@@ -927,7 +967,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-vault": {
     title: "Vault mode",
-    body: "Whether this vault is private to this device or shared. A private vault is tied to this device's keychain — zero friction, nothing to remember, and what almost everyone wants. Sharing protects it with a passphrase instead and moves it where other Windows accounts on this PC can reach it, so the same documents, chats, and projects open from each account (one writes at a time; PM hands over cleanly). The passphrase is the only way in and can't be recovered, so keep it safe. A shared vault also encrypts your Markdown at rest, and you can copy it to another machine and open it there with the same passphrase. Setting one up is Windows-only: on macOS and Linux PM can open a shared vault that already exists, but it can't discover the other accounts on the machine or grant them access, so it can't create one for you.",
+    body: "Whether this vault is private to this device or shared. A private vault is tied to this device's keychain — zero friction, nothing to remember, and what almost everyone wants. Its database is encrypted, but the Markdown files of your documents and chats are plain text that any tool can read. Sharing protects it with a passphrase instead and moves it where other Windows accounts on this PC can reach it, so the same documents, chats, and projects open from each account (one writes at a time; PM hands over cleanly). The passphrase is the only way in and can't be recovered, so keep it safe. A shared vault also encrypts your Markdown at rest, and you can copy it to another machine and open it there with the same passphrase. Setting one up is Windows-only: on macOS and Linux PM can open a shared vault that already exists, but it can't discover the other accounts on the machine or grant them access, so it can't create one for you.",
   },
   "settings-vault-share": {
     title: "Share with other accounts",
@@ -939,7 +979,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-backup": {
     title: "Encrypted backup",
-    body: "Beyond a one-off backup, PM can run them on a schedule and keep the last few for you. Scheduled backups only fire when it's safe and unobtrusive — PM unlocked and idle for a few minutes, a passphrase set, and nothing else syncing. Point it at more than one place (say a folder plus Google Drive) and each backup is packed once and copied to all of them; a destination that can't be reached right then is simply retried next run. Older backups beyond the number you keep are pruned automatically.",
+    body: "Beyond a one-off backup, PM can run them on a schedule and keep the last few for you. Scheduled backups only fire when it's safe and unobtrusive — PM unlocked and idle for a few minutes, a passphrase set, and nothing else syncing. Point it at more than one place (say a folder plus Google Drive) and each backup is packed once and copied to all of them; a destination that can't be reached right then is tried again at the next run, and a line at the top of PM says which one was missed and why. Proton Drive needs Proton's own proton-drive tool; its version shows under Proton Drive, and if it stops working while your connection is fine, get the newest one from Proton. Older backups beyond the number you keep are pruned automatically.",
   },
   "settings-backup-mod-data": {
     title: "Mods in your backups",

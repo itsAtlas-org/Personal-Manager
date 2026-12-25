@@ -31,8 +31,8 @@ import { citationTarget, linkCitations, readCitations } from "../lib/chatMarkdow
 import { saveAnswerAsNote } from "../lib/chatNote";
 import { copyViaHost, openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { chatMessageMenuItems } from "../lib/chatMessageMenu";
-import { splitMentions } from "../lib/mentions";
-import { listTags } from "../lib/ipc";
+import { normalizeTag, splitMentions } from "../lib/mentions";
+import { listMilestoneMentions, listTags } from "../lib/ipc";
 import { formatDate, shortModel } from "../lib/format";
 import {
   answerFeedback,
@@ -48,6 +48,8 @@ interface Props {
   messages: Message[];
   /** Live assistant text while a reply streams in; null when idle. */
   streaming: string | null;
+  /** What had arrived of the last reply, when it couldn't be saved (`useChatStream`'s `unsaved`). */
+  unsavedReply?: string | null;
   /** Live thinking while a reply streams (Thinking toggle). Never persisted. */
   streamingThought?: LiveThought | null;
   /** Each turn's thinking this session, keyed by assistant message id. */
@@ -99,16 +101,27 @@ function resumeMarkerDate(messages: Message[], now: number): string | null {
   return formatDate(last.created_at);
 }
 
+/** What a `@mention` can resolve to. Where a tag and a milestone share a name, the tag has it. */
+interface KnownMentions {
+  tags: readonly string[];
+  milestones: readonly string[];
+}
+
 /**
  * A user's message with the `@mentions` that RESOLVED marked.
  *
- * Only real tags are marked, and that is the whole point of showing it: it is how someone sees that
+ * Only real names are marked, and that is the whole point of showing it: it is how someone sees that
  * `@marketing` reached their Marketing files and that `@markting` did not — a pin that silently
  * matched nothing is otherwise indistinguishable from one that worked. A message with no resolved
  * mentions renders as one plain string, exactly as before.
  */
-function MentionText({ text, known }: { text: string; known?: readonly string[] }) {
-  const segments = useMemo(() => splitMentions(text, known ?? []), [text, known]);
+function MentionText({ text, known }: { text: string; known?: KnownMentions }) {
+  // The tags go last: a later name wins the same spelling.
+  const segments = useMemo(
+    () => splitMentions(text, [...(known?.milestones ?? []), ...(known?.tags ?? [])]),
+    [text, known],
+  );
+  const tags = useMemo(() => new Set(known?.tags.map(normalizeTag)), [known]);
   if (segments.length === 1 && !segments[0].tag) return <>{text}</>;
   return (
     <>
@@ -117,7 +130,11 @@ function MentionText({ text, known }: { text: string; known?: readonly string[] 
           <span
             key={i}
             className="rounded-[var(--radius-sm)] bg-[color-mix(in_oklab,currentColor_18%,transparent)] px-1 font-medium"
-            title={`Pinned ${seg.tag} for this message — it also searched that tag's documents`}
+            title={
+              tags.has(normalizeTag(seg.tag))
+                ? `Pinned ${seg.tag} for this message — it also searched that tag's documents`
+                : `Gave PM the milestone "${seg.tag}" with this message`
+            }
           >
             {seg.text}
           </span>
@@ -146,7 +163,7 @@ function Bubble({
   markdown?: boolean;
   /** Tag names that exist, so a `@mention` that actually resolved can be marked (#276). Only the
    *  user's own turns are checked; the model does not pin tags. */
-  knownTags?: readonly string[];
+  knownTags?: KnownMentions;
 }) {
   const isUser = role === "user";
   // A streaming reply sets `content` to the whole accumulated answer on EVERY token, and a Markdown
@@ -477,15 +494,13 @@ function useSaveAnswer(message: Message) {
   return { state, save };
 }
 
-function SaveAsNoteButton({
-  state,
-  save,
-  message,
-}: {
-  state: NoteState;
-  save: () => void;
-  message: Message;
-}) {
+const QUIET_ACTION =
+  "min-h-6 min-w-6 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-ink4 transition-colors hover:text-ink2 disabled:cursor-default disabled:hover:text-ink4 motion-reduce:transition-none";
+
+/** Copy sits under an answer because a message bubble can't take focus: the right-click menu has a Copy
+ *  too, but that one is a shortcut to this button, not the only way to it. The label says "answer" so a
+ *  list of buttons isn't a column of bare "Copy"s; min-h-6 is the 24px target. */
+function CopyAnswerButton({ text }: { text: string }) {
   // The host speaks "Answer copied" through its live region; sighted users get the label flip for a
   // moment too, so a copy is never silent on screen.
   const [copied, setCopied] = useState(false);
@@ -495,9 +510,30 @@ function SaveAsNoteButton({
     return () => clearTimeout(t);
   }, [copied]);
   const copy = () => {
-    copyViaHost(message.content, "Answer copied");
+    copyViaHost(text, "Answer copied");
     setCopied(true);
   };
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      aria-label={copied ? undefined : "Copy answer"}
+      className={QUIET_ACTION}
+    >
+      {copied ? "Copied ✓" : "Copy"}
+    </button>
+  );
+}
+
+function SaveAsNoteButton({
+  state,
+  save,
+  message,
+}: {
+  state: NoteState;
+  save: () => void;
+  message: Message;
+}) {
   const label =
     state === "saving"
       ? "Saving…"
@@ -506,8 +542,6 @@ function SaveAsNoteButton({
         : state === "error"
           ? "Couldn't save — retry"
           : "Save as note";
-  const quiet =
-    "min-h-6 min-w-6 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-ink4 transition-colors hover:text-ink2 disabled:cursor-default disabled:hover:text-ink4 motion-reduce:transition-none";
   // Said aloud whichever way the save ran: from the answer's menu, focus goes back to wherever the
   // menu was opened from, so the button's own "Saved" label is never read out.
   const said =
@@ -517,22 +551,12 @@ function SaveAsNoteButton({
       <span role="status" className="sr-only">
         {said}
       </span>
-      {/* Copy sits here because a message bubble can't take focus: the right-click menu has a Copy
-          too, but that one is a shortcut to this button, not the only way to it. The label says
-          "answer" so a list of buttons isn't a column of bare "Copy"s; min-h-6 is the 24px target. */}
-      <button
-        type="button"
-        onClick={copy}
-        aria-label={copied ? undefined : "Copy answer"}
-        className={quiet}
-      >
-        {copied ? "Copied ✓" : "Copy"}
-      </button>
+      <CopyAnswerButton text={message.content} />
       <button
         type="button"
         onClick={save}
         disabled={state === "saving" || state === "saved"}
-        className={quiet}
+        className={QUIET_ACTION}
       >
         {label}
       </button>
@@ -675,7 +699,7 @@ const MessageBlock = memo(function MessageBlock({
   onOpenChatCitation?: (conversationId: number, turnId: number | null) => void;
   highlight?: boolean;
   registerBlock: (id: number, el: HTMLDivElement | null) => void;
-  knownTags?: readonly string[];
+  knownTags?: KnownMentions;
 }) {
   const { atLeast } = useDepth();
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
@@ -785,6 +809,7 @@ const MessageBlock = memo(function MessageBlock({
 export function ChatView({
   messages,
   streaming,
+  unsavedReply,
   streamingThought,
   thoughts,
   onLiveFold,
@@ -808,21 +833,36 @@ export function ChatView({
   // turn id, so re-clicking the *same* citation (fresh nonce) re-fires while streaming replies don't.
   const lastNonceRef = useRef<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  // Tag names that exist, so a `@mention` in a past turn can be shown as having resolved (#276).
-  // Fetched once per mount and only ever used for display — a chat whose tags fail to load renders
-  // its messages exactly as it did before the feature.
-  const [knownTags, setKnownTags] = useState<string[]>([]);
+  // Tag and milestone names that exist, so a `@mention` in a past turn can be shown as having
+  // resolved (#276). Only ever used for display — a chat whose names fail to load renders its
+  // messages exactly as it did before the feature. A milestone since renamed or deleted just reads as
+  // the words that were typed.
+  const [knownTags, setKnownTags] = useState<KnownMentions>({ tags: [], milestones: [] });
+  // Read on mount and again for each new message with an `@`: the composer offers what was added
+  // beside an open chat, so the sent message has to know it too.
+  const lastMentioning = messages.reduce<number | null>(
+    (id, m) => (m.role === "user" && m.content.includes("@") ? m.id : id),
+    null,
+  );
   useEffect(() => {
     let live = true;
     listTags()
       .then((t) => {
-        if (live) setKnownTags(t.map((x) => x.name));
+        if (live) setKnownTags((k) => ({ ...k, tags: t.map((x) => x.name) }));
+      })
+      .catch(() => {});
+    listMilestoneMentions()
+      .then((m) => {
+        // A hand-typed title or `title (project)` reaches a milestone too, and a name the menu
+        // inserted last week may not be the one it would insert now.
+        const names = m.flatMap((x) => [x.title, x.name, x.qualified]);
+        if (live) setKnownTags((k) => ({ ...k, milestones: names }));
       })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, []);
+  }, [lastMentioning]);
 
   // Stable callbacks so memoised MessageBlocks don't re-render every streaming token (F-50). The
   // citation handler reads the latest prop through a ref, so it stays referentially stable even if the
@@ -928,6 +968,26 @@ export function ChatView({
             {!(streamingThought && streaming === "") && (
               <Bubble role="assistant" content={streaming} markdown />
             )}
+          </div>
+        )}
+        {streaming === null && unsavedReply && (
+          <div
+            className="flex flex-col gap-1.5"
+            // As a saved answer's, with Copy alone: there is nothing kept to rate or make a note of.
+            onContextMenu={(e) => {
+              if (!wantsAppMenu(e)) return;
+              const items = chatMessageMenuItems(unsavedReply, {});
+              openContextMenu(e, "Answer", items, { withFallback: true });
+            }}
+          >
+            <Bubble role="assistant" content={unsavedReply} markdown />
+            <div className="flex items-center justify-between gap-3">
+              <p role="status" className="px-1 text-xs font-medium text-st-due">
+                Not saved. Copy this reply if you want to keep it: it goes when you send the next
+                message or close PM.
+              </p>
+              <CopyAnswerButton text={unsavedReply} />
+            </div>
           </div>
         )}
         <StreamAnnouncer streaming={streaming} />

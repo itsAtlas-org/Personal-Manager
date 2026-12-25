@@ -17,7 +17,6 @@ import { LocalFolderConnection } from "./LocalFolderConnection";
 import { GoogleCredentialBlock } from "./GoogleCredentialBlock";
 import { MicrosoftCredentialBlock } from "./MicrosoftCredentialBlock";
 import { IcsFeedSubscription } from "./IcsFeedSubscription";
-import { AddressSearchSettings } from "./AddressSearchSettings";
 
 /**
  * The **Connectors** hub (Stage 3, §8.1) — where external accounts are connected so the Archivist
@@ -32,7 +31,7 @@ import { AddressSearchSettings } from "./AddressSearchSettings";
  * "Add another account" flow); grouping by provider gives them one obvious home.
  *
  * Calendar subscriptions (zero-auth iCal) are provider-agnostic, so they get their own section at the
- * bottom. Every connection is **independently opt-in and removable** — set up a provider's client and
+ * bottom. Every connection is **made and removed on its own** — set up a provider's client and
  * connect nothing, subscribe to a calendar URL only, connect Drive only; nothing cascades.
  */
 export function ConnectorsSettings({
@@ -49,8 +48,9 @@ export function ConnectorsSettings({
         <p>
           Connect external accounts so PM can find and use what’s in them, grouped by provider. Set
           up a provider’s sign-in once and it’s shared across that provider’s services. Every
-          connection is independently opt-in and removable — nothing cascades. Credentials and
-          tokens live only in your keychain.
+          connection is made and removed on its own. When you connect a calendar account, all its
+          calendars start ticked; untick any you don’t want. Credentials and tokens live only in
+          your keychain.
         </p>
       </SectionInfo>
 
@@ -62,7 +62,6 @@ export function ConnectorsSettings({
       <MicrosoftProvider />
       <AppleProvider />
       <ThisDevice />
-      <AddressSearch />
       <CalendarSubscriptions />
     </div>
   );
@@ -156,7 +155,7 @@ function GoogleProvider() {
     <ConnectorGroup
       title="Google"
       id={CONNECTOR_ANCHORS.google}
-      blurb="One sign-in powers Calendar, Contacts and Drive (Gmail later). Set it up once below; each calendar and account stays independently opt-in."
+      blurb="One sign-in powers Calendar, Contacts and Drive (Gmail later). Set it up once below; each account and service is connected separately."
     >
       <GoogleCredentialBlock configured={configured} onChange={onClientChange} />
       {configured && <GoogleMultiAccountHelp />}
@@ -247,16 +246,6 @@ function AppleProvider() {
       <IcsFeedSubscription provider="apple" />
       <Divider />
       <ComingSoonRow name="iCloud Drive" detail="Apple — coming later." />
-    </ConnectorGroup>
-  );
-}
-
-/** The **Address search** group: what Find in People sends, to whom, and the switch that hides it.
- *  Belongs to no provider account (OpenStreetMap through a Photon server, no sign-in or key). */
-function AddressSearch() {
-  return (
-    <ConnectorGroup title="Address search" id={CONNECTOR_ANCHORS.addressSearch}>
-      <AddressSearchSettings />
     </ConnectorGroup>
   );
 }

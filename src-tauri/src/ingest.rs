@@ -19,14 +19,19 @@ use sha2::{Digest, Sha256};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::error::{Error, Result};
-use crate::model_gateway::ModelGateway;
+use crate::error::{at, io_at, Error, Result};
+use crate::model_gateway::{IndexEngine, ModelGateway};
 use crate::photos::{self, PhotoRecord, PhotoSourceType};
 use crate::registry::{self, ModelEntry};
 use crate::splitter::{self, ChunkKind, SplitMeta, Splitter};
 use crate::spreadsheets::{self, SpreadsheetRecord};
+use crate::vault::hold::{HeldFor, VaultHold};
 use crate::vault::MarkdownCipher;
 use crate::AppState;
+
+pub mod edit;
+#[cfg(test)]
+mod key_change_tests;
 
 /// Extensions MarkItDown handles well. Anything else is skipped (still findable
 /// on disk, just not ingested). Lower-case, no dot. Spreadsheet types (`xlsx`/`csv`) are
@@ -47,6 +52,23 @@ const SUPPORTED: &[&str] = &[
 /// the `photos` row in the first place. One list, not two — an extension added here must widen both
 /// sides together or the reader would refuse a type ingest happily accepts.
 pub(crate) const PHOTO_EXTS: &[&str] = &["jpg", "jpeg", "png", "webp", "heic"];
+
+/// Whether a file's name says it is a photo PM reads when it is handed one.
+pub(crate) fn is_photo_name(name: &str) -> bool {
+    extension(Path::new(name)).is_some_and(|e| PHOTO_EXTS.contains(&e.as_str()))
+}
+
+/// Why a sync left out a file it found no text in. PM reads photos, but only the ones handed to it
+/// ([`ingest_photo`]): a connected account or a watched folder is read for text alone, and calling a
+/// photo there "unsupported" sent people looking for a fault in the picture.
+pub(crate) fn no_text_reason(name: &str) -> &'static str {
+    if is_photo_name(name) {
+        "PM doesn't read photos in connected accounts or watched folders. Add the photo to PM \
+         yourself to have it read"
+    } else {
+        "No text found in it. It may be empty, too large, or a kind of file PM can't read"
+    }
+}
 
 /// Spreadsheet extensions routed to the dedicated spreadsheet processor ([`ingest_spreadsheet`])
 /// instead of MarkItDown — the sidecar parses them values-only into a metadata chunk + self-describing
@@ -405,9 +427,9 @@ pub fn run(
     )
     .with_embed_batch(embed_batch);
 
-    // The vault's Markdown dir + cipher for this whole run (they don't change mid-run).
-    // Snapshotting up front means we never hold the vault lock across a sidecar call.
-    let (vault, cipher) = state.markdown_io()?;
+    // For the whole run: the vault's Markdown dir + cipher stay what they are until the last file is in,
+    // and a change of the vault's key or place is turned away meanwhile.
+    let hold = state.hold_vault(HeldFor::Import)?;
     let (files, unreadable) = collect_files(&inputs);
     let _ = on_event.send(IngestEvent::Counted { total: files.len() });
 
@@ -423,7 +445,7 @@ pub fn run(
             name,
         });
 
-        match ingest_one(&state, &gateway, &vault, &cipher, &path, opts) {
+        match ingest_one(&hold, &gateway, &path, opts) {
             Ok(Outcome::Indexed { document, warning }) => {
                 ingested += 1;
                 // The same arrival the connectors announce, for the drag-and-drop path. The channel
@@ -498,23 +520,26 @@ enum Outcome {
     Skipped(String),
 }
 
+/// Everything that adds a file takes the hold rather than a folder and a cipher, so neither can be older
+/// than it. In a run over many, a file whose turn comes after the vault has been closed isn't converted
+/// first to find that out.
 fn ingest_one(
-    state: &AppState,
+    hold: &VaultHold<'_>,
     gateway: &ModelGateway<'_>,
-    vault: &Path,
-    cipher: &MarkdownCipher,
     path: &Path,
     opts: IngestOpts,
 ) -> Result<Outcome> {
+    hold.check_open()?;
+    let state = hold.state;
     let ext = extension(path);
     // Images go through the photo pipeline (OCR + EXIF + a `photos` row), not MarkItDown.
     if matches!(&ext, Some(e) if PHOTO_EXTS.contains(&e.as_str())) {
-        return ingest_photo(state, gateway, vault, cipher, path, ext.as_deref(), opts);
+        return ingest_photo(hold, gateway, path, ext.as_deref(), opts);
     }
     // Spreadsheets go through the dedicated processor (values-only parse + a `spreadsheets` row + the
     // synthetic sheet body), not MarkItDown — same bypass shape as photos.
     if matches!(&ext, Some(e) if SPREADSHEET_EXTS.contains(&e.as_str())) {
-        return ingest_spreadsheet(state, gateway, vault, cipher, path, ext.as_deref());
+        return ingest_spreadsheet(hold, gateway, path, ext.as_deref());
     }
     match &ext {
         Some(e) if SUPPORTED.contains(&e.as_str()) => {}
@@ -556,19 +581,76 @@ fn ingest_one(
         (created_at, ingested_at)
     };
 
-    let chunks = split_document(gateway, &markdown, &title, &content_hash)?;
+    let source = imported_file_source(SourceMeta::default(), props, path, &created_at, byte_size);
+    let import = ImportedText {
+        source_path: path.to_string_lossy().into(),
+        ext,
+        title,
+        markdown,
+        content_hash,
+        byte_size,
+        created_at,
+        ingested_at,
+        source,
+    };
+    let document = write_and_index_import(hold, gateway, import)?;
+    Ok(Outcome::Indexed {
+        document,
+        warning: None,
+    })
+}
+
+/// A file somebody added, once it has been turned into Markdown and found to be new.
+struct ImportedText {
+    source_path: String,
+    ext: Option<String>,
+    title: String,
+    /// Trimmed, and not empty.
+    markdown: String,
+    /// `markdown`'s.
+    content_hash: String,
+    byte_size: Option<i64>,
+    created_at: String,
+    ingested_at: String,
+    source: SourceMeta,
+}
+
+/// Embed an imported file's text, write its vault file, then its rows: [`ingest_one`] from the point
+/// where nothing more is asked of the sidecar but the embedding. Over an [`IndexEngine`], so the tests
+/// import a file with this very code.
+fn write_and_index_import(
+    hold: &VaultHold<'_>,
+    engine: &impl IndexEngine,
+    import: ImportedText,
+) -> Result<Document> {
+    let (state, vault, cipher) = (hold.state, &hold.vault, &hold.cipher);
+    let ImportedText {
+        source_path,
+        ext,
+        title,
+        markdown,
+        content_hash,
+        byte_size,
+        created_at,
+        ingested_at,
+        source,
+    } = import;
+    let chunks = split_document(engine, &markdown, &title, &content_hash)?;
     let texts = leaf_embed_texts(&chunks);
-    let embeddings = gateway.embed_documents(&texts)?;
-    check_embeddings(&embeddings, texts.len(), gateway.embedder().dimension)?;
+    let embeddings = engine.embed_documents(&texts)?;
+    check_embeddings(&embeddings, texts.len(), engine.embedder().dimension)?;
 
     // Write the vault file (source of truth) before indexing. A freshly ingested
     // document enters the review queue: project Unsorted, no tags/importance,
     // `reviewed = false`, and `last_activity` seeded from ingest time. The on-disk
     // name (and whether the bytes are ciphertext) follows the vault's policy.
-    let vault_name = cipher.on_disk_name(&vault_filename(&title, &content_hash));
+    let vault_name = {
+        let conn = state.conn()?;
+        free_import_name(&conn, vault, cipher, &title, &content_hash)?
+    };
     let front = Frontmatter {
         title: &title,
-        source_path: &path.to_string_lossy(),
+        source_path: &source_path,
         ext: ext.as_deref(),
         content_hash: &content_hash,
         created_at: &created_at,
@@ -588,9 +670,8 @@ fn ingest_one(
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &markdown))?;
 
-    let source = imported_file_source(SourceMeta::default(), props, path, &created_at, byte_size);
     let meta = DocMeta {
-        source_path: Some(path.to_string_lossy().into()),
+        source_path: Some(source_path),
         vault_path: vault_name,
         title,
         content_hash,
@@ -606,12 +687,7 @@ fn ingest_one(
         reviewed: false,
         source,
     };
-    let document =
-        index_fresh_document(state, &vault_file, &meta, &chunks, &embeddings, None, None)?;
-    Ok(Outcome::Indexed {
-        document,
-        warning: None,
-    })
+    index_fresh_document(state, &vault_file, &meta, &chunks, &embeddings, None, None)
 }
 
 /// The source facts of a file the user handed PM directly — a drag-and-drop or folder import (#709).
@@ -666,14 +742,13 @@ fn file_birth_time(path: &Path) -> Option<String> {
 /// re-indexing). On the fresh path that copy happens **after** the index commits and cannot fail the
 /// import; see the comment at the call.
 fn ingest_photo(
-    state: &AppState,
+    hold: &VaultHold<'_>,
     gateway: &ModelGateway<'_>,
-    vault: &Path,
-    cipher: &MarkdownCipher,
     path: &Path,
     ext: Option<&str>,
     opts: IngestOpts,
 ) -> Result<Outcome> {
+    let (state, vault, cipher) = (hold.state, &hold.vault, &hold.cipher);
     // The image bytes are read once: they are the identity hash, the dedupe key, and (if opted in)
     // what gets copied into the vault.
     let bytes = std::fs::read(path)?;
@@ -909,13 +984,12 @@ fn join_warnings(parts: impl IntoIterator<Item = Option<String>>) -> Option<Stri
 /// spreadsheet (and its `spreadsheets` satellite row, via the frontmatter block) without re-parsing the
 /// original file. `content_hash` is the hash of the synthetic body, so an edited re-drop re-ingests.
 fn ingest_spreadsheet(
-    state: &AppState,
+    hold: &VaultHold<'_>,
     gateway: &ModelGateway<'_>,
-    vault: &Path,
-    cipher: &MarkdownCipher,
     path: &Path,
     ext: Option<&str>,
 ) -> Result<Outcome> {
+    let (state, vault, cipher) = (hold.state, &hold.vault, &hold.cipher);
     // Parse values-only in the sidecar (no DB lock held), then shape to Markdown Rust-side.
     let sheets = state.sidecar.analyze_spreadsheet(path, ext.unwrap_or(""))?;
     // A workbook is an OOXML container like any other, so it states an author too (#709). A .csv
@@ -1031,16 +1105,14 @@ fn ingest_spreadsheet(
 ///    the still-present source as already-imported ([`crate::drive::read_item_state`]) and no-ops.
 /// 2. The source is **stripped from the encrypted manifest** ([`crate::index_only::forget_source`]) so
 ///    `merged_manifest`'s DB-∪-file union can't resurrect it as an index-only pointer.
-#[allow(clippy::too_many_arguments)]
-pub fn promote_spreadsheet(
-    state: &AppState,
+pub(crate) fn promote_spreadsheet(
+    hold: &VaultHold<'_>,
     gateway: &ModelGateway<'_>,
-    vault: &Path,
-    cipher: &MarkdownCipher,
     doc_id: i64,
     path: &Path,
     ext: Option<&str>,
 ) -> Result<Document> {
+    let (state, vault, cipher) = (hold.state, &hold.vault, &hold.cipher);
     // 1. Read the existing row's identity + classification (short lock). Promotion is only valid on an
     //    index-only document that still carries a source pointer.
     #[allow(clippy::type_complexity)]
@@ -1375,18 +1447,16 @@ fn refuse_foreign_note_file(
     ))
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn ingest_note_document(
-    state: &AppState,
+pub(crate) fn ingest_note_document(
+    hold: &VaultHold<'_>,
     gateway: &ModelGateway<'_>,
-    vault: &Path,
-    cipher: &MarkdownCipher,
     namespace: &crate::notes::Namespace,
     arrival: crate::notes::Arrival,
     key: &str,
     title: &str,
     body: &str,
 ) -> Result<Document> {
+    let (state, vault, cipher) = (hold.state, &hold.vault, &hold.cipher);
     // The note is named by its key (a pinboard widget id, or a mod's own), which arrives over IPC,
     // so the key is checked before anything else: it used to be checked only after the body had
     // been chunked and embedded, so a refused id (Chat's old `chat:<id>`) paid for a full embed and
@@ -2024,7 +2094,8 @@ pub fn rebuild(
         }
         crate::db::ensure_vec_dim(&conn, embedder.dimension)?;
     }
-    let (vault, cipher) = state.markdown_io()?;
+    // Nothing changes the vault's key or place during a Rebuild: a change takes the flag this one holds.
+    let (vault, cipher) = state.markdown_io_to_read()?;
     // Collect the vault-markdown files up front so we know the total before the loop — the UI
     // shows a determinate bar from this count. Accept both plaintext (`.md`) and encrypted
     // (`.md.pmenc`) files; the cipher decides per file how to read them (read-by-magic). An
@@ -2167,7 +2238,7 @@ pub fn rebuild(
 
 fn rebuild_one(
     state: &AppState,
-    gateway: &ModelGateway<'_>,
+    gateway: &impl IndexEngine,
     cipher: &MarkdownCipher,
     vault_file: &Path,
     // The file's path relative to the vault root, `/`-separated — what `documents.vault_path`
@@ -2225,12 +2296,15 @@ fn rebuild_one(
         .get("project")
         .cloned()
         .unwrap_or_else(|| "Unsorted".into());
+    // The header always writes these two lines, blank when the document has neither, so blank reads
+    // back as "none": the row a note or a document written in PM was given in the first place.
+    let stated = |key: &str| fields.get(key).filter(|v| !v.is_empty()).cloned();
     let meta = DocMeta {
-        source_path: fields.get("source_path").cloned(),
+        source_path: stated("source_path"),
         vault_path: vault_rel.to_string(),
         title,
         content_hash,
-        ext: fields.get("ext").cloned(),
+        ext: stated("ext"),
         byte_size: None,
         created_at: fields.get("created_at").cloned(),
         linked_projects: linked_projects_from_fields(&fields, &project),
@@ -4556,18 +4630,16 @@ fn rel_with_name(rel: &str, name: &str) -> String {
 /// to be, because the state the user is left in is the same. [`crate::vault::migrate::recover`] runs
 /// at LAUNCH only, so an `Err` out of [`convert_vault_files`] rolls nothing back in-process: the DB
 /// has already been re-keyed (`migrate.rs`, `db::rekey`) and the vault has not, and the journal's
-/// backup is only restored on the next start. Without the restart sentence the user is sitting on a
-/// database under the new key and a vault under the old one, with nothing on screen explaining why
-/// their notes stopped opening.
+/// backup is only restored on the next start. `vault::migrate::change_in_place` adds the sentence that
+/// says so (restart PM now), to this refusal as to every other failure.
 ///
 /// Refusing is the trade this batch takes deliberately: a refusal is retryable, an orphaned file
 /// under a discarded key is not.
 fn rekey_refusal(detail: String) -> Error {
     Error::Other(format!(
         "The key change was stopped because {detail}. Re-encoding the rest would leave those files \
-         encrypted under the old key for good, so PM stopped instead. Restart PM before using the \
-         vault — the change is only rolled back on the next launch — then try again once the vault \
-         folder is readable."
+         encrypted under the old key for good, so PM stopped instead. You can try again once the \
+         vault folder is readable."
     ))
 }
 
@@ -4614,7 +4686,7 @@ pub(crate) fn convert_markdown(
     for file in files {
         let old_name = file_name(&file.path);
         let new_name = write_with.on_disk_name(&MarkdownCipher::logical_name(&old_name));
-        let raw = std::fs::read(&file.path)?;
+        let raw = std::fs::read(&file.path).map_err(io_at("read a document", &file.path))?;
         // Already in the exact target form? Nothing to do (idempotent). "Exact" means the
         // same name, the same encryption state, AND the same key — a passphrase change
         // keeps the name but moves the subkey, so those files must still be re-encoded.
@@ -4629,9 +4701,13 @@ pub(crate) fn convert_markdown(
         // The AAD binds the file NAME only (`MarkdownCipher::aad_stem`), so which folder a file
         // sits in never enters the ciphertext.
         let parent = file.path.parent().unwrap_or(dir);
-        write_with.write_to(&parent.join(&new_name), &content)?;
+        let path = parent.join(&new_name);
+        write_with
+            .write_to(&path, &content)
+            .map_err(at("write a document", &path))?;
         if new_name != old_name {
-            std::fs::remove_file(&file.path)?;
+            std::fs::remove_file(&file.path)
+                .map_err(io_at("remove a document's old file", &file.path))?;
             let new_rel = rel_with_name(&file.rel, &new_name);
             conn.execute(
                 "UPDATE documents SET vault_path = ?1 WHERE vault_path = ?2",
@@ -4662,6 +4738,8 @@ pub(crate) fn convert_vault_files(
     read_with: &MarkdownCipher,
     write_with: &MarkdownCipher,
 ) -> Result<usize> {
+    // Nothing is said to be converted before the caller's next journal write.
+    let _folders = crate::vault::FolderSync::once_at_the_end();
     let documents = convert_markdown(conn, dir, read_with, write_with)?;
     let originals = convert_photo_originals(dir, read_with, write_with)?;
     Ok(documents + originals)
@@ -4741,7 +4819,7 @@ pub(crate) fn convert_photo_originals(
                 )))
             }
         }
-        let raw = std::fs::read(&path)?;
+        let raw = std::fs::read(&path).map_err(io_at("read a saved photo", &path))?;
         // "Already in the exact target form" minus the name (see above): the same encryption state
         // AND the same key — a passphrase change keeps both the name and the state but moves the
         // subkey, which is precisely the case this function exists for.
@@ -4751,7 +4829,9 @@ pub(crate) fn convert_photo_originals(
             continue;
         }
         let plain = read_with.decode_bytes(raw, &path)?;
-        write_with.write_bytes_to(&path, &plain)?;
+        write_with
+            .write_bytes_to(&path, &plain)
+            .map_err(at("write a saved photo", &path))?;
         changed += 1;
     }
     Ok(changed)
@@ -4900,6 +4980,52 @@ fn vault_filename(title: &str, content_hash: &str) -> String {
     format!("{slug}-{short}.md")
 }
 
+/// The on-disk name an imported document's vault file takes: [`vault_filename`], or that name with a
+/// number after it while another document has it.
+///
+/// The name carries the hash of the text the file was imported with, and used to be free whenever that
+/// text was new to PM. An edit breaks that: the document keeps its file and its name while its text
+/// (and hash) move on, so importing the ORIGINAL file again finds no such text and asks for a name the
+/// edited document is still using. Writing there would replace the person's edits, and the failed
+/// insert after it would then remove the file. A name counts as taken when a row has it, or when a file
+/// is there that isn't this very text (PM's own leftover of an import that died before its row is, and
+/// is replaced as it always was).
+fn free_import_name(
+    conn: &Connection,
+    vault: &Path,
+    cipher: &MarkdownCipher,
+    title: &str,
+    content_hash: &str,
+) -> Result<String> {
+    let first = vault_filename(title, content_hash);
+    let stem = first.strip_suffix(".md").unwrap_or(&first).to_string();
+    let mut n = 1usize;
+    loop {
+        let name = cipher.on_disk_name(&match n {
+            1 => first.clone(),
+            n => format!("{stem}-{n}.md"),
+        });
+        let owned: bool = conn
+            .query_row(
+                "SELECT 1 FROM documents WHERE vault_path = ?1",
+                params![name],
+                |_| Ok(()),
+            )
+            .optional_exists()?;
+        let file = vault.join(&name);
+        // `symlink_metadata`, so a dangling link counts as a file, as it does for a note.
+        let holds_another_text = std::fs::symlink_metadata(&file).is_ok()
+            && !cipher.read(&file).is_ok_and(|raw| {
+                parse_frontmatter(&raw)
+                    .is_some_and(|(_, body)| hex_digest(body.trim().as_bytes()) == content_hash)
+            });
+        if !owned && !holds_another_text {
+            return Ok(name);
+        }
+        n += 1;
+    }
+}
+
 pub(crate) fn hex_digest(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
@@ -5006,6 +5132,22 @@ impl OptionalExists for std::result::Result<(), rusqlite::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_photo_left_out_of_a_sync_is_not_called_unsupported() {
+        for photo in ["shot.png", "Holiday.JPG", "a.b.heic"] {
+            assert!(
+                no_text_reason(photo).contains("doesn't read photos in"),
+                "{photo}"
+            );
+        }
+        for other in ["notes.txt", "scan.tiff", "no extension", ""] {
+            assert!(
+                no_text_reason(other).starts_with("No text found"),
+                "{other}"
+            );
+        }
+    }
 
     #[test]
     fn note_ids_from_the_pinboard_and_chat_are_accepted() {
@@ -5522,11 +5664,7 @@ mod tests {
             err.contains("could not be read"),
             "names what stopped it: {err}"
         );
-        assert!(
-            err.contains("Restart PM"),
-            "`recover` is launch-only, so without this the user sits on a re-keyed DB and an \
-             old-key vault with no visible reason: {err}"
-        );
+        assert!(err.contains("try again"), "and what to do about it: {err}");
         // And it refused BEFORE touching a file: the readable sibling is untouched, still plaintext,
         // still under the OLD cipher — not half a vault re-encoded around the hole.
         assert_eq!(
@@ -8156,7 +8294,7 @@ mod tests {
     #[test]
     fn a_note_is_checked_against_a_foreign_file_before_anything_is_written() {
         let source = include_str!("ingest.rs");
-        let from = source.find("pub fn ingest_note_document").unwrap();
+        let from = source.find("fn ingest_note_document(").unwrap();
         let body = &source[from..];
         let body = &body[..body.find("\n}\n").unwrap()];
         let named = body

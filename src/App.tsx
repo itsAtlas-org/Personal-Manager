@@ -15,12 +15,14 @@ import { footerRow } from "./lib/directProviders";
 import { firstEditLine, upgradeChatModel } from "./lib/roleRoute";
 import { ProviderChip } from "./components/ProviderChip";
 import { ThinkingToggle } from "./components/ThinkingToggle";
+import { BackupMissedStrip } from "./components/BackupMissedStrip";
 import { FallbackStrip } from "./components/FallbackStrip";
 import { NotWorkingCard } from "./components/NotWorkingCard";
 import { useNotWorkingActions } from "./lib/useNotWorkingActions";
 import { raiseLimitSection } from "./lib/notWorking";
 import { PowerConsentStrip } from "./components/PowerConsentStrip";
 import { SignInStrip } from "./components/SignInStrip";
+import { VaultChangeFailedStrip } from "./components/VaultChange";
 import { ConversationTitle } from "./components/ConversationTitle";
 import { CommandPalette } from "./components/CommandPalette";
 import { PeopleView } from "./components/people/PeopleView";
@@ -54,6 +56,7 @@ import { SettingsPendingProvider } from "./lib/settingsPending";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { VaultCurtain } from "./components/VaultCurtain";
 import { VaultOpenError } from "./components/VaultOpenError";
+import { FreshStartStrip } from "./components/OldVaults";
 import { DeletedVaultNotice } from "./components/VaultRecovery";
 import { VaultUnlock } from "./components/VaultUnlock";
 import { WhatsNew } from "./components/WhatsNew";
@@ -65,6 +68,9 @@ import { ModPageHooksHost } from "./components/mods/ModPageHooksHost";
 import { ModTabHost } from "./components/mods/ModTabHost";
 import { BriefingProvider } from "./lib/briefing";
 import { BriefingPanel } from "./components/BriefingPanel";
+import { DocumentEditorHost } from "./components/docEditor/DocumentEditorHost";
+import { beforeLosingText, newDocument } from "./lib/docEditor/shown";
+import { openAction, useOpenRequests } from "./lib/openAnywhere";
 import { readBriefingFloat, writeBriefingFloat } from "./lib/briefingPrefs";
 import { installAxisScrollNormalizer } from "./lib/scrollAxis";
 import { useResizable } from "./lib/useResizable";
@@ -74,6 +80,7 @@ import { useSendQueue } from "./lib/useSendQueue";
 import { useProjectChat } from "./lib/useProjectChat";
 import { useLocalLlmStatus } from "./lib/useLocalLlmStatus";
 import { aiReady as deriveAiReady } from "./lib/aiGate";
+import { answering, whileAnswering } from "./lib/chatAnswering";
 import { isNewChatTrigger } from "./lib/chatSession";
 import { useUpdater } from "./lib/useUpdater";
 import { useSettingsOnRouteChange } from "./lib/useSettingsOnRouteChange";
@@ -314,7 +321,10 @@ export default function App() {
   const chat = useChatStream(() => activeIdRef.current);
   // Type-ahead (#152). Wraps `handleSend` (hoisted below) so messages typed while a reply streams
   // queue up and go one at a time — the backend's strict alternation is non-negotiable.
-  const queue = useSendQueue((text) => handleSend(text));
+  const queue = useSendQueue(
+    (text) => handleSend(text),
+    () => answering(activeIdRef.current),
+  );
 
   /** Leaving the conversation on screen: drop the in-flight stream's UI AND anything queued for it.
    *  One function rather than two calls at each site — a queued message delivered into whatever chat
@@ -392,7 +402,7 @@ export default function App() {
         ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "r");
       if (isDevBuild && reloadKey && !e.repeat && !isAnyDialogOpen() && !isTypingTarget(e.target)) {
         e.preventDefault();
-        window.location.reload();
+        beforeLosingText("restart", () => window.location.reload());
       }
     }
     window.addEventListener("keydown", onKey);
@@ -487,7 +497,8 @@ export default function App() {
         // The backend carries this rather than emitting it, because a vault that opens from a cached
         // key does so before this component exists to hear `vault://meta-warning`. Set before the
         // gates below return, so the banner still shows on a locked or faulted boot.
-        if (vs?.meta_warning) setMetaWarning(vs.meta_warning);
+        const toSay = [vs?.meta_warning, vs?.notice].filter(Boolean).join(" ");
+        if (toSay) setMetaWarning(toSay);
         // Another profile may already be the active writer of a shared vault — then this instance is
         // curtained (its store closed). That takes priority over the unlock prompt (the key is
         // cached; the vault just isn't ours to write right now).
@@ -521,19 +532,38 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once, at boot
   }, []);
 
+  // The app lock's switch is in the store, so a boot with the store closed couldn't ask: without this its
+  // lock screen never came, while PM's own half went on refusing as locked.
+  async function followAppLock() {
+    const lock = await appLockStatus().catch(() => null);
+    if (lock?.locked) setLocked(true);
+  }
+
   // Once the vault is unlocked, load what the locked boot deferred.
   async function completeUnlock() {
     setVaultNeedsUnlock(false);
     setLoading(true);
     try {
-      // The store is now open (just unlocked), so both reads are safe in one parallel batch: a
-      // vault-status failure is tolerated (null), an ai-provider-status failure surfaces via catch.
-      const [vs, status] = await Promise.all([vaultStatus().catch(() => null), aiProviderStatus()]);
+      const vs = await vaultStatus().catch(() => null);
       setVault(vs);
+      // What putting the vault right came to, if it was that.
+      if (vs?.notice) setMetaWarning([vs.meta_warning, vs.notice].filter(Boolean).join(" "));
+      // The boot effect's gates: "Try again" on a vault whose key isn't kept here ends with it locked.
+      if (vs?.fault) return;
+      if (vs?.needs_unlock) {
+        setVaultNeedsUnlock(true);
+        return;
+      }
+      // The store is open: a vault-status failure is tolerated (null), an ai-provider-status failure
+      // surfaces via catch.
+      await followAppLock();
+      const status = await aiProviderStatus();
       // The locked boot skipped this — a passphrase vault reaches its stored prefs only here.
       hydratePrefs();
       const ready = deriveAiReady(status);
       setAiReady(ready);
+      // Unlocked after a take-over: this window was ready before, so the launch's own resume is spent.
+      if (ready) void resumeRebuild().catch(() => {});
       // Passphrase-vault cold start also lands on Focus, so defer messages identically (F-09).
       if (ready) await refreshConversations(true, true);
     } catch (e) {
@@ -543,22 +573,31 @@ export default function App() {
     }
   }
 
-  // Became the active writer (baton acquired): lift the curtain and load the store-backed
-  // state it had withheld (the backend reopened the store on acquisition).
+  // Took the shared vault over (baton acquired): lift the curtain and load the store-backed state it
+  // had withheld. The backend reopened the store, unless the account that had it meanwhile changed the
+  // passphrase: then it is locked, exactly as at a launch without a key.
   async function becomeActiveWriter() {
     setLoading(true);
     try {
-      // Same parallel-batch shape as the boot effect (the two reads are independent; the store is
-      // open again on acquisition, so ai_provider_status is safe here).
-      const [writerLock, status] = await Promise.all([
+      // The boot effect's gates, in its order, before anything that needs the store.
+      const [writerLock, vs] = await Promise.all([
         vaultLockStatus().catch(() => null),
-        aiProviderStatus(),
+        vaultStatus().catch(() => null),
       ]);
+      setVault(vs);
       setVaultLock(writerLock);
+      if (writerLock && !writerLock.active) return;
+      if (vs?.fault) return;
+      setVaultNeedsUnlock(vs?.needs_unlock ?? false);
+      if (vs?.needs_unlock) return;
+      await followAppLock();
+      const status = await aiProviderStatus();
       // A curtained boot returned before the gates, so this instance may not have hydrated yet.
       hydratePrefs();
       const ready = deriveAiReady(status);
       setAiReady(ready);
+      // A Rebuild the hand-off cut off goes on now, not at the next launch. A no-op without one.
+      if (ready) void resumeRebuild().catch(() => {});
       if (ready) await refreshConversations(true);
     } catch (e) {
       chat.setError(String(e));
@@ -625,10 +664,15 @@ export default function App() {
   // While curtained, poll the lock so the holder going stale surfaces the force-take option.
   useEffect(() => {
     if (vaultLock?.active !== false) return;
+    // One question at a time: on a share that has gone, an answer can take for ever.
+    let asking = false;
     const id = setInterval(() => {
+      if (asking) return;
+      asking = true;
       vaultLockStatus()
         .then(setVaultLock)
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => (asking = false));
     }, 2500);
     return () => clearInterval(id);
   }, [vaultLock?.active]);
@@ -894,6 +938,16 @@ export default function App() {
     [],
   );
 
+  // What a key or `pm --open` asked for (#1310), collected once PM is past every gate below. As Ctrl+K,
+  // it changes nothing behind an open dialog, which would lose what that dialog holds: PM is in front,
+  // and the person is looking at what they left. What's New holds nothing to lose, and is up by itself on
+  // the first start of a new version.
+  useOpenRequests(storeOpen && aiReady && !locked && !vault?.deleted_notice, (word) => {
+    const action = isAnyDialogOpen() && !showWhatsNew ? null : openAction(word, navEntries);
+    if (action?.kind === "view") setView(action.view);
+    else if (action?.kind === "new-document") void newDocument();
+  });
+
   // The left navigation sidebar's width (fraction of the window, so it stays proportional). It's
   // drag-resizable and snap-collapsible: drag the grip to the window edge and it hides behind a slim
   // reopen tab (see useResizable + CollapseTab).
@@ -1031,20 +1085,28 @@ export default function App() {
       }
     }
 
-    const ok = await chat.send(convId, text);
+    return exchange(convId, text);
+  }
 
-    // Reload persisted state. The conversation list (titles/order) always
-    // refreshes; the messages are adopted only if the user is still here.
-    try {
-      const [msgs, convs] = await Promise.all([getMessages(convId), listConversations()]);
-      setConversations(convs);
-      if (activeIdRef.current === convId) {
-        chat.setMessages(msgs);
+  /** Send `text` in a chat and read it again once it is answered. The send queue sends nothing else
+   *  there before that is over (lib/chatAnswering), whoever asked. */
+  function exchange(convId: number, text: string): Promise<boolean> {
+    return whileAnswering(convId, async () => {
+      const ok = await chat.send(convId, text);
+
+      // Reload persisted state. The conversation list (titles/order) always
+      // refreshes; the messages are adopted only if the user is still here.
+      try {
+        const [msgs, convs] = await Promise.all([getMessages(convId), listConversations()]);
+        setConversations(convs);
+        if (activeIdRef.current === convId) {
+          chat.setMessages(msgs);
+        }
+      } catch {
+        /* keep optimistic state on reload failure */
       }
-    } catch {
-      /* keep optimistic state on reload failure */
-    }
-    return ok;
+      return ok;
+    });
   }
 
   // Route a question typed in the focus box (board card 9) to a fresh general chat and send it — that
@@ -1059,10 +1121,8 @@ export default function App() {
       setConversations((prev) => [created, ...prev]);
       leaveConversation();
       chat.setMessages([]);
-      await chat.send(created.id, text);
-      const [msgs, convs] = await Promise.all([getMessages(created.id), listConversations()]);
-      setConversations(convs);
-      if (activeIdRef.current === created.id) chat.setMessages(msgs);
+      // Not through the queue: it would wait there for another chat's answer.
+      await exchange(created.id, text);
     } catch (e) {
       chat.setError(String(e));
     }
@@ -1160,7 +1220,9 @@ export default function App() {
   // positive, honest notice + switch-to-local, ahead of the generic "couldn't open" gate
   // below (which would otherwise show the unreachable-folder story for a folder that's gone
   // for good). Only set when the folder is genuinely absent, so a live vault never hits this.
-  if (vault?.deleted_notice) {
+  // Not while a change of this account's to that vault is unfinished: the switch is refused then, and
+  // the gate below has the way out.
+  if (vault?.deleted_notice && !(vault.fault && vault.change_unfinished)) {
     return <DeletedVaultNotice notice={vault.deleted_notice} onAcknowledged={completeUnlock} />;
   }
 
@@ -1205,13 +1267,19 @@ export default function App() {
 
   if (!aiReady) {
     return (
-      <SettingsView
-        onboarding
-        onClose={async () => {
-          setAiReady(true);
-          await refreshConversations(true);
-        }}
-      />
+      <div className="flex h-full flex-col">
+        {/* Here as well: a new vault after "Start fresh" begins with this page. */}
+        <FreshStartStrip vault={vault?.fresh_start ?? null} />
+        <div className="min-h-0 flex-1">
+          <SettingsView
+            onboarding
+            onClose={async () => {
+              setAiReady(true);
+              await refreshConversations(true);
+            }}
+          />
+        </div>
+      </div>
     );
   }
 
@@ -1223,7 +1291,15 @@ export default function App() {
           sidebar panel and the floating panel can all be mounted at once, and the backend's
           regenerate command has no single-flight guard of its own. */}
       <BriefingProvider>
-        <ReaderProvider view={view} onOpenProject={openProject}>
+        <ReaderProvider
+          view={view}
+          onOpenProject={openProject}
+          onOpenPinboard={
+            isReachable(PINBOARD_VIEW, navEntries, nav, modsLoaded)
+              ? () => setView(PINBOARD_VIEW)
+              : undefined
+          }
+        >
           <div className={`flex h-full flex-col bg-bg text-ink ${helpMode ? "help-mode" : ""}`}>
             <UpdateBanner update={update} />
             {metaWarning && (
@@ -1240,6 +1316,10 @@ export default function App() {
                 </button>
               </div>
             )}
+            <FreshStartStrip vault={vault?.fresh_start ?? null} />
+            {/* A change to the vault that stopped half-way. Settings, where it was started, draws its
+                own copy while open. */}
+            {!showSettings && <VaultChangeFailedStrip />}
             {vaultFaultNotice && (
               <Callout variant="strip" size="md" className="flex items-start justify-between gap-3">
                 <span>
@@ -1256,6 +1336,9 @@ export default function App() {
             {/* The one-time On battery question (#432). App-wide, because the moment it matters is
                 whatever tab is open when the battery runs low; renders nothing until it is asked. */}
             <PowerConsentStrip status={localAi} />
+            {/* An automatic backup that didn't reach a ticked destination. Settings' Backup tab shows
+                where each one stands itself. */}
+            {!showSettings && <BackupMissedStrip onOpenBackup={() => openSettings("backup")} />}
             {/* A browser sign-in in progress, with its link for another browser. Settings shows it
                 itself while open, as its scrim covers this; renders nothing otherwise. */}
             {!showSettings && <SignInStrip />}
@@ -1483,6 +1566,7 @@ export default function App() {
                       providers={chat.providers}
                       showProvenance={!!localAi?.configured}
                       streaming={chat.streaming}
+                      unsavedReply={chat.unsavedIn(activeId)}
                       streamingThought={chat.streamingThought}
                       thoughts={chat.thoughts}
                       onLiveFold={chat.noteLiveFold}
@@ -1520,6 +1604,7 @@ export default function App() {
                       // what Enter does changes mid-answer, so the box has to say which it is.
                       disabled={queue.full}
                       busy={chat.sending}
+                      stalled={queue.stalled}
                       onSend={(text) => queue.enqueue(text)}
                       leftTools={
                         <div className="flex items-center gap-2">
@@ -1629,10 +1714,8 @@ export default function App() {
                     writeFold(connectorFoldKey("Apple"), true);
                     openSettings("connectors", CONNECTOR_ANCHORS.appleContacts);
                   }}
-                  onOpenAddressSearch={() => {
-                    writeFold(connectorFoldKey("Address search"), true);
-                    openSettings("connectors", CONNECTOR_ANCHORS.addressSearch);
-                  }}
+                  onOpenAnywhereSettings={() => openSettings("general", "sec-general-open")}
+                  onNewDocument={() => void newDocument(inProject ? selectedProject : "")}
                 />
               )}
             </div>
@@ -1643,6 +1726,10 @@ export default function App() {
                 user has switched it on. */}
 
             <BriefingPanel />
+
+            {/* The document editor's dialog, over the reader and any tab (#1135). What is typed in it
+                lives outside React, so the curtain above doesn't lose it. */}
+            <DocumentEditorHost />
 
             <HelpOverlay />
           </div>

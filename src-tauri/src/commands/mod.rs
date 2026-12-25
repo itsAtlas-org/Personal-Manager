@@ -26,6 +26,7 @@ pub(crate) mod direct_keys;
 mod export;
 mod icloud;
 mod keys;
+mod open_anywhere;
 mod organise;
 mod people;
 mod prefs;
@@ -36,7 +37,8 @@ mod spend;
 mod tasks;
 // Not re-exported: the DB-transaction ⊕ vault-file tail is machinery for the
 // modules above, never a command, and `super::vault_writes::…` is how they name it.
-mod vault_writes;
+// `pub(crate)`: a save in the document editor (`crate::ingest::edit`) ends in the same tail.
+pub(crate) mod vault_writes;
 mod vaults;
 mod windows;
 
@@ -54,6 +56,7 @@ pub use direct_keys::*;
 pub use export::*;
 pub use icloud::*;
 pub use keys::*;
+pub use open_anywhere::*;
 pub use organise::*;
 pub use people::*;
 pub use prefs::*;

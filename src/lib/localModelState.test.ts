@@ -21,6 +21,7 @@ const status = (over: Partial<LocalLlmStatus>): LocalLlmStatus => ({
   reachable: true,
   in_cooldown: false,
   cooldown_remaining_s: 0,
+  background_cooldown_remaining_s: 0,
   probed_now: true,
   chat_local_model: "gemma3:4b",
   background_local_model: "gemma3:4b",

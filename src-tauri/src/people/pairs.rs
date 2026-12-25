@@ -142,6 +142,29 @@ pub fn set(
     set_all(tx, person_id, link, &[(detail, key.map(str::to_string))])
 }
 
+/// A link's copy now has items under other keys (`moves`, old to new): the details that were those
+/// items to the link still are. The person's other links keep theirs.
+pub fn rekeyed(
+    tx: &Connection,
+    person_id: i64,
+    link: i64,
+    moves: &[(String, String)],
+) -> Result<()> {
+    require_transaction(tx)?;
+    let links = links_of(tx, person_id)?;
+    for row in rows_of(tx, person_id)? {
+        let mut keys = Pairs::read(row.stored.clone()).by_link(&links);
+        let moved = keys
+            .get(&link)
+            .and_then(|was| moves.iter().find(|(old, _)| old == was));
+        if let Some((_, new)) = moved {
+            keys.insert(link, new.clone());
+            write(tx, &row, &keys)?;
+        }
+    }
+    Ok(())
+}
+
 /// The provider has taken these details as the items with these keys: that is what they are from now on,
 /// whatever PM has made of them since, and whatever else of the person wasn't sent.
 pub fn went(tx: &Connection, person_id: i64, link: i64, items: Vec<(i64, String)>) -> Result<()> {

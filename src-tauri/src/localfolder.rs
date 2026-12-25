@@ -48,6 +48,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{Error, Result};
+use crate::vault::hold::spawn_blocking;
 use crate::{connector_sync, db, index_only, ingest, AppState};
 
 /// The `connector_sources.provider` / `.service` for a tracked local folder (the pair the v14 schema
@@ -994,11 +995,9 @@ pub fn finalize_or_flag(conn: &Connection, key: &str, failed: bool) -> Result<()
 /// summaries stay searchable offline) and drop the registry row. Mirrors a cloud `disconnect`.
 pub fn remove_folder(conn: &Connection, key: &str) -> Result<()> {
     let id = folder_source_id(key);
-    conn.execute(
-        "UPDATE documents SET source_state = 'unreachable' \
-         WHERE source_type = 'index_only' AND source_id LIKE ?1 || ':%'",
-        params![id],
-    )?;
+    // Through the places, never the document's own column: a file PM can still reach somewhere else
+    // stays reachable, and the folder coming back finds these unreachable and clears them.
+    crate::locations::set_source_state(conn, &id, index_only::SourceState::Unreachable)?;
     conn.execute("DELETE FROM connector_sources WHERE id = ?1", params![id])?;
     Ok(())
 }
@@ -1912,7 +1911,7 @@ async fn on_blocking_pool<T: Send + 'static>(
     f: impl FnOnce(&AppState) -> Result<T> + Send + 'static,
 ) -> Result<T> {
     let app = app.clone();
-    tokio::task::spawn_blocking(move || f(app.state::<AppState>().inner()))
+    spawn_blocking(move || f(app.state::<AppState>().inner()))
         .await
         .map_err(|e| Error::Other(format!("local folder task panicked: {e}")))?
 }
@@ -2057,9 +2056,9 @@ fn emit_local_run_finished(app: &AppHandle) {
 
 /// True if the running local-folder sync has been asked to stop.
 fn local_sync_cancelled(app: &AppHandle) -> bool {
-    app.state::<AppState>()
-        .local_sync_cancel
-        .load(Ordering::SeqCst)
+    let state = app.state::<AppState>();
+    // A pass whose vault has gone has nothing to do any more either.
+    state.local_sync_cancel.load(Ordering::SeqCst) || state.check_begun_here().is_err()
 }
 
 /// Record a local file that couldn't be indexed, up to the shared report cap.
@@ -2384,7 +2383,7 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
                         &mut issues,
                         &mut issues_truncated,
                         &name,
-                        "No extractable text (unsupported or empty file)",
+                        crate::ingest::no_text_reason(&name),
                     );
                 }
                 PresentOutcome::Failed(reason) => {
@@ -2452,6 +2451,7 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
     // Persist the tail of the batched manifest — reached on a normal finish AND a Stop that broke the
     // loop. A hard `?` bail earlier is covered by the flusher's Drop (bounded to < MANIFEST_FLUSH_EVERY).
     manifest_flush.flush()?;
+    connector_sync::settle_manifest(app)?;
 
     let report = LocalSyncReport {
         indexed,
@@ -2583,10 +2583,11 @@ async fn reconcile_present_file(
         let facts = local_facts_for_refresh(file, None);
         let app2 = app.clone();
         let source_id = file.source_id.clone();
-        tokio::task::spawn_blocking(move || -> Result<()> {
+        spawn_blocking(move || -> Result<()> {
             let state = app2.state::<AppState>();
             let conn = state.conn()?;
             let now = ingest::iso_now(&conn)?;
+            crate::locations::seen_at(&conn, &source_id)?;
             index_only::refresh_source_facts(&conn, &source_id, &facts, &now)?;
             Ok(())
         })
@@ -2634,7 +2635,12 @@ async fn reconcile_present_file(
         )
     });
     if needs_body {
-        let built = build_local_pointer(app, file, &hash, current_iso.clone()).await;
+        // A HEIC or a WebP is refused outright where another photo comes back empty. Both are a photo
+        // left out, not a file that couldn't be read: that keeps the whole folder marked as failed.
+        let built = match build_local_pointer(app, file, &hash, current_iso.clone()).await {
+            Err(e) if crate::cloud_sync::is_refused_photo(&path_str, &e) => Ok(None),
+            built => built,
+        };
         match body_step(built, known.is_none(), || holds_its_id(file, root)) {
             BodyStep::Done(outcome) => Ok(outcome),
             BodyStep::Apply(input) => {
@@ -2911,11 +2917,9 @@ async fn apply_local_actions_off_lock(
     fetched: Option<index_only::PointerInput>,
 ) -> Result<bool> {
     let app2 = app.clone();
-    tokio::task::spawn_blocking(move || {
-        connector_sync::apply_connector_actions(&app2, &actions, fetched)
-    })
-    .await
-    .map_err(|e| Error::Other(format!("local apply task panicked: {e}")))?
+    spawn_blocking(move || connector_sync::apply_connector_actions(&app2, &actions, fetched))
+        .await
+        .map_err(|e| Error::Other(format!("local apply task panicked: {e}")))?
 }
 
 // --- the live filesystem watcher (board card 6, PR2) -----------------------
@@ -3147,7 +3151,9 @@ pub fn spawn_local_watcher(app: AppHandle) {
             let Some((handed_over, res)) = next else {
                 return;
             };
-            process_local_watch_batch(&app, handed_over, res, &mut owed, &presence).await;
+            // The folders are looked up when the batch begins, and are of the vault that is open then.
+            let batch = process_local_watch_batch(&app, handed_over, res, &mut owed, &presence);
+            app.state::<AppState>().in_one_vault(batch).await;
             // Quiet is counted from the END of the batch, so batches that queued while it was applied
             // are taken before any walk starts.
             last_batch = Instant::now();
@@ -3769,6 +3775,34 @@ mod tests {
         // The last component is the file; a breadcrumb names the folders above it, never the file
         // whose title is already on the line above.
         assert!(!folder_trail("a/b/c.md").contains(&"c.md".to_string()));
+    }
+
+    #[test]
+    fn a_removed_folder_is_unreachable_where_its_next_walk_looks() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let sid = source_id_for("k1", "f1");
+        conn.execute(
+            "INSERT INTO documents(source_type, source_id, title, vault_path, content_hash) \
+             VALUES ('index_only', ?1, 'T', 'v/1', 'h1')",
+            params![sid],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO document_locations(document_id, source_id, source_state) \
+             VALUES (?1, ?2, 'ok')",
+            params![conn.last_insert_rowid(), sid],
+        )
+        .unwrap();
+        remove_folder(&conn, "k1").unwrap();
+        // Added again, the walk sees a file that came back, and marks it reachable.
+        let known = known_items(&conn, "k1").unwrap();
+        assert_eq!(known[&sid].source_state, "unreachable");
+        let shown: String = conn
+            .query_row("SELECT source_state FROM documents", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(shown, "unreachable");
     }
 
     #[test]
@@ -6584,7 +6618,7 @@ mod tests {
         let _held = hold(&path);
         save_by_replace(&path, "notes.txt.tmp", "Revised. Invented.\n");
         let file = arriving(&folder, &path);
-        state.ingest_busy.store(true, Ordering::SeqCst);
+        state.pretend_to_rebuild(true);
         let (mut presence, walks) = counted();
         let arrival = plan_arrival(&state, &folder, &file, Instant::now(), &mut presence).unwrap();
         assert!(matches!(arrival, Arrival::Deferred), "{arrival:?}");
@@ -6600,7 +6634,7 @@ mod tests {
         assert!(w.plan.skip.contains(&file.source_id) && w.plan.sweep.is_empty());
         assert!(w.plan.owes_a_walk(), "owed a walk once the Rebuild ends");
         assert_eq!(id_of(&state, doc), old);
-        state.ingest_busy.store(false, Ordering::SeqCst);
+        state.pretend_to_rebuild(false);
         let arrival = plan_arrival(&state, &folder, &file, Instant::now(), &mut presence).unwrap();
         assert!(matches!(arrival, Arrival::Adopted(_)), "{arrival:?}");
     }
@@ -6616,7 +6650,7 @@ mod tests {
         let _held = hold(&path);
         save_by_replace(&path, "notes.txt.tmp", "Revised. Invented.\n");
         let mut presence = Presence::with_walker(Box::new(move |root, exclude| {
-            state.ingest_busy.store(true, Ordering::SeqCst);
+            state.pretend_to_rebuild(true);
             walk(root, exclude)
         }));
         let file = arriving(&folder, &path);
@@ -6705,7 +6739,7 @@ mod tests {
         let folder = folder_at(tracked.path());
         let _held = hold(&path);
         save_by_replace(&path, "notes.txt.tmp", "Revised. Invented.\n");
-        state.ingest_busy.store(true, Ordering::SeqCst);
+        state.pretend_to_rebuild(true);
         let (mut presence, _) = counted();
         let (first, missing) =
             plan_removal(&state, &folder, &path, Instant::now(), &mut presence).unwrap();

@@ -38,8 +38,8 @@ use crate::{google, oauth_loopback, secrets, AppState};
 
 use super::shared::{
     forget_write_grants, google_grant_token_keys, google_grant_users, own_client,
-    pin_existing_grants, release_plan, require_people_main_window, wrong_account, GoogleDisconnect,
-    GoogleUse, GrantRelease,
+    pin_existing_grants, release_plan, require_people_main_window, store_unchanged, wrong_account,
+    GoogleDisconnect, GoogleUse, GrantRelease,
 };
 use super::vaults::require_vault_owner;
 
@@ -91,17 +91,6 @@ fn account_from(read: &AccountsRead, email: &str) -> Result<ContactsAccount> {
 /// the store the user started in, so the sign-in is dropped in fixed words.
 fn require_same_store(state: &AppState, epoch: u64) -> Result<()> {
     store_unchanged(state, epoch, "Google")
-}
-
-/// [`require_same_store`] for any provider's page or check, naming whoever the user was waiting on.
-pub(super) fn store_unchanged(state: &AppState, epoch: u64, who: &str) -> Result<()> {
-    if state.store_epoch() == epoch {
-        Ok(())
-    } else {
-        Err(Error::Other(format!(
-            "The vault changed while {who} was asking, so PM didn't keep the sign-in."
-        )))
-    }
 }
 
 /// Link a Google account for Contacts, in the mode the user chose (Copy once or Keep in sync).

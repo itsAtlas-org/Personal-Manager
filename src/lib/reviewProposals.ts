@@ -15,6 +15,7 @@
 // The DB is still the durable copy (`document_proposals`, #486); this cache is the in-session
 // mirror that avoids a round-trip.
 
+import { backgroundAiReady } from "./aiGate";
 import { aiProviderStatus, cachedProposals, proposeMetadata, reviewQueue } from "./ipc";
 import { readReviewAiEnabled } from "./reviewPrefs";
 import type { Document, Importance, MetadataProposal } from "./types";
@@ -249,9 +250,7 @@ async function drainArrivals(): Promise<void> {
     // reads the key store — checking it every five files would mean dozens of keychain probes
     // across one sync for an answer that cannot meaningfully change mid-burst.
     const status = await aiProviderStatus();
-    // Background work: the BACKGROUND role's key, which is not Chat's once a role can be on its own
-    // provider (a restore can leave Chat keyed and Background without a key here).
-    if (!status.background_has_cloud_key && !status.local_configured) {
+    if (!backgroundAiReady(status)) {
       // No model linked, so stay quiet — and drop the queue rather than let it grow for the length
       // of a long sync. Nothing is stranded: both the post-sync sweep and the Review tab re-derive
       // what still needs proposing from the store once a model is linked.
@@ -350,7 +349,7 @@ export async function runProposalsAfterSync(): Promise<void> {
 
       // No model linked yet → stay quiet. Suggestions simply wait until one is.
       const status = await aiProviderStatus();
-      if (!status.background_has_cloud_key && !status.local_configured) return;
+      if (!backgroundAiReady(status)) return;
 
       await proposeMetadata((event) => {
         if (event.type === "proposed") publishProposal(event.document_id, event.proposal);

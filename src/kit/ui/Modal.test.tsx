@@ -97,6 +97,35 @@ describe("Modal", () => {
     expect(inner).toHaveBeenCalledTimes(1);
   });
 
+  // The cover over a changing vault lies beside the dialog that began the change, not inside it. An
+  // Escape under it closed that dialog, and the answer it was waiting for was never shown.
+  it("gives Escape to the later of two side by side, whichever hears the key first", () => {
+    const settings = vi.fn();
+    const cover = vi.fn();
+    const both = (onClose: () => void) => (
+      <>
+        <Modal open onClose={onClose} label="Settings">
+          <p>settings</p>
+          <Modal open onClose={onClose} label="Share this vault">
+            <p>wizard</p>
+          </Modal>
+        </Modal>
+        <Modal open onClose={cover} label="Changing your vault" role="alertdialog">
+          <p>cover</p>
+        </Modal>
+      </>
+    );
+    const { rerender } = render(both(settings));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(settings).not.toHaveBeenCalled();
+    expect(cover).toHaveBeenCalledTimes(1);
+    // A new `onClose` binds the earlier one's listener again, after the later one's.
+    rerender(both(() => settings()));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(settings).not.toHaveBeenCalled();
+    expect(cover).toHaveBeenCalledTimes(2);
+  });
+
   it("marks the Escape it handles, and leaves one already handled alone", () => {
     // A host that re-renders re-binds the outer dialog's listener after the inner one's; React can
     // then commit the inner close before the outer listener runs, which would find itself topmost.
@@ -116,6 +145,22 @@ describe("Modal", () => {
     window.dispatchEvent(fresh);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(fresh.defaultPrevented).toBe(true);
+  });
+
+  it("leaves the Escape that drops what an input method is composing alone", () => {
+    const onClose = vi.fn();
+    const { getByRole } = render(
+      <Modal open onClose={onClose} label="Edit task">
+        <input />
+      </Modal>,
+    );
+    const box = getByRole("textbox");
+    // While it composes, and as WebKit sends it, once it no longer does.
+    fireEvent.keyDown(box, { key: "Escape", keyCode: 229, isComposing: true });
+    fireEvent.keyDown(box, { key: "Escape", keyCode: 229 });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: "Escape", keyCode: 27 });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("cannot be rendered without an accessible name", () => {
@@ -170,6 +215,93 @@ describe("Modal", () => {
     expect(queryByRole("dialog")).toBeNull();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  // A click on the dimmed page or the title bar leaves focus on the body. jsdom moves no focus on Tab,
+  // so the test does what the engine does between the key and the next task.
+  describe("with focus on nothing", () => {
+    const page = (
+      <>
+        <button>behind</button>
+        <Modal open onClose={noop} label="Settings">
+          <button>first</button>
+          <button>last</button>
+        </Modal>
+      </>
+    );
+    const tab = (init: object, to: HTMLElement) => {
+      (document.activeElement as HTMLElement).blur();
+      fireEvent.keyDown(document.body, init);
+      to.focus();
+    };
+
+    it("brings Tab back in from the page behind, at the end it was going to", () => {
+      const { getByText } = render(page);
+      tab({ key: "Tab", code: "Tab" }, getByText("behind"));
+      expect(document.activeElement).toBe(getByText("first"));
+      tab({ key: "Unidentified", code: "Tab", shiftKey: true }, getByText("behind"));
+      expect(document.activeElement).toBe(getByText("last"));
+    });
+
+    it("leaves Tab alone when it goes into the dialog by itself", () => {
+      const { getByText } = render(page);
+      tab({ key: "Tab", code: "Tab" }, getByText("last"));
+      expect(document.activeElement).toBe(getByText("last"));
+    });
+
+    it("leaves focus that no Tab moved", async () => {
+      const { getByText } = render(page);
+      tab({ key: "a", code: "KeyA" }, getByText("behind"));
+      expect(document.activeElement).toBe(getByText("behind"));
+      (document.activeElement as HTMLElement).blur();
+      fireEvent.keyDown(document.body, { key: "Tab", code: "Tab" });
+      await new Promise((r) => setTimeout(r, 1));
+      getByText("behind").focus();
+      expect(document.activeElement).toBe(getByText("behind"));
+    });
+
+    it("brings it to the dialog itself when there is nothing in it to press", () => {
+      const { getByText, getByRole } = render(
+        <>
+          <button>behind</button>
+          <Modal open onClose={noop} label="Changing your vault" role="alertdialog">
+            <p>wait</p>
+          </Modal>
+        </>,
+      );
+      tab({ key: "Tab", code: "Tab" }, getByText("behind"));
+      expect(document.activeElement).toBe(getByRole("alertdialog"));
+    });
+  });
+
+  // The button that began a change of the vault is disabled until the answer is in.
+  it("hands focus to the dialog left on top when its opener can't take it", () => {
+    const settings = (cover: boolean) => (
+      <>
+        <Modal open onClose={noop} label="Settings">
+          <button disabled={cover}>Change passphrase</button>
+        </Modal>
+        <Modal open={cover} onClose={noop} label="Changing your vault" role="alertdialog">
+          <p>wait</p>
+        </Modal>
+      </>
+    );
+    const { rerender, getByRole, getByText } = render(settings(false));
+    expect(document.activeElement).toBe(getByText("Change passphrase"));
+    rerender(settings(true));
+    expect(document.activeElement).toBe(getByRole("alertdialog"));
+    (getByText("Change passphrase") as HTMLButtonElement).disabled = true;
+    rerender(
+      <>
+        <Modal open onClose={noop} label="Settings">
+          <button disabled>Change passphrase</button>
+        </Modal>
+        <Modal open={false} onClose={noop} label="Changing your vault" role="alertdialog">
+          <p>wait</p>
+        </Modal>
+      </>,
+    );
+    expect(document.activeElement).toBe(getByRole("dialog"));
   });
 
   // Page-level listeners (the Calendar tab's ←/→/t and its swipe) ask this at event time so they

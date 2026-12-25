@@ -16,9 +16,12 @@
 //!   name also sits where its `mods` row can't take it along (no FK, by design): its gifts'
 //!   attribution (`mod_ledger`: id, name, author, source repo) is blanked to "a test mod", its
 //!   spend (`usage_log.mod_id`) loses the id, and its overlay leaves the calendar's hidden set. The
-//!   same goes for an unsigned mod that is already uninstalled (its ledger rows and spend outlive
-//!   its row, and the ledger doesn't record how it was installed, so every unsigned mod with no
-//!   `mods` row is treated as a test mod).
+//!   gift attribution of an unsigned mod that is already uninstalled is blanked the same way (its
+//!   ledger rows outlive its row, and the ledger doesn't record how it was installed, so every
+//!   unsigned mod with no `mods` row is treated as a test mod there).
+//! - **Never taken out:** the spend of a mod that has been uninstalled keeps the mod's id
+//!   (`usage_log.mod_id`, I-29), so the history still says what spent the money. That includes a
+//!   test mod's id once it has been uninstalled: nothing left says how it was installed.
 //! - **Out unless the user keeps it** (`BACKUP_MOD_DATA_KEY`, default on): content-class `mod_kv`,
 //!   the mods' own saved data. Off, a restore brings those mods back empty. One exception, made by
 //!   the restore and not here: a Pinboard that moved into its mod still has its legacy snapshot in
@@ -32,9 +35,10 @@
 //!   are the user's own whatever made them (I-16, I-29). Neither is "a mod's data" in the sense the
 //!   toggle or D4 means.
 //!
-//! The strip runs on the COPY's own connection, never on the live store. A plain `DELETE` leaves
-//! the row's bytes in the page (and a deleted overflow page on the free list), and nothing in PM
-//! sets `secure_delete`, so the strip sets it, deletes, and then rewrites the copy with a `VACUUM`
+//! The strip runs on the COPY's own connection, never on the live store. Without `secure_delete` a
+//! `DELETE` leaves the row's bytes in the page (and a deleted overflow page on the free list), and
+//! the strip doesn't rest on SQLCipher's default for it: it sets it, deletes, and then rewrites the
+//! copy with a `VACUUM`
 //! (`VACUUM INTO` the file that leaves, so the rewrite needs no temporary database: the bundled
 //! SQLCipher keeps those in memory, `SQLITE_TEMP_STORE=2`, and an in-place `VACUUM` of a multi-GB
 //! store would hold a whole copy in RAM). The test reads every decrypted page, free ones included,
@@ -471,6 +475,18 @@ pub(crate) fn strip_snapshot(
 ) -> Result<Vec<BackupMod>> {
     let conn = db::open_snapshot(work, key_hex)?;
     let blanked = strip(&conn, keep_content)?;
+    // The keyword index keeps a deleted row's words until its segments are merged, and the VACUUM
+    // copies segments as they are: a copy made before the live store's merge would carry them.
+    if db::get_bool(&conn, db::WIPE_ON_DELETE_KEY, true)? {
+        // A damaged index fails this and not the VACUUM. A backup matters more than the words.
+        let merged = conn
+            .execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')", [])
+            .map_err(Error::from)
+            .and_then(|_| db::rebuild_unless_merged_to_top(&conn));
+        if let Err(e) = merged {
+            eprintln!("backup: the copy may hold deleted words, its index wouldn't merge: {e}");
+        }
+    }
     // Rewrite the whole file from what is live, so no free page the deletes made goes along.
     crate::vault::migrate::vacuum_into(&conn, dest)?;
     close(conn)?;
@@ -527,8 +543,7 @@ fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<
     // signed one of the same id (a later signed install) is not the strip's.
     for id in &blanked.orphans {
         left += conn.query_row(
-            "SELECT (SELECT count(*) FROM mod_ledger WHERE mod_id = ?1 AND signed = 0) \
-                  + (SELECT count(*) FROM usage_log WHERE mod_id = ?1)",
+            "SELECT count(*) FROM mod_ledger WHERE mod_id = ?1 AND signed = 0",
             [id],
             |r| r.get::<_, i64>(0),
         )?;
@@ -600,23 +615,15 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
         .prepare(&folder)?
         .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    // An unsigned mod that is no longer installed leaves its name behind in the same two places
-    // (uninstall keeps `mod_ledger` and `usage_log.mod_id`, I-29). The ledger can't say it was a
-    // folder install (it has no column for that, and this change takes no migration), so it is
-    // treated as one: an unsigned mod is not in the catalogue, so its name, author and repository
-    // are unpublished work whichever way it was installed. Found before anything is blanked.
-    // Spend outlives the mod by itself too, so an id in `usage_log` with no `mods` row and no signed
-    // ledger row (nothing the store can prove was published) is treated the same: a mod that spent
-    // and never made a gift has no ledger row to find it by. The cost is that an uninstalled signed
-    // mod's spend with no signed gift loses its id in a copy that leaves (it reads as PM's own).
+    // An unsigned mod that is no longer installed leaves its name behind on its gifts (uninstall
+    // keeps `mod_ledger`, I-29). The ledger can't say it was a folder install (it has no column for
+    // that, and this change takes no migration), so it is treated as one: an unsigned mod is not in
+    // the catalogue, so its name, author and repository are unpublished work whichever way it was
+    // installed. Found before anything is blanked. Its spend is left alone and keeps its id.
     let orphan_ids: Vec<String> = conn
         .prepare(
-            "SELECT mod_id FROM mod_ledger \
-             WHERE signed = 0 AND mod_id <> '' AND mod_id NOT IN (SELECT id FROM mods) \
-             UNION \
-             SELECT mod_id FROM usage_log \
-             WHERE mod_id IS NOT NULL AND mod_id <> '' AND mod_id NOT IN (SELECT id FROM mods) \
-               AND mod_id NOT IN (SELECT mod_id FROM mod_ledger WHERE signed = 1)",
+            "SELECT DISTINCT mod_id FROM mod_ledger \
+             WHERE signed = 0 AND mod_id <> '' AND mod_id NOT IN (SELECT id FROM mods)",
         )?
         .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
@@ -627,7 +634,6 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
              WHERE mod_id = ?1 AND signed = 0",
             rusqlite::params![id, STRIPPED_MOD_NAME],
         )?;
-        tx.execute("UPDATE usage_log SET mod_id = NULL WHERE mod_id = ?1", [id])?;
     }
     for id in &folder_ids {
         // Its gifts stay the user's (I-16, I-29), made by "a test mod": no id a later install
@@ -664,6 +670,10 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     )?;
     tx.execute("DELETE FROM mod_secrets", [])?;
     tx.execute("DELETE FROM mcp_clients", [])?;
+    // What this computer's automatic backups didn't reach, which is nothing to say on another one.
+    for key in super::missed::LOCAL_KEYS {
+        tx.execute("DELETE FROM settings WHERE key = ?1", [key])?;
+    }
     tx.execute("DELETE FROM mod_doc_data", [])?;
     tx.execute(
         &format!("DELETE FROM mod_kv WHERE class = '{}'", store::KV_CACHE),
@@ -688,7 +698,7 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
 }
 
 /// The mod ids the strip blanked out of the copy's attribution: the folder mods it took out, and
-/// the unsigned mods that were already uninstalled (only their ledger and spend rows remained).
+/// the unsigned mods that were already uninstalled (only their ledger rows are blanked).
 struct Blanked {
     folder: Vec<String>,
     orphans: Vec<String>,
@@ -709,6 +719,10 @@ fn read_mod_list(conn: &Connection) -> Result<Vec<BackupMod>> {
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
+
+/// The store's tests read pages with this module's reader.
+#[cfg(test)]
+pub(crate) use tests::decrypted_file;
 
 #[cfg(test)]
 mod tests {
@@ -889,7 +903,7 @@ mod tests {
 
     /// Every page of the SQLCipher file at `path`, decrypted and concatenated: the live pages, the
     /// free pages, and the unused bytes inside each.
-    fn decrypted_file(path: &Path, key_hex: &str) -> Vec<u8> {
+    pub(crate) fn decrypted_file(path: &Path, key_hex: &str) -> Vec<u8> {
         let raw = std::fs::read(path).unwrap();
         assert!(
             !raw.is_empty() && raw.len().is_multiple_of(PAGE),
@@ -1234,6 +1248,77 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_carries_no_deleted_words_in_its_keyword_index() {
+        // A copy made before the live store's merge: the delete has only added a marker, and the
+        // word is still in the segment it was written to.
+        let dir = tempfile::tempdir().unwrap();
+        let key = fresh_key();
+        let (state, _) = live_state(dir.path(), &key);
+        let word = hex(&crate::vault::random_array::<8>().unwrap());
+        {
+            let conn = state.conn().unwrap();
+            for (rowid, text) in [(1, "kept"), (2, word.as_str())] {
+                conn.execute(
+                    "INSERT INTO chunks_fts(rowid, content) VALUES (?1, ?2)",
+                    rusqlite::params![rowid, text],
+                )
+                .unwrap();
+            }
+            conn.execute("DELETE FROM chunks_fts WHERE rowid = 2", [])
+                .unwrap();
+        }
+        // By its tail: the index stores a term as what differs from the one before it.
+        let in_a_copy = || {
+            let (_d, dest) = snapshot_dir();
+            leave(&state, &dest, true).unwrap();
+            contains(&decrypted_file(&dest, &key), &word[4..])
+        };
+        assert!(!in_a_copy(), "the deleted word left with the copy");
+        // With wiping off the index goes as it is, which also shows the word was there to find.
+        db::set_bool(&state.conn().unwrap(), db::WIPE_ON_DELETE_KEY, false).unwrap();
+        assert!(in_a_copy());
+    }
+
+    #[test]
+    fn a_copy_carries_no_words_a_merge_would_have_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = fresh_key();
+        let (state, _) = live_state(dir.path(), &key);
+        let word = db::plant_a_word_a_merge_keeps(&state.conn().unwrap());
+        let (_d, dest) = snapshot_dir();
+        leave(&state, &dest, true).unwrap();
+        assert!(!contains(&decrypted_file(&dest, &key), &word[4..]));
+    }
+
+    #[test]
+    fn a_damaged_keyword_index_does_not_stop_a_copy_leaving() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = fresh_key();
+        let (state, _) = live_state(dir.path(), &key);
+        {
+            let conn = state.conn().unwrap();
+            // Two writes, so there are two segments to merge; then their pages are spoiled.
+            for rowid in [1, 2] {
+                conn.execute(
+                    "INSERT INTO chunks_fts(rowid, content) VALUES (?1, 'kept')",
+                    [rowid],
+                )
+                .unwrap();
+            }
+            conn.execute(
+                "UPDATE chunks_fts_data SET block = zeroblob(4) WHERE id > 10",
+                [],
+            )
+            .unwrap();
+            assert!(conn
+                .execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')", [])
+                .is_err());
+        }
+        let (_d, dest) = snapshot_dir();
+        leave(&state, &dest, true).unwrap();
+    }
+
+    #[test]
     fn the_toggle_off_drops_content_rows_and_on_keeps_them() {
         let key = fresh_key();
         let dir = tempfile::tempdir().unwrap();
@@ -1293,6 +1378,9 @@ mod tests {
             )
             .unwrap();
             db::set_bool(&conn, BACKUP_MOD_DATA_KEY, false).unwrap();
+            for key in crate::backup::missed::LOCAL_KEYS {
+                db::set_setting(&conn, key, "about this computer").unwrap();
+            }
         }
         let (_d, dest) = snapshot_dir();
         leave(&state, &dest, false).unwrap();
@@ -1322,6 +1410,13 @@ mod tests {
         assert_eq!(text("pinboard_moved_sha"), None);
         assert_eq!(text("pinboard_move_conflict"), None);
         assert_eq!(text("pinboard_move_restored").as_deref(), Some("1"));
+        for key in crate::backup::missed::LOCAL_KEYS {
+            assert_eq!(
+                text(key),
+                None,
+                "{key} is about the computer it was made on"
+            );
+        }
 
         // The pass: the marker the reset wrote, then the handover in the store's own transaction.
         let pinboard = &crate::mods::autoinstall::PILOTS[1];
@@ -1777,7 +1872,7 @@ mod tests {
     }
 
     #[test]
-    fn an_uninstalled_unsigned_mods_name_leaves_its_gifts_and_spend_too() {
+    fn an_uninstalled_unsigned_mods_name_leaves_its_gifts_but_not_its_spend() {
         // Uninstalling a test mod deletes its `mods` row and keeps its ledger rows and spend (I-29),
         // so by the time a backup runs there is no folder row to find it by. The ledger has no
         // column for how a mod was installed, so every unsigned mod without a `mods` row is blanked;
@@ -1848,7 +1943,6 @@ mod tests {
         leave(&state, &dest, true).unwrap();
         let bytes = decrypted_file(&dest, &key);
         for (what, v) in [
-            ("its id", &gone),
             ("its name", &gone_name),
             ("its author", &gone_author),
             ("its repository", &gone_repo),
@@ -1860,11 +1954,18 @@ mod tests {
         assert!(contains(&bytes, &installed_id));
         let copy = db::open_snapshot(&dest, &key).unwrap();
         let count = |sql: &str| -> i64 { copy.query_row(sql, [], |r| r.get(0)).unwrap() };
-        // All three gifts and all three spends survive; the orphan's are attributed to nobody.
+        // All three gifts and all three spends survive; the orphan's gift is attributed to nobody,
+        // and its spend still says which mod it was.
         assert_eq!(count("SELECT count(*) FROM mod_ledger"), 3);
         assert_eq!(
             count("SELECT count(*) FROM usage_log WHERE mod_id IS NOT NULL"),
-            2
+            3
+        );
+        assert_eq!(
+            count(&format!(
+                "SELECT count(*) FROM usage_log WHERE mod_id = '{gone}'"
+            )),
+            1
         );
         assert_eq!(
             count(&format!(
@@ -1887,9 +1988,9 @@ mod tests {
     }
 
     #[test]
-    fn an_uninstalled_mods_spend_alone_loses_its_id_too() {
-        // `usage_log.mod_id` outlives the `mods` row by itself (I-29): a test mod that spent and
-        // never made a gift has no ledger row, so the ledger can't be where its id is found.
+    fn an_uninstalled_mods_spend_keeps_its_id() {
+        // `usage_log.mod_id` outlives the `mods` row by itself (I-29), and it leaves with the copy:
+        // the spending history says which mod spent, whether or not that mod is still here.
         let dir = tempfile::tempdir().unwrap();
         let key = fresh_key();
         let (state, _) = live_state(dir.path(), &key);
@@ -1919,16 +2020,15 @@ mod tests {
         let (_d, dest) = snapshot_dir();
         leave(&state, &dest, true).unwrap();
         let bytes = decrypted_file(&dest, &key);
-        assert!(!contains(&bytes, &spent_only), "the id reached the file");
-        // A signed maker's id and an installed mod's stay; the spend itself stays for all three.
-        assert!(contains(&bytes, &signed_id));
-        assert!(contains(&bytes, &installed_id));
+        for id in [&spent_only, &signed_id, &installed_id] {
+            assert!(contains(&bytes, id), "{id} left the spending history");
+        }
         let copy = db::open_snapshot(&dest, &key).unwrap();
         let count = |sql: &str| -> i64 { copy.query_row(sql, [], |r| r.get(0)).unwrap() };
         assert_eq!(count("SELECT count(*) FROM usage_log"), 3);
         assert_eq!(
             count("SELECT count(*) FROM usage_log WHERE mod_id IS NULL"),
-            1
+            0
         );
     }
 

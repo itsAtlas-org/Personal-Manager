@@ -11,6 +11,7 @@ import {
 } from "./ipc";
 import { useChatStream } from "./useChatStream";
 import { useSendQueue } from "./useSendQueue";
+import { answering, whileAnswering } from "./chatAnswering";
 import { isNewChatTrigger } from "./chatSession";
 import type { Conversation } from "./types";
 
@@ -37,7 +38,10 @@ export function useProjectChat(project: string | null) {
   const chat = useChatStream(() => convIdRef.current);
   // Type-ahead (#152). `handleSend` is defined below and read through a ref inside the hook, so the
   // arrow keeps this above it without a use-before-declare.
-  const queue = useSendQueue((text) => handleSend(text));
+  const queue = useSendQueue(
+    (text) => handleSend(text),
+    () => answering(convIdRef.current),
+  );
 
   /** Leaving the chat on screen: drop the in-flight stream's UI AND anything queued for it. One
    *  function rather than two calls at each site — a queued message delivered into whatever chat the
@@ -161,17 +165,20 @@ export function useProjectChat(project: string | null) {
         }
       }
 
-      const ok = await chat.send(id, text);
+      const conv = id;
+      return whileAnswering(conv, async () => {
+        const ok = await chat.send(conv, text);
 
-      // Adopt persisted messages only if we're still on this project's chat, then refresh the
-      // sidebar so a just-created chat (and any background title/order) shows there.
-      try {
-        if (convIdRef.current === id) chat.setMessages(await getMessages(id));
-      } catch {
-        /* keep optimistic state on reload failure */
-      }
-      refreshConversations();
-      return ok;
+        // Adopt persisted messages only if we're still on this project's chat, then refresh the
+        // sidebar so a just-created chat (and any background title/order) shows there.
+        try {
+          if (convIdRef.current === conv) chat.setMessages(await getMessages(conv));
+        } catch {
+          /* keep optimistic state on reload failure */
+        }
+        refreshConversations();
+        return ok;
+      });
     },
     [project, chat, newChat, refreshConversations],
   );
@@ -187,6 +194,7 @@ export function useProjectChat(project: string | null) {
     dismissFallback: chat.dismissFallback,
     notWorking: chat.notWorking,
     streaming: chat.streaming,
+    unsavedReply: chat.unsavedIn(convId),
     thoughts: chat.thoughts,
     streamingThought: chat.streamingThought,
     noteLiveFold: chat.noteLiveFold,

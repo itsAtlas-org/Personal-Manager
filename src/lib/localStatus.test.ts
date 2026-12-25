@@ -15,6 +15,7 @@ const status = (over: Partial<LocalLlmStatus>): LocalLlmStatus => ({
   reachable: true,
   in_cooldown: false,
   cooldown_remaining_s: 0,
+  background_cooldown_remaining_s: 0,
   probed_now: true,
   chat_local_model: null,
   background_local_model: null,
@@ -47,6 +48,13 @@ describe("localEndpointState", () => {
   it("maps a cooldown to resting regardless of the last reachability", () => {
     expect(localEndpointState(status({ in_cooldown: true, reachable: false }))).toBe("resting");
     expect(localEndpointState(status({ in_cooldown: true, reachable: true }))).toBe("resting");
+  });
+
+  it("says a rest that is for background work only, below the two that stop chat too", () => {
+    const resting = { background_cooldown_remaining_s: 42 };
+    expect(localEndpointState(status(resting))).toBe("resting_background");
+    expect(localEndpointState(status({ ...resting, reachable: false }))).toBe("unreachable");
+    expect(localEndpointState(status({ ...resting, in_cooldown: true }))).toBe("resting");
   });
 
   it("maps an unreachable-but-not-resting endpoint to unreachable", () => {

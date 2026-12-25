@@ -31,6 +31,7 @@ pub mod destination;
 pub mod format;
 pub mod gdrive;
 pub mod manifest;
+pub(crate) mod missed;
 pub mod naming;
 pub mod pack;
 pub mod proton;

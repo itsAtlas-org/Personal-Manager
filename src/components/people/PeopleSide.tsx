@@ -10,6 +10,7 @@ import { useRef, type MouseEvent } from "react";
 import { openContextMenu, openMenuFromKeyboard, wantsAppMenu } from "../../lib/contextMenu";
 import { labelMenuItems } from "../../lib/labelMenu";
 import { labelRows, labelsAbove, labelsToGoUnder } from "../../lib/peopleLabels";
+import { relationFilterName, relationFilters, sameRelation } from "../../lib/relations";
 import type { PeopleFilter, PersonLabel, PersonRow } from "../../lib/types";
 import type { UpcomingBirthday } from "../../lib/people";
 import { Button, cn, VisuallyHidden } from "../ui";
@@ -33,19 +34,39 @@ export interface LabelActions {
 interface RailProps {
   filter: PeopleFilter;
   labels: readonly PersonLabel[];
+  /** Each person's relations to you, for the filters under the labels. */
+  relations: readonly (readonly string[])[];
   folds: LabelFolds;
   actions: LabelActions;
   onChange: (filter: PeopleFilter) => void;
   onNewLabel: () => void;
 }
 
-export function FilterRail({ filter, labels, folds, actions, onChange, onNewLabel }: RailProps) {
+export function FilterRail({
+  filter,
+  labels,
+  relations,
+  folds,
+  actions,
+  onChange,
+  onNewLabel,
+}: RailProps) {
   const navRef = useRef<HTMLElement>(null);
   const drag = useLabelDrag(navRef, labels, {
     onDrop: actions.drop,
     onPick: (label) => onChange({ Label: label.id }),
   });
-  const shown = typeof filter === "object" ? filter.Label : null;
+  const shown = typeof filter === "object" && "Label" in filter ? filter.Label : null;
+  const related = typeof filter === "object" && "Relations" in filter ? filter.Relations : null;
+  const showing = (values: readonly string[]) =>
+    related !== null &&
+    related.length === values.length &&
+    values.every((v, i) => sameRelation(v, related[i]));
+  // The one being shown stays in the list after its last person goes.
+  const toYou = relationFilters(relations);
+  if (related && !toYou.some((f) => showing(f.values))) {
+    toYou.push({ name: relationFilterName(related), values: related, count: 0, inGroup: false });
+  }
   const nested = labels.some((l) => l.parent_id !== null);
 
   function openMenu(e: Parameters<typeof openContextMenu>[0], label: PersonLabel) {
@@ -168,6 +189,32 @@ export function FilterRail({ filter, labels, folds, actions, onChange, onNewLabe
       >
         Add a label
       </Button>
+      {toYou.length > 0 && (
+        <div className="mt-2 flex flex-col gap-0.5">
+          <h2 className="px-2 font-mono text-xs uppercase tracking-wide text-ink4">
+            Relation to you
+          </h2>
+          <ul aria-label="Relation to you" className="m-0 flex list-none flex-col gap-0.5 p-0">
+            {toYou.map((f) => (
+              <li key={`${f.inGroup}|${f.name}`}>
+                <button
+                  type="button"
+                  aria-current={showing(f.values) ? "true" : undefined}
+                  onClick={() => onChange({ Relations: f.values })}
+                  className={cn(
+                    "flex w-full items-baseline gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-sm",
+                    f.inGroup && "pl-5",
+                    showing(f.values) ? "bg-accent-soft text-ink" : "text-ink2 hover:bg-surface",
+                  )}
+                >
+                  <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                  <span className="text-xs text-ink3">{f.count}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <VisuallyHidden aria-live="polite">{drag.said}</VisuallyHidden>
     </nav>
   );

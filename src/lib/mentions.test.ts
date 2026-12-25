@@ -7,7 +7,14 @@
 // below is a rule the Rust tests assert too.
 
 import { describe, expect, it } from "vitest";
-import { completeMention, mentionAtCaret, parseMentions, splitMentions } from "./mentions";
+import {
+  completeMention,
+  matchMilestones,
+  mentionAtCaret,
+  parseMentions,
+  splitMentions,
+} from "./mentions";
+import type { MilestoneMention } from "./types";
 
 describe("parseMentions", () => {
   it("finds a mention that begins a word", () => {
@@ -106,5 +113,49 @@ describe("splitMentions", () => {
     const text = 'start @Ops middle @"Atlas, Inc." end@notamention';
     const segs = splitMentions(text, ["Ops", "Atlas, Inc."]);
     expect(segs.map((s) => s.text).join("")).toBe(text);
+  });
+});
+
+const milestone = (over: Partial<MilestoneMention>): MilestoneMention => ({
+  id: 1,
+  name: "Send deck",
+  qualified: "Send deck (Pitch)",
+  title: "Send deck",
+  project: "Pitch",
+  done: false,
+  set_aside: false,
+  ...over,
+});
+
+describe("matchMilestones", () => {
+  const list = [
+    milestone({ id: 1, name: "Book the deck room", title: "Book the deck room" }),
+    milestone({ id: 2, name: "Deck review", title: "Deck review" }),
+    milestone({ id: 3, name: "Deck (Website)", title: "Deck", project: "Website" }),
+    milestone({ id: 4, name: "Deck draft", title: "Deck draft", done: true, set_aside: true }),
+  ];
+
+  it("keeps the soonest-first order, a title that starts with the word ahead, set-aside last", () => {
+    expect(matchMilestones(list, "deck").map((m) => m.id)).toEqual([2, 3, 1, 4]);
+    expect(matchMilestones(list, "").map((m) => m.id)).toEqual([1, 2, 3, 4]);
+  });
+
+  it("finds one by the whole name the menu would insert", () => {
+    expect(matchMilestones(list, "deck (web").map((m) => m.id)).toEqual([3]);
+    expect(matchMilestones(list, "nothing")).toEqual([]);
+  });
+
+  it("shows only a few at once", () => {
+    const many = Array.from({ length: 9 }, (_, i) => milestone({ id: i }));
+    expect(matchMilestones(many, "")).toHaveLength(5);
+  });
+});
+
+describe("completing a name the bare form would cut short", () => {
+  it("quotes it, so it reads back whole", () => {
+    const at = mentionAtCaret("@Lau", 4)!;
+    const done = completeMention("@Lau", at, "Launch!");
+    expect(done.text).toBe('@"Launch!" ');
+    expect(parseMentions(done.text)).toEqual(["Launch!"]);
   });
 });

@@ -876,7 +876,8 @@ function ModelRow({
 
 /** The local-endpoint status line in the model footer (#297). Renders NOTHING unless an endpoint is
  *  configured (the zero-pixel contract). "resting" is the dead-host cooldown, during which background
- *  work goes to cloud — the honest signal a user who chose local wants to see. */
+ *  work goes to cloud — the honest signal a user who chose local wants to see; "resting for
+ *  background work" is the same for background work alone. */
 function LocalRow({ status }: { status: LocalLlmStatus | null }) {
   const state = localEndpointState(status);
   if (state === null) return null;

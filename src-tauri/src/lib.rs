@@ -81,6 +81,7 @@ mod future_size_tests;
 // shared dialect, plus the tier probe and the free-key refusal).
 mod gemini_direct;
 mod google;
+mod google_refusal;
 // Best-effort hardware scan (#296): RAM/CPU/disk via sysinfo, GPU/VRAM hand-rolled per-OS. Every
 // probe nulls its field on failure rather than erroring.
 mod hardware;
@@ -142,6 +143,8 @@ mod oauth_loopback;
 // "Not working, use something else": the card a failed chat reply shows, and the one-click offers on it.
 mod offers;
 mod onedrive;
+// Open PM from anywhere (#1310): a key or a command that brings PM up where you want it.
+mod open_anywhere;
 mod openai_compat;
 // Your own OpenAI key: the one module that knows OpenAI's wire (a flavour of the shared dialect).
 mod openai_direct;
@@ -155,7 +158,6 @@ mod people_google;
 mod people_icloud;
 mod photos;
 mod pinboard_legacy;
-mod places;
 /// The Calendar in a window of its own (#1039).
 mod popout;
 // The On battery policy (#432): the pure latch and settings parsers in `power`, the per-OS reading of
@@ -208,6 +210,7 @@ mod sweep;
 mod tags;
 mod tasks;
 mod tray;
+mod unsaved;
 mod update_delivery;
 mod usage_keys;
 mod vault;
@@ -460,6 +463,9 @@ pub enum RetagPhase {
 /// grow the snapshot without bound.
 pub const RECENT_ITEMS_CAP: usize = 2_000;
 
+/// The longest quitting holds on to clear deleted data ([`AppState::wipe_leftovers`]).
+const QUIT_WIPE_TIME: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// One row of the rebuild's Activity list, mirrored into [`IngestJobState`].
 #[derive(Clone, serde::Serialize)]
 pub struct IngestItem {
@@ -581,6 +587,14 @@ pub struct AppState {
     /// session is bound to the epoch it was opened under (`mods::runtime`), so a frame opened over
     /// one vault's store never reads or writes another's (Mods spec §1.8).
     store_epoch: AtomicU64,
+    /// How many key changes have touched the open vault's files, which `store_epoch` doesn't see
+    /// ([`AppState::mark_vault`]).
+    key_changes: AtomicU64,
+    /// How many changes of the vault the windows have been told are running
+    /// (`vault::migrate::TellTheWindows`).
+    told_changing: AtomicU64,
+    /// PM was asked to quit during such a change, and does when it is over (`vault::migrate::holds_quit`).
+    quit_when_changed: AtomicBool,
     /// The active vault's Markdown dir + cipher, kept in lockstep with `db`: set
     /// together when the store opens, both `None` while locked. Reach it via
     /// [`AppState::markdown_io`].
@@ -649,7 +663,14 @@ pub struct AppState {
     /// `DELETE FROM documents` destroys the first's in-progress work. The UI's own guard is
     /// component-local and resets on remount, which made that reachable by simply switching tabs and
     /// clicking again.
-    pub ingest_busy: AtomicBool,
+    ///
+    /// Not only a Rebuild takes it: a save in the document editor, a change to the vault's key or place,
+    /// and the others in [`IndexHolder`] do too. Take it with [`AppState::claim_index`]. The flag is whose
+    /// it is, `None` when it is nobody's: as two values, a change that had just taken the first was
+    /// nameless for a moment and passed for a Rebuild, which a hand-off doesn't wait for.
+    index_holder: Mutex<Option<IndexHolder>>,
+    /// Who is keeping the vault's key and place still ([`AppState::hold_vault`]).
+    vault_holds: Mutex<vault::hold::Holds>,
     /// When the user was last active (a chat send / an ingest). The idle chat-indexer (`chat_index`)
     /// reads this so it only runs during a lull and never competes with active use.
     pub last_user_activity: Mutex<Instant>,
@@ -710,6 +731,10 @@ pub struct AppState {
     /// `vault_status.meta_warning`, which the app reads on load, and it STAYS set: a tampered meta is
     /// no longer re-signed on open, so the condition is real until the file is legitimately rewritten.
     pub meta_warning: Mutex<Option<String>>,
+    /// See [`AppState::vault_notice`].
+    vault_notice: Mutex<Option<String>>,
+    /// See [`AppState::fresh_start`].
+    fresh_start: Mutex<Option<String>>,
     /// Single-flight guard for the daily-briefing regeneration. A `tokio::Mutex` rather than the
     /// [`BusyGuard`] pattern above because the wanted semantics differ: a second caller must WAIT
     /// for the running generation and take its result, not give up. The briefing is shown in up to
@@ -776,7 +801,166 @@ impl Drop for BusyGuard<'_> {
     }
 }
 
+/// Who has the index ([`AppState::claim_index`]), so whoever is turned away can be told what is really
+/// going on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IndexHolder {
+    Rebuild,
+    /// The document editor, for the moment its write takes.
+    Saving,
+    /// `vault::migrate::migrate_vault`: a key change, a change of the files' encryption, a move.
+    VaultChange,
+    /// One of those that stopped half-way. The next launch puts its backup back over the whole vault, so
+    /// anything written until then would be lost: the flag is never let go of.
+    VaultChangeFailed,
+    /// The Documents list's look for files deleted outside PM.
+    VaultCheck,
+    /// "Remove and fetch again" for the connected files.
+    ConnectorReset,
+    /// The shared vault going over to another account that asked for it (`lock_session`).
+    HandOff,
+}
+
+impl IndexHolder {
+    /// Whether it lets go of the index in a moment, so that waiting for it is better than giving up.
+    pub(crate) fn is_passing(self) -> bool {
+        match self {
+            Self::Saving | Self::VaultCheck | Self::ConnectorReset | Self::HandOff => true,
+            Self::Rebuild | Self::VaultChange | Self::VaultChangeFailed => false,
+        }
+    }
+
+    /// Why something else has to wait, as the person is told it.
+    pub(crate) fn busy_message(self) -> &'static str {
+        match self {
+            Self::Rebuild => {
+                "PM is rebuilding the search index right now. Try again once it's finished."
+            }
+            Self::Saving => "PM is saving a document. Try again in a moment.",
+            Self::VaultChange => "PM is changing your vault right now. Try again once it's finished.",
+            Self::VaultChangeFailed => {
+                "A change to your vault didn't finish. Restart PM, which puts the vault back as it was \
+                 before the change, then try again."
+            }
+            Self::VaultCheck => "PM is checking your vault's files. Try again in a moment.",
+            Self::ConnectorReset => {
+                "PM is removing your connected files so it can fetch them again. Try again in a moment."
+            }
+            Self::HandOff => {
+                "PM is handing this shared vault over to the other account that asked for it."
+            }
+        }
+    }
+}
+
+/// The index, held under a name. Let go of on drop, a panic's included.
+pub(crate) struct IndexClaim<'a> {
+    pub(crate) state: &'a AppState,
+}
+
+impl IndexClaim<'_> {
+    /// Never let go of it: nothing may write to this vault before PM starts again.
+    pub(crate) fn keep_until_restart(self) {
+        *self.state.index_flag() = Some(IndexHolder::VaultChangeFailed);
+        std::mem::forget(self);
+    }
+}
+
+impl Drop for IndexClaim<'_> {
+    fn drop(&mut self) {
+        *self.state.index_flag() = None;
+    }
+}
+
+/// How long a write or a button press waits for the index. Long enough for a save or the Documents list's
+/// look at the vault, which take the flag for a moment; a Rebuild is not worth waiting for.
+pub(crate) const INDEX_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How often a waiter looks again.
+const INDEX_POLL: std::time::Duration = std::time::Duration::from_millis(50);
+
 impl AppState {
+    /// Take the flag a Rebuild holds, or say who has it. Never with the DB guard held: the other holders
+    /// take the flag first.
+    pub(crate) fn claim_index(
+        &self,
+        holder: IndexHolder,
+    ) -> std::result::Result<IndexClaim<'_>, IndexHolder> {
+        let mut flag = self.index_flag();
+        if let Some(other) = *flag {
+            return Err(other);
+        }
+        *flag = Some(holder);
+        Ok(IndexClaim { state: self })
+    }
+
+    /// Held only to read or write the one value, so a poisoned lock is as good as any.
+    fn index_flag(&self) -> std::sync::MutexGuard<'_, Option<IndexHolder>> {
+        self.index_holder
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A Rebuild that starts, or ends, for a test that has no claim to keep.
+    #[cfg(test)]
+    pub(crate) fn pretend_to_rebuild(&self, running: bool) {
+        *self.index_flag() = running.then_some(IndexHolder::Rebuild);
+    }
+
+    /// [`Self::claim_index`] for async code: a holder that is only passing is waited for, up to `limit`
+    /// (`None`: until it has let go), and any other is the answer at once. Sleeps on the timer, so it
+    /// never holds up a worker.
+    pub(crate) async fn claim_index_soon(
+        &self,
+        holder: IndexHolder,
+        limit: Option<std::time::Duration>,
+    ) -> std::result::Result<IndexClaim<'_>, IndexHolder> {
+        let since = Instant::now();
+        loop {
+            match self.claim_index(holder) {
+                Err(other) if other.is_passing() && limit.is_none_or(|l| since.elapsed() < l) => {}
+                done => return done,
+            }
+            tokio::time::sleep(INDEX_POLL).await;
+        }
+    }
+
+    /// Whether the index is anybody's, waiting as [`Self::claim_index_soon`] does. For what can't run
+    /// beside the holder and doesn't take the flag itself.
+    pub(crate) async fn index_free_soon(&self) -> std::result::Result<(), IndexHolder> {
+        let since = Instant::now();
+        loop {
+            match self.index_holder() {
+                None => return Ok(()),
+                Some(holder) if holder.is_passing() && since.elapsed() < INDEX_WAIT => {}
+                Some(holder) => return Err(holder),
+            }
+            tokio::time::sleep(INDEX_POLL).await;
+        }
+    }
+
+    /// [`Self::claim_index`], waiting a little for whoever has it. Blocking: never on the main thread or
+    /// an async worker.
+    pub(crate) fn wait_to_claim_index(
+        &self,
+        holder: IndexHolder,
+    ) -> std::result::Result<IndexClaim<'_>, IndexHolder> {
+        let until = Instant::now() + INDEX_WAIT;
+        loop {
+            match self.claim_index(holder) {
+                Err(_) if Instant::now() < until => {
+                    std::thread::sleep(INDEX_POLL);
+                }
+                done => return done,
+            }
+        }
+    }
+
+    /// Who has the flag now, `None` when nobody does.
+    pub(crate) fn index_holder(&self) -> Option<IndexHolder> {
+        *self.index_flag()
+    }
+
     /// The state as launch builds it: the store and its vault runtime as the boot open left them
     /// (both `None` for a vault that opened locked, or failed to open), the boot's fault and meta
     /// notice, and everything else at rest. One constructor so a test can build exactly what launch
@@ -791,6 +975,9 @@ impl AppState {
         AppState {
             db: Mutex::new(db),
             store_epoch: AtomicU64::new(0),
+            key_changes: AtomicU64::new(0),
+            told_changing: AtomicU64::new(0),
+            quit_when_changed: AtomicBool::new(false),
             vault: Mutex::new(vault),
             sidecar,
             app_unlocked: AtomicBool::new(false),
@@ -810,7 +997,8 @@ impl AppState {
             ingest_job: Mutex::new(IngestJobState::default()),
             retag_job: Mutex::new(RetagJobState::default()),
             retag_busy: AtomicBool::new(false),
-            ingest_busy: AtomicBool::new(false),
+            index_holder: Mutex::new(None),
+            vault_holds: Mutex::default(),
             last_user_activity: Mutex::new(Instant::now()),
             chat_index_busy: AtomicBool::new(false),
             summary_busy: AtomicBool::new(false),
@@ -822,6 +1010,8 @@ impl AppState {
             pending_restore_keys: Mutex::new(std::collections::HashMap::new()),
             vault_fault: Mutex::new(vault_fault),
             meta_warning: Mutex::new(meta_warning),
+            vault_notice: Mutex::default(),
+            fresh_start: Mutex::default(),
             briefing_refresh: tokio::sync::Mutex::new(()),
             briefing_dirty: AtomicBool::new(false),
             local_ai: local_slot::LocalRuntime::default(),
@@ -877,7 +1067,7 @@ impl AppState {
     /// racing writer's document is kept regardless). This is the cheaper, earlier guard: don't start the
     /// contending work at all.
     pub fn rebuild_running(&self) -> bool {
-        self.ingest_busy.load(std::sync::atomic::Ordering::SeqCst)
+        self.index_holder().is_some()
     }
 
     /// Every detached connector-sync slot, in one place. **A new connector MUST be added here.**
@@ -922,7 +1112,8 @@ impl DerefMut for DbGuard<'_> {
 
 impl AppState {
     /// Borrow the open store, or a friendly error if the vault is locked (not unlocked
-    /// this session) or the lock was poisoned. The single way commands reach the DB.
+    /// this session) or the lock was poisoned. The single way commands reach the DB. Refused as well for
+    /// work that was begun in another vault ([`Self::in_one_vault`]).
     pub fn conn(&self) -> error::Result<DbGuard<'_>> {
         let guard = self
             .db
@@ -933,7 +1124,56 @@ impl AppState {
                 self.vault_fault().as_ref(),
             )));
         }
+        self.check_begun_here()?;
         Ok(DbGuard(guard))
+    }
+
+    /// Clear what deletes left behind, if the store wipes ([`db::wipe_step`]), letting go of the
+    /// store between steps. A shut store is left for next time. The minute's turn never waits for a
+    /// store another job is holding; `quitting`, with no next turn to come, it keeps trying for
+    /// [`QUIT_WIPE_TIME`], and a merge still going by then gives way to emptying the WAL. The rebuild
+    /// some merges end in can't give way, so quitting leaves it to the next launch.
+    pub(crate) fn wipe_leftovers(&self, quitting: bool) {
+        let deadline = Instant::now() + QUIT_WIPE_TIME;
+        let mut carrying_on = false;
+        loop {
+            let guard = match self.db.try_lock() {
+                Ok(guard) => guard,
+                Err(std::sync::TryLockError::WouldBlock)
+                    if quitting && Instant::now() < deadline =>
+                {
+                    // Short enough to get in during another turn's pause between steps.
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                    continue;
+                }
+                Err(_) => return,
+            };
+            let Some(conn) = guard.as_ref() else {
+                return;
+            };
+            match db::wipe_step(conn, carrying_on, quitting) {
+                Ok(true) if quitting && Instant::now() >= deadline => {
+                    if let Err(e) = db::empty_wal(conn) {
+                        eprintln!("vault: couldn't clear deleted data: {e}");
+                    }
+                    return;
+                }
+                Ok(true) => carrying_on = true,
+                Ok(false) => return,
+                Err(e) => {
+                    eprintln!("vault: couldn't clear deleted data: {e}");
+                    return;
+                }
+            }
+            drop(guard);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// Whether something is using the store this moment. For PM's last steps, on the main thread: a change
+    /// of the vault can have it for minutes.
+    pub(crate) fn store_is_busy(&self) -> bool {
+        matches!(self.db.try_lock(), Err(std::sync::TryLockError::WouldBlock))
     }
 
     /// The current vault fault, if any (poison-tolerant — a poisoned slot reads as none).
@@ -946,6 +1186,33 @@ impl AppState {
     pub fn set_vault_fault(&self, fault: Option<error::VaultFault>) {
         if let Ok(mut guard) = self.vault_fault.lock() {
             *guard = fault;
+        }
+    }
+
+    /// What this launch did about a change to the vault that had stopped, for the person who was making it
+    /// (`vault::migrate::recover`). Not a [`Self::meta_warning`], which casts doubt on the vault.
+    pub(crate) fn vault_notice(&self) -> Option<String> {
+        self.vault_notice.lock().ok().and_then(|g| g.clone())
+    }
+
+    /// `None` leaves what there is: a second look finds nothing left to do.
+    pub(crate) fn set_vault_notice(&self, notice: Option<String>) {
+        if let (Some(notice), Ok(mut guard)) = (notice, self.vault_notice.lock()) {
+            *guard = Some(notice);
+        }
+    }
+
+    /// Which vault this run of PM has put aside to start a new one (`vault::old::OldVault::id`), for the
+    /// page to say once where it is.
+    pub(crate) fn fresh_start(&self) -> Option<String> {
+        self.fresh_start.lock().ok().and_then(|g| g.clone())
+    }
+
+    pub(crate) fn set_fresh_start(&self, aside: &std::path::Path) {
+        if let Ok(mut guard) = self.fresh_start.lock() {
+            *guard = aside
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned());
         }
     }
 
@@ -1005,16 +1272,15 @@ impl AppState {
         Ok(())
     }
 
-    /// Everything a store needs once it is open, whichever way it opened: at launch (a device vault,
-    /// or a passphrase vault whose key this profile cached, neither of which passes through
-    /// [`Self::open_session`]) or later through `open_session` (unlock, adopt, repair, retry, a
-    /// curtain take-over). One list for both, because launch used to repeat these steps by hand and
-    /// missed the Local AI switch when it was added: every store opened at launch then kept Local
-    /// AI reading off for the whole session.
+    /// Everything a store needs once it is open, whichever way it opened: at launch, by an unlock, a
+    /// join, a repair, a retry or a curtain take-over, all of which pass through
+    /// [`Self::open_session`]. Launch used to repeat these steps by hand and missed the Local AI
+    /// switch when it was added: every store opened at launch then kept Local AI reading off for the
+    /// whole session. Some of them write, so for a shared vault its lock has been taken by then
+    /// (`lock_session::open_here`).
     ///
     /// Best-effort throughout, and a no-op on a closed store: a hiccup here never blocks the open.
-    /// Idempotent, so a shareable vault that launch opens through `open_session` and then settles
-    /// here again pays only a second read.
+    /// Idempotent.
     pub(crate) fn after_store_open(&self) {
         // The rules reconcile re-locks both guards to (re)build the rules file or restore the mirror
         // from it. The index-only manifest reconcile runs AFTER it (it resolves item projects
@@ -1036,9 +1302,24 @@ impl AppState {
         // The Local AI switch (D7), decided on this store's first open and then read: the loops
         // park on it and the executor's gate reads it, and neither can read the store itself.
         self.learn_local_ai_switch();
+        // People saved before search read usernames are found by them too.
+        self.refresh_people_keys();
         // Remove the people who have been in Trash for 30 days (E4). After unlock by construction:
         // `conn()` refuses on a locked vault, so a store that is still shut is never touched.
         self.purge_expired_people();
+        // Social rows an older PM stored in a form the address books no longer read them as.
+        self.repair_social_rows();
+    }
+
+    /// [`people::social::repair_stored`]. Best-effort like every open-time step, and the line holds
+    /// a count, never a contact's value.
+    fn repair_social_rows(&self) {
+        let Ok(conn) = self.conn() else { return };
+        match people::social::repair_stored(&conn) {
+            Ok(0) => {}
+            Ok(n) => eprintln!("people: put {n} stored social links into today's form"),
+            Err(e) => eprintln!("people: social link repair skipped ({e})"),
+        }
     }
 
     /// Register any project that only has its row ([`projects::register_unlisted`]). Best-effort like
@@ -1047,6 +1328,17 @@ impl AppState {
         let Ok(conn) = self.conn() else { return };
         if let Err(e) = projects::register_unlisted(&conn) {
             eprintln!("projects: registering document-less projects skipped ({e})");
+        }
+    }
+
+    /// [`people::refresh_link_keys`]. Best-effort like every open-time step, and the line holds a
+    /// count, never a contact's value.
+    fn refresh_people_keys(&self) {
+        let Ok(conn) = self.conn() else { return };
+        match people::refresh_link_keys(&conn) {
+            Ok(0) => {}
+            Ok(n) => eprintln!("people: made {n} findable by their usernames"),
+            Err(e) => eprintln!("people: refreshing the search keys skipped ({e})"),
         }
     }
 
@@ -1115,6 +1407,18 @@ impl AppState {
         Ok(guard.take())
     }
 
+    /// Close the store as PM exits, unless something is using it this moment: quitting never waits for
+    /// that. Whether it is closed now.
+    pub(crate) fn close_if_idle(&self) -> bool {
+        match self.db.try_lock() {
+            Ok(mut store) => {
+                drop(store.take());
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
     /// Forget every merge's before-image: they hold contact values of a store that is now closed.
     /// Called under `db`'s guard, the same order every People command takes the two locks in.
     fn clear_people_undo(&self) {
@@ -1140,19 +1444,39 @@ impl AppState {
     /// Replace the active vault's Markdown runtime in place (the connection stays open).
     /// Used when a transition changes the Markdown policy — e.g. making a vault
     /// shareable flips encryption on without reopening the store.
+    ///
+    /// Test-only: the app's one such change swaps it under the guard it converts the files with
+    /// ([`Self::swap_vault_runtime`]). This takes no guard, so a test can use it with no store open.
+    #[cfg(test)]
     pub fn set_vault_runtime(&self, runtime: VaultRuntime) -> error::Result<()> {
-        {
-            let mut guard = self
-                .vault
-                .lock()
-                .map_err(|_| error::Error::Other("vault lock poisoned".into()))?;
-            *guard = Some(runtime);
-        }
-        // A policy/key transition swaps the rules + manifest ciphers too; reconcile heals each file
-        // under the new key (the mirror survived the SQLCipher rekey intact). Best-effort.
+        *self.vault.lock().unwrap() = Some(runtime);
+        self.reconcile_after_key_change();
+        Ok(())
+    }
+
+    /// Put `runtime` in place under the DB guard the caller holds. A writer takes that guard and then
+    /// asks for the ciphers, so one that waited for the guard while the files were converted gets the
+    /// ciphers those files are now in, never the ones from before. DB then vault, the order
+    /// [`Self::open_session`] takes the two in.
+    pub(crate) fn swap_vault_runtime(
+        &self,
+        _held: &DbGuard<'_>,
+        runtime: VaultRuntime,
+    ) -> error::Result<()> {
+        let mut guard = self
+            .vault
+            .lock()
+            .map_err(|_| error::Error::Other("vault lock poisoned".into()))?;
+        *guard = Some(runtime);
+        Ok(())
+    }
+
+    /// A policy or key change swaps the rules and manifest ciphers too; this heals each file under the
+    /// new key (the mirror survived the SQLCipher rekey intact). Best-effort. Not under the DB guard:
+    /// each step takes it.
+    pub(crate) fn reconcile_after_key_change(&self) {
         self.reconcile_entity_rules();
         self.reconcile_index_only();
-        Ok(())
     }
 
     /// Clear the active vault's Markdown runtime (used alongside `take_conn` when the lock
@@ -1203,10 +1527,27 @@ impl AppState {
         })
     }
 
-    /// Snapshot the active vault's Markdown dir + cipher, or a friendly error if the
-    /// vault is locked. Cloned so the caller can do file IO without holding the lock —
-    /// the single way ingest reaches the Markdown layer.
-    pub fn markdown_io(&self) -> error::Result<(PathBuf, vault::MarkdownCipher)> {
+    /// The open vault's Markdown dir + cipher, for whoever has the DB guard (`_held` is the connection
+    /// it guards) and is done with the files before letting go of it. The vault's key and place can't
+    /// change meanwhile. Work on the files without the guard takes [`Self::hold_vault`] instead, which
+    /// brings them along (INVARIANTS I-43).
+    ///
+    /// Refused after a change that stopped half-way: the next launch puts the whole vault back.
+    pub(crate) fn markdown_io(
+        &self,
+        _held: &Connection,
+    ) -> error::Result<(PathBuf, vault::MarkdownCipher)> {
+        if let Some(holder @ IndexHolder::VaultChangeFailed) = self.index_holder() {
+            return Err(error::Error::Other(holder.busy_message().into()));
+        }
+        self.markdown_io_to_read()
+    }
+
+    /// Snapshot the active vault's Markdown dir + cipher, or a friendly error if the vault is locked.
+    /// Cloned so the caller can do file IO without holding the lock. Only for showing what is in the
+    /// vault, or under a claim on the index: nothing else keeps the vault's key and place as they were
+    /// when this answered, so a write, a delete or "that file is gone" never follows from it.
+    pub(crate) fn markdown_io_to_read(&self) -> error::Result<(PathBuf, vault::MarkdownCipher)> {
         let guard = self
             .vault
             .lock()
@@ -1243,6 +1584,7 @@ impl AppState {
             .vault
             .lock()
             .map_err(|_| error::Error::Other("vault lock poisoned".into()))?;
+        self.check_begun_here()?;
         match guard.as_ref() {
             Some(rt) => Ok((rt.vault_root.clone(), rt.manifest_cipher.clone())),
             None => Err(error::Error::Other(session_unavailable_message(
@@ -1286,12 +1628,14 @@ impl AppState {
     /// A no-op when the vault is locked. Best-effort: a failure is logged, never propagated, because
     /// blocking vault open (or a Rebuild) over a repair would be worse than the defect it repairs.
     pub fn reconcile_chat_identity(&self) -> chat::ChatIdentityHeal {
-        let (vault, cipher) = match self.markdown_io() {
-            Ok(v) => v,
-            Err(_) => return chat::ChatIdentityHeal::default(),
-        };
+        // The DB guard, never a hold: a move opens the store at its new place, which comes here, and
+        // would wait for itself.
         let mut conn = match self.conn() {
             Ok(c) => c,
+            Err(_) => return chat::ChatIdentityHeal::default(),
+        };
+        let (vault, cipher) = match self.markdown_io(&conn) {
+            Ok(v) => v,
             Err(_) => return chat::ChatIdentityHeal::default(),
         };
         match chat::reconcile_vault_identity(&mut conn, &vault, &cipher) {
@@ -1408,8 +1752,11 @@ impl AppState {
         };
         // The Drive re-keys and the heal wait while a Rebuild runs (#1211): it restores from a snapshot
         // of the manifest, and a move made after it would let the old id be restored beside the row.
-        // The next open makes them.
-        if !self.rebuild_running() {
+        // The next open makes them. A vault change holds the same flag, but it is the one calling this:
+        // while it does, no Rebuild has a snapshot, so there is nothing to wait for.
+        let a_rebuild_may_be_reading =
+            !matches!(self.index_holder(), None | Some(IndexHolder::VaultChange));
+        if !a_rebuild_may_be_reading {
             // v19 follow-up: retire identical shared-drive twins (harmless duplicates); a divergent twin is
             // left in place for a user-facing merge (deferred). Best-effort, cheap after the first pass.
             match crate::drive::resolve_shared_drive_twins(&conn) {
@@ -1465,7 +1812,7 @@ impl AppState {
             Ok(minted) => {
                 // The file no longer names the old ids the heal above left in place: their paths move
                 // now. Not after a failed write, which leaves them named.
-                if !self.rebuild_running() {
+                if !a_rebuild_may_be_reading {
                     Self::heal_vault_paths(&conn, &vault_root, &cipher);
                 }
                 drop(conn);
@@ -1587,6 +1934,9 @@ pub fn run() {
     // the single-instance lock, and never in a release build (`paths::real_data_refusal`).
     paths::guard_real_data_folder();
 
+    // What this launch was asked to open (`pm --open <word>`). Before any thread, as the line above says.
+    let open_anywhere = open_anywhere::OpenAnywhere::at_launch();
+
     let builder = tauri::Builder::default();
     // macOS: a content process that died (a mod's frame can take it down) gets the frozen page's
     // recovery: the mod last active is paused, and the page reloads (`mods::watchdog`). Not
@@ -1594,12 +1944,14 @@ pub fn run() {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     let builder = builder.on_web_content_process_terminate(mods::watchdog::on_renderer_terminated);
     builder
+        // Before the plugins: a second launch can ask for something while this one is still starting.
+        .manage(open_anywhere)
         // Must be registered first. One instance only: a second launch (e.g. a
-        // double-click or an updater relaunch overlap) focuses the running window
-        // and exits, so two processes can't race to create the encrypted store
+        // double-click or an updater relaunch overlap) focuses the running window,
+        // or what its `--open` names, and exits, so two processes can't race to create the encrypted store
         // with different keys and orphan one of them (rule #2).
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            tray::show_main_window(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            open_anywhere::second_launch(app, &args);
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -1642,15 +1994,29 @@ pub fn run() {
             app.manage(mods::folder_watch::FolderWatch::default());
             app.manage(mods::watchdog::Watchdog::default());
             mods::watchdog::spawn(handle.clone());
+            // Whether the page holds text a quit would lose (`unsaved`), known before the page is.
+            app.manage(unsaved::UnsavedText::default());
             mods::build_main_window(handle)?;
+            #[cfg(any(target_os = "macos", windows))]
+            unsaved::hook_system_quit(handle);
             // One-time: move the Google Calendar token from the legacy shared keychain key to its
             // per-service key (the move to per-service connectors). Keychain-only, no vault needed;
             // idempotent and best-effort, so a keychain hiccup never blocks startup.
             let _ = secrets::migrate_legacy_google_token();
             // If a vault migration was interrupted, repair it before anything opens the
             // store: roll the in-place phase back to its backup, or finish/discard a
-            // partial move. A no-op when no migration journal is present.
-            vault::migrate::recover(handle)?;
+            // partial move. A no-op when no migration journal is present. When it can't (another account
+            // has the shared vault that has to be put back, a drive isn't there, the disk is full), this
+            // boots locked and says so, and Try again asks once more. What could take minutes isn't done
+            // here, where the window would stay empty all that time: the page asks for it
+            // (`VaultFaultCode::PuttingRight`).
+            let (vault_notice, not_put_back) = match vault::migrate::recover(handle, false) {
+                Ok(notice) => (notice, None),
+                Err(e) => (
+                    None,
+                    Some(error::VaultFault::from_error("put the vault right", &e)),
+                ),
+            };
             // Resolve where this profile's vault lives — pointer-aware, but defaulting
             // to the per-profile data dir when no pointer is set (today's behaviour).
             // Resolved by hand (not `vault::resolve`) because a POINTED root that stopped
@@ -1685,20 +2051,17 @@ pub fn run() {
                     ))
                 })
                 .map_err(|e| error::VaultFault::from_error("prepare the vault folder", &e));
-            if !pointer_present {
-                // The default location must be creatable — that failure is fatal, as before.
-                if let Err(f) = &root_dirs_ready {
-                    return Err(error::Error::Vault(f.clone()).into());
-                }
-            }
 
             // GC abandoned restore staging before opening: each `restored-vaults/restore-*` is a full,
             // decryptable vault copy left by a restore-and-inspect. A copy the user didn't switch to
             // has an in-memory-only key that died with the last process, so it can never be reopened —
             // sweep every staged copy except the one this profile is actually pointed at. Best-effort;
             // a locked file just waits for the next boot. (F-25)
+            // Not when the pointer can't be read: the vault this profile uses may be one of them.
             if let Ok(data_dir) = paths::data_dir(handle) {
-                wipe::sweep_restore_staging(&data_dir, &resolved.vault_root);
+                if pointer_fault.is_none() {
+                    wipe::sweep_restore_staging(&data_dir, &resolved.vault_root);
+                }
                 // And the copies a backup or export makes before they leave
                 // (`backup::strip::WORK_DIR`): encrypted copies of a store whose run never finished.
                 // No backup or export can be in flight before the window exists.
@@ -1738,8 +2101,12 @@ pub fn run() {
                     .map_err(|e| error::VaultFault::from_error("read the vault's settings", &e)),
                 (None, Err(f)) => Err(f.clone()),
             };
-            let boot_meta = vault::boot_meta_decision(pointer_present, meta_load)
-                .map_err(error::Error::Vault)?;
+            // Whatever it is, PM opens a window and says it there. A vault that has still to be put right
+            // is looked at no further, let alone given new metadata.
+            let boot_meta = match not_put_back {
+                Some(fault) => Err(fault),
+                None => vault::boot_meta_decision(pointer_present, meta_load),
+            };
             // Has the store been removed from under us? `db::open` would CREATE a missing
             // pm.sqlite and migrate it, presenting an empty library as a healthy one — so
             // this is decided BEFORE any open, and before `ensure_device_meta` writes the
@@ -1748,20 +2115,22 @@ pub fn run() {
             let store_gone = vault::inspect_store_presence(&resolved, &data_dir)
                 == vault::StorePresence::Missing;
             let open_attempt = match boot_meta {
-                vault::BootMeta::UseExisting(_) | vault::BootMeta::CreateDeviceDefault
+                Err(fault) => Err(fault),
+                Ok(vault::BootMeta::UseExisting(_) | vault::BootMeta::CreateDeviceDefault)
                     if store_gone =>
                 {
                     Err(vault::store_missing_fault(&resolved.db_path))
                 }
-                vault::BootMeta::UseExisting(meta) => Ok(*meta),
-                vault::BootMeta::CreateDeviceDefault => {
-                    Ok(vault::ensure_device_meta(&resolved.vault_root)?)
+                Ok(vault::BootMeta::UseExisting(meta)) => Ok(*meta),
+                Ok(vault::BootMeta::CreateDeviceDefault) => {
+                    vault::ensure_device_meta(&resolved.vault_root)
+                        .map_err(|e| error::VaultFault::from_error("set up the vault", &e))
                 }
                 // Compose the user-facing story around the fault's classification, keeping
                 // code/path intact so the recovery screen can pick its actions (Repair for
                 // denied, Try again / detach for a gone folder). An unreadable pointer FILE
                 // keeps its own message — the pointed folder isn't even known in that case.
-                vault::BootMeta::PointedVaultMissing(fault) => {
+                Ok(vault::BootMeta::PointedVaultMissing(fault)) => {
                     let root = resolved.vault_root.display();
                     let message = if pointer_fault.is_some() {
                         fault.message.clone()
@@ -1792,62 +2161,6 @@ pub fn run() {
                     Err(error::VaultFault { message, ..fault })
                 }
             };
-            // On a successful open we also get the Markdown cipher; pair it with the
-            // resolved Markdown dir as the session's vault runtime. A locked
-            // (passphrase, uncached) vault leaves both `None` until an unlock command.
-            // A device vault opens now with the keychain key; a passphrase/shareable
-            // vault opens only if this profile cached its key.
-            let (conn, vault_runtime, boot_fault, boot_meta_warning) = match &open_attempt {
-                Ok(meta) => match vault::open_at_boot(&resolved, meta) {
-                    Ok(Some((conn, master, report))) => {
-                        // Self-heal the discovery marker for an open shared vault living
-                        // outside the profile (best-effort; a wiped ProgramData grows it
-                        // back, and identical content skips the write).
-                        if meta.key_mode == vault::KeyMode::Passphrase
-                            && !resolved.vault_root.starts_with(&data_dir)
-                        {
-                            if let Some(ads) = vault::advert::ads_dir() {
-                                let ad = vault::advert::SharedVaultAd::for_vault(
-                                    &meta.vault_id,
-                                    &resolved.vault_root,
-                                );
-                                if let Err(e) = vault::advert::publish(&ads, &ad) {
-                                    eprintln!(
-                                        "vault: could not refresh the shared-vault marker: {e}"
-                                    );
-                                }
-                            }
-                        }
-                        (
-                            Some(conn),
-                            Some(VaultRuntime::build(&resolved, meta, &master)),
-                            None,
-                            report.warning(),
-                        )
-                    }
-                    Ok(None) => (None, None, None, None),
-                    // A boot-time open failure (a transient AV/search-indexer file lock, disk I/O)
-                    // must NOT abort the whole app — `db::open` already maps these to friendly,
-                    // retryable messages. Degrade to a not-opened store and carry the fault so the
-                    // UI can offer Retry, exactly like a locked vault (B1-6). Only a genuinely
-                    // corrupt store then needs a manual fix, instead of every transient hiccup.
-                    Err(e) => {
-                        let fault = error::VaultFault::from_error("open the vault", &e);
-                        eprintln!(
-                            "vault: boot open failed, starting locked with Retry: {}",
-                            fault.message
-                        );
-                        (None, None, Some(fault), None)
-                    }
-                },
-                // The pointed vault is missing/unreachable: boot locked, carrying the
-                // classified story so the UI can offer Repair, Retry, or a detach.
-                Err(fault) => {
-                    eprintln!("vault: {}", fault.message);
-                    (None, None, Some(fault.clone()), None)
-                }
-            };
-
             // The sidecar source folder is optional at boot — chat works without
             // it; ingestion surfaces a clear error if it (or Python) is missing.
             // M-5: `sidecar_source_dir` hard-errors in release when the bundled resource is missing.
@@ -1867,32 +2180,80 @@ pub fn run() {
                 venv_dir,
             });
 
-            app.manage(AppState::new(
-                conn,
-                vault_runtime,
-                sidecar,
-                boot_fault,
-                boot_meta_warning,
-            ));
+            app.manage(AppState::new(None, None, sidecar, None, None));
+            app.state::<AppState>().set_vault_notice(vault_notice);
 
-            // Engage the cooperative writer lock for a shared vault (acquire it, or step
-            // back behind another live profile), then run the heartbeat + hand-off watcher
-            // for the life of the app. A no-op for a device-only vault.
-            lock_session::engage(handle)?;
+            // Open the store and its Markdown runtime. A device vault opens with the keychain key; a
+            // passphrase/shareable vault opens only if this profile cached its key, and stays closed
+            // until an unlock command otherwise. For a shareable one the writer lock is taken first
+            // (or PM waits behind another live profile): opening writes to it.
+            let opened = open_attempt.and_then(|meta| {
+                lock_session::open_with_kept_key(handle, &resolved, &meta)
+                    .map(|opened| (opened, meta))
+                    .map_err(|e| error::VaultFault::from_error("open the vault", &e))
+            });
+            match opened {
+                // Self-heal the discovery marker for an open shared vault living outside the profile
+                // (best-effort; a wiped ProgramData grows it back, and identical content skips the write).
+                Ok((lock_session::Opened::Here, meta))
+                    if meta.key_mode == vault::KeyMode::Passphrase
+                        && !resolved.vault_root.starts_with(&data_dir) =>
+                {
+                    if let Some(ads) = vault::advert::ads_dir() {
+                        let ad = vault::advert::SharedVaultAd::for_vault(
+                            &meta.vault_id,
+                            &resolved.vault_root,
+                        );
+                        if let Err(e) = vault::advert::publish(&ads, &ad) {
+                            eprintln!("vault: could not refresh the shared-vault marker: {e}");
+                        }
+                    }
+                }
+                Ok(_) => {}
+                // Nothing about the vault ends the launch: not a pointed one that is missing or
+                // unreachable, nor an open that failed (a transient AV/search-indexer file lock, disk
+                // I/O, which `db::open` already maps to friendly, retryable messages). PM starts with no
+                // store open and carries the classified story, so the UI can offer Repair, Retry, or a
+                // detach, exactly like a locked vault (B1-6).
+                Err(fault) => {
+                    eprintln!("vault: starting locked: {}", fault.message);
+                    app.state::<AppState>().set_vault_fault(Some(fault));
+                }
+            }
+            vault::kept::settle_open(&app.state::<AppState>(), &data_dir);
+
+            // Settle the lock and the mods of whatever came of that, then run the heartbeat + hand-off
+            // watcher for the life of the app. A no-op for a device-only vault.
+            if let Err(e) = lock_session::engage(handle) {
+                let state = app.state::<AppState>();
+                let _ = state.take_conn();
+                let _ = state.clear_vault_runtime();
+                state.set_vault_fault(Some(error::VaultFault::from_error("open the vault", &e)));
+            }
             lock_session::spawn_watcher(handle.clone());
+
+            // Wipe deleted data: the WAL and the keyword index keep what a delete removed until
+            // they are cleared, so clear them once a minute (and at quit).
+            let wiper = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    let app = wiper.clone();
+                    // Disk work and pauses between its steps: not for an async worker.
+                    let turn = tauri::async_runtime::spawn_blocking(move || {
+                        app.state::<AppState>().wipe_leftovers(false)
+                    });
+                    if let Err(e) = turn.await {
+                        eprintln!("vault: couldn't clear deleted data: {e}");
+                    }
+                }
+            });
 
             // The mod safety list (Mods spec §1.10, D6): fetched shortly after launch and every six
             // hours, on its own, whatever the updater's check did and with or without an open vault.
             // Quiet when offline. Release builds fetch only the public index; a dev build pointed at
             // another data folder may override the URL and the test key.
             mods::refresh::spawn_refresher(handle.clone());
-
-            // After the writer lock is settled (so a stepped-back profile doesn't write), settle the
-            // store launch opened exactly as every later open is settled: the rules file and the
-            // index-only manifest reconciled with their DB mirrors (the first run writes the rules
-            // file from the v10 backfill), chat identity repaired, and the two switches and the On
-            // battery threshold learned. A no-op when the vault is locked.
-            app.state::<AppState>().after_store_open();
 
             // One-time: distil the legacy "Learning You" blob into structured preference records
             // (§4.5) so nothing accumulated is lost. Background, idempotent (a settings flag guards
@@ -2030,6 +2391,8 @@ pub fn run() {
             // handled by `tray::on_window_event`, which exits explicitly, not by withholding this.
             let _ = tray::build_briefing_window(handle);
             tray::init(handle);
+            // The key that opens PM from anywhere, if there is one. Never in the way of a start.
+            open_anywhere::start(handle);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -2102,6 +2465,9 @@ pub fn run() {
             settings::use_larger_chat_model,
             settings::set_help_mode,
             settings::set_reranking,
+            settings::get_wipe_on_delete,
+            settings::set_wipe_on_delete,
+            settings::set_background_cloud_when_pushed_aside,
             duplicates::scan_duplicates,
             duplicates::duplicate_snapshot,
             duplicates::dismiss_duplicate_pair,
@@ -2128,18 +2494,16 @@ pub fn run() {
             location::commands::get_travel_location,
             location::commands::set_travel_location,
             location::commands::location_zone,
-            // The address search (Find in People): its switch, service address and this computer's
-            // yes. Main window only; the search itself is `commands::search_places`.
-            places::get_place_search,
-            places::set_place_search,
-            places::set_place_lookup,
             settings::get_pref,
             settings::set_pref,
             settings::app_lock_status,
             settings::set_app_lock,
             commands::unlock_app,
             commands::vault_status,
+            commands::vault_change_status,
+            commands::quit_during_change,
             commands::retry_open_vault,
+            commands::check_half_changed_vault,
             commands::create_replacement_store,
             commands::create_shareable_vault,
             commands::change_vault_passphrase,
@@ -2152,6 +2516,7 @@ pub fn run() {
             commands::list_shared_vaults,
             commands::adopt_shared_vault,
             commands::detach_from_shared_vault,
+            commands::leave_vault_keep_copy,
             commands::repair_vault_access,
             commands::delete_shared_vault,
             commands::acknowledge_deleted_shared_vault,
@@ -2160,6 +2525,7 @@ pub fn run() {
             commands::vault_lock_status,
             commands::continue_here,
             commands::force_take_vault,
+            commands::stop_waiting_for_vault,
             commands::list_models,
             commands::list_preferences,
             commands::add_preference,
@@ -2184,6 +2550,10 @@ pub fn run() {
             commands::ingest_paths,
             commands::rebuild_index,
             commands::ingest_note,
+            commands::document_edit_policy,
+            commands::document_edit_text,
+            commands::save_document_text,
+            commands::create_document,
             #[cfg(debug_assertions)]
             commands::dev_apply_change_event,
             commands::list_documents,
@@ -2199,6 +2569,7 @@ pub fn run() {
             commands::discard_tag_proposals,
             commands::commit_retag,
             commands::list_tags,
+            commands::list_milestone_mentions,
             commands::review_queue,
             commands::review_queue_count,
             commands::cached_proposals,
@@ -2256,6 +2627,11 @@ pub fn run() {
             commands::restore_people,
             commands::delete_people_now,
             commands::star_people,
+            commands::people_me_prompt,
+            commands::choose_people_me,
+            commands::dismiss_people_me_prompt,
+            commands::list_relations,
+            commands::relate_people,
             commands::list_labels,
             commands::create_label,
             commands::preview_label_change,
@@ -2284,9 +2660,7 @@ pub fn run() {
             commands::people_table_rows,
             commands::search_people,
             commands::people_guest_matches,
-            commands::search_places,
             commands::compose_address,
-            commands::pin_address,
             commands::list_timeline,
             commands::add_interaction,
             commands::update_interaction,
@@ -2441,6 +2815,10 @@ pub fn run() {
             commands::destroy_briefing_window,
             commands::show_main_window,
             commands::open_calendar_window,
+            commands::get_open_anywhere,
+            commands::set_open_anywhere,
+            commands::change_open_anywhere_key,
+            commands::take_open_request,
             commands::show_in_main_window,
             commands::destroy_calendar_window,
             commands::get_daily_briefing,
@@ -2457,9 +2835,13 @@ pub fn run() {
             // "Remove PM data" teardown (Settings → Data & Security) — the à-la-carte counterpart to
             // the Windows uninstaller's automatic `runtime/` cleanup.
             wipe::wipe_pm_data,
+            wipe::check_wipe,
             wipe::confirm_wipe_identity,
             // Recover a bricked boot (store present, key lost) and finish a full self-uninstall.
             wipe::reset_after_open_error,
+            wipe::old_vaults::list_old_vaults,
+            wipe::old_vaults::show_old_vault,
+            wipe::old_vaults::delete_old_vault,
             wipe::launch_uninstaller,
             wipe::reveal_app_in_finder,
             // Encrypted portable backup: local `.pmbackup` archive/restore, plus two off-machine
@@ -2480,6 +2862,8 @@ pub fn run() {
             commands::backup_to_proton,
             commands::restore_from_proton,
             commands::get_backup_schedule,
+            commands::backup_missed,
+            commands::dismiss_backup_missed,
             commands::get_backup_mod_data,
             commands::save_backup_mod_data,
             commands::set_backup_schedule,
@@ -2510,6 +2894,9 @@ pub fn run() {
             // and relays a frame's `flushed`.
             mods::suspend::mod_frames_suspend,
             mods::suspend::mod_frame_flushed,
+            // Unsaved text in the document editor holds a quit until the person has answered.
+            unsaved::set_unsaved_text,
+            unsaved::answer_quit,
             // The Mods tab (spec §1.13): what is installed, installing from a file or the catalogue
             // with the user's consent, uninstalling, pausing, permissions, the disclaimer and the
             // safety list's status. Main window only.
@@ -2588,9 +2975,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app, event| {
-            // The OS asking PM to quit with no code (macOS Cmd+Q and Dock Quit, the last window
-            // gone) is held while a running mod's frame saves (`mods::suspend`, never past its
-            // deadline); `quit` then exits with a code, which passes here.
+            // An exit with no code (the last window gone) is held while a running mod's frame saves
+            // (`mods::suspend`, never past its deadline); `quit` then exits with a code, which passes
+            // here. macOS's Cmd+Q and Dock Quit don't come this way (`unsaved`).
             if let tauri::RunEvent::ExitRequested {
                 code: None, api, ..
             } = &event
@@ -2599,6 +2986,13 @@ pub fn run() {
                     api.prevent_exit();
                     mods::suspend::quit(app);
                 }
+            }
+            if let tauri::RunEvent::ExitRequested {
+                code: Some(tauri::RESTART_EXIT_CODE),
+                ..
+            } = &event
+            {
+                RESTARTING.store(true, std::sync::atomic::Ordering::SeqCst);
             }
             // The last thing PM runs, and only after a full purge — on macOS and Linux the app
             // stays open on the "what to do next" screen instead of handing off to an uninstaller,
@@ -2613,6 +3007,9 @@ pub fn run() {
                 // shutdown work below (it can take seconds), since quitting is meant to cancel it.
                 if let Some(state) = app.try_state::<AppState>() {
                     state.calendar_edit.abandon_held_deletes();
+                    // `process::exit` follows, so the connection is never closed: what was
+                    // deleted in the last minute is still in the WAL unless it is cleared here.
+                    state.wipe_leftovers(true);
                 }
                 // The MCP socket and its pid file go by hand: `process::exit` follows, so no
                 // destructor runs, and a leftover socket would only be recovered at the next start.
@@ -2623,8 +3020,37 @@ pub fn run() {
                 // Hand the graphics card back, if that is what the user asked for. Here and only
                 // here: `process::exit` follows this closure, so no destructor will ever run.
                 local_ai::release_gpu_on_exit(app);
+                // Last, because it closes the store: let the others who share the vault have it at once.
+                lock_session::on_exit(app);
+                end_beside_running_work(app);
             }
         });
+}
+
+/// PM starts again when this run of it has ended (`tauri_plugin_process`, the updater).
+static RESTARTING: AtomicBool = AtomicBool::new(false);
+
+/// End PM here if something still works on the store: a change of the vault the person didn't want to wait for,
+/// or anything that took longer than `lock_session::on_exit` gives it. What follows otherwise is
+/// `process::exit`, which on Linux and macOS lets the libraries clean up after themselves while PM's other
+/// threads run on, and one of those in SQLCipher then crashes. Windows stops the threads first.
+///
+/// Not before a restart: Tauri starts the new PM after this.
+fn end_beside_running_work(app: &tauri::AppHandle) {
+    let working = app.try_state::<AppState>().is_some_and(|state| {
+        let holder = state.index_holder();
+        state.store_is_busy()
+            || state.vault_is_held()
+            || holder.is_some_and(|holder| holder != IndexHolder::VaultChangeFailed)
+    });
+    if working && !RESTARTING.load(std::sync::atomic::Ordering::SeqCst) {
+        #[cfg(unix)]
+        {
+            app.cleanup_before_exit();
+            // SAFETY: ends the process at once and returns to nobody.
+            unsafe { libc::_exit(0) }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -2655,9 +3081,84 @@ mod tests {
         }
     }
 
-    /// A store launch opens (a device vault) never passes through `open_session`, and is settled by
-    /// `after_store_open` alone. That hook must teach the runtime the Local AI switch and write its
-    /// default down, or Local AI reads off for the whole session.
+    /// Leftovers are cleared through the session, never waiting for a store someone is using, and
+    /// both the minute's loop and the quit hook do it.
+    #[test]
+    fn deleted_data_is_cleared_on_a_timer_and_at_quit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        let conn = db::open(&path, &"ab".repeat(32)).unwrap();
+        let sidecar = SidecarManager::new(SidecarPaths {
+            source_dir: dir.path().join("sidecar"),
+            venv_dir: dir.path().join("runtime").join("venv"),
+        });
+        let state = AppState::new(Some(conn), None, sidecar, None, None);
+        let wal = || {
+            std::fs::metadata(path.with_extension("sqlite-wal"))
+                .unwrap()
+                .len()
+        };
+        assert!(wal() > 0);
+        {
+            let _busy = state.conn().unwrap();
+            state.wipe_leftovers(false);
+            assert!(wal() > 0, "a busy store is left for the next turn");
+        }
+        state.wipe_leftovers(false);
+        assert_eq!(wal(), 0);
+
+        // At quit there is no next turn: a store someone holds a moment longer is waited for.
+        db::set_setting(&state.conn().unwrap(), "something", "written").unwrap();
+        assert!(wal() > 0);
+        let (held, is_held) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let _busy = state.conn().unwrap();
+                held.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            });
+            is_held.recv().unwrap();
+            state.wipe_leftovers(true);
+        });
+        assert_eq!(wal(), 0, "quitting waits for a busy store");
+
+        let source = include_str!("lib.rs");
+        let live = source.split("#[cfg(test)]\nmod tests {").next().unwrap();
+        let live: String = live.split_whitespace().collect();
+        assert!(
+            live.contains("spawn_blocking(move||{app.state::<AppState>().wipe_leftovers(false)})"),
+            "timer, off the async workers"
+        );
+        assert!(live.contains("state.wipe_leftovers(true);"), "quit");
+    }
+
+    /// Whoever looks sees who has the index, or that nobody has: a claim that is a Rebuild's until it has
+    /// been named lets a hand-off through while the vault changes key.
+    #[test]
+    fn the_index_never_has_a_nameless_holder() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        let looking = AtomicBool::new(true);
+        std::thread::scope(|threads| {
+            let (state, looking) = (&state, &looking);
+            let seen = threads.spawn(move || {
+                let mut nameless = 0;
+                while looking.load(std::sync::atomic::Ordering::SeqCst) {
+                    let holder = state.index_holder();
+                    nameless += usize::from(holder == Some(IndexHolder::Rebuild));
+                }
+                nameless
+            });
+            for _ in 0..200_000 {
+                drop(state.claim_index(IndexHolder::VaultChange));
+            }
+            looking.store(false, std::sync::atomic::Ordering::SeqCst);
+            assert_eq!(seen.join().unwrap(), 0);
+        });
+    }
+
+    /// Opening a store must teach the runtime the Local AI switch and write its default down, or Local AI
+    /// reads off for the whole session.
     #[test]
     fn a_store_opened_at_launch_learns_the_local_ai_switch() {
         let dir = tempfile::tempdir().unwrap();
@@ -2745,6 +3246,36 @@ mod tests {
         let msg = session_unavailable_message(Some(&other));
         assert!(msg.contains("disk I/O error"));
         assert!(msg.contains("check Settings → Data & Security"));
+    }
+
+    /// Whatever is wrong with the vault is said in a window, so nothing about it may end the launch: from
+    /// putting it right to its writer lock, an error is carried as a fault. What is left are PM's own
+    /// folders, without which there is nothing to start. By its text, because the launch needs the app.
+    #[test]
+    fn a_launch_never_ends_over_the_vault() {
+        let source = include_str!("lib.rs");
+        let from = source.find("vault::migrate::recover(handle,").unwrap();
+        let body = &source[from..];
+        let body = &body[..body.find("lock_session::spawn_watcher(").unwrap()];
+        let ends: Vec<&str> = body
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.starts_with("//"))
+            .filter(|line| line.contains(")?") || line.contains("return Err"))
+            .collect();
+        assert_eq!(
+            ends,
+            [
+                "let data_dir = paths::data_dir(handle)?;",
+                "let venv_dir = paths::venv_dir(handle)?;"
+            ]
+        );
+        // And with a pointer that can't be read, none of the restored vaults is taken for a leftover: it
+        // may be the one in use.
+        let sweep = body.find("wipe::sweep_restore_staging(").unwrap();
+        assert!(body[..sweep]
+            .trim_end()
+            .ends_with("if pointer_fault.is_none() {"));
     }
 
     #[test]

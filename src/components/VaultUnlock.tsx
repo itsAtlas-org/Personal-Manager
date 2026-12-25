@@ -8,9 +8,11 @@
 // without it), which is exactly why there is no "open anyway" escape: there's no backdoor.
 
 import { useState } from "react";
+import { beforeLosingText } from "../lib/docEditor/shown";
 import { detachFromSharedVault, unlockVault, vaultFaultOf } from "../lib/ipc";
 import type { VaultStatus } from "../lib/types";
 import { paddedPassphraseHint } from "../lib/vaultPassphrase";
+import { UnsavedKept } from "./docEditor/UnsavedQuestion";
 import { Button, Callout, Input, useFieldA11y } from "./ui";
 import { DetachConfirm, RepairAccessButton } from "./VaultRecovery";
 
@@ -108,6 +110,15 @@ export function VaultUnlock({
         </p>
       </div>
 
+      <UnsavedKept />
+
+      {/* A change of the passphrase that stopped: which one to type. */}
+      {status?.notice && (
+        <Callout as="p" live={false} className="max-w-xs">
+          {status.notice}
+        </Callout>
+      )}
+
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -159,7 +170,7 @@ export function VaultUnlock({
         open={confirmDetach}
         onClose={() => setConfirmDetach(false)}
         status={status}
-        onConfirm={() => void detach()}
+        onConfirm={() => beforeLosingText("restart", () => void detach())}
       />
 
       {status?.location && (

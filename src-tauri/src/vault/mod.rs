@@ -19,12 +19,17 @@ pub mod access;
 pub mod acl;
 pub mod advert;
 pub mod crypto;
+pub(crate) mod hold;
 pub mod kdf;
+pub(crate) mod kept;
 pub mod lock;
 pub mod migrate;
+pub(crate) mod old;
 pub mod pointer;
 pub mod preflight;
+pub(crate) mod recover;
 pub mod verifier;
+pub(crate) mod whole;
 
 use std::path::{Path, PathBuf};
 
@@ -421,6 +426,41 @@ static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new
 ///
 /// Returns the raw [`std::io::Error`] so each caller can keep its own path-bearing classification.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    replace_file(path, bytes)?;
+    flush_the_rename(path);
+    Ok(())
+}
+
+/// The second half of [`write_atomic`], for a file that has just been put in place.
+fn flush_the_rename(path: &Path) {
+    // The rename is a change to the FOLDER, which the flush of the file says nothing about: without this a
+    // power cut can bring the old file back after the caller has said "saved". Best-effort: the new file
+    // is in place either way, and some file systems refuse to sync a folder.
+    #[cfg(unix)]
+    if let Some(folder) = path.parent() {
+        let later = FOLDERS_TO_SYNC.with_borrow_mut(|folders| {
+            folders.as_mut().map(|folders| {
+                folders.insert(folder.to_path_buf());
+            })
+        });
+        if later.is_none() {
+            let _ = sync_folder(folder);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    a_moment();
+}
+
+/// [`write_atomic`] for a file whose old content is as good after a power cut as the new one: its folder
+/// isn't flushed.
+fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    put_in_place(&write_beside(path, bytes)?, path)
+}
+
+/// The first half of [`replace_file`], which can take long: the new content on disk under another name.
+/// Whoever does more in between removes that file if it isn't to take `path`'s place.
+fn write_beside(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
     use std::io::Write;
 
     let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -439,11 +479,130 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
-    if let Err(e) = std::fs::rename(&tmp, path) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
+    Ok(tmp)
+}
+
+fn put_in_place(tmp: &Path, path: &Path) -> std::io::Result<()> {
+    std::fs::rename(tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(tmp);
+    })
+}
+
+/// A point between two writes where PM could be stopped: a test looks at what is on disk then
+/// ([`EACH_MOMENT`]). Nothing outside tests.
+fn a_moment() {
+    #[cfg(test)]
+    if let Some(mut look) = EACH_MOMENT.take() {
+        look();
+        EACH_MOMENT.set(Some(look));
     }
+}
+
+#[cfg(test)]
+fn a_test_is_looking() -> bool {
+    EACH_MOMENT.with_borrow(Option::is_some)
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static EACH_MOMENT: std::cell::RefCell<Option<Box<dyn FnMut()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(unix)]
+thread_local! {
+    /// The folders [`write_atomic`] still owes a flush, while there is a [`FolderSync`] on this thread.
+    static FOLDERS_TO_SYNC: std::cell::RefCell<Option<std::collections::BTreeSet<PathBuf>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// While this lives, [`write_atomic`] on this thread leaves the flush of a folder to it, and it flushes
+/// each folder once when it goes. For work that writes many files into few folders, where the flushes
+/// take as long as the writes, and that says nothing is saved until it is over. The files themselves are
+/// still flushed one by one, before their rename.
+pub(crate) struct FolderSync {
+    /// Whether the flushing is this one's, not that of another around it.
+    #[cfg(unix)]
+    outermost: bool,
+    /// Not `Send`: it is about this thread.
+    _here: std::marker::PhantomData<*const ()>,
+}
+
+impl FolderSync {
+    pub(crate) fn once_at_the_end() -> Self {
+        Self {
+            #[cfg(unix)]
+            outermost: FOLDERS_TO_SYNC.with_borrow_mut(|folders| {
+                let none_yet = folders.is_none();
+                folders.get_or_insert_default();
+                none_yet
+            }),
+            _here: std::marker::PhantomData,
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for FolderSync {
+    fn drop(&mut self) {
+        if self.outermost {
+            let folders = FOLDERS_TO_SYNC.with_borrow_mut(Option::take);
+            for folder in folders.into_iter().flatten() {
+                let _ = sync_folder(&folder);
+            }
+        }
+    }
+}
+
+/// Flush a file somebody else wrote (a copy, a database snapshot) to disk.
+pub(crate) fn sync_file(path: &Path) -> std::io::Result<()> {
+    // Windows flushes only through a handle that may write; elsewhere a read-only file is no obstacle.
+    #[cfg(windows)]
+    let file = std::fs::OpenOptions::new().write(true).open(path)?;
+    #[cfg(not(windows))]
+    let file = std::fs::File::open(path)?;
+    file.sync_all()?;
+    #[cfg(all(test, unix))]
+    SYNCED.with_borrow_mut(|seen| seen.push(path.to_path_buf()));
     Ok(())
+}
+
+/// Flush everything under `folder` to disk, and the folders themselves.
+pub(crate) fn sync_tree(folder: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(folder)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            sync_tree(&path)?;
+        } else {
+            sync_file(&path)?;
+        }
+    }
+    // Best-effort, as in `write_atomic`: some file systems refuse to sync a folder.
+    #[cfg(unix)]
+    let _ = sync_folder(folder);
+    Ok(())
+}
+
+/// Flush a folder's own entries to disk.
+#[cfg(unix)]
+fn sync_folder(folder: &Path) -> std::io::Result<()> {
+    // A bare file name's parent is the empty path, which means the current folder.
+    let folder = if folder.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        folder
+    };
+    std::fs::File::open(folder)?.sync_all()?;
+    #[cfg(test)]
+    SYNCED.with_borrow_mut(|seen| seen.push(folder.to_path_buf()));
+    Ok(())
+}
+
+#[cfg(all(test, unix))]
+thread_local! {
+    /// What this thread has flushed (folders, and files somebody else wrote). A flush can't be seen from
+    /// outside, so a test asks here.
+    pub(crate) static SYNCED: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Read `vault-meta.json` if present. `None` means no metadata yet (a brand-new
@@ -508,7 +667,7 @@ pub enum BootMeta {
 /// decision stays testable without constructing real I/O errors — and so the UI can
 /// pick Repair vs rejoin by `code`). A missing/unreadable meta is only auto-created at
 /// the DEFAULT location; behind a pointer it is a reportable fault. A meta-load
-/// failure at the default location stays fatal (`Err`), as before.
+/// failure at the default location is an `Err`: launch reports it and opens nothing.
 pub fn boot_meta_decision(
     pointer_present: bool,
     meta: std::result::Result<Option<VaultMeta>, VaultFault>,
@@ -600,8 +759,8 @@ pub fn inspect_store_presence(resolved: &ResolvedVault, data_dir: &Path) -> Stor
 /// The fault raised when [`inspect_store_presence`] reports [`StorePresence::Missing`].
 /// Carries the store's path so the recovery screen can name it, and
 /// [`VaultFaultCode::StoreMissing`] so that screen offers "create a new empty store"
-/// rather than the gone-folder story — and so `wipe::reset_refusal` keeps the
-/// destructive "Start fresh" closed for it.
+/// rather than the gone-folder story — and so `wipe::reset_refusal` keeps
+/// "Start fresh", which takes the notes out of their place, closed for it.
 pub fn store_missing_fault(db_path: &Path) -> VaultFault {
     VaultFault {
         code: VaultFaultCode::StoreMissing,
@@ -1198,11 +1357,30 @@ fn prepare_shareable_with(
 /// stored verifier (a clean "wrong passphrase" before SQLCipher's opaque error), then
 /// open the store. Returns the connection plus the 64-hex DB key so the caller can
 /// cache it in this profile's keychain. Keychain-free itself, so it unit-tests.
+#[cfg(test)]
 pub fn open_with_passphrase(
     resolved: &ResolvedVault,
     meta: &VaultMeta,
     passphrase: &str,
 ) -> Result<(Connection, Secret, MetaAuthReport)> {
+    let master = prove_passphrase(resolved, meta, passphrase)?;
+    let (conn, report) = open_with_master(resolved, meta, &master)?;
+    Ok((conn, db_key_hex(&master), report))
+}
+
+/// The master key behind `passphrase`, if it is this vault's. It only reads, so it comes before the vault's
+/// lock is taken: a wrong passphrase, or the second it takes to derive a key, is nothing to the others.
+pub(crate) fn prove_passphrase(
+    resolved: &ResolvedVault,
+    meta: &VaultMeta,
+    passphrase: &str,
+) -> Result<Zeroizing<[u8; KEY_LEN]>> {
+    lock::refuse_half_changed(&resolved.vault_root)?;
+    check_passphrase(meta, passphrase)
+}
+
+/// The master key behind `passphrase`, if it is the one `meta` asks for.
+fn check_passphrase(meta: &VaultMeta, passphrase: &str) -> Result<Zeroizing<[u8; KEY_LEN]>> {
     let master = derive_master_from_passphrase(meta, passphrase)?;
     let verifier = meta
         .verifier
@@ -1216,10 +1394,20 @@ pub fn open_with_passphrase(
             message: "That passphrase doesn't match this vault.".into(),
         }));
     }
-    // The passphrase is now proven, so the master is trusted — the first point at which we can
+    Ok(master)
+}
+
+/// Open the store with a `master` that [`prove_passphrase`] has proven. Writes to the vault, so for one that
+/// others can open its lock is taken first (`lock_session::open_here`).
+pub(crate) fn open_with_master(
+    resolved: &ResolvedVault,
+    meta: &VaultMeta,
+    master: &[u8; KEY_LEN],
+) -> Result<(Connection, MetaAuthReport)> {
+    // The passphrase is proven, so the master is trusted — the first point at which we can
     // authenticate + repair the non-secret meta (M-3). The report drives a non-blocking UI warning.
-    let report = authenticate_meta(&resolved.vault_root, meta, &master)?;
-    let key = db_key_hex(&master);
+    let report = authenticate_meta(&resolved.vault_root, meta, master)?;
+    let key = db_key_hex(master);
     // The verifier PASSED, so a wrong-key-shaped open failure here means the store itself is
     // damaged (e.g. a truncated copy) — tell that apart from "wrong passphrase" so recovery
     // guidance doesn't send the user back to retype a passphrase that is already right. Other
@@ -1239,7 +1427,7 @@ pub fn open_with_passphrase(
             e
         }
     })?;
-    Ok((conn, key, report))
+    Ok((conn, report))
 }
 
 /// The 64-hex DB key this profile should open a vault with, or `None` if the vault is a
@@ -1277,6 +1465,7 @@ pub type BootOpen = (Connection, Zeroizing<[u8; KEY_LEN]>, MetaAuthReport);
 /// front of it: `unlock_vault` and `adopt_shared_vault` hand theirs to the user, and a vault that
 /// comes up on a cached key used to have nowhere to say the same thing but stderr.
 pub fn open_at_boot(resolved: &ResolvedVault, meta: &VaultMeta) -> Result<Option<BootOpen>> {
+    lock::refuse_half_changed(&resolved.vault_root)?;
     let key = match current_db_key(meta)? {
         Some(key) => key,
         None => return Ok(None),
@@ -1289,7 +1478,7 @@ pub fn open_at_boot(resolved: &ResolvedVault, meta: &VaultMeta) -> Result<Option
             // cached key IS the master hex): if the verifier REJECTS the cached master, the key is
             // stale — typically the owner changed the passphrase from another profile — so drop the
             // cache and report "locked" (Ok(None)); the UI then prompts for the new passphrase
-            // instead of the open-error surface (whose "start fresh" would wrongly offer to delete a
+            // instead of the open-error surface (whose "start fresh" would wrongly offer to put aside a
             // vault that just needs re-typing). If the verifier ACCEPTS the cached master, the key is
             // correct and the store is genuinely corrupt — fall through so the honest error reaches
             // the recovery surface (Retry / Start fresh for a local vault, Detach for a shared one).
@@ -1335,6 +1524,19 @@ pub fn open_at_boot(resolved: &ResolvedVault, meta: &VaultMeta) -> Result<Option
                     DeviceRetry::NotIt => {}
                 }
             }
+            // The vault may have been put aside and be back in its place, and a backup of it that was
+            // restored in between has left another key under its id. Its own was kept for the folder.
+            if meta.key_mode == KeyMode::Device
+                && e.to_string().contains(db::WRONG_KEY_OR_CORRUPT_MSG)
+            {
+                let kept = secrets::kept_vault_keys(&meta.vault_id);
+                if let Some((conn, key)) = open_with_one_of(&resolved.db_path, kept)? {
+                    secrets::go_back_to_vault_key(&meta.vault_id, &key)?;
+                    let master = master_from_db_key_hex(key.expose())?;
+                    let report = log_meta_auth(&resolved.vault_root, meta, &master);
+                    return Ok(Some((conn, master, report)));
+                }
+            }
             // No recovery applied, or the device key didn't open it either — the original
             // error is the honest one to report (the cache wasn't the problem).
             return Err(e);
@@ -1352,7 +1554,7 @@ enum DeviceRetry {
     /// The device key passed `db::open`'s key probe and the store was then refused as a newer PM's
     /// (I-28: the refusal comes only after the probe). So the cache was stale too, and this typed
     /// fault is the honest report: the cached key's "wrong key or corrupt file" would let a reset
-    /// treat a whole, newer store as a brick and delete it.
+    /// treat a whole, newer store as a brick and take it away.
     Proven(Error),
     /// The device key failed some other way than "wrong key or corrupt file": a lock or a disk
     /// error at the probe, or a migration failing after it (a full disk, a file held by antivirus).
@@ -1376,6 +1578,19 @@ fn device_retry(opened: Result<Connection>) -> DeviceRetry {
         Err(e) if e.to_string().contains(db::WRONG_KEY_OR_CORRUPT_MSG) => DeviceRetry::NotIt,
         Err(e) => DeviceRetry::Unproven(e),
     }
+}
+
+/// Open the store with whichever of `keys` it is encrypted with, if one of them is it. A failure that says
+/// nothing about the key is reported, as [`device_retry`] has it.
+fn open_with_one_of(db_path: &Path, keys: Vec<Secret>) -> Result<Option<(Connection, Secret)>> {
+    for key in keys {
+        match device_retry(db::open(db_path, key.expose())) {
+            DeviceRetry::Opened(conn) => return Ok(Some((conn, key))),
+            DeviceRetry::Proven(e) | DeviceRetry::Unproven(e) => return Err(e),
+            DeviceRetry::NotIt => {}
+        }
+    }
+    Ok(None)
 }
 
 /// Authenticate + repair the meta on the boot/reopen path, logging a warning and handing the report
@@ -1678,7 +1893,7 @@ mod tests {
     /// I-28 on the boot path's device-key retry (B1-3): a Device vault with a stale cached key over
     /// a store a newer PM wrote. The cached key fails the probe with the brick literal; the device
     /// key passes it and is refused as newer, and that typed fault is what reaches the user, so
-    /// "Start fresh" (which refuses `NewerStore` by code) can never delete the store.
+    /// "Start fresh" (which refuses `NewerStore` by code) can never put the store aside.
     #[test]
     fn the_device_key_retry_reports_a_newer_store_not_the_stale_keys_brick() {
         let dir = tempfile::tempdir().unwrap();
@@ -1718,6 +1933,63 @@ mod tests {
             device_retry(crate::db::open(&current, &device_key)),
             DeviceRetry::Opened(_)
         ));
+    }
+
+    /// A vault that was put aside and is back opens with the key that was kept for it, whichever of them that
+    /// is, and a failure that isn't the key's is said as it is.
+    #[test]
+    fn a_vault_that_is_back_opens_with_the_key_kept_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("pm.sqlite");
+        let (its_own, another) = ("22".repeat(32), "33".repeat(32));
+        drop(crate::db::open(&db_path, &its_own).unwrap());
+        let try_with = |keys: &[&String]| {
+            let keys = keys.iter().map(|key| Secret::from(key.as_str())).collect();
+            open_with_one_of(&db_path, keys)
+        };
+        let (_conn, key) = try_with(&[&another, &its_own]).unwrap().unwrap();
+        assert_eq!(key.expose(), its_own);
+        assert!(try_with(&[&another]).unwrap().is_none());
+        assert!(try_with(&[]).unwrap().is_none());
+
+        let conn = crate::db::open(&db_path, &its_own).unwrap();
+        conn.pragma_update(None, "user_version", 1_000_000).unwrap();
+        drop(conn);
+        match try_with(&[&another, &its_own]) {
+            Err(Error::Vault(f)) => assert_eq!(f.code, VaultFaultCode::NewerStore),
+            other => panic!("{:?}", other.map(|found| found.is_some())),
+        }
+    }
+
+    /// The launch's side of it: a backup has left another key under the vault's id, and the device key isn't
+    /// it either.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_launch_finds_the_key_kept_for_a_vault_that_is_back() {
+        secrets::pretend_keychain();
+        let dir = tempfile::tempdir().unwrap();
+        let resolved = ResolvedVault {
+            vault_root: dir.path().to_path_buf(),
+            db_path: dir.path().join(DB_FILENAME),
+            markdown_dir: dir.path().join(MARKDOWN_DIRNAME),
+        };
+        let (its_own, another) = ("44".repeat(32), "55".repeat(32));
+        drop(db::open(&resolved.db_path, &its_own).unwrap());
+        let meta = VaultMeta::new_device();
+        secrets::set_cached_vault_key(&meta.vault_id, &its_own).unwrap();
+        secrets::keep_vault_key_for(&meta.vault_id, "vault-put-aside-2026-12-24-1").unwrap();
+        secrets::set_cached_vault_key(&meta.vault_id, &another).unwrap();
+
+        let (_conn, master, _) = open_at_boot(&resolved, &meta).unwrap().unwrap();
+        assert_eq!(hex::encode(*master), its_own);
+        let now = secrets::get_cached_vault_key(&meta.vault_id).unwrap();
+        assert_eq!(now.unwrap().expose(), its_own, "it is the vault's again");
+
+        // Another vault's key is no help, and what is said stays "wrong key".
+        let meta = VaultMeta::new_device();
+        secrets::set_cached_vault_key(&meta.vault_id, &another).unwrap();
+        let said = open_at_boot(&resolved, &meta).err().unwrap().to_string();
+        assert!(said.contains(db::WRONG_KEY_OR_CORRUPT_MSG), "{said}");
     }
 
     /// The same retry, when the device key fails some other way than the brick: each failure is
@@ -2410,6 +2682,41 @@ mod tests {
         c.write_bytes_to(&photo, &[0xffu8; 64]).unwrap();
         assert_eq!(c.read_bytes(&photo).unwrap(), vec![0xffu8; 64]);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    /// The rename that puts a file in place is flushed too, so a power cut can't bring the old one back.
+    #[cfg(unix)]
+    #[test]
+    fn a_vault_write_flushes_the_folder_it_renamed_in() {
+        let dir = tempfile::tempdir().unwrap();
+        SYNCED.with_borrow_mut(Vec::clear);
+        write_atomic(&dir.path().join("a.md"), b"one").unwrap();
+        SYNCED.with_borrow(|seen| assert_eq!(seen, &[dir.path().to_path_buf()]));
+        // A name with no folder before it is in the current one.
+        assert!(sync_folder(Path::new("")).is_ok());
+    }
+
+    /// Many files into few folders: each folder is flushed once, at the end, and the next write on its
+    /// own flushes at once again.
+    #[cfg(unix)]
+    #[test]
+    fn many_files_flush_their_folders_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let chats = dir.path().join("chats");
+        std::fs::create_dir(&chats).unwrap();
+        SYNCED.with_borrow_mut(Vec::clear);
+        let outer = FolderSync::once_at_the_end();
+        {
+            let _inner = FolderSync::once_at_the_end();
+            for folder in [dir.path(), &chats, dir.path(), &chats] {
+                write_atomic(&folder.join("a.md"), b"one").unwrap();
+            }
+        }
+        SYNCED.with_borrow(|seen| assert!(seen.is_empty(), "the outer one's to flush"));
+        drop(outer);
+        SYNCED.with_borrow(|seen| assert_eq!(seen, &[dir.path().to_path_buf(), chats.clone()]));
+        write_atomic(&chats.join("b.md"), b"two").unwrap();
+        SYNCED.with_borrow(|seen| assert_eq!(seen.len(), 3));
     }
 
     #[test]

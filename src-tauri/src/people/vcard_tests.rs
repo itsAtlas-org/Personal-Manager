@@ -579,6 +579,8 @@ fn the_parser_never_fetches() {
         "use serde_json::{Map, Value};",
         "use super::card::{truncate_bytes, truncate_chars, Card, CardDetail};",
         "use super::partial_date::{normalise_any, PartialDate};",
+        // Pure text rules for social profiles.
+        "use super::social;",
     ];
     for line in shipped.lines().filter(|l| l.starts_with("use ")) {
         assert!(allowed.contains(&line), "an unexpected import: {line}");

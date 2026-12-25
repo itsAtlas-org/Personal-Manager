@@ -4,7 +4,6 @@
 // A person's time, three ways: the list's short chip, the words beside a guest on the meeting card,
 // and the record's line.
 
-import { useEffect, useRef } from "react";
 import {
   differenceWords,
   shortDifference,
@@ -14,7 +13,6 @@ import {
   timeThere,
 } from "../../lib/personTime";
 import type { Person, ZoneHint } from "../../lib/types";
-import { FindOnMap } from "./AddressPin";
 import { useZoneClock, type ZoneClock } from "./useZoneClock";
 
 /** "+3 h" in the list, only where their clock differs from here (`minutesFrom`); a screen reader hears the
@@ -50,57 +48,35 @@ export function GuestTime({
   ) : null;
 }
 
-/** The record's line: their time and where PM got it from, or why there is none, with Find on map
- *  for the row that would settle it. Nothing for someone with no address or place. */
-export function PersonTimeLine({
-  person,
-  run,
-}: {
-  person: Person;
-  run: (write: () => Promise<unknown>) => Promise<boolean>;
-}) {
+/** The record's line: their time and where PM got it from, or why there is none and what would
+ *  settle it. Nothing for someone with no address or place. */
+export function PersonTimeLine({ person }: { person: Person }) {
   const clock = useZoneClock();
   const hint = person.zone_hint;
   const zone = hint ? theirZone(hint, clock.now) : null;
-
-  // Pinning the place takes the Find button away with the question it answered; focus moves to the
-  // line that replaced it rather than falling to the page.
-  const line = useRef<HTMLParagraphElement>(null);
-  const asked = useRef(false);
-  const tooWide = !!hint && zone === null;
-  useEffect(() => {
-    if (tooWide) {
-      asked.current = true;
-    } else if (asked.current && zone !== null) {
-      asked.current = false;
-      if (document.activeElement === document.body) line.current?.focus();
-    }
-  }, [tooWide, zone]);
 
   if (!hint) return null;
   const from = <span className="text-ink3"> · {SOURCE_WORDS[hint.source]}</span>;
 
   if (zone === null) {
-    const row = person.details.find((d) => d.id === hint.detail_id);
     return (
       <div data-help="people-time" className="mt-1 flex flex-col gap-1 text-sm text-ink3">
         <p>
           PM can&apos;t tell the time there: the place is too wide, or not one it knows
           {from}
         </p>
-        {row && <FindOnMap person={person} d={row} run={run} />}
+        <p className="text-xs">
+          {hint.source === "now"
+            ? "Adding the country to where they are now helps, and for a big country the state or region too."
+            : "A country in the address helps, and for a big country the state or region too. So does saying where they are now."}
+        </p>
       </div>
     );
   }
   const t = timeThere(zone, clock.mine, clock.now);
   if (!t) return null;
   return (
-    <p
-      ref={line}
-      tabIndex={-1}
-      data-help="people-time"
-      className="mt-1 text-sm text-ink2 outline-none"
-    >
+    <p data-help="people-time" className="mt-1 text-sm text-ink2">
       {thereLine(t)}
       {from}
     </p>

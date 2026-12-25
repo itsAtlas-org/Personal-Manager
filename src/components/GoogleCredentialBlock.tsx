@@ -190,7 +190,7 @@ function ClientSetupGuide() {
         </a>{" "}
         (select your project, then <span className="text-ink2">Enable</span>). Sheets is what lets
         Drive read a spreadsheet’s tab names and column headers rather than just its filename.
-        Skipping this is what causes the “this API has not been used / is disabled” error.
+        Skipping this is what causes the “isn’t turned on in your Google Cloud project” error.
       </li>
       <li>
         3. Configure the{" "}
@@ -231,8 +231,8 @@ function ClientSetupGuide() {
       </li>
       <li className="text-ink4">
         If a sign-in fails:{" "}
-        <span className="text-ink2">“…API has not been used… or is disabled” (403)</span> means you
-        skipped step 2 — enable it, then wait ~1 minute.{" "}
+        <span className="text-ink2">“…isn’t turned on in your Google Cloud project” (403)</span>{" "}
+        means you skipped step 2 — enable it, then wait ~1 minute.{" "}
         <span className="text-ink2">“Access blocked… developer-approved testers” (403)</span> means
         the signed-in account isn’t under <span className="text-ink2">Audience → Test users</span>{" "}
         (step 3). The “unverified app” screen is expected — continue past it. Test mode signs you

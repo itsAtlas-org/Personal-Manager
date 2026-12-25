@@ -29,6 +29,7 @@ import { ChatBadge } from "./ChatBadge";
 import { rankImportance } from "../lib/importance";
 import { useReader } from "../lib/reader";
 import { readReviewAiEnabled, writeReviewAiEnabled } from "../lib/reviewPrefs";
+import { backgroundAiReady } from "../lib/aiGate";
 import {
   currentProposalRun,
   proposalCache,
@@ -41,6 +42,7 @@ import {
   withProposalRun,
 } from "../lib/reviewProposals";
 import { landingSeq, landingsSince, mergeLandings, onDocumentsLanded } from "../lib/documentFeed";
+import { onDocumentWritten, useDocumentWrites } from "../lib/documentWrites";
 
 interface Props {
   /** Called after the queue changes so the parent can refresh the sidebar badge. */
@@ -62,6 +64,20 @@ const PROJECTS_LIST_ID = "review-projects";
 // same documents at once and bill twice. Hand-edits stay local: they're UI state, and nothing
 // outside this view produces them.
 const editCache = new Map<number, Edit>();
+
+const sameEdit = (a: Edit, b: Edit): boolean =>
+  a.project === b.project &&
+  a.importance === b.importance &&
+  a.tags.join("\n") === b.tags.join("\n");
+
+// New text: what was suggested from the old one goes, as the backend's own copy has, whether or not
+// this tab is open. A row's values stay when they are the user's and not the suggestion's.
+onDocumentWritten(({ id }) => {
+  const proposal = proposalCache.get(id);
+  const edit = editCache.get(id);
+  if (proposal && edit && sameEdit(edit, proposal)) editCache.delete(id);
+  proposalCache.delete(id);
+});
 
 /** A stable, connector-unique key for a document's parent folder — `source_type` disambiguates a leaf
  *  folder id that two connectors might share. `null` when the document has no folder (a vault / chat /
@@ -184,6 +200,24 @@ export function ReviewView({ onChanged, onOpenSettings }: Props) {
     });
   }, []);
 
+  // A row whose text the document editor just saved. A new one arrives above, as a landing.
+  // Its suggestion has just been dropped (see the top of this file); the next visit asks for another.
+  useDocumentWrites((doc) => {
+    // Put back to what was suggested, it went with the suggestion, and the next one may fill the row in.
+    if (!editCache.has(doc.id)) dirtyRef.current.delete(doc.id);
+    setQueue((prev) => prev.map((d) => (d.id === doc.id ? doc : d)));
+    setProposals((prev) => {
+      const next = { ...prev };
+      delete next[doc.id];
+      return next;
+    });
+    setEdits((prev) =>
+      prev[doc.id]
+        ? { ...prev, [doc.id]: seedReviewEdit(editCache.get(doc.id), undefined, doc) }
+        : prev,
+    );
+  });
+
   async function load() {
     setError(null);
     try {
@@ -267,15 +301,16 @@ export function ReviewView({ onChanged, onOpenSettings }: Props) {
       // (#513). Either way results arrive through the shared subscription above, so the tab fills
       // in live and nothing is billed twice.
       await withProposalRun(async () => {
+        // It may have waited for a run that answered for these: nothing is asked about twice.
+        const missing = ids.filter((id) => !proposalCache.has(id));
+        if (missing.length === 0) return;
         // Suggestions are on, but they need a working model. No provider linked, or a live failure
         // (no credits, an unreachable local endpoint, a rejected key) becomes a calm "here's why —
         // file by hand" note rather than a red error, and never blocks manual filing.
         const status = await aiProviderStatus();
         if (runRef.current !== myRun) return;
-        // The BACKGROUND role's key: this is background work, and Chat's key can be present while
-        // Background's (a provider of its own) is not.
-        if (!status.background_has_cloud_key && !status.local_configured) {
-          setAiError("no AI model is linked yet");
+        if (!backgroundAiReady(status)) {
+          setAiError("no AI model is set up for background work yet");
           return;
         }
         await proposeMetadata((event) => {
@@ -294,7 +329,7 @@ export function ReviewView({ onChanged, onOpenSettings }: Props) {
           // cache — so there is no stale-write window left for the guard to close. It is exactly
           // what the background run does (`runProposalsAfterSync`).
           publishProposal(event.document_id, event.proposal);
-        }, ids);
+        }, missing);
       });
     } catch (e) {
       if (runRef.current === myRun) setAiError(String(e));
@@ -783,7 +818,7 @@ function ReviewRow({
         </div>
         {proposal?.reasoning ? (
           <p className="mt-1 text-xs text-ink3">{proposal.reasoning}</p>
-        ) : noSuggestions ? (
+        ) : noSuggestions || !awaiting ? (
           <p className="mt-1 text-xs text-ink4">
             No AI suggestion — set the project, importance and tags below.
           </p>

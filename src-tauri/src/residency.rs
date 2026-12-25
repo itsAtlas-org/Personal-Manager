@@ -145,8 +145,8 @@ pub struct ReleaseInputs {
     /// reply returns, so the slot is genuinely quiet in the gap between them — and a release taken in
     /// that gap makes every one of them cold-load. Each cold load is charged whole against the flat
     /// 180 s background timeout with no "model loading" response to trigger the retry budget, and
-    /// three timeouts are three strikes: a 60-300 s cooldown that `run_local_stream` applies to CHAT
-    /// as well. A hold is minted when PM spawns the work, so it cannot be a bad prediction — PM
+    /// three timeouts are three strikes: a 60-300 s rest of the model for all background work. A
+    /// hold is minted when PM spawns the work, so it cannot be a bad prediction — PM
     /// created the thing it is predicting.
     pub holds: usize,
     /// How long the slot has been quiet, with no hold outstanding.
@@ -302,7 +302,7 @@ mod tests {
         // `in_flight` is the obvious one. `holds` is the one that bites: `send_message` spawns its
         // follow-up jobs AFTER the reply returns, so the slot is genuinely quiet in between — and a
         // release taken in that gap makes all of them cold-load, three timeouts being three strikes
-        // and a cooldown that takes chat down too.
+        // and a rest for background work.
         let mut busy = idle(9999);
         busy.in_flight = 1;
         assert!(!should_release(&busy));

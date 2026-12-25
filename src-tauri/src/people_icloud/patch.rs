@@ -31,6 +31,7 @@ use serde_json::{Map, Value};
 use crate::people::card::{Card, CardDetail};
 use crate::people::export::{esc, push_folded};
 use crate::people::fold::{fold_key, multiline_char, value_key};
+use crate::people::social;
 use crate::people::vcard::{content_line, names_a_label, parse_vcf, unlabelled_link};
 use crate::people_google::map::{address_parts, ADDRESS_PARTS, BIRTHDAY_AS_WRITTEN};
 use crate::people_google::merge::{attrs_for, copy_attr, Send, Single};
@@ -673,11 +674,22 @@ impl Doc {
     /// Write one attribute of an item (an attribute of the merge's, all but which is first).
     fn set_attr(&mut self, slot: &Slot, kind: &str, attr: &str, to: &CardDetail) -> Made {
         let line = self.get(slot.line)?;
+        let social = self.social_key(&line);
         if attr == "label" {
+            // A social box's label is its network, which PM leaves as it is.
+            if social.is_some() {
+                return Err(Cant::NoPlace);
+            }
             return self.relabel(line.id, kind, &word_for(kind, to));
         }
         if slot.cut {
             return Err(Cant::Lossy);
+        }
+        if let Some(key) = social {
+            return match attr {
+                "value" => self.set_social(&line, key, &to.value),
+                _ => Err(Cant::NoPlace),
+            };
         }
         let part = |key: &str| {
             let parts = to.parts.as_ref();
@@ -744,6 +756,43 @@ impl Doc {
             }
             _ => Err(Cant::NoPlace),
         }
+    }
+
+    /// The network of an iPhone's social box, for the networks PM builds links for.
+    fn social_key(&self, line: &Line) -> Option<&'static str> {
+        if &*line.name != "X-SOCIALPROFILE" {
+            return None;
+        }
+        let label = fold_key(&self.reads_as(line).details.first()?.label);
+        social::KEYS.into_iter().find(|key| *key == label)
+    }
+
+    /// Put another profile of the same network in a social box, in the form the box was written
+    /// in: the name after `x-apple:`, or the profile's address. Anything else has no place there.
+    fn set_social(&mut self, line: &Line, key: &str, url: &str) -> Made {
+        let name = social::name_in(key, url)
+            .filter(|name| !name.starts_with('+'))
+            .ok_or(Cant::NoPlace)?;
+        let mut head = line.segments();
+        head.retain(|s| {
+            let param = param_of(s).0.trim();
+            // The account's own number at the network goes too: it was the old name's.
+            !["X-USER", "X-USERID", "USERNAME"]
+                .iter()
+                .any(|old| param.eq_ignore_ascii_case(old))
+        });
+        let user = match name.contains(['/', '?']) {
+            true => String::new(),
+            false => format!(";x-user={name}"),
+        };
+        let value = match social::apple(line.value()) {
+            Some(_) => format!("x-apple:{name}"),
+            None => url.to_string(),
+        };
+        self.replace(
+            line.id,
+            &format!("{}{user}:{}", head.join(";"), esc(&value)),
+        )
     }
 
     /// Write an `ADR`'s value. The country it was laid out for (`X-ABADR`) goes when the country
@@ -1367,7 +1416,8 @@ impl Editor {
             // A detail the parser makes of something else (a title with no company, a day that isn't).
             return Err(Cant::NoPlace);
         };
-        if !is_ours(&self.fresh.get(slot.line)?.name) {
+        let line = self.fresh.get(slot.line)?;
+        if !is_ours(&line.name) && self.fresh.social_key(&line).is_none() {
             return Err(Cant::NoPlace);
         }
         let before = |&&(line, part): &&(u32, usize)| line == slot.line && part < slot.part;

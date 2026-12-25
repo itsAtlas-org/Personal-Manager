@@ -8,6 +8,7 @@
 // Only a click gets here: PM never calls this by itself.
 
 import { useCallback, useRef, useState } from "react";
+import { whileAnswering } from "./chatAnswering";
 import { entryOf } from "./notWorking";
 import type { EntryRef, NotWorkingOffer } from "./types";
 import type { NotWorkingState } from "./useChatStream";
@@ -70,13 +71,16 @@ export function useNotWorkingActions(deps: NotWorkingActionDeps) {
       // "From now on" re-sends to that one row like every other offer: the list edit above already
       // covers the NEXT turns, and an ordinary walk here could ask the row that just refused (billed)
       // or failed again, a second charge for the same words.
-      await latest.current.resend(card, entryOf(offer));
-      // Reload persisted state, as an ordinary send does.
-      try {
-        await latest.current.settled(card.convId);
-      } catch {
-        /* keep optimistic state on reload failure */
-      }
+      await whileAnswering(card.convId, async () => {
+        const ok = await latest.current.resend(card, entryOf(offer));
+        // Reload persisted state, as an ordinary send does.
+        try {
+          await latest.current.settled(card.convId);
+        } catch {
+          /* keep optimistic state on reload failure */
+        }
+        return ok;
+      });
     } finally {
       inFlight.current = false;
       setBusy(false);

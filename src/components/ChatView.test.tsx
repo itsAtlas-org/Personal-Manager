@@ -15,7 +15,7 @@
 // it looks like a cosmetic argument, and removing it breaks the entire app rather than the chat — so
 // it is pinned here.
 
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatEvent } from "../lib/types";
 
@@ -26,12 +26,18 @@ vi.mock("../lib/capabilities", () => ({
 
 // `sendMessage` is for the end-to-end cases at the bottom, which run the real `useChatStream`: the
 // test drives the reply's events through the captured callback, the way the Channel would.
+// What a `@mention` can resolve to; empty unless a test fills it.
+const mentionable = vi.hoisted(() => ({
+  tags: [] as { name: string; kind: string; documents: number }[],
+  milestones: [] as { name: string; title: string; qualified: string }[],
+}));
 const stream = vi.hoisted(() => ({
   onEvent: null as ((e: ChatEvent) => void) | null,
   resolve: null as (() => void) | null,
 }));
 vi.mock("../lib/ipc", () => ({
-  listTags: () => Promise.resolve([]),
+  listTags: () => Promise.resolve(mentionable.tags),
+  listMilestoneMentions: () => Promise.resolve(mentionable.milestones),
   sendMessage: (_c: number, _t: string, onEvent: (e: ChatEvent) => void) => {
     stream.onEvent = onEvent;
     return new Promise<void>((res) => {
@@ -407,5 +413,53 @@ describe("the thinking fold, with the real stream", () => {
       (s) => s.textContent === "…",
     );
     expect(placeholder).toHaveLength(0);
+  });
+});
+
+describe("a mention in a past message", () => {
+  afterEach(() => {
+    mentionable.tags = [];
+    mentionable.milestones = [];
+  });
+
+  it("is marked for a milestone and for a tag, each saying what it did", async () => {
+    mentionable.tags = [{ name: "Pitch", kind: "project", documents: 1 }];
+    mentionable.milestones = [
+      { name: "Send deck (Pitch)", title: "Send deck", qualified: "Send deck (Pitch)" },
+    ];
+    const turn = { ...message(1), content: '@"Send deck (Pitch)" for @pitch, and @"Old name"' };
+    render(<ChatView messages={[turn]} streaming={null} />);
+
+    const milestone = await screen.findByTitle(
+      'Gave PM the milestone "Send deck (Pitch)" with this message',
+    );
+    expect(milestone.textContent).toBe('@"Send deck (Pitch)"');
+    expect((await screen.findByTitle(/^Pinned Pitch for this message/)).textContent).toBe("@pitch");
+    // One since renamed or deleted stays as the words that were typed.
+    expect(screen.getByText(/@"Old name"/)).toBeTruthy();
+  });
+
+  it("keeps the mark on `title (project)` once the title alone would do", async () => {
+    // The other "Launch" is gone, so the menu would now insert the title alone.
+    mentionable.milestones = [{ name: "Launch", title: "Launch", qualified: "Launch (Website)" }];
+    const turn = { ...message(1), content: 'when is @"Launch (Website)"' };
+    render(<ChatView messages={[turn]} streaming={null} />);
+    await screen.findByTitle('Gave PM the milestone "Launch (Website)" with this message');
+  });
+
+  it("reads the names again for a new message, so one added beside the open chat is marked", async () => {
+    const first = { ...message(1), content: "@Kickoff" };
+    mentionable.milestones = [{ name: "Kickoff", title: "Kickoff", qualified: "Kickoff (Pitch)" }];
+    const { rerender } = render(<ChatView messages={[first]} streaming={null} />);
+    await screen.findByTitle('Gave PM the milestone "Kickoff" with this message');
+
+    // Added after the chat opened, then asked about.
+    mentionable.milestones = [
+      ...mentionable.milestones,
+      { name: "Send deck", title: "Send deck", qualified: "Send deck (Pitch)" },
+    ];
+    const next = { ...message(2), content: 'when is @"Send deck"' };
+    rerender(<ChatView messages={[first, next]} streaming="" />);
+    await screen.findByTitle('Gave PM the milestone "Send deck" with this message');
   });
 });

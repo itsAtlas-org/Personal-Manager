@@ -500,40 +500,21 @@ mod tests {
         assert!(opt_in::switch(&conn, &me, true).unwrap());
     }
 
-    /// The address search's yes is per computer like the location check's: a restore onto the same
-    /// computer keeps this device's id, so the restored record would still list it. The reset empties
-    /// it, and Find asks again before its first search.
+    /// The background's cloud yes is this computer's own (#787): a restore onto the same computer
+    /// keeps this device's id, so the reset empties the record and the switch comes back off.
     #[test]
-    fn a_restore_onto_the_same_computer_makes_find_ask_again() {
-        use crate::location::opt_in::PLACES;
+    fn a_restore_leaves_the_cloud_for_interrupted_background_work_off() {
+        use crate::settings::background_cloud_when_pushed_aside as on;
+        let cloud = crate::location::opt_in::BACKGROUND_CLOUD;
         let (_d, conn) = store_conn();
         let data_dir = dir_of(&_d, A);
         let me = crate::mods::tab::device::device_id(&data_dir).unwrap();
-        assert!(PLACES.switch(&conn, &me, true).unwrap());
-        assert!(PLACES.switch(&conn, B, true).unwrap());
+        assert!(cloud.switch(&conn, &me, true).unwrap());
+        assert!(cloud.switch(&conn, B, true).unwrap());
+        assert!(on(&conn, &me).unwrap());
         reset_for_adopt(&conn, &data_dir, VAULT).unwrap();
-        assert!(!PLACES.is_on(&conn, &me).unwrap());
-        assert!(!PLACES.is_on(&conn, B).unwrap());
-        assert_eq!(
-            crate::db::get_setting(&conn, PLACES.setting())
-                .unwrap()
-                .as_deref(),
-            Some(r#"{"v":1,"devices":[]}"#)
-        );
-        // The service address and the off switch are the person's own and stay.
-        let record = crate::places::record_of(&crate::places::Service {
-            on: false,
-            url: "https://maps.example.org".into(),
-        });
-        crate::db::set_setting(&conn, crate::places::SETTING, &record).unwrap();
-        reset_for_adopt(&conn, &data_dir, VAULT).unwrap();
-        assert_eq!(
-            crate::db::get_setting(&conn, crate::places::SETTING)
-                .unwrap()
-                .as_deref(),
-            Some(record.as_str())
-        );
-        assert!(PLACES.switch(&conn, &me, true).unwrap());
+        assert!(!on(&conn, &me).unwrap());
+        assert!(!on(&conn, B).unwrap());
     }
 
     /// The MCP switch and the pairings are in this device's own file. A restore keeps the vault id, so
@@ -1100,7 +1081,7 @@ mod tests {
             "mod_secrets",
             "purge_all",
             "travel_location",
-            "place_lookup",
+            "background_cloud_when_pushed_aside",
             "opt_in::all_off",
         ]
         .into_iter()

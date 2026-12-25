@@ -9,6 +9,7 @@
 
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { answering } from "./chatAnswering";
 import type { EntryRef, NotWorkingInfo, NotWorkingOffer } from "./types";
 import type { NotWorkingState } from "./useChatStream";
 import { useNotWorkingActions } from "./useNotWorkingActions";
@@ -92,6 +93,36 @@ describe("useNotWorkingActions", () => {
     expect(t.promote).not.toHaveBeenCalled();
     expect(t.focusComposer).toHaveBeenCalledTimes(1);
     expect(t.settled).toHaveBeenCalledWith(3);
+  });
+
+  // What is typed meanwhile waits for it (useSendQueue), as Rust would delete the re-sent question.
+  it("the chat has an answer under way until the re-send is over and read again", async () => {
+    const t = setup();
+    const steps: [string, boolean][] = [];
+    const note = (step: string) => steps.push([step, answering(3) !== undefined]);
+    t.resend.mockImplementation(async () => {
+      await Promise.resolve();
+      note("resend");
+      return false;
+    });
+    t.settled.mockImplementation(async () => {
+      await Promise.resolve();
+      note("settled");
+    });
+    let was: Promise<boolean> | undefined;
+    await act(async () => {
+      const click = t.hook.result.current.use(gemini, false);
+      was = answering(3);
+      await click;
+    });
+    note("after");
+    expect(steps).toEqual([
+      ["resend", true],
+      ["settled", true],
+      ["after", false],
+    ]);
+    // And says there was no answer.
+    expect(await was).toBe(false);
   });
 
   it("'from now on' puts the row first in Chat's list, then re-sends to that one row (never an ordinary walk that could re-ask the row that just refused)", async () => {

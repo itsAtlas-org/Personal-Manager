@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Phone numbers in the person editor: the country shown beside a number, formatting as you type, and
-// the international form a number is saved in. Only the editor loads this (the record and the list
-// show the stored text), so the library is fetched with a dynamic import and the main bundle doesn't
-// grow by it. `min` metadata: it checks lengths, not whole number plans, which suits an app that
-// never refuses a number.
+// the international form a number is saved in. The editor loads this, and the record only to lay out
+// a WhatsApp number read from its link (the record and the list show a phone's stored text), so the
+// library is fetched with a dynamic import and the main bundle doesn't grow by it. `min` metadata:
+// it checks lengths, not whole number plans, which suits an app that never refuses a number.
 //
 // The rule that matters most: PM never blocks and never guesses. Short codes ("999"), service
 // numbers ("*123"), anything with letters and anything the library can't read keep exactly the text

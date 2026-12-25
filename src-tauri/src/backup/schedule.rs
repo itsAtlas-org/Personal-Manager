@@ -22,9 +22,10 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::backup::destination::BackupDestination;
+use crate::backup::missed::{self, Missed, Why};
 use crate::{db, secrets, AppState};
 
 /// Cadence setting key (`off` | `daily` | `weekly` | `monthly`).
@@ -165,6 +166,11 @@ fn unlocked(app: &AppHandle) -> bool {
 /// mid-task. (`backup_busy` is also re-checked by the `BusyGuard` inside `run_backup`.)
 fn ready_to_backup(app: &AppHandle, threshold: Duration) -> bool {
     let state = app.state::<AppState>();
+    // First, because a change to the vault holds the store until it is over. Its backup would be refused
+    // (`AppState::mark_vault`); the next tick asks again.
+    if state.mark_vault().is_err() {
+        return false;
+    }
     // Bind `open` first: `state.conn()` returns a guard borrowing the block-local `state`.
     let open = state.conn().is_ok();
     open && state.idle_for() >= threshold
@@ -267,19 +273,29 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
     //    carries the drive.file grant (a local keychain check — the upload fails cleanly and is
     //    simply not stamped if the grant was revoked). Skipping the pack when nothing is ready
     //    keeps an offline/unconfigured machine from packing a full archive just to fail.
+    //    A ticked destination that isn't ready is kept, with the reason, to be told about below.
     let mut targets: Vec<BackupDestination> = Vec::new();
+    let mut left_out: Vec<Missed> = Vec::new();
+    let mut leave_out = |kind: &str, why: Why| {
+        left_out.push(Missed {
+            kind: kind.to_string(),
+            why,
+        });
+    };
     if proton_enabled {
         if let Some(cli) = crate::backup::proton::locate_proton_cli(proton_cli_override.as_deref())
         {
             let cli_probe = cli.clone();
-            let connected = tokio::task::spawn_blocking(move || {
-                crate::backup::proton::connection(&cli_probe).connected
-            })
-            .await
-            .unwrap_or(false);
-            if connected {
-                targets.push(BackupDestination::Proton { cli });
+            let conn =
+                tokio::task::spawn_blocking(move || crate::backup::proton::connection(&cli_probe))
+                    .await;
+            match conn {
+                Ok(c) if c.connected => targets.push(BackupDestination::Proton { cli }),
+                Ok(c) if c.error.is_none() => leave_out("proton", Why::SignedOut),
+                _ => leave_out("proton", Why::ToolFailed),
             }
+        } else {
+            leave_out("proton", Why::ToolMissing);
         }
     }
     if gdrive_enabled {
@@ -289,12 +305,20 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
                 .unwrap_or(false)
             {
                 targets.push(BackupDestination::GoogleDrive { token_key });
+            } else {
+                leave_out("gdrive", Why::NoAccess);
             }
+        } else {
+            leave_out("gdrive", Why::NoAccess);
         }
     }
     if targets.is_empty() {
-        return; // nothing ready this pass — try again next tick
+        // Nothing ready this pass: try again next tick. Said once it has gone on for a while.
+        note_missed(app, |conn| missed::still_trying(conn, Utc::now(), left_out));
+        return;
     }
+    let started = Utc::now();
+    let sent_to: Vec<&'static str> = targets.iter().map(|t| t.kind()).collect();
 
     // 5) Run the shared backup routine (snapshot + pack ONCE + fan out + per-destination retention +
     //    progress events). It stamps `last_backup_at` itself when at least one destination succeeds.
@@ -306,7 +330,72 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
     )
     .await
     {
+        // Nothing was stamped, so it stays due and is tried again next tick.
         eprintln!("scheduled backup skipped: {e}");
+        // Stopped by hand, or never started because another backup is running: it didn't fail.
+        if !cancelled(app)
+            && !app
+                .state::<crate::AppState>()
+                .backup_busy
+                .load(Ordering::SeqCst)
+        {
+            left_out.extend(sent_to.into_iter().map(failed_at));
+            note_missed(app, |conn| missed::still_trying(conn, started, left_out));
+        }
+        return;
+    }
+
+    // 6) The run is done and the next is a whole interval away, so say what this one didn't reach: what
+    //    wasn't ready, and what was and has no new stamp.
+    //    Stopped by the person part of the way, the rest wasn't missed: they said no to it. What
+    //    wasn't ready before it began still is said.
+    if cancelled(app) {
+        note_missed(app, |conn| missed::stopped(conn, started, left_out));
+        return;
+    }
+    let failed: Vec<Missed> = {
+        let state = app.state::<crate::AppState>();
+        let Ok(conn) = state.conn() else {
+            return;
+        };
+        sent_to
+            .into_iter()
+            .filter(|kind| missed::stamp(&conn, kind).is_none_or(|at| at < started))
+            .map(failed_at)
+            .collect()
+    };
+    left_out.extend(failed);
+    note_missed(app, |conn| missed::record(conn, started, left_out));
+}
+
+/// Whether the run that just ended was stopped by hand.
+fn cancelled(app: &AppHandle) -> bool {
+    app.state::<crate::AppState>()
+        .backup_cancel
+        .load(Ordering::SeqCst)
+}
+
+/// A destination that was ready and got nothing.
+fn failed_at(kind: &str) -> Missed {
+    Missed {
+        kind: kind.to_string(),
+        why: Why::Failed,
+    }
+}
+
+/// Keep what a run left out ([`missed`]) and tell the window if that is news. Best-effort, as the run is.
+fn note_missed(
+    app: &AppHandle,
+    write: impl FnOnce(&rusqlite::Connection) -> crate::error::Result<bool>,
+) {
+    let state = app.state::<crate::AppState>();
+    let noted = state.conn().and_then(|conn| write(&conn));
+    match noted {
+        Ok(true) => {
+            let _ = app.emit(missed::EVENT, ());
+        }
+        Ok(false) => {}
+        Err(e) => eprintln!("backup: couldn't note what the run left out: {e}"),
     }
 }
 

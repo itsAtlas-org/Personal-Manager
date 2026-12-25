@@ -24,6 +24,111 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.243.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "Open PM from anywhere: choose a key, and what it opens, in Settings → General. It can bring PM up as you left it, on any tab, with the Calendar or today's briefing in a window of its own, or on a new document. On KDE you also choose whether you go to the desktop PM is on, or PM comes to yours.",
+      "There is a command for it as well, such as pm --open calendar, which also starts PM when it isn't running. You can give it a key in your system's own shortcut settings, one for each thing you want to open.",
+      "A locked PM stays locked: it comes up on its lock screen, and what you asked for opens once you've unlocked it. Today's briefing in the tray menu now waits for that too.",
+    ],
+  },
+  {
+    version: "3.242.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "PM now tells you when an automatic backup didn't reach one of the places you chose, and why, whichever tab you're on.",
+      "If Proton's backup tool stops working, PM says it may be out of date and links to the newest one, instead of asking you to sign in again. You can also see which version you have.",
+    ],
+  },
+  {
+    version: "3.241.2-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "Leaving a shared drive in Google Drive, or having it deleted, no longer stops the rest of that account from syncing. PM tells you which drive it can't open any more, and you can untick it in Settings.",
+      "Files from an account, shared drive or folder you disconnected and connected again no longer stay marked as unreachable. Any that are stuck like that now are put right at the next sync.",
+      "In OneDrive, one chosen folder that was deleted or closed to you no longer holds up your other folders.",
+    ],
+  },
+  {
+    version: "3.241.1-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "Setup and Settings now say plainly what PM encrypts. Its database always is. The Markdown files of your documents and chats aren't, unless your vault is a shared one with a passphrase, so turn on your computer's disk encryption if you want those protected too.",
+      "When Google refuses something, PM tells you in a plain sentence what happened and what to do, instead of showing you Google's technical reply.",
+      "If a message doesn't send and others are waiting behind it, the message box now says that the waiting ones go first, and no longer asks you to wait for a queue that has stopped.",
+      "Open source goes to a copy that is still there when a file lives in several places. And a photo in a connected account or watched folder is no longer called an unsupported file: PM says it only reads photos you add yourself.",
+      "Smaller words put right: a calendar account's calendars all start ticked, where the dates Created and Updated come from, and that a connected file you delete in PM can come back at the next sync.",
+    ],
+  },
+  {
+    version: "3.241.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "People now have a Social section of their own: add Instagram, LinkedIn, Facebook or WhatsApp by typing a username or pasting a profile link, and PM opens the right profile. All optional.",
+      "WhatsApp takes a username or a phone number, and one press uses a number you already have for them.",
+      "Say what someone is to you: Mum, Friend, Flatmate, Colleague or your own word, as many as fit. Filter People by it, or just search for “mum”. It stays in PM: Google, Apple and exported files never get it.",
+      "Tell People which contact is you: choose This is me and you're marked You at the top of the list, your own addresses count as you after meetings, and PM stops reminding you about your own birthday.",
+      "Find, which looked an address up online, is gone, because PM couldn't say what the service behind it kept. The addresses and map pins you already have stay, and a lookup that runs on your own computer is planned with the World Map.",
+    ],
+  },
+  {
+    version: "3.240.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "Changing your vault's passphrase, or moving the vault, now waits for what PM is still writing and says that it is busy. If you close the window meanwhile, PM finishes first and then closes, or you can close it at once. If a change is cut off half-way, PM puts the vault right the next time you open it and tells you which passphrase to use.",
+      "Sharing a vault with another account is safer and quicker. PM now makes sure that nobody else has the vault before it opens it, frees it for the next account when you close PM, and asks you for the new passphrase if it was changed there. After a crash that check can take up to half a minute. A damaged lock file no longer keeps everybody out. Update PM in every account that shares the vault: an older version can't open it any more, and PM tells you when one asks for it.",
+      "When PM can't open a vault, it says why and what you can do: try again, let PM look through the vault with its passphrase, or start another one. Nothing is deleted.",
+      "If a vault can never be opened, “Start fresh” no longer deletes it. PM moves it to a folder of its own, starts a new vault and tells you where the old one is. Settings → Storage lists the old vaults and copies PM keeps, with the room they take, and you can delete them there.",
+      "One press of Send now asks once. When a reply was cut off half-way, or couldn't be saved, PM quietly asked the model the same thing a second time, which could be paid for twice, and what had already arrived disappeared. It stays now, to copy or to try again. And what you type while a question from the Focus box is being answered waits for that answer, instead of taking the question's place.",
+      "PM's coloured notices, project status badges and red buttons are easier to read in the light themes.",
+    ],
+  },
+  {
+    version: "3.239.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "You can write in PM now. Open a document and press Edit to change its text on a proper page, with headings, lists, checkboxes, tables and links, or press New document in the Documents tab to start one. Save writes over it, Save as keeps the original and makes a copy, and what you don't touch is saved exactly as it was. If you close the document or quit PM before saving, it asks first.",
+      "For a PDF, a chat's answer or a Pinboard note, Edit a copy lets you work on the text and save it as a document of your own.",
+      "The Markdown switch shows any document you're editing as plain text, and what you write in PM has its own folder in the Folders layout, Written in PM.",
+      "Before the document editor saves, PM reads the document back and checks it says what the page shows. If Markdown can't say something the way it looks, PM tells you which part, and you choose: change it, look at the Markdown, or save it anyway.",
+      "If you type Chinese or Japanese with an input method, Escape now only drops what you were composing. The dialog you're typing in stays open.",
+    ],
+  },
+  {
+    version: "3.238.1-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "Review's suggestions now work when your model on this computer is chosen for Background only. PM was looking at Chat's, and saying no AI model was linked.",
+      "With only a model on this computer, PM now catches up on chat titles, summaries and preferences left unfinished when you closed it.",
+      "The window's close button is easier to see when you point at it in light mode.",
+      "Under the hood: a steadier weekly and monthly routine for keeping the pieces PM is built from up to date.",
+    ],
+  },
+  {
+    version: "3.238.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "If your Background list has a local model with a cloud model below it, you can now let a job your chat interrupts carry on with the cloud one instead of waiting. It is off unless you turn it on, on each computer, in Settings → AI & Models.",
+      "A slow background job no longer makes PM rest your local model for chat. When PM rests it for background work only, it now says so.",
+    ],
+  },
+  {
+    version: "3.237.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "What you delete now leaves less behind: PM also clears deleted words from its search index and working file. The index is tidied now and then, not after every delete, so words can stay there for a while. You can turn this off in Settings › Data & Security.",
+      "Backups and exports now keep your AI spending history by mod, even for mods you have since uninstalled.",
+    ],
+  },
+  {
+    version: "3.236.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "Your milestones now answer to @ in chat. Type @ and a milestone's name to hand PM its date and how far along it is, then ask away.",
+      'Naming a project with @ now brings its milestones along too, so "what is due on @Pitch?" gets a real answer.',
+    ],
+  },
+  {
     version: "3.235.1-alpha",
     date: "2026-12-24",
     release: true,

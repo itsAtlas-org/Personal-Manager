@@ -3,27 +3,35 @@
 
 // @vitest-environment jsdom
 //
-// The open-error gate never offers a destructive recovery for a store a newer PM wrote
-// (INVARIANTS.md I-28). That store opened fine and is whole; "Start fresh" would delete the user's
-// library to fix a version gap an update closes. The backend refuses the reset for this code too
+// The open-error gate never offers to start fresh for a store a newer PM wrote (INVARIANTS.md
+// I-28). That store opened fine and is whole; "Start fresh" would take the user's library out of
+// the way to fix a version gap an update closes. The backend refuses the reset for this code too
 // (wipe.rs `reset_refusal`), but the screen must not lead anyone to it in the first place, so this
 // pins both halves of the screen: the update story is told, and neither escape hatch is drawn.
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  checkHalfChangedVault,
+  leaveVaultKeepCopy,
+  resetAfterOpenError,
+  retryOpenVault,
+} from "../lib/ipc";
 import type { VaultFaultCode, VaultStatus } from "../lib/types";
 import { VaultOpenError } from "./VaultOpenError";
 
 vi.mock("../lib/ipc", () => ({
+  checkHalfChangedVault: vi.fn(),
   createReplacementStore: vi.fn(),
   detachFromSharedVault: vi.fn(),
+  leaveVaultKeepCopy: vi.fn(),
+  vaultFaultOf: (e: { fault?: unknown }) => e.fault ?? null,
   resetAfterOpenError: vi.fn(),
   retryOpenVault: vi.fn(),
   acknowledgeDeletedSharedVault: vi.fn(),
   repairVaultAccess: vi.fn(),
 }));
-
-vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: vi.fn() }));
 
 // `<Button>` reaches for `useTheme`, and the real provider pulls in IPC. Same stub the other
 // component tests use.
@@ -47,7 +55,10 @@ vi.mock("../kit/theme", async (importOriginal) => ({
   }),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
 /** A locally-owned vault (no pointer) whose boot open failed with `code`. */
 function statusWith(code: VaultFaultCode, message: string): VaultStatus {
@@ -67,6 +78,10 @@ function statusWith(code: VaultFaultCode, message: string): VaultStatus {
     ownership: "device",
     ownership_transfer: null,
     meta_warning: null,
+    notice: null,
+    change_unfinished: false,
+    copy_mode: null,
+    fresh_start: null,
   };
 }
 
@@ -85,13 +100,185 @@ describe("VaultOpenError — a newer PM's store", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
-  it("still offers Start fresh for a genuine brick, so the gate above is the code, not the screen", () => {
+  it("says whose PM to open for a half-changed vault, and offers no destructive recovery", () => {
+    const words = "PM in the account Ramit is part-way through changing this vault.";
+    render(<VaultOpenError status={statusWith("half-changed", words)} onResolved={() => {}} />);
+    expect(
+      screen.getByRole("heading", { name: "This vault is part-way through a change" }),
+    ).toBeTruthy();
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(screen.queryByText("Still won't open?")).toBeNull();
+    expect(screen.queryByText(/antivirus/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("looks through a half-changed shared vault when its other PM is gone, and then opens it", async () => {
+    const status = statusWith("half-changed", "PM in the account Ramit is changing this vault.");
+    const { rerender } = render(<VaultOpenError status={status} onResolved={() => {}} />);
+    expect(screen.queryByText(/Can't open PM there/)).toBeNull();
+
+    const onResolved = vi.fn();
+    rerender(<VaultOpenError status={{ ...status, mode: "passphrase" }} onResolved={onResolved} />);
+    fireEvent.click(screen.getByText(/Can't open PM there/));
+    fireEvent.change(screen.getByLabelText("The vault's passphrase"), {
+      target: { value: "a passphrase" },
+    });
+    const look = screen.getByRole("button", { name: "Look through the vault" });
+    vi.mocked(checkHalfChangedVault).mockRejectedValueOnce("It isn't whole.");
+    fireEvent.click(look);
+    expect(await screen.findByText("It isn't whole.")).toBeTruthy();
+    expect(retryOpenVault).not.toHaveBeenCalled();
+
+    fireEvent.click(look);
+    await waitFor(() => expect(onResolved).toHaveBeenCalled());
+    expect(checkHalfChangedVault).toHaveBeenLastCalledWith("a passphrase");
+    expect(retryOpenVault).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for what the launch left to it, once, and says what PM is doing meanwhile", async () => {
+    let done = () => {};
+    vi.mocked(retryOpenVault).mockReturnValueOnce(new Promise((resolve) => (done = resolve)));
+    const onResolved = vi.fn();
+    const status = { ...statusWith("putting-right", "It stopped."), change_unfinished: true };
     render(
-      <VaultOpenError
-        status={statusWith("other", "could not open database (wrong key or corrupt file)")}
-        onResolved={() => {}}
-      />,
+      <StrictMode>
+        <VaultOpenError status={status} onResolved={onResolved} />
+      </StrictMode>,
     );
-    expect(screen.getByText("Still won't open?")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Putting your vault back…" })).toBeTruthy();
+    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(retryOpenVault).toHaveBeenCalledTimes(1);
+    done();
+    await waitFor(() => expect(onResolved).toHaveBeenCalledTimes(1));
+  });
+
+  it("shows why it couldn't be put right, with the ways out for that", async () => {
+    const message = "The vault isn't at /mnt/drive right now.";
+    const fault = { code: "half-changed", op: "", path: null, message };
+    const refused = Object.assign(new Error(message), { fault, toString: () => message });
+    vi.mocked(retryOpenVault).mockRejectedValueOnce(refused);
+    const status = { ...statusWith("putting-right", "It stopped."), change_unfinished: true };
+    render(<VaultOpenError status={status} onResolved={() => {}} />);
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "This vault is part-way through a change" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Leave this vault/ })).toBeTruthy();
+    // Not by itself again.
+    expect(retryOpenVault).toHaveBeenCalledTimes(1);
+
+    // The next try can find something else, which has another way out.
+    const other = { ...fault, code: "store-missing", message: "The database isn't there." };
+    const missing = Object.assign(new Error(other.message), { fault: other });
+    vi.mocked(retryOpenVault).mockRejectedValueOnce(missing);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Start a new empty store")).toBeTruthy();
+  });
+
+  it("says before leaving what it takes to open the copy, and what it means for others", () => {
+    const base = { ...statusWith("half-changed", "It stopped."), change_unfinished: true };
+    const show = (over: Partial<VaultStatus>) => {
+      cleanup();
+      render(<VaultOpenError status={{ ...base, ...over }} onResolved={() => {}} />);
+      fireEvent.click(screen.getByRole("button", { name: "Leave this vault and keep the copy" }));
+    };
+    show({ pointed_root: "/mnt/drive/vault", copy_mode: "passphrase" });
+    expect(screen.getByText(/other accounts share this vault/)).toBeTruthy();
+    expect(screen.getByText(/join its folder in Settings/)).toBeTruthy();
+    show({ copy_mode: "device" });
+    expect(screen.queryByText(/other accounts share this vault/)).toBeNull();
+    expect(screen.getByText(/PM can't open it from there yet/)).toBeTruthy();
+    show({ copy_mode: null });
+    expect(screen.queryByText(/PM never deletes it/)).toBeNull();
+    expect(screen.getByText(/isn't in its place/)).toBeTruthy();
+  });
+
+  it("leaves a vault that can't be put right only after saying what stays where", async () => {
+    const status: VaultStatus = {
+      ...statusWith("half-changed", "The vault isn't there."),
+      pointed_root: "/mnt/drive/vault",
+      change_unfinished: true,
+      copy_mode: "passphrase",
+    };
+    const { rerender } = render(<VaultOpenError status={status} onResolved={() => {}} />);
+    // The ordinary step back would be refused.
+    expect(screen.queryByText(/Use a vault on this account instead/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Leave this vault and keep the copy" }));
+    expect(screen.getByText(/Nothing is deleted:/)).toBeTruthy();
+    expect(screen.getByText(/stays in \/mnt\/drive\/vault/)).toBeTruthy();
+    expect(screen.getByText(/PM never deletes it/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(leaveVaultKeepCopy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Leave this vault and keep the copy" }));
+    vi.mocked(leaveVaultKeepCopy).mockRejectedValueOnce("The disk is full.");
+    fireEvent.click(screen.getByRole("button", { name: "Leave this vault" }));
+    expect(await screen.findByText("The disk is full.")).toBeTruthy();
+    expect(leaveVaultKeepCopy).toHaveBeenCalledTimes(1);
+
+    // Somebody else's change is theirs: there is no copy here, and the step back works.
+    rerender(
+      <VaultOpenError status={{ ...status, change_unfinished: false }} onResolved={() => {}} />,
+    );
+    expect(screen.queryByText("Leave this vault and keep the copy")).toBeNull();
+    expect(screen.getByText(/Use a vault on this account instead/)).toBeTruthy();
+  });
+});
+
+describe("VaultOpenError — Start fresh", () => {
+  const BRICK = "could not open database (wrong key or corrupt file)";
+  const open = (onResolved = () => {}) => {
+    render(<VaultOpenError status={statusWith("other", BRICK)} onResolved={onResolved} />);
+    fireEvent.click(screen.getByText("Still won't open?"));
+  };
+  const freshButton = () => screen.queryByRole("button", { name: "Start fresh" });
+
+  it("says that nothing is deleted and where the vault goes, and asks for no phrase", () => {
+    open();
+    expect(resetAfterOpenError).not.toHaveBeenCalled();
+    const said = screen.getByText("Nothing is deleted.").parentElement!.textContent;
+    expect(said).toContain("to a new folder called vault-put-aside-… in /data/pm.");
+    expect(said).toContain("You can delete it later in Settings → Storage.");
+    expect(document.body.textContent).not.toMatch(/permanently deletes|to confirm/);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(freshButton()).toBeNull();
+    expect(resetAfterOpenError).not.toHaveBeenCalled();
+  });
+
+  it("starts over in the new vault once the old one is out of the way", async () => {
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
+    open();
+    fireEvent.click(freshButton()!);
+    fireEvent.click(screen.getByRole("button", { name: "Starting fresh…" }));
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(resetAfterOpenError).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it("stays on the page with the reason when the vault couldn't be moved", async () => {
+    vi.mocked(resetAfterOpenError).mockRejectedValueOnce("Nothing was deleted. Try again.");
+    open();
+    fireEvent.click(freshButton()!);
+    expect(await screen.findByText("Nothing was deleted. Try again.")).toBeTruthy();
+    expect((freshButton() as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("goes on with Try again when part of the vault isn't back in its place", async () => {
+    const fault = {
+      code: "half-changed",
+      op: "",
+      path: null,
+      message: "Nothing has been deleted.",
+    };
+    const half = Object.assign(new Error(fault.message), { fault });
+    vi.mocked(resetAfterOpenError).mockRejectedValueOnce(half);
+    open();
+    fireEvent.click(freshButton()!);
+    expect(await screen.findByText(/Nothing has been deleted/)).toBeTruthy();
+    expect(freshButton()).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 });

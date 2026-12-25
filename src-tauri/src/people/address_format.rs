@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! How each country writes an address: the one table behind [`super::vcard::address_value`], the
-//! composer every path calls (the editor's save, Google's and iCloud's mapping, the vCard importer,
-//! the merge's part copy and `search_places`), so the text PM writes and the text a sync would
-//! compose from the same parts never disagree.
+//! composer every path calls (the editor's save, Google's and iCloud's mapping, the vCard importer
+//! and the merge's part copy), so the text PM writes and the text a sync would compose from the same
+//! parts never disagree.
 //!
 //! **Source.** The rows are generated, once, from OpenCage's address-formatting templates
 //! (`conf/countries/worldwide.yaml`, with the country names of `conf/country_codes.yaml`):
@@ -26,16 +26,14 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::fold::fold_key;
-use super::place::PlaceDraft;
 // The generated rows name these bare.
 use Number::{After, AfterComma, Before, BeforeComma};
 use Shape::{CityPostcode, CityRegionPostcode, LargestFirst, PostcodeCity, PostcodeOwnLine};
 
-/// Where the house number goes, with the street, in a street part PM writes from a pick.
+/// Where the house number goes, with the street, in a street part PM writes ([`street_line`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Number {
     /// "10 Downing Street".
@@ -134,7 +132,10 @@ pub(crate) fn by_code(code: &str) -> Option<&'static Row> {
     TABLE.iter().find(|r| r.code.eq_ignore_ascii_case(code))
 }
 
-/// The street part for a house number and a street name, in the country's order.
+/// The street part for a house number and a street name, in the country's order. Only its tests call
+/// it since the online address search went: it is kept with the table's house-number order for the
+/// lookup on this computer (#1269).
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn street_line(row: &Row, street: &str, number: &str) -> String {
     let (street, number) = (street.trim(), number.trim());
     if number.is_empty() {
@@ -219,99 +220,6 @@ pub(crate) fn compose(row: &Row, parts: &Map<String, Value>) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
-
-/// The parts a picked place fills: the street (with its house number, in the country's order), the
-/// town from the first of city, locality and district, the region from the state, the postcode, and
-/// the country as the table's English name for the place's country code. No `extended` and no
-/// `po_box`: the caller keeps the flat it has and the PO box goes.
-pub(crate) fn pick_parts(place: &crate::places::Place) -> Map<String, Value> {
-    let row = by_code(&place.countrycode);
-    let first = |options: &[&str]| -> String {
-        options
-            .iter()
-            .map(|s| s.trim())
-            .find(|s| !s.is_empty())
-            .unwrap_or("")
-            .to_string()
-    };
-    let kind = place.kind.as_str();
-    // A street result is named by its street; a town result by its own name.
-    let street_name = if kind == "street" && place.street.trim().is_empty() {
-        place.name.as_str()
-    } else {
-        place.street.as_str()
-    };
-    let street = match row {
-        Some(r) => street_line(r, street_name, &place.housenumber),
-        None => street_line(&FALLBACK_ORDER, street_name, &place.housenumber),
-    };
-    let named_town = matches!(kind, "city" | "district" | "locality");
-    let city = first(&[
-        &place.city,
-        &place.locality,
-        &place.district,
-        if named_town { &place.name } else { "" },
-    ]);
-    let region = if matches!(kind, "state" | "county") {
-        first(&[&place.name, &place.state])
-    } else {
-        first(&[&place.state])
-    };
-    let country = match row {
-        Some(r) => r.name.to_string(),
-        None => place.country.trim().to_string(),
-    };
-    let mut parts = Map::new();
-    for (key, value) in [
-        ("street", street),
-        ("city", city),
-        ("region", region),
-        ("postal_code", place.postcode.trim().to_string()),
-        ("country", country),
-    ] {
-        if !value.is_empty() {
-            parts.insert(key.to_string(), Value::String(value));
-        }
-    }
-    parts
-}
-
-/// One line of Find's dropdown, with what choosing it fills: the address's parts and the text the one
-/// composer makes of them, and the pin that goes with it. The page keeps the flat it already has
-/// (`extended`) and asks for the text again when there is one (`compose_address`).
-#[derive(Serialize)]
-pub struct PlaceMatch {
-    pub title: String,
-    pub subtitle: String,
-    pub parts: Map<String, Value>,
-    pub text: String,
-    pub pin: PlaceDraft,
-}
-
-/// A match as the dropdown shows it and a pick fills it.
-pub(crate) fn match_of(place: &crate::places::Place) -> PlaceMatch {
-    let parts = pick_parts(place);
-    let street = match by_code(&place.countrycode) {
-        Some(r) => street_line(r, &place.street, &place.housenumber),
-        None => street_line(&FALLBACK_ORDER, &place.street, &place.housenumber),
-    };
-    let title = crate::places::title_of(place, &street);
-    PlaceMatch {
-        subtitle: crate::places::subtitle_of(place, &title),
-        title,
-        text: super::vcard::address_value(&parts),
-        parts,
-        pin: PlaceDraft {
-            lat: place.lat,
-            lon: place.lon,
-            precision: crate::places::precision_of(place).to_string(),
-            country_code: place.countrycode.clone(),
-        },
-    }
-}
-
-/// The order for a country the table doesn't have.
-const FALLBACK_ORDER: Row = row("", "", &[], Number::Before, false, Shape::CityPostcode);
 
 // BEGIN GENERATED TABLE (OpenCage address-formatting 4388c4f2, see the header)
 #[rustfmt::skip]

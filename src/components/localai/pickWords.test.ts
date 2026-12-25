@@ -690,6 +690,7 @@ describe("eyebrow — the line above the name", () => {
     reachable: true,
     in_cooldown: false,
     cooldown_remaining_s: 0,
+    background_cooldown_remaining_s: 0,
     probed_now: false,
     chat_local_model: null,
     background_local_model: null,

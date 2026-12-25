@@ -17,8 +17,10 @@ use crate::backup::{
 use crate::blocking::{spawn_blocking_join, spawn_blocking_result};
 use crate::error::{Error, Result};
 use crate::google;
+use crate::vault::hold::VaultMark;
 use crate::{pathguard, paths, secrets, vault, AppState, BusyGuard, VaultRuntime};
 
+use super::shared::store_unchanged;
 use super::vaults::attach_profile_here;
 use super::vaults::engage_or_warn;
 
@@ -177,7 +179,7 @@ pub async fn create_local_backup(
     pathguard::sanitize_destination(&dest_path)?;
     // M-4: strength floor before packing — the archive embeds the raw DB key and is portable.
     vault::kdf::validate_passphrase_strength(&passphrase)?;
-    let _busy = begin_backup_run(&app, &state, BackupPhase::Snapshot)?;
+    let (_busy, since) = begin_backup(&app, &state)?;
 
     // A step that fails after the run began has to say so (see `run_backup`).
     let fail = |e: Error| backup_failed(&app, e);
@@ -236,7 +238,15 @@ pub async fn create_local_backup(
         let report = |phase, fraction| {
             emit_backup_progress(&app2, BackupEvent::Phase { phase, fraction });
         };
-        backup::pack::pack(inputs, &dest, &passphrase, report, &st.backup_cancel)
+        backup::pack::pack_open_vault(
+            &st,
+            since,
+            inputs,
+            &dest,
+            &passphrase,
+            report,
+            &st.backup_cancel,
+        )
     })
     .await?;
     // The snapshot tempdir stayed alive through the task above; release it now.
@@ -391,10 +401,17 @@ fn db_holds_user_data(conn: &rusqlite::Connection) -> bool {
 /// case where re-homing a restored vault may replace it. A missing vault (free slot), a passphrase
 /// (shareable) home vault, one PM can't open/inspect, or one that already holds any of the user's own
 /// work ([`db_holds_user_data`]) ALL read as NOT pristine, so a restore never clobbers real data — it
-/// falls back to running from its folder.
+/// falls back to running from its folder. So do notes or an index-only list that the store says nothing of:
+/// it can have been lost, and a new, empty one opened in its place.
 pub(super) fn home_is_pristine(data_dir: &std::path::Path) -> Result<bool> {
+    if vault::kept::may_hold_a_file(&data_dir.join(vault::MARKDOWN_DIRNAME))
+        || data_dir.join(crate::index_only::MANIFEST_FILENAME).exists()
+    {
+        return Ok(false);
+    }
     let Some(meta) = vault::load_meta(data_dir)? else {
-        return Ok(true); // no vault at the default location → the slot is free
+        // no vault at the default location → the slot is free
+        return Ok(!vault::whole::has_store(data_dir));
     };
     if meta.key_mode != vault::KeyMode::Device {
         return Ok(false); // a passphrase home vault is a deliberate, real vault — never clobber it
@@ -432,12 +449,13 @@ fn store_is_pristine(db_path: &std::path::Path, key_hex: &str) -> bool {
 ///    passphrase-protected otherwise. A restored device vault is already private.
 /// 3. **Normalize identity** — always drop the source `owner_sid` and re-stamp the meta MAC, so a
 ///    foreign Windows account SID never rides along (see [`vault::normalize_adopted_meta`]).
-fn adopt_restored_vault(
-    app: &AppHandle,
+fn adopt_restored_vault<'a>(
+    app: &'a AppHandle,
     staging_root: &std::path::Path,
     restored_meta: &vault::VaultMeta,
     data_dir: &std::path::Path,
     make_private: bool,
+    windows: &mut Option<vault::migrate::TellTheWindows<'a>>,
 ) -> Result<Vec<String>> {
     let restored_is_passphrase = restored_meta.key_mode == vault::KeyMode::Passphrase;
     // A restored device vault is already private; a passphrase vault becomes private only if asked.
@@ -499,7 +517,7 @@ fn adopt_restored_vault(
                 owner: vault::OwnerOnRekey::Keep, // inert — see above
             }
         };
-        warnings = crate::vault::migrate::migrate_vault(app, plan)?;
+        warnings = crate::vault::migrate::migrate_vault(app, plan, windows)?;
     }
 
     // Normalize the FINAL vault's metadata (owner_sid + MAC). `resolve` reads the pointer, which the
@@ -571,23 +589,34 @@ pub async fn switch_to_vault(
              switched to"
         ))
     })?;
-    // A different vault from here on, so the previous one's tamper notice no longer applies.
-    state.clear_meta_warning();
-    state.note_meta_report(&report);
     let runtime = VaultRuntime::build(&resolved, &meta, &master);
-    // Point this profile here, then install the new session — `attach_profile_here`
-    // stores the pointer first (the next launch reads it), and `open_session` swaps
-    // `db` + `vault` together and drops the old connection, so there's no
-    // locked-in-between window. This makes the restored vault the active vault that
-    // `adopt_restored_vault` then re-homes / normalizes.
-    attach_profile_here(&app, &state, root.clone(), conn, runtime)?;
 
-    // Reconcile to this machine (re-home + private/normalize). Heavy work (a full re-key / copy) runs
+    // Heavy work from here on (the wait for whatever still uses the open vault, a full re-key / copy) runs
     // off the async runtime thread; it reads `AppState` back through the `AppHandle`, like the other
     // migration commands.
     let app2 = app.clone();
     let (warnings, mods) = spawn_blocking_result("adopt", move || {
-        let mut warnings = adopt_restored_vault(&app2, &root, &meta, &data_dir, make_private)?;
+        // Point this profile here, then install the new session — `attach_profile_here`
+        // stores the pointer first (the next launch reads it), and `open_session` swaps
+        // `db` + `vault` together and drops the old connection, so there's no
+        // locked-in-between window. This makes the restored vault the active vault that
+        // `adopt_restored_vault` then re-homes / normalizes.
+        // Unlike the other ways to open a vault, its store was opened before its lock is taken: until the
+        // pointer names it, nobody else knows this copy is there.
+        let state = app2.state::<AppState>();
+        let session = std::cell::RefCell::new(Some((conn, runtime)));
+        attach_profile_here(&app2, &state, root.clone(), &meta, &|| {
+            let once = || Error::Other("the restored vault was opened already".into());
+            session.borrow_mut().take().ok_or_else(once)
+        })?;
+        // A different vault from here on, so the previous one's tamper notice no longer applies.
+        state.clear_meta_warning();
+        state.note_meta_report(&report);
+        // Reconcile to this machine (re-home + private/normalize). The windows are covered from the change of
+        // the vault in there until all of this is done.
+        let mut windows = None;
+        let mut warnings =
+            adopt_restored_vault(&app2, &root, &meta, &data_dir, make_private, &mut windows)?;
         // Re-engage the writer lock for the final (possibly relocated) vault — best-effort,
         // mirroring the other mode-change commands (a device vault needs none; a passphrase vault
         // does). On this thread too: the first engage (`attach_profile_here`) began copying a
@@ -816,6 +845,20 @@ pub fn get_backup_schedule(state: State<'_, AppState>) -> Result<BackupSchedule>
     })
 }
 
+/// What the last automatic backup didn't reach, if that still stands ([`crate::backup::missed`]).
+#[tauri::command]
+pub fn backup_missed(
+    state: State<'_, AppState>,
+) -> Result<Option<crate::backup::missed::MissedNote>> {
+    crate::backup::missed::current(&*state.conn()?)
+}
+
+/// Put that note away. A later run that misses something writes a new one.
+#[tauri::command]
+pub fn dismiss_backup_missed(state: State<'_, AppState>) -> Result<()> {
+    crate::backup::missed::dismiss(&*state.conn()?)
+}
+
 /// Set the automatic-backup cadence + retention. A non-`off` cadence requires a stored passphrase
 /// (unattended runs can't prompt), so this refuses to enable automation until one is saved.
 #[tauri::command]
@@ -897,7 +940,15 @@ pub async fn proton_status(
 ) -> Result<crate::backup::proton::ProtonConnStatus> {
     let cli = require_proton_cli(&state)?;
     spawn_blocking_result("status", move || {
-        Ok(crate::backup::proton::connection(&cli))
+        // Two runs of the tool that don't need each other.
+        Ok(std::thread::scope(|s| {
+            let version = s.spawn(|| crate::backup::proton::version(&cli));
+            let status = crate::backup::proton::connection(&cli);
+            crate::backup::proton::ProtonConnStatus {
+                version: version.join().unwrap_or_default(),
+                ..status
+            }
+        }))
     })
     .await
 }
@@ -940,7 +991,7 @@ pub(crate) async fn run_backup(
     // reference — holding it across the `.await` below is fine, whereas an owned `app` would make
     // this future self-referential.
     let state = app.state::<AppState>();
-    let _busy = begin_backup_run(app, &state, BackupPhase::Snapshot)?;
+    let (_busy, since) = begin_backup(app, &state)?;
 
     // A step that fails after the run began has to say so: the run's `Phase` events marked it
     // running, and only `Finished` or `Failed` clears that (a bare `?` left the panel on a progress
@@ -998,7 +1049,9 @@ pub(crate) async fn run_backup(
     };
     let vault_id = meta.vault_id.clone();
 
-    // Pack ONCE (blocking) — the destination-agnostic archive is written to `archive_path`.
+    // Pack ONCE (blocking) — the destination-agnostic archive is written to `archive_path`. One that a
+    // key change got into is thrown away in there, so nothing below (an upload, the trim to
+    // keep-last-N, the last-run stamps) happens on the strength of it, and an automatic run stays due.
     let app2 = app.clone();
     let archive_path2 = archive_path.clone();
     let pack_result = spawn_blocking_join("backup", move || {
@@ -1006,7 +1059,9 @@ pub(crate) async fn run_backup(
         let report = |phase, fraction| {
             emit_backup_progress(&app2, BackupEvent::Phase { phase, fraction });
         };
-        backup::pack::pack(
+        backup::pack::pack_open_vault(
+            &st,
+            since,
             inputs,
             &archive_path2,
             &passphrase,
@@ -1397,6 +1452,15 @@ fn begin_backup_run<'a>(
     Ok(busy)
 }
 
+/// [`begin_backup_run`] for a backup of the open vault, which never starts while the vault is changing or
+/// was left half-changed. Also the mark its archive is checked against ([`backup::pack::pack_open_vault`]),
+/// taken before any of the vault is read. The refusal comes before the opening phase, so there is no run
+/// to report as failed.
+fn begin_backup<'a>(app: &AppHandle, state: &'a AppState) -> Result<(BusyGuard<'a>, VaultMark)> {
+    let since = state.mark_vault()?;
+    Ok((begin_backup_run(app, state, BackupPhase::Snapshot)?, since))
+}
+
 /// The staging folder a restore run builds into: `<data_dir>/restored-vaults/restore-<UTC stamp>`.
 ///
 /// One place, because `adopt_restored_vault` gates its DESTRUCTIVE re-home (it vacates the default
@@ -1569,6 +1633,7 @@ pub async fn backup_gdrive_connect(
 ) -> Result<GdriveBackupStatus> {
     use crate::backup::schedule::{BACKUP_GDRIVE_ACCOUNT_KEY, BACKUP_GDRIVE_ENABLED_KEY};
     let state = app.state::<AppState>();
+    let epoch = state.store_epoch();
     // Opens the browser; unions the write scope with any existing read grant on the chosen account.
     // The token is saved over the account's Drive key, so a chosen account signs in through the
     // client that minted the token already there — `include_granted_scopes` only unions within one
@@ -1593,8 +1658,11 @@ pub async fn backup_gdrive_connect(
             return Err(super::shared::wrong_account(expected, &learned_email));
         }
     }
+    store_unchanged(&state, epoch, "Google")?;
     google::save_consented_token(&crate::drive::account_token_key(&learned_email), &token).await?;
     let conn = state.conn()?;
+    // Another vault's backups would go to this account.
+    store_unchanged(&state, epoch, "Google")?;
     crate::db::set_setting(&conn, BACKUP_GDRIVE_ACCOUNT_KEY, &learned_email)?;
     crate::db::set_bool(&conn, BACKUP_GDRIVE_ENABLED_KEY, true)?;
     read_gdrive_status(&conn)
@@ -1814,6 +1882,18 @@ mod restore_adoption_tests {
         meta.key_mode = vault::KeyMode::Passphrase;
         vault::store_meta(pass.path(), &meta).unwrap();
         assert!(!home_is_pristine(pass.path()).unwrap());
+    }
+
+    /// Re-homing deletes what is there, and these are the only ones of their kind.
+    #[test]
+    fn a_home_with_anything_left_of_a_vault_is_never_pristine() {
+        for left in ["vault/chats/a.md", "index-only.pmindex", "pm.sqlite"] {
+            let home = tempfile::tempdir().unwrap();
+            std::fs::create_dir_all(home.path().join("vault/chats")).unwrap();
+            assert!(home_is_pristine(home.path()).unwrap(), "empty folders");
+            std::fs::write(home.path().join(left), "theirs").unwrap();
+            assert!(!home_is_pristine(home.path()).unwrap(), "{left}");
+        }
     }
 }
 

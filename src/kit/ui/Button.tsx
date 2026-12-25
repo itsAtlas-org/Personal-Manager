@@ -36,12 +36,12 @@ const VARIANT: Record<ButtonVariant, string> = {
   // Destructive — the confirm on a delete/reset/wipe. Five call sites had hand-tinted a
   // `variant="primary"` with an inline `--st-due` mix, which is the same drift `Callout` exists to
   // end; this is where that recipe lives now. The percentages ARE `tone.ts`'s `TONE_MIX.fill` /
-  // `.fillHover` and `Button.test.tsx` asserts they still match — they are spelled literally here
+  // `.fillHover` / `.fillText` and `Button.test.tsx` asserts they still match — they are spelled literally here
   // because Tailwind extracts class names by scanning source text, so an interpolated arbitrary
   // value would compile to no CSS at all. Brightness is the wrong hover step for a translucent
   // tint (it barely moves), so the mix deepens instead.
   danger:
-    "bg-[color-mix(in_oklab,var(--st-due)_15%,transparent)] text-st-due font-semibold enabled:hover:bg-[color-mix(in_oklab,var(--st-due)_24%,transparent)] enabled:active:brightness-95 disabled:bg-surface disabled:text-faint",
+    "bg-[color-mix(in_oklab,var(--st-due)_15%,transparent)] [color:color-mix(in_oklab,var(--st-due)_60%,var(--ink))] font-semibold enabled:hover:bg-[color-mix(in_oklab,var(--st-due)_24%,transparent)] enabled:active:brightness-95 disabled:bg-surface disabled:text-faint",
 };
 
 // SWAP the size classes, never layer them. `cn()` is a plain joiner, so emitting the base `px-3`

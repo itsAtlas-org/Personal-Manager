@@ -164,26 +164,16 @@ describe("model and draft", () => {
     expect(sent.value).toBe("Somewhere else");
   });
 
-  it("sends a pin only from the row it was picked on, and only for an address or a place", () => {
-    const pin = { lat: 51.5, lon: -0.12, precision: "building" as const, country_code: "GB" };
-    const address = blankRow("address");
-    address.value = "10 Downing Street";
-    address.place = pin;
-    const place = blankRow("location");
-    place.value = "Lisbon";
-    place.place = pin;
-    const phone = blankRow("phone");
-    phone.value = "555-0101";
-    phone.place = pin;
-    const model = modelFromPerson(null);
-    model.given = "Ben";
-    model.rows = [address, place, phone];
-    const out = modelToDraft(model).details;
-    expect(out[0].place).toEqual(pin);
-    expect(out[1].place).toEqual(pin);
-    expect("place" in out[2]).toBe(false);
-    // No pin picked: the key isn't there at all (Rust keeps the stored one).
-    address.place = null;
+  it("never sends a pin: a stored one is Rust's to keep or drop", () => {
+    const place = {
+      lat: 51.5,
+      lon: -0.12,
+      precision: "building" as const,
+      country_code: "GB",
+      source: "photon" as const,
+      at: "2026-12-18",
+    };
+    const model = modelFromPerson(person([detail(5, "address", "10 Downing Street", { place })]));
     expect("place" in modelToDraft(model).details[0]).toBe(false);
   });
 

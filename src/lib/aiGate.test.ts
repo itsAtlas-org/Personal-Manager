@@ -6,13 +6,14 @@
 // (local endpoint / onboarding done) only ever ADD readiness.
 
 import { describe, expect, it } from "vitest";
-import { aiReady } from "./aiGate";
+import { aiReady, backgroundAiReady } from "./aiGate";
 import type { AiProviderStatus } from "./types";
 
 const s = (over: Partial<AiProviderStatus>): AiProviderStatus => ({
   has_cloud_key: false,
   background_has_cloud_key: false,
   local_configured: false,
+  background_local_configured: false,
   onboarding_done: false,
   ...over,
 });
@@ -36,5 +37,15 @@ describe("aiReady", () => {
 
   it("is true once onboarding is explicitly done (the 'set up AI later' path)", () => {
     expect(aiReady(s({ onboarding_done: true }))).toBe(true);
+  });
+});
+
+describe("backgroundAiReady", () => {
+  it("asks the Background role's key and model, nothing of Chat's", () => {
+    expect(backgroundAiReady(s({ background_has_cloud_key: true }))).toBe(true);
+    expect(backgroundAiReady(s({ background_local_configured: true }))).toBe(true);
+    expect(
+      backgroundAiReady(s({ has_cloud_key: true, local_configured: true, onboarding_done: true })),
+    ).toBe(false);
   });
 });

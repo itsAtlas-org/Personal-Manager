@@ -9,8 +9,11 @@ import { ModRowsProvider } from "./lib/modRowsProvider";
 import { modPageHooks } from "./lib/modSurface";
 import { ModPageHooksContext } from "./components/mods/modPageHooks";
 import { ContextMenuHost, ErrorBoundary, TitleBar } from "./components/ui";
+import { UnsavedQuestion } from "./components/docEditor/UnsavedQuestion";
 import { LinkNotice } from "./components/LinkNotice";
+import { UnderVaultChangeCover, VaultChangeCover } from "./components/VaultChange";
 import { showMainWindow } from "./lib/ipc";
+import { watchVaultChange } from "./lib/vaultChangeWatch";
 import { PopoverRoot } from "./PopoverRoot";
 import "./theme/fonts";
 import "./index.css";
@@ -26,6 +29,9 @@ const windowKind = new URLSearchParams(window.location.search).get("window");
 const isBriefingWindow = windowKind === "briefing";
 const isCalendarWindow = windowKind === "calendar";
 const App = lazy(() => (isCalendarWindow ? import("./CalendarWindow") : import("./App")));
+
+// Before anything below sends a command: a window that loads while PM is changing the vault waits for it.
+watchVaultChange();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
@@ -46,6 +52,8 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
             {/* Custom window chrome sits above everything (incl. App's loading/onboarding screens)
                 so the frameless window can always be dragged/closed. */}
             <div className="flex h-full flex-col">
+              {/* Documents are only edited in the main window: "Discard changes?", also for a quit. */}
+              {!isCalendarWindow && <UnsavedQuestion />}
               <TitleBar
                 subtitle={isCalendarWindow ? "Calendar" : undefined}
                 // The pop-out may be the only window on screen (main hidden in the tray, minimised,
@@ -55,7 +63,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                   isCalendarWindow ? () => void showMainWindow().catch(() => {}) : undefined
                 }
               />
-              <div className="min-h-0 flex-1">
+              <UnderVaultChangeCover className="min-h-0 flex-1">
                 {/* INSIDE the providers (the fallback's Button reads useTheme, which throws without
                     one) and OUTSIDE Suspense, so a failed `./App` chunk load is caught too — today
                     that is a permanently blank, unclosable frameless window. TitleBar stays outside
@@ -79,8 +87,9 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                     )}
                   </Suspense>
                 </ErrorBoundary>
-              </div>
+              </UnderVaultChangeCover>
             </div>
+            <VaultChangeCover canQuit={!isCalendarWindow} />
           </CapabilityProvider>
         </UserTimeProvider>
       </ThemeProvider>
