@@ -153,7 +153,8 @@ pub enum KeyState {
     /// Switched off, or this system has no way for PM to have a key.
     #[default]
     Off,
-    /// The desktop is being asked; it may be asking the person in turn.
+    /// The desktop is being asked; it may be asking the person in turn. Only Linux has one to ask.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Waiting,
     /// A key is set and opens PM.
     Ready,
