@@ -536,11 +536,13 @@ pub(crate) fn standing_at(
 /// somebody else was faster. Whoever wants the vault then looks again, as if for the first time.
 ///
 /// A new file is linked into place, which fails when there is one already. An old one is first moved away,
-/// which only one can do. That leaves two ways for two to think they have it: a file system that can't link
-/// files, where the lock is put there as an older build does it and the last one has it, and one who is so
-/// slow between looking at the old file and moving it that it is the next one's by then (it is put back,
-/// unless a third has come). So whoever takes it looks whether it is still its own before it opens the
-/// store and again after, and its first heartbeat is due at once.
+/// which only one can do. (Some systems, Windows for one, move the file they have found, by whatever name
+/// that goes by then, so a second one can move it on from where the first put it. Whoever finds it gone
+/// from there gives way, and the link decides between the others.) That leaves two ways for two to think
+/// they have it: a file system that can't link files, where two can see that there is none and the last one
+/// has it, and one who is so slow between looking at the old file and moving it that it is the next one's by
+/// then (it is put back, unless a third has come). So whoever takes it looks whether it is still its own
+/// before it opens the store and again after, and its first heartbeat is due at once.
 pub(crate) fn take(
     vault_root: &Path,
     me: &Me,
@@ -553,18 +555,27 @@ pub(crate) fn take(
             return Ok(None);
         }
         let aside = mine("old");
-        match std::fs::rename(&path, &aside) {
+        let moved = std::fs::rename(&path, &aside);
+        #[cfg(test)]
+        if let Some(meanwhile) = WHILE_MOVING.take() {
+            meanwhile();
+        }
+        match moved {
             Ok(()) => {
                 let was = std::fs::read(&aside).map(|bytes| LockFile::from_bytes(&bytes));
                 if was.is_ok_and(|was| was == *gone) {
                     remove_if_exists(&aside)?;
                 } else {
-                    // Somebody has taken it since we looked.
+                    // Somebody has taken it since we looked, or has moved it on from where we put it.
                     put_there(&aside, &path)?;
                     return Ok(None);
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            // Refused because somebody else was at it at that moment.
+            Err(_) if read_lock(vault_root).is_ok_and(|now| now.as_ref() != Some(gone)) => {
+                return Ok(None);
+            }
             Err(e) => return Err(e.into()),
         }
     }
@@ -584,16 +595,18 @@ pub(crate) fn take(
 }
 
 /// Give the file at `from` the name `to`, if nothing has it. Whether it has it now; `from` is gone either
-/// way. Where files can't be linked, whatever is there is replaced.
+/// way, and may have been already. Where files can't be linked it is moved there, and then replaces what
+/// somebody else puts there at that very moment.
 fn put_there(from: &Path, to: &Path) -> Result<bool> {
-    match std::fs::hard_link(from, to) {
-        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => std::fs::rename(from, to)?,
-        linked => {
-            remove_if_exists(from)?;
-            return Ok(linked.is_ok());
-        }
+    let linked = std::fs::hard_link(from, to);
+    let there_already = matches!(&linked, Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists);
+    // Neither end is in the way, so it is the file system that can't.
+    if linked.is_err() && !there_already && from.exists() && !to.exists() {
+        std::fs::rename(from, to)?;
+        return Ok(true);
     }
-    Ok(true)
+    remove_if_exists(from)?;
+    Ok(linked.is_ok())
 }
 
 /// The lock on the vault, whoever has it, for a test.
@@ -701,6 +714,9 @@ pub fn refresh(vault_root: &Path, lock: &mut LockFile) -> Result<RefreshOutcome>
 thread_local! {
     /// What others do while the next heartbeat is on its way to the disk.
     static WHILE_WRITING: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+    /// And right after the next [`take`] has moved an old lock file away, or tried to.
+    static WHILE_MOVING: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -1116,6 +1132,37 @@ mod tests {
         assert_eq!(take(dir.path(), &me, Some(&gone)).unwrap(), None);
         assert_eq!(take(dir.path(), &me, None).unwrap(), None);
         assert_eq!(read_lock(dir.path()).unwrap(), Some(theirs));
+    }
+
+    /// What Windows lets happen when two take the lock of somebody who has gone: the second moves the file
+    /// on from where the first put it, or has its move refused. One of them goes on, and the other gives
+    /// way. It isn't told that something is wrong.
+    #[test]
+    fn whoever_finds_the_old_lock_moved_on_gives_way() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let (me, them) = (Me::for_tests("me", "Me"), Me::for_tests("them", "Ramit"));
+        let aside = root.join("vault.lock.me.old.tmp");
+        let gone = acquire(&root, "gone", "Ghost").unwrap();
+        let (from, to) = (aside.clone(), root.join("vault.lock.them.old.tmp"));
+        WHILE_MOVING.set(Some(Box::new(move || std::fs::rename(from, to).unwrap())));
+        assert_eq!(take(&root, &me, Some(&gone)).unwrap(), None);
+        assert_eq!(read_lock(&root).unwrap(), None, "left to the other one");
+        assert!(!aside.exists());
+
+        // The move is refused, and theirs is there by then. A folder in the way refuses it here.
+        std::fs::create_dir(&aside).unwrap();
+        let gone = acquire(&root, "gone", "Ghost").unwrap();
+        let (their_root, before) = (root.clone(), gone.clone());
+        WHILE_MOVING.set(Some(Box::new(move || {
+            assert!(take(&their_root, &them, Some(&before)).unwrap().is_some());
+        })));
+        assert_eq!(take(&root, &me, Some(&gone)).unwrap(), None);
+        let theirs = read_lock(&root).unwrap().unwrap();
+        assert_eq!(theirs.instance_id, "them");
+        // Nobody else was there, so what refused it is the folder's own trouble.
+        take(&root, &me, Some(&theirs)).unwrap_err();
+        assert_eq!(read_lock(&root).unwrap(), Some(theirs));
     }
 
     /// The computer slept, and so did both PMs. The one that wakes first doesn't take the other for gone.
