@@ -1761,6 +1761,28 @@ mod tests {
         assert!(status.contended && status.other_profile.is_none());
     }
 
+    /// Somebody else takes the vault from a PM that goes on saying it is there. A heartbeat that had looked
+    /// already can still land on theirs, so they take it until none is on its way: the next one looks first.
+    fn third_takes_it_for_good(root: &Path) {
+        let since = Instant::now();
+        let on_its_way = || {
+            assert!(since.elapsed() < Duration::from_secs(10), "it never lasts");
+            let mut files = std::fs::read_dir(root).unwrap().flatten();
+            files.any(|file| file.path().extension().is_some_and(|e| e == "tmp"))
+        };
+        let theirs =
+            || matches!(lock::read_lock(root), Ok(Some(lock)) if lock.instance_id == "third");
+        loop {
+            let written = lock::acquire(root, "third", "Ramit").is_ok();
+            while on_its_way() {
+                std::thread::yield_now();
+            }
+            if written && theirs() {
+                return;
+            }
+        }
+    }
+
     /// Two who were waiting both find the vault free. One of them gets it, and the other knows before it
     /// writes anything.
     #[test]
@@ -1768,7 +1790,7 @@ mod tests {
         let (_dir, state, root) = asker();
         lock::release(&root, "other").unwrap();
         let (took, closed) = try_to_take(&state, &root, &|| {
-            lock::acquire(&root, "third", "Ramit").unwrap();
+            third_takes_it_for_good(&root);
             Ok(Store::Open)
         });
         assert_eq!(took.unwrap(), Took::Nothing);
