@@ -554,6 +554,13 @@ export const refreshPricing = () => invoke<CostSummary>("refresh_pricing");
 /** Toggle the UI help/explain mode (Step 4b). */
 export const setHelpMode = (enabled: boolean) => invoke<void>("set_help_mode", { enabled });
 
+/** Whether PM overwrites what it deletes from its store. */
+export const getWipeOnDelete = () => invoke<boolean>("get_wipe_on_delete");
+
+/** Turn wiping of deleted data on or off; it holds from the next delete. */
+export const setWipeOnDelete = (enabled: boolean) =>
+  invoke<void>("set_wipe_on_delete", { enabled });
+
 // --- Biometric app-lock (soft UI gate, opt-in — spec §16.2) ---
 
 /** Whether the app-lock is on, and whether this device can perform an OS verification. */

@@ -319,6 +319,29 @@ pub fn set_help_mode(state: State<'_, AppState>, enabled: bool) -> Result<()> {
     db::set_bool(&conn, "help_mode", enabled)
 }
 
+/// Whether PM overwrites what it deletes from the store ([`db::apply_wipe_on_delete`]).
+#[tauri::command]
+pub fn get_wipe_on_delete(state: State<'_, AppState>) -> Result<bool> {
+    let conn = state.conn()?;
+    db::get_bool(&conn, db::WIPE_ON_DELETE_KEY, true)
+}
+
+/// Turn wiping of deleted data on or off.
+#[tauri::command]
+pub fn set_wipe_on_delete(state: State<'_, AppState>, enabled: bool) -> Result<()> {
+    save_wipe_on_delete(&*state.conn()?, enabled)
+}
+
+/// Save the choice and apply it to the open connection, so it holds from the next delete. Turned on,
+/// the next turn also sweeps the keyword index for what was deleted while it was off.
+pub(crate) fn save_wipe_on_delete(conn: &Connection, enabled: bool) -> Result<()> {
+    db::set_bool(conn, db::WIPE_ON_DELETE_KEY, enabled)?;
+    if enabled {
+        db::sweep_again(conn)?;
+    }
+    db::apply_wipe_on_delete(conn, enabled)
+}
+
 /// Turn query-time reranking on or off (a cross-encoder re-scores search hits). Stateless — never
 /// triggers a Rebuild — so this just flips the setting; the effect lands on the next query.
 #[tauri::command]
@@ -1138,6 +1161,22 @@ mod tests {
         let key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
         let conn = db::open(&path, key).unwrap();
         (dir, conn)
+    }
+
+    #[test]
+    fn the_wipe_switch_takes_effect_on_the_open_connection() {
+        let (_dir, conn) = temp_db();
+        for on in [false, true] {
+            save_wipe_on_delete(&conn, on).unwrap();
+            let pragma: i64 = conn
+                .query_row("PRAGMA secure_delete", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(pragma, i64::from(on));
+            assert_eq!(
+                db::get_bool(&conn, db::WIPE_ON_DELETE_KEY, !on).unwrap(),
+                on
+            );
+        }
     }
 
     #[test]

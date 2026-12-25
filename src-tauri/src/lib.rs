@@ -460,6 +460,9 @@ pub enum RetagPhase {
 /// grow the snapshot without bound.
 pub const RECENT_ITEMS_CAP: usize = 2_000;
 
+/// The longest quitting holds on to clear deleted data ([`AppState::wipe_leftovers`]).
+const QUIT_WIPE_TIME: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// One row of the rebuild's Activity list, mirrored into [`IngestJobState`].
 #[derive(Clone, serde::Serialize)]
 pub struct IngestItem {
@@ -934,6 +937,48 @@ impl AppState {
             )));
         }
         Ok(DbGuard(guard))
+    }
+
+    /// Clear what deletes left behind, if the store wipes ([`db::wipe_step`]), letting go of the
+    /// store between steps. A shut store is left for next time. The minute's turn never waits for a
+    /// store another job is holding; `quitting`, with no next turn to come, it keeps trying for
+    /// [`QUIT_WIPE_TIME`], and a merge still going by then gives way to emptying the WAL. The rebuild
+    /// some merges end in can't give way, so quitting leaves it to the next launch.
+    pub(crate) fn wipe_leftovers(&self, quitting: bool) {
+        let deadline = Instant::now() + QUIT_WIPE_TIME;
+        let mut carrying_on = false;
+        loop {
+            let guard = match self.db.try_lock() {
+                Ok(guard) => guard,
+                Err(std::sync::TryLockError::WouldBlock)
+                    if quitting && Instant::now() < deadline =>
+                {
+                    // Short enough to get in during another turn's pause between steps.
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                    continue;
+                }
+                Err(_) => return,
+            };
+            let Some(conn) = guard.as_ref() else {
+                return;
+            };
+            match db::wipe_step(conn, carrying_on, quitting) {
+                Ok(true) if quitting && Instant::now() >= deadline => {
+                    if let Err(e) = db::empty_wal(conn) {
+                        eprintln!("vault: couldn't clear deleted data: {e}");
+                    }
+                    return;
+                }
+                Ok(true) => carrying_on = true,
+                Ok(false) => return,
+                Err(e) => {
+                    eprintln!("vault: couldn't clear deleted data: {e}");
+                    return;
+                }
+            }
+            drop(guard);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     /// The current vault fault, if any (poison-tolerant — a poisoned slot reads as none).
@@ -1881,6 +1926,23 @@ pub fn run() {
             lock_session::engage(handle)?;
             lock_session::spawn_watcher(handle.clone());
 
+            // Wipe deleted data: the WAL and the keyword index keep what a delete removed until
+            // they are cleared, so clear them once a minute (and at quit).
+            let wiper = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    let app = wiper.clone();
+                    // Disk work and pauses between its steps: not for an async worker.
+                    let turn = tauri::async_runtime::spawn_blocking(move || {
+                        app.state::<AppState>().wipe_leftovers(false)
+                    });
+                    if let Err(e) = turn.await {
+                        eprintln!("vault: couldn't clear deleted data: {e}");
+                    }
+                }
+            });
+
             // The mod safety list (Mods spec §1.10, D6): fetched shortly after launch and every six
             // hours, on its own, whatever the updater's check did and with or without an open vault.
             // Quiet when offline. Release builds fetch only the public index; a dev build pointed at
@@ -2102,6 +2164,8 @@ pub fn run() {
             settings::use_larger_chat_model,
             settings::set_help_mode,
             settings::set_reranking,
+            settings::get_wipe_on_delete,
+            settings::set_wipe_on_delete,
             duplicates::scan_duplicates,
             duplicates::duplicate_snapshot,
             duplicates::dismiss_duplicate_pair,
@@ -2614,6 +2678,9 @@ pub fn run() {
                 // shutdown work below (it can take seconds), since quitting is meant to cancel it.
                 if let Some(state) = app.try_state::<AppState>() {
                     state.calendar_edit.abandon_held_deletes();
+                    // `process::exit` follows, so the connection is never closed: what was
+                    // deleted in the last minute is still in the WAL unless it is cleared here.
+                    state.wipe_leftovers(true);
                 }
                 // The MCP socket and its pid file go by hand: `process::exit` follows, so no
                 // destructor runs, and a leftover socket would only be recovered at the next start.
@@ -2654,6 +2721,57 @@ mod tests {
                 "{sig} forgets the not-working memory"
             );
         }
+    }
+
+    /// Leftovers are cleared through the session, never waiting for a store someone is using, and
+    /// both the minute's loop and the quit hook do it.
+    #[test]
+    fn deleted_data_is_cleared_on_a_timer_and_at_quit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        let conn = db::open(&path, &"ab".repeat(32)).unwrap();
+        let sidecar = SidecarManager::new(SidecarPaths {
+            source_dir: dir.path().join("sidecar"),
+            venv_dir: dir.path().join("runtime").join("venv"),
+        });
+        let state = AppState::new(Some(conn), None, sidecar, None, None);
+        let wal = || {
+            std::fs::metadata(path.with_extension("sqlite-wal"))
+                .unwrap()
+                .len()
+        };
+        assert!(wal() > 0);
+        {
+            let _busy = state.conn().unwrap();
+            state.wipe_leftovers(false);
+            assert!(wal() > 0, "a busy store is left for the next turn");
+        }
+        state.wipe_leftovers(false);
+        assert_eq!(wal(), 0);
+
+        // At quit there is no next turn: a store someone holds a moment longer is waited for.
+        db::set_setting(&state.conn().unwrap(), "something", "written").unwrap();
+        assert!(wal() > 0);
+        let (held, is_held) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let _busy = state.conn().unwrap();
+                held.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            });
+            is_held.recv().unwrap();
+            state.wipe_leftovers(true);
+        });
+        assert_eq!(wal(), 0, "quitting waits for a busy store");
+
+        let source = include_str!("lib.rs");
+        let live = source.split("#[cfg(test)]\nmod tests {").next().unwrap();
+        let live: String = live.split_whitespace().collect();
+        assert!(
+            live.contains("spawn_blocking(move||{app.state::<AppState>().wipe_leftovers(false)})"),
+            "timer, off the async workers"
+        );
+        assert!(live.contains("state.wipe_leftovers(true);"), "quit");
     }
 
     /// A store launch opens (a device vault) never passes through `open_session`, and is settled by
