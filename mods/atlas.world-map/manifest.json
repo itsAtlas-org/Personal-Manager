@@ -26,7 +26,7 @@
       {
         "id": "world-map-choose",
         "title": "Stream the map, or download an area",
-        "body": "World Map starts as an outline of the world's land, which comes with it. Towns, roads and street names come from OpenFreeMap, a free map service, and PM asks it for nothing until you choose how.\nStream the map: PM fetches each part as you look at it. The map service can then see your internet address and which places you look at, as any website you open can.\nDownload an area: PM keeps the area on your computer. After that you can look at it without the internet, and no one sees where you look.\nYou can do both, and change your mind whenever you like: both buttons open PM's Map data window, and nothing starts before you say so there."
+        "body": "World Map starts as an outline of the world's land, which comes with it. Towns, roads and street names come from OpenFreeMap, a free map service, and PM asks it for nothing until you choose how.\nStream the map: PM fetches each part as you look at it. The map service can then see your internet address and which places you look at, as any website you open can.\nDownload an area: PM keeps the area on your computer, so you can look at it without the internet. The map service can see your internet address and which area you download, but not where you look in it afterwards.\nYou can do both, and change your mind whenever you like: both buttons open PM's Map data window, and nothing starts before you say so there."
       },
       {
         "id": "world-map-move",
@@ -41,7 +41,7 @@
       {
         "id": "world-map-credit",
         "title": "Where the map comes from",
-        "body": "The map is served by OpenFreeMap (https://openfreemap.org) and made with OpenMapTiles (https://openmaptiles.org) from OpenStreetMap, a map of the world that volunteers make. Its data is © OpenStreetMap contributors, under the Open Database Licence: https://www.openstreetmap.org/copyright\nThe outline of the world's land is from Natural Earth (https://www.naturalearthdata.com), which is in the public domain.\nNames and borders are drawn as they stand in that data. World Map doesn't choose them."
+        "body": "The map is served by OpenFreeMap (https://openfreemap.org) and made with OpenMapTiles (https://openmaptiles.org) from OpenStreetMap, a map of the world that volunteers make. Its data is © OpenStreetMap contributors, under the Open Database Licence: https://www.openstreetmap.org/copyright\nThe outline of the world's land is from Natural Earth (https://www.naturalearthdata.com), which is in the public domain.\nNames and borders come from that data; World Map doesn't make or change any. Where a place has an English name in it, the map shows that one. Streets keep their own name, in Latin letters where there are any."
       }
     ]
   },

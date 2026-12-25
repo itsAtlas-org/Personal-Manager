@@ -50,6 +50,23 @@ describe("the one line under the map", () => {
     );
   });
 
+  it("says that only closer detail is missing where a whole area is here", () => {
+    const at = (lng: number, ...there: Area[]) =>
+      say({
+        status: from({ areas: there }),
+        view: { ...FIRST_VIEW, lng, lat: 35 },
+        missing: missing({ unavailable: "all" }),
+      })?.text;
+    const CLOSER = "Closer detail of this part isn't on your computer.";
+    const NOT_HERE = "This part isn't on your computer.";
+    expect(at(-30, area({ maxZoom: 10 }))).toBe(CLOSER);
+    expect(at(-31, area({ maxZoom: 10 }))).toBe(NOT_HERE);
+    expect(at(-30, area({ state: "partial" }))).toBe(NOT_HERE);
+    // Across the 180 degree line.
+    const across = area({ bounds: [170, 30, -170, 40] });
+    expect([at(175, across), at(-175, across), at(0, across)]).toEqual([CLOSER, CLOSER, NOT_HERE]);
+  });
+
   it("says why streets are held back", () => {
     expect(say({ missing: missing({ held: true }) })).toEqual({
       text: "Streets aren't streamed while people are shown, so no one learns whose street you're looking at.",

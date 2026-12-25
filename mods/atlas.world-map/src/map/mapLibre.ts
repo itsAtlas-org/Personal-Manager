@@ -18,8 +18,8 @@ import {
 import type { Bounds } from "../lib/pm";
 import type { MapEngine, StartEngine } from "./engine";
 import { withGround } from "./ground";
-import { DATA, SCHEME, buildStyle } from "./style";
-import type { Miss, TileDesk } from "./tiles";
+import { DATA, SCHEME, buildStyle, dataAddress } from "./style";
+import type { TileDesk } from "./tiles";
 import { CLOSEST_ZOOM, roundView, type View } from "./view";
 
 /** How long the computer has to give its graphics back before the page says that they are gone. After a
@@ -33,33 +33,37 @@ export function setMapWorker(code: string): void {
   setWorkerUrl(`${URL.createObjectURL(file)}#worker.cjs`);
 }
 
-/** There is nothing to draw for a square. A 404 makes the library draw it from a coarser one; any other
- *  answer leaves what was there. */
+/** There is nothing to draw for a square, whatever the reason. A 404 makes the library draw it from a coarser
+ *  one. A square refused with any other error it never asks for again while that is in view, not even when
+ *  told that all of the data changed (6.23.1). */
 class NothingToDraw extends Error {
-  readonly status: number;
-
-  constructor(why: Miss) {
-    super(`Nothing to draw: ${why}.`);
-    this.name = "NothingToDraw";
-    this.status = why === "failed" ? 503 : 404;
-  }
+  readonly status = 404;
 }
 
 const ADDRESS = /\/(\d+)\/(\d+)\/(\d+)$/;
 
-/** Answer the library's requests for data from the desk. */
-function serve(desk: TileDesk): void {
+/** Answer the library's requests for data from the desk, and say when one failed. */
+function serve(desk: TileDesk, onFailed: () => void): void {
   addProtocol(SCHEME, async ({ url }, { signal }) => {
     const [z, x, y] = (ADDRESS.exec(url) ?? []).slice(1).map(Number);
     const square = await desk.want({ z, x, y }, signal);
-    if (square.kind === "miss") throw new NothingToDraw(square.why);
+    if (square.kind === "miss") {
+      if (square.why === "failed") onFailed();
+      throw new NothingToDraw(`Nothing to draw: ${square.why}.`);
+    }
     return { data: square.kind === "data" ? withGround(square.data) : new ArrayBuffer(0) };
   });
 }
 
 export const startMapLibre: StartEngine = ({ container, view, scene, calm, desk, events }) => {
-  serve(desk);
   let map: LibreMap;
+  let isOver = false;
+  const report = () => {
+    if (!isOver) events.settled(map.getZoom());
+  };
+  // The page hears of a failure at once. The library is done only when it has tried every coarser square in
+  // turn, and without a network that takes a while.
+  serve(desk, report);
   try {
     map = new LibreMap({
       container,
@@ -67,6 +71,8 @@ export const startMapLibre: StartEngine = ({ container, view, scene, calm, desk,
       center: [view.lng, view.lat],
       zoom: view.zoom,
       bearing: view.bearing,
+      // By itself the library goes further away than 0, and no view is stored from there (view.ts).
+      minZoom: 0,
       maxZoom: CLOSEST_ZOOM,
       // The map is a flat sheet: it turns, and never tilts.
       maxPitch: 0,
@@ -85,10 +91,11 @@ export const startMapLibre: StartEngine = ({ container, view, scene, calm, desk,
   let isReady = false;
   let wanted = scene;
   let shown = scene;
+  let round = 0;
   const draw = () => {
     if (!isReady || shown === wanted) return;
     shown = wanted;
-    map.setStyle(buildStyle(wanted));
+    map.setStyle(buildStyle(wanted, round));
   };
   map.on("style.load", () => {
     isReady = true;
@@ -110,18 +117,32 @@ export const startMapLibre: StartEngine = ({ container, view, scene, calm, desk,
     if (isLost) events.back();
     isLost = false;
   });
-  // A square that failed is the desk's to report (the page's one line says it), so all that is left is
-  // to have the library look again: only then does it draw the coarser square there instead.
-  map.on("error", (event) => {
-    if ("tile" in event && isReady) map.setRenderWorldCopies(true);
+
+  // Everything asked for once more, under a new address. What is drawn stays until the answer is there. A
+  // square whose first answer is still on its way is left as it is by the library, and that answer may be
+  // from before the change: once all of them are in, everything is asked for one more time.
+  let again = false;
+  const reload = () => {
+    const source = isReady ? map.getSource<VectorTileSource>(DATA) : undefined;
+    if (!source) return;
+    again = !map.areTilesLoaded();
+    round += 1;
+    source.setTiles([dataAddress(round)]);
+  };
+  map.on("idle", () => {
+    if (again) reload();
+    else report();
   });
 
   const now = (): View => {
     const { lng, lat } = map.getCenter();
     return roundView({ lng, lat, zoom: map.getZoom(), bearing: map.getBearing() });
   };
-  map.on("moveend", () => events.moved(now()));
-  map.on("idle", () => events.settled());
+  map.on("moveend", () => {
+    // The furthest depends on the window, and comes out a hair off what the map then stands at.
+    const isFurthest = map.getZoom() <= map.getMinZoom(true) + 0.005;
+    events.moved(now(), isFurthest);
+  });
 
   const engine: MapEngine = {
     show(next) {
@@ -132,7 +153,6 @@ export const startMapLibre: StartEngine = ({ container, view, scene, calm, desk,
       const area = map.getBounds();
       return [area.getWest(), area.getSouth(), area.getEast(), area.getNorth()];
     },
-    view: now,
     zoom(step) {
       if (step === 1) map.zoomIn();
       else map.zoomOut();
@@ -140,13 +160,12 @@ export const startMapLibre: StartEngine = ({ container, view, scene, calm, desk,
     faceNorth() {
       map.resetNorth();
     },
-    reload() {
-      if (!isReady) return;
-      const source = map.getSource<VectorTileSource>(DATA);
-      // The same address again: that is what makes the library throw away what it has.
-      source?.setTiles(source.tiles);
+    focus() {
+      map.getCanvas().focus({ preventScroll: true });
     },
+    reload,
     destroy() {
+      isOver = true;
       clearTimeout(grace);
       map.remove();
       removeProtocol(SCHEME);

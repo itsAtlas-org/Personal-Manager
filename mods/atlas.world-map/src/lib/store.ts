@@ -159,7 +159,7 @@ export class MapStore {
     this.set({
       status,
       statusProblem: null,
-      ...(isNew ? { missing: NOTHING_MISSING, drawProblem: null } : {}),
+      ...(isNew ? { missing: NOTHING_MISSING, drawProblem: null, windowProblem: null } : {}),
       // The first time there is anything to draw from, the map asks by itself.
       ...(isNew && canDraw(before) && canDraw(status) ? { round: this.state.round + 1 } : {}),
     });
@@ -170,11 +170,13 @@ export class MapStore {
     const { lng, lat, zoom, bearing } = this.state.view;
     if (view.lng === lng && view.lat === lat && view.zoom === zoom && view.bearing === bearing)
       return;
-    this.set({ view });
+    // Whoever looks on is done with a window that didn't open: the line is free for the map again.
+    this.set({ view, windowProblem: null });
     this.viewKeeper.put(view);
   }
 
-  /** All that could be drawn in `bounds` is: see what isn't. */
+  /** Something in `bounds` is final, or all of it is: see what is missing. `zoom` is the map's own, to the
+   *  last digit: a hair under a whole step it still draws the squares of the step before. */
   settled(bounds: Bounds, zoom: number): void {
     if (!canDraw(this.state.status)) return;
     const outcomes = squaresIn(bounds, zoom)
@@ -204,9 +206,10 @@ export class MapStore {
 
   /** Open PM's "Map data" window, on the part of the world in `bounds` when given. */
   async openWindow(bounds?: Bounds): Promise<void> {
+    // The old line goes first, so that the same words a second time are seen, and read out, as new.
+    this.set({ windowProblem: null });
     try {
       await openMapData(bounds && clipBounds(bounds));
-      this.set({ windowProblem: null });
     } catch (error) {
       this.set({ windowProblem: pmError(error) });
     }
@@ -215,7 +218,7 @@ export class MapStore {
   /** Try whatever failed once more. A window that didn't open is the person's to open again. */
   retry(): void {
     if (this.state.statusProblem || this.state.windowProblem) {
-      this.set({ windowProblem: null });
+      this.set({ statusProblem: null, windowProblem: null });
       void this.refresh();
     } else {
       this.set({ round: this.state.round + 1, missing: NOTHING_MISSING, drawProblem: null });

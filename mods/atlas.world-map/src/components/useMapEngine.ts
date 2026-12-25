@@ -16,17 +16,31 @@ import type { Scene } from "../map/style";
 export const useMapState = (store: MapStore): MapState =>
   useSyncExternalStore(store.subscribe, store.get);
 
+/** The system's own wish for less motion. */
+function systemIsCalm(): boolean {
+  try {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    return false;
+  }
+}
+
 /** The map is drawn; this computer can't draw it; or it could, and lost the means to. */
 export type Picture = "drawn" | "none" | "lost";
 
 export function useMapEngine(store: MapStore, theme: FrameThemeStore, startEngine: StartEngine) {
   const { isReady, status, showAreas, round } = useMapState(store);
   const look = useSyncExternalStore(theme.subscribe, theme.snapshot);
-  const calm = look?.reduceMotion === true || prefersReducedMotion();
+  // PM's setting from PM's theme, not from the mark the kit leaves on the page (`prefersReducedMotion`): the
+  // mark changes a moment after this has run, and nothing would have it run again until the next move.
+  const calm = look ? look.reduceMotion || systemIsCalm() : prefersReducedMotion();
   const holder = useRef<HTMLDivElement>(null);
   const engine = useRef<MapEngine | null>(null);
   const [picture, setPicture] = useState<Picture>("drawn");
+  const [isFurthest, setIsFurthest] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  /** The button that asks for the picture back goes when it is back: the keyboard then goes to the map. */
+  const wantsFocus = useRef(false);
 
   const scene = useMemo<Scene>(
     () => ({
@@ -56,8 +70,11 @@ export function useMapEngine(store: MapStore, theme: FrameThemeStore, startEngin
         calm,
         desk: store.desk,
         events: {
-          moved: (view) => store.moved(view),
-          settled: () => store.settled(started.bounds(), started.view().zoom),
+          moved: (view, furthest) => {
+            store.moved(view);
+            setIsFurthest(furthest);
+          },
+          settled: (zoom) => store.settled(started.bounds(), zoom),
           lost: () => setPicture("lost"),
           back: () => setPicture("drawn"),
         },
@@ -67,6 +84,9 @@ export function useMapEngine(store: MapStore, theme: FrameThemeStore, startEngin
       return;
     }
     engine.current = started;
+    setPicture("drawn");
+    if (wantsFocus.current) started.focus();
+    wantsFocus.current = false;
     return () => {
       engine.current = null;
       started.destroy();
@@ -82,9 +102,9 @@ export function useMapEngine(store: MapStore, theme: FrameThemeStore, startEngin
   }, [round]);
 
   const drawAgain = useCallback(() => {
-    setPicture("drawn");
+    wantsFocus.current = true;
     setAttempt((n) => n + 1);
   }, []);
   const current = useCallback(() => engine.current, []);
-  return { holder, engine: current, picture, drawAgain };
+  return { holder, engine: current, picture, isFurthest, hasTriedAgain: attempt > 0, drawAgain };
 }

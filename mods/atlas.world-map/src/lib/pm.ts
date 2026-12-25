@@ -42,6 +42,7 @@ export const CODE = {
   unknownCall: "MOD-1001",
   badArgs: "MOD-1003",
   permissionOff: "MOD-2001",
+  tooFast: "MOD-3001",
   staleRevision: "MOD-4001",
 } as const;
 
@@ -184,6 +185,29 @@ type MapHost = ModHost & { mapTile?: (id: TileId) => Promise<unknown> };
 const isBuffer = (v: unknown): v is ArrayBuffer =>
   Object.prototype.toString.call(v) === "[object ArrayBuffer]";
 
+/** Whether the bytes look like map data from the outside: pieces one after the other, each with its length
+ *  in front, to the very end. Data that is cut short or still packed doesn't, and the drawing library would
+ *  draw nothing for it without a word. */
+function isMapData(data: ArrayBuffer): boolean {
+  const bytes = new Uint8Array(data);
+  let at = 0;
+  const number = (): number => {
+    let value = 0;
+    for (let scale = 1; at < bytes.length; scale *= 128) {
+      const byte = bytes[at++];
+      value += (byte & 127) * scale;
+      if (byte < 128) return value;
+    }
+    return Number.NaN;
+  };
+  while (at < bytes.length) {
+    if ((number() & 7) !== 2) return false;
+    const length = number();
+    at += length;
+  }
+  return at === bytes.length;
+}
+
 /** One square of the map. The bytes are the page's own to keep. */
 export async function mapTile({ z, x, y }: TileId): Promise<TileAnswer> {
   const reply = await ask((host: MapHost) =>
@@ -191,7 +215,7 @@ export async function mapTile({ z, x, y }: TileId): Promise<TileAnswer> {
   );
   if (isRecord(reply)) {
     const { status, data } = reply;
-    if (status === "ok" && isBuffer(data)) return { status, data };
+    if (status === "ok" && isBuffer(data) && isMapData(data)) return { status, data };
     if (status === "empty" || status === "unavailable" || status === "held") return { status };
   }
   throw new PmAnswerError("map.tile");
