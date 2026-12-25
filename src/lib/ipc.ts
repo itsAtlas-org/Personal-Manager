@@ -689,6 +689,13 @@ export const makeVaultPrivate = async () => {
   return invoke<VaultOpOutcome>("make_vault_private");
 };
 
+/** Encrypt the files of a private vault, or keep them as plain Markdown again. The key stays the one in
+ *  this account's keychain. Refused on a shared vault, whose files are always encrypted. */
+export const setFilesEncrypted = async (on: boolean) => {
+  await suspendModFrames("vault");
+  return invoke<VaultOpOutcome>("set_files_encrypted", { on });
+};
+
 /** Move the vault to another folder (e.g. a shared location), keeping key + policy.
  *  Refuses a folder that already holds a different vault — join that one instead. */
 export const moveVault = async (folder: string) => {

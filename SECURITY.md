@@ -84,7 +84,8 @@ hold. Anyone who can open the vault can read it, which includes another account 
 the vault. A key is bound to the one site and header the mod declared when you saved it and is only ever
 added by PM to a request to that site; the mod never sees the value. Backups and exports leave mod keys
 out, so after a restore you type them again. Wherever PM's secrets are
-stored, the secrets themselves never leave the Rust backend. Your **documents live in a plaintext Markdown vault**,
+stored, the secrets themselves never leave the Rust backend. Your **documents live in a plaintext Markdown vault** unless
+you turn on "Encrypt your files too" (off by default; the key is in the OS keychain),
 so their at-rest protection relies on your own OS full-disk encryption (BitLocker /
 FileVault) — a deliberate choice to keep your notes openable by any tool, not a gap
 to report. If you share a vault with another account on the same PC, **changing its passphrase never

@@ -294,6 +294,7 @@ pub(crate) fn vault_sidecar_files(root: &Path) -> Vec<PathBuf> {
         // "deleted" shared folder could never actually be removed.
         root.join(crate::entities::RULES_FILENAME),
         root.join(crate::index_only::MANIFEST_FILENAME),
+        root.join(super::META_COPY_FILENAME),
     ]
 }
 
@@ -631,7 +632,18 @@ fn plan_new_key_and_meta(
 ///
 /// What is there until then can be the only key of a copy of this vault that was put aside, this change's
 /// own among them, so that is kept for the copy first.
-fn update_keychain(data_dir: &Path, new_meta: &VaultMeta, new_key: &Secret) -> Result<()> {
+///
+/// Nothing to do when the key stayed (a private vault whose files are now encrypted, or no longer are). What
+/// is cached is then still the vault's own, and for a private vault from a backup the only copy of it.
+fn update_keychain(
+    data_dir: &Path,
+    new_meta: &VaultMeta,
+    old_key: &Secret,
+    new_key: &Secret,
+) -> Result<()> {
+    if old_key.expose() == new_key.expose() {
+        return Ok(());
+    }
     super::old::keep_their_keys(data_dir, &secrets::keep_vault_key_for);
     match new_meta.key_mode {
         KeyMode::Passphrase => secrets::set_cached_vault_key(&new_meta.vault_id, new_key.expose()),
@@ -1150,9 +1162,14 @@ pub(crate) fn migrate_vault<'a>(
     let (new_key, new_meta) = plan_new_key_and_meta(&old_meta, &plan)?;
 
     // The in-place phase runs when the key changes (which also moves the Markdown subkey)
-    // or the Markdown policy changes — either way the files must be re-encoded.
+    // or the Markdown policy changes — either way the files must be re-encoded. By what is really written,
+    // not by what the settings file says: PM can be encrypting against an edited one.
+    let encrypts = |meta: &VaultMeta, key: &Secret| -> Result<bool> {
+        let master = master_from_db_key_hex(key.expose())?;
+        Ok(MarkdownCipher::from_meta(meta, &master).encryption_on())
+    };
     let needs_inplace = old_key.expose() != new_key.expose()
-        || old_meta.markdown.encryption != new_meta.markdown.encryption;
+        || encrypts(&old_meta, &old_key)? != encrypts(&new_meta, &new_key)?;
 
     // Nothing above has changed anything, and nothing below is refused for what the person asked for.
     if windows.is_none() {
@@ -1182,7 +1199,7 @@ pub(crate) fn migrate_vault<'a>(
         )?;
         // The keychain cache is a convenience only; a failure costs at most one extra passphrase
         // prompt (see update_keychain), so it must never abort a migration that has already committed.
-        if let Err(e) = update_keychain(&data_dir, &new_meta, &new_key) {
+        if let Err(e) = update_keychain(&data_dir, &new_meta, &old_key, &new_key) {
             eprintln!(
                 "vault: could not cache the new vault key ({e}); you may be prompted to unlock once"
             );
@@ -1979,10 +1996,35 @@ mod tests {
             let (its_own, new) = ("66".repeat(32), "77".repeat(32));
             secrets::set_cached_vault_key(&meta.vault_id, &its_own).unwrap();
             meta.key_mode = mode;
-            update_keychain(data.path(), &meta, &Secret::from(new.as_str())).unwrap();
+            let (old, new) = (Secret::from(its_own.as_str()), Secret::from(new.as_str()));
+            update_keychain(data.path(), &meta, &old, &new).unwrap();
             let kept = secrets::kept_vault_keys(&meta.vault_id);
             assert_eq!(kept.len(), 1, "{mode:?}");
             assert_eq!(kept[0].expose(), its_own);
+        }
+    }
+
+    /// A private vault from a backup is open under the key that came with it, which only the cache has.
+    /// Encrypting its files, or no longer, doesn't change that key and must not lose it.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_change_that_keeps_the_key_leaves_the_cached_one() {
+        secrets::pretend_keychain();
+        let data = tempfile::tempdir().unwrap();
+        let mut meta = VaultMeta::new_device();
+        let from_the_backup = "88".repeat(32);
+        secrets::set_cached_vault_key(&meta.vault_id, &from_the_backup).unwrap();
+        for md in [
+            MarkdownEncryption::XChaCha20Poly1305,
+            MarkdownEncryption::None,
+        ] {
+            let old = current_key_hex(&meta).unwrap();
+            let (new, after) =
+                plan_new_key_and_meta(&meta, &plan(KeyMode::Device, None, md)).unwrap();
+            assert_eq!(after.markdown.encryption, md);
+            update_keychain(data.path(), &after, &old, &new).unwrap();
+            assert_eq!(current_key_hex(&after).unwrap().expose(), from_the_backup);
+            meta = after;
         }
     }
 

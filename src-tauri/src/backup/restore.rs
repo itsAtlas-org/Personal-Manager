@@ -212,7 +212,7 @@ pub fn restore(
         manifest_bytes.ok_or_else(|| Error::Other("the backup is missing its manifest".into()))?;
     let man: manifest::BackupManifest = serde_json::from_slice(&manifest_bytes)
         .map_err(|e| Error::Other(format!("corrupt backup manifest: {e}")))?;
-    if man.schema != manifest::SCHEMA {
+    if ![manifest::SCHEMA, manifest::SCHEMA_PRIVATE_ENCRYPTED].contains(&man.schema) {
         return Err(Error::Other(format!(
             "this backup uses an unsupported manifest version ({})",
             man.schema

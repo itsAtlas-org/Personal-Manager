@@ -41,9 +41,11 @@ enum Change {
     Key,
     /// Another folder, under the same key.
     Place,
+    /// The files of a private vault are encrypted, or no longer are, under the same key.
+    Files,
 }
 
-const CHANGES: [Change; 2] = [Change::Key, Change::Place];
+const CHANGES: [Change; 3] = [Change::Key, Change::Place, Change::Files];
 
 impl World {
     /// A vault with one document in it.
@@ -251,6 +253,22 @@ fn apply_under<'a>(
                 None,
                 (&before, &KEY.into()),
                 (&after, &OTHER_KEY.into()),
+            )
+        }
+        Change::Files => {
+            let mut after = before.clone();
+            after.meta_mac = None;
+            after.markdown.encryption = match before.markdown.encryption {
+                MarkdownEncryption::None => MarkdownEncryption::XChaCha20Poly1305,
+                MarkdownEncryption::XChaCha20Poly1305 => MarkdownEncryption::None,
+            };
+            migrate::change_in_place(
+                claim,
+                data_dir,
+                &vault::resolve_layout(&root, None),
+                None,
+                (&before, &KEY.into()),
+                (&after, &KEY.into()),
             )
         }
         Change::Place => {
@@ -941,7 +959,7 @@ fn a_delete_a_sweep_an_export_and_a_rename_wait_for_the_change() {
                 assert_eq!(world.one::<i64>("SELECT count(*) FROM documents"), 1);
             }
             // It has another name now than the one that was approved, so it stays for the next look.
-            ("a sweep", Change::Key) => {
+            ("a sweep", Change::Key | Change::Files) => {
                 assert_eq!(done, 0);
                 std::fs::remove_file(stray.with_file_name("stray.md.pmenc")).unwrap();
             }
@@ -1015,7 +1033,7 @@ fn a_backup_the_vault_changed_under_is_thrown_away() {
         std::fs::write(&dest, "an older backup").unwrap();
 
         // Stopped after the files had begun to change; a move has nothing to stop at.
-        let stops = how == "stopped" && matches!(change, Change::Key);
+        let stops = how == "stopped" && !matches!(change, Change::Place);
         let go_on = stops.then(|| {
             let (_, go_on) = world.stop_half_way();
             go_on.send(false).unwrap();
@@ -1174,10 +1192,14 @@ fn next_launch(world: &World) -> Result<Option<String>> {
     Ok(told)
 }
 
-/// The key that the vault's settings ask for.
+/// The key that the vault's settings ask for. Encrypted files go with the new key, unless only they changed
+/// and the store is still under the old one.
 fn key_for(root: &Path) -> &'static str {
+    let still = || crate::db::open_to_look(&root.join(vault::DB_FILENAME), KEY).is_ok();
     match vault::load_meta(root) {
-        Ok(Some(meta)) if meta.markdown.encryption != MarkdownEncryption::None => OTHER_KEY,
+        Ok(Some(meta)) if meta.markdown.encryption != MarkdownEncryption::None && !still() => {
+            OTHER_KEY
+        }
         _ => KEY,
     }
 }
@@ -1315,6 +1337,66 @@ fn wherever_a_change_stops_the_vault_can_be_put_right() {
         }
         assert_eq!(kept.len(), 2, "some were undone and some were done");
     });
+}
+
+/// Encrypting a private vault's files leaves no plain copy of them behind, and going back gives the same
+/// files, saved photos too.
+#[test]
+fn the_files_of_a_private_vault_are_encrypted_and_plain_again() {
+    let world = World::new();
+    import(&world.state, &world.file("walrus.png")).unwrap();
+    world.chat(true);
+    let (root, data) = (world.place(), world.data_dir());
+    let plain = texts_at(&root).unwrap();
+    // One that another tool put there in another encoding doesn't stop the change, and comes out the same.
+    let odd = root.join("vault").join("odd.md");
+    std::fs::write(&odd, b"caf\xe9").unwrap();
+    let words = "It was here before.";
+    let says_it = |folder: &Path| {
+        let files = walkdir_files(folder);
+        files
+            .iter()
+            .filter(|f| {
+                let bytes = std::fs::read(f).unwrap();
+                bytes.windows(words.len()).any(|w| w == words.as_bytes())
+            })
+            .count()
+    };
+    assert_eq!(says_it(&root), 1);
+
+    apply(&world.state, &data, Change::Files).unwrap();
+    let (_, cipher) = world.state.markdown_io_to_read().unwrap();
+    assert!(cipher.encryption_on() && !odd.exists());
+    let hidden = odd.with_file_name("odd.md.pmenc");
+    assert_eq!(cipher.read_bytes(&hidden).unwrap(), b"caf\xe9");
+    std::fs::remove_file(&hidden).unwrap();
+    world.is_whole();
+    assert_eq!(texts_at(&root).unwrap(), plain);
+    assert_eq!((says_it(&root), says_it(&data)), (0, 0));
+    // What is written from now on is encrypted as well.
+    note(&world.state, "second", "It came later.").unwrap();
+    world.is_whole();
+
+    apply(&world.state, &data, Change::Files).unwrap();
+    assert!(!world.state.markdown_io_to_read().unwrap().1.encryption_on());
+    world.is_whole();
+    let after = texts_at(&root).unwrap();
+    assert_eq!(after.len(), plain.len() + 1);
+    assert!(plain
+        .iter()
+        .all(|(name, text)| after.get(name) == Some(text)));
+}
+
+fn walkdir_files(folder: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    entries
+        .flat_map(|e| match e.unwrap().path() {
+            dir if dir.is_dir() => walkdir_files(&dir),
+            file => vec![file],
+        })
+        .collect()
 }
 
 /// The computer can sleep anywhere in a move, for longer than anybody waits. From before the first file is

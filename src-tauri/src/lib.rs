@@ -2508,6 +2508,7 @@ pub fn run() {
             commands::create_shareable_vault,
             commands::change_vault_passphrase,
             commands::make_vault_private,
+            commands::set_files_encrypted,
             commands::move_vault,
             commands::unlock_vault,
             commands::forget_vault_passphrase,

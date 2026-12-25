@@ -261,7 +261,7 @@ fn enumerate_sources(inputs: &PackInputs) -> Result<Vec<Source>> {
     let mut out = Vec::new();
 
     let m = manifest::BackupManifest {
-        schema: manifest::SCHEMA,
+        schema: manifest_schema(&inputs.meta, &inputs.db_key_hex)?,
         source_vault_id: inputs.meta.vault_id.clone(),
         source_key_mode: key_mode_str(inputs.meta.key_mode).to_string(),
         db_key_hex: inputs.db_key_hex.expose().to_string(),
@@ -417,6 +417,15 @@ fn md_str(enc: MarkdownEncryption) -> &'static str {
     }
 }
 
+fn manifest_schema(meta: &VaultMeta, db_key_hex: &Secret) -> Result<u32> {
+    let master = vault::master_from_db_key_hex(db_key_hex.expose())?;
+    let encrypts = vault::MarkdownCipher::from_meta(meta, &master).encryption_on();
+    Ok(match meta.key_mode {
+        KeyMode::Device if encrypts => manifest::SCHEMA_PRIVATE_ENCRYPTED,
+        _ => manifest::SCHEMA,
+    })
+}
+
 fn md_flag(enc: MarkdownEncryption) -> u16 {
     match enc {
         MarkdownEncryption::None => 0,
@@ -500,6 +509,19 @@ mod tests {
         // "No mods installed" is written as an empty list, not left out.
         assert_eq!(manifest_of(Some(Vec::new())).mods, Some(Vec::new()));
         assert_eq!(manifest_of(None).mods, None);
+    }
+
+    /// Only a private vault with encrypted files is one an older PM must not restore.
+    #[test]
+    fn an_older_pm_refuses_a_private_vault_with_encrypted_files_and_no_other() {
+        let key = Secret::from("00".repeat(32));
+        let version = |meta: &VaultMeta| manifest_schema(meta, &key).unwrap();
+        let mut meta = VaultMeta::new_device();
+        assert_eq!(version(&meta), manifest::SCHEMA);
+        meta.markdown.encryption = MarkdownEncryption::XChaCha20Poly1305;
+        assert_eq!(version(&meta), manifest::SCHEMA_PRIVATE_ENCRYPTED);
+        meta.key_mode = KeyMode::Passphrase;
+        assert_eq!(version(&meta), manifest::SCHEMA);
     }
 
     #[test]

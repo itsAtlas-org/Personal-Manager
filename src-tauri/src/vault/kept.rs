@@ -866,7 +866,7 @@ mod tests {
             assert_eq!(everything_in(&root), before, "{stop}");
             assert!(!root.join(ON_ITS_WAY).exists() && all_kept(&root).is_empty());
         }
-        assert_eq!(steps, 11, "each of its ten parts, and the name");
+        assert_eq!(steps, 12, "each of its eleven parts, and the name");
         assert_eq!(make_room(&dir.path().join("none")).unwrap(), None);
     }
 

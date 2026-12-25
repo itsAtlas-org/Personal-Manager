@@ -31,6 +31,7 @@ const { calls, world, rec } = vi.hoisted(() => {
       state: null as unknown,
       // "passphrase" is a shared vault this account joined: the first run then shows its own lines.
       vaultMode: "device" as "device" | "passphrase",
+      filesEncrypted: false,
       onSave: null as null | (() => unknown),
       // The two lists, as the backend keeps them: the wizard edits these through the list commands.
       lists: { chat: [], background: [] } as Record<"chat" | "background", unknown[]>,
@@ -75,7 +76,8 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
       indexing_speed: "fast",
     }),
   languageOptions: () => Promise.reject(new Error("not in this test")),
-  vaultStatus: () => Promise.resolve({ mode: world.vaultMode }),
+  vaultStatus: () =>
+    Promise.resolve({ mode: world.vaultMode, markdown_encrypted: world.filesEncrypted }),
   directProvidersState: () => Promise.resolve(world.state),
   setDirectOptIn: (...a: unknown[]) => {
     calls.push(`setDirectOptIn(${a.map((x) => JSON.stringify(x)).join(",")})`);
@@ -129,6 +131,7 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
   setOnboardingDone: rec("setOnboardingDone"),
   setIndexingSpeed: rec("setIndexingSpeed"),
   setVaultEmbedder: rec("setVaultEmbedder"),
+  setFilesEncrypted: rec("setFilesEncrypted"),
 }));
 
 vi.mock("./localai/LocalAiSettings", () => ({ LocalAiSettings: () => <p>Local AI tab</p> }));
@@ -169,6 +172,7 @@ beforeEach(() => {
   world.lists.background = [orRow("google/gemini-2.5-flash")];
   desktop.is = "windows";
   world.vaultMode = "device";
+  world.filesEncrypted = false;
 });
 afterEach(cleanup);
 
@@ -235,6 +239,45 @@ describe("the line about sharing a vault with another account", () => {
       ).toBeTruthy();
     },
   );
+});
+
+describe("encrypting the files, in setup", () => {
+  const closed = () =>
+    directState({ view: openaiView({ opted_in: false, key: "absent", key_check: null }) });
+  const files = () => screen.findByRole("switch", { name: "Encrypt your files too" });
+  const finish = async (onClose: ReturnType<typeof vi.fn>) => {
+    fireEvent.click(screen.getByRole("button", { name: "Set up AI later" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    return calls.map((c) => c.split("(")[0]);
+  };
+
+  it("is off, and left alone it changes nothing", async () => {
+    const onClose = await mount(closed());
+    expect((await files()).getAttribute("aria-checked")).toBe("false");
+    expect(await finish(onClose)).not.toContain("setFilesEncrypted");
+  });
+
+  it("turned on, it is done before setup counts as finished", async () => {
+    const onClose = await mount(closed());
+    fireEvent.click(await files());
+    const done = await finish(onClose);
+    expect(calls).toContain("setFilesEncrypted(true)");
+    expect(done.indexOf("setFilesEncrypted")).toBeLessThan(done.indexOf("setOnboardingDone"));
+  });
+
+  it("shows on when the vault encrypts them already, and asks for nothing again", async () => {
+    world.filesEncrypted = true;
+    const onClose = await mount(closed());
+    expect((await files()).getAttribute("aria-checked")).toBe("true");
+    expect(await finish(onClose)).not.toContain("setFilesEncrypted");
+  });
+
+  it("isn't offered on a joined vault, which always encrypts", async () => {
+    world.vaultMode = "passphrase";
+    await mount(closed());
+    await screen.findByText("AI key");
+    expect(screen.queryByRole("switch", { name: "Encrypt your files too" })).toBeNull();
+  });
 });
 
 describe("the first run on a shared vault this account joined", () => {
