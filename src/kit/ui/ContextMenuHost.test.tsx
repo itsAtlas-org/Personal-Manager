@@ -17,6 +17,7 @@ import {
   wantsAppMenu,
 } from "../lib/contextMenu";
 import { ContextMenuHost } from "./ContextMenuHost";
+import { Dialog } from "./Dialog";
 
 afterEach(() => {
   act(() => closeContextMenu());
@@ -44,6 +45,27 @@ describe("the kit's ContextMenuHost", () => {
     );
     fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
     expect(onSelect).toHaveBeenCalledOnce();
+  });
+
+  it("draws inside an open dialog, which hides the rest of the page from a screen reader", () => {
+    render(
+      <>
+        <Dialog open onClose={() => {}} title="A dialog">
+          <p>Words</p>
+        </Dialog>
+        <ContextMenuHost />
+      </>,
+    );
+    act(() =>
+      openContextMenu({ clientX: 1, clientY: 2, preventDefault: () => {} }, "Card", [
+        { label: "Duplicate", onSelect: () => {} },
+      ]),
+    );
+    expect(screen.getByRole("dialog").contains(screen.getByRole("menu"))).toBe(true);
+    // Escape closes the menu, not the dialog under it.
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
   it("offers Open link through the opener it is given, and Copy link", () => {

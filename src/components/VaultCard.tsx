@@ -25,6 +25,7 @@ import {
 import type { PassphraseScore, VaultStatus } from "../lib/types";
 import { Button, Callout, Collapsible, Input, SectionInfo } from "./ui";
 import { PLATFORM } from "../lib/setupGuide";
+import { beforeLosingText } from "../lib/docEditor/shown";
 import { formatDate } from "../lib/format";
 import { PassphraseStrengthMeter } from "./PassphraseStrengthMeter";
 import { ShareVaultWizard } from "./ShareVaultWizard";
@@ -479,7 +480,11 @@ export function VaultCard() {
                     copy.
                   </p>
                   <div className="flex gap-2">
-                    <Button variant="danger" disabled={busy} onClick={() => void deleteShared()}>
+                    <Button
+                      variant="danger"
+                      disabled={busy}
+                      onClick={() => beforeLosingText("restart", () => void deleteShared())}
+                    >
                       {busy ? "Deleting…" : "Delete for everyone"}
                     </Button>
                     <Button variant="tertiary" onClick={reset} disabled={busy}>
@@ -526,7 +531,7 @@ export function VaultCard() {
                   <Button
                     variant="primary"
                     disabled={busy || !adoptFolder || pass.length === 0}
-                    onClick={() => void adopt()}
+                    onClick={() => beforeLosingText("restart", () => void adopt())}
                   >
                     {busy ? "Joining…" : "Open shared vault"}
                   </Button>
@@ -576,7 +581,7 @@ export function VaultCard() {
         open={confirmDetach}
         onClose={() => setConfirmDetach(false)}
         status={status}
-        onConfirm={() => void detach()}
+        onConfirm={() => beforeLosingText("restart", () => void detach())}
       />
     </div>
   );

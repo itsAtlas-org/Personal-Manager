@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
+use crate::ingest::edit::{DocumentEdit, DocumentWrite, EditPolicy};
 use crate::ingest::{self, Document, IngestEvent};
 use crate::llm_gateway::{self, Role};
 use crate::notes;
@@ -18,7 +19,7 @@ use crate::retrieval_config::RetrievalConfig;
 use crate::retrieval_diag;
 use crate::retrieval_feedback;
 use crate::sidecar::SidecarStatus;
-use crate::{chat, db, index_only, pathguard, AppState, BusyGuard};
+use crate::{chat, db, index_only, pathguard, AppState, IndexHolder};
 
 use super::connectors::reindex_index_only_core;
 
@@ -314,7 +315,7 @@ pub async fn reap_deleted_vault_documents(app: AppHandle) -> Result<usize> {
     let worker = app.clone();
     let reaped = spawn_blocking_result("vault reap", move || -> Result<Vec<i64>> {
         let state = worker.state::<AppState>();
-        let Some(_busy) = BusyGuard::acquire(&state.ingest_busy) else {
+        let Ok(_claim) = state.claim_index(IndexHolder::VaultCheck) else {
             return Ok(Vec::new());
         };
         let (vault, _cipher) = state.markdown_io()?;
@@ -440,14 +441,37 @@ pub async fn ensure_sidecar(app: AppHandle) -> Result<()> {
 /// thing at risk — so the automatic writers (the folder watcher, the idle chat-indexer) quietly defer,
 /// while these user-pressed paths say so out loud. Nothing was going to happen either way; the difference
 /// is whether the user finds out. `what` completes "…rebuilding the search index right now, so {what}".
-pub(super) fn refuse_if_rebuilding(app: &AppHandle, what: &str) -> Result<()> {
-    if app.state::<AppState>().rebuild_running() {
-        return Err(Error::Other(format!(
+/// Anything else that has the index (a vault change, say) says what it is instead, and one that only has
+/// it for a moment (a document being saved, the Documents list's check) is waited for first.
+pub(super) async fn refuse_if_rebuilding(app: &AppHandle, what: &str) -> Result<()> {
+    let state = app.state::<AppState>();
+    state
+        .index_free_soon()
+        .await
+        .map_err(|holder| Error::Other(index_taken(holder, what)))
+}
+
+/// What a user-pressed action that can't share the index says, by who has it.
+fn index_taken(holder: IndexHolder, what: &str) -> String {
+    match holder {
+        IndexHolder::Rebuild => format!(
             "PM is rebuilding the search index right now, so {what}. Open the Documents tab to watch it, \
              then try again once it's finished."
-        )));
+        ),
+        other => other.busy_message().into(),
     }
-    Ok(())
+}
+
+/// What pressing Rebuild says while something else has the index.
+fn rebuild_turned_away(holder: IndexHolder) -> String {
+    match holder {
+        IndexHolder::Rebuild => {
+            "A rebuild is already running. It keeps going in the background — open the Documents tab \
+             to watch it."
+                .into()
+        }
+        other => other.busy_message().into(),
+    }
 }
 
 /// Ingest files/folders: convert → chunk → embed → index. Progress streams over
@@ -464,7 +488,7 @@ pub async fn ingest_paths(
     copy_photos_to_vault: Option<bool>,
     on_event: Channel<IngestEvent>,
 ) -> Result<()> {
-    refuse_if_rebuilding(&app, "it can't take new documents")?;
+    refuse_if_rebuilding(&app, "it can't take new documents").await?;
     // L-5: `paths` arrives straight from the webview — the file picker AND the OS drag-drop both
     // funnel here — so validate every entry server-side before we read a byte. A path that is
     // relative, malformed, or doesn't exist is rejected fail-closed (a compromised webview can't
@@ -494,7 +518,7 @@ pub async fn rebuild_index(app: AppHandle) -> Result<()> {
     // A user-started Rebuild always mints a FRESH pass id, so nothing is skipped: "my index looks wrong,
     // rebuild it" must redo every document, not notice they all carry a stamp and do nothing. Only a
     // RESUME reuses a stored id (see `resume_rebuild`) — that is the whole distinction.
-    rebuild_core(app, sink, ingest::new_pass_id()).await
+    rebuild_core(app, sink, ingest::new_pass_id(), Some(crate::INDEX_WAIT)).await
 }
 
 /// What `REBUILD_PENDING_KEY` holds while a rebuild is in flight: the run's pass id, plus the retrieval
@@ -534,7 +558,16 @@ impl RebuildMarker {
 /// The rebuild itself, over whatever progress sink the caller supplies — a user-started rebuild
 /// (channel + global) or one resumed on launch (global only). Owns the single-flight guard, the
 /// shared snapshot's lifecycle, and the crash-resume marker, so every entry point gets them.
-async fn rebuild_core(app: AppHandle, sink: ingest::ProgressSink, pass: String) -> Result<()> {
+///
+/// `patience` is how long it waits for something that only has the index for a moment
+/// ([`crate::IndexHolder::is_passing`]): a little for a press of Rebuild, which gets an answer either way,
+/// and as long as it takes (`None`) for one resumed at launch, which has nobody to tell.
+async fn rebuild_core(
+    app: AppHandle,
+    sink: ingest::ProgressSink,
+    pass: String,
+    patience: Option<std::time::Duration>,
+) -> Result<()> {
     // Single-flight. Two rebuilds at once would fight over the same rows and, on the width-change arm,
     // one's `DELETE FROM documents` would still eat the other's in-progress work — reachable before this
     // guard by switching tabs (which resets the UI's own component-local guard) and clicking Rebuild
@@ -542,13 +575,10 @@ async fn rebuild_core(app: AppHandle, sink: ingest::ProgressSink, pass: String) 
     // Refuse loudly rather than silently no-op: the user pressed a button and deserves an answer.
     // `state` is bound first so it outlives the guard borrowed out of it (locals drop in reverse).
     let state = app.state::<AppState>();
-    let Some(_busy) = BusyGuard::acquire(&state.ingest_busy) else {
-        return Err(Error::Other(
-            "A rebuild is already running. It keeps going in the background — open the Documents \
-             tab to watch it."
-                .into(),
-        ));
-    };
+    let _claim = state
+        .claim_index_soon(IndexHolder::Rebuild, patience)
+        .await
+        .map_err(|holder| Error::Other(rebuild_turned_away(holder)))?;
     // The store this rebuild works on, for the mods' resync notice when it settles.
     let store_epoch = state.store_epoch();
 
@@ -1031,6 +1061,88 @@ pub async fn ingest_note(
     .await
 }
 
+// --- the document editor (#1135) ---
+//
+// Thin over `ingest::edit`, which owns the rules. What lives here is what needs the app: the arrival
+// event, and the duplicate check.
+
+/// Whether a document can be edited in place, only saved as a new one, or neither, and why.
+#[tauri::command]
+pub async fn document_edit_policy(app: AppHandle, doc_id: i64) -> Result<EditPolicy> {
+    spawn_blocking_result("document policy", move || {
+        ingest::edit::document_edit_policy(&app.state::<AppState>(), doc_id)
+    })
+    .await
+}
+
+/// What the editor opens with: the text, the hash a save sends back, the policy and the title.
+#[tauri::command]
+pub async fn document_edit_text(app: AppHandle, doc_id: i64) -> Result<DocumentEdit> {
+    spawn_blocking_result("document text", move || {
+        ingest::edit::document_edit_text(&app.state::<AppState>(), doc_id)
+    })
+    .await
+}
+
+/// Save the editor's text over the document's own vault file. `base_hash` is the one the text was
+/// opened with (or the last save answered with).
+#[tauri::command]
+pub async fn save_document_text(
+    app: AppHandle,
+    doc_id: i64,
+    base_hash: String,
+    text: String,
+) -> Result<DocumentWrite> {
+    spawn_blocking_result("document save", move || {
+        let done =
+            ingest::edit::save_document_text(&app.state::<AppState>(), doc_id, &base_hash, &text)?;
+        if let DocumentWrite::Saved { changed: true, .. } = &done {
+            // What the last check said about this document it said about the old text.
+            crate::duplicates::forget_document(&app, doc_id);
+            check_for_duplicates(&app, doc_id);
+        }
+        Ok(done)
+    })
+    .await
+}
+
+/// New document, and Save as when `copy_of` is the document the text was opened from. An empty
+/// `project` leaves it Unsorted, for Review to propose a filing.
+#[tauri::command]
+pub async fn create_document(
+    app: AppHandle,
+    title: String,
+    project: String,
+    text: String,
+    copy_of: Option<i64>,
+) -> Result<DocumentWrite> {
+    spawn_blocking_result("new document", move || {
+        let done = ingest::edit::create_document(
+            &app.state::<AppState>(),
+            &title,
+            &project,
+            &text,
+            copy_of,
+        )?;
+        if let DocumentWrite::Saved { document, .. } = &done {
+            // As an import announces what it landed: the Documents list and the Review queue insert it.
+            if !document.reviewed {
+                let _ = app.emit(ingest::DOCUMENT_LANDED, document);
+            }
+            check_for_duplicates(&app, document.id);
+        }
+        Ok(done)
+    })
+    .await
+}
+
+/// Have the background duplicate check look at one document, as it does at the end of an import. Call it
+/// with no DB guard held.
+fn check_for_duplicates(app: &AppHandle, doc_id: i64) {
+    crate::duplicates::note_arrival(&app.state::<AppState>(), doc_id);
+    crate::duplicates::sweep_arrivals(app);
+}
+
 #[tauri::command]
 pub fn list_documents(state: State<'_, AppState>) -> Result<Vec<Document>> {
     let conn = state.conn()?;
@@ -1197,19 +1309,25 @@ pub fn resume_rebuild(app: AppHandle) -> Result<bool> {
         RebuildMarker::resumable_pass(&marker, &current).unwrap_or_else(ingest::new_pass_id)
     };
     // Don't stack on a rebuild already running this session.
-    if app
-        .state::<AppState>()
-        .ingest_busy
-        .load(std::sync::atomic::Ordering::SeqCst)
-    {
+    if resume_stands_down(app.state::<AppState>().index_holder()) {
         return Ok(false);
     }
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         let sink = ingest::ProgressSink::new(app2.clone());
-        let _ = rebuild_core(app2, sink, pass).await;
+        // No limit to its patience: it is asked for once, at launch, when the Documents list is loading
+        // too and has the index for its own check.
+        if let Err(e) = rebuild_core(app2, sink, pass, None).await {
+            eprintln!("rebuild: the interrupted rebuild wasn't resumed ({e})");
+        }
     });
     Ok(true)
+}
+
+/// Whether an interrupted Rebuild is left for the next launch, by who has the index now. Only for a
+/// Rebuild already running, or a vault being changed. What has it for a moment is waited for.
+fn resume_stands_down(holder: Option<IndexHolder>) -> bool {
+    holder.is_some_and(|holder| !holder.is_passing())
 }
 
 #[cfg(test)]
@@ -1260,6 +1378,124 @@ mod rebuild_marker_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Rebuild, adding files and Sync now are turned away while anything has the index. Only a Rebuild is
+    /// called one.
+    #[test]
+    fn what_is_turned_away_says_who_has_the_index() {
+        use IndexHolder::*;
+        let what = "it can't take new documents";
+        assert!(rebuild_turned_away(Rebuild).contains("already running"));
+        assert!(index_taken(Rebuild, what).contains("rebuilding the search index"));
+        let saving = "PM is saving a document. Try again in a moment.";
+        assert_eq!(rebuild_turned_away(Saving), saving);
+        assert_eq!(index_taken(Saving, what), saving);
+        for holder in [VaultChange, VaultChangeFailed, VaultCheck, ConnectorReset] {
+            for said in [rebuild_turned_away(holder), index_taken(holder, what)] {
+                assert!(!said.to_lowercase().contains("rebuild"), "{said}");
+                assert!(said.contains("again"), "{said}");
+            }
+        }
+    }
+
+    fn a_state() -> (tempfile::TempDir, std::sync::Arc<AppState>) {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        (dir, std::sync::Arc::new(state))
+    }
+
+    /// Has the index until `letting_go` is over, on the same thread as whoever waits for it: a waiter
+    /// that blocked its worker would never see it go.
+    async fn hold(
+        state: &AppState,
+        holder: IndexHolder,
+        letting_go: std::time::Duration,
+        taken: tokio::sync::oneshot::Sender<()>,
+    ) {
+        let _claim = state.claim_index(holder).unwrap();
+        taken.send(()).unwrap();
+        tokio::time::sleep(letting_go).await;
+    }
+
+    /// The Documents list looks at the vault each time it loads, and a save takes a moment. Rebuild and
+    /// the buttons beside it wait for either, without holding up the worker they run on.
+    #[tokio::test]
+    async fn a_button_waits_for_what_only_has_the_index_for_a_moment() {
+        let short = std::time::Duration::from_millis(200);
+        let (_dir, state) = a_state();
+        for holder in [IndexHolder::VaultCheck, IndexHolder::Saving] {
+            let (taken, is_taken) = tokio::sync::oneshot::channel();
+            let press = async {
+                is_taken.await.unwrap();
+                state.index_free_soon().await
+            };
+            let (_, free) = tokio::join!(hold(&state, holder, short, taken), press);
+            assert_eq!(free, Ok(()), "adding files, {holder:?}");
+
+            let (taken, is_taken) = tokio::sync::oneshot::channel();
+            let press = async {
+                is_taken.await.unwrap();
+                let wait = Some(crate::INDEX_WAIT);
+                state
+                    .claim_index_soon(IndexHolder::Rebuild, wait)
+                    .await
+                    .map(drop)
+            };
+            let (_, claimed) = tokio::join!(hold(&state, holder, short, taken), press);
+            assert_eq!(claimed, Ok(()), "Rebuild, {holder:?}");
+        }
+        // What takes long is not waited for: the person is told at once.
+        for holder in [IndexHolder::Rebuild, IndexHolder::VaultChange] {
+            let _held = state.claim_index(holder).unwrap();
+            let asked = std::time::Instant::now();
+            assert_eq!(state.index_free_soon().await, Err(holder));
+            let wait = Some(crate::INDEX_WAIT);
+            let refused = state.claim_index_soon(IndexHolder::Rebuild, wait).await;
+            assert_eq!(refused.map(drop), Err(holder));
+            assert!(asked.elapsed() < crate::INDEX_WAIT / 2);
+        }
+    }
+
+    /// At launch the Documents list loads while the interrupted Rebuild is looked for. That is no reason
+    /// to leave it for another day, however long the check of a big vault takes.
+    #[tokio::test]
+    async fn an_interrupted_rebuild_outwaits_the_lists_check() {
+        for holder in [
+            IndexHolder::VaultCheck,
+            IndexHolder::Saving,
+            IndexHolder::ConnectorReset,
+        ] {
+            assert!(!resume_stands_down(Some(holder)), "{holder:?}");
+        }
+        assert!(!resume_stands_down(None));
+        for holder in [
+            IndexHolder::Rebuild,
+            IndexHolder::VaultChange,
+            IndexHolder::VaultChangeFailed,
+        ] {
+            assert!(resume_stands_down(Some(holder)), "{holder:?}");
+        }
+
+        let (_dir, state) = a_state();
+        let long = crate::INDEX_WAIT + std::time::Duration::from_millis(300);
+        let (taken, is_taken) = tokio::sync::oneshot::channel();
+        let resume = async {
+            is_taken.await.unwrap();
+            state
+                .claim_index_soon(IndexHolder::Rebuild, None)
+                .await
+                .map(drop)
+        };
+        let check = hold(&state, IndexHolder::VaultCheck, long, taken);
+        let (_, claimed) = tokio::join!(check, resume);
+        assert_eq!(claimed, Ok(()));
+        // And the resume is the one that asks this way (it takes the app's handle, so by its text).
+        let source = include_str!("archivist.rs");
+        let body = &source[source.find("pub fn resume_rebuild(").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        assert!(body.contains("if resume_stands_down("));
+        assert!(body.contains("rebuild_core(app2, sink, pass, None)"));
+    }
 
     #[test]
     fn a_deleted_document_whose_move_is_not_carried_yet_stays_out_of_the_manifest() {

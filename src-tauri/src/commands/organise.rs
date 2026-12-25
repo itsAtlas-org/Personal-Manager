@@ -137,6 +137,8 @@ pub async fn propose_metadata(
         /// The Drive folder this document was found in, if any — folded into the per-document profile
         /// preamble as one plain-text line (NULL for non-Drive and pre-v29 rows).
         folder: Option<String>,
+        /// What `body` was read from, so an answer that comes after the text was edited is dropped.
+        content_hash: String,
     }
 
     // Gather the documents + existing projects + tags + learned profile (+ the seed inputs) under a
@@ -179,7 +181,7 @@ pub async fn propose_metadata(
                         (SELECT content FROM chunks c WHERE c.document_id = d.id ORDER BY ordinal LIMIT 1), \
                         '' \
                     ), \
-                    d.source_parent_folder_name \
+                    d.source_parent_folder_name, d.content_hash \
              FROM documents d WHERE d.reviewed = 0";
 
             let pending_sql = if let Some(ids) = document_ids.as_ref() {
@@ -203,6 +205,7 @@ pub async fn propose_metadata(
                         title: r.get(1)?,
                         body: r.get(2)?,
                         folder: r.get(3)?,
+                        content_hash: r.get(4)?,
                     })
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?
@@ -213,6 +216,7 @@ pub async fn propose_metadata(
                         title: r.get(1)?,
                         body: r.get(2)?,
                         folder: r.get(3)?,
+                        content_hash: r.get(4)?,
                     })
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?
@@ -416,7 +420,15 @@ pub async fn propose_metadata(
                 let state = app.state::<AppState>();
                 let conn = state.conn()?;
                 proposal.project = entities::resolve_to_canonical(&conn, &proposal.project)?;
-                review::cache_proposal(&conn, p.id, &proposal, model.as_deref())?;
+                if !review::cache_proposal(
+                    &conn,
+                    p.id,
+                    &p.content_hash,
+                    &proposal,
+                    model.as_deref(),
+                )? {
+                    continue;
+                }
             }
             let _ = on_event.send(ReviewEvent::Proposed {
                 document_id: p.id,
@@ -1073,13 +1085,19 @@ pub async fn rename_tag(app: AppHandle, old: String, new: String) -> Result<usiz
 /// Resolve a user-confirmed project name to its entity (creating a genuinely new one only if the
 /// name resolves to nothing), returning the entity's canonical name + id. Blank falls back to the
 /// always-present "Unsorted" entity, so a document always lands on a real entity.
-fn resolve_canonical(conn: &Connection, name: &str) -> Result<(String, i64)> {
+///
+/// Looked up first the way a task's or a milestone's project is
+/// ([`crate::tasks::find_existing_project`]): an exact name, an exact alias, then a name in another
+/// casing. The alias table alone doesn't know the last, so "atlas" typed beside "Atlas" used to make a
+/// second project.
+pub(crate) fn resolve_canonical(conn: &Connection, name: &str) -> Result<(String, i64)> {
     let name = if name.trim().is_empty() {
         "Unsorted"
     } else {
         name.trim()
     };
-    let id = entities::resolve_project(conn, name, true)?
+    let established = crate::tasks::find_existing_project(conn, name)?;
+    let id = entities::resolve_project(conn, established.as_deref().unwrap_or(name), true)?
         .ok_or_else(|| Error::Other("could not resolve project".into()))?;
     Ok((entities::canonical_name(conn, id)?, id))
 }
@@ -1088,18 +1106,30 @@ fn resolve_canonical(conn: &Connection, name: &str) -> Result<(String, i64)> {
 /// entity — the rule that stops the variant recurring. The merge guard: a proposed name that
 /// already resolves to a *different* entity is a merge, not an alias, so it is surfaced (logged in
 /// PR 1; a Teach-tab button in PR 2), never silently folded (§1.5).
+///
+/// "Resolves" as it does when a person types the name ([`crate::tasks::find_existing_project`]), so in
+/// any casing. An exact alias comes before a name in another casing there: learn "atlas" for Phoenix
+/// beside an "Atlas", and typing "atlas" would mean Phoenix from then on, which nobody said.
 fn capture_alias(conn: &Connection, chosen_id: i64, proposed: &str) -> Result<()> {
     let proposed = proposed.trim();
     if proposed.is_empty() {
         return Ok(());
     }
-    match entities::resolve_project(conn, proposed, false)? {
-        Some(other) if other == chosen_id => {} // same entity — nothing new to learn
-        Some(_) => eprintln!(
+    if entities::resolve_project(conn, proposed, false)? == Some(chosen_id) {
+        return Ok(()); // same entity — nothing new to learn
+    }
+    // The project that already goes by it, if one does. One with no entity yet is another one too.
+    let already = match crate::tasks::find_existing_project(conn, proposed)? {
+        Some(name) => Some(entities::resolve_project(conn, &name, false)?),
+        None => None,
+    };
+    match already {
+        Some(owner) if owner != Some(chosen_id) => eprintln!(
             "entities: \"{proposed}\" already names another project — surfaced as a merge \
              candidate, not folded"
         ),
-        None => {
+        // Nobody's, or the chosen project's own name in another casing.
+        _ => {
             if let entities::AddAlias::Conflict(_) = entities::add_alias(conn, chosen_id, proposed)?
             {
                 eprintln!("entities: \"{proposed}\" is owned by another project — not folded");
@@ -1336,6 +1366,54 @@ pub async fn set_document_metadata(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every filing surface resolves the project it is given here. A name PM knows in another casing is
+    /// that project, never a second one beside it.
+    #[test]
+    fn a_project_filed_into_in_another_casing_is_the_same_project() {
+        const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let conn = db::open(&dir.path().join("pm.sqlite"), KEY).unwrap();
+        let atlas = resolve_canonical(&conn, "Élan Atlas").unwrap();
+        assert_eq!(resolve_canonical(&conn, " élan ATLAS ").unwrap(), atlas);
+        // One the person made both of stays two, and a taught name still leads to its project.
+        let other = entities::resolve_project(&conn, "élan atlas", true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(resolve_canonical(&conn, "élan atlas").unwrap().1, other);
+        entities::add_alias(&conn, atlas.1, "The big one").unwrap();
+        assert_eq!(resolve_canonical(&conn, "The big one").unwrap(), atlas);
+        assert_eq!(resolve_canonical(&conn, "  ").unwrap().0, "Unsorted");
+    }
+
+    /// PM learns the name a person corrects the model away from, but never one that is another project's
+    /// in any casing: typing it afterwards would lead to the wrong project.
+    #[test]
+    fn a_correction_never_teaches_another_projects_name() {
+        const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let conn = db::open(&dir.path().join("pm.sqlite"), KEY).unwrap();
+        let means = |typed: &str| crate::tasks::canonical_project(&conn, typed).unwrap();
+        let (_, atlas) = resolve_canonical(&conn, "Atlas").unwrap();
+        let (_, phoenix) = resolve_canonical(&conn, "Phoenix").unwrap();
+        // Known by its row alone: named on a task before anything was filed there.
+        conn.execute("INSERT INTO projects(name) VALUES ('Garden')", [])
+            .unwrap();
+
+        for proposed in ["atlas", " ATLAS ", "Atlas", "garden", "Garden"] {
+            capture_alias(&conn, phoenix, proposed).unwrap();
+            assert_ne!(means(proposed), "Phoenix", "{proposed:?}");
+        }
+        assert_eq!(means("atlas"), "Atlas");
+        assert_eq!(means("garden"), "Garden");
+
+        // What nobody goes by is learned as ever, and so is a project's own name in another casing.
+        capture_alias(&conn, phoenix, "The Phoenix job").unwrap();
+        assert_eq!(means("The Phoenix job"), "Phoenix");
+        capture_alias(&conn, atlas, "ATLAS").unwrap();
+        let learned = entities::resolve_project(&conn, "ATLAS", false).unwrap();
+        assert_eq!(learned, Some(atlas));
+    }
 
     #[test]
     fn folder_context_trims_and_drops_blanks() {

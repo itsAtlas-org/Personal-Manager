@@ -12,7 +12,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { Document } from "../lib/types";
 
 const data = vi.hoisted(() => ({ docs: [] as unknown[] }));
-const ipc = vi.hoisted(() => ({ deleteDocument: vi.fn(async () => {}) }));
+const ipc = vi.hoisted(() => ({
+  deleteDocument: vi.fn(async () => {}),
+  ingestPaths: vi.fn(async () => []),
+  sidecarStatus: vi.fn(async () => ({ state: "ready" }) as object),
+}));
 vi.mock("../lib/ipc", () => {
   const known: Record<string, unknown> = {
     ...ipc,
@@ -33,10 +37,25 @@ vi.mock("../lib/ipc", () => {
     },
   });
 });
+const shown = vi.hoisted(() => ({
+  editDocument: vi.fn(),
+  newDocument: vi.fn(),
+  useEditorShown: vi.fn(() => ({ state: "closed" })),
+}));
+vi.mock("../lib/docEditor/shown", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ...shown,
+}));
 vi.mock("./OrphanSweepBanner", () => ({ OrphanSweepBanner: () => null }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
+const webview = vi.hoisted(() => ({ drop: (() => {}) as (event: { payload: object }) => void }));
 vi.mock("@tauri-apps/api/webview", () => ({
-  getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
+  getCurrentWebview: () => ({
+    onDragDropEvent: async (heard: typeof webview.drop) => {
+      webview.drop = heard;
+      return () => {};
+    },
+  }),
 }));
 
 import { DocumentsView } from "./DocumentsView";
@@ -45,6 +64,9 @@ import { CapabilityProvider } from "../lib/capabilities";
 import { ThemeProvider } from "../theme";
 import { ContextMenuHost } from "./ui/ContextMenuHost";
 import { closeContextMenu } from "../lib/contextMenu";
+import { announceWritten } from "../lib/documentWrites";
+import { dismissLinkFailure } from "../lib/linkFailure";
+import { LinkNotice } from "./LinkNotice";
 
 function doc(over: Partial<Document> = {}): Document {
   return {
@@ -102,6 +124,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
+  ipc.sidecarStatus.mockResolvedValue({ state: "ready" });
   localStorage.clear();
   data.docs = [doc(), doc({ id: 2, title: "Notes", project: "Beta" })];
   Object.assign(navigator, { clipboard: { writeText } });
@@ -144,10 +167,96 @@ describe("a Documents row's menu", () => {
     expect(ipc.deleteDocument).not.toHaveBeenCalled();
   });
 
+  it("files dropped while something is open over the tab aren't added behind it", async () => {
+    await view();
+    render(
+      <ThemeProvider>
+        <LinkNotice />
+      </ThemeProvider>,
+    );
+    const drop = () =>
+      act(async () => webview.drop({ payload: { type: "drop", paths: ["/tmp/a.txt"] } }));
+    rightClick(rowOf("Pitch deck"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    await screen.findByRole("dialog");
+    await drop();
+    expect(ipc.ingestPaths).not.toHaveBeenCalled();
+    expect(screen.getByText(/^PM didn’t add what you dropped/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await drop();
+    expect(ipc.ingestPaths).toHaveBeenCalledOnce();
+    act(() => dismissLinkFailure());
+  });
+
+  it("Open in the editor does, on the row", async () => {
+    await view();
+    rightClick(rowOf("Notes"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open in the editor" }));
+    expect(shown.editDocument).toHaveBeenCalledWith(expect.objectContaining({ id: 2 }));
+  });
+
   it("keeps the row's own Delete button", async () => {
     await view();
     expect(
       within(rowOf("Pitch deck")).getByRole("button", { name: "Delete this document" }),
     ).toBeTruthy();
+  });
+});
+
+describe("documents written in PM", () => {
+  const newButton = () => screen.getByRole("button", { name: "New document" });
+
+  it("New document starts in the project whose folder is open, or in none", async () => {
+    await view();
+    fireEvent.click(newButton());
+    expect(shown.newDocument).toHaveBeenLastCalledWith("");
+    fireEvent.click(screen.getByRole("button", { name: "Projects" }));
+    fireEvent.click(newButton());
+    expect(shown.newDocument).toHaveBeenLastCalledWith("");
+    fireEvent.click(screen.getByRole("button", { name: /^Beta/ }));
+    fireEvent.click(newButton());
+    expect(shown.newDocument).toHaveBeenLastCalledWith("Beta");
+  });
+
+  it("keeps the guide to a failed set-up from opening behind the editor", async () => {
+    // The set-up fails with the editor open over the tab.
+    let fail!: (status: object) => void;
+    ipc.sidecarStatus.mockReturnValueOnce(new Promise((r) => (fail = r)));
+    await view();
+    shown.useEditorShown.mockReturnValue({ state: "open" });
+    const failed = { state: "error", kind: "pip_failed", message: "No." };
+    await act(async () => fail(failed));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // The editor closes, and the status is read again.
+    ipc.sidecarStatus.mockResolvedValue(failed);
+    shown.useEditorShown.mockReturnValue({ state: "closed" });
+    await act(async () => announceWritten(doc()));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("says that a set-up begun in the editor failed, though the editor was closed before it did", async () => {
+    vi.useFakeTimers();
+    try {
+      ipc.sidecarStatus.mockResolvedValue({ state: "installing" });
+      await view();
+      expect(screen.queryByText(/needs setup to finish/)).toBeNull();
+      ipc.sidecarStatus.mockResolvedValue({ state: "error", kind: "pip_failed", message: "No." });
+      await act(async () => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.getByText(/needs setup to finish/)).toBeTruthy();
+      const asked = ipc.sidecarStatus.mock.calls.length;
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      expect(ipc.sidecarStatus.mock.calls.length).toBe(asked);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows a new one and a changed one as soon as the editor has saved it", async () => {
+    await view();
+    act(() => announceWritten(doc({ id: 9, title: "Essay", source_id: "doc:1" })));
+    act(() => announceWritten(doc({ id: 2, title: "Notes, again" })));
+    expect(rowOf("Essay")).toBeTruthy();
+    expect(rowOf("Notes, again")).toBeTruthy();
+    expect(screen.queryByText("Notes")).toBeNull();
   });
 });

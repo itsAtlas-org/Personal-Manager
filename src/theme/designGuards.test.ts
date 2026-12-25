@@ -166,6 +166,9 @@ const DECORATIVE_FAINT: ReadonlySet<string> = new Set([
   // focus after the last press), and Button styles only `:disabled`, so the row gives that inert
   // arrow Button's own disabled look (`aria-disabled:text-faint`, and the same on hover).
   "src/components/people/DetailRow.tsx ×2",
+  // The document editor's toolbar, the same two: a tool that does nothing where the cursor stands is
+  // `aria-disabled`, so the arrow keys can stop on it and move on.
+  "src/components/docEditor/EditorToolbar.tsx ×2",
 ]);
 
 describe("`text-faint` is decorative, never informational text", () => {

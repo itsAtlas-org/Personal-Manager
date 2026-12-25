@@ -331,7 +331,7 @@ pub async fn reindex_drive(app: AppHandle, account: String) -> Result<usize> {
     // background poll then found none and re-enumerated the entire estate: a full walk nobody asked
     // for, announced nowhere, against the "manual only, no background full walk" constraint this
     // feature was designed around. A refusal must leave the account exactly as it found it.
-    refuse_if_rebuilding(&app, "a re-index would be indexing into a moving target")?;
+    refuse_if_rebuilding(&app, "a re-index would be indexing into a moving target").await?;
     {
         let state = app.state::<AppState>();
         if sync_snapshot(&state.drive_sync, "drive")?.running {
@@ -348,7 +348,7 @@ pub async fn reindex_drive(app: AppHandle, account: String) -> Result<usize> {
 #[tauri::command]
 pub async fn reindex_onedrive(app: AppHandle, account: String) -> Result<usize> {
     // Before the clear, for the reason spelled out in [`reindex_drive`].
-    refuse_if_rebuilding(&app, "a re-index would be indexing into a moving target")?;
+    refuse_if_rebuilding(&app, "a re-index would be indexing into a moving target").await?;
     {
         let state = app.state::<AppState>();
         if sync_snapshot(&state.onedrive_sync, "onedrive")?.running {
@@ -412,12 +412,10 @@ pub async fn reset_connector_documents(app: AppHandle) -> Result<usize> {
     let deleted = spawn_blocking_result("connector reset", move || -> Result<usize> {
         let app = worker;
         let state = app.state::<AppState>();
-        let Some(_busy) = crate::BusyGuard::acquire(&state.ingest_busy) else {
-            return Err(Error::Other(
-                "PM is rebuilding or importing right now. Try the reset again once that's finished."
-                    .into(),
-            ));
-        };
+        // Waits a little for a save or the Documents list's check. This is the blocking pool.
+        let _claim = state
+            .wait_to_claim_index(crate::IndexHolder::ConnectorReset)
+            .map_err(|holder| Error::Other(holder.busy_message().into()))?;
         if state.sync_active() {
             return Err(Error::Other(
                 "A sync is running. Wait for it to finish, then reset — a sync finishing after the \
@@ -467,7 +465,7 @@ pub async fn sync_drive(
     account: Option<String>,
     include_shared_with_me: Option<bool>,
 ) -> Result<usize> {
-    refuse_if_rebuilding(&app, "a sync would be indexing into a moving target")?;
+    refuse_if_rebuilding(&app, "a sync would be indexing into a moving target").await?;
     cloud_sync::drive_sync_core(&app, account, include_shared_with_me.unwrap_or(true)).await
 }
 
@@ -579,7 +577,7 @@ pub fn stop_local_folder_sync(state: State<'_, AppState>) -> Result<()> {
 /// Sync one tracked folder (or every folder when `folder` is `None`) — the "Sync now" command.
 #[tauri::command]
 pub async fn sync_local_folder(app: AppHandle, folder: Option<String>) -> Result<usize> {
-    refuse_if_rebuilding(&app, "a sync would be indexing into a moving target")?;
+    refuse_if_rebuilding(&app, "a sync would be indexing into a moving target").await?;
     localfolder::local_sync_core(&app, folder).await
 }
 
@@ -1032,7 +1030,7 @@ pub fn onedrive_sync_status(state: State<'_, AppState>) -> Result<crate::CloudSy
 /// "Sync now" calls; see [`cloud_sync::onedrive_sync_core`] for the behaviour.
 #[tauri::command]
 pub async fn sync_onedrive(app: AppHandle, account: Option<String>) -> Result<usize> {
-    refuse_if_rebuilding(&app, "a sync would be indexing into a moving target")?;
+    refuse_if_rebuilding(&app, "a sync would be indexing into a moving target").await?;
     cloud_sync::onedrive_sync_core(&app, account).await
 }
 

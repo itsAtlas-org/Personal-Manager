@@ -9,6 +9,7 @@
 // validates the real vault metadata — the advertisement is only a signpost.
 
 import { useState } from "react";
+import { beforeLosingText } from "../lib/docEditor/shown";
 import { adoptSharedVault, vaultFaultOf } from "../lib/ipc";
 import { PLATFORM } from "../lib/setupGuide";
 import type { SharedVaultAd } from "../lib/types";
@@ -119,7 +120,7 @@ export function VaultJoin({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void join();
+          beforeLosingText("restart", () => void join());
         }}
         className="flex w-full max-w-sm flex-col gap-2"
       >

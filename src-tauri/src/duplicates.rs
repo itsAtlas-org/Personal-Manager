@@ -642,6 +642,20 @@ fn load_dismissals(conn: &Connection) -> Result<std::collections::HashSet<(i64, 
     Ok(out)
 }
 
+/// Write a pair down as one the user is keeping. The row half of [`dismiss_duplicate_pair`], shared
+/// with Save as (`ingest::edit`), whose copy starts out reading like its original on purpose.
+pub(crate) fn keep_both(conn: &Connection, a: i64, b: i64) -> Result<()> {
+    let (lo, hi) = ordered(a, b);
+    conn.execute(
+        "INSERT OR IGNORE INTO duplicate_dismissals (a_document_id, b_document_id, dismissed_at)
+         VALUES (?1, ?2, ?3)",
+        // chrono directly, NOT a helper that takes `&AppState`: the caller already holds the
+        // connection guard, and re-entering `state.conn()` on a non-reentrant mutex self-deadlocks.
+        params![lo, hi, chrono::Utc::now().to_rfc3339()],
+    )?;
+    Ok(())
+}
+
 /// Record that the user looked at a pair and is keeping both.
 ///
 /// Without this the report was stateless by construction — `scan_duplicates` recomputes everything
@@ -656,14 +670,7 @@ pub fn dismiss_duplicate_pair(
 ) -> Result<()> {
     {
         let conn = state.conn()?;
-        let (lo, hi) = ordered(a, b);
-        conn.execute(
-            "INSERT OR IGNORE INTO duplicate_dismissals (a_document_id, b_document_id, dismissed_at)
-             VALUES (?1, ?2, ?3)",
-            // chrono directly, NOT a helper that takes `&AppState`: the connection guard is already
-            // held here, and re-entering `state.conn()` on a non-reentrant mutex self-deadlocks.
-            rusqlite::params![lo, hi, chrono::Utc::now().to_rfc3339()],
-        )?;
+        keep_both(&conn, a, b)?;
     }
     // Outside the block above, so the connection guard is released before the watch mutex is taken:
     // `sweep_arrivals` locks the watch and then takes a connection, and acquiring the two in the
@@ -787,7 +794,7 @@ pub fn forget_pair(app: &tauri::AppHandle, a: i64, b: i64) {
 /// One scan. `focus` of `None` is the whole library; `Some(ids)` compares only those documents
 /// against it. Shared by the on-demand command and the background sweep so there is one definition
 /// of what a report contains.
-fn scan(
+pub(crate) fn scan(
     conn: &Connection,
     focus: Option<&std::collections::HashSet<i64>>,
 ) -> Result<DuplicateReport> {

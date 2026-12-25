@@ -67,6 +67,15 @@ describe("the Folders view", () => {
     expect(tree.files).toEqual([]);
   });
 
+  it("gives what was written in PM a group of its own", () => {
+    const tree = buildFolderTree(
+      [doc({ title: "essay", source_id: "doc:0b6f" }), doc({ title: "dropped" })],
+      "folders",
+    );
+    expect(names(tree)).toEqual(["Added to PM", "Written in PM"]);
+    expect(titles(tree.folders[1])).toEqual(["essay"]);
+  });
+
   it("keeps two Google accounts apart, and orders the top level by place, not by name", () => {
     const tree = buildFolderTree(
       [

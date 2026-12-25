@@ -93,18 +93,24 @@ impl Proposal {
 /// The Review tab hydrates from this on load so re-opening the app repaints proposals the model
 /// already produced instead of re-billing for them. Upsert — an explicit Re-propose overwrites.
 /// `model` is the served model (UI/debug only), `None` on the best-effort fallback path.
+///
+/// `content_hash` is the document's as it was when its text was read for the model. False, and nothing
+/// written, when it isn't that any more: the text was edited while the model was answering (or the
+/// document deleted), so the answer is about something else. The document stays unproposed, and the
+/// next visit to Review asks about it as it is now. A caller mustn't show the late one either.
 pub fn cache_proposal(
     conn: &Connection,
     document_id: i64,
+    content_hash: &str,
     proposal: &Proposal,
     model: Option<&str>,
-) -> Result<()> {
+) -> Result<bool> {
     // tags is a Vec<String> — always serialisable; fall back to an empty array rather than error.
     let tags = serde_json::to_string(&proposal.tags).unwrap_or_else(|_| "[]".to_string());
-    conn.execute(
+    let written = conn.execute(
         "INSERT INTO document_proposals \
              (document_id, project, tags, importance, reasoning, model) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+         SELECT id, ?2, ?3, ?4, ?5, ?6 FROM documents WHERE id = ?1 AND content_hash = ?7 \
          ON CONFLICT(document_id) DO UPDATE SET \
              project = excluded.project, tags = excluded.tags, importance = excluded.importance, \
              reasoning = excluded.reasoning, model = excluded.model, \
@@ -116,9 +122,10 @@ pub fn cache_proposal(
             proposal.importance,
             proposal.reasoning,
             model,
+            content_hash,
         ],
     )?;
-    Ok(())
+    Ok(written > 0)
 }
 
 /// The cached proposals for documents still awaiting review (`reviewed = 0`), so the Review tab can

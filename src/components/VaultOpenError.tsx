@@ -28,6 +28,7 @@
 
 import { useState } from "react";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { beforeLosingText } from "../lib/docEditor/shown";
 import {
   createReplacementStore,
   detachFromSharedVault,
@@ -35,6 +36,7 @@ import {
   retryOpenVault,
 } from "../lib/ipc";
 import type { VaultStatus } from "../lib/types";
+import { UnsavedKept } from "./docEditor/UnsavedQuestion";
 import { Button, Callout, Input } from "./ui";
 import { DetachConfirm, RepairAccessButton } from "./VaultRecovery";
 
@@ -171,6 +173,8 @@ export function VaultOpenError({
         </p>
       </div>
 
+      <UnsavedKept />
+
       {error && (
         <Callout as="p" className="max-w-xs break-words">
           {error}
@@ -280,7 +284,7 @@ export function VaultOpenError({
             <Button
               variant="danger"
               disabled={resetting || confirmText !== RESET_PHRASE}
-              onClick={() => void startFresh()}
+              onClick={() => beforeLosingText("restart", () => void startFresh())}
             >
               {resetting ? "Starting fresh…" : "Delete vault & start fresh"}
             </Button>
@@ -292,7 +296,7 @@ export function VaultOpenError({
         open={confirmDetach}
         onClose={() => setConfirmDetach(false)}
         status={status}
-        onConfirm={() => void detach()}
+        onConfirm={() => beforeLosingText("restart", () => void detach())}
       />
 
       {status.location && <p className="max-w-xs break-all text-xs text-ink4">{status.location}</p>}

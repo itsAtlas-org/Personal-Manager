@@ -9,6 +9,7 @@ import { ModRowsProvider } from "./lib/modRowsProvider";
 import { modPageHooks } from "./lib/modSurface";
 import { ModPageHooksContext } from "./components/mods/modPageHooks";
 import { ContextMenuHost, ErrorBoundary, TitleBar } from "./components/ui";
+import { UnsavedQuestion } from "./components/docEditor/UnsavedQuestion";
 import { LinkNotice } from "./components/LinkNotice";
 import { showMainWindow } from "./lib/ipc";
 import { PopoverRoot } from "./PopoverRoot";
@@ -46,6 +47,8 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
             {/* Custom window chrome sits above everything (incl. App's loading/onboarding screens)
                 so the frameless window can always be dragged/closed. */}
             <div className="flex h-full flex-col">
+              {/* Documents are only edited in the main window: "Discard changes?", also for a quit. */}
+              {!isCalendarWindow && <UnsavedQuestion />}
               <TitleBar
                 subtitle={isCalendarWindow ? "Calendar" : undefined}
                 // The pop-out may be the only window on screen (main hidden in the tray, minimised,

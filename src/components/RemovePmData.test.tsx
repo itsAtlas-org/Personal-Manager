@@ -6,7 +6,7 @@
 // password, Apple has no revoke call, and the screen links to account.apple.com so the user can delete
 // the password there. Invented Apple IDs only.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WipeReport } from "../lib/types";
 
@@ -42,6 +42,12 @@ vi.mock("../kit/theme", async (importOriginal) => ({
   }),
 }));
 
+import {
+  answerUnsavedAsk,
+  editorShown,
+  newDocument,
+  watchUnsavedText,
+} from "../lib/docEditor/shown";
 import { RemovePmData } from "./RemovePmData";
 
 function report(extra: Partial<WipeReport> = {}): WipeReport {
@@ -91,6 +97,24 @@ describe("Remove PM data finish screen", () => {
     const link = screen.getByRole("link", { name: "account.apple.com" });
     expect(link.getAttribute("href")).toBe("https://account.apple.com");
     await waitFor(() => expect(ipc.wipePmData).toHaveBeenCalledTimes(1));
+  });
+
+  it("leaves no text for the quit to ask about again", async () => {
+    ipc.wipePmData.mockResolvedValue(report());
+    await newDocument();
+    const shown = editorShown();
+    if (shown.state !== "open") throw new Error(shown.state);
+    shown.session.showMarkdown(true);
+    shown.session.setPlain("Not saved");
+    const reported = vi.fn();
+    const stop = watchUnsavedText(reported);
+    await wipeKeys();
+    expect(ipc.wipePmData).not.toHaveBeenCalled();
+    act(() => answerUnsavedAsk(true));
+    await screen.findByText(/saved key\(s\) removed/);
+    // What the backend is told, so "Close PM", Alt+F4 and Cmd+Q all go straight through.
+    expect(reported.mock.calls).toEqual([[true], [false]]);
+    stop();
   });
 
   it("says nothing about Apple when no Apple account was linked", async () => {

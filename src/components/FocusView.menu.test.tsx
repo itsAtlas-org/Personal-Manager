@@ -10,7 +10,7 @@
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProjectOverview } from "../lib/types";
+import type { Document, ProjectOverview } from "../lib/types";
 
 const data = vi.hoisted(() => ({ projects: [] as unknown[] }));
 const ipc = vi.hoisted(() => ({
@@ -58,6 +58,7 @@ import { FocusView } from "./FocusView";
 import { ContextMenuHost } from "./ui/ContextMenuHost";
 import { ThemeProvider } from "../theme";
 import { closeContextMenu } from "../lib/contextMenu";
+import { announceWritten } from "../lib/documentWrites";
 
 function project(name: string, over: Partial<ProjectOverview> = {}): ProjectOverview {
   return {
@@ -111,6 +112,13 @@ beforeEach(() => {
 afterEach(() => {
   act(() => closeContextMenu());
   cleanup();
+});
+
+it("shows the project a document was just written into", async () => {
+  await mount([project("Atlas")]);
+  data.projects = [project("Atlas"), project("Attic")];
+  await act(async () => announceWritten({ id: 9, project: "Attic" } as Document));
+  expect(screen.getByRole("button", { name: /Attic/ })).toBeTruthy();
 });
 
 describe("a Focus card's menu", () => {

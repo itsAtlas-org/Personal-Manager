@@ -20,6 +20,9 @@ export interface DocumentMenuHandlers {
   open: () => void;
   /** Open the project page of the document's home project. Left out, no "Open project". */
   openProject?: (project: string) => void;
+  /** Open the document in the editor. Offered on the kinds PM keeps the text of, which the editor can
+   *  open to change or to copy; it says so itself when it can't. */
+  editText?: () => void;
   /** Open the row's inline editor for its project and importance (the Documents tab's Edit button,
    *  which only shows with the learning tools on). Absent where the row has no such editor. */
   edit?: () => void;
@@ -63,6 +66,10 @@ export function documentMenuItems(doc: Document, h: DocumentMenuHandlers): MenuI
   const edit = h.edit;
   return [
     { label: doc.source_type === "chat" ? "Open chat" : "Open", onSelect: h.open },
+    ...(h.editText && doc.source_type === "vault"
+      ? // Not "Edit": what may be done with the text is only known once its file has been read.
+        [{ label: "Open in the editor", onSelect: h.editText } satisfies MenuItem]
+      : []),
     ...(hasOpenableSource(doc)
       ? [
           {

@@ -314,6 +314,184 @@ body {
   font-weight: 600;
 }
 
+/* The document editor's page (components/docEditor/RichDocEditor.tsx, #1135): `.pm-markdown` as the
+   reader draws it, plus what an editable page needs. ProseMirror's own required rules are here too,
+   since nothing may inject a stylesheet at run time. */
+.pm-doc-page {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.pm-doc-page .ProseMirror {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  max-width: 46rem;
+  margin: 0 auto;
+  /* Room under the last line, so it isn't written against the edge. */
+  padding: 1.25rem 1.75rem 5rem;
+  outline: none;
+  font-size: 0.9375rem;
+  white-space: pre-wrap;
+  white-space: break-spaces;
+  overflow-wrap: break-word;
+  font-variant-ligatures: none;
+  caret-color: var(--ink);
+}
+/* The reader stands on --panel; the dialog is --surface itself, which code would vanish on. */
+.pm-doc-page :is(pre, :not(pre) > code) {
+  background: var(--panel);
+}
+.pm-doc-page .ProseMirror > :first-child {
+  margin-top: 0;
+}
+.pm-doc-page :is(h5, h6) {
+  margin: 1rem 0 0.5rem;
+  font-family: var(--head);
+  font-size: 0.875rem;
+  color: var(--ink3);
+}
+.pm-doc-page s {
+  color: var(--ink3);
+}
+.pm-doc-link {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* What the link panel is about, while focus is in the panel. */
+.pm-doc-linking {
+  background: var(--accent-soft);
+}
+.pm-doc-page :is(ul, ol) {
+  padding-left: 1.75rem;
+}
+.pm-doc-page li {
+  position: relative;
+}
+.pm-doc-item > p {
+  margin: 0;
+}
+.pm-doc-item > * + p {
+  margin-top: 0.5rem;
+}
+.pm-doc-item > :is(ul, ol) {
+  margin: 0.125rem 0;
+}
+/* A checkbox in place of the bullet. Drawn, not an <input>, which would take the caret out of the
+   text. Its press area reaches 24px round a 16px box (WCAG 2.5.8). */
+.pm-doc-page li[data-checked] {
+  list-style: none;
+}
+.pm-doc-box {
+  position: absolute;
+  left: -1.5rem;
+  top: 0.25rem;
+  width: 1rem;
+  height: 1rem;
+  border: 1.5px solid var(--ink4);
+  border-radius: 3px;
+  cursor: pointer;
+  user-select: none;
+}
+.pm-doc-box::before {
+  content: "";
+  position: absolute;
+  inset: -0.3rem;
+}
+.pm-doc-box[aria-checked="true"] {
+  background: var(--accent);
+}
+.pm-doc-box[aria-checked="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0.25rem;
+  top: 0.03rem;
+  width: 0.3rem;
+  height: 0.6rem;
+  border: solid var(--accent-ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.pm-doc-page li[data-checked="true"] > .pm-doc-item > p {
+  color: var(--ink3);
+}
+.pm-doc-page pre {
+  white-space: pre;
+}
+.pm-doc-page pre[data-info]:not([data-info=""])::before {
+  content: attr(data-info);
+  display: block;
+  margin-bottom: 0.25rem;
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+  color: var(--ink4);
+}
+/* Markdown the editor shows as its own text: a picture, HTML, a footnote. */
+.pm-doc-raw {
+  font-family: var(--mono);
+  font-size: 0.85em;
+  color: var(--ink3);
+}
+.pm-doc-page pre.pm-doc-raw-block {
+  background: transparent;
+  border: 1px dashed var(--ink4);
+  white-space: pre-wrap;
+}
+.pm-doc-raw-block code {
+  color: var(--ink3);
+}
+.pm-doc-page hr.ProseMirror-selectednode {
+  border-top-color: var(--accent-text);
+}
+.pm-doc-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--ink4);
+  pointer-events: none;
+}
+/* A grid you type in: every cell's edge shows, since an empty one has nothing else to be seen by. */
+.pm-doc-page table {
+  display: table;
+  width: auto;
+  min-width: 50%;
+}
+.pm-doc-page :is(td, th) {
+  position: relative;
+  min-width: 4rem;
+  height: 2rem;
+  border: 1px solid var(--ink4);
+}
+.pm-doc-page .pm-doc-center {
+  text-align: center;
+}
+.pm-doc-page .pm-doc-right {
+  text-align: right;
+}
+.pm-doc-page .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--accent-soft);
+  opacity: 0.6;
+  pointer-events: none;
+}
+.pm-doc-page .ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+.pm-doc-page .ProseMirror-hideselection {
+  caret-color: transparent;
+}
+.pm-doc-page .ProseMirror-gapcursor {
+  display: none;
+}
+.pm-doc-page img.ProseMirror-separator {
+  display: inline;
+  border: none;
+  margin: 0;
+}
+
 /* Model-written prose rendered inline inside a host that already owns its type scale and colour —
    a chat bubble, the briefing card, the context meter, the retrieval-explain panel. `.pm-markdown`
    sets its own `--ink2`/0.875rem for the full-width reader; inside a bubble that would visibly dim

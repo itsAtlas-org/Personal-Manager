@@ -207,6 +207,28 @@ describe("CommandPalette's Go to", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("finds New document once it is typed for, and closes before it opens", async () => {
+    expect(await gotoLabels()).not.toContain("New document");
+    cleanup();
+    const calls: string[] = [];
+    const { getByRole, findByRole } = render(
+      <CommandPalette
+        onClose={() => calls.push("close")}
+        onOpenProject={noop}
+        onOpenConversation={noop}
+        onOpenEvent={noop}
+        onOpenPerson={noop}
+        onNavigate={noop}
+        onOpenSettings={noop}
+        onNewDocument={() => calls.push("new")}
+      />,
+    );
+    await waitFor(() => expect(listDocuments).toHaveBeenCalled());
+    fireEvent.change(getByRole("combobox"), { target: { value: "new doc" } });
+    fireEvent.click(await findByRole("option", { name: /New document/ }));
+    expect(calls).toEqual(["close", "new"]);
+  });
+
   it("leaves out what Minimal leaves out, as it did", async () => {
     gates.depth = "min";
     expect(await gotoLabels()).toEqual([

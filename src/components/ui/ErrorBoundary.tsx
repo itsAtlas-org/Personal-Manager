@@ -21,6 +21,7 @@
 // its IPC calls, so this closes the blank-window class, not "all errors".
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { beforeLosingText } from "../../lib/docEditor/shown";
 import { Button } from "./Button";
 import { Card } from "./Card";
 import { Collapsible } from "./Collapsible";
@@ -77,7 +78,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
               </pre>
             )}
           </Collapsible>
-          <Button className="mt-4" variant="primary" onClick={() => window.location.reload()}>
+          <Button
+            className="mt-4"
+            variant="primary"
+            onClick={() => beforeLosingText("restart", () => window.location.reload())}
+          >
             Reload PM
           </Button>
         </Card>

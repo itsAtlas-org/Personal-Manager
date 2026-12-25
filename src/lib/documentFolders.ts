@@ -6,7 +6,7 @@
 //
 //   • Folders — where each file came from. One top-level folder per place PM reads from (each Google
 //     account's Drive, Shared with you, shared drives, each OneDrive, each tracked folder on this
-//     device) and per kind of thing PM holds itself (files added to PM, photos, chats) or a mod
+//     device) and per kind of thing PM holds itself (files added to PM, documents written in PM, photos, chats) or a mod
 //     made (one group per mod that saved documents, named by what made them, and the Pinboard's
 //     notes from before it was a mod). Inside a connected place, the source's own folders, from the same stored trail the
 //     breadcrumb under each title reads (#736).
@@ -81,6 +81,15 @@ function trailOf(doc: Document): string[] {
 const PINBOARD_NOTE = "note:";
 const CHAT_NOTE = "note:chat-";
 
+/** Whether a document is a Pinboard note's own copy, which the note writes over. */
+export function isPinboardNote(doc: Pick<Document, "source_id">): boolean {
+  const id = doc.source_id;
+  return !!id?.startsWith(PINBOARD_NOTE) && !id.startsWith(CHAT_NOTE);
+}
+
+/** A document made in PM's own editor, `doc:<uuid>` (`ingest::edit::WRITTEN_PREFIX`). */
+const WRITTEN_HERE = "doc:";
+
 /** The group of documents a mod made (`mod:<id>:<key>`): named by the mod's row and ALWAYS with the
  *  tier word beside it, so an unsigned mod called "Pinboard" is a group of its own that says
  *  unsigned. A mod that is no longer installed is "a removed mod": its name was the mod's word, and PM
@@ -145,7 +154,10 @@ function sourcePlacement(doc: Document, mods: ReadonlyMap<string, MadeBy> | null
     const modId = id.slice("mod:".length).split(":")[0];
     if (modId) return modPlacement(modId, mods);
   }
-  if (id?.startsWith(PINBOARD_NOTE) && !id.startsWith(CHAT_NOTE)) {
+  if (id?.startsWith(WRITTEN_HERE)) {
+    return [{ key: "written", name: "Written in PM", detail: "Documents you wrote here", rank: 5 }];
+  }
+  if (isPinboardNote(doc)) {
     return [{ key: "notes", name: "Pinboard", detail: "First party · notes you saved", rank: 7 }];
   }
   if (doc.source_type === "chat" || id?.startsWith(CHAT_NOTE))

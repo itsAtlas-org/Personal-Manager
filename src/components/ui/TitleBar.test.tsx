@@ -15,12 +15,14 @@ import { useDialogLayer } from "../../lib/useDialogLayer";
 import { Modal } from "./Modal";
 
 const setFullscreen = vi.fn(() => Promise.resolve());
+const close = vi.fn(() => Promise.resolve());
 
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
     isMaximized: () => Promise.resolve(false),
     isFullscreen: () => Promise.resolve(true),
     setFullscreen,
+    close,
     onResized: () => Promise.resolve(() => {}),
   }),
 }));
@@ -61,6 +63,13 @@ async function escape(target: Element) {
   fireEvent.keyDown(target, { key: "Escape" });
   await act(async () => {});
 }
+
+// What a close then means (ask, hide or quit) is the backend's to say: src-tauri/src/unsaved.rs.
+it("the Close button closes the window", () => {
+  render(<TitleBar />);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(close).toHaveBeenCalledOnce();
+});
 
 describe("TitleBar's Escape", () => {
   it("leaves fullscreen with no dialog open", async () => {

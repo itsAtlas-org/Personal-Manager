@@ -512,6 +512,7 @@ fn build_window_with(
         // each arrives before the new page's own scripts run.
         builder.on_page_load(move |_, payload| {
             if payload.event() == PageLoadEvent::Started {
+                crate::unsaved::page_started(&reload_app);
                 if let Some(runtime) = reload_app.try_state::<ModRuntime>() {
                     runtime.close_all();
                 }

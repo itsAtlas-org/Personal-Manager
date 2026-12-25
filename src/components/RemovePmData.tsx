@@ -33,6 +33,7 @@ import {
   revealAppInFinder,
   wipePmData,
 } from "../lib/ipc";
+import { beforeLosingText, closeEditor } from "../lib/docEditor/shown";
 import { formatBytes } from "../lib/format";
 import { GOOGLE_PERMISSIONS_URL } from "../lib/googleGrantNote";
 import { beginTeardown } from "../lib/teardown";
@@ -288,6 +289,9 @@ export function RemovePmData({ biometricAvailable }: Props) {
           localStorage: sel.localStorage,
         });
       }
+      // What was typed was let go before this began, and its vault may be gone: closing PM from here
+      // must not ask about it again.
+      closeEditor();
       setReport(rep);
       setStage("done");
     } catch (e) {
@@ -533,7 +537,7 @@ export function RemovePmData({ biometricAvailable }: Props) {
             <Button
               variant="danger"
               disabled={confirmText !== CONFIRM_PHRASE}
-              onClick={() => void runWipe()}
+              onClick={() => beforeLosingText("restart", () => void runWipe())}
             >
               Delete PM data
             </Button>

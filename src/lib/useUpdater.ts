@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { getVersion } from "@tauri-apps/api/app";
+import { beforeLosingText, editorHoldsText, unsavedText } from "./docEditor/shown";
 import {
   smartAppControlState,
   packageManagedLinux,
@@ -220,9 +221,51 @@ export function useUpdater(): AppUpdate {
     };
   }, []);
 
+  /** The update is on disk, and PM only has to start again. */
+  const installed = useRef(false);
+
   const restart = useCallback(() => {
     if (!update) return;
-    void (async () => {
+    /** The text the person has agreed to lose, if there was any. */
+    let agreed: string | null = null;
+    /** Go on with `next`, asking about text first unless it is what they have already let go. The page
+     *  can be typed in all the while this works, so each step that can end PM asks again. Not by the
+     *  quit: nothing can hold a restart, or the installer Windows starts, by the time the backend hears
+     *  of it (src-tauri/src/unsaved.rs). */
+    const unlessTyped = (next: () => Promise<void>) => {
+      if (!editorHoldsText() || unsavedText() === agreed) return void next();
+      // Going back leaves the banner as it was, to be pressed again.
+      setStatus("ready");
+      beforeLosingText("restart", () => {
+        agreed = unsavedText();
+        void next();
+      });
+    };
+
+    const failed = async () => {
+      // The in-place update threw: macOS (Gatekeeper can refuse the swapped bundle), or
+      // Windows when the installer wouldn't launch. On Windows the plugin has ALREADY run
+      // Tauri's cleanup_before_exit by now, so every window is hidden. Show the main window
+      // FIRST or the banner below renders where nobody can see it, and with the tray gone
+      // there would be no way back to it. A failure to show must not mask the install
+      // failure, so it is swallowed.
+      try {
+        await showMainWindow();
+      } catch {
+        // Still report the failed install below.
+      }
+      // We got a real signal, so clear the marker and offer a manual download.
+      try {
+        localStorage.removeItem(ATTEMPT_KEY);
+      } catch {
+        // ignore
+      }
+      setStatus("ready");
+      setInstallFailed(true);
+    };
+
+    // The steps, in order.
+    const prepare = async () => {
       // The user may have toggled Smart App Control since launch — re-check at click time.
       let current = sac;
       try {
@@ -234,53 +277,54 @@ export function useUpdater(): AppUpdate {
       if (current === "enforced") {
         // Do NOT call install(): the unsigned installer can't run under SAC enforcement, and
         // the plugin strips PM (every window hidden, the tray gone) before it launches it. At
-        // best that ends in the catch below, at worst in PM closing with no signal and no
-        // update. Leave the app running untouched; the banner explains that SAC must be turned off.
+        // best that ends in `failed`, at worst in PM closing with no signal and no update.
+        // Leave the app running untouched; the banner explains that SAC must be turned off.
         return;
       }
 
       setStatus("installing");
       setInstallFailed(false);
-      try {
-        // Record the version we're about to install so that, if the app reopens still on the
-        // old version (the installer launched, so the plugin exited, and then it didn't apply —
-        // nothing install() can report), the next launch warns instead of silently re-offering
-        // the same update.
-        if (update.version) {
-          try {
-            localStorage.setItem(ATTEMPT_KEY, update.version);
-          } catch {
-            // Non-fatal — the SAC pre-check is the primary guard.
-          }
+      // The restart ends every running mod's frame with the app: let each save first (never past
+      // PM's own deadline; this never rejects). On Windows install() itself launches the
+      // installer and ends the process, so it has to come before.
+      await suspendModFrames("quit");
+      unlessTyped(install);
+    };
+
+    const install = async () => {
+      setStatus("installing");
+      // Record the version we're about to install so that, if the app reopens still on the
+      // old version (the installer launched, so the plugin exited, and then it didn't apply —
+      // nothing install() can report), the next launch warns instead of silently re-offering
+      // the same update.
+      if (update.version) {
+        try {
+          localStorage.setItem(ATTEMPT_KEY, update.version);
+        } catch {
+          // Non-fatal — the SAC pre-check is the primary guard.
         }
-        // The restart ends every running mod's frame with the app: let each save first (never past
-        // PM's own deadline; this never rejects). On Windows install() itself launches the
-        // installer and ends the process, so it has to come before.
-        await suspendModFrames("quit");
+      }
+      try {
         await update.install();
+      } catch {
+        await failed();
+        return;
+      }
+      installed.current = true;
+      unlessTyped(startAgain);
+    };
+
+    const startAgain = async () => {
+      setStatus("installing");
+      setInstallFailed(false);
+      try {
         await relaunch();
       } catch {
-        // The in-place update threw: macOS (Gatekeeper can refuse the swapped bundle), or
-        // Windows when the installer wouldn't launch. On Windows the plugin has ALREADY run
-        // Tauri's cleanup_before_exit by now, so every window is hidden. Show the main window
-        // FIRST or the banner below renders where nobody can see it, and with the tray gone
-        // there would be no way back to it. A failure to show must not mask the install
-        // failure, so it is swallowed.
-        try {
-          await showMainWindow();
-        } catch {
-          // Still report the failed install below.
-        }
-        // We got a real signal, so clear the marker and offer a manual download.
-        try {
-          localStorage.removeItem(ATTEMPT_KEY);
-        } catch {
-          // ignore
-        }
-        setStatus("ready");
-        setInstallFailed(true);
+        await failed();
       }
-    })();
+    };
+
+    unlessTyped(installed.current ? startAgain : prepare);
   }, [update, sac]);
 
   const dismiss = useCallback(() => {

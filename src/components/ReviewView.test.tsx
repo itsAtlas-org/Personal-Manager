@@ -71,7 +71,13 @@ import { ReviewView } from "./ReviewView";
 import { ContextMenuHost } from "./ui/ContextMenuHost";
 import { closeContextMenu } from "../lib/contextMenu";
 import { pushLanding, resetDocumentFeed } from "../lib/documentFeed";
-import { proposalCache, resetArrivalProposals, withProposalRun } from "../lib/reviewProposals";
+import { announceWritten } from "../lib/documentWrites";
+import {
+  proposalCache,
+  publishProposal,
+  resetArrivalProposals,
+  withProposalRun,
+} from "../lib/reviewProposals";
 import { REVIEW_AI_KEY } from "../lib/reviewPrefs";
 import type { Document, MetadataProposal, ReviewDecision } from "../lib/types";
 
@@ -258,6 +264,73 @@ describe("a model on this computer for one role only", () => {
     await mountWithLocal(true, false);
     expect(proposeMetadata).not.toHaveBeenCalled();
     expect(screen.getByText(/no AI model is set up for background work yet/)).toBeTruthy();
+  });
+});
+
+describe("a document whose text the editor saves while it waits here", () => {
+  const save = (id: number) => act(async () => announceWritten(doc(id, { title: `Doc ${id}, 2` })));
+
+  it("loses the suggestion made from its old text, and keeps what was typed by hand", async () => {
+    proposalCache.set(92, proposal({ project: "Also suggested" }));
+    reviewQueue.mockResolvedValue([doc(91), doc(92)]);
+    mount();
+    await act(async () => {});
+    // One that arrives while the tab is open fills the row's own values in as well.
+    act(() => publishProposal(91, proposal({ project: "Suggested" })));
+    expect(screen.getByDisplayValue("Suggested")).toBeTruthy();
+    fireEvent.change(screen.getByDisplayValue("Also suggested"), {
+      target: { value: "Typed by hand" },
+    });
+    await save(91);
+    await save(92);
+    expect(screen.getByText("Doc 91, 2")).toBeTruthy();
+    expect(screen.queryByDisplayValue("Suggested")).toBeNull();
+    expect(screen.getByDisplayValue("Unsorted")).toBeTruthy();
+    expect(screen.getByDisplayValue("Typed by hand")).toBeTruthy();
+    expect([...proposalCache.keys()]).toEqual([]);
+  });
+
+  it("lets the next suggestion fill in a row that was changed and put back", async () => {
+    proposalCache.set(94, proposal({ project: "Suggested" }));
+    reviewQueue.mockResolvedValue([doc(94)]);
+    mount();
+    await act(async () => {});
+    const project = screen.getByDisplayValue("Suggested");
+    fireEvent.change(project, { target: { value: "Other" } });
+    fireEvent.change(project, { target: { value: "Suggested" } });
+    await save(94);
+    expect(screen.getByDisplayValue("Unsorted")).toBeTruthy();
+    act(() => publishProposal(94, proposal({ project: "From the new text" })));
+    expect(screen.getByDisplayValue("From the new text")).toBeTruthy();
+  });
+
+  it("is asked about once more, and one the run before has answered for isn't", async () => {
+    localStorage.setItem(REVIEW_AI_KEY, "true");
+    reviewQueue.mockResolvedValue([doc(95), doc(96)]);
+    let release!: () => void;
+    const run = withProposalRun(() => new Promise<void>((r) => (release = r)));
+    mount();
+    await act(async () => {});
+    // The backend drops an answer about text that was edited meanwhile: 95's never comes.
+    await save(95);
+    act(() => publishProposal(96, proposal()));
+    await act(async () => {
+      release();
+      await run;
+    });
+    expect(proposeMetadata.mock.calls.map(([, ids]) => ids as number[])).toEqual([[95]]);
+  });
+
+  it("loses it with this tab shut, too", async () => {
+    proposalCache.set(93, proposal({ project: "Suggested" }));
+    reviewQueue.mockResolvedValue([doc(93)]);
+    mount();
+    await act(async () => {});
+    cleanup();
+    await save(93);
+    mount();
+    await act(async () => {});
+    expect(screen.queryByDisplayValue("Suggested")).toBeNull();
   });
 });
 

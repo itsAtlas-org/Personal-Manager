@@ -40,7 +40,7 @@ use crate::{entities, index_only, vault, AppState};
 /// `forget_sources`). Those are irreversible and wait for a durable commit by decision — see
 /// [`MutationFiles`] — and folding an irreversible step into a helper named for rollback is how the
 /// original bug happened.
-pub(super) fn finish_vault_transaction<T>(
+pub(crate) fn finish_vault_transaction<T>(
     tx: rusqlite::Transaction<'_>,
     written: Vec<(std::path::PathBuf, Vec<u8>)>,
     rules: Option<(&std::path::Path, &entities::RulesCipher)>,

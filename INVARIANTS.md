@@ -66,6 +66,47 @@ field — a user re-tags a document and a connector's pointer disappears.
 **Co-signers.** Any PR adding a new front-matter key adds it to both the parse and the emit side,
 and covers it with a round-trip test that writes → rebuilds → asserts the key survived.
 
+### I-43 · A stored document's text is overwritten in one place, and only where the policy says so — **Held**
+
+`ingest::edit` is the only code that writes what the document editor saves over a document's text, and
+`edit_policy` there decides for which: PM's own file, that nothing else writes (a document written in
+PM, an imported `.md` or `.txt`). A note's document is written from its note
+(`ingest::ingest_note_document`), an extraction (PDF, Word, HTML) is not the file, and an indexed file is
+never PM's to write; those can only be saved as a new document. The file is written first and put back if the rows can't follow, under the DB guard and the
+flag a Rebuild holds.
+
+An edit also breaks an old assumption: **a vault file's name no longer says what is in it**. An
+imported file is named by the hash of the text it arrived with and keeps that name through every edit.
+Builds from before the editor still assume it does, and would write over and then delete an edited file,
+so a migration that changes nothing keeps them out of any store this build has opened (I-28). That holds
+for builds from 3.173.0 on, the first with that check; an older one still opens the store.
+
+A change to the vault's key or place (`vault::migrate`) holds the same flag from start to end, and the DB
+guard from before its backup until the session has the new ciphers. If it stops half-way, the flag is
+kept until PM restarts, because the next launch puts the backup back over the whole vault. A shared vault
+is not handed to another account in either case (`lock_session::clear_to_hand_off`).
+
+The page's half: **text nobody touched is sent back byte for byte**. The editor copies an untouched block
+out of the text it opened and writes only the changed one afresh (`src/lib/docEditor/serialize.ts`), and a
+document it can't give back identically opens as plain Markdown (`open.ts`). `roundTrip.test.ts` holds it
+over a corpus, after every command the editor has. Text not saved yet lives only in
+`docEditor/session.ts`, outside React, so nothing that unmounts the page loses it.
+
+**Why.** These are the person's own words. A second writer, or a writer that takes a name for free
+because the text is new to PM, replaces them without a trace. A file written under a key the vault has
+just left can never be read again.
+
+**Co-signers.** A new `source_type`, `source_id` namespace or import file type is given an answer in
+`edit_policy`'s table (a test fails for a `source_type` or a file type that has none; an unknown
+namespace falls to "save as new only"). A writer that makes up a vault file name checks that nobody has
+it (`free_import_name`, `refuse_foreign_note_file`), or names it by a hash of what is in it (photos,
+spreadsheets), and never removes a file it did not just create. A new writer of a vault file takes the DB
+guard first and asks for the cipher under it, as filing and the editor do.
+
+**Not held yet:** an import that is running and a note being saved asked for the cipher earlier and write
+without the guard, so a change of the vault's key meanwhile can still leave them a file under the old one
+(#1299).
+
 ---
 
 ## 2. Identity
@@ -506,6 +547,12 @@ an address `descriptionHtml.ts`'s `linkTarget` takes (absolute http, https or ma
 `markdown.tsx`'s `safeUrl`, I-19). The editor's box also holds a phone number `keptLink` keeps, so the
 link survives a save, and its click guard never opens one. Neither ever draws a string the user is
 still typing.
+
+ProseMirror, the document editor's view, does parse HTML when left to itself: the clipboard's, on a paste
+or a drop, inside the library where ESLint can't see it. `RichDocEditor.tsx` takes `paste`, a `drop` from
+elsewhere and a `beforeinput` paste over before the library does and gives it text only
+(`lib/docEditor/clipboard.ts`). A new way in (another DOM event, `pasteHTML`) is taken over the same way;
+the "takes only the words" test in `DocumentEditor.test.tsx` holds the ones there are.
 
 ### I-24 · A mod frame is `<iframe sandbox="allow-scripts" allow="">` in `ModFrame.tsx`, and no frame is anywhere else — **Enforced**
 

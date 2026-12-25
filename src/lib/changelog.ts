@@ -24,6 +24,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.239.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "You can write in PM now. Open a document and press Edit to change its text on a proper page, with headings, lists, checkboxes, tables and links, or press New document in the Documents tab to start one. Save writes over it, Save as keeps the original and makes a copy, and what you don't touch is saved exactly as it was. If you close the document or quit PM before saving, it asks first.",
+      "For a PDF, a chat's answer or a Pinboard note, Edit a copy lets you work on the text and save it as a document of your own.",
+      "The Markdown switch shows any document you're editing as plain text, and what you write in PM has its own folder in the Folders layout, Written in PM.",
+      "Before the document editor saves, PM reads the document back and checks it says what the page shows. If Markdown can't say something the way it looks, PM tells you which part, and you choose: change it, look at the Markdown, or save it anyway.",
+      "If you type Chinese or Japanese with an input method, Escape now only drops what you were composing. The dialog you're typing in stays open.",
+    ],
+  },
+  {
     version: "3.238.1-alpha",
     date: "2026-12-25",
     highlights: [

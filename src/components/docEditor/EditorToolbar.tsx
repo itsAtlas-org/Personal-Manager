@@ -1,0 +1,246 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The document editor's toolbar: one Tab stop, the arrow keys inside it, and each button's name, key
+// and pressed state from one table.
+
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type Ref,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { EditorState } from "prosemirror-state";
+
+import { type FormatKey, formatState } from "../../lib/docEditor/editing";
+import { IS_MAC, MOD, SHIFT } from "../../lib/setupGuide";
+import { BulletIcon, IconButton, LinkIcon, NumberIcon, Tooltip } from "../ui";
+import {
+  CheckboxIcon,
+  CodeBlockIcon,
+  CodeIcon,
+  QuoteIcon,
+  RedoIcon,
+  RuleIcon,
+  TableIcon,
+  UndoIcon,
+} from "./icons";
+
+export type ToolbarKey = FormatKey | "link" | "table";
+
+interface ToolbarButton {
+  key: ToolbarKey;
+  label: string;
+  icon: ReactNode;
+  /** As shown ("Ctrl+B") and as `aria-keyshortcuts` says it ("Control+B"). */
+  hint?: string;
+  keys?: string;
+  /** It is on or off, rather than something it does. */
+  toggle?: boolean;
+}
+
+const ALT = IS_MAC ? "⌥" : "Alt+";
+const ARIA = IS_MAC ? "Meta" : "Control";
+const mod = (key: string) => ({ hint: `${MOD}${key}`, keys: `${ARIA}+${key}` });
+const modShift = (key: string) => ({
+  hint: `${MOD}${SHIFT}${key}`,
+  keys: `${ARIA}+Shift+${key}`,
+});
+const modAlt = (key: string) => ({ hint: `${MOD}${ALT}${key}`, keys: `${ARIA}+Alt+${key}` });
+
+const letter = (text: string, className: string) => (
+  <span className={`text-[0.75rem] leading-none ${className}`}>{text}</span>
+);
+
+const GROUPS: readonly (readonly ToolbarButton[])[] = [
+  [
+    { key: "undo", label: "Undo", icon: <UndoIcon />, ...mod("Z") },
+    { key: "redo", label: "Redo", icon: <RedoIcon />, ...modShift("Z") },
+  ],
+  [
+    {
+      key: "h1",
+      label: "Large heading",
+      icon: letter("H1", "font-semibold"),
+      toggle: true,
+      ...modAlt("1"),
+    },
+    {
+      key: "h2",
+      label: "Medium heading",
+      icon: letter("H2", "font-semibold"),
+      toggle: true,
+      ...modAlt("2"),
+    },
+    {
+      key: "h3",
+      label: "Small heading",
+      icon: letter("H3", "font-semibold"),
+      toggle: true,
+      ...modAlt("3"),
+    },
+  ],
+  [
+    { key: "bold", label: "Bold", icon: letter("B", "font-bold"), toggle: true, ...mod("B") },
+    {
+      key: "italic",
+      label: "Italic",
+      icon: letter("I", "font-serif italic"),
+      toggle: true,
+      ...mod("I"),
+    },
+    {
+      key: "strike",
+      label: "Strikethrough",
+      icon: letter("S", "line-through"),
+      toggle: true,
+      ...modShift("X"),
+    },
+    { key: "code", label: "Code", icon: <CodeIcon />, toggle: true, ...mod("E") },
+    { key: "link", label: "Link", icon: <LinkIcon />, ...mod("K") },
+  ],
+  [
+    {
+      key: "bullet",
+      label: "Bulleted list",
+      icon: <BulletIcon />,
+      toggle: true,
+      ...modShift("8"),
+    },
+    {
+      key: "number",
+      label: "Numbered list",
+      icon: <NumberIcon />,
+      toggle: true,
+      ...modShift("7"),
+    },
+    {
+      key: "checkbox",
+      label: "Checklist",
+      icon: <CheckboxIcon />,
+      toggle: true,
+      ...modShift("9"),
+    },
+  ],
+  [
+    { key: "quote", label: "Quote", icon: <QuoteIcon />, toggle: true },
+    { key: "codeBlock", label: "Code block", icon: <CodeBlockIcon />, toggle: true },
+    { key: "table", label: "Table", icon: <TableIcon /> },
+    { key: "rule", label: "Line across", icon: <RuleIcon /> },
+  ],
+];
+const ORDER = GROUPS.flat().map((b) => b.key);
+
+export interface ToolbarHandle {
+  focus: () => void;
+}
+
+interface Props {
+  state: EditorState;
+  /** The link panel is open. */
+  linking: boolean;
+  onPress: (key: ToolbarKey, button: HTMLElement) => void;
+  /** Escape: back to the text. */
+  onLeave: () => void;
+  ref?: Ref<ToolbarHandle>;
+}
+
+export function EditorToolbar({ state, linking, onPress, onLeave, ref }: Props) {
+  const now = useMemo(() => formatState(state), [state]);
+  const [stop, setStop] = useState<ToolbarKey>("undo");
+  const buttons = useRef(new Map<ToolbarKey, HTMLButtonElement>());
+
+  useImperativeHandle(ref, () => ({ focus: () => buttons.current.get(stop)?.focus() }));
+
+  function onKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (e.key === "Escape") {
+      // Out of the toolbar, not out of the document.
+      e.preventDefault();
+      onLeave();
+      return;
+    }
+    const at = ORDER.findIndex((k) => buttons.current.get(k) === e.target);
+    if (at < 0) return;
+    const n = ORDER.length;
+    const to = { ArrowRight: (at + 1) % n, ArrowLeft: (at + n - 1) % n, Home: 0, End: n - 1 }[
+      e.key as "ArrowRight" | "ArrowLeft" | "Home" | "End"
+    ];
+    if (to == null) return;
+    e.preventDefault();
+    setStop(ORDER[to]);
+    buttons.current.get(ORDER[to])?.focus();
+  }
+
+  return (
+    <div
+      role="toolbar"
+      aria-label="Formatting"
+      data-help="document-editor-format"
+      className="flex flex-wrap items-center gap-y-1"
+      onKeyDown={onKeyDown}
+    >
+      {GROUPS.map((group, g) => (
+        <div
+          key={group[0].key}
+          className={
+            g === 0
+              ? "flex items-center gap-0.5"
+              : "ml-1.5 flex items-center gap-0.5 border-l border-border2 pl-1.5"
+          }
+        >
+          {group.map((b) => {
+            const isTable = b.key === "table";
+            const isLink = b.key === "link";
+            const on = isLink
+              ? linking || now.link
+              : isTable
+                ? now.inTable
+                : now.pressed[b.key as FormatKey];
+            // An open link panel can be put away wherever the cursor is.
+            const off = isLink
+              ? !now.canLink && !linking
+              : isTable
+                ? false
+                : !now.enabled[b.key as FormatKey];
+            const label = isTable && now.inTable ? "Table: rows and columns" : b.label;
+            return (
+              <Tooltip key={b.key} label={b.hint ? `${label} · ${b.hint}` : label}>
+                <IconButton
+                  ref={(el) => {
+                    if (el) buttons.current.set(b.key, el);
+                    else buttons.current.delete(b.key);
+                  }}
+                  label={label}
+                  // The tooltip says it; a native one would show beside it.
+                  title=""
+                  variant={on ? "pressed" : "ghost"}
+                  aria-pressed={b.toggle ? on : undefined}
+                  aria-expanded={isLink ? linking : undefined}
+                  aria-haspopup={isTable && now.inTable ? "menu" : undefined}
+                  aria-keyshortcuts={b.keys}
+                  // Not `disabled`: the arrow keys must be able to stop on it and move on.
+                  aria-disabled={off || undefined}
+                  // The look of a disabled one, hover included; and room round the letters, which
+                  // grow with Text size where the button's own floor doesn't.
+                  className="px-1 aria-disabled:cursor-not-allowed aria-disabled:text-faint aria-disabled:hover:text-faint"
+                  tabIndex={b.key === stop ? 0 : -1}
+                  // The cursor stays in the text, so the button acts on what is selected there.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onFocus={() => setStop(b.key)}
+                  onClick={(e) => {
+                    if (!off) onPress(b.key, e.currentTarget);
+                  }}
+                >
+                  {b.icon}
+                </IconButton>
+              </Tooltip>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
