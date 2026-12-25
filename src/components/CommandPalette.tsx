@@ -36,6 +36,8 @@ interface Props {
   onOpenSettings: () => void;
   /** Settings → Connectors, on the Apple (iCloud) accounts. */
   onOpenAppleAccounts?: () => void;
+  /** Settings → General, at Open PM from anywhere. */
+  onOpenAnywhereSettings?: () => void;
   /** Open the document editor on a new document. */
   onNewDocument?: () => void;
 }
@@ -121,6 +123,7 @@ export function CommandPalette({
   onNavigate,
   onOpenSettings,
   onOpenAppleAccounts,
+  onOpenAnywhereSettings,
   onNewDocument,
 }: Props) {
   const { showPower } = useDepth();
@@ -161,6 +164,7 @@ export function CommandPalette({
     onNavigate,
     onOpenSettings,
     onOpenAppleAccounts,
+    onOpenAnywhereSettings,
     onNewDocument,
   });
   cbRef.current = {
@@ -172,6 +176,7 @@ export function CommandPalette({
     onNavigate,
     onOpenSettings,
     onOpenAppleAccounts,
+    onOpenAnywhereSettings,
     onNewDocument,
   };
   const q = normalizeQuery(query);
@@ -316,6 +321,18 @@ export function CommandPalette({
         search: "apple icloud carddav caldav calendar contacts settings go to",
         activate: () => {
           cbRef.current.onOpenAppleAccounts?.();
+          cbRef.current.onClose();
+        },
+      },
+      {
+        id: "goto:open-anywhere",
+        kind: "goto",
+        label: "Open PM from anywhere",
+        sublabel: "Settings",
+        searchOnly: true,
+        search: "open pm from anywhere global shortcut hotkey key copilot settings go to",
+        activate: () => {
+          cbRef.current.onOpenAnywhereSettings?.();
           cbRef.current.onClose();
         },
       },

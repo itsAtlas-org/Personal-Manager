@@ -143,6 +143,8 @@ mod oauth_loopback;
 // "Not working, use something else": the card a failed chat reply shows, and the one-click offers on it.
 mod offers;
 mod onedrive;
+// Open PM from anywhere (#1310): a key or a command that brings PM up where you want it.
+mod open_anywhere;
 mod openai_compat;
 // Your own OpenAI key: the one module that knows OpenAI's wire (a flavour of the shared dialect).
 mod openai_direct;
@@ -1932,6 +1934,9 @@ pub fn run() {
     // the single-instance lock, and never in a release build (`paths::real_data_refusal`).
     paths::guard_real_data_folder();
 
+    // What this launch was asked to open (`pm --open <word>`). Before any thread, as the line above says.
+    let open_anywhere = open_anywhere::OpenAnywhere::at_launch();
+
     let builder = tauri::Builder::default();
     // macOS: a content process that died (a mod's frame can take it down) gets the frozen page's
     // recovery: the mod last active is paused, and the page reloads (`mods::watchdog`). Not
@@ -1939,12 +1944,14 @@ pub fn run() {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     let builder = builder.on_web_content_process_terminate(mods::watchdog::on_renderer_terminated);
     builder
+        // Before the plugins: a second launch can ask for something while this one is still starting.
+        .manage(open_anywhere)
         // Must be registered first. One instance only: a second launch (e.g. a
-        // double-click or an updater relaunch overlap) focuses the running window
-        // and exits, so two processes can't race to create the encrypted store
+        // double-click or an updater relaunch overlap) focuses the running window,
+        // or what its `--open` names, and exits, so two processes can't race to create the encrypted store
         // with different keys and orphan one of them (rule #2).
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            tray::show_main_window(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            open_anywhere::second_launch(app, &args);
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -2384,6 +2391,8 @@ pub fn run() {
             // handled by `tray::on_window_event`, which exits explicitly, not by withholding this.
             let _ = tray::build_briefing_window(handle);
             tray::init(handle);
+            // The key that opens PM from anywhere, if there is one. Never in the way of a start.
+            open_anywhere::start(handle);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -2806,6 +2815,10 @@ pub fn run() {
             commands::destroy_briefing_window,
             commands::show_main_window,
             commands::open_calendar_window,
+            commands::get_open_anywhere,
+            commands::set_open_anywhere,
+            commands::change_open_anywhere_key,
+            commands::take_open_request,
             commands::show_in_main_window,
             commands::destroy_calendar_window,
             commands::get_daily_briefing,

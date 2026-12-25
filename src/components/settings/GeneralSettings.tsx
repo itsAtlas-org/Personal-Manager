@@ -45,6 +45,7 @@ import {
 } from "../../lib/briefingPrefs";
 import { setBriefingWindowVisible } from "../../lib/ipc";
 import { useModsNoticeFolded } from "../../lib/useModsNoticeFolded";
+import { OpenAnywhereSettings } from "./OpenAnywhereSettings";
 import { TrayIconRow } from "./TrayIconRow";
 import { navPlacementIsDefault, resetNavPlacement, useNavPlacement } from "../../lib/nav";
 import {
@@ -669,6 +670,8 @@ export function GeneralSettings() {
         </SectionInfo>
       </div>
 
+      <OpenAnywhereSettings />
+
       <div
         id="sec-general-timezone"
         data-settings-section
@@ -923,7 +926,7 @@ export function GeneralSettings() {
             show again), the Chats sidebar's folds, the chat Thinking button (back to off), the
             sidebar's tabs (nothing pinned or hidden, and in their original order), the Mods notice
             (shown in full again on a new mod's first screen), and help mode to their defaults. Your
-            time zone is left as-is.
+            time zone and the key that opens PM are left as they are.
           </>
         }
       />

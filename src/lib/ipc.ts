@@ -69,6 +69,8 @@ import type {
   ContextStatus,
   Conversation,
   EntryRef,
+  OpenAnywhereChoice,
+  OpenAnywhereStatus,
   PassphraseScore,
   CostSummary,
   DailyBriefing,
@@ -2619,6 +2621,28 @@ export const openCalendarWindow = () => invoke<void>("open_calendar_window");
 
 /** Destroy the pop-out Calendar, for "Remove PM data" (a second JS context on the same store). */
 export const destroyCalendarWindow = () => invoke<void>("destroy_calendar_window");
+
+/** Opening PM from anywhere (#1310): what was chosen, and how its key is doing. */
+export const getOpenAnywhere = () => invoke<OpenAnywhereStatus>("get_open_anywhere");
+
+/** Keep a choice and put it into force. Refused, with nothing changed, for a key PM can't have. */
+export const setOpenAnywhere = (choice: OpenAnywhereChoice) =>
+  invoke<OpenAnywhereStatus>("set_open_anywhere", { choice });
+
+/** Open the desktop's own window for changing the key (Linux). */
+export const changeOpenAnywhereKey = () => invoke<void>("change_open_anywhere_key");
+
+/** What the main window was asked to open and hasn't yet, as a word, once, or null. Ask only past every
+ *  lock screen: what is taken is gone. */
+export const takeOpenRequest = () => invoke<string | null>("take_open_request");
+
+/** Subscribe to `open-anywhere://pending`: something is waiting for {@link takeOpenRequest}. */
+export const onOpenRequested = (handler: () => void): Promise<UnlistenFn> =>
+  listen("open-anywhere://pending", () => handler());
+
+/** Subscribe to `open-anywhere://status`: the key changed, or the desktop answered. */
+export const onOpenAnywhereStatus = (handler: () => void): Promise<UnlistenFn> =>
+  listen("open-anywhere://status", () => handler());
 
 /** Where the main window should go, from a link in the pop-out Calendar. */
 export interface MainNavigate {

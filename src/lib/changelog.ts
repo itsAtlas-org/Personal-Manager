@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.243.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "Open PM from anywhere: choose a key, and what it opens, in Settings → General. It can bring PM up as you left it, on any tab, with the Calendar or today's briefing in a window of its own, or on a new document. On KDE you also choose whether you go to the desktop PM is on, or PM comes to yours.",
+      "There is a command for it as well, such as pm --open calendar, which also starts PM when it isn't running. You can give it a key in your system's own shortcut settings, one for each thing you want to open.",
+      "A locked PM stays locked: it comes up on its lock screen, and what you asked for opens once you've unlocked it. Today's briefing in the tray menu now waits for that too.",
+    ],
+  },
+  {
     version: "3.242.0-alpha",
     date: "2026-12-25",
     highlights: [
