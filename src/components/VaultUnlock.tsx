@@ -112,6 +112,13 @@ export function VaultUnlock({
 
       <UnsavedKept />
 
+      {/* A change of the passphrase that stopped: which one to type. */}
+      {status?.notice && (
+        <Callout as="p" live={false} className="max-w-xs">
+          {status.notice}
+        </Callout>
+      )}
+
       <form
         onSubmit={(e) => {
           e.preventDefault();

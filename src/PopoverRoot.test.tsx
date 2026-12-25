@@ -13,11 +13,12 @@
 // is stubbed with the one thing that matters about it — an anchor of the shape `<Markdown>` produces
 // — so the assertion is about PopoverRoot's own wiring rather than about the briefing's contents.
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PopoverRoot } from "./PopoverRoot";
 import { openUrl } from "./lib/ipc";
+import { setVaultChange } from "./lib/vaultChange";
 
 vi.mock("./lib/ipc", () => ({
   openUrl: vi.fn(async () => undefined),
@@ -36,7 +37,8 @@ vi.mock("./theme", () => ({
 vi.mock("./lib/briefing", () => ({
   BriefingProvider: ({ children }: Wrap) => <>{children}</>,
 }));
-vi.mock("./components/ui", () => ({
+vi.mock("./components/ui", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   ErrorBoundary: ({ children }: Wrap) => <>{children}</>,
 }));
 vi.mock("./components/ui/useEdgeResizeCursor", () => ({ useEdgeResizeCursor: () => {} }));
@@ -64,6 +66,20 @@ describe("the briefing window's root", () => {
     expect(opened).toHaveBeenCalledWith("https://example.com/x");
     // And the window itself must not be left to act on the navigation.
     expect(ev.defaultPrevented).toBe(true);
+  });
+
+  // Its commands are held during a change of the vault, as every window's are.
+  it("is covered while PM changes the vault, its drag strip left out, and says when that failed", () => {
+    render(<PopoverRoot />);
+    act(() => setVaultChange("changing"));
+    expect(screen.getByRole("alertdialog", { name: "Changing your vault…" })).toBeTruthy();
+    expect(screen.getByText("a link in the briefing").closest("[inert]")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open PM" }).closest("[inert]")).toBeNull();
+    act(() => setVaultChange("failed"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("from its main window");
+    act(() => setVaultChange("still"));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("still renders its own chrome", () => {

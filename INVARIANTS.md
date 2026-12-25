@@ -81,10 +81,209 @@ Builds from before the editor still assume it does, and would write over and the
 so a migration that changes nothing keeps them out of any store this build has opened (I-28). That holds
 for builds from 3.173.0 on, the first with that check; an older one still opens the store.
 
-A change to the vault's key or place (`vault::migrate`) holds the same flag from start to end, and the DB
-guard from before its backup until the session has the new ciphers. If it stops half-way, the flag is
-kept until PM restarts, because the next launch puts the backup back over the whole vault. A shared vault
-is not handed to another account in either case (`lock_session::clear_to_hand_off`).
+A change to the vault's key or place (`vault::migrate`) holds the same flag from start to end, and a change
+of the key also holds the DB guard from before its backup until the session has the new ciphers. If a key
+change stops half-way, by an error or a panic, the flag is kept until PM restarts, because the next launch
+puts the backup back over the whole vault. A shared vault is not handed to another account in either case
+(`lock_session::clear_to_hand_off`), and its lock file says that it is half-changed
+(`LockFile::half_changed`): such a lock never goes stale, and no PM that knows the word opens a vault while
+its lock says it. Builds from before it don't know it (see the end of this entry).
+
+A move says it too, at the old place and for the whole of the move, and holds a lock of its own at the new
+place from before anything is written there (`vault::migrate::LocksOfAMove`). It asks for both once more
+right before the pointer changes, and for the old one right before the vault there is deleted. A place that
+somebody else has by then is left as it is, with their lock on it. A move is refused where there are files of
+a vault already, another copy of this one included, unless its marker says that an earlier move left them
+half-done; and while the store's last writes are still in the file beside it.
+
+PM is not closed over a change that is running: a close, a Quit, a log-out that asks (macOS, Windows) waits
+until it is over, the page says so, and PM closes then, also when the log-out was called off meanwhile
+(`mods::suspend::held_by`, `vault::migrate::holds_quit`). The person can close it at once all the same,
+which is a change that stopped.
+
+**What stopped is put right at the next launch, before any store is opened, and what that launch does is
+one table** (`vault::recover`). The journal has one commit point: it names the backup only from after the
+lock says "half-changed" until the vault is whole again. The backup is put back only over the vault it is
+of, when that is there and nobody else has it. If nobody can have worked in the vault since (its lock still
+says what this change said in it, or no other account can open it) and the backup has every file that was put
+in it, that is done at once. Otherwise, and always for a journal from an older build, which doesn't say who
+could open the vault, or for a backup with no journal, the vault is looked at first. One that is whole stays
+as it is. One whose store doesn't open makes room for a backup that is whole, and so does a half-changed one
+that nobody can have worked in. A store that doesn't open is no proof of that: somebody can have worked in it
+before it broke. So what is there is put aside before the journal names the backup, under a name PM never
+deletes by itself (`vault-put-aside-…`, beside the vault), and the person is told where. Only what a rollback
+that was cut short had put there itself is written over. Nobody else opens a shared vault meanwhile: its lock
+says "half-changed", and if that has gone from it, the lock is taken like any other and says it again
+(`recover::keep_the_others_out`). When it can't be told, PM changes nothing of the vault or the backup, opens
+no vault, and says why in its window, with one way out that deletes nothing either
+(`commands::leave_vault_keep_copy`). Nothing about a vault ends a launch. What can take minutes waits until
+there is a window to say so in, and deleting a backup that is done with keeps nobody waiting at all.
+
+**No backup is deleted until the vault has been opened with its key and holds every file its store names that
+the backup has** (`vault::kept::settle`). An empty file doesn't count as there if the backup has one with
+something in it, and a file that both lack is let through. That is the one place that deletes a backup, apart
+from a change that never began and "Remove PM data", which takes the vault along. In doubt it is put aside,
+under a name PM never deletes by itself (`vault-copy-kept-…`), and the person is told where.
+
+**What was put aside is for the person to delete**, one at a time, in Settings → Storage or from the notice
+after a fresh start (`wipe::old_vaults::delete_old_vault`). The page can only name one by the id PM gave it,
+which is the name of its folder: no other name is an id, no path is one, and a link isn't followed
+(`vault::old::find`). It is refused while the vault in that folder is in use, and while a vault may still need
+to be put right: a backup or a rollback is waiting, or the vault in use says it is half-changed or being put
+back. It takes the claim of a change, and the one step that counts is the folder's new name, under which the
+next launch that opens a vault deletes whatever is left of it. "Remove PM data" says beforehand that these
+stay, names each at the end, says whether anything can still open it, and leaves it. What was put aside
+beside a vault outside PM's own folder isn't listed: whoever deletes that vault is told where it is.
+
+**Starting fresh deletes nothing.** A vault that can't be opened goes into a folder of its own in one step
+(`vault::kept::make_room`): its parts are gathered in `vault-going-aside`, and what counts is that this
+folder is then renamed to `vault-put-aside-…`. If a step before that fails, everything goes back and there is
+no new vault. If PM stops there, the next launch puts everything back before it looks for a vault
+(`vault::kept::take_back`), and opens none until it has. Leaving a vault that can't be put right makes room
+the same way.
+
+No key is changed or removed for it. A device vault opens with this account's one device key, and so does the
+next one. A vault with a key of its own keeps it under its id (`vault_key::<id>`). But a backup of the same
+vault that is restored later writes its own key there, and a change of that vault's key writes or clears it.
+So, if the vault has no passphrase, PM keeps the key once more for the folder (`vault_key::<id>::<folder>`, in
+the list the erase goes by): when a vault is put aside, at every launch, and before a change of a key writes
+the new one (`vault::old::keep_their_keys`). If the vault is back in its place and no other key opens it, PM
+opens it with that one (`vault::open_at_boot`). It goes when the folder is deleted. The one under the vault's
+own id stays then, since a vault with that id can be somewhere else, and goes with "Remove PM data". That
+list isn't written over when it can't be read (`secrets::next_ids`).
+
+Recovery deletes a vault only for a backup that has every file that was put in it, or that has been looked
+through, as above; after a move that was finished; or as the copy of a move that wasn't, while the original
+is there and nobody else's lock is on the copy. Outside of it a vault is deleted when the person asks for that
+("Remove PM data", deleting a shared vault, deleting an old one); by a restore, if it is this profile's own,
+has nothing in it and makes room for the restored one; and by a launch, if a restore made it and nobody ever
+opened it.
+
+**Whole** means that the store opens with the key the settings ask for and has PM's tables in it, that every
+document it names has its file, and that every file opens with that same key (`vault::whole`). A store that is
+gone or empty counts as one that doesn't open. A vault that a backup was being put back over says so in a file
+of its own until all of it is there: what is there before that can all open and still be half. The look writes
+nothing to the store or beside it, but for the index SQLite makes to read a left-over `-wal`.
+
+A word left behind is taken from a lock by the launch that puts the vault right, or, when nobody has been
+heard of for ten minutes and nobody writes the lock while PM watches it for 25 seconds, by a look through the
+vault that finds it whole: by itself in the PM whose last run left it, and in another when the person asks and
+types the passphrase. An account that has left the vault
+since looks there no more by itself; anybody who joins the vault with its passphrase, or goes back to it, has
+it looked through then. In a folder with no vault in it, a move into that folder takes the lock away. A lock
+file that makes no sense keeps nobody out once it has been still for long enough.
+
+Each of those writes is flushed before the next, so after a power cut the disk has them in this order.
+Windows can't flush a folder, so there the journal's file is flushed again under its own name; whether that
+is enough with the vault on another drive has not been tried.
+
+**Whoever writes or deletes a vault file keeps the change out while it does**, from before it asks for the
+folder, the cipher or the file's name until the file and its rows are both done. What deletes or moves a
+whole vault ("Remove PM data", deleting a shared one or an old one, starting fresh) takes the change's own
+claim. For the rest there are two ways:
+
+- the DB guard, held for all of it (a filing, a tag, a save in the editor): `markdown_io(&conn)`;
+- a hold on the vault, when the work is too long for the guard (an import, a note, a chat turn, a delete
+  that tidies up after its commit): `hold_vault`, which brings the folder and the cipher with it. A change
+  waits a little for the holds to go, then says what is going on. While it runs an import is turned away,
+  and shorter work waits, so a chat turn is never lost to it.
+
+After a change that stopped half-way both refuse, and say to restart PM. `markdown_io_to_read` is for
+showing what is in the vault, and nothing is written, deleted or called missing on its word alone. The
+order of the locks is written down in `vault::hold`: never ask for a hold with the DB guard held.
+
+Opening another vault takes the same claim as a change (`vault::migrate::claim_vault_switch`), so that no
+work on one vault's files ends in another. What lets go of the vault while it waits for a model or a
+download, and knows a conversation or a document by its number (a chat's reply, title, summary and stated
+preferences, a Google Sheet imported fully, an index-only file read again), or asks a provider about a source
+or a calendar of this vault first (disconnecting one, adding a feed), remembers which store was open
+and is refused if that one has been closed since (`hold_same_vault`, `check_same_vault`). A shared vault
+that another account asked for is the one case where nobody is waited for beyond two seconds: an import then
+gives way, and neither the file it is on nor any after it is added.
+
+A sync (cloud, folder, calendar) and the model's work on many documents, on what it is told to remember, on
+the projects' details or on the briefing can take hours, and nobody waits for them. They are done in the vault they began in or not at all (`AppState::in_one_vault`): once
+another store is open they are given none (`conn`), so nothing they have is written into it, no cursor of its
+is moved, and the pass ends without a word. The vault it was for syncs again when it is opened next. A thread
+such work hands something to is part of it only if it is asked for with `vault::hold::spawn_blocking` or the
+helpers in `blocking`.
+
+A backup and "Export all data" read the files for too long to keep anybody out. They mark the vault before
+they read anything (`mark_vault`), and an archive that a change got into is thrown away before it takes its
+name (`backup::pack::pack_open_vault`, `commands::export_open_vault`), so nothing is uploaded, trimmed or
+counted as a backup for it.
+
+**One PM at a time writes a shared vault**, and the lock file says which (`vault::lock`, `lock_session`).
+Opening a store writes to it (migrations, the rules file, repairs), so the lock comes first: every way to
+open a shared vault takes it before it opens the store, checks right before and right after that it is still
+its own, and closes the store again if it isn't (`lock_session::open_here`; a test holds every opening in the
+app to it by text). A vault that is open already when it becomes shared, or that was restored to a folder
+nobody else has been told of, gets its lock right after. No store of a shared vault stays open without one.
+
+Its holder closes the store before it lets go, and goes on writing heartbeats until it has: in a hand-off, in
+a take-over that comes to nothing, and when PM is closed. When PM is closed it gives this two seconds; if
+something still works on the vault then, or changes it, the lock stays and goes stale. On Windows the updater
+ends PM without any of that, so there it goes stale after an update.
+
+Whether a holder or a requester is still there is judged by whether its file changes, timed on the watcher's
+own clock, of which no look counts for more than five seconds (a computer that slept saw nothing meanwhile).
+A holder whose file has changed under the watcher's eyes has gone after 30 seconds without another change.
+The clocks of two computers are compared in three places only: a lock that looks old at the first look is
+watched for 25 seconds instead of 30 (`lock::CONFIRM_SECS`); the first request a writer finds after it slept
+counts only if it looks recent; and a "half-changed" lock is looked into after ten minutes. A holder writes
+every ten seconds, at the next tick, so one that goes on writing looks gone only if a single heartbeat takes
+some 13 seconds longer than that to reach the others.
+
+A lock of the last run of PM on this very data folder that looks old as well isn't watched at all: that run
+has ended (`lock_session::LAST_RUN_FILENAME`). A copy of the folder on another computer names a run from
+before the copy. Only if that run is still going, and the two clocks are more than 30 seconds apart, does the
+copy take the vault from it at a launch, and the holder finds that out at its next heartbeat.
+
+**A holder that was quiet for 25 seconds itself may have lost the vault** (`lock::refresh`): its computer
+slept, or the share was gone from there. If it finds somebody else's lock, or no lock, or one that makes no
+sense, it closes its store and leaves the folder as it is: whoever quits takes their lock with them, and may
+have moved the vault, changed its key or written to it. A heartbeat that failed doesn't count as one. What the
+holder writes after it wakes and before it has looked, which is a tick and a half-second or so, still goes to
+the store it had open. It can't notice somebody who took the vault without watching the lock (such a copy, or
+an older build whose clock is ahead) and was gone again within 25 seconds of its last heartbeat.
+
+A lock file that makes no sense is a holder nobody can name. It is watched by its bytes like any other, taken
+over when they have stood still for 30 seconds, and written afresh by a holder that is there. A request that
+makes no sense is none. Neither stops a heartbeat, or the start of PM.
+
+Of several who take a vault that has become free at the same moment, one gets it: the file is linked into
+place, which fails if there is one. Where files can't be linked, or one of them stalls between two steps, two
+can think they have it; they look again before they open the store, after, and at the next tick, so both have
+it open for a tick and a half-second or so, or for as long as a file operation on the share stalls, or for as
+long as the one that lost takes to open its store (migrations included) and close it again. A heartbeat is
+written beside the lock file first and takes its place only after another look, so one that was held up doesn't
+wipe out the lock of somebody who came meanwhile.
+
+A PM that takes the vault and can't open it gives it up again and says why, with the ways out a launch has: it
+never tries by itself again and again, which would keep everybody out. One that finds the passphrase changed
+gives it up too, and asks for the new one. Whatever a tick finds out about one vault is written to the
+session only while the session is still about that vault.
+
+What can't be put right from here is in an older build (before `half_changed`) on the other side:
+
+- once this version has opened a shared vault, that build refuses to open it (its store is newer than it
+  knows). Its requests don't say how new a store it can open (`BatonRequest::opens`), so the PM that has the
+  vault keeps it, and tells the person that the other account needs an update. But when this PM is closed, or
+  hands the vault to a third, an older one that is waiting can take the free lock all the same. It can't open
+  the vault, and keeps the lock until it is closed;
+- when it starts it opens the store before it looks at the lock;
+- it gives the lock up before it closes the store, so for as long as the close takes both have the vault open;
+- it doesn't know the word "half-changed": after 30 seconds without a heartbeat it takes such a vault over,
+  and tries to open it. The PM that was changing it finds that out before it writes the vault's new settings
+  (a change of the key) or deletes a copy of it (a move), and stops there;
+- with its clock more than 30 seconds ahead of the holder's it takes a live holder for a crashed one, at every
+  launch and when somebody presses "Continue here" there. The holder finds out at its next heartbeat, so for
+  up to about eleven seconds both have the vault open;
+- it takes a lock over without looking whether somebody else was faster, and finds out at its first heartbeat;
+- one whose take-over fails keeps the lock, tries again every second and a half, and wipes whatever the
+  others ask for. The way out is to close PM in that account;
+- a lock file that makes no sense keeps it from starting, or from getting the vault, until a newer PM has
+  written it afresh.
 
 The page's half: **text nobody touched is sent back byte for byte**. The editor copies an untouched block
 out of the text it opened and writes only the changed one afresh (`src/lib/docEditor/serialize.ts`), and a
@@ -100,12 +299,9 @@ just left can never be read again.
 `edit_policy`'s table (a test fails for a `source_type` or a file type that has none; an unknown
 namespace falls to "save as new only"). A writer that makes up a vault file name checks that nobody has
 it (`free_import_name`, `refuse_foreign_note_file`), or names it by a hash of what is in it (photos,
-spreadsheets), and never removes a file it did not just create. A new writer of a vault file takes the DB
-guard first and asks for the cipher under it, as filing and the editor do.
-
-**Not held yet:** an import that is running and a note being saved asked for the cipher earlier and write
-without the guard, so a change of the vault's key meanwhile can still leave them a file under the old one
-(#1299).
+spreadsheets), and never removes a file it did not just create. A new writer of vault files takes the guard
+or a hold, as above, and a function that writes one off the guard takes the `VaultHold` rather than a folder
+and a cipher.
 
 ---
 

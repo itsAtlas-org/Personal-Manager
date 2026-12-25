@@ -324,32 +324,85 @@ fn request_quit<H: Host>(
     QuitRequest::Waiting
 }
 
+/// What PM stays open for though it was asked to quit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Held {
+    /// A change of the vault that is running (`vault::migrate::holds_quit`), until it is over. The page is
+    /// covered for as long and says so.
+    VaultChange,
+    /// Text in the document editor that isn't saved (`crate::unsaved`): the person is asked, and "Discard"
+    /// goes on with the quit.
+    Text,
+}
+
+/// What a quit has to wait for, if anything. The page is told then, on a window that is on screen, and
+/// [`quit`] runs when the wait is over, so whoever asked stops here. For a system's own quit as well
+/// (`crate::unsaved`), which PM can only refuse.
+pub(crate) fn held_by(app: &AppHandle) -> Option<Held> {
+    if crate::vault::migrate::holds_quit(app) {
+        Some(Held::VaultChange)
+    } else if crate::unsaved::holds_quit(app) {
+        Some(Held::Text)
+    } else {
+        None
+    }
+}
+
 /// Quit PM, after giving every running frame its chance to save (`quit`), and never longer than
 /// [`SUSPEND_DEADLINE`] for it; only a frame whose mod says `answersSuspend` is waited for, so with
 /// none of those running PM exits at once. Every way PM quits by itself (the tray's Quit, the main window's
 /// close, the OS's own quit through [`exit_needs_wait`]) calls this, not `AppHandle::exit`.
 ///
-/// Text in the document editor that isn't saved holds the quit first (`crate::unsaved`): the person is
-/// asked, and "Discard" comes back here. No frame has been told anything by then.
+/// What [`held_by`] finds holds the quit first, and comes back here. No frame has been told anything by then.
 pub fn quit(app: &AppHandle) {
-    if crate::unsaved::holds_quit(app) {
+    if held_by(app).is_some() {
         return;
     }
     if app.try_state::<ModRuntime>().is_none() {
         QUITTING.store(true, Ordering::SeqCst);
-        app.exit(0);
+        exit(app);
         return;
     }
     let exiting = app.clone();
-    request_quit(app, &QUITTING, SUSPEND_DEADLINE, move || exiting.exit(0));
+    request_quit(app, &QUITTING, SUSPEND_DEADLINE, move || {
+        // One that began while the frames were saving. It is waited for as well.
+        if crate::vault::migrate::holds_quit(&exiting) {
+            QUITTING.store(false, Ordering::SeqCst);
+        } else {
+            exit(&exiting);
+        }
+    });
+}
+
+/// Whether PM is about to exit: no change to the vault begins any more.
+pub(crate) fn is_quitting() -> bool {
+    QUITTING.load(Ordering::SeqCst)
+}
+
+/// Quit at once, whatever is running: for somebody who has been told what that means and wants it anyway.
+pub(crate) fn quit_now(app: &AppHandle) {
+    QUITTING.store(true, Ordering::SeqCst);
+    exit(app);
+}
+
+/// The end of a quit. The windows go first: what PM does last (`RunEvent::Exit`: leaving a shared vault,
+/// giving the graphics card back) can take seconds, in which nothing draws them or answers a click.
+fn exit(app: &AppHandle) {
+    for window in app.webview_windows().values() {
+        let _ = window.hide();
+    }
+    app.exit(0);
 }
 
 /// PM is about to exit with no code (the last window gone; not macOS's Cmd+Q or Dock Quit, which tao
 /// 0.38 ends PM on without this event, so there no frame is waited for): true when
-/// the exit must be held back so [`quit`] can run, that is when a frame is running or a quit is
-/// already waiting on one. A requested exit with a code is `quit`'s own and passes.
+/// the exit must be held back so [`quit`] can run, that is when a frame is running, the vault is being
+/// changed or a quit is already waiting on one. A requested exit with a code is `quit`'s own and passes.
 pub fn exit_needs_wait(app: &AppHandle) -> bool {
     QUITTING.load(Ordering::SeqCst)
+        || app
+            .try_state::<crate::AppState>()
+            .is_some_and(|state| crate::vault::migrate::is_changing(state.inner()))
         || app
             .try_state::<ModRuntime>()
             .is_some_and(|runtime| runtime.any_live())

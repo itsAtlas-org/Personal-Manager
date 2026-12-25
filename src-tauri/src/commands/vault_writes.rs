@@ -131,7 +131,7 @@ where
         // The guard first, then the vault's files under it, as `open_session` takes them: the other
         // way round a vault switch in between pairs one vault's files with another's store.
         let mut conn = state.conn()?;
-        let (vault, cipher) = state.markdown_io()?;
+        let (vault, cipher) = state.markdown_io(&conn)?;
         let (vault_root, rules_cipher) = state.rules_io()?;
         let (_, manifest_cipher) = state.manifest_io()?;
         let tx = conn.transaction()?;

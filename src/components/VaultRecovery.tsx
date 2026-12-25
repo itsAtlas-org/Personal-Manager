@@ -12,6 +12,7 @@
 //    vault; doing that silently is how the lockout incident read as total data loss. The
 //    copy states exactly which vault the user is about to get, and that nothing in the
 //    shared folder is deleted.
+//  - LeaveConfirm — the same before leaving a vault that a stopped change left broken.
 
 import { useState } from "react";
 import { acknowledgeDeletedSharedVault, repairVaultAccess } from "../lib/ipc";
@@ -199,6 +200,86 @@ export function DeletedVaultNotice({
       </Button>
       <p className="max-w-sm break-all text-xs text-ink4">{notice.folder}</p>
     </div>
+  );
+}
+
+/** What becomes of the copy from before the change, and what it takes to open it. */
+const ABOUT_THE_COPY = {
+  passphrase:
+    "The copy PM made of it before the change stays on this computer, and PM never deletes it by " +
+    "itself. To open it, join its folder in Settings as you would a shared vault, with the " +
+    "passphrase from before the change. Then move the vault to a folder of your own.",
+  device:
+    "The copy PM made of it before the change stays on this computer, and PM never deletes it by " +
+    "itself. But PM can't open it from there yet: its key is only on this device. Don't remove " +
+    "PM's saved keys for as long as you want to keep the copy.",
+  none:
+    "The copy PM made of it before the change isn't in its place. If PM has put it aside before, " +
+    "it stays there.",
+};
+
+/** Before PM gives up on a vault it can't put right (`leaveVaultKeepCopy`): what stays, and where. */
+export function LeaveConfirm({
+  open,
+  onClose,
+  status,
+  onConfirm,
+}: {
+  open: boolean;
+  onClose: () => void;
+  status: VaultStatus;
+  onConfirm: () => void;
+}) {
+  const folder = status.pointed_root;
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      widthClassName="max-w-md"
+      title="Leave this vault and keep the copy?"
+      footer={
+        <>
+          <Button variant="tertiary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            onClick={() => {
+              onClose();
+              onConfirm();
+            }}
+          >
+            Leave this vault
+          </Button>
+        </>
+      }
+    >
+      <p className="mt-2 text-sm text-ink2">
+        PM will stop trying to put this vault right, and{" "}
+        {status.has_set_aside_vault
+          ? "switch back to the vault that was set aside on this account."
+          : "start a new, empty vault on this account."}{" "}
+        Nothing is deleted:
+      </p>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink2">
+        <li>
+          {folder
+            ? `The vault stays in ${folder}, as the change left it. PM may not be able to open it.`
+            : "The vault is put in a folder of its own on this computer, as the change left it. PM may not be able to open it."}
+        </li>
+        {folder && (
+          <li>
+            If other accounts share this vault, they may not be able to open it either. They can
+            have PM look through it with its passphrase, and get it back if everything in it opens.
+          </li>
+        )}
+        <li>{ABOUT_THE_COPY[status.copy_mode ?? "none"]}</li>
+      </ul>
+      <p className="mt-3 text-xs text-ink4">
+        PM will say where both are. If you only have to connect a drive, or close PM in another
+        account, do that and choose Try again instead.
+      </p>
+    </Dialog>
   );
 }
 

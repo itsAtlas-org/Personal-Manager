@@ -800,7 +800,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-storage": {
     title: "Storage",
-    body: "What PM keeps on this device, in two sections you can fold: Built in, which is what PM downloaded, and Mods, which is what each installed mod keeps. PM remembers which you folded.",
+    body: "What PM keeps on this device, in sections you can fold: Built in, which is what PM downloaded, and Mods, which is what each installed mod keeps. If PM has put an old vault or a copy of one aside, there is a third for those. PM remembers which you folded.",
+  },
+  "settings-storage-old-vaults": {
+    title: "Old vaults and copies",
+    body: "Vaults that PM couldn't open or put right, which made room for another one when you started fresh or left them, and copies from before a change to a vault that was interrupted. Each is in a folder of its own, with the day it was put there and the room it takes. PM never deletes one by itself, and backups and exports don't include them. 'Show in folder' shows where it is. 'Delete…' asks once, then deletes the folder with every note in it, and that can't be undone. PM won't delete one that you are using as your vault, or that it may still need to put a vault right.",
   },
   "settings-storage-builtin": {
     title: "Built in",

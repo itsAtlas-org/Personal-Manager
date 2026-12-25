@@ -19,7 +19,7 @@ import { boost, themeVars, type ThemeVars } from "./tokens";
 import { oklabLCH, oklchLuminance, contrastRatio } from "./oklab";
 import { SYSTEMS, MODES, ACCENTS, CONTRASTS, STATUS_KEYS } from "./profiles";
 import { fillLum, labOf, lumOfLab } from "./paint";
-import { TONE_MIX } from "../kit/ui/tone";
+import { TONE_MIX, TONE_TEXT_TOKEN, TONE_TOKEN } from "../kit/ui/tone";
 
 // Luminance of a token value, whether it's an oklch(L C H) string or a #hex (the mono --bg pin).
 function lumOf(value: string): number {
@@ -199,6 +199,95 @@ describe("contrast axis — WCAG targets across every system × mode", () => {
     const lc: readonly [number, number] = [0.62, 0.01];
     expect(boost(lc, "ink3", "dark", "aa")).toEqual([...lc]);
     expect(boost(lc, "ink4", "dark", "aa")).not.toEqual([...lc]);
+  });
+});
+
+// The words of a callout, a badge and a danger button sit on a tint of their own colour, which is darker
+// than the page in a light theme and lighter in a dark one: 1.4.3 there is a measurement of its own. In
+// the bare token the worst of each was 3.24 to 4.15:1 in a light theme.
+describe("words on a tint of their own colour clear 4.5:1", () => {
+  type Lab = [number, number, number];
+  type Fill = { share: number; fill: number };
+  const lab = (value: string): Lab => {
+    const m = value.match(/oklch\(([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\)/);
+    const { L, C, H } = m ? { L: +m[1], C: +m[2], H: +m[3] } : oklabLCH(value);
+    return [L, C * Math.cos((H * Math.PI) / 180), C * Math.sin((H * Math.PI) / 180)];
+  };
+  const mix = (a: Lab, b: Lab, share: number) =>
+    a.map((x, i) => x * share + b[i] * (1 - share)) as Lab;
+  /** OKLab to sRGB, 0 to 1 a channel, as the browser paints it (the inverse of `oklabLCH`). */
+  const srgb = ([L, a, b]: Lab): Lab => {
+    const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+    const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+    const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+    return [
+      4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+      -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+    ].map((x) => {
+      const c = Math.max(0, Math.min(1, x));
+      return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+    }) as Lab;
+  };
+  const hex = (rgb: Lab) =>
+    "#" +
+    rgb
+      .map((x) =>
+        Math.round(x * 255)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("");
+
+  /** The worst ratio in `mode`, over every System, accent, palette, Contrast and background, of words
+   *  that are `share` per cent `text` on a tint of `fill` per cent `surface`. The tint is see-through,
+   *  so it is laid over the background in sRGB, as the browser does. */
+  const worst = (
+    mode: (typeof MODES)[number],
+    { text, surface: tone, share, fill }: Record<"text" | "surface", string> & Fill,
+  ): number => {
+    let least = Infinity;
+    for (const system of SYSTEMS)
+      for (const accent of ACCENTS[system])
+        for (const colorblind of [false, true])
+          for (const contrast of ["aa", "high"] as const) {
+            const v = themeVars(system, mode, accent, colorblind, contrast);
+            const token = (name: string) => lab(v[name as `--${string}`]);
+            const words = mix(token(text), token("--ink"), share / 100);
+            const tint = srgb(token(tone));
+            for (const bg of TEXT_BGS) {
+              const under = srgb(token(`--${bg}`));
+              const alpha = fill / 100;
+              const surface = tint.map((x, i) => x * alpha + under[i] * (1 - alpha)) as Lab;
+              least = Math.min(least, contrastRatio(lumOf(hex(srgb(words))), lumOf(hex(surface))));
+            }
+          }
+    return least;
+  };
+
+  const due = { text: "--st-due", surface: "--st-due" };
+  const { text: share, surface, badge, fill, fillHover, fillText } = TONE_MIX;
+  const cases = [
+    ...(["danger", "warning", "info"] as const).map((tone) => ({
+      name: `a ${tone} callout`,
+      ...{ text: TONE_TEXT_TOKEN[tone], surface: TONE_TOKEN[tone], share, fill: surface },
+    })),
+    ...STATUS_KEYS.map((key) => ({
+      name: `a ${key} badge`,
+      ...{ text: `--st-${key}`, surface: `--st-${key}`, share, fill: badge },
+    })),
+    { name: "a danger button", ...due, share: fillText, fill },
+    { name: "a danger button under the pointer", ...due, share: fillText, fill: fillHover },
+  ];
+  for (const { name, ...recipe } of cases)
+    for (const mode of MODES)
+      it(`${name}, ${mode}: in every System, accent, palette and Contrast`, () => {
+        expect(worst(mode, recipe)).toBeGreaterThanOrEqual(4.5);
+      });
+
+  it("which the bare token did not, so this measures something", () => {
+    for (const recipe of cases)
+      expect(worst("light", { ...recipe, share: 100 }), recipe.name).toBeLessThan(4.5);
   });
 });
 

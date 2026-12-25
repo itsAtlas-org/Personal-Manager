@@ -2177,6 +2177,11 @@ const MIGRATIONS: &[&str] = &[
     "-- document-editor barrier: no schema change",
 ];
 
+/// The newest store this build can open, which is also what it makes of any store it opens.
+pub(crate) const fn newest_store() -> usize {
+    MIGRATIONS.len()
+}
+
 /// Whether a store at `stored` is one this build can open: at or below the migrations it knows.
 ///
 /// A higher version was written by a newer PM, whose later migrations this build has never seen

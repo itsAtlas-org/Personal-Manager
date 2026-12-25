@@ -9,6 +9,7 @@ use tauri::{AppHandle, Manager, State};
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
 use crate::ingest;
+use crate::vault::hold::{HeldFor, VaultMark};
 use crate::{pathguard, paths, vault, AppState};
 
 // --- data folder: reveal + export ---
@@ -77,9 +78,12 @@ pub async fn open_data_folder(app: AppHandle) -> Result<()> {
 #[tauri::command]
 pub async fn export_all_data(
     app: AppHandle,
-    _state: State<'_, AppState>,
+    state: State<'_, AppState>,
     dest_path: String,
 ) -> Result<()> {
+    // Before anything of the vault is read, its settings included: a key change or a switch to another
+    // vault from here on spoils the export (`AppState::is_as_marked`).
+    let since = state.mark_vault()?;
     // L-5: `dest_path` is a webview-supplied write destination — validate its shape and that its
     // containing folder exists before we write the export archive there.
     pathguard::sanitize_destination(&dest_path)?;
@@ -111,8 +115,8 @@ pub async fn export_all_data(
     // the store via the cloned `app` handle (DbGuard is !Send). `tmp` stays owned here and outlives
     // the task.
     spawn_blocking_result("export", move || -> Result<()> {
+        let state = app.state::<AppState>();
         {
-            let state = app.state::<AppState>();
             // Stripped as a backup's is (D4): an export is the other way the database leaves the
             // computer, so a mod's secrets and the connected apps are never in the zip. The copy is
             // opened with the open store's own key, not the keychain's. The export is the user's own
@@ -129,11 +133,41 @@ pub async fn export_all_data(
         }
         // The zip is written to the user's chosen place after the space check (which counts the
         // store only), so a full disk there is said as one.
-        write_export_zip(&resolved, &snapshot, std::path::Path::new(&dest)).map_err(|e| {
-            crate::backup::strip::say_if_disk_full(e, crate::backup::strip::Job::Export)
-        })
+        export_open_vault(
+            &state,
+            since,
+            &resolved,
+            &snapshot,
+            std::path::Path::new(&dest),
+        )
     })
     .await
+}
+
+/// The export of the open vault, from the copy of its store. The files are read without keeping anybody
+/// from changing the vault, so an archive that a change got into is thrown away before it takes its name,
+/// as a backup is ([`crate::backup::pack::pack_open_vault`]): it would hold a store and documents that
+/// don't belong together.
+pub(crate) fn export_open_vault(
+    state: &AppState,
+    since: VaultMark,
+    resolved: &vault::ResolvedVault,
+    db_snapshot: &std::path::Path,
+    dest: &std::path::Path,
+) -> Result<()> {
+    let unchanged = || {
+        if state.is_as_marked(since) {
+            Ok(())
+        } else {
+            Err(Error::Other(
+                "Your vault changed while PM was exporting it. Export it again.".into(),
+            ))
+        }
+    };
+    write_export_zip(resolved, db_snapshot, dest, unchanged)
+        // A file that went missing half-way is the change's doing, not a fault to report.
+        .map_err(|e| unchanged().err().unwrap_or(e))
+        .map_err(|e| crate::backup::strip::say_if_disk_full(e, crate::backup::strip::Job::Export))
 }
 
 /// The result of a plaintext export: how many files were written and where.
@@ -155,10 +189,7 @@ pub struct PlaintextExportOutcome {
 /// than trusting a webview-supplied string. Returns `None` if the user cancels; otherwise the count
 /// and the chosen destination for the confirmation message.
 #[tauri::command]
-pub async fn export_plaintext_markdown(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<Option<PlaintextExportOutcome>> {
+pub async fn export_plaintext_markdown(app: AppHandle) -> Result<Option<PlaintextExportOutcome>> {
     use tauri_plugin_dialog::DialogExt;
     let app2 = app.clone();
     // Deliberately NOT `blocking::spawn_blocking_result`: the picker returns an `Option`, not a
@@ -178,16 +209,22 @@ pub async fn export_plaintext_markdown(
     let dest = picked
         .into_path()
         .map_err(|e| Error::Other(format!("couldn't read the chosen folder path: {e}")))?;
-    let (vault, cipher) = state.markdown_io()?;
     let dest_for_task = dest.clone();
     let count = spawn_blocking_result("export", move || {
-        ingest::export_plaintext(&vault, &cipher, &dest_for_task)
+        export_markdown_to(&app.state::<AppState>(), &dest_for_task)
     })
     .await?;
     Ok(Some(PlaintextExportOutcome {
         count,
         dest: dest.to_string_lossy().into_owned(),
     }))
+}
+
+/// The open vault's Markdown, decrypted into `dest`: how many files. It only reads, but a vault moved away
+/// part-way would leave a folder that looks complete.
+pub(crate) fn export_markdown_to(state: &AppState, dest: &std::path::Path) -> Result<usize> {
+    let hold = state.hold_vault(HeldFor::AMoment)?;
+    ingest::export_plaintext(&hold.vault, &hold.cipher, dest)
 }
 
 /// Write the export archive: the DB snapshot as `pm.sqlite`, the two always-encrypted sidecars and
@@ -204,10 +241,12 @@ pub async fn export_plaintext_markdown(
 /// note) leaves no partial archive at the place the user chose, and a file already there is
 /// replaced only by a finished export, never truncated by one that didn't finish. The temporary is
 /// beside `dest` so the rename is within one volume, and it is removed when this returns early.
+/// `finished` is asked once everything has been read and before that rename; its refusal discards it.
 fn write_export_zip(
     resolved: &vault::ResolvedVault,
     db_snapshot: &std::path::Path,
     dest: &std::path::Path,
+    finished: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     let dest_parent = dest.parent().filter(|p| !p.as_os_str().is_empty());
     let dest_parent = dest_parent.unwrap_or_else(|| std::path::Path::new("."));
@@ -217,6 +256,7 @@ fn write_export_zip(
     let file = tmp.as_file().try_clone()?;
     let file = write_zip_into(file, resolved, db_snapshot)?;
     file.sync_all()?;
+    finished()?;
     tmp.persist(dest).map_err(|e| Error::from(e.error))?;
     Ok(())
 }
@@ -295,6 +335,15 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
+    /// The archive of files nobody is changing.
+    fn write_export_zip(
+        resolved: &vault::ResolvedVault,
+        db_snapshot: &std::path::Path,
+        dest: &std::path::Path,
+    ) -> Result<()> {
+        super::write_export_zip(resolved, db_snapshot, dest, || Ok(()))
+    }
+
     fn write(path: &std::path::Path, body: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, body).unwrap();
@@ -324,6 +373,10 @@ mod tests {
         write(&root.join(crate::index_only::MANIFEST_FILENAME), "index");
         write(&root.join("vault").join("a.md"), "# a");
         write(&root.join("vault").join("chats").join("b.md"), "# b");
+        // An old vault beside it stays where it is.
+        let old = root.join("vault-put-aside-2026-12-24-1");
+        write(&old.join(vault::DB_FILENAME), "old");
+        write(&old.join("vault").join("old.md"), "# old");
         let snapshot = dir.path().join("snap.sqlite");
         write(&snapshot, "db");
 

@@ -23,7 +23,7 @@ import {
   vaultFaultOf,
 } from "../lib/ipc";
 import type { LocalAccount, PassphraseScore, VaultStatus } from "../lib/types";
-import { Button, Card, Collapsible, Dialog, Input } from "./ui";
+import { Button, Card, Collapsible, Dialog, Input, VisuallyHidden } from "./ui";
 import { PassphraseStrengthMeter } from "./PassphraseStrengthMeter";
 import { RepairAccessButton } from "./VaultRecovery";
 
@@ -277,7 +277,7 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
                     <div className="min-w-0">
                       <p className="truncate text-sm text-ink2">{a.name}</p>
                       {(state?.kind === "error" || state?.kind === "denied") && (
-                        <p className="break-all text-xs text-st-due">{state.message}</p>
+                        <p className="break-words text-xs text-st-due">{state.message}</p>
                       )}
                       {state?.kind === "denied" && (
                         <div className="mt-2">
@@ -404,7 +404,13 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
           ))}
         </div>
       )}
-      {error && <p className="mt-4 break-all text-xs text-st-due">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-4 break-words text-xs text-st-due">
+          {error}
+        </p>
+      )}
+      {/* The step that follows is how the wizard says a change went well, so it is said aloud too. */}
+      <VisuallyHidden role="status">{stepTitles[step]}</VisuallyHidden>
     </Dialog>
   );
 }

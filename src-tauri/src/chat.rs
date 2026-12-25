@@ -34,6 +34,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::{Error, Result};
 use crate::ingest;
+use crate::vault::hold::HeldFor;
 use crate::vault::MarkdownCipher;
 use crate::AppState;
 
@@ -269,7 +270,10 @@ pub(crate) fn record_turn_pair(
     assistant: &str,
     turn_id: i64,
 ) -> Result<()> {
-    let (vault_dir, cipher) = state.markdown_io()?;
+    // Before the path is read, so neither it nor the cipher can be one a key change has left behind. It
+    // waits for a change that is running, which is why it comes before the DB lock.
+    let hold = state.hold_vault(HeldFor::AMoment)?;
+    let cipher = &hold.cipher;
 
     // One short lock to gather what the file write needs; dropped before the IO below.
     let (title, project, created_at, msg_at, existing_path) = {
@@ -319,8 +323,8 @@ pub(crate) fn record_turn_pair(
 
     // Vault FIRST (authoritative), off the lock.
     append_turn_pair(
-        &vault_dir,
-        &cipher,
+        &hold.vault,
+        cipher,
         &on_disk,
         &title,
         conversation_id,

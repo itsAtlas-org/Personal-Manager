@@ -656,7 +656,8 @@ fn every_path_that_closes_the_store_is_either_asked_first_or_has_a_reason() {
     // (file, function, why no handshake). `None` = the page asks the frames first (checked below).
     const CLOSERS: &[(&str, &str, Option<&str>)] = &[
         ("vault/migrate.rs", "migrate_vault", None), // make private, move, share
-        ("commands/vaults.rs", "detach_from_shared_vault", None),
+        // For `detach_from_shared_vault`. Its other caller has no store open.
+        ("commands/vaults.rs", "step_back", None),
         (
             "lock_session.rs",
             "engage",

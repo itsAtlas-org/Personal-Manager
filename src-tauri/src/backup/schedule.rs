@@ -165,6 +165,11 @@ fn unlocked(app: &AppHandle) -> bool {
 /// mid-task. (`backup_busy` is also re-checked by the `BusyGuard` inside `run_backup`.)
 fn ready_to_backup(app: &AppHandle, threshold: Duration) -> bool {
     let state = app.state::<AppState>();
+    // First, because a change to the vault holds the store until it is over. Its backup would be refused
+    // (`AppState::mark_vault`); the next tick asks again.
+    if state.mark_vault().is_err() {
+        return false;
+    }
     // Bind `open` first: `state.conn()` returns a guard borrowing the block-local `state`.
     let open = state.conn().is_ok();
     open && state.idle_for() >= threshold

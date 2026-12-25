@@ -41,6 +41,7 @@ use crate::error::Result;
 use crate::ingest::{self, DocMeta, SourceMeta};
 use crate::model_gateway::ModelGateway;
 use crate::splitter;
+use crate::vault::hold::{HeldFor, VaultHold};
 use crate::vault::MarkdownCipher;
 use crate::{chat, registry, AppState};
 
@@ -116,6 +117,10 @@ pub(crate) fn index_session(
     conversation_id: i64,
     rebuilding: bool,
 ) -> Result<Outcome> {
+    // To the end, the embedding included: the plan names the chat's file, which a key change can rename,
+    // and both the append (1b) and the document's row (4) use that name.
+    let hold = state.hold_vault(HeldFor::AMoment)?;
+
     // 1. Short lock: the session row, its conversation context, and the pairs past the cursor.
     let (plan, pairs) = {
         let conn = state.conn()?;
@@ -174,7 +179,7 @@ pub(crate) fn index_session(
     //     later Rebuild would then silently drop. Re-run the idempotent append for every pair past the
     //     cursor so the file always carries at least what we are about to index. Off the lock (file IO); a
     //     failure aborts the sweep with the cursor untouched, so the pair is retried next sweep.
-    reconcile_vault_pairs(state, &plan, &pairs)?;
+    reconcile_vault_pairs(&hold, &plan, &pairs)?;
 
     // 2. Resolve the vault's embedder + build the gateway (off the lock). Refuse a width the live index
     //    can't hold (a mid-switch vault re-indexes via Rebuild, not here).
@@ -262,7 +267,7 @@ pub(crate) fn index_session(
     // next re-eval.
     if reclassified {
         if let Some(doc_id) = doc_id {
-            if let Err(e) = sync_chat_frontmatter(state, doc_id) {
+            if let Err(e) = sync_chat_frontmatter(&hold, doc_id) {
                 eprintln!(
                     "chat_index: front-matter re-sync after re-eval failed (doc {doc_id}): {e}"
                 );
@@ -285,12 +290,11 @@ pub(crate) fn index_session(
 /// the DB lock; a failure propagates and aborts the sweep with the cursor untouched, so the pair is retried
 /// next sweep — the same best-effort contract the index step already keeps.
 fn reconcile_vault_pairs(
-    state: &AppState,
+    hold: &VaultHold<'_>,
     plan: &SessionPlan,
     pairs: &[chat::TurnPair],
 ) -> Result<()> {
-    let (vault_dir, cipher) = state.markdown_io()?;
-    reconcile_vault_pairs_io(&vault_dir, &cipher, plan, pairs)
+    reconcile_vault_pairs_io(&hold.vault, &hold.cipher, plan, pairs)
 }
 
 /// The file-IO core of [`reconcile_vault_pairs`], split out so the reconcile is unit-tested with a real
@@ -332,9 +336,9 @@ fn reconcile_vault_pairs_io(
 /// flag, and vault path under a short lock, then patches the file off the lock via
 /// [`chat::rewrite_chat_classification`], which touches only those two front-matter scalars (the chat
 /// identity and body are preserved).
-fn sync_chat_frontmatter(state: &AppState, doc_id: i64) -> Result<()> {
+fn sync_chat_frontmatter(hold: &VaultHold<'_>, doc_id: i64) -> Result<()> {
     let (vault_path, importance, reviewed) = {
-        let conn = state.conn()?;
+        let conn = hold.state.conn()?;
         conn.query_row(
             "SELECT vault_path, importance, reviewed FROM documents WHERE id = ?1",
             params![doc_id],
@@ -347,10 +351,9 @@ fn sync_chat_frontmatter(state: &AppState, doc_id: i64) -> Result<()> {
             },
         )?
     };
-    let (vault, cipher) = state.markdown_io()?;
     chat::rewrite_chat_classification(
-        &cipher,
-        &vault.join(&vault_path),
+        &hold.cipher,
+        &hold.vault.join(&vault_path),
         None, // classification sync leaves the title alone
         importance.as_deref(),
         reviewed,
@@ -401,15 +404,16 @@ pub(crate) fn mirror_title_row(
 /// been indexed. Short DB lock for the row update; the file patch runs off the lock, and the row update runs
 /// first so the visible citation/list fix lands even if the file patch later fails.
 pub(crate) fn mirror_title(state: &AppState, conversation_id: i64, title: &str) -> Result<()> {
+    // Before the path is read: a key change can rename the file it names.
+    let hold = state.hold_vault(HeldFor::AMoment)?;
     let patch = {
         let conn = state.conn()?;
         mirror_title_row(&conn, conversation_id, title)?
     };
     if let Some((vault_path, importance, reviewed)) = patch {
-        let (vault, cipher) = state.markdown_io()?;
         chat::rewrite_chat_classification(
-            &cipher,
-            &vault.join(&vault_path),
+            &hold.cipher,
+            &hold.vault.join(&vault_path),
             Some(title),
             importance.as_deref(),
             reviewed,

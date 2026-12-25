@@ -40,6 +40,7 @@ import { ModsStrips } from "./mods/ModsStrips";
 import { PinboardMoveStrips } from "./mods/PinboardMoveStrips";
 import { SignInStrip } from "./SignInStrip";
 import { StorageSettings } from "./StorageSettings";
+import { VaultChangeFailedStrip } from "./VaultChange";
 import type { LanguageOptions } from "../lib/types";
 import { useScrollSpy } from "../lib/useScrollSpy";
 import { scrollBehavior } from "../theme";
@@ -369,7 +370,8 @@ export function SettingsView({
   if (onboarding) {
     return (
       <div className="flex h-full items-center justify-center p-6">
-        <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[var(--radius)] border border-border bg-panel p-6 shadow-xl">
+        {/* As high as there is room, not as the window: a strip can be above it. */}
+        <div className="max-h-full w-full max-w-2xl overflow-y-auto rounded-[var(--radius)] border border-border bg-panel p-6 shadow-xl">
           <div className="flex items-center gap-2">
             <h1 className="font-head text-lg font-semibold text-ink">Welcome to PM</h1>
             <span
@@ -578,6 +580,8 @@ export function SettingsView({
       {/* A browser sign-in started from a tab here, with its link for another browser. It has to
           be in here: the app's own strip is under this dialog's scrim. */}
       <SignInStrip />
+      {/* A change to the vault that stopped half-way: App's copy is under this scrim too. */}
+      <VaultChangeFailedStrip />
       {/* The safety list's notices (a mod paused or removed): App's copy is under this scrim too. */}
       <ModsStrips variant="app" />
       {/* What a mod said through `notify`: App's copy is under this scrim too. */}

@@ -4122,17 +4122,13 @@ mod tests {
             "2026-12-01T00:00:00Z",
         )];
 
-        state
-            .ingest_busy
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+        state.pretend_to_rebuild(true);
         assert_eq!(
             settle_swm_root(&state, EMAIL, "ROOT", &shared, &[]).unwrap(),
             None
         );
         assert_eq!(source_of(&state, id), legacy);
-        state
-            .ingest_busy
-            .store(false, std::sync::atomic::Ordering::SeqCst);
+        state.pretend_to_rebuild(false);
 
         let known = settle_swm_root(&state, EMAIL, "ROOT", &shared, &[])
             .unwrap()
@@ -4153,14 +4149,10 @@ mod tests {
             row_with_location(&conn, &twin)
         };
         manifest_now(&state);
-        state
-            .ingest_busy
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+        state.pretend_to_rebuild(true);
         state.reconcile_index_only();
         assert_eq!(source_of(&state, id), twin);
-        state
-            .ingest_busy
-            .store(false, std::sync::atomic::Ordering::SeqCst);
+        state.pretend_to_rebuild(false);
         state.reconcile_index_only();
         assert_eq!(source_of(&state, id), "gdrive:sd:D1:F1");
         assert_eq!(manifest_ids(&state), vec!["gdrive:sd:D1:F1".to_string()]);

@@ -66,8 +66,10 @@ import {
   newDocument,
 } from "../../lib/docEditor/shown";
 import { ReaderProvider, useReader } from "../../lib/reader";
+import { setVaultChange } from "../../lib/vaultChange";
 import { ThemeProvider } from "../../theme";
 import { ContextMenuHost } from "../ui";
+import { VaultChangeCover } from "../VaultChange";
 import { DocumentEditorHost } from "./DocumentEditorHost";
 import { UnsavedQuestion } from "./UnsavedQuestion";
 
@@ -1031,6 +1033,33 @@ describe("a quit the backend holds", () => {
     fireEvent.click(screen.getByRole("button", { name: "Discard and go on" }));
     expect(go).toHaveBeenCalledOnce();
     vi.unstubAllGlobals();
+  });
+
+  it("moves onto the cover over a changing vault, and back when that goes", async () => {
+    await openDocument();
+    type("Mine. ");
+    await quit();
+    const asked = questions()[0];
+    await act(async () => setVaultChange("closing"));
+    render(
+      <ThemeProvider>
+        <VaultChangeCover />
+      </ThemeProvider>,
+    );
+    await act(async () => {});
+    const cover = screen.getByRole("alertdialog", { name: "PM closes when this is done" });
+    expect(asked.isConnected).toBe(false);
+    expect(questions()).toHaveLength(1);
+    expect(cover.contains(questions()[0])).toBe(true);
+    await act(async () => setVaultChange("still"));
+    expect(questions()).toHaveLength(1);
+    expect(questions()[0].closest("[inert]")).toBeNull();
+    // Answered there, too: a quit isn't kept waiting for the change.
+    await act(async () => setVaultChange("closing"));
+    expect(questions()).toHaveLength(1);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: /^Discard/ })));
+    expect(answers()).toEqual([false, true]);
+    await act(async () => setVaultChange("still"));
   });
 
   it("asks again without the screen it was asked over, when that goes", async () => {

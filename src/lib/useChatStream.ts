@@ -6,6 +6,7 @@ import { sendMessage } from "./ipc";
 import { useDevMode } from "./capabilities";
 import { readShowThinking } from "./chatPrefs";
 import { LOCAL_AI_SWITCH_EVENT } from "./localAiSwitch";
+import { useErrorUnderStrip } from "./vaultChange";
 import type {
   ChatFallback,
   ChatThought,
@@ -47,6 +48,7 @@ export function useChatStream(currentConvId: () => number | null) {
   const [streaming, setStreaming] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const shownError = useErrorUnderStrip(error);
   // Developer mode only: the exact assembled request PM sent for a turn, keyed by the assistant
   // message id (from the `done` event). Ephemeral — captured live this session, never persisted — but
   // kept across conversation/tab switches: keyed by id, it only ever renders under its own turn (never a
@@ -71,6 +73,10 @@ export function useChatStream(currentConvId: () => number | null) {
   // something to offer (the `not_working` event). Cleared on the next send, a conversation switch or
   // when the person picks an offer.
   const [notWorking, setNotWorking] = useState<NotWorkingState | null>(null);
+  // What had arrived of each reply that couldn't be saved, by its chat. The person waited for it and may
+  // have paid for it, so it stays to be copied until PM takes their next message in that chat. It
+  // outlives a switch to another chat, unlike the rest, and two chats can be answering at once.
+  const [unsaved, setUnsaved] = useState<Record<number, string>>({});
   // Whether the latest send produced a card of its own (set during the send, read by `resend` once it
   // settles to decide whether the card a click replaced must come back).
   const lastSendCarded = useRef(false);
@@ -172,6 +178,19 @@ export function useChatStream(currentConvId: () => number | null) {
       setError(null);
       setFallback(null);
       setNotWorking(null);
+      // The last reply that couldn't be saved goes once PM has taken this message, which the first
+      // event says: a message PM refuses (while a change of the vault waits for a restart, say) only
+      // rejects. Until then it stays, or a refusal would take the reply with it for nothing.
+      let taken = false;
+      const takeUnsaved = () => {
+        if (taken) return;
+        taken = true;
+        setUnsaved((all) => {
+          const others = { ...all };
+          delete others[convId];
+          return others;
+        });
+      };
       const optimistic: Message = {
         id: -Date.now(),
         conversation_id: convId,
@@ -206,6 +225,7 @@ export function useChatStream(currentConvId: () => number | null) {
           convId,
           text,
           (event) => {
+            takeUnsaved();
             // Always accumulate so a resumed view shows the full reply; only write to
             // shared UI state while this is still the conversation on screen.
             if (event.type === "token") {
@@ -306,6 +326,7 @@ export function useChatStream(currentConvId: () => number | null) {
         ok = false;
         if (isCurrent() && !carded) setError(String(e));
       } finally {
+        if (!ok && acc.trim()) setUnsaved((kept) => ({ ...kept, [convId]: acc }));
         if (isCurrent()) {
           setSending(false);
           setStreaming(null);
@@ -353,12 +374,16 @@ export function useChatStream(currentConvId: () => number | null) {
     [send],
   );
 
+  /** The unsaved reply of the chat on screen, if it has one. */
+  const unsavedIn = (convId: number | null) => (convId === null ? null : (unsaved[convId] ?? null));
+
   return {
     messages,
     setMessages,
+    unsavedIn,
     streaming,
     sending,
-    error,
+    error: shownError,
     setError,
     clearTransient,
     send,

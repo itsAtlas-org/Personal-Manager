@@ -271,6 +271,13 @@ pub(crate) async fn refresh_briefing_auto(app: &AppHandle) -> Result<briefing::D
 /// [`briefing::auto_refresh_due`] says the facts moved, and stays quiet when there's no provider —
 /// an hourly scheduler must not manufacture an error the user never triggered.
 async fn run_briefing_refresh(app: &AppHandle, force: bool) -> Result<briefing::DailyBriefing> {
+    // One vault's day isn't written into another that is opened while the model is at it.
+    app.state::<AppState>()
+        .in_one_vault(refresh_briefing_now(app, force))
+        .await
+}
+
+async fn refresh_briefing_now(app: &AppHandle, force: bool) -> Result<briefing::DailyBriefing> {
     let state = app.state::<AppState>();
 
     // SINGLE-FLIGHT. The briefing renders in up to three places at once (Focus card, sidebar

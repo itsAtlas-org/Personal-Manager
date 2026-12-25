@@ -1216,6 +1216,91 @@ impl Drop for Process {
     }
 }
 
+/// A worker with no process behind it, for tests of what PM does around the engine: each request is
+/// answered by a closure, on the thread that asks.
+#[cfg(test)]
+mod scripted {
+    use super::*;
+    use std::collections::VecDeque;
+    use std::sync::Arc;
+
+    type Replies = Arc<Mutex<VecDeque<u8>>>;
+
+    struct Asked<F> {
+        line: Vec<u8>,
+        answer: F,
+        replies: Replies,
+    }
+
+    impl<F: FnMut(&str, &Value) -> Value> Write for Asked<F> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            for byte in bytes {
+                if *byte != b'\n' {
+                    self.line.push(*byte);
+                    continue;
+                }
+                let req: Value = serde_json::from_slice(&std::mem::take(&mut self.line))?;
+                let result = (self.answer)(req["method"].as_str().unwrap(), &req["params"]);
+                let reply = json!({ "id": req["id"], "ok": true, "result": result });
+                let mut replies = self.replies.lock().unwrap();
+                replies.extend(format!("{reply}\n").as_bytes());
+            }
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct Answers(Replies);
+
+    impl Read for Answers {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().read(buf)
+        }
+    }
+
+    struct Nobody;
+
+    impl ChildControl for Nobody {
+        fn kill(&mut self) {}
+        fn wait(&mut self) {}
+        fn try_reap(&mut self) -> bool {
+            true
+        }
+    }
+
+    impl SidecarManager {
+        /// Answer every request from now on with what `answer` makes of its method and params.
+        pub(crate) fn answer_with(
+            &self,
+            answer: impl FnMut(&str, &Value) -> Value + Send + 'static,
+        ) {
+            let replies = Replies::default();
+            *self.proc.lock().unwrap() = Some(Process {
+                stdin: Box::new(Asked {
+                    line: Vec::new(),
+                    answer,
+                    replies: replies.clone(),
+                }),
+                stdout: Box::new(BufReader::new(Answers(replies))),
+                control: Box::new(Nobody),
+            });
+        }
+
+        /// Pass for an engine that is set up, on an interpreter that only knows its version.
+        #[cfg(unix)]
+        pub(crate) fn seem_installed(&self) {
+            std::fs::create_dir_all(&self.paths.source_dir).unwrap();
+            std::fs::write(self.paths.lock(), "").unwrap();
+            tests::fake_python(&self.paths.venv_dir, &self.paths.source_dir.join("log"), 12);
+            std::fs::write(self.paths.ready_marker(), self.lock_hash().unwrap()).unwrap();
+            assert!(self.is_ready());
+        }
+    }
+}
+
 // The confining `Sandbox` is a different type per OS (Windows AppContainer / Linux Landlock+seccomp /
 // macOS sandbox-exec) but each exposes the same `staging_dir()` the shared input-staging path needs;
 // alias it so the manager field and `maybe_stage_input` are written once.
@@ -5169,7 +5254,7 @@ pub(crate) mod tests {
     /// lay them out (openTSNE's dist-info is lower-case, and scikit-learn imports as `sklearn`).
     /// Anything else (an install) only logs.
     #[cfg(unix)]
-    fn fake_python(venv: &Path, log: &Path, minor: u32) {
+    pub(super) fn fake_python(venv: &Path, log: &Path, minor: u32) {
         use std::os::unix::fs::PermissionsExt;
         let py = venv.join("bin").join("python");
         std::fs::create_dir_all(py.parent().unwrap()).unwrap();

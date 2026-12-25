@@ -5,6 +5,7 @@ import { invoke as tauriInvoke, Channel } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
 import { pushLanding } from "./documentFeed";
+import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
   FollowOutcome,
   LocationReason,
@@ -218,6 +219,7 @@ import type {
   ProtonCliStatus,
   ProtonConnStatus,
   SignInPage,
+  SizedVault,
   StoredWhere,
   ReviewDecision,
   RetagEvent,
@@ -302,6 +304,29 @@ function isVaultFaultShaped(e: unknown): e is VaultFault {
   return typeof f.code === "string" && typeof f.op === "string" && typeof f.message === "string";
 }
 
+/** What may still be sent while the vault is changing: these touch no store, and something waits for
+ *  each (the cover, the frozen-page watchdog, a frame's last save before PM quits, who closes PM anyway, a
+ *  quit that ends without the page if it isn't answered in time). */
+const NEEDS_NO_VAULT = new Set([
+  "vault_change_status",
+  "mods_heartbeat",
+  "mod_frame_flushed",
+  "quit_during_change",
+  "set_unsaved_text",
+  "answer_quit",
+]);
+
+/** Questions Local AI asks on a timer, every second at the quickest, and never with arguments. While the
+ *  vault is changing one of each waits and answers for all that come after it: a change can take
+ *  minutes, and they would all go out at once at the end. */
+const ASKED_ON_A_TIMER = new Set([
+  "local_llm_status",
+  "list_local_llm_models",
+  "active_local_pull",
+  "active_local_test",
+]);
+const askedAlready = new Map<string, Promise<unknown>>();
+
 /** The one invoke used by every wrapper below: passes results and string rejections
  *  through untouched, and normalizes the single structured rejection shape into a
  *  `VaultError` — so no caller can ever see `[object Object]`, and no vault-path command
@@ -310,8 +335,27 @@ function isVaultFaultShaped(e: unknown): e is VaultFault {
  *  It is also where a successful settings write announces itself, for that same reason: the
  *  Settings footer's "Saved ✓" is fed from here rather than from a list of wrappers someone has to
  *  remember to extend (see lib/settingsSaved.ts). Only on success — a rejected write must never
- *  claim to have saved — and never for a `Channel`-streaming command, none of which are settings. */
+ *  claim to have saved — and never for a `Channel`-streaming command, none of which are settings.
+ *
+ *  And it holds everything back while PM changes the vault's key or place (see lib/vaultChange.ts). */
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const still = NEEDS_NO_VAULT.has(cmd) ? null : vaultStill();
+  if (still && ASKED_ON_A_TIMER.has(cmd)) {
+    let asked = askedAlready.get(cmd);
+    if (!asked) {
+      asked = still.then(() => {
+        askedAlready.delete(cmd);
+        return send<T>(cmd);
+      });
+      askedAlready.set(cmd, asked);
+    }
+    return asked as Promise<T>;
+  }
+  if (still) await still;
+  return send<T>(cmd, args);
+}
+
+async function send<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   try {
     const out = await tauriInvoke<T>(cmd, args);
     if (isSettingWrite(cmd)) announceSettingSaved();
@@ -596,6 +640,11 @@ export const vaultStatus = () => invoke<VaultStatus>("vault_status");
  *  rejects with the fresh error if it still can't open. */
 export const retryOpenVault = () => invoke<void>("retry_open_vault");
 
+/** Look through a vault that says it is part-way through a change, with its passphrase, and let it be
+ *  opened again if it is whole (then `retryOpenVault`). Rejects, with nothing changed, when it isn't. */
+export const checkHalfChangedVault = (passphrase: string) =>
+  invoke<void>("check_half_changed_vault", { passphrase });
+
 /** Create a fresh, empty store after PM found `pm.sqlite` missing. Deletes nothing — the
  *  Markdown vault, the metadata and the saved keys are all left in place, so a recovered
  *  store can still be restored over the top and a Rebuild can reconstruct the index from
@@ -646,6 +695,16 @@ export const moveVault = async (folder: string) => {
   return invoke<VaultOpOutcome>("move_vault", { folder });
 };
 
+/** Whether PM is changing the vault's key or place right now, or stopped half-way. Answered during one. */
+export const vaultChangeStatus = () => invoke<VaultChange>("vault_change_status");
+
+/** Close PM in the middle of a change, which it was going to finish first. The next launch undoes it. */
+export const quitDuringChange = () => invoke<void>("quit_during_change");
+
+/** Subscribe to `vault://change`: one began, or ended, and how. */
+export const onVaultChange = (handler: (status: VaultChange) => void): Promise<UnlistenFn> =>
+  listen<VaultChange>("vault://change", (e) => handler(e.payload));
+
 /** Unlock the current passphrase vault for this session and cache the key on this
  *  profile, so the next launch is silent. */
 export const unlockVault = (passphrase: string) => invoke<void>("unlock_vault", { passphrase });
@@ -656,7 +715,8 @@ export const scorePassphrase = (passphrase: string) =>
   invoke<PassphraseScore>("score_passphrase", { passphrase });
 
 /** Subscribe to the non-blocking warning emitted when a vault's metadata was repaired on open (M-3):
- *  a silently-downgraded encryption policy that PM forced back on, or a failed integrity check. */
+ *  a silently-downgraded encryption policy that PM forced back on, or a failed integrity check. Also when
+ *  another account asks for a shared vault with a PM that is too old to open it. */
 export const onVaultMetaWarning = (handler: (message: string) => void): Promise<UnlistenFn> =>
   listen<string>("vault://meta-warning", (e) => handler(e.payload));
 
@@ -690,6 +750,12 @@ export const detachFromSharedVault = async () => {
   await suspendModFrames("vault");
   return invoke<void>("detach_from_shared_vault");
 };
+
+/** Give up on a vault that a change was stopped in and that PM can't put right (`change_unfinished`), and go
+ *  to a vault of this account's own. Deletes nothing: the vault stays as it is, the copy from before the
+ *  change is kept until the person deletes it, and the next `vaultStatus` says in `notice` where both are. No
+ *  store is open then, so there are no mods to ask. Callers confirm first. */
+export const leaveVaultKeepCopy = () => invoke<void>("leave_vault_keep_copy");
 
 /** Owner-side repair for a vault folder the OS is refusing (`fault.code === "denied"`):
  *  re-grant this account, restore the intended lockdown, and reopen the session. Works
@@ -742,6 +808,9 @@ export const continueHere = () => invoke<void>("continue_here");
  *  "may not have saved its last change" warning before calling. */
 export const forceTakeVault = () => invoke<void>("force_take_vault");
 
+/** "Stop waiting", after "Continue here": the vault stays where it is, and isn't asked for any more. */
+export const stopWaitingForVault = () => invoke<void>("stop_waiting_for_vault");
+
 /** The reason this instance was curtained: it found another writer on open
  *  ("other-active"), or it handed the baton over on request ("handed-off"). */
 export interface VaultCurtainEvent {
@@ -753,7 +822,8 @@ export interface VaultCurtainEvent {
 export const onVaultCurtain = (handler: (e: VaultCurtainEvent) => void): Promise<UnlistenFn> =>
   listen<VaultCurtainEvent>("vault://curtain", (e) => handler(e.payload));
 
-/** Subscribe to the acquired event (this instance became the active writer; lift curtain). */
+/** Subscribe to the acquired event (this instance took the vault over; lift the curtain). The store can
+ *  still be closed: the passphrase may have been changed meanwhile, so read `vaultStatus()` first. */
 export const onVaultAcquired = (handler: () => void): Promise<UnlistenFn> =>
   listen("vault://acquired", () => handler());
 
@@ -2637,16 +2707,31 @@ export const exportAllData = (destPath: string) => invoke<void>("export_all_data
 export const wipePmData = (selection: WipeSelection) =>
   invoke<WipeReport>("wipe_pm_data", { selection });
 
+/** Rejects with the reason when `wipePmData` would refuse right now. Asked before the page clears its
+ *  own preferences, which can't be undone. */
+export const checkWipe = (selection: WipeSelection) => invoke<void>("check_wipe", { selection });
+
 /** Run an OS user-presence check (Windows Hello / Touch ID) as the penultimate gate of the wipe
  *  ladder. `true` on success, `false` on cancel/failure, and it rejects when the verifier can't run
  *  at all (the caller treats that like a cancel). No session side effect. */
 export const confirmWipeIdentity = () => invoke<boolean>("confirm_wipe_identity");
 
 /** Recover from a bricked boot (the store is present but its key was lost, so it fails to open with
- *  "wrong key or corrupt file"): delete the unreadable store + metadata so the next launch starts a
- *  clean, empty vault. Only permitted while a boot open-error is actually carried; keychain secrets
- *  (API keys, etc.) are left intact. The caller relaunches the app afterwards. */
+ *  "wrong key or corrupt file"): put the whole vault aside in a folder of its own, and open a new, empty
+ *  one. Deletes nothing, and if the vault can't be moved it is where it was and there is no new one. Only
+ *  permitted while a boot open-error is actually carried; keychain secrets (API keys, etc.) are left
+ *  intact. The next `vaultStatus` says in `fresh_start` where the old vault is. */
 export const resetAfterOpenError = () => invoke<void>("reset_after_open_error");
+
+/** The old vaults and copies that PM keeps until they are deleted here, the newest first, measured. */
+export const listOldVaults = () => invoke<SizedVault[]>("list_old_vaults");
+
+/** Show one of them in the file manager. */
+export const showOldVault = (id: string) => invoke<void>("show_old_vault", { id });
+
+/** Delete one of them for good, with the key that was kept for it. Refused, with nothing deleted, while it
+ *  is in use or PM may still need it to put a vault right. Callers ask first. */
+export const deleteOldVault = (id: string) => invoke<void>("delete_old_vault", { id });
 
 /** After a full "remove PM completely" wipe, launch the Windows uninstaller (which also removes the
  *  leftover data + WebView2 folders) so nothing of PM remains, then the caller exits. Rejects on

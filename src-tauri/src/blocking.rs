@@ -36,7 +36,7 @@ where
     T: Send + 'static,
     F: FnOnce() -> Result<T> + Send + 'static,
 {
-    tokio::task::spawn_blocking(f)
+    crate::vault::hold::spawn_blocking(f)
         .await
         .map_err(|e| Error::Other(format!("{label} task panicked: {e}")))?
 }
@@ -53,7 +53,7 @@ where
     T: Send + 'static,
     F: FnOnce() -> Result<T> + Send + 'static,
 {
-    tokio::task::spawn_blocking(f)
+    crate::vault::hold::spawn_blocking(f)
         .await
         .map_err(|e| Error::Other(format!("{label} task panicked: {e}")))
 }

@@ -48,6 +48,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{Error, Result};
+use crate::vault::hold::spawn_blocking;
 use crate::{connector_sync, db, index_only, ingest, AppState};
 
 /// The `connector_sources.provider` / `.service` for a tracked local folder (the pair the v14 schema
@@ -1912,7 +1913,7 @@ async fn on_blocking_pool<T: Send + 'static>(
     f: impl FnOnce(&AppState) -> Result<T> + Send + 'static,
 ) -> Result<T> {
     let app = app.clone();
-    tokio::task::spawn_blocking(move || f(app.state::<AppState>().inner()))
+    spawn_blocking(move || f(app.state::<AppState>().inner()))
         .await
         .map_err(|e| Error::Other(format!("local folder task panicked: {e}")))?
 }
@@ -2057,9 +2058,9 @@ fn emit_local_run_finished(app: &AppHandle) {
 
 /// True if the running local-folder sync has been asked to stop.
 fn local_sync_cancelled(app: &AppHandle) -> bool {
-    app.state::<AppState>()
-        .local_sync_cancel
-        .load(Ordering::SeqCst)
+    let state = app.state::<AppState>();
+    // A pass whose vault has gone has nothing to do any more either.
+    state.local_sync_cancel.load(Ordering::SeqCst) || state.check_begun_here().is_err()
 }
 
 /// Record a local file that couldn't be indexed, up to the shared report cap.
@@ -2583,7 +2584,7 @@ async fn reconcile_present_file(
         let facts = local_facts_for_refresh(file, None);
         let app2 = app.clone();
         let source_id = file.source_id.clone();
-        tokio::task::spawn_blocking(move || -> Result<()> {
+        spawn_blocking(move || -> Result<()> {
             let state = app2.state::<AppState>();
             let conn = state.conn()?;
             let now = ingest::iso_now(&conn)?;
@@ -2911,11 +2912,9 @@ async fn apply_local_actions_off_lock(
     fetched: Option<index_only::PointerInput>,
 ) -> Result<bool> {
     let app2 = app.clone();
-    tokio::task::spawn_blocking(move || {
-        connector_sync::apply_connector_actions(&app2, &actions, fetched)
-    })
-    .await
-    .map_err(|e| Error::Other(format!("local apply task panicked: {e}")))?
+    spawn_blocking(move || connector_sync::apply_connector_actions(&app2, &actions, fetched))
+        .await
+        .map_err(|e| Error::Other(format!("local apply task panicked: {e}")))?
 }
 
 // --- the live filesystem watcher (board card 6, PR2) -----------------------
@@ -3147,7 +3146,9 @@ pub fn spawn_local_watcher(app: AppHandle) {
             let Some((handed_over, res)) = next else {
                 return;
             };
-            process_local_watch_batch(&app, handed_over, res, &mut owed, &presence).await;
+            // The folders are looked up when the batch begins, and are of the vault that is open then.
+            let batch = process_local_watch_batch(&app, handed_over, res, &mut owed, &presence);
+            app.state::<AppState>().in_one_vault(batch).await;
             // Quiet is counted from the END of the batch, so batches that queued while it was applied
             // are taken before any walk starts.
             last_batch = Instant::now();
@@ -6584,7 +6585,7 @@ mod tests {
         let _held = hold(&path);
         save_by_replace(&path, "notes.txt.tmp", "Revised. Invented.\n");
         let file = arriving(&folder, &path);
-        state.ingest_busy.store(true, Ordering::SeqCst);
+        state.pretend_to_rebuild(true);
         let (mut presence, walks) = counted();
         let arrival = plan_arrival(&state, &folder, &file, Instant::now(), &mut presence).unwrap();
         assert!(matches!(arrival, Arrival::Deferred), "{arrival:?}");
@@ -6600,7 +6601,7 @@ mod tests {
         assert!(w.plan.skip.contains(&file.source_id) && w.plan.sweep.is_empty());
         assert!(w.plan.owes_a_walk(), "owed a walk once the Rebuild ends");
         assert_eq!(id_of(&state, doc), old);
-        state.ingest_busy.store(false, Ordering::SeqCst);
+        state.pretend_to_rebuild(false);
         let arrival = plan_arrival(&state, &folder, &file, Instant::now(), &mut presence).unwrap();
         assert!(matches!(arrival, Arrival::Adopted(_)), "{arrival:?}");
     }
@@ -6616,7 +6617,7 @@ mod tests {
         let _held = hold(&path);
         save_by_replace(&path, "notes.txt.tmp", "Revised. Invented.\n");
         let mut presence = Presence::with_walker(Box::new(move |root, exclude| {
-            state.ingest_busy.store(true, Ordering::SeqCst);
+            state.pretend_to_rebuild(true);
             walk(root, exclude)
         }));
         let file = arriving(&folder, &path);
@@ -6705,7 +6706,7 @@ mod tests {
         let folder = folder_at(tracked.path());
         let _held = hold(&path);
         save_by_replace(&path, "notes.txt.tmp", "Revised. Invented.\n");
-        state.ingest_busy.store(true, Ordering::SeqCst);
+        state.pretend_to_rebuild(true);
         let (mut presence, _) = counted();
         let (first, missing) =
             plan_removal(&state, &folder, &path, Instant::now(), &mut presence).unwrap();

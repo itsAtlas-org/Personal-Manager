@@ -25,6 +25,7 @@ const uninstallMod = vi.fn<(id: string, also: boolean) => Promise<ModUninstalled
 
 vi.mock("../lib/ipc", () => ({
   listStorageComponents: () => listStorageComponents(),
+  listOldVaults: () => Promise.resolve([]),
   removeStorageComponent: () => Promise.resolve(),
   installOptionalOcr: () => Promise.resolve(),
   onOcrInstall: () => Promise.resolve(() => {}),

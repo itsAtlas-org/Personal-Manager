@@ -16,7 +16,15 @@ export {
 } from "./Callout";
 // The one tone→recipe map, shared by Callout, Button's danger variant and dialog chrome. Import it
 // rather than writing a ratio anywhere else.
-export { TONE_TOKEN, TONE_TEXT_TOKEN, TONE_MIX, toneMix, toneSurface, type Tone } from "./tone";
+export {
+  TONE_TOKEN,
+  TONE_TEXT_TOKEN,
+  TONE_MIX,
+  tintedBadge,
+  toneMix,
+  toneSurface,
+  type Tone,
+} from "./tone";
 export { IconButton, type IconButtonProps, type IconButtonVariant } from "./IconButton";
 // "Copy link" beside anything that opens a page in the browser, for when it belongs in another one.
 export { CopyLinkButton, type CopyLinkButtonProps } from "./CopyLinkButton";

@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// A question from the Focus box goes to a chat of its own without passing the send queue. What is typed
+// in that chat while its answer arrives has to wait for it all the same: Rust would delete the question
+// for having no answer yet (lib/chatAnswering). Over App itself, as it is App that tells the two apart.
+
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const m = vi.hoisted(() => ({
+  asked: [] as { convId: number; text: string; finish: () => void }[],
+  nextId: 7,
+}));
+
+vi.mock("./lib/ipc", async (importOriginal) => {
+  const real = await importOriginal<Record<string, unknown>>();
+  const stub = Object.fromEntries(
+    Object.keys(real).map((k) => [
+      k,
+      k.startsWith("on")
+        ? () => Promise.resolve(() => {})
+        : () => Promise.resolve(/^(list|get.*s$)/.test(k) ? [] : null),
+    ]),
+  );
+  return {
+    ...stub,
+    aiProviderStatus: async () => ({
+      onboarding_done: true,
+      has_cloud_key: true,
+      local_configured: false,
+    }),
+    getSettings: async () => null,
+    routeFocusInput: async (text: string) => ({ kind: "ask", text }),
+    createConversation: async () => ({ id: m.nextId++, title: "", project: null }),
+    sendMessage: (convId: number, text: string) =>
+      new Promise<void>((finish) => m.asked.push({ convId, text, finish })),
+  };
+});
+
+import App from "./App";
+import { CapabilityProvider } from "./lib/capabilities";
+import { ThemeProvider, UserTimeProvider } from "./theme";
+
+beforeEach(() => {
+  m.asked = [];
+  m.nextId = 7;
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  render(
+    <ThemeProvider>
+      <UserTimeProvider surface="main">
+        <CapabilityProvider>
+          <App />
+        </CapabilityProvider>
+      </UserTimeProvider>
+    </ThemeProvider>,
+  );
+});
+afterEach(async () => {
+  await act(async () => m.asked.forEach((a) => a.finish()));
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const askFocus = async (text: string) => {
+  const box = await screen.findByPlaceholderText(/^Mark something done/);
+  fireEvent.change(box, { target: { value: text } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Go" })));
+};
+const typeInChat = async (text: string) => {
+  const composer = document.querySelector('[data-help="chat-composer"] textarea')!;
+  fireEvent.change(composer, { target: { value: text } });
+  await act(async () => fireEvent.keyDown(composer, { key: "Enter" }));
+};
+const tab = async (id: string) => {
+  const at = `nav [data-nav-id="${id}"] button`;
+  await vi.waitFor(() => expect(document.querySelector(at)).toBeTruthy());
+  await act(async () => fireEvent.click(document.querySelector(at)!));
+};
+
+describe("a question from the Focus box", () => {
+  it("is answered before what is typed after it is sent", async () => {
+    await askFocus("Which slate for the shed?");
+    await vi.waitFor(() => expect(m.asked).toHaveLength(1));
+    await typeInChat("And how much of it?");
+    expect(m.asked.map((a) => a.text)).toEqual(["Which slate for the shed?"]);
+    expect(document.querySelector('[data-help="chat-queue"]')?.textContent).toContain(
+      "And how much of it?",
+    );
+
+    await act(async () => m.asked[0].finish());
+    await vi.waitFor(() => expect(m.asked).toHaveLength(2));
+    expect(m.asked[1]).toMatchObject({ convId: 7, text: "And how much of it?" });
+  });
+
+  it("goes at once, whatever another chat is waiting for", async () => {
+    await tab("chat");
+    await typeInChat("A slow one");
+    await vi.waitFor(() => expect(m.asked).toHaveLength(1));
+    await tab("focus");
+    await askFocus("Which slate for the shed?");
+    await vi.waitFor(() => expect(m.asked).toHaveLength(2));
+    expect(m.asked.map((a) => a.convId)).toEqual([7, 8]);
+  });
+});

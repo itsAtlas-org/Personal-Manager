@@ -11,7 +11,7 @@
 // click, and a checkbox shown on an OWNED vault teaches every legitimate owner to tick a warning
 // away every time they rotate their own passphrase.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VaultCard } from "./VaultCard";
 import type { VaultStatus } from "../lib/types";
@@ -96,6 +96,10 @@ function status(over: Partial<VaultStatus> = {}): VaultStatus {
     ownership: "joined",
     ownership_transfer: null,
     meta_warning: null,
+    notice: null,
+    change_unfinished: false,
+    copy_mode: null,
+    fresh_start: null,
     ...over,
   };
 }
@@ -128,6 +132,54 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
+
+// The cover over the change takes focus and hands it back while the pressed button is still disabled, so
+// it lands on nothing (or on Settings itself), and the end of the change was said to nobody.
+describe("VaultCard, when a change is over", () => {
+  /** Press Change passphrase, lose focus as the cover does, and let the change end. */
+  async function change(end: () => Promise<{ warnings: never[] }>) {
+    vaultStatus.mockResolvedValue(status({ ownership: "owned", is_owner: true }));
+    const button = await openChangePanel();
+    let finish = () => {};
+    changeVaultPassphrase.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (finish = resolve));
+      return end();
+    });
+    button.focus();
+    fireEvent.click(button);
+    expect(disabled(button)).toBe(true);
+    button.blur();
+    return { button, finish: () => act(async () => finish()) };
+  }
+
+  it("says so in a status line that was there all along, with focus back in the card", async () => {
+    const { finish } = await change(async () => ({ warnings: [] }));
+    const line = screen.getAllByRole("status").find((e) => e.textContent === "")!;
+    await finish();
+    expect(line.textContent).toBe("Passphrase changed.");
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /share this vault with other accounts/i }),
+    );
+  });
+
+  it("says why it failed in an alert that breaks between words, with focus on the button", async () => {
+    const why = "io error: Permission denied. Anything you do before then will be undone.";
+    const { button, finish } = await change(() => Promise.reject(why));
+    await finish();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe(why);
+    expect(alert.className).toContain("break-words");
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("leaves focus the person has put somewhere since", async () => {
+    const { finish } = await change(() => Promise.reject("no"));
+    const other = screen.getByPlaceholderText("New passphrase");
+    other.focus();
+    await finish();
+    expect(document.activeElement).toBe(other);
+  });
+});
 
 describe("VaultCard — the vault owner gate", () => {
   it("starts with sharing folded away", async () => {

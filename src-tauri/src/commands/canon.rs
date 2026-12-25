@@ -828,6 +828,15 @@ pub async fn propose_project_metadata(
     names: Option<Vec<String>>,
     on_event: Channel<ProjectProposalEvent>,
 ) -> Result<()> {
+    let propose = propose_for_projects(app.clone(), names, on_event);
+    app.state::<AppState>().in_one_vault(propose).await
+}
+
+async fn propose_for_projects(
+    app: AppHandle,
+    names: Option<Vec<String>>,
+    on_event: Channel<ProjectProposalEvent>,
+) -> Result<()> {
     let Some(mut plan) = llm_gateway::resolve_plan(&app, Role::Background)? else {
         return Err(Error::Other(llm_gateway::no_provider_message_for(
             &app,

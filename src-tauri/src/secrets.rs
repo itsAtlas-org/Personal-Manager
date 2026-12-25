@@ -525,6 +525,14 @@ fn cache() -> MutexGuard<'static, SecretCache> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Keep the rest of this test run away from the real keychain: what is saved from here on is in the cache
+/// alone. The cache is the whole run's, so a test uses names of its own. Not on Windows, where PM writes to
+/// the real one by itself (`wincred`).
+#[cfg(all(test, not(windows)))]
+pub(crate) fn pretend_keychain() {
+    keyring::set_default_credential_builder(keyring::mock::default_credential_builder());
+}
+
 fn get(name: &str) -> Result<Option<String>> {
     cache().get(name)
 }
@@ -1019,18 +1027,30 @@ fn without_id(ids: &[String], vault_id: &str) -> Vec<String> {
 /// adopt, because the cost of a miss is one extra passphrase prompt, while the cost of a hard
 /// error here is a vault the user can't open at all.
 fn remember_vault_id(vault_id: &str, present: bool) {
-    let ids = cached_vault_ids();
+    // A statement of its own, or the cache would stay locked for `set`.
+    let read = cache().get_known(VAULT_KEY_IDS, BUNDLED);
+    let Some(next) = next_ids(read, vault_id, present) else {
+        return;
+    };
+    if let Ok(json) = serde_json::to_string(&next) {
+        let _ = set(VAULT_KEY_IDS, &json);
+    }
+}
+
+/// What the registry should say next, or `None` to leave it alone. A list that couldn't be `read` isn't an
+/// empty one: writing over it would lose the name of every other key, and a key that was kept for a folder
+/// is found by nothing else. Pure.
+fn next_ids(read: Result<Option<String>>, vault_id: &str, present: bool) -> Option<Vec<String>> {
+    let raw = read.ok()?;
+    let ids: Vec<String> = raw
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
     let next = if present {
         with_id(&ids, vault_id)
     } else {
         without_id(&ids, vault_id)
     };
-    if next == ids {
-        return;
-    }
-    if let Ok(json) = serde_json::to_string(&next) {
-        let _ = set(VAULT_KEY_IDS, &json);
-    }
+    (next != ids).then_some(next)
 }
 
 /// This profile's cached derived key for a shareable vault, if it has unlocked it before.
@@ -1063,6 +1083,101 @@ pub fn clear_cached_vault_key(vault_id: &str) -> Result<()> {
 /// degrades to the old behaviour rather than skipping the current vault.
 pub fn known_cached_vault_ids() -> Vec<String> {
     cached_vault_ids()
+}
+
+// --- The key of a vault that is put aside (`vault::kept`, `vault::old`) ---
+//
+// Putting a vault aside touches no key. One that opens with this account's device key goes on doing so,
+// since the next vault uses the same; any other has its key under its id. But there it isn't safe: a
+// backup of the same vault that is restored later brings the id back and writes its own key over it, and
+// making that one private clears it. So such a key is kept a second time, for the folder, and goes with
+// the folder. Not for a vault with a passphrase, which opens with that (`vault::old::keep_their_keys`).
+
+/// What the second one is kept under: an id in the registry like any other, so that a wipe can name it.
+fn kept_id(vault_id: &str, folder: &str) -> String {
+    format!("{vault_id}::{folder}")
+}
+
+/// Which of `ids` were kept for `folder`. Pure.
+fn kept_for_folder(ids: &[String], folder: &str) -> Vec<String> {
+    let is_for = |id: &&String| id.rsplit_once("::").is_some_and(|(_, of)| of == folder);
+    ids.iter().filter(is_for).cloned().collect()
+}
+
+/// Which of `ids` hold a key that the vault `vault_id` had. Pure.
+fn kept_of_vault(ids: &[String], vault_id: &str) -> Vec<String> {
+    let beginning = kept_id(vault_id, "");
+    let is_of = |id: &&String| id.starts_with(&beginning);
+    ids.iter().filter(is_of).cloned().collect()
+}
+
+/// The registry, for who can't go by "none" when the keychain doesn't say.
+fn vault_ids_for_sure() -> Result<Vec<String>> {
+    let Some(raw) = cache().get_known(VAULT_KEY_IDS, BUNDLED)? else {
+        return Ok(Vec::new());
+    };
+    serde_json::from_str(&raw)
+        .map_err(|e| Error::Other(format!("PM's list of saved vault keys is unreadable: {e}")))
+}
+
+/// Keep `key` under `id`, which is no vault's own. The registry first: a key that isn't in it would
+/// outlive "Remove PM data".
+fn keep_under(id: &str, key: &str) -> Result<()> {
+    let ids = with_id(&vault_ids_for_sure()?, id);
+    let json = serde_json::to_string(&ids)
+        .map_err(|e| Error::Other(format!("could not encode the saved vault keys: {e}")))?;
+    set(VAULT_KEY_IDS, &json)?;
+    set(&vault_key_entry(id), key)
+}
+
+/// Keep the key of the vault `vault_id` for the `folder` it was put in, if it has one of its own and that
+/// hasn't been done.
+pub fn keep_vault_key_for(vault_id: &str, folder: &str) -> Result<()> {
+    let id = kept_id(vault_id, folder);
+    if get(&vault_key_entry(&id))?.is_some() {
+        return Ok(());
+    }
+    // A statement of its own: as what a `match` looks at, the cache would stay locked in its arms.
+    let its_own = cache().get_known(&vault_key_entry(vault_id), BUNDLED)?;
+    match its_own.map(Zeroizing::new) {
+        Some(key) => keep_under(&id, &key),
+        None => Ok(()),
+    }
+}
+
+/// Forget what was kept for `folder`, whose files are being deleted.
+pub fn forget_vault_key_for(folder: &str) -> Result<()> {
+    for id in kept_for_folder(&vault_ids_for_sure()?, folder) {
+        cache().delete_known(&vault_key_entry(&id), BUNDLED)?;
+        remember_vault_id(&id, false);
+    }
+    Ok(())
+}
+
+/// The keys that were kept for folders the vault `vault_id` was put in.
+pub fn kept_vault_keys(vault_id: &str) -> Vec<Secret> {
+    kept_of_vault(&cached_vault_ids(), vault_id)
+        .iter()
+        .filter_map(|id| get(&vault_key_entry(id)).ok().flatten())
+        .map(Secret::from)
+        .collect()
+}
+
+/// The vault `vault_id` is back in its place and opens with `key`, one of those: it is the vault's own
+/// again. What is there instead by now can be the only key of another copy of it, so that is kept too.
+pub fn go_back_to_vault_key(vault_id: &str, key: &Secret) -> Result<()> {
+    let there = cache().get_known(&vault_key_entry(vault_id), BUNDLED)?;
+    if let Some(other) = there.map(Zeroizing::new) {
+        let is_kept = |kept: &Secret| kept.expose() == other.as_str();
+        if !kept_vault_keys(vault_id).iter().any(is_kept) {
+            let ids = vault_ids_for_sure()?;
+            let free = (1u32..).map(|n| kept_id(vault_id, &n.to_string()));
+            if let Some(id) = free.into_iter().find(|id| !ids.contains(id)) {
+                keep_under(&id, &other)?;
+            }
+        }
+    }
+    set_cached_vault_key(vault_id, key.expose())
 }
 
 // --- Full keychain teardown ("Remove PM data" → OS keychain, spec §6/§8.7) ---
@@ -1339,6 +1454,97 @@ mod tests {
             "removing an absent id is a no-op"
         );
         assert!(without_id(&without_id(&ids, "v1"), "v2").is_empty());
+    }
+
+    /// A keychain that didn't answer once must not cost the names of the other keys.
+    #[test]
+    fn a_registry_that_could_not_be_read_is_not_written_over() {
+        let refused = || Err(Error::Other("the keychain is shut".into()));
+        assert_eq!(next_ids(refused(), "v2", true), None);
+        assert_eq!(next_ids(refused(), "v2", false), None);
+        let ids = |names: &[&str]| Some(names.iter().map(|n| n.to_string()).collect::<Vec<_>>());
+        let read = || Ok(Some(r#"["v1"]"#.to_string()));
+        assert_eq!(next_ids(read(), "v2", true), ids(&["v1", "v2"]));
+        assert_eq!(next_ids(read(), "v1", false), ids(&[]));
+        assert_eq!(next_ids(read(), "v1", true), None, "it says so already");
+        assert_eq!(next_ids(Ok(None), "v1", true), ids(&["v1"]));
+        // One that makes no sense says nothing, so there is nothing in it to lose.
+        assert_eq!(next_ids(Ok(Some("[\"v1".into())), "v2", true), ids(&["v2"]));
+    }
+
+    /// The key of a vault that is put aside is kept for the folder as well, under a name the wipe knows and
+    /// that is found again by the folder (to forget it) and by the vault (to open it).
+    #[test]
+    fn a_key_kept_for_a_folder_is_found_by_the_folder_and_by_the_vault() {
+        let (one, two) = (
+            "vault-put-aside-2026-12-24-1",
+            "vault-copy-kept-2026-12-24-1",
+        );
+        let mut ids = vec!["v1".to_string(), "v2".to_string()];
+        for (vault, folder) in [("v1", one), ("v2", two), ("v1", "1")] {
+            ids = with_id(&ids, &kept_id(vault, folder));
+        }
+        assert_eq!(kept_for_folder(&ids, one), [format!("v1::{one}")]);
+        assert_eq!(kept_for_folder(&ids, two), [format!("v2::{two}")]);
+        assert!(kept_for_folder(&ids, "v1").is_empty(), "a vault's own key");
+        assert_eq!(
+            kept_of_vault(&ids, "v1"),
+            ["v1::1".to_string(), format!("v1::{one}")]
+        );
+        assert!(kept_of_vault(&ids, "v").is_empty());
+        let wiped = all_secret_keys(&[], &[], &ids);
+        for id in &ids {
+            assert!(wiped.contains(&format!("vault_key::{id}")), "{id}");
+        }
+    }
+
+    /// The same through the cache, in the order it can happen: kept for the folder, another key under the
+    /// vault's id, its own again, and forgotten with the folder. There is an end to the wait because the
+    /// cache's lock can't be taken twice: a step that does waits for itself.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_key_is_kept_for_a_folder_used_again_and_forgotten() {
+        pretend_keychain();
+        let (done, end) = std::sync::mpsc::channel();
+        let steps = std::thread::spawn(move || {
+            let (vault, folder) = ("a-vault-of-this-test", "vault-put-aside-2026-12-24-1");
+            let (its_own, another) = ("22".repeat(32), "33".repeat(32));
+            let under_its_id = || get_cached_vault_key(vault).unwrap().unwrap();
+            let kept = || -> Vec<String> {
+                let keys = kept_vault_keys(vault);
+                keys.iter().map(|key| key.expose().to_owned()).collect()
+            };
+            keep_vault_key_for(vault, folder).unwrap();
+            assert!(kept().is_empty(), "it opens with the device key");
+
+            set_cached_vault_key(vault, &its_own).unwrap();
+            keep_vault_key_for(vault, folder).unwrap();
+            assert_eq!(kept(), [&*its_own]);
+            assert_eq!(under_its_id().expose(), its_own, "and it stays there");
+
+            set_cached_vault_key(vault, &another).unwrap();
+            keep_vault_key_for(vault, folder).unwrap();
+            assert_eq!(kept(), [&*its_own], "the first is the folder's");
+
+            go_back_to_vault_key(vault, &Secret::from(its_own.as_str())).unwrap();
+            assert_eq!(under_its_id().expose(), its_own);
+            assert!(kept().contains(&another), "a copy may need that one");
+
+            forget_vault_key_for(folder).unwrap();
+            assert_eq!(kept(), [another]);
+            assert!(!cached_vault_ids().iter().any(|id| id.contains(folder)));
+            assert_eq!(under_its_id().expose(), its_own, "not the folder's to take");
+            let _ = done.send(());
+        });
+        let waited = end.recv_timeout(std::time::Duration::from_secs(60));
+        assert_ne!(
+            waited,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+            "a step waits for the cache's lock while it has it"
+        );
+        if let Err(panic) = steps.join() {
+            std::panic::resume_unwind(panic);
+        }
     }
 
     #[test]

@@ -11,7 +11,7 @@
 // can be opened from another account folder isolation no longer protects the notes. The
 // plaintext export is always offered — the promise that the user is never locked in.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   adoptSharedVault,
@@ -77,11 +77,30 @@ export function VaultCard() {
   // weak — a scoring hiccup (null) never soft-locks the button; the backend floor is the real gate.
   const strongEnough = passScore?.acceptable !== false;
 
-  /** Run a backend transition, then reset the form and reload status. */
-  async function run(action: () => Promise<unknown>, success: string) {
+  const card = useRef<HTMLDivElement>(null);
+  const pressed = useRef<HTMLElement | null>(null);
+  function start() {
+    pressed.current = document.activeElement as HTMLElement | null;
     setBusy(true);
     setError(null);
     setMsg(null);
+  }
+  // The cover over a change (VaultChangeCover) hands focus back before the answer is in, while the
+  // button that began it is still disabled. So once the answer shows, focus goes to that button, or to
+  // the first of this card if the form has closed, unless it is on another control by now.
+  useEffect(() => {
+    const from = pressed.current;
+    if (busy || !from || !card.current) return;
+    pressed.current = null;
+    if (document.activeElement && !document.activeElement.contains(card.current)) return;
+    from.focus();
+    if (document.activeElement !== from)
+      card.current.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+  }, [busy]);
+
+  /** Run a backend transition, then reset the form and reload status. */
+  async function run(action: () => Promise<unknown>, success: string) {
+    start();
     try {
       await action();
       setMsg(success);
@@ -109,8 +128,7 @@ export function VaultCard() {
    *  pattern as the backup-restore switch). The previous vault stays on disk, set aside. */
   async function adopt() {
     if (!adoptFolder) return;
-    setBusy(true);
-    setError(null);
+    start();
     try {
       await adoptSharedVault(adoptFolder, pass);
       // Explain what stays personal (own key + sign-ins) on the Connectors tab after the reload,
@@ -127,8 +145,7 @@ export function VaultCard() {
   /** Delete the shared vault for everyone, then reload the whole webview onto the local
    *  vault this account switched to (the same store-swap reload as adopt/detach). */
   async function deleteShared() {
-    setBusy(true);
-    setError(null);
+    start();
     try {
       await deleteSharedVault();
       window.location.reload();
@@ -141,8 +158,7 @@ export function VaultCard() {
   /** Leave the shared vault and reopen the one set aside at join time (or a fresh, empty one) —
    *  the non-destructive way out for a joiner, and what "Make private" is refused in favour of. */
   async function detach() {
-    setBusy(true);
-    setError(null);
+    start();
     try {
       await detachFromSharedVault();
       window.location.reload();
@@ -160,7 +176,7 @@ export function VaultCard() {
   const joined = status?.ownership === "joined";
 
   return (
-    <div className="mt-4" data-help="settings-vault">
+    <div ref={card} className="mt-4" data-help="settings-vault">
       {/* No heading and no rule of its own since #712: this card now sits INSIDE the one "Your
           data" section, whose heading already names the folder these controls act on, and a second
           heading here is what made one subject read as two. The status line stays — it is a state
@@ -565,8 +581,15 @@ export function VaultCard() {
         </div>
       </Collapsible>
 
-      {error && <p className="mt-2 break-all text-xs text-st-due">{error}</p>}
-      {msg && <p className="mt-2 break-all text-xs text-ink4">{msg}</p>}
+      {error && (
+        <p role="alert" className="mt-2 break-words text-xs text-st-due">
+          {error}
+        </p>
+      )}
+      {/* Always in the page, so that a screen reader hears it fill. */}
+      <p role="status" className={msg ? "mt-2 break-words text-xs text-ink4" : undefined}>
+        {msg}
+      </p>
 
       <ShareVaultWizard
         open={wizardOpen}

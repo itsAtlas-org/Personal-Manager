@@ -77,15 +77,14 @@ pub fn load(data_dir: &Path) -> Result<Option<VaultPointer>> {
     }
 }
 
-/// Write the pointer atomically (temp file in the same dir, then rename).
+/// Write the pointer atomically and flush it to disk ([`super::write_atomic`]): it is the commit of a
+/// move, which deletes the old place next.
 pub fn store(data_dir: &Path, pointer: &VaultPointer) -> Result<()> {
     std::fs::create_dir_all(data_dir).map_err(io_at("update PM's vault pointer", data_dir))?;
     let path = pointer_path(data_dir);
     let json = serde_json::to_vec_pretty(pointer)
         .map_err(|e| Error::Other(format!("could not encode {POINTER_FILENAME}: {e}")))?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, &json).map_err(io_at("update PM's vault pointer", &path))?;
-    std::fs::rename(&tmp, &path).map_err(io_at("update PM's vault pointer", &path))?;
+    super::write_atomic(&path, &json).map_err(io_at("update PM's vault pointer", &path))?;
     Ok(())
 }
 

@@ -34,8 +34,8 @@ use crate::people::sources::ForgottenLinks;
 use crate::{briefing, calendar, oauth_loopback, AppState};
 
 use super::calendars::{announce_synced, icloud_answers_again};
-use super::contacts_google::{read_sync_status, store_unchanged};
-use super::shared::require_people_main_window;
+use super::contacts_google::read_sync_status;
+use super::shared::{require_people_main_window, store_unchanged};
 use super::vaults::require_vault_owner;
 
 /// What a link did.

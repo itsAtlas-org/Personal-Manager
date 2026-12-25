@@ -148,7 +148,7 @@ pub fn read_document_body(state: State<'_, AppState>, doc_id: i64) -> Result<Str
         // No local body — the reader shows the offline summary alongside an "Open source" affordance.
         return Ok(stored_summary.unwrap_or_default());
     }
-    let (vault, cipher) = state.markdown_io()?;
+    let (vault, cipher) = state.markdown_io_to_read()?;
     let raw = cipher.read(&vault.join(&vault_path))?;
     let (_fields, body) = ingest::parse_frontmatter(&raw)
         .ok_or_else(|| Error::Other("this document's vault file is missing front-matter".into()))?;
@@ -250,7 +250,7 @@ pub fn read_document_image(state: State<'_, AppState>, doc_id: i64) -> Result<Op
     // Preferred: the encrypted vault copy the user chose to keep.
     if saved == 1 {
         if let Some(rel) = vault_path {
-            let (vault, cipher) = state.markdown_io()?;
+            let (vault, cipher) = state.markdown_io_to_read()?;
             // Degrade, don't fail: a copy that won't decrypt (stranded under a previous passphrase
             // by a pre-v3.19.2 re-key, or simply missing) must fall through to the original and the
             // OCR body — the same outcome as never having saved one. Erroring here instead took the
@@ -389,7 +389,7 @@ fn reveal_failed(app: &str, kind: std::io::ErrorKind) -> Error {
 /// Reveal a local file in the OS file manager, SELECTING it (not opening it — that would launch the
 /// file's default app). The path is validated to exist and passed as a single non-shell argument, so a
 /// stored path can't inject further arguments. Local-only; the http(s) guard covers web links elsewhere.
-fn reveal_in_file_manager(path: &str) -> Result<()> {
+pub(crate) fn reveal_in_file_manager(path: &str) -> Result<()> {
     let p = std::path::Path::new(path);
     if !p.exists() {
         return Err(Error::Other(

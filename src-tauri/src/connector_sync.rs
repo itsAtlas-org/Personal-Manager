@@ -328,16 +328,27 @@ where
         rerun: false,
     };
     let mut result;
+    let mut vault;
     loop {
-        // The crash-resume marker, rewritten per pass. A run can now sweep several targets in turn,
-        // and resuming the one that was actually interrupted beats resuming one that already
-        // finished. Only the pass in flight is durable: the rest of the queue lives in memory, so a
-        // crash still loses what was merely waiting — the same exposure the old single marker had.
-        if let Ok(conn) = st.conn() {
-            let marker = serde_json::to_string(&req.target).unwrap_or_else(|_| "null".to_string());
-            let _ = db::set_setting(&conn, pending_key, &marker);
-        }
-        result = pass(req.clone()).await;
+        // Each pass is of the vault that is open when it begins, and ends with it: what it has listed
+        // belongs to that vault's connections, and the cursor it would move is where that vault got to.
+        // A request that came in since is of the vault that is open now, and is still done.
+        vault = st.store_epoch();
+        result = st
+            .sync_in_one_vault(async {
+                // The crash-resume marker, rewritten per pass. A run can now sweep several targets in
+                // turn, and resuming the one that was actually interrupted beats resuming one that
+                // already finished. Only the pass in flight is durable: the rest of the queue lives in
+                // memory, so a crash still loses what was merely waiting — the same exposure the old
+                // single marker had.
+                if let Ok(conn) = st.conn() {
+                    let marker =
+                        serde_json::to_string(&req.target).unwrap_or_else(|_| "null".to_string());
+                    let _ = db::set_setting(&conn, pending_key, &marker);
+                }
+                pass(req.clone()).await
+            })
+            .await;
         let stopped = cancel.load(Ordering::SeqCst);
         // The guard drains the queue and clears `running` under one lock, so a request landing
         // exactly as we finish isn't lost to a race against clearing `running`.
@@ -352,10 +363,13 @@ where
         }
     }
 
-    // Clean exit (finished or stopped): drop the crash-resume marker so launch doesn't re-run it.
+    // Clean exit (finished or stopped): drop the crash-resume marker so launch doesn't re-run it. Another
+    // vault's marker, if that is open by now, is about a sync of its own.
     {
         if let Ok(conn) = st.conn() {
-            let _ = db::delete_setting(&conn, pending_key);
+            if st.store_epoch() == vault {
+                let _ = db::delete_setting(&conn, pending_key);
+            }
         }
     }
     // The run is over — announce it once, however it ended. Deliberately before the `result` is

@@ -19,8 +19,10 @@ use chacha20poly1305::{Key, KeyInit, XChaCha20Poly1305};
 
 use crate::error::{Error, Result};
 use crate::secret::Secret;
+use crate::vault::hold::VaultMark;
 use crate::vault::kdf;
 use crate::vault::{self, KeyMode, MarkdownEncryption, VaultMeta};
+use crate::AppState;
 
 use super::{bundle, format, manifest, BackupPhase, ProgressReader};
 
@@ -72,8 +74,49 @@ impl Source {
     }
 }
 
-/// Produce the `.pmbackup` at `dest`. `report(phase, fraction)` is called during the
+/// Produce the `.pmbackup` of the open vault at `dest`. `report(phase, fraction)` is called during the
 /// pack; `cancel` aborts between reads. Blocking — call inside `spawn_blocking`.
+///
+/// `since` is the vault as it was before its metadata was read and its store copied
+/// ([`AppState::mark_vault`]). The files are read afterwards, without keeping anybody from changing the
+/// vault, and a key change in between leaves an archive that packs, uploads and restores, and then holds
+/// documents nothing can open. So one that finds a change is thrown away before it takes its name: what
+/// was at `dest` stays there.
+pub(crate) fn pack_open_vault(
+    state: &AppState,
+    since: VaultMark,
+    inputs: PackInputs,
+    dest: &Path,
+    passphrase: &str,
+    report: impl FnMut(BackupPhase, f32),
+    cancel: &AtomicBool,
+) -> Result<()> {
+    let unchanged = || {
+        if state.is_as_marked(since) {
+            Ok(())
+        } else {
+            Err(Error::Other(VAULT_CHANGED.into()))
+        }
+    };
+    unchanged()?;
+    pack_as(
+        inputs,
+        dest,
+        passphrase,
+        report,
+        cancel,
+        format::FORMAT_VERSION,
+        unchanged,
+    )
+    // A file that went missing half-way is the change's doing, not a fault to report.
+    .map_err(|e| unchanged().err().unwrap_or(e))
+}
+
+/// What a backup says when it threw its archive away ([`pack_open_vault`]).
+const VAULT_CHANGED: &str = "Your vault changed while PM was backing it up. Back up again.";
+
+/// [`pack_open_vault`] for files nobody is changing.
+#[cfg(test)]
 pub fn pack(
     inputs: PackInputs,
     dest: &Path,
@@ -88,12 +131,13 @@ pub fn pack(
         report,
         cancel,
         format::FORMAT_VERSION,
+        || Ok(()),
     )
 }
 
-/// [`pack`], writing container version `format_version` (one this build can read back). Only
-/// `pack`, with the current version, and the restore tests, with format 1 to prove a pre-mods
-/// archive still restores, call it.
+/// The pack itself, writing container version `format_version` (one this build can read back; only the
+/// restore tests ask for another, format 1, to prove a pre-mods archive still restores). `finished` is
+/// asked once everything has been read and before the archive takes its name; its refusal discards it.
 pub(super) fn pack_as(
     inputs: PackInputs,
     dest: &Path,
@@ -101,6 +145,7 @@ pub(super) fn pack_as(
     mut report: impl FnMut(BackupPhase, f32),
     cancel: &AtomicBool,
     format_version: u16,
+    finished: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     let sources = enumerate_sources(&inputs)?;
     let total: u64 = sources.iter().map(Source::len).sum();
@@ -189,6 +234,7 @@ pub(super) fn pack_as(
         file.sync_all()?;
     }
 
+    finished()?;
     tmp.persist(dest)
         .map_err(|e| finish_failed(e.error, "could not save the backup file"))?;
     report(BackupPhase::Pack, 1.0);
@@ -474,6 +520,12 @@ mod tests {
             vec![b'x'; 11],
         )
         .unwrap();
+        // An old vault beside it goes into no backup.
+        let old = dir.path().join("vault-put-aside-2026-12-24-1");
+        std::fs::create_dir_all(old.join("vault")).unwrap();
+        for file in [vault::DB_FILENAME, vault::META_FILENAME, "vault/old.md"] {
+            std::fs::write(old.join(file), vec![b'x'; 900]).unwrap();
+        }
         let inputs = PackInputs {
             vault_root: dir.path().to_path_buf(),
             db_snapshot: snap,
@@ -485,8 +537,12 @@ mod tests {
             mods_index: None,
             mods: None,
         };
-        let packed_besides_the_db: u64 = enumerate_sources(&inputs)
-            .unwrap()
+        let packed = enumerate_sources(&inputs).unwrap();
+        assert!(packed.iter().all(|s| match s {
+            Source::File { disk, .. } => !disk.starts_with(&old),
+            Source::Bytes { .. } => true,
+        }));
+        let packed_besides_the_db: u64 = packed
             .iter()
             .filter_map(|s| match s {
                 Source::File { path, len, .. } if path != vault::DB_FILENAME => Some(*len),

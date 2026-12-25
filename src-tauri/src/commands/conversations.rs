@@ -574,9 +574,20 @@ pub fn create_conversation(
 /// writing the new title, it latches `chat_sessions.title_state` to `custom` so the background title pass
 /// (`chat_title`) never overwrites the user's choice. Trims and clamps; a blank title is rejected. Returns
 /// the saved title so the UI can echo exactly what landed.
+///
+/// Async so that waiting for a change of the vault's key never holds the window still.
 #[tauri::command]
-pub fn rename_conversation(
+pub async fn rename_conversation(
     state: State<'_, AppState>,
+    conversation_id: i64,
+    title: String,
+) -> Result<String> {
+    rename(&state, conversation_id, title).await
+}
+
+/// [`rename_conversation`].
+pub(crate) async fn rename(
+    state: &AppState,
     conversation_id: i64,
     title: String,
 ) -> Result<String> {
@@ -586,6 +597,7 @@ pub fn rename_conversation(
             "A conversation title can't be empty.".into(),
         ));
     }
+    let _hold = state.hold_vault_async().await?;
     {
         let conn = state.conn()?;
         conn.execute(
@@ -624,7 +636,7 @@ pub fn rename_conversation(
     // Mirror the rename onto the linked chat document + its vault front-matter (B5-6), so the Documents list,
     // citations, and a later Rebuild show the user's title instead of the first-message placeholder. The lock
     // above is dropped first (mirror_title takes its own short lock); a no-op until the chat is indexed.
-    crate::chat_index::mirror_title(state.inner(), conversation_id, &title)?;
+    crate::chat_index::mirror_title(state, conversation_id, &title)?;
     Ok(title)
 }
 
@@ -666,14 +678,12 @@ fn set_conversation_project_inner(
 /// `chat_sessions` row, and — if the chat was ever indexed — its `documents` row + chunks + vector/FTS
 /// mirrors and its vault Markdown file. A never-indexed chat (no recorded turn-pair) just loses its
 /// conversation + messages. Preferences the chat produced are intentionally kept — they're user-facing
-/// typed records the user may have confirmed in Teach, with their own lifecycle. `markdown_io` clones the
-/// vault dir + cipher and drops the vault lock before returning, so the vault and DB locks are never held
-/// at once; calling it before `conn()` is a consistency convention (the order `record_turn_pair` follows),
-/// not a deadlock-avoidance nesting order.
+/// typed records the user may have confirmed in Teach, with their own lifecycle. The vault dir is asked
+/// for under the DB guard, which is held until the file is gone, so it is the folder the row's path is in.
 #[tauri::command]
 pub fn delete_conversation(state: State<'_, AppState>, conversation_id: i64) -> Result<()> {
-    let (vault_dir, _cipher) = state.markdown_io()?;
     let conn = state.conn()?;
+    let (vault_dir, _cipher) = state.markdown_io(&conn)?;
     chat::delete_conversation_inner(&conn, &vault_dir, conversation_id)
 }
 
@@ -995,8 +1005,15 @@ pub async fn send_message(
     // Save the user turn and gather history + the learned profile + the
     // conversation's project scope. Scope the lock so the guard is dropped before
     // the network await below.
-    let (history, profile, scope, pinned_tags, agenda, flag_ctx, summary, exclude_chat) = {
+    //
+    // And which vault it is asked in: the reply belongs to that one, and the next has a conversation by the
+    // same number.
+    let (history, profile, scope, pinned_tags, agenda, flag_ctx, summary, exclude_chat, epoch) = {
+        // Waits for a change of the vault's key, and is refused after one that stopped half-way: the next
+        // launch puts the vault back, this message with it, so nothing is saved or asked of a model.
+        let _hold = state.hold_vault_async().await?;
         let conn = state.conn()?;
+        let epoch = state.store_epoch();
 
         let prior: i64 = conn.query_row(
             "SELECT count(*) FROM messages WHERE conversation_id = ?1",
@@ -1127,6 +1144,7 @@ pub async fn send_message(
             flag_ctx,
             summary,
             exclude_chat,
+            epoch,
         )
     };
 
@@ -1337,6 +1355,20 @@ pub async fn send_message(
         None
     } else {
         Some(serde_json::to_string(&citations).map_err(|e| Error::Other(e.to_string()))?)
+    };
+    // Under one hold with the vault append below. The vault's key may be changing by now: the turn waits
+    // for that, and its row and its file then both go into the vault as it is afterwards. If the change
+    // stopped half-way, the next launch would take the reply back without a word, so it isn't kept and
+    // the person is told now. Nor is it when another vault is open by now.
+    let _hold = match state.hold_same_vault_async(epoch).await {
+        Ok(hold) => hold,
+        Err(e) => {
+            let e = Error::Other(format!("PM couldn't keep this reply. {e}"));
+            let _ = on_event.send(ChatEvent::Error {
+                message: e.to_string(),
+            });
+            return Err(e);
+        }
     };
     let message_id = {
         let conn = state.conn()?;
