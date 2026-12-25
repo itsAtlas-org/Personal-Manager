@@ -170,6 +170,7 @@ const ON_LAND = ["!=", get("brunnel"), "tunnel"] satisfies FilterSpecification;
 const STREETS = ["minor", "service"];
 const ROADS = ["tertiary", "secondary"];
 const MAIN_ROADS = ["primary", "trunk", "motorway"];
+const PATHS = ["path", "track"];
 
 /** Everything drawn from the data but the names. */
 function groundLayers(c: Palette): LayerSpecification[] {
@@ -254,7 +255,7 @@ function groundLayers(c: Palette): LayerSpecification[] {
       "path",
       "transportation",
       { "line-color": c.path, "line-width": byZoom([14, 0.7], [18, 2]), "line-dasharray": [2, 2] },
-      { filter: classIs("path", "track"), minzoom: 14 },
+      { filter: classIs(...PATHS), minzoom: 14 },
     ),
     line(
       "street-edge",
@@ -380,6 +381,18 @@ function nameLayers(c: Palette, textScale: number): LayerSpecification[] {
       { filter: classIs(...classes), ...rest },
     );
   const along: Layout = { "symbol-placement": "line", "text-rotation-alignment": "map" };
+  /** Names of ways that are drawn, and of no others: the data has ferries here too. */
+  const street = (id: string, classes: string[], minzoom: number) =>
+    names(
+      id,
+      "transportation_name",
+      {
+        color: c.quietLabel,
+        text: STREET_NAME,
+        layout: { ...along, "text-size": size([13, 10], [18, 14]) },
+      },
+      { filter: classIs(...classes), minzoom },
+    );
 
   return [
     names(
@@ -388,16 +401,8 @@ function nameLayers(c: Palette, textScale: number): LayerSpecification[] {
       { color: c.quietLabel, text: get("housenumber"), layout: { "text-size": size([17, 10]) } },
       { minzoom: 17 },
     ),
-    names(
-      "street-name",
-      "transportation_name",
-      {
-        color: c.quietLabel,
-        text: STREET_NAME,
-        layout: { ...along, "text-size": size([13, 10], [18, 14]) },
-      },
-      { minzoom: 13 },
-    ),
+    street("path-name", PATHS, 14),
+    street("street-name", [...STREETS, ...ROADS, ...MAIN_ROADS], 13),
     names(
       "river-name",
       "waterway",
@@ -454,17 +459,17 @@ function nameLayers(c: Palette, textScale: number): LayerSpecification[] {
       { minzoom: 7, maxzoom: 16 },
     ),
     place(
-      "city-name",
-      ["city"],
-      { "text-font": BOLD, "text-size": size([3, 10], [7, 13], [13, 20]) },
-      { minzoom: 3, maxzoom: 15 },
-    ),
-    place(
       "state-name",
       ["state", "province"],
       { "text-size": size([4, 10], [8, 14]) },
       { minzoom: 4, maxzoom: 9 },
       c.quietLabel,
+    ),
+    place(
+      "city-name",
+      ["city"],
+      { "text-font": BOLD, "text-size": size([3, 10], [7, 13], [13, 20]) },
+      { minzoom: 3, maxzoom: 15 },
     ),
     place(
       "country-name",
