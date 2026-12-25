@@ -154,6 +154,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: tauri-versions
+        name: Tauri's npm packages and crates are on one minor version
+        entry: just tauri-versions
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: npm-licenses
         name: every shipped npm package carries an accepted licence
         entry: just npm-licenses

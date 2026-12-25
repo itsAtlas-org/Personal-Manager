@@ -8,52 +8,39 @@ name: Linux bundle dry-run
 # the .sig artifacts are produced, deliberately NOT that they match the
 # shipped pubkey (that's signing-dryrun.yml / the release publish gate).
 #
-# Runs automatically on PRs that touch the Linux packaging surface (so the
+# Runs on PRs that change something the Linux packages are made from (so the
 # lane is proven BEFORE such a PR merges — this is what answers "does the rpm
 # still build with its version label": rpm refuses the "-" in 3.155.1-alpha, so
-# scripts/bundle-rpm.mjs labels it 3.155.1+alpha), and manually any time via dispatch.
+# scripts/bundle-rpm.mjs labels it 3.155.1+alpha), every week on main, and
+# manually any time via dispatch.
 #
-# The paths list below used to name three files, and missed most of what can
-# actually break a bundle: the BASE tauri.conf.json that the Linux one merges
-# onto (resources, externalBin, bundle settings), the manifests and lockfiles,
-# build.rs, and — pointedly — scripts/smoke-bundled-python.sh, the script this
-# job runs as its own smoke test.
+# WHICH PRs is asked by the `changed` job, not by a `paths:` filter. The filter
+# named the manifests and lockfiles, as it must: they do break bundles. But the
+# version-lockstep rule means EVERY pull request edits those, so from August to
+# December 2026 this built three packages for nearly every PR. Between 2 November
+# and 25 December that found one thing nothing else did (Tauri's npm and Rust halves
+# on different minor versions), and `just tauri-versions` now says that in a
+# second. scripts/ci-changed.mjs reads the same files without PM's own version
+# number, and on that measure 39 of the 128 PRs merged in that time would have
+# built. It holds the list of what counts.
 #
-# Widening it has a consequence worth stating rather than discovering: the
-# version-lockstep rule means EVERY pull request touches package.json,
-# package-lock.json, tauri.conf.json, Cargo.toml and Cargo.lock, so in practice
-# this lane now runs on every PR. The one exception is a PR that touches only mod folders
-# (Mods spec D12: it bumps the mod's own version, not PM's, and no mod ships in the
-# installer, I-25), which skips this lane because there is nothing here to prove; it
-# is not a required check, so nothing waits on it. That is the intended trade — PM ships three
-# Linux package formats and nothing else proves they assemble — and it is one
-# line to undo (drop the manifests/lockfiles below and the job goes back to
-# firing only on deliberate packaging edits).
+# What the PRs that skip it gave up is a release-mode compile (code that only
+# exists without debug assertions). The weekly run has that, and what drifts with
+# no PR at all: the runner image, the linuxdeploy download. And the PR that
+# prepares a release always builds, since it changes .github/RELEASE_NOTES.md.
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 4" # Thursdays, 03:17 UTC
   pull_request:
-    paths:
-      - "src-tauri/tauri.conf.json"
-      - "src-tauri/tauri.linux.conf.json"
-      - "src-tauri/Cargo.toml"
-      - "src-tauri/Cargo.lock"
-      - "src-tauri/build.rs"
-      - "package.json"
-      - "package-lock.json"
-      - "scripts/fetch-python.mjs"
-      - "scripts/smoke-bundled-python.sh"
-      - "scripts/bundle-rpm.mjs"
-      - ".github/workflows/linux-bundle-dryrun.yml"
 
 permissions:
   contents: read
 
 # A new push supersedes the previous run for this PR — the same group `pr.yml` has
-# always had, and which this lane went without. That was survivable while it fired
-# on three packaging paths; it stopped being survivable the moment the widened
-# filter above made it run on every PR. A 19-PR Dependabot batch then queued one
-# full ~25-minute AppImage build per push with nothing cancelling the superseded
+# always had, and which this lane went without. A 19-PR Dependabot batch then queued
+# one full ~25-minute AppImage build per push with nothing cancelling the superseded
 # ones, put 36 runs in flight at once, and jammed the Actions queue hard enough to
 # block merges on unrelated work.
 concurrency:
@@ -61,7 +48,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changed:
+    name: linux-bundle needed?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.lanes.outputs.linux-bundle }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its parents: the script compares it with the first.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: lanes
+        run: node scripts/ci-changed.mjs linux-bundle
+
   bundle:
+    needs: changed
+    # Built as well when the question could not be answered.
+    if: ${{ !cancelled() && (needs.changed.result != 'success' || needs.changed.outputs.build == 'true') }}
+    timeout-minutes: 60
     # Explicit display name: both dry-run lanes call their job `bundle`, so without
     # this the PR check list shows two identical "bundle" rows and you cannot tell
     # which platform failed.
@@ -89,6 +95,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
+          shared-key: bundle
+          env-vars: ImageOS
+          # Saved by the weekly run on main, where every PR can read it. What a PR saves only it can.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install Linux Tauri build dependencies
         # libfuse2: linuxdeploy (the AppImage assembler tauri-bundler downloads) is
