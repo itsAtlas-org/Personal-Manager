@@ -11,10 +11,11 @@ import { Button, Toggle } from "../../../../src/kit";
 import type { FrameThemeStore } from "../frame/theme";
 import { noticeFor, type Notice } from "../lib/notice";
 import { canDraw, downloaded, type MapStore } from "../lib/store";
-import type { StartEngine } from "../map/engine";
+import type { MapEngine, StartEngine } from "../map/engine";
 import { CLOSEST_ZOOM } from "../map/view";
 import { Choices } from "./Choices";
 import { MinusIcon, NorthIcon, PlusIcon } from "./icons";
+import { Passing } from "./keyboard";
 import { useMapEngine, useMapState } from "./useMapEngine";
 
 /** What the map is credited to when PM's own words for it are missing. */
@@ -28,7 +29,15 @@ function OnMap({ children }: { children: ReactNode }) {
   return <div className="pointer-events-auto rounded-[var(--radius-sm)] bg-panel">{children}</div>;
 }
 
-function NoticeLine({ notice, onAct }: { notice: Notice | null; onAct: () => void }) {
+function NoticeLine({
+  notice,
+  engine,
+  onAct,
+}: {
+  notice: Notice | null;
+  engine: () => MapEngine | null;
+  onAct: () => void;
+}) {
   // The line's place is always there: a screen reader reads out what appears in it.
   return (
     <div role="status" className="min-w-0">
@@ -36,9 +45,11 @@ function NoticeLine({ notice, onAct }: { notice: Notice | null; onAct: () => voi
         <div className="pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--radius-sm)] border border-border2 bg-panel px-3 py-1.5 text-sm text-ink2">
           <span className="min-w-0 break-words">{notice.text}</span>
           {notice.action && (
-            <Button size="xs" onClick={onAct}>
-              {notice.action.label}
-            </Button>
+            <Passing engine={engine}>
+              <Button size="xs" onClick={onAct}>
+                {notice.action.label}
+              </Button>
+            </Passing>
           )}
         </div>
       )}
@@ -62,11 +73,12 @@ function Credit({ text }: { text: string | null }) {
 
 function NoPicture({
   wasLost,
-  hasTriedAgain,
+  failures,
   onRetry,
 }: {
   wasLost: boolean;
-  hasTriedAgain: boolean;
+  /** How often in a row trying again was no use. */
+  failures: number;
   onRetry: () => void;
 }) {
   return (
@@ -78,7 +90,8 @@ function NoPicture({
         {wasLost ? "The map lost its picture" : "The map can't be drawn"}
       </h2>
       <p className="mb-3 mt-1 text-sm leading-relaxed text-ink2">
-        {!wasLost && hasTriedAgain && "That didn't work. "}
+        {/* New each time, so that a screen reader reads it out each time. */}
+        {!wasLost && failures > 0 && <span key={failures}>That didn't work. </span>}
         {wasLost
           ? "Your computer took back the graphics the map is drawn with. That can happen after it sleeps."
           : "The map needs your computer's graphics (WebGL 2), and PM can't use them right now. Closing other heavy apps or starting PM again can help."}
@@ -98,7 +111,7 @@ export function WorldMap({
   startEngine: StartEngine;
 }) {
   const state = useMapState(store);
-  const { holder, engine, picture, isFurthest, hasTriedAgain, drawAgain } = useMapEngine(
+  const { holder, engine, picture, isFurthest, failures, drawAgain } = useMapEngine(
     store,
     theme,
     startEngine,
@@ -112,11 +125,8 @@ export function WorldMap({
   const openHere = () => void store.openWindow(engine()?.bounds());
   const openPlain = () => void store.openWindow();
   const act = () => {
-    if (notice?.action?.does === "retry") {
-      // The line and its button go: the keyboard goes to the map instead of nowhere.
-      engine()?.focus();
-      store.retry();
-    } else if (notice?.action?.does === "area") openHere();
+    if (notice?.action?.does === "retry") store.retry();
+    else if (notice?.action?.does === "area") openHere();
     else openPlain();
   };
 
@@ -127,7 +137,7 @@ export function WorldMap({
         <div className="pm-scrollbars flex min-h-0 items-start justify-between gap-2 overflow-y-auto p-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {status !== null && !mustChoose && (
-              <>
+              <Passing engine={engine}>
                 <OnMap>
                   <Button size="sm" data-help="world-map-data" onClick={openPlain}>
                     Map data
@@ -138,22 +148,24 @@ export function WorldMap({
                     Download this area
                   </Button>
                 </OnMap>
-              </>
+              </Passing>
             )}
             {hasEdges && (
-              <OnMap>
-                <div className="flex items-center gap-2 px-2 py-0.5 text-xs text-ink2">
-                  <label id={`${switchId}-label`} htmlFor={switchId}>
-                    Show downloaded areas
-                  </label>
-                  <Toggle
-                    id={switchId}
-                    aria-labelledby={`${switchId}-label`}
-                    checked={state.showAreas}
-                    onChange={(on) => store.setShowAreas(on)}
-                  />
-                </div>
-              </OnMap>
+              <Passing engine={engine}>
+                <OnMap>
+                  <div className="flex items-center gap-2 px-2 py-0.5 text-xs text-ink2">
+                    <label id={`${switchId}-label`} htmlFor={switchId}>
+                      Show downloaded areas
+                    </label>
+                    <Toggle
+                      id={switchId}
+                      aria-labelledby={`${switchId}-label`}
+                      checked={state.showAreas}
+                      onChange={(on) => store.setShowAreas(on)}
+                    />
+                  </div>
+                </OnMap>
+              </Passing>
             )}
           </div>
           {picture === "drawn" && (
@@ -181,36 +193,36 @@ export function WorldMap({
                 </Button>
               </OnMap>
               {state.view.bearing !== 0 && (
-                <OnMap>
-                  <Button
-                    size="sm"
-                    aria-label="Turn north up"
-                    onClick={() => {
-                      // The button goes once north is up, so the keyboard goes to the map.
-                      engine()?.focus();
-                      engine()?.faceNorth();
-                    }}
-                  >
-                    <NorthIcon />
-                  </Button>
-                </OnMap>
+                <Passing engine={engine}>
+                  <OnMap>
+                    <Button
+                      size="sm"
+                      aria-label="Turn north up"
+                      onClick={() => engine()?.faceNorth()}
+                    >
+                      <NorthIcon />
+                    </Button>
+                  </OnMap>
+                </Passing>
               )}
             </div>
           )}
         </div>
         <div className="flex min-h-0 flex-1 items-center justify-center px-2">
           {picture !== "drawn" ? (
-            <NoPicture
-              wasLost={picture === "lost"}
-              hasTriedAgain={hasTriedAgain}
-              onRetry={drawAgain}
-            />
+            <Passing key="picture" engine={engine}>
+              <NoPicture wasLost={picture === "lost"} failures={failures} onRetry={drawAgain} />
+            </Passing>
           ) : (
-            mustChoose && <Choices onStream={openPlain} onDownload={openPlain} />
+            mustChoose && (
+              <Passing key="choice" engine={engine}>
+                <Choices onStream={openPlain} onDownload={openPlain} />
+              </Passing>
+            )
           )}
         </div>
         <div className="flex shrink-0 flex-wrap items-end gap-2 p-2">
-          <NoticeLine notice={notice} onAct={act} />
+          <NoticeLine notice={notice} engine={engine} onAct={act} />
           <Credit text={status?.attribution ?? null} />
         </div>
       </div>

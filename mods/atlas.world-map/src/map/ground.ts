@@ -3,9 +3,10 @@
 
 // The ground under the map's data. The data says where water is and not where land is, so without this
 // the coarse outline under it would show through wherever its shore and the real one differ: a bay drawn
-// as land, a headland as sea. So every square that has data gets one more layer, a plain sheet of land
-// over all of it, drawn under everything else in the square. A square with no data gets none, and the
-// outline stays.
+// as land, a headland as sea. So every square PM has an answer for gets one more layer, a plain sheet of
+// land over all of it, drawn under everything else in the square. "Empty" is such an answer: it means bare
+// land, a desert or ice, because open sea comes with a water shape of its own. Where PM has no answer,
+// there is no sheet, and the outline stays.
 
 /** The name of the layer. No layer of the data's own schema has a dash. */
 export const GROUND_LAYER = "pm-ground";

@@ -51,19 +51,26 @@ describe("the one line under the map", () => {
   });
 
   it("says that only closer detail is missing where a whole area is here", () => {
-    const at = (lng: number, ...there: Area[]) =>
+    const near = (zoom: number, lng: number, there: Area) =>
       say({
-        status: from({ areas: there }),
-        view: { ...FIRST_VIEW, lng, lat: 35 },
+        status: from({ areas: [there] }),
+        view: { ...FIRST_VIEW, lng, lat: 35, zoom },
         missing: missing({ unavailable: "all" }),
       })?.text;
+    const at = (lng: number, there: Area) => near(12, lng, there);
     const CLOSER = "Closer detail of this part isn't on your computer.";
     const NOT_HERE = "This part isn't on your computer.";
     expect(at(-30, area({ maxZoom: 10 }))).toBe(CLOSER);
     expect(at(-31, area({ maxZoom: 10 }))).toBe(NOT_HERE);
-    expect(at(-30, area({ state: "partial" }))).toBe(NOT_HERE);
+    expect(at(-30, area({ maxZoom: 10, state: "partial" }))).toBe(NOT_HERE);
+    // The map has just come here, and what was missing where it came from is all it knows. This area lacks
+    // nothing, however close the map is: there is no closer data than 14.
+    expect(near(10.9, -30, area({ maxZoom: 10 }))).toBe(NOT_HERE);
+    expect(near(14, -30, area({ maxZoom: 14 }))).toBe(NOT_HERE);
+    expect(near(17, -30, area({ maxZoom: 14 }))).toBe(NOT_HERE);
+    expect(near(17, -30, area({ maxZoom: 13 }))).toBe(CLOSER);
     // Across the 180 degree line.
-    const across = area({ bounds: [170, 30, -170, 40] });
+    const across = area({ maxZoom: 10, bounds: [170, 30, -170, 40] });
     expect([at(175, across), at(-175, across), at(0, across)]).toEqual([CLOSER, CLOSER, NOT_HERE]);
   });
 

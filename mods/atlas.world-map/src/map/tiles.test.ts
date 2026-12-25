@@ -242,6 +242,17 @@ describe("a call that fails", () => {
     expect(d.asked).toHaveLength(3);
   });
 
+  it("can be forgotten by itself, with everything that didn't fail still known", async () => {
+    const d = desk();
+    void d.desk.want(id(9, 0), forever());
+    void d.desk.want(id(9, 1), forever());
+    await d.fail("9/0/0", CODE.unknownCall);
+    await d.answer("9/1/0", { status: "unavailable" });
+    d.desk.forgetFailures();
+    expect(d.desk.outcome(id(9, 0))).toBeUndefined();
+    expect(d.desk.outcome(id(9, 1))).toBe("unavailable");
+  });
+
   it("leaves its place to others while it waits, and is dropped when nobody waits for it", async () => {
     const d = desk();
     const gone = new AbortController();

@@ -12,18 +12,27 @@ import { canDraw, downloaded, type MapState, type MapStore } from "../lib/store"
 import { palette } from "../map/colors";
 import type { MapEngine, StartEngine } from "../map/engine";
 import type { Scene } from "../map/style";
+import { giveKeyboard, holdsKeyboard } from "./keyboard";
 
 export const useMapState = (store: MapStore): MapState =>
   useSyncExternalStore(store.subscribe, store.get);
 
-/** The system's own wish for less motion. */
-function systemIsCalm(): boolean {
-  try {
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
-}
+/** The system's own wish for less motion, now and whenever it changes. */
+const systemCalm = {
+  query(): MediaQueryList | null {
+    try {
+      return window.matchMedia("(prefers-reduced-motion: reduce)");
+    } catch {
+      return null;
+    }
+  },
+  get: (): boolean => systemCalm.query()?.matches ?? false,
+  subscribe(listener: () => void): () => void {
+    const query = systemCalm.query();
+    query?.addEventListener("change", listener);
+    return () => query?.removeEventListener("change", listener);
+  },
+};
 
 /** The map is drawn; this computer can't draw it; or it could, and lost the means to. */
 export type Picture = "drawn" | "none" | "lost";
@@ -31,16 +40,22 @@ export type Picture = "drawn" | "none" | "lost";
 export function useMapEngine(store: MapStore, theme: FrameThemeStore, startEngine: StartEngine) {
   const { isReady, status, showAreas, round } = useMapState(store);
   const look = useSyncExternalStore(theme.subscribe, theme.snapshot);
+  const isSystemCalm = useSyncExternalStore(systemCalm.subscribe, systemCalm.get);
   // PM's setting from PM's theme, not from the mark the kit leaves on the page (`prefersReducedMotion`): the
   // mark changes a moment after this has run, and nothing would have it run again until the next move.
-  const calm = look ? look.reduceMotion || systemIsCalm() : prefersReducedMotion();
+  const calm = look ? look.reduceMotion || isSystemCalm : prefersReducedMotion();
   const holder = useRef<HTMLDivElement>(null);
   const engine = useRef<MapEngine | null>(null);
   const [picture, setPicture] = useState<Picture>("drawn");
   const [isFurthest, setIsFurthest] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  /** The button that asks for the picture back goes when it is back: the keyboard then goes to the map. */
-  const wantsFocus = useRef(false);
+  const current = useCallback(() => engine.current, []);
+  /** The person asked for the picture, and hasn't got an answer yet. */
+  const hasAsked = useRef(false);
+  /** How often in a row that was no use. */
+  const [failures, setFailures] = useState(0);
+  /** The keyboard was on the map that was taken down: the next one gets it. */
+  const hadKeyboard = useRef(false);
 
   const scene = useMemo<Scene>(
     () => ({
@@ -81,17 +96,23 @@ export function useMapEngine(store: MapStore, theme: FrameThemeStore, startEngin
       });
     } catch {
       setPicture("none");
+      if (hasAsked.current) setFailures((n) => n + 1);
+      hasAsked.current = false;
       return;
     }
     engine.current = started;
     setPicture("drawn");
-    if (wantsFocus.current) started.focus();
-    wantsFocus.current = false;
+    setIsFurthest(started.isFurthest());
+    setFailures(0);
+    hasAsked.current = false;
+    if (hadKeyboard.current) giveKeyboard(current);
+    hadKeyboard.current = false;
     return () => {
+      hadKeyboard.current = holdsKeyboard(container);
       engine.current = null;
       started.destroy();
     };
-  }, [store, startEngine, isReady, calm, attempt]);
+  }, [store, startEngine, isReady, calm, attempt, current]);
 
   // What the map is drawn from changed, or the person asked for what failed once more.
   const drawnRound = useRef(round);
@@ -102,9 +123,8 @@ export function useMapEngine(store: MapStore, theme: FrameThemeStore, startEngin
   }, [round]);
 
   const drawAgain = useCallback(() => {
-    wantsFocus.current = true;
+    hasAsked.current = true;
     setAttempt((n) => n + 1);
   }, []);
-  const current = useCallback(() => engine.current, []);
-  return { holder, engine: current, picture, isFurthest, hasTriedAgain: attempt > 0, drawAgain };
+  return { holder, engine: current, picture, isFurthest, failures, drawAgain };
 }

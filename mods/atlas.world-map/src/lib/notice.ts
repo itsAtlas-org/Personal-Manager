@@ -4,7 +4,7 @@
 // The one line under the map: what the person should know first about what they see, and the button that
 // helps. Never more than one, however much went wrong.
 
-import { CODE, type PmError } from "./pm";
+import { CODE, DEEPEST_ZOOM, type PmError } from "./pm";
 import { canDraw, type MapState } from "./store";
 
 export interface Notice {
@@ -16,14 +16,15 @@ export interface Notice {
 const RETRY = { does: "retry", label: "Try again" } as const;
 const WINDOW = { does: "window", label: "Map data" } as const;
 
-/** There is an area here, and it is all on this computer: what is missing is only closer detail. */
-const isHere = ({ status, view }: MapState): boolean =>
+/** There is an area here, all of it on this computer, but not as close as the map now is. */
+const isOnlyCoarser = ({ status, view }: MapState): boolean =>
   status !== null &&
-  status.areas.some(({ state, bounds: [w, s, e, n] }) => {
+  status.areas.some(({ state, maxZoom, bounds: [w, s, e, n] }) => {
     const { lng, lat } = view;
     // An area across the 180 degree line has its west side east of its east side.
     const isBetween = w <= e ? lng >= w && lng <= e : lng >= w || lng <= e;
-    return state === "ready" && isBetween && lat >= s && lat <= n;
+    const isCoarser = maxZoom < Math.min(Math.floor(view.zoom), DEEPEST_ZOOM);
+    return state === "ready" && isCoarser && isBetween && lat >= s && lat <= n;
   });
 
 /** What stops the map whichever call met it. */
@@ -88,7 +89,7 @@ export function noticeFor(state: MapState): Notice | null {
   if (missing.unavailable !== "none") {
     let text = "Some of this part isn't on your computer.";
     if (missing.unavailable === "all") {
-      text = isHere(state)
+      text = isOnlyCoarser(state)
         ? "Closer detail of this part isn't on your computer."
         : "This part isn't on your computer.";
     }

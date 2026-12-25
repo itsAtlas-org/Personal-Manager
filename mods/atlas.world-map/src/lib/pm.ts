@@ -173,7 +173,8 @@ export interface TileId {
   y: number;
 }
 
-/** PM's answer for one square: its data; nothing there; not on this computer; or too close to stream. */
+/** PM's answer for one square: its data; bare land with nothing on it (open sea has data: a water shape);
+ *  not on this computer; or too close to stream. */
 export type TileAnswer =
   { status: "ok"; data: ArrayBuffer } | { status: "empty" | "unavailable" | "held" };
 

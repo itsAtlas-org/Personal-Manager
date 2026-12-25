@@ -208,6 +208,8 @@ export interface FakeDrawing {
   isBroken: boolean;
   /** Where the map is. */
   view: View;
+  /** That is as far away as it goes. */
+  isFurthest: boolean;
 }
 
 export function fakeDrawing(): FakeDrawing {
@@ -217,6 +219,7 @@ export function fakeDrawing(): FakeDrawing {
     told: [],
     isBroken: false,
     view: { lng: -30, lat: 35, zoom: 12, bearing: 0 },
+    isFurthest: false,
     now: () => drawing.scenes[drawing.scenes.length - 1],
     options() {
       if (!current) throw new Error("Nothing is being drawn.");
@@ -225,8 +228,10 @@ export function fakeDrawing(): FakeDrawing {
     start(options) {
       if (drawing.isBroken) throw new Error("No WebGL 2.");
       current = options;
-      // The library's own picture can hold the keyboard; here the element it is drawn in does.
-      options.container.tabIndex = -1;
+      // The library's own picture can hold the keyboard, and goes with the map.
+      const picture = document.createElement("canvas");
+      picture.tabIndex = 0;
+      options.container.append(picture);
       drawing.told.push("start");
       drawing.scenes.push(options.scene);
       const engine: MapEngine = {
@@ -234,10 +239,12 @@ export function fakeDrawing(): FakeDrawing {
         bounds: () => [-30.1, 34.9, -29.9, 35.1],
         zoom: (step) => void drawing.told.push(step === 1 ? "closer" : "further"),
         faceNorth: () => void drawing.told.push("north"),
-        focus: () => options.container.focus(),
+        isFurthest: () => drawing.isFurthest,
+        focus: () => picture.focus(),
         reload: () => void drawing.told.push("reload"),
         destroy: () => {
           drawing.told.push("destroy");
+          picture.remove();
           current = null;
         },
       };

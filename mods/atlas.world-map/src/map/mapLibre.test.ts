@@ -9,6 +9,7 @@ import type { TileAnswer } from "../lib/pm";
 import { testClock } from "../testing";
 import { palette } from "./colors";
 import type { EngineOptions } from "./engine";
+import { withGround } from "./ground";
 import { GRAPHICS_GRACE_MS, setMapWorker, startMapLibre } from "./mapLibre";
 import type { Scene } from "./style";
 import { RETRY_MS, TileDesk } from "./tiles";
@@ -108,7 +109,7 @@ function start(answer: () => Promise<TileAnswer> = async () => ({ status: "empty
   const engine = startMapLibre(options);
   const ask = (controller = new AbortController()) =>
     (library.protocols.get("pmtile") as Protocol)({ url: "pmtile://0/12/1706/1621" }, controller);
-  return { engine, events, ask, time, map: library.maps[library.maps.length - 1] as FakeMap };
+  return { engine, events, ask, time, desk, map: library.maps[library.maps.length - 1] as FakeMap };
 }
 
 beforeEach(() => {
@@ -164,8 +165,10 @@ describe("what the library is answered", () => {
     expect(data.byteLength).toBe(2);
   });
 
-  it("nothing there is an empty square", async () => {
-    expect((await start().ask()).data.byteLength).toBe(0);
+  it("empty is bare land: the ground alone, never the sea of the outline under it", async () => {
+    const { data } = await start(async () => ({ status: "empty" })).ask();
+    expect(data).toEqual(withGround(new ArrayBuffer(0)));
+    expect(data.byteLength).toBeGreaterThan(0);
   });
 
   it.each(["unavailable", "held"] as const)(
@@ -239,19 +242,59 @@ describe("asking for everything again", () => {
     expect(map.setStyle.mock.calls[0][0].sources.map.tiles).toEqual(["pmtile://2/{z}/{x}/{y}"]);
   });
 
-  it("does so once more when answers were still on their way, and only then says it is done", () => {
+  it("waits while answers are still on their way, then does so once, and only then says it is done", () => {
     const { engine, map, events } = start();
     map.fire("style.load");
     map.hasAll = false;
     engine.reload();
-    expect(map.source.setTiles).toHaveBeenCalledTimes(1);
+    engine.reload();
+    // Asked now, a square would have two requests out, and the older one could end last.
+    expect(map.source.setTiles).not.toHaveBeenCalled();
     map.hasAll = true;
     map.fire("idle");
-    expect(map.source.setTiles).toHaveBeenCalledTimes(2);
+    expect(map.source.setTiles).toHaveBeenCalledTimes(1);
     expect(events.settled).not.toHaveBeenCalled();
     map.fire("idle");
-    expect(map.source.setTiles).toHaveBeenCalledTimes(2);
+    expect(map.source.setTiles).toHaveBeenCalledTimes(1);
     expect(events.settled).toHaveBeenCalledTimes(1);
+  });
+
+  it("is done by itself when a square that had failed is there after all", async () => {
+    let isAway = true;
+    const { ask, map, time } = start(() =>
+      isAway ? Promise.reject(new Error("no network")) : Promise.resolve({ status: "empty" }),
+    );
+    map.fire("style.load");
+    const failed = expect(ask()).rejects.toMatchObject({ status: 404 });
+    await vi.advanceTimersByTimeAsync(0);
+    time.advance(RETRY_MS);
+    await failed;
+    map.fire("idle");
+    expect(map.source.setTiles).not.toHaveBeenCalled();
+    isAway = false;
+    await ask();
+    map.fire("idle");
+    expect(map.source.setTiles).toHaveBeenCalledTimes(1);
+    // A square that never failed is no reason to.
+    await ask();
+    map.fire("idle");
+    expect(map.source.setTiles).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets what failed, but not before it does ask again", async () => {
+    const { ask, desk, engine, map, time } = start(() => Promise.reject(new Error("no network")));
+    map.fire("style.load");
+    const failed = expect(ask()).rejects.toMatchObject({ status: 404 });
+    await vi.advanceTimersByTimeAsync(0);
+    time.advance(RETRY_MS);
+    await failed;
+    const outcome = () => desk.outcome({ z: 12, x: 1706, y: 1621 });
+    map.hasAll = false;
+    engine.reload();
+    expect(outcome()).toBe("failed");
+    map.hasAll = true;
+    map.fire("idle");
+    expect(outcome()).toBeUndefined();
   });
 });
 
@@ -297,10 +340,12 @@ it("tells the page where the map came to rest, and moves it by the page's button
   map.fire("moveend");
   const here = { lng: -30, lat: 35, zoom: 12.35, bearing: 0 };
   expect(events.moved).toHaveBeenLastCalledWith(here, false);
+  expect(engine.isFurthest()).toBe(false);
   // As far away as the window lets it, give or take the last digits.
   map.zoom = 0.5701;
   map.fire("moveend");
   expect(events.moved).toHaveBeenLastCalledWith({ ...here, zoom: 0.57 }, true);
+  expect(engine.isFurthest()).toBe(true);
   // A hair under a whole step isn't the step, for what is missing.
   map.zoom = 11.996;
   map.fire("idle");
