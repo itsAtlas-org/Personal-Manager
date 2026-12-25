@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.242.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "PM now tells you when an automatic backup didn't reach one of the places you chose, and why, whichever tab you're on.",
+      "If Proton's backup tool stops working, PM says it may be out of date and links to the newest one, instead of asking you to sign in again. You can also see which version you have.",
+    ],
+  },
+  {
     version: "3.241.2-alpha",
     date: "2026-12-25",
     highlights: [

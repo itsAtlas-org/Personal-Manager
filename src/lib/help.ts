@@ -975,7 +975,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-backup": {
     title: "Encrypted backup",
-    body: "Beyond a one-off backup, PM can run them on a schedule and keep the last few for you. Scheduled backups only fire when it's safe and unobtrusive — PM unlocked and idle for a few minutes, a passphrase set, and nothing else syncing. Point it at more than one place (say a folder plus Google Drive) and each backup is packed once and copied to all of them; a destination that can't be reached right then is simply retried next run. Older backups beyond the number you keep are pruned automatically.",
+    body: "Beyond a one-off backup, PM can run them on a schedule and keep the last few for you. Scheduled backups only fire when it's safe and unobtrusive — PM unlocked and idle for a few minutes, a passphrase set, and nothing else syncing. Point it at more than one place (say a folder plus Google Drive) and each backup is packed once and copied to all of them; a destination that can't be reached right then is tried again at the next run, and a line at the top of PM says which one was missed and why. Proton Drive needs Proton's own proton-drive tool; its version shows under Proton Drive, and if it stops working while your connection is fine, get the newest one from Proton. Older backups beyond the number you keep are pruned automatically.",
   },
   "settings-backup-mod-data": {
     title: "Mods in your backups",

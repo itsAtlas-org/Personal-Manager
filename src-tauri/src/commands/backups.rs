@@ -845,6 +845,20 @@ pub fn get_backup_schedule(state: State<'_, AppState>) -> Result<BackupSchedule>
     })
 }
 
+/// What the last automatic backup didn't reach, if that still stands ([`crate::backup::missed`]).
+#[tauri::command]
+pub fn backup_missed(
+    state: State<'_, AppState>,
+) -> Result<Option<crate::backup::missed::MissedNote>> {
+    crate::backup::missed::current(&*state.conn()?)
+}
+
+/// Put that note away. A later run that misses something writes a new one.
+#[tauri::command]
+pub fn dismiss_backup_missed(state: State<'_, AppState>) -> Result<()> {
+    crate::backup::missed::dismiss(&*state.conn()?)
+}
+
 /// Set the automatic-backup cadence + retention. A non-`off` cadence requires a stored passphrase
 /// (unattended runs can't prompt), so this refuses to enable automation until one is saved.
 #[tauri::command]
@@ -926,7 +940,15 @@ pub async fn proton_status(
 ) -> Result<crate::backup::proton::ProtonConnStatus> {
     let cli = require_proton_cli(&state)?;
     spawn_blocking_result("status", move || {
-        Ok(crate::backup::proton::connection(&cli))
+        // Two runs of the tool that don't need each other.
+        Ok(std::thread::scope(|s| {
+            let version = s.spawn(|| crate::backup::proton::version(&cli));
+            let status = crate::backup::proton::connection(&cli);
+            crate::backup::proton::ProtonConnStatus {
+                version: version.join().unwrap_or_default(),
+                ..status
+            }
+        }))
     })
     .await
 }

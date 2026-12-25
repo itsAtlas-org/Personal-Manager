@@ -670,6 +670,10 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     )?;
     tx.execute("DELETE FROM mod_secrets", [])?;
     tx.execute("DELETE FROM mcp_clients", [])?;
+    // What this computer's automatic backups didn't reach, which is nothing to say on another one.
+    for key in super::missed::LOCAL_KEYS {
+        tx.execute("DELETE FROM settings WHERE key = ?1", [key])?;
+    }
     tx.execute("DELETE FROM mod_doc_data", [])?;
     tx.execute(
         &format!("DELETE FROM mod_kv WHERE class = '{}'", store::KV_CACHE),
@@ -1374,6 +1378,9 @@ mod tests {
             )
             .unwrap();
             db::set_bool(&conn, BACKUP_MOD_DATA_KEY, false).unwrap();
+            for key in crate::backup::missed::LOCAL_KEYS {
+                db::set_setting(&conn, key, "about this computer").unwrap();
+            }
         }
         let (_d, dest) = snapshot_dir();
         leave(&state, &dest, false).unwrap();
@@ -1403,6 +1410,13 @@ mod tests {
         assert_eq!(text("pinboard_moved_sha"), None);
         assert_eq!(text("pinboard_move_conflict"), None);
         assert_eq!(text("pinboard_move_restored").as_deref(), Some("1"));
+        for key in crate::backup::missed::LOCAL_KEYS {
+            assert_eq!(
+                text(key),
+                None,
+                "{key} is about the computer it was made on"
+            );
+        }
 
         // The pass: the marker the reset wrote, then the handover in the store's own transaction.
         let pinboard = &crate::mods::autoinstall::PILOTS[1];

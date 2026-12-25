@@ -54,6 +54,7 @@ import type {
   AppLockStatus,
   BackupEntry,
   BackupEvent,
+  BackupMissedNote,
   AgendaEvent,
   BackupSchedule,
   BackupState,
@@ -2825,6 +2826,17 @@ export const pruneOwnBackups = (destination: "proton" | "gdrive") =>
 
 /** The current automatic-backup schedule (cadence + retention + keychain opt-in + last run). */
 export const getBackupSchedule = () => invoke<BackupSchedule>("get_backup_schedule");
+
+/** What the last automatic backup didn't reach, or null. A destination that has had a backup since, or
+ *  is no longer ticked, isn't in it. */
+export const backupMissed = () => invoke<BackupMissedNote | null>("backup_missed");
+
+/** Put that note away until a later run misses something. */
+export const dismissBackupMissed = () => invoke<void>("dismiss_backup_missed");
+
+/** The scheduler wrote a new note, or cleared the old one: read {@link backupMissed} again. */
+export const onBackupMissed = (handler: () => void): Promise<UnlistenFn> =>
+  listen<null>("backup://missed", () => handler());
 
 /** Set the automatic-backup cadence + keep-last-N retention. A non-`off` cadence requires a
  *  stored passphrase first ({@link setBackupPassphrase}) or the command rejects. */

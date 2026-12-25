@@ -91,6 +91,28 @@ export function ProtonDriveSection({
         </div>
       ) : conn === null ? (
         <p className="mt-2 text-xs text-ink4">Checking your Proton Drive connection&hellip;</p>
+      ) : conn.error ? (
+        // Not a sign-out, so "Connect" isn't the way out of it. A tool too old for Proton's servers
+        // fails here as well, and nothing in its own words need say so.
+        <div className="mt-2 flex max-w-sm flex-col gap-2">
+          <p className="text-xs text-ink3">
+            The proton-drive tool didn&rsquo;t work just now. Check your internet connection first.
+            If that&rsquo;s fine, the tool may be out of date: get the newest one from Proton, put
+            it where the old one is, and try again.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => void refreshProton()} disabled={busy}>
+              Try again
+            </Button>
+            <Button variant="secondary" onClick={() => openLink(proton.install_url)}>
+              Get the newest tool&hellip;
+            </Button>
+            <Button variant="tertiary" onClick={doProtonConnect} disabled={busy}>
+              {protonBusy ? "Connecting… finish in your browser" : "Sign in again"}
+            </Button>
+          </div>
+          <p className="break-words text-xs text-ink4">What the tool said: {conn.error}</p>
+        </div>
       ) : !conn.connected ? (
         <div className="mt-2 flex max-w-sm flex-col gap-2">
           <p className="text-xs text-ink4">
@@ -102,7 +124,6 @@ export function ProtonDriveSection({
               {protonBusy ? "Connecting… finish in your browser" : "Connect Proton Drive"}
             </Button>
           </div>
-          {conn.error && <p className="break-words text-xs text-st-due">{conn.error}</p>}
         </div>
       ) : (
         <CloudDestinationPanel
@@ -126,6 +147,11 @@ export function ProtonDriveSection({
           onRestore={doProtonRestore}
           onClearRestored={onClearRestored}
         />
+      )}
+      {conn?.version && (
+        <p className="mt-2 text-xs text-ink4">
+          The proton-drive tool on this computer is version {conn.version}.
+        </p>
       )}
       {proton?.installed && (
         <p className="mt-2 max-w-sm text-xs text-ink4">

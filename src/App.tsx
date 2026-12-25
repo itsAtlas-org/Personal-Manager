@@ -15,6 +15,7 @@ import { footerRow } from "./lib/directProviders";
 import { firstEditLine, upgradeChatModel } from "./lib/roleRoute";
 import { ProviderChip } from "./components/ProviderChip";
 import { ThinkingToggle } from "./components/ThinkingToggle";
+import { BackupMissedStrip } from "./components/BackupMissedStrip";
 import { FallbackStrip } from "./components/FallbackStrip";
 import { NotWorkingCard } from "./components/NotWorkingCard";
 import { useNotWorkingActions } from "./lib/useNotWorkingActions";
@@ -1315,6 +1316,9 @@ export default function App() {
             {/* The one-time On battery question (#432). App-wide, because the moment it matters is
                 whatever tab is open when the battery runs low; renders nothing until it is asked. */}
             <PowerConsentStrip status={localAi} />
+            {/* An automatic backup that didn't reach a ticked destination. Settings' Backup tab shows
+                where each one stands itself. */}
+            {!showSettings && <BackupMissedStrip onOpenBackup={() => openSettings("backup")} />}
             {/* A browser sign-in in progress, with its link for another browser. Settings shows it
                 itself while open, as its scrim covers this; renders nothing otherwise. */}
             {!showSettings && <SignInStrip />}

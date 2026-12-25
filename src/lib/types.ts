@@ -2258,6 +2258,18 @@ export interface ProtonConnStatus {
   /** The signed-in account email, when the CLI surfaced it. */
   account: string | null;
   error: string | null;
+  /** The tool's own version ("0.6.0"), when it says one. */
+  version: string | null;
+}
+
+/** What the last automatic backup didn't reach (`backup::missed`). */
+export interface BackupMissedNote {
+  /** When that run was, RFC3339. */
+  at: string;
+  missed: {
+    kind: "proton" | "gdrive";
+    why: "tool_missing" | "signed_out" | "tool_failed" | "no_access" | "failed";
+  }[];
 }
 
 /** A browser sign-in PM is waiting on (`signin://open`, oauth_loopback.rs `SignInPage`): Google's,
