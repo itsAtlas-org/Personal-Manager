@@ -21,6 +21,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => ({
   onModsChanged: () => Promise.resolve(() => {}),
 }));
 vi.mock("./TrayIconRow", () => ({ TrayIconRow: () => null }));
+vi.mock("./OpenAnywhereSettings", () => ({ OpenAnywhereSettings: () => null }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({

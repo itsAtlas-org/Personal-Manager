@@ -188,12 +188,19 @@ pub fn set_briefing_window_visible(app: &AppHandle, visible: bool) -> Result<()>
 
 /// Flip the briefing window between shown and hidden — the tray's affordance (menu item + left
 /// click), where "toggle" is exactly the intent. Settings uses [`set_briefing_window_visible`].
+///
+/// Showing it goes the way of every other "open this" ([`crate::open_anywhere::request`]), which asks
+/// about the locks first: the tray is there while PM is locked, and the briefing names today's meetings.
 pub fn toggle_briefing_window(app: &AppHandle) -> Result<()> {
     let showing = app
         .get_webview_window(BRIEFING_LABEL)
         .and_then(|w| w.is_visible().ok())
         .unwrap_or(false);
-    set_briefing_window_visible(app, !showing)
+    if showing {
+        return set_briefing_window_visible(app, false);
+    }
+    crate::open_anywhere::request(app, crate::open_anywhere::Target::BriefingWindow);
+    Ok(())
 }
 
 /// Hide the briefing window at the user's request (its own ✕, or the tray closing it) and tell the

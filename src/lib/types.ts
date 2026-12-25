@@ -5019,3 +5019,28 @@ export interface PeopleExportDone {
   /** The files written, the vCard first. */
   files: string[];
 }
+
+/** What was chosen for opening PM from anywhere (Rust `open_anywhere::store::Saved`). */
+export interface OpenAnywhereChoice {
+  enabled: boolean;
+  /** What it opens: `last`, a tab's id, `calendar-window`, `briefing-window` or `new-document`. */
+  target: string;
+  /** Where a window on another desktop comes up. */
+  go: "there" | "here";
+  /** The key PM recorded (Windows and macOS). */
+  accelerator: string | null;
+}
+
+/** The same, with how it is doing (Rust `open_anywhere::OpenAnywhereStatus`). */
+export interface OpenAnywhereStatus extends OpenAnywhereChoice {
+  can_choose_desktop: boolean;
+  /** Who has the key: the desktop, PM itself, or nobody (only the command works). */
+  method: "desktop" | "keys" | "command";
+  state: "off" | "waiting" | "ready" | "no_key" | "failed";
+  key_label: string;
+  /** The desktop has a window for changing the key. */
+  can_change: boolean;
+  error: string | null;
+  /** How to start this PM from a command line, without `--open`. */
+  command: string;
+}

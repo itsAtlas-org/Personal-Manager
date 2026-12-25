@@ -70,6 +70,7 @@ import { BriefingProvider } from "./lib/briefing";
 import { BriefingPanel } from "./components/BriefingPanel";
 import { DocumentEditorHost } from "./components/docEditor/DocumentEditorHost";
 import { beforeLosingText, newDocument } from "./lib/docEditor/shown";
+import { openAction, useOpenRequests } from "./lib/openAnywhere";
 import { readBriefingFloat, writeBriefingFloat } from "./lib/briefingPrefs";
 import { installAxisScrollNormalizer } from "./lib/scrollAxis";
 import { useResizable } from "./lib/useResizable";
@@ -531,6 +532,13 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once, at boot
   }, []);
 
+  // The app lock's switch is in the store, so a boot with the store closed couldn't ask: without this its
+  // lock screen never came, while PM's own half went on refusing as locked.
+  async function followAppLock() {
+    const lock = await appLockStatus().catch(() => null);
+    if (lock?.locked) setLocked(true);
+  }
+
   // Once the vault is unlocked, load what the locked boot deferred.
   async function completeUnlock() {
     setVaultNeedsUnlock(false);
@@ -548,6 +556,7 @@ export default function App() {
       }
       // The store is open: a vault-status failure is tolerated (null), an ai-provider-status failure
       // surfaces via catch.
+      await followAppLock();
       const status = await aiProviderStatus();
       // The locked boot skipped this — a passphrase vault reaches its stored prefs only here.
       hydratePrefs();
@@ -581,6 +590,7 @@ export default function App() {
       if (vs?.fault) return;
       setVaultNeedsUnlock(vs?.needs_unlock ?? false);
       if (vs?.needs_unlock) return;
+      await followAppLock();
       const status = await aiProviderStatus();
       // A curtained boot returned before the gates, so this instance may not have hydrated yet.
       hydratePrefs();
@@ -927,6 +937,16 @@ export default function App() {
       ),
     [],
   );
+
+  // What a key or `pm --open` asked for (#1310), collected once PM is past every gate below. As Ctrl+K,
+  // it changes nothing behind an open dialog, which would lose what that dialog holds: PM is in front,
+  // and the person is looking at what they left. What's New holds nothing to lose, and is up by itself on
+  // the first start of a new version.
+  useOpenRequests(storeOpen && aiReady && !locked && !vault?.deleted_notice, (word) => {
+    const action = isAnyDialogOpen() && !showWhatsNew ? null : openAction(word, navEntries);
+    if (action?.kind === "view") setView(action.view);
+    else if (action?.kind === "new-document") void newDocument();
+  });
 
   // The left navigation sidebar's width (fraction of the window, so it stays proportional). It's
   // drag-resizable and snap-collapsible: drag the grip to the window edge and it hides behind a slim
@@ -1694,6 +1714,7 @@ export default function App() {
                     writeFold(connectorFoldKey("Apple"), true);
                     openSettings("connectors", CONNECTOR_ANCHORS.appleContacts);
                   }}
+                  onOpenAnywhereSettings={() => openSettings("general", "sec-general-open")}
                   onNewDocument={() => void newDocument(inProject ? selectedProject : "")}
                 />
               )}

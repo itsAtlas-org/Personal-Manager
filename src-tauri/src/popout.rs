@@ -74,8 +74,8 @@ fn may_open(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
-/// Open the pop-out Calendar, or bring it forward when it's already open. Called ONLY from the async
-/// `open_calendar_window` command; see the module docs for why.
+/// Open the pop-out Calendar, or bring it forward when it's already open. Called ONLY from async code:
+/// the `open_calendar_window` command and `open_anywhere::open_window`; see the module docs for why.
 pub fn open(app: &AppHandle) -> Result<()> {
     may_open(app)?;
     if let Some(win) = app.get_webview_window(CALENDAR_LABEL) {

@@ -88,6 +88,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
         sections: [
           { id: "sec-general-appearance", label: "Appearance" },
           { id: "sec-general-focus", label: "Focus" },
+          { id: "sec-general-open", label: "Open from anywhere" },
           { id: "sec-general-timezone", label: "Time zone" },
           { id: "sec-general-help", label: "Help mode" },
         ],
