@@ -83,6 +83,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false # see the build job
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
 
       - name: Version lockstep == tag (+ all files agree, + changelog entry)
@@ -130,10 +131,14 @@ jobs:
           ref: ${{ needs.guards.outputs.tag }}
           persist-credentials: false
 
+      # No npm or Rust cache in this workflow: what is signed and shipped is built from the lockfiles alone.
+      # The caches cost nothing to lose. A tag can read only main's and its own, so all three builds of
+      # 24 December 2026 found none, and each release then saved 2 GB that no later run could read.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
+          # Said aloud: setup-node turns one on by itself when package.json names a package manager.
+          package-manager-cache: false
 
       - name: Install Rust
         # @stable is a moving branch ref, not a version tag; pinned to its tip with
@@ -145,10 +150,6 @@ jobs:
         with:
           toolchain: stable
           targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: src-tauri
 
       - name: Install Linux Tauri build dependencies
         # Same GTK/WebKit dev stack the pr.yml rust job proves, plus libdbus-1-dev
@@ -292,9 +293,9 @@ jobs:
           # NOT `|| true`. That shrug meant a bundler run which produced no .dmg
           # published a release with an updater bundle and no installer, silently —
           # nothing downstream asserts the .dmg exists, so a Mac user arriving at the
-          # release page would find nothing to install. macos-bundle-dryrun.yml now
-          # proves this file gets produced on every PR, so a hard failure here is the
-          # correct behaviour rather than a new way to break a release.
+          # release page would find nothing to install. macos-bundle-dryrun.yml proves
+          # this file gets produced on the PR that prepares the release, so a hard failure
+          # here is the correct behaviour rather than a new way to break a release.
           cp "$base"/dmg/*.dmg staged/
 
       # AppImage (+ its updater .sig — the only Linux format Tauri's updater
@@ -382,6 +383,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -405,7 +407,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
+          package-manager-cache: false
       - run: npm ci
       - name: Install cargo-about
         # Downloaded to a FILE and checksummed before it is unpacked, never piped

@@ -26,10 +26,15 @@ default:
 # `just ci-membership` asserts BOTH directions of that claim: every member below has a
 # step in pr.yml AND a hook in .pre-commit-config.yaml. The claim used to be prose only,
 # and pre-commit had drifted to 9 of the 13 — missing, of all things, the drift guards.
-check-fast: prettier eslint tsc cargo-fmt ruff ruff-fmt version files headers mods license-subset ci-membership sync-set ipc-commands calendar-write-fence contacts-write-fence tasks-emit people-emit script-deps provider-checks-offline action-pins requirements-lock node-version npm-licenses sidecar-licences model-licences
+# They only read, so they run side by side: it takes as long as the slowest (ESLint), not the sum.
+# When one fails, just names the recipe on the last line and its output is above, among the others'.
+[parallel]
+check-fast: prettier eslint tsc cargo-fmt ruff ruff-fmt version files headers mods license-subset ci-membership sync-set ipc-commands calendar-write-fence contacts-write-fence tasks-emit people-emit script-deps provider-checks-offline action-pins requirements-lock node-version tauri-versions npm-licenses sidecar-licences model-licences
 
-# Everything a PR is gated on (adds the compile/test/supply-chain/security checks).
-check: check-fast frontend-test build-frontend build-mods clippy cargo-check rust-test sidecar-test deny pip-audit npm-audit gitleaks gitleaks-history zizmor
+# Everything a PR is gated on (adds the compile/test/supply-chain/security checks). One after the other:
+# the tests have time limits of their own, which a compiler beside them can make them miss.
+# `cargo-check` is not in it, because clippy checks the same targets (pr.yml's `rust` job has the count).
+check: check-fast frontend-test build-frontend build-mods clippy rust-test sidecar-test deny pip-audit npm-audit gitleaks gitleaks-history zizmor
 
 # Auto-apply every formatter (the writing counterpart to the --check recipes).
 fmt:
@@ -339,6 +344,11 @@ requirements-lock:
 # while CI built and bundled on 20, months after 20 went end-of-life.
 node-version:
     node scripts/check-node-version.mjs
+
+# Tauri's npm packages and Rust crates are on one minor version. `tauri build` refuses anything else,
+# `tauri dev` only logs it, and Dependabot moves the two halves in separate pull requests.
+tauri-versions:
+    node scripts/check-tauri-versions.mjs
 
 # Every npm package that SHIPS carries an accepted licence. The npm half of what cargo-deny does
 # for crates: pr.yml's `dependencies` job was named for all three ecosystems and gated only Rust, so

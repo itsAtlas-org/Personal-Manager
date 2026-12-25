@@ -528,7 +528,7 @@ and which tools the machine lacks (`cargo`, `ruff`, `gitleaks`).
 and `just mods --base origin/main`. For a change to Rust, install the Linux packages CI uses (the
 session runs as root):
 `apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev libssl-dev libdbus-1-dev libayatana-appindicator3-dev`,
-then run `just clippy`, `just cargo-check` and `just rust-test`. CI runs the whole gate on every pull
+then run `just clippy` and `just rust-test`. CI runs the whole gate on every pull
 request; name in its body each check you could not run here, and never call one green that did not
 finish.
 

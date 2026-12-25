@@ -33,6 +33,13 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.243.1-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "Under-the-hood tidying for the people who build PM: the automatic checks every change goes through now take a fraction of the time, so fixes can reach you sooner. No change to how you use PM.",
+    ],
+  },
+  {
     version: "3.243.0-alpha",
     date: "2026-12-25",
     highlights: [

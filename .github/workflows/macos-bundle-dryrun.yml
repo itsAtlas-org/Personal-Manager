@@ -7,9 +7,9 @@ name: macOS bundle dry-run
 #
 # WHY THIS EXISTS. release.yml staged the Mac installer with `cp …/dmg/*.dmg || true`,
 # so a bundler that produced no `.dmg` published a release with an updater bundle
-# and no installer, silently. `rust-macos` in pr.yml compiles and lints the macOS
-# arm on every PR — it does not bundle — so nothing anywhere proved a Mac user
-# could actually install PM until a release had already gone out.
+# and no installer, silently. `rust-macos` (rust-os.yml) compiles and lints the macOS
+# arm — it does not bundle — so nothing anywhere proved a Mac user could actually
+# install PM until a release had already gone out.
 #
 # WHAT IT DOES NOT PROVE, stated plainly so nobody reads more into a green run:
 #   * NOT Apple Developer-ID signing or notarization. Those need real secrets, and
@@ -23,24 +23,17 @@ name: macOS bundle dry-run
 #   * NOT a bundled interpreter. Unlike Windows and Linux, macOS downloads its
 #     Python at runtime (python_fetch.rs), so there is no bundled tree to smoke.
 #
-# Runs on PRs touching the packaging surface. As with the Linux lane, version
-# lockstep means the manifests move on every PR, so in practice this runs on every
-# PR — deliberate, and one line to narrow if the wall-clock stops being worth it. A PR that
-# touches only mod folders (mods/<id>/, Mods spec D12) moves no manifest, so it skips this lane; no mod ships in
-# the installer (I-25), and this lane is not a required check.
+# Runs on PRs that change something the Mac package is made from, every week on main, and by hand. As with
+# the Linux lane, a `changed` job asks which PRs those are, because a `paths:` filter matched the version
+# bump in every one of them; linux-bundle-dryrun.yml has the whole reason. It weighs most here: 43 minutes
+# on one of the five Mac runners the organisation has at a time, so other Mac jobs waited over an hour
+# or were given up by GitHub.
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 4" # Thursdays, 04:17 UTC
   pull_request:
-    paths:
-      - "src-tauri/tauri.conf.json"
-      - "src-tauri/Cargo.toml"
-      - "src-tauri/Cargo.lock"
-      - "src-tauri/build.rs"
-      - "package.json"
-      - "package-lock.json"
-      - "scripts/fetch-python.mjs"
-      - ".github/workflows/macos-bundle-dryrun.yml"
 
 permissions:
   contents: read
@@ -53,7 +46,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changed:
+    name: macos-bundle needed?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.lanes.outputs.macos-bundle }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its parents: the script compares it with the first.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: lanes
+        run: node scripts/ci-changed.mjs macos-bundle
+
   bundle:
+    needs: changed
+    # Built as well when the question could not be answered.
+    if: ${{ !cancelled() && (needs.changed.result != 'success' || needs.changed.outputs.build == 'true') }}
+    timeout-minutes: 90
     # Explicit display name: both dry-run lanes call their job `bundle`, so without
     # this the PR check list shows two identical "bundle" rows and you cannot tell
     # which platform failed.
@@ -82,6 +94,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
+          shared-key: bundle
+          env-vars: ImageOS
+          # Saved by the weekly run on main, where every PR can read it. What a PR saves only it can.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - run: npm ci
 
