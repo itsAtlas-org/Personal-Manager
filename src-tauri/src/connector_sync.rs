@@ -558,6 +558,20 @@ fn flush_manifest(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
+/// At the end of a pass: write the manifest if something other than an applied item left it behind, such
+/// as files found again after a reconnect, or a shared drive that was lost. Left to the next start, it
+/// would by then outrank what another computer sharing the vault wrote in the meantime. A write that
+/// fails is only logged: the note stays, and the next pass or start tries again.
+pub fn settle_manifest(app: &AppHandle) -> Result<()> {
+    let behind = index_only::manifest_is_stale(&*app.state::<AppState>().conn()?);
+    if behind {
+        if let Err(e) = flush_manifest(app) {
+            eprintln!("index_only: the manifest is still behind after a sync ({e})");
+        }
+    }
+    Ok(())
+}
+
 /// Batches index-only manifest rewrites across a sync pass. `apply_connector_actions` now only commits
 /// DB rows; the encrypted manifest — an O(n) read-merge-encrypt-write each time, so writing it per item
 /// made a pass O(n²) — is rewritten here every [`index_only::MANIFEST_FLUSH_EVERY`] items and once at

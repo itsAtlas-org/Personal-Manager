@@ -161,15 +161,18 @@ pub fn set_state(conn: &Connection, email: &str, state: &str) -> Result<()> {
 /// live refresh token with no row naming it, which no later disconnect or wipe could find.
 pub fn forget_account(conn: &Connection, email: &str) -> Result<()> {
     secrets::clear_microsoft_token_for(&account_token_key(email))?;
-    conn.execute(
-        "UPDATE documents SET source_state = 'unreachable' \
-         WHERE source_type = 'index_only' AND source_id LIKE ?1 || ':%'",
-        params![account_id(email)],
+    // Through the places, never the document's own column: a file PM can still reach somewhere else
+    // stays reachable, and the account coming back finds these unreachable and clears them.
+    crate::locations::set_source_state(
+        conn,
+        &account_id(email),
+        crate::index_only::SourceState::Unreachable,
     )?;
     conn.execute(
         "DELETE FROM connector_sources WHERE id = ?1",
         params![account_id(email)],
     )?;
+    crate::db::delete_setting(conn, &relisted_key(email))?;
     Ok(())
 }
 
@@ -333,13 +336,42 @@ pub fn set_scope(conn: &Connection, email: &str, scope: &OneDriveScope) -> Resul
     Ok(())
 }
 
-/// Every **currently-healthy** (`source_state = 'ok'`) indexed item id for one account — the set the
-/// folder-scoped reconcile diffs the live enumeration against. A present id in this set gets an
-/// `Update`; a present id NOT in it gets an `Add` (ingests a new file, or reactivates one previously
-/// flagged missing/unreachable — e.g. a folder removed and re-added); an id in this set that is no
+/// The account's files as a listing of the drive is judged against: the **currently-healthy**
+/// (`source_state = 'ok'`) item ids, and those marked unreachable. A present id among the healthy ones
+/// gets an `Update`; any other present id gets an `Add` (ingests a new file, or reactivates one
+/// previously flagged missing/unreachable, e.g. a folder removed and re-added); a healthy id that is no
 /// longer present is a deletion. There is one drive per account, so this is simply every account item.
-pub fn known_source_ids(conn: &Connection, email: &str) -> Result<Vec<String>> {
-    crate::locations::known_ids(conn, &format!("{}:", account_id(email)), None)
+pub(crate) fn known(conn: &Connection, email: &str) -> Result<crate::index_only::Known> {
+    crate::locations::known(conn, &format!("{}:", account_id(email)), None)
+}
+
+/// Set while a full listing that [`resume_cursor`] asked for has been started for an account.
+fn relisted_key(email: &str) -> String {
+    format!("onedrive_relisted:{email}")
+}
+
+/// The delta link to go on from, or `None` to list the whole drive again: as
+/// [`crate::drive::resume_cursor`], after a sign-in that failed. Asked for once, by dropping the link,
+/// so a listing that fails is started again. One that is cut short hands back a link that goes on where
+/// it stopped, and starting over on every pass would never get past that point.
+pub(crate) fn resume_cursor(conn: &Connection, email: &str) -> Result<Option<String>> {
+    let key = relisted_key(email);
+    let asked = crate::db::get_setting(conn, &key)?.is_some_and(|v| v == "1");
+    let needed = crate::locations::needs_listing(conn, &format!("{}:", account_id(email)), None)?;
+    if needed != asked {
+        crate::db::set_setting(conn, &key, if needed { "1" } else { "" })?;
+        if needed {
+            clear_cursor(conn, email)?;
+        }
+    }
+    get_cursor(conn, email)
+}
+
+/// The account's sign-in failed, and its files are about to be marked unreachable: whatever listing was
+/// asked for before, the next one that works has to be a whole one.
+pub(crate) fn sign_in_failed(conn: &Connection, email: &str) -> Result<()> {
+    crate::db::set_setting(conn, &relisted_key(email), "")?;
+    set_state(conn, email, "error")
 }
 
 // --- driveItem model + pure parsing/mapping (the unit-tested core) -------------------------------
@@ -769,6 +801,10 @@ pub async fn enumerate_folders(
         .collect();
     let mut nodes = 0usize;
     let mut truncated = false;
+    // As in [`crate::drive::walk_folders`]: one folder PM may not open, or one deleted since it was
+    // chosen, is that folder's gap. Only when nothing listed at all is it the sign-in.
+    let listed_ok = std::sync::atomic::AtomicBool::new(false);
+    let mut forbidden: Option<Error> = None;
     while let Some(folder) = queue.pop() {
         // Stop pressed? End the walk here, flagged incomplete — checked per FOLDER as well as per page
         // (below), so a wide, shallow tree unwinds at once. See [`crate::drive::walk_folders`].
@@ -787,16 +823,28 @@ pub async fn enumerate_folders(
         // that never clears now flags the walk incomplete instead of spinning forever while re-pushing
         // the same children into `queue` until the process runs out of memory.
         let initial = item_children_url(&folder);
-        let (children, page_truncated) =
-            connector_sync::paginate_until(MAX_PAGES, cancel, |cursor| {
-                let initial = initial.as_str();
-                async move {
-                    let url = cursor.unwrap_or_else(|| initial.to_string());
-                    let v = microsoft::authorized_get(token_key, &url).await?;
-                    Ok(parse_children(&v))
+        let listed = connector_sync::paginate_until(MAX_PAGES, cancel, |cursor| {
+            let initial = initial.as_str();
+            let listed_ok = &listed_ok;
+            async move {
+                let url = cursor.unwrap_or_else(|| initial.to_string());
+                let v = microsoft::authorized_get(token_key, &url).await?;
+                listed_ok.store(true, std::sync::atomic::Ordering::Relaxed);
+                Ok(parse_children(&v))
+            }
+        })
+        .await;
+        let (children, page_truncated) = match listed {
+            Ok(r) => r,
+            Err(e) if is_item_unfetchable(&e) => {
+                if is_auth_failure(&e) && forbidden.is_none() {
+                    forbidden = Some(e);
                 }
-            })
-            .await?;
+                truncated = true;
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         if page_truncated {
             eprintln!("onedrive: folder {folder} hit the page guard at {MAX_PAGES} pages");
             truncated = true;
@@ -809,6 +857,12 @@ pub async fn enumerate_folders(
             } else if child.is_file && seen_files.insert(child.id.clone()) {
                 out.push(child);
             }
+        }
+    }
+    if let Some(e) = forbidden {
+        let listed = listed_ok.load(std::sync::atomic::Ordering::Relaxed);
+        if crate::drive::walk_gap_is_account_wide(false, listed, true) {
+            return Err(e);
         }
     }
     Ok((out, truncated))
@@ -854,10 +908,21 @@ pub fn is_cursor_expired(err: &Error) -> bool {
 }
 
 /// True if a Graph error is an auth failure (revoked/expired) for the whole account — the signal to
-/// fan the account out to `unreachable` rather than treat it as mass deletion.
+/// fan the account out to `unreachable` rather than treat it as mass deletion. A throttle that comes as
+/// a 403 is not one ([`is_throttled`]): the sign-in is fine and the next pass tries again.
 pub fn is_auth_failure(err: &Error) -> bool {
+    if is_throttled(err) {
+        return false;
+    }
     let s = err.to_string();
     s.contains("(401") || s.contains("(403")
+}
+
+/// True if a Graph error is OneDrive or SharePoint asking PM to slow down under a 403 rather than a
+/// 429. The sibling of [`crate::drive::is_rate_limited`].
+fn is_throttled(err: &Error) -> bool {
+    let s = err.to_string();
+    s.contains("activityLimitReached") || s.contains("quotaLimitReached")
 }
 
 /// True if a Graph error on ONE item's body fetch is a per-item denial — forbidden (403), gone
@@ -877,10 +942,10 @@ pub fn is_auth_failure(err: &Error) -> bool {
 /// so a lost grant fails phase 1 first and routes through [`is_auth_failure`] to the whole-account
 /// `SourceFailure` fan-out before any body is ever fetched.
 pub fn is_item_unfetchable(err: &Error) -> bool {
-    let s = err.to_string();
-    if s.contains("activityLimitReached") || s.contains("quotaLimitReached") {
+    if is_throttled(err) {
         return false;
     }
+    let s = err.to_string();
     s.contains("(403") || s.contains("(404") || s.contains("(410") || s.contains("(423")
 }
 
@@ -1199,6 +1264,76 @@ mod tests {
             file: None,
         };
         assert_eq!(map_change(&folder, "a@b.com", false), None);
+    }
+
+    #[test]
+    fn a_failed_sign_in_lists_the_whole_drive_again_once_it_is_back() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let me = "me@example.com";
+        upsert_account(&conn, me, "Me").unwrap();
+        conn.execute(
+            "UPDATE connector_sources SET cursor = 'link', state = 'ok'",
+            [],
+        )
+        .unwrap();
+        let sid = source_id_for(me, "F1");
+        conn.execute(
+            "INSERT INTO documents(source_type, source_id, title, vault_path, content_hash) \
+             VALUES ('index_only', ?1, 'T', 'v/1', 'h1')",
+            params![sid],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO document_locations(document_id, source_id, source_state) \
+             VALUES (?1, ?2, 'ok')",
+            params![conn.last_insert_rowid(), sid],
+        )
+        .unwrap();
+        let from = || resume_cursor(&conn, me).unwrap();
+        let link = |l: &str| {
+            conn.execute("UPDATE connector_sources SET cursor = ?1", [l])
+                .unwrap()
+        };
+        assert_eq!(from().as_deref(), Some("link"));
+        // The sign-in failed: every file unreachable, and the link names only what changes from now on.
+        let fail = || {
+            let gone = crate::index_only::SourceState::Unreachable;
+            crate::locations::set_source_state(&conn, &account_id(me), gone).unwrap();
+            sign_in_failed(&conn, me).unwrap();
+        };
+        fail();
+        // Signing in again resets the account to ok and keeps the link. The listing is whole anyway,
+        // and started again if it fails.
+        upsert_account(&conn, me, "Me").unwrap();
+        assert_eq!(from(), None);
+        assert_eq!(from(), None);
+        // Cut short, it left a link that goes on from there, and that is followed.
+        link("rest");
+        assert_eq!(from().as_deref(), Some("rest"));
+        // The sign-in fails once more before it got to the end: whole again.
+        fail();
+        assert_eq!(from(), None);
+        // Every file settled: from now on the link is followed.
+        link("new");
+        crate::locations::seen_at(&conn, &sid).unwrap();
+        assert_eq!(from().as_deref(), Some("new"));
+        fail();
+        assert_eq!(from(), None);
+    }
+
+    #[test]
+    fn a_throttle_is_not_a_lost_sign_in() {
+        let says = |m: &str| Error::Other(format!("Microsoft Graph request failed ({m}"));
+        for throttled in ["activityLimitReached", "quotaLimitReached"] {
+            assert!(!is_auth_failure(&says(&format!(
+                "403 Forbidden): {{\"error\":{{\"code\":\"{throttled}\"}}}}"
+            ))));
+        }
+        assert!(is_auth_failure(&says("403 Forbidden): accessDenied")));
+        assert!(is_auth_failure(&says("401 Unauthorized): ")));
+        assert!(!is_auth_failure(&says("503 Service Unavailable): ")));
     }
 
     #[test]

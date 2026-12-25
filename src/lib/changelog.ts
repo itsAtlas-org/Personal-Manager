@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.241.2-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "Leaving a shared drive in Google Drive, or having it deleted, no longer stops the rest of that account from syncing. PM tells you which drive it can't open any more, and you can untick it in Settings.",
+      "Files from an account, shared drive or folder you disconnected and connected again no longer stay marked as unreachable. Any that are stuck like that now are put right at the next sync.",
+      "In OneDrive, one chosen folder that was deleted or closed to you no longer holds up your other folders.",
+    ],
+  },
+  {
     version: "3.241.1-alpha",
     date: "2026-12-25",
     highlights: [

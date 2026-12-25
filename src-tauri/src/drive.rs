@@ -570,10 +570,12 @@ pub fn forget_account(conn: &Connection, email: &str, creds: Credentials) -> Res
         }
         Credentials::Keep => {}
     }
-    conn.execute(
-        "UPDATE documents SET source_state = 'unreachable' \
-         WHERE source_type = 'index_only' AND source_id LIKE ?1 || ':%'",
-        params![account],
+    // Through the places, never the document's own column: a file PM can still reach somewhere else
+    // stays reachable, and the account coming back finds these unreachable and clears them.
+    crate::locations::set_source_state(
+        conn,
+        &account,
+        crate::index_only::SourceState::Unreachable,
     )?;
     // Shared drives + shared-with-me roots this account could reach — captured before the cascade
     // removes its access rows, so each can be re-checked for orphaning afterwards.
@@ -617,13 +619,75 @@ fn soft_flag_orphaned_shared_drive(conn: &Connection, drive_id: &str) -> Result<
         |r| r.get(0),
     )?;
     if !still_reachable {
-        conn.execute(
-            "UPDATE documents SET source_state = 'unreachable' \
-             WHERE source_type = 'index_only' AND source_id LIKE ?1 || '%'",
-            params![shared_prefix(drive_id)],
+        let source = shared_prefix(drive_id);
+        crate::locations::set_source_state(
+            conn,
+            source.trim_end_matches(':'),
+            crate::index_only::SourceState::Unreachable,
         )?;
     }
     Ok(())
+}
+
+/// Release `email`'s access to shared drive `drive_id`: drop its access row and, if no other account
+/// can reach the drive, soft-flag its items. The shared-drive sibling of [`release_swm_root`].
+fn release_shared_drive(conn: &Connection, email: &str, drive_id: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM shared_drive_access WHERE drive_id = ?1 AND account_id = ?2",
+        params![drive_id, account_id(email)],
+    )?;
+    soft_flag_orphaned_shared_drive(conn, drive_id)
+}
+
+/// `email` can't open shared drive `drive_id` any more (it left, or the drive was deleted), though the
+/// drive is still ticked. Its files are released as if it had been unticked, and its delta cursor goes
+/// too: should the account be let back in, the whole drive has to be listed again for its files to be
+/// found, because the changes feed names only what changed.
+pub(crate) fn lose_shared_drive(conn: &Connection, email: &str, drive_id: &str) -> Result<()> {
+    let mut cursors = read_cursors(conn, email)?;
+    if cursors.remove(drive_id).is_some() {
+        let json = serde_json::to_string(&cursors)
+            .map_err(|e| Error::Other(format!("encode drive cursors: {e}")))?;
+        conn.execute(
+            "UPDATE connector_sources SET cursor = ?2 WHERE id = ?1",
+            params![account_id(email), json],
+        )?;
+    }
+    release_shared_drive(conn, email, drive_id)
+}
+
+/// What it means that Google refused PM one shared drive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SharedRefusal {
+    /// The account can't open the drive any more.
+    Lost,
+    /// Only this drive, and only this time as far as PM can tell.
+    NotNow,
+    /// Nothing answers: it is the account's sign-in, not the drive.
+    Account,
+}
+
+/// Tell the three apart. By its status alone a refusal can't: Google documents a 403 for a drive you
+/// aren't a member of and a 404 for one it won't show you, and a revoked sign-in is a 403 as well. So
+/// PM asks for the account's own list of shared drives. An answer proves the sign-in, and a drive
+/// missing from the whole list is one the account has lost. `answered` = something else of this account
+/// listed in the same pass, which proves the sign-in too.
+pub(crate) fn judge_shared_refusal(
+    drive_id: &str,
+    answered: bool,
+    listing: &Result<(Vec<SharedDrive>, bool)>,
+) -> SharedRefusal {
+    match listing {
+        Ok((drives, truncated)) => {
+            if !truncated && !drives.iter().any(|d| d.id == drive_id) {
+                SharedRefusal::Lost
+            } else {
+                SharedRefusal::NotNow
+            }
+        }
+        Err(e) if !answered && is_auth_failure(e) => SharedRefusal::Account,
+        Err(_) => SharedRefusal::NotNow,
+    }
 }
 
 /// Record that `email` can reach shared drive `drive_id` (caching `name` for the UI), and decide
@@ -700,10 +764,11 @@ fn soft_flag_orphaned_swm_root(conn: &Connection, root_id: &str) -> Result<()> {
         |r| r.get(0),
     )?;
     if !still_reachable {
-        conn.execute(
-            "UPDATE documents SET source_state = 'unreachable' \
-             WHERE source_type = 'index_only' AND source_id LIKE ?1 || '%'",
-            params![swm_prefix(root_id)],
+        let source = swm_prefix(root_id);
+        crate::locations::set_source_state(
+            conn,
+            source.trim_end_matches(':'),
+            crate::index_only::SourceState::Unreachable,
         )?;
     }
     Ok(())
@@ -794,6 +859,27 @@ pub fn swm_root_owners_elsewhere(
         map.insert(root_id, owner_email);
     }
     Ok(map)
+}
+
+/// Whether `email` is still connected, and the shared drive or "Shared with me" root behind
+/// `source_id`, if it is in one, is still ticked for it.
+pub(crate) fn still_reached(conn: &Connection, email: &str, source_id: &str) -> Result<bool> {
+    let account = account_id(email);
+    let (sql, place) = match (shared_drive_of(source_id), swm_root_of(source_id)) {
+        (Some(drive_id), _) => (
+            "SELECT EXISTS(SELECT 1 FROM shared_drive_access WHERE account_id = ?1 AND drive_id = ?2)",
+            drive_id,
+        ),
+        (None, Some(root_id)) => (
+            "SELECT EXISTS(SELECT 1 FROM shared_with_me_access WHERE account_id = ?1 AND root_id = ?2)",
+            root_id,
+        ),
+        (None, None) => (
+            "SELECT EXISTS(SELECT 1 FROM connector_sources WHERE id = ?1 AND ?2 = '')",
+            String::new(),
+        ),
+    };
+    Ok(conn.query_row(sql, params![account, place], |r| r.get(0))?)
 }
 
 /// The token key of an account that can reach the source behind `source_id`, for an on-demand body
@@ -1015,11 +1101,7 @@ pub fn set_scope(conn: &Connection, email: &str, scope: &DriveScope) -> Result<(
         if keep.contains(drive_id.as_str()) {
             continue;
         }
-        conn.execute(
-            "DELETE FROM shared_drive_access WHERE drive_id = ?1 AND account_id = ?2",
-            params![drive_id, account_id(email)],
-        )?;
-        soft_flag_orphaned_shared_drive(conn, &drive_id)?;
+        release_shared_drive(conn, email, &drive_id)?;
     }
     // Reconcile shared-with-me root ownership to the new scope, the swm sibling of the shared-drive
     // release above. `None` = keep every owned root (swm on, all-roots mode, or a `Some` list is the
@@ -1043,31 +1125,52 @@ pub fn set_scope(conn: &Connection, email: &str, scope: &DriveScope) -> Result<(
     Ok(())
 }
 
-/// Every **currently-healthy** (`source_state = 'ok'`) indexed item id belonging to one shared drive
-/// — the set the reconcile diffs the live enumeration against. A present id in this set gets an
-/// `Update` (catches edits, no-ops otherwise); a present id NOT in it gets an `Add` (ingests a new
-/// file, or reactivates one that was previously flagged missing/unreachable — e.g. a folder the user
-/// removed and re-added); an id in this set that is no longer present is a deletion.
-pub fn known_shared_source_ids(conn: &Connection, drive_id: &str) -> Result<Vec<String>> {
-    crate::locations::known_ids(conn, &shared_prefix(drive_id), None)
-}
-
-/// Every currently-healthy indexed **My Drive** item id for one account — the set the folder-scoped
-/// reconcile diffs against (same role as [`known_shared_source_ids`]). My Drive items are
-/// `gdrive:<email>:<fileId>`; the `NOT LIKE …:sd:%` excludes shared-drive items, which share the
-/// account prefix but are reconciled per shared drive on their own.
-pub fn known_my_drive_source_ids(conn: &Connection, email: &str) -> Result<Vec<String>> {
+/// One account's **My Drive** as a listing of it is judged against: the **currently-healthy**
+/// (`source_state = 'ok'`) item ids, and those marked unreachable. A present id among the healthy ones
+/// gets an `Update` (catches edits, no-ops otherwise); any other present id gets an `Add` (ingests a new
+/// file, or reactivates one that was previously flagged missing/unreachable, e.g. a folder the user
+/// removed and re-added); a healthy id that is no longer present is a deletion. My Drive items are
+/// `gdrive:<email>:<fileId>`; shared-drive items share the account prefix but are reconciled per shared
+/// drive on their own, so they are left out.
+pub(crate) fn known_my_drive(conn: &Connection, email: &str) -> Result<index_only::Known> {
     let prefix = format!("{}:", account_id(email));
     let shared = format!("{prefix}sd:");
-    crate::locations::known_ids(conn, &prefix, Some(&shared))
+    crate::locations::known(conn, &prefix, Some(&shared))
 }
 
-/// Every currently-healthy indexed item id under one **shared-with-me root** — the set its reconcile
-/// diffs the live enumeration against (same role as [`known_shared_source_ids`], keyed on the root
-/// rather than a drive). An account-independent `gdrive:swm:<rootId>:` prefix never collides with the
+/// The same for one shared drive.
+pub(crate) fn known_shared(conn: &Connection, drive_id: &str) -> Result<index_only::Known> {
+    crate::locations::known(conn, &shared_prefix(drive_id), None)
+}
+
+/// The My-Drive cursor to go on from, or `None` to list the whole drive again. A sign-in that failed
+/// marked every file unreachable and left the cursor where it was, and the changes feed names only what
+/// changed since: with the account back, everything else would have stayed unreachable for good. A whole
+/// listing settles every such file, so this doesn't repeat.
+pub(crate) fn resume_cursor(conn: &Connection, email: &str) -> Result<Option<String>> {
+    let prefix = format!("{}:", account_id(email));
+    if crate::locations::needs_listing(conn, &prefix, Some(&format!("{prefix}sd:")))? {
+        return Ok(None);
+    }
+    get_cursor(conn, email)
+}
+
+/// [`resume_cursor`] for one whole shared drive.
+pub(crate) fn resume_shared_cursor(
+    conn: &Connection,
+    email: &str,
+    drive_id: &str,
+) -> Result<Option<String>> {
+    if crate::locations::needs_listing(conn, &shared_prefix(drive_id), None)? {
+        return Ok(None);
+    }
+    get_shared_cursor(conn, email, drive_id)
+}
+
+/// The same for one **shared-with-me root**, keyed on the root rather than a drive. An account-independent `gdrive:swm:<rootId>:` prefix never collides with the
 /// My-Drive `gdrive:<email>:` prefix (an email is never literally "swm"), so the corpora stay disjoint.
-pub fn known_swm_source_ids(conn: &Connection, root_id: &str) -> Result<Vec<String>> {
-    crate::locations::known_ids(conn, &swm_prefix(root_id), None)
+fn known_swm(conn: &Connection, root_id: &str) -> Result<index_only::Known> {
+    crate::locations::known(conn, &swm_prefix(root_id), None)
 }
 
 /// Narrow a shared-with-me known set to the ids this enumeration is actually authoritative for.
@@ -1077,7 +1180,7 @@ pub fn known_swm_source_ids(conn: &Connection, root_id: &str) -> Result<Vec<Stri
 /// contain them — and a known id absent from a complete enumeration is precisely what
 /// `reconcile_enumeration` plans a `Delete` for. [`resolve_owned_swm_duplicate`] retires only the
 /// ones still holding an ANCHOR; since #711 a folded id lives on as a plain LOCATION, which
-/// [`known_swm_source_ids`] still returns (it reads `document_locations` now, not
+/// [`known_swm`] still returns (it reads `document_locations` now, not
 /// `documents.source_id`), and the `Absent` outcome leaves it exactly where it was. Left in the set
 /// it flags a live share `source_missing` on the next complete pass.
 ///
@@ -1270,7 +1373,7 @@ pub fn settle_swm_root(
     root_id: &str,
     files: &[DriveFile],
     owned: &[DriveFile],
-) -> Result<Option<std::collections::HashSet<String>>> {
+) -> Result<Option<index_only::Known>> {
     let conn = state.conn()?;
     if state.rebuild_running() {
         return Ok(None);
@@ -1299,11 +1402,12 @@ pub fn settle_swm_root(
             eprintln!("drive: shared-with-me manifest update skipped ({e}); re-keys stay noted");
         }
     }
-    Ok(Some(narrow_swm_known(
-        known_swm_source_ids(&conn, root_id)?.into_iter().collect(),
-        root_id,
-        owned.iter().map(|f| f.id.clone()),
-    )))
+    let known = known_swm(&conn, root_id)?;
+    let narrow = |ids| narrow_swm_known(ids, root_id, owned.iter().map(|f| f.id.clone()));
+    Ok(Some(index_only::Known {
+        healthy: narrow(known.healthy),
+        unreachable: narrow(known.unreachable),
+    }))
 }
 
 /// Every reachable row under `prefix` (a namespace the changes feed serves: one account's My Drive,
@@ -2224,12 +2328,17 @@ fn shared_drives_url(page: Option<&str>) -> Result<String> {
 /// picker has no deletion/cursor semantics, so a truncated listing just shows fewer rows; the guard is
 /// a pure runaway backstop here (hence the discarded flag).
 pub async fn list_shared_drives(token_key: &str) -> Result<Vec<SharedDrive>> {
-    let (drives, _truncated) = connector_sync::paginate(MAX_PAGES, |page| async move {
+    Ok(shared_drive_listing(token_key).await?.0)
+}
+
+/// As [`list_shared_drives`], plus whether the listing was cut short, for a caller that reads a drive's
+/// absence as an answer.
+pub(crate) async fn shared_drive_listing(token_key: &str) -> Result<(Vec<SharedDrive>, bool)> {
+    connector_sync::paginate(MAX_PAGES, |page| async move {
         let v = google::authorized_get(token_key, &shared_drives_url(page.as_deref())?).await?;
         Ok(parse_shared_drives(&v))
     })
-    .await?;
-    Ok(drives)
+    .await
 }
 
 /// A `files.list` URL scoped to one shared drive (`corpora=drive` + the all-drives flags) for an
@@ -2969,7 +3078,11 @@ pub(crate) fn is_item_missing(err: &Error) -> bool {
 /// and must still reach the reconnect prompt. The rule is evidence-based rather than status-based
 /// because every Drive error here is a stringly-typed body (`google.rs`), so the two 403s are otherwise
 /// indistinguishable. Pure, so it is unit-testable without a network.
-fn walk_gap_is_account_wide(tolerant: bool, listed_ok: bool, saw_forbidden: bool) -> bool {
+pub(crate) fn walk_gap_is_account_wide(
+    tolerant: bool,
+    listed_ok: bool,
+    saw_forbidden: bool,
+) -> bool {
     !tolerant && !listed_ok && saw_forbidden
 }
 
@@ -4131,7 +4244,7 @@ mod tests {
             .expect("settled");
         let swm = swm_source_id("ROOT", "F1");
         assert_eq!(source_of(&state, id), swm);
-        assert!(known.contains(&swm));
+        assert!(known.healthy.contains(&swm));
         assert_eq!(manifest_ids(&state), vec![swm], "carried at once");
     }
 
@@ -4397,10 +4510,212 @@ mod tests {
         id
     }
 
+    /// The state the document shows, and the state of its one place.
+    fn both_states(conn: &rusqlite::Connection, id: i64) -> (String, String) {
+        conn.query_row(
+            "SELECT d.source_state, l.source_state FROM documents d \
+             JOIN document_locations l ON l.document_id = d.id WHERE d.id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+    }
+
+    fn both(state: &str) -> (String, String) {
+        (state.to_string(), state.to_string())
+    }
+
+    fn whole_drives(ids: &[&str]) -> DriveScope {
+        DriveScope {
+            shared: ids
+                .iter()
+                .map(|id| SharedSelection {
+                    drive_id: id.to_string(),
+                    name: format!("Drive {id}"),
+                    folders: None,
+                    exclude: Vec::new(),
+                    include_root_files: false,
+                })
+                .collect(),
+            ..DriveScope::default()
+        }
+    }
+
+    #[test]
+    fn a_lost_shared_drive_takes_down_only_its_own_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        upsert_account(&conn, EMAIL, "Me").unwrap();
+        set_scope(&conn, EMAIL, &whole_drives(&["D1", "D2"])).unwrap();
+        for d in ["D1", "D2"] {
+            assert!(claim_or_skip_shared_drive(&conn, EMAIL, d, d).unwrap());
+        }
+        let cursors = [
+            ("D1".to_string(), "c1".to_string()),
+            ("D2".to_string(), "c2".to_string()),
+        ];
+        finalize_sync(&conn, EMAIL, Some("mine"), &cursors).unwrap();
+        let mine = row_with_location(&conn, &source_id_for(EMAIL, "F0"));
+        let lost = row_with_location(&conn, &shared_source_id("D1", "F1"));
+        let kept = row_with_location(&conn, &shared_source_id("D2", "F2"));
+
+        lose_shared_drive(&conn, EMAIL, "D1").unwrap();
+
+        assert_eq!(both_states(&conn, lost), both("unreachable"));
+        assert_eq!(both_states(&conn, mine), both("ok"));
+        assert_eq!(both_states(&conn, kept), both("ok"));
+        // Let back in, the drive is listed whole again and finds its files. The others go on as before.
+        assert_eq!(get_shared_cursor(&conn, EMAIL, "D1").unwrap(), None);
+        let cursor = |d| get_shared_cursor(&conn, EMAIL, d).unwrap();
+        assert_eq!(cursor("D2").as_deref(), Some("c2"));
+        assert_eq!(get_cursor(&conn, EMAIL).unwrap().as_deref(), Some("mine"));
+        assert!(known_shared(&conn, "D1").unwrap().healthy.is_empty());
+        // A pass that was already running must not mark its files found: only the drives still there.
+        let reached = |sid: &str| still_reached(&conn, EMAIL, sid).unwrap();
+        assert!(!reached(&shared_source_id("D1", "F1")));
+        assert!(reached(&shared_source_id("D2", "F2")));
+        assert!(reached(&source_id_for(EMAIL, "F0")));
+        assert!(!reached(&swm_source_id("ROOT", "F3")));
+        assert!(!still_reached(&conn, "gone@x.com", &source_id_for("gone@x.com", "F0")).unwrap());
+        // Still ticked: only the person unticks it.
+        assert_eq!(get_scope(&conn, EMAIL).unwrap().shared.len(), 2);
+    }
+
+    #[test]
+    fn a_shared_drive_another_account_still_reaches_stays_reachable() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let other = "other@example.com";
+        for email in [EMAIL, other] {
+            upsert_account(&conn, email, "Me").unwrap();
+            claim_or_skip_shared_drive(&conn, email, "D1", "D1").unwrap();
+        }
+        let id = row_with_location(&conn, &shared_source_id("D1", "F1"));
+        lose_shared_drive(&conn, EMAIL, "D1").unwrap();
+        assert_eq!(both_states(&conn, id), both("ok"));
+        // And that account takes the drive over.
+        assert!(claim_or_skip_shared_drive(&conn, other, "D1", "D1").unwrap());
+    }
+
+    #[test]
+    fn one_refused_shared_drive_is_weighed_against_the_accounts_own_list() {
+        let refused = |code: u16, reply: &str| {
+            Error::Google(crate::google_refusal::GoogleRefusal::new(
+                reqwest::StatusCode::from_u16(code).unwrap(),
+                reply,
+            ))
+        };
+        let drive = |id: &str| SharedDrive {
+            id: id.into(),
+            name: id.into(),
+        };
+        let judge = |answered, listing: Result<(Vec<SharedDrive>, bool)>| {
+            judge_shared_refusal("D1", answered, &listing)
+        };
+        use SharedRefusal::*;
+        // The list came whole and the drive isn't on it, whatever else answered.
+        for answered in [true, false] {
+            assert_eq!(judge(answered, Ok((vec![drive("D2")], false))), Lost);
+            assert_eq!(judge(answered, Ok((vec![], false))), Lost);
+        }
+        // Still on the list, or the list was cut short: not a reason to give the drive up.
+        assert_eq!(judge(true, Ok((vec![drive("D1")], false))), NotNow);
+        assert_eq!(judge(true, Ok((vec![], true))), NotNow);
+        // The list was refused too. Only with nothing else to vouch for it is that the sign-in.
+        assert_eq!(
+            judge(false, Err(refused(403, "insufficientPermissions"))),
+            Account
+        );
+        assert_eq!(judge(false, Err(refused(401, ""))), Account);
+        assert_eq!(
+            judge(true, Err(refused(403, "insufficientPermissions"))),
+            NotNow
+        );
+        // A throttle or an outage says nothing about the sign-in.
+        assert_eq!(judge(false, Err(refused(403, "rateLimitExceeded"))), NotNow);
+        assert_eq!(judge(false, Err(refused(503, ""))), NotNow);
+    }
+
+    #[test]
+    fn a_file_is_reachable_again_once_its_drive_or_account_is_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        upsert_account(&conn, EMAIL, "Me").unwrap();
+        claim_or_skip_shared_drive(&conn, EMAIL, "D1", "D1").unwrap();
+        let mine = source_id_for(EMAIL, "F0");
+        let shared = shared_source_id("D1", "F1");
+        let ids = [
+            row_with_location(&conn, &mine),
+            row_with_location(&conn, &shared),
+        ];
+        forget_account(&conn, EMAIL, Credentials::Keep).unwrap();
+        for id in ids {
+            assert_eq!(both_states(&conn, id), both("unreachable"));
+        }
+        // A listing settles each of them. Still there: compared, so an edit made meanwhile is read.
+        // Gone: deleted meanwhile, and it says so rather than "unreachable" for good.
+        let known = known_my_drive(&conn, EMAIL).unwrap();
+        assert!(known.healthy.is_empty() && known.unreachable.contains(&mine));
+        let plan = |files: Vec<DriveFile>, complete| {
+            let known = known_my_drive(&conn, EMAIL).unwrap();
+            index_only::reconcile_enumeration(files, known, complete, |f| source_id_for(EMAIL, f))
+                .into_iter()
+                .map(|r| r.event)
+                .collect::<Vec<_>>()
+        };
+        let there = |hash| vec![file("F0", "application/pdf", hash, "2026-12-01T00:00:00Z")];
+        assert!(matches!(
+            plan(there(Some("m2")), true)[..],
+            [ChangeEvent::Update { .. }]
+        ));
+        assert!(matches!(
+            plan(vec![], true)[..],
+            [ChangeEvent::Delete { .. }]
+        ));
+        assert!(
+            plan(vec![], false).is_empty(),
+            "a listing cut short proves nothing"
+        );
+        // And the sync lists the whole drive, not only what changed, until none is left.
+        upsert_account(&conn, EMAIL, "Me").unwrap();
+        finalize_sync(&conn, EMAIL, Some("mine"), &[]).unwrap();
+        assert_eq!(resume_cursor(&conn, EMAIL).unwrap(), None);
+        crate::locations::seen_at(&conn, &mine).unwrap();
+        assert_eq!(both_states(&conn, ids[0]), both("ok"));
+        assert_eq!(
+            resume_cursor(&conn, EMAIL).unwrap().as_deref(),
+            Some("mine")
+        );
+
+        // What an older version left: the place reachable, the document not. Seen again, it is put right.
+        conn.execute(
+            "UPDATE documents SET source_state = 'unreachable' WHERE id = ?1",
+            [ids[0]],
+        )
+        .unwrap();
+        assert_eq!(
+            resume_cursor(&conn, EMAIL).unwrap(),
+            None,
+            "found by a whole listing"
+        );
+        crate::locations::seen_at(&conn, &mine).unwrap();
+        assert_eq!(both_states(&conn, ids[0]), both("ok"));
+        // The manifest still had the old state, and would have put it back at the next start.
+        assert_eq!(
+            crate::db::get_setting(&conn, "index_only_manifest_stale").unwrap(),
+            Some("1".into())
+        );
+        // Its neighbour wasn't seen, and one whose file was deleted is the reducer's to bring back.
+        assert_eq!(both_states(&conn, ids[1]), both("unreachable"));
+        crate::locations::set_state(&conn, &shared, SourceState::SourceMissing).unwrap();
+        crate::locations::seen_at(&conn, &shared).unwrap();
+        assert_eq!(both_states(&conn, ids[1]), both("source_missing"));
+    }
+
     #[test]
     fn re_keying_a_lone_swm_row_carries_its_location_out_of_the_swm_known_set() {
         // The blocker. `split_swm_descent` removes a file you own from the shared-with-me listing, so
-        // this corpus stops enumerating it — while `known_swm_source_ids` reads `document_locations`
+        // this corpus stops enumerating it — while `known_swm` reads `document_locations`
         // and went on returning it. Known but absent reconciles as a Delete, and a perfectly live
         // share was flagged `source_missing` on the very next pass, with no way back.
         let dir = tempfile::tempdir().unwrap();
@@ -4420,7 +4735,7 @@ mod tests {
             "the location moved with the anchor, so My Drive can now reconcile it"
         );
         assert!(
-            known_swm_source_ids(&conn, "ROOT").unwrap().is_empty(),
+            known_swm(&conn, "ROOT").unwrap().healthy.is_empty(),
             "and it has left the known set of the corpus that can no longer see it"
         );
         assert_moved_everywhere(&conn, dir.path(), &source_id_for(EMAIL, "F1"));
@@ -4447,9 +4762,7 @@ mod tests {
             Some(id)
         );
         assert!(
-            crate::locations::known_ids(&conn, &format!("gdrive:{EMAIL}:"), None)
-                .unwrap()
-                .is_empty(),
+            known_my_drive(&conn, EMAIL).unwrap().healthy.is_empty(),
             "the My-Drive baseline no longer knows an id it can never enumerate"
         );
         assert_moved_everywhere(&conn, dir.path(), &swm_source_id("ROOT", "F1"));
