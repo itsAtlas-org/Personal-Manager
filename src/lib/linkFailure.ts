@@ -88,7 +88,8 @@ let current: string | null = null;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-/** Show `text` in the link notice, in place of any notice already up. */
+/** Show `text` in the link notice, in place of any notice already up. Files dropped where PM can't take
+ *  them are said here too (DocumentsView): the notice is the one that shows over a dialog. */
 export function showLinkFailure(text: string): void {
   current = text;
   emit();

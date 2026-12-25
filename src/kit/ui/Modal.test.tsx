@@ -118,6 +118,22 @@ describe("Modal", () => {
     expect(fresh.defaultPrevented).toBe(true);
   });
 
+  it("leaves the Escape that drops what an input method is composing alone", () => {
+    const onClose = vi.fn();
+    const { getByRole } = render(
+      <Modal open onClose={onClose} label="Edit task">
+        <input />
+      </Modal>,
+    );
+    const box = getByRole("textbox");
+    // While it composes, and as WebKit sends it, once it no longer does.
+    fireEvent.keyDown(box, { key: "Escape", keyCode: 229, isComposing: true });
+    fireEvent.keyDown(box, { key: "Escape", keyCode: 229 });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: "Escape", keyCode: 27 });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("cannot be rendered without an accessible name", () => {
     // The point of the whole batch, and the reason `designGuards`' allow-list could be deleted:
     // this is a `tsc` failure now, not an audit finding. Enforced by the check gate's

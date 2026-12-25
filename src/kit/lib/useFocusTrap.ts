@@ -38,6 +38,7 @@
 // hands on to the notice's × by name just as a direct open does.
 
 import { useEffect, useRef, type RefObject } from "react";
+import { isTabKey } from "./tabKey";
 
 /** An opener's mark: the name of the element that stands in for it once it's gone. */
 const FOCUS_RETURN = "data-focus-return";
@@ -137,7 +138,7 @@ export function useFocusTrap(active: boolean, containerRef: RefObject<HTMLElemen
     }
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Tab") return;
+      if (!isTabKey(e)) return;
       if (deeperDialogHasFocus(container)) return;
       const items = focusable(container);
       if (items.length === 0) {

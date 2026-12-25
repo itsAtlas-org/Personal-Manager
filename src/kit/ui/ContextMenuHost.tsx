@@ -30,6 +30,7 @@ import {
   useContextMenu,
   type MenuItem,
 } from "../lib/contextMenu";
+import { useTopmostModalDialog } from "../lib/useDialogLayer";
 
 /** A shortcut as the menu shows it ("Ctrl+Z", "⌘⇧Z") in the form `aria-keyshortcuts` reads
  *  ("Control+Z", "Meta+Shift+Z"). */
@@ -48,6 +49,7 @@ const ROWS = "[role^=menuitem]:not(:disabled)";
 
 export function ContextMenuHost({ openUrl }: { openUrl?: (url: string) => void }) {
   const menu = useContextMenu();
+  const dialog = useTopmostModalDialog();
   // What a screen reader hears after a copy: the menu has closed and shows nothing.
   // `n` makes the same words twice in a row a change: a reader says nothing for text that didn't change.
   const [said, setSaid] = useState({ text: "", n: 0 });
@@ -144,7 +146,13 @@ export function ContextMenuHost({ openUrl }: { openUrl?: (url: string) => void }
         <span key={said.n}>{said.text}</span>
       </div>
       {/* Keyed on the open, so each opening starts fresh (focus, placement) even at the same spot. */}
-      {menu && createPortal(<Menu key={`${menu.x},${menu.y},${menu.label}`} />, document.body)}
+      {menu &&
+        createPortal(
+          <Menu key={`${menu.x},${menu.y},${menu.label}`} />,
+          // Inside an open dialog, or `aria-modal` hides it from a screen reader. Still `fixed`: the
+          // dialog has no transform (Modal's header).
+          dialog ?? document.body,
+        )}
     </>
   );
 }

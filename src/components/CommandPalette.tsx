@@ -38,6 +38,8 @@ interface Props {
   onOpenAppleAccounts?: () => void;
   /** Settings → Connectors, on the address search (Find in People). */
   onOpenAddressSearch?: () => void;
+  /** Open the document editor on a new document. */
+  onNewDocument?: () => void;
 }
 
 type ItemKind = "project" | "person" | "file" | "conversation" | "event" | "goto";
@@ -122,6 +124,7 @@ export function CommandPalette({
   onOpenSettings,
   onOpenAppleAccounts,
   onOpenAddressSearch,
+  onNewDocument,
 }: Props) {
   const { showPower } = useDepth();
   // The tabs to offer under "Go to": the sidebar's, in its order, then any the user hid there —
@@ -162,6 +165,7 @@ export function CommandPalette({
     onOpenSettings,
     onOpenAppleAccounts,
     onOpenAddressSearch,
+    onNewDocument,
   });
   cbRef.current = {
     onClose,
@@ -173,6 +177,7 @@ export function CommandPalette({
     onOpenSettings,
     onOpenAppleAccounts,
     onOpenAddressSearch,
+    onNewDocument,
   };
   const q = normalizeQuery(query);
   // People are searched by the user's own words: `normalizeQuery` drops every "@" (the chat's pin
@@ -329,6 +334,18 @@ export function CommandPalette({
         activate: () => {
           cbRef.current.onOpenAddressSearch?.();
           cbRef.current.onClose();
+        },
+      },
+      {
+        id: "goto:new-document",
+        kind: "goto",
+        label: "New document",
+        sublabel: "Write in PM",
+        searchOnly: true,
+        search: "new document write create note text editor",
+        activate: () => {
+          cbRef.current.onClose();
+          cbRef.current.onNewDocument?.();
         },
       },
     ];

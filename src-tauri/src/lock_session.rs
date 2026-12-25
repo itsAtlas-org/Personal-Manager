@@ -19,7 +19,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::Result;
 use crate::vault::{self, lock};
-use crate::{AppState, VaultRuntime};
+use crate::{AppState, IndexClaim, IndexHolder, VaultRuntime};
 
 /// How often the watcher ticks (well under the stale threshold, fast enough for a
 /// responsive hand-off). Cross-share filesystems give no reliable change notifications,
@@ -101,6 +101,55 @@ pub fn this_instance_writes(state: &AppState) -> bool {
         .lock()
         .map(|session| holds_writer(session.root.is_some(), session.mode))
         .unwrap_or(false)
+}
+
+/// [`this_instance_writes`], asked of the lock file as well: whether nobody else has the shared vault
+/// RIGHT NOW. The session alone can be up to a heartbeat behind the folder: a computer that slept
+/// past the stale threshold wakes believing it holds a baton another profile has since taken. A save that overwrites a person's document
+/// asks this last thing before it writes. A lock file that is missing or can't be read is a no: the
+/// next heartbeat puts ours back, and the person can press Save again.
+///
+/// Safe under the DB guard: nothing holds the session's mutex while it waits for the database.
+pub(crate) fn holds_the_vault_now(state: &AppState) -> bool {
+    let root = match state.lock_session.lock() {
+        Ok(session) if holds_writer(session.root.is_some(), session.mode) => session.root.clone(),
+        _ => return false,
+    };
+    match root {
+        None => true,
+        Some(root) => matches!(
+            lock::standing(&root, &state.instance_id),
+            Ok(lock::Standing::Owned)
+        ),
+    }
+}
+
+/// Refuses when the vault at `root` is one this instance shares and somebody else has it now
+/// ([`holds_the_vault_now`]). The session may be about another vault altogether (a restore being set up
+/// while a shared one is still engaged), which says nothing of this one. Safe under the DB guard.
+pub(crate) fn check_still_ours(state: &AppState, root: &Path) -> Result<()> {
+    let about_this_one = state
+        .lock_session
+        .lock()
+        .map(|session| session.root.as_deref() == Some(root))
+        .unwrap_or(true);
+    if about_this_one && !holds_the_vault_now(state) {
+        return Err(crate::error::Error::Other(
+            "Someone else has this shared vault right now, so nothing was changed. Try again once PM has \
+             it back."
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Engage `root` as the active writer, for a test in another module (the session's fields are this
+/// module's own). Writes no lock file: the test writes the one it wants found.
+#[cfg(test)]
+pub(crate) fn engage_for_tests(state: &AppState, root: &Path) {
+    let mut session = state.lock_session.lock().unwrap();
+    session.root = Some(root.to_path_buf());
+    session.mode = Some(LockMode::Active);
 }
 
 /// Once the lock is settled: if this instance came out of it as the writer with the store still
@@ -432,7 +481,7 @@ pub fn spawn_watcher(app: AppHandle) {
 /// `mode` are consulted (see [`next_action`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TickAction {
-    /// Active + another instance asked for the baton → release + ack, close the store, curtain.
+    /// Active + another instance asked for the baton → close the store, release + ack, curtain.
     HandOff,
     /// Active + the heartbeat interval elapsed → refresh our lockfile in place.
     RefreshHeartbeat,
@@ -466,6 +515,124 @@ fn next_action(
     }
 }
 
+/// What an Active writer's tick came to, for [`tick`] to tell the window.
+#[derive(Debug)]
+enum WriterTick {
+    /// Still the writer.
+    Kept,
+    /// The vault went to `requester`, who asked for it. `released` is whether its lock file could be
+    /// given up. When it couldn't, it goes stale by itself, since nothing refreshes it any more.
+    HandedOff {
+        requester: String,
+        released: Result<()>,
+    },
+    /// Another profile (`to`) had taken it while this one slept.
+    Lost { to: String },
+}
+
+/// Take the index for a hand-off, so that no key change can start between here and the lock file being
+/// given up. `None`: not now, the request stays filed and the next tick asks again.
+///
+/// Not while the vault is being changed: its files are part in one key and part in the next, and the
+/// other account would open it with the old one. Not after a change that stopped half-way either, until
+/// PM restarts and puts the vault back. Nor for the moment a save or a check has the index. A Rebuild is
+/// no reason to keep the vault: it is cut off, as it always was, and resumed by whoever opens it next.
+fn clear_to_hand_off(state: &AppState) -> Option<Option<IndexClaim<'_>>> {
+    match state.claim_index(IndexHolder::HandOff) {
+        Ok(claim) => Some(Some(claim)),
+        Err(IndexHolder::Rebuild) => Some(None),
+        Err(_) => None,
+    }
+}
+
+/// [`tick`] for the Active writer, all but telling the window. `close` closes the store. Takes no app
+/// handle, so the hand-off is tested over a real folder.
+fn tick_as_writer(state: &AppState, root: &Path, id: &str, close: &dyn Fn()) -> Result<WriterTick> {
+    // The two Active observations, gathered in the original order (request first). A request only counts
+    // if it's foreign AND still fresh — a leftover request from a crashed requester must not curtain the
+    // only live writer (see request_is_fresh).
+    let requester = lock::read_request(root)?
+        .filter(|r| r.requester_instance != id && lock::request_is_fresh(r, lock::now_ms()))
+        .map(|r| r.requester_instance);
+    // One that can't be answered now is as good as none: the heartbeat goes on, or the other side would
+    // take this PM for a crashed one and help itself to the vault.
+    let answer = requester.zip(clear_to_hand_off(state));
+    let heartbeat_due = {
+        let session = state.lock_session.lock().unwrap();
+        lock::now_ms().saturating_sub(session.last_heartbeat_ms)
+            >= lock::HEARTBEAT_INTERVAL_SECS * 1000
+    };
+    match next_action(LockMode::Active, answer.is_some(), heartbeat_due, false) {
+        TickAction::HandOff => {
+            let Some((requester, _claim)) = answer else {
+                return Ok(WriterTick::Kept);
+            };
+            // Finish here, and only then let go: closing waits for whatever is using the store, and the
+            // other side opens the vault the moment the lock file is gone.
+            close();
+            {
+                let mut session = state.lock_session.lock().unwrap();
+                session.mode = Some(LockMode::Waiting);
+                session.lock = None;
+            }
+            let released = lock::release(root, id).and_then(|()| lock::ack_baton(root, id));
+            Ok(WriterTick::HandedOff {
+                requester,
+                released,
+            })
+        }
+        TickAction::RefreshHeartbeat => {
+            // Keep the heartbeat fresh — but re-verify ownership first. If another
+            // profile force-took this vault while we were suspended past the stale
+            // threshold (B1-1), `refresh` reports lost ownership instead of clobbering
+            // the new owner's lockfile; we then step back exactly like a hand-off
+            // (close the store, curtain, go Waiting) rather than running as a second
+            // Active writer.
+            let mut session = state.lock_session.lock().unwrap();
+            let outcome = match session.lock.as_mut() {
+                Some(lock) => Some(lock::refresh(root, lock)?),
+                None => None,
+            };
+            match outcome {
+                Some(lock::RefreshOutcome::Refreshed) => {
+                    if let Some(hb) = session.lock.as_ref().map(|l| l.heartbeat_ms) {
+                        session.last_heartbeat_ms = hb;
+                    }
+                }
+                Some(lock::RefreshOutcome::LostOwnership(new_owner)) => {
+                    drop(session);
+                    close();
+                    let mut session = state.lock_session.lock().unwrap();
+                    session.mode = Some(LockMode::Waiting);
+                    session.lock = None;
+                    session.other_profile = Some(new_owner.profile.clone());
+                    return Ok(WriterTick::Lost {
+                        to: new_owner.profile,
+                    });
+                }
+                None => {}
+            }
+            Ok(WriterTick::Kept)
+        }
+        // next_action never yields TakeOver for Active (and Idle is a no-op).
+        TickAction::TakeOver | TickAction::Idle => Ok(WriterTick::Kept),
+    }
+}
+
+/// File our request again before it goes stale, while the holder is alive and hasn't answered. It may be
+/// in the middle of a key change, which can take longer than a request counts for. Only our own: one
+/// that is gone, or that somebody else has filed over it, is left alone.
+fn keep_asking(root: &Path, id: &str, now_ms: u64) -> Result<()> {
+    let Some(request) = lock::read_request(root)? else {
+        return Ok(());
+    };
+    let age_ms = now_ms.saturating_sub(request.requested_at_ms);
+    if request.requester_instance == id && age_ms >= lock::REQUEST_TTL_SECS * 1000 / 2 {
+        lock::request_baton(root, id)?;
+    }
+    Ok(())
+}
+
 /// One watcher tick: refresh our heartbeat and hand the baton over if asked (when Active),
 /// or take it once the holder releases (when Requesting). Gathers the observations, lets the
 /// pure [`next_action`] pick the move, then applies its effect.
@@ -483,87 +650,33 @@ fn tick(app: &AppHandle) -> Result<()> {
 
     match mode {
         LockMode::Active => {
-            // The two Active observations, gathered in the original order (request first).
-            let req = lock::read_request(&root)?;
-            // A request only counts if it's foreign AND still fresh — a leftover request from a
-            // crashed requester must not curtain the only live writer (see request_is_fresh).
-            let foreign_request = req.as_ref().is_some_and(|r| {
-                r.requester_instance != id && lock::request_is_fresh(r, lock::now_ms())
-            });
-            let heartbeat_due = {
-                let session = state.lock_session.lock().unwrap();
-                lock::now_ms().saturating_sub(session.last_heartbeat_ms)
-                    >= lock::HEARTBEAT_INTERVAL_SECS * 1000
-            };
-            match next_action(mode, foreign_request, heartbeat_due, false) {
-                TickAction::HandOff => {
-                    // Another instance asked to take over → finish here (we're between
-                    // commands), release + ack, close the store, and curtain ourselves.
-                    lock::release(&root, &id)?;
-                    lock::ack_baton(&root, &id)?;
-                    close_store(app, state);
-                    {
-                        let mut session = state.lock_session.lock().unwrap();
-                        session.mode = Some(LockMode::Waiting);
-                        session.lock = None;
-                    }
-                    let _ = app.emit(
-                        "vault://curtain",
-                        CurtainEvent {
-                            reason: "handed-off",
-                            other_profile: req.map(|r| r.requester_instance),
-                        },
-                    );
-                }
-                TickAction::RefreshHeartbeat => {
-                    // Keep the heartbeat fresh — but re-verify ownership first. If another
-                    // profile force-took this vault while we were suspended past the stale
-                    // threshold (B1-1), `refresh` reports lost ownership instead of clobbering
-                    // the new owner's lockfile; we then step back exactly like a hand-off
-                    // (close the store, curtain, go Waiting) rather than running as a second
-                    // Active writer.
-                    let mut session = state.lock_session.lock().unwrap();
-                    let outcome = match session.lock.as_mut() {
-                        Some(lock) => Some(lock::refresh(&root, lock)?),
-                        None => None,
-                    };
-                    match outcome {
-                        Some(lock::RefreshOutcome::Refreshed) => {
-                            if let Some(hb) = session.lock.as_ref().map(|l| l.heartbeat_ms) {
-                                session.last_heartbeat_ms = hb;
-                            }
-                        }
-                        Some(lock::RefreshOutcome::LostOwnership(new_owner)) => {
-                            drop(session);
-                            close_store(app, state);
-                            {
-                                let mut session = state.lock_session.lock().unwrap();
-                                session.mode = Some(LockMode::Waiting);
-                                session.lock = None;
-                                session.other_profile = Some(new_owner.profile.clone());
-                            }
-                            // Reuse the "other-active" curtain: from the user's side this is
-                            // the same situation as finding another writer active on open.
-                            let _ = app.emit(
-                                "vault://curtain",
-                                CurtainEvent {
-                                    reason: "other-active",
-                                    other_profile: Some(new_owner.profile),
-                                },
-                            );
-                        }
-                        None => {}
-                    }
-                }
-                // next_action never yields TakeOver for Active (and Idle is a no-op).
-                TickAction::TakeOver | TickAction::Idle => {}
-            }
+            let (reason, other_profile, released) =
+                match tick_as_writer(state, &root, &id, &|| close_store(app, state))? {
+                    WriterTick::Kept => return Ok(()),
+                    WriterTick::HandedOff {
+                        requester,
+                        released,
+                    } => ("handed-off", requester, released),
+                    // Reuse the "other-active" curtain: from the user's side this is the same
+                    // situation as finding another writer active on open.
+                    WriterTick::Lost { to } => ("other-active", to, Ok(())),
+                };
+            let _ = app.emit(
+                "vault://curtain",
+                CurtainEvent {
+                    reason,
+                    other_profile: Some(other_profile),
+                },
+            );
+            released?;
         }
         LockMode::Requesting => {
             // The holder released (or crashed) → take over and lift the curtain.
             let holder_live = matches!(lock::standing(&root, &id)?, lock::Standing::HeldByLive(_));
             if next_action(mode, false, false, holder_live) == TickAction::TakeOver {
                 take_over(app, &root, &id)?;
+            } else {
+                keep_asking(&root, &id, lock::now_ms())?;
             }
         }
         LockMode::Waiting => {} // curtained, user hasn't chosen to continue here
@@ -621,6 +734,149 @@ mod tests {
             !this_instance_writes(&state),
             "a lock that can't be read installs nothing"
         );
+    }
+
+    /// A shared vault this instance is the writer of, with a store open.
+    fn writer() -> (tempfile::TempDir, AppState, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        let (root, _) = state.rules_io().unwrap();
+        let ours = lock::acquire(&root, &state.instance_id, "Me").unwrap();
+        set_active(&state, root.clone(), ours);
+        (dir, state, root)
+    }
+
+    /// The writer's tick, closing the store as the app does. Says whether the lock file was still ours
+    /// when it closed.
+    fn writer_tick(state: &AppState, root: &Path) -> (WriterTick, Option<bool>) {
+        let held_at_close = std::cell::Cell::new(None);
+        let id = state.instance_id.clone();
+        let done = tick_as_writer(state, root, &id, &|| {
+            let standing = lock::standing(root, &id).unwrap();
+            held_at_close.set(Some(standing == lock::Standing::Owned));
+            let _ = state.take_conn();
+        })
+        .unwrap();
+        (done, held_at_close.get())
+    }
+
+    /// Asked for while the vault is changing key, it is kept: the other account would open it under a key
+    /// half its files have left. The request is answered as soon as that is over.
+    #[test]
+    fn a_vault_changing_key_is_handed_over_only_afterwards() {
+        for holder in [IndexHolder::VaultChange, IndexHolder::Saving] {
+            let (_dir, state, root) = writer();
+            lock::request_baton(&root, "other").unwrap();
+            let change = state.claim_index(holder).unwrap();
+            // A heartbeat is due as well, and is not skipped for the request that can't be answered.
+            let long_ago = lock::now_ms() - (lock::STALE_AFTER_SECS + 5) * 1000;
+            {
+                let mut session = state.lock_session.lock().unwrap();
+                session.last_heartbeat_ms = long_ago;
+            }
+            let mut file = lock::read_lock(&root).unwrap().unwrap();
+            file.heartbeat_ms = long_ago;
+            std::fs::write(root.join("vault.lock"), serde_json::to_vec(&file).unwrap()).unwrap();
+            assert!(matches!(
+                lock::standing(&root, "other").unwrap(),
+                lock::Standing::HeldByStale(_)
+            ));
+
+            let (done, closed) = writer_tick(&state, &root);
+            assert!(matches!(done, WriterTick::Kept), "{holder:?}: {done:?}");
+            assert!(closed.is_none() && state.is_unlocked());
+            assert!(lock::read_ack(&root).unwrap().is_none(), "not answered");
+            assert!(
+                matches!(
+                    lock::standing(&root, "other").unwrap(),
+                    lock::Standing::HeldByLive(_)
+                ),
+                "to the other side this PM is alive, so it goes on waiting"
+            );
+
+            drop(change);
+            let (done, closed) = writer_tick(&state, &root);
+            let WriterTick::HandedOff {
+                requester,
+                released,
+            } = done
+            else {
+                panic!("the request was forgotten: {done:?}");
+            };
+            assert_eq!(requester, "other");
+            released.unwrap();
+            assert_eq!(closed, Some(true), "closed first, and only then let go of");
+            assert_eq!(
+                lock::standing(&root, "other").unwrap(),
+                lock::Standing::Free
+            );
+            assert!(lock::read_ack(&root).unwrap().is_some());
+            assert!(state.index_holder().is_none(), "and the index let go of");
+        }
+    }
+
+    /// The next launch puts a half-changed vault back as it was. Until then nobody else gets it, and this
+    /// PM goes on saying that it is there.
+    #[test]
+    fn a_vault_left_half_changed_is_not_handed_over() {
+        let (_dir, state, root) = writer();
+        lock::request_baton(&root, "other").unwrap();
+        state
+            .claim_index(IndexHolder::VaultChange)
+            .unwrap()
+            .keep_until_restart();
+        for _ in 0..3 {
+            let (done, closed) = writer_tick(&state, &root);
+            assert!(matches!(done, WriterTick::Kept), "{done:?}");
+            assert!(closed.is_none());
+        }
+        assert!(matches!(
+            lock::standing(&root, "other").unwrap(),
+            lock::Standing::HeldByLive(_)
+        ));
+    }
+
+    /// A Rebuild can take an hour. It never kept the vault from somebody who asked, and still doesn't.
+    #[test]
+    fn a_rebuild_does_not_keep_the_vault() {
+        let (_dir, state, root) = writer();
+        lock::request_baton(&root, "other").unwrap();
+        let _rebuild = state.claim_index(IndexHolder::Rebuild).unwrap();
+        let (done, _) = writer_tick(&state, &root);
+        assert!(matches!(done, WriterTick::HandedOff { .. }), "{done:?}");
+    }
+
+    /// A request counts for 20 seconds and a key change can take longer, so whoever is waiting files it
+    /// again. Never over somebody else's, and never one that has been cleared.
+    #[test]
+    fn a_waiting_request_never_goes_stale_while_its_maker_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let later = |secs: u64| lock::now_ms() + secs * 1000;
+        keep_asking(root, "me", later(60)).unwrap();
+        assert!(lock::read_request(root).unwrap().is_none(), "none to renew");
+
+        let filed = |requester: &str, secs_ago: u64| {
+            let request = lock::BatonRequest {
+                requester_instance: requester.into(),
+                requested_at_ms: lock::now_ms() - secs_ago * 1000,
+            };
+            let json = serde_json::to_vec(&request).unwrap();
+            std::fs::write(root.join("vault.baton-request"), json).unwrap();
+            request
+        };
+        let young = filed("me", 2);
+        keep_asking(root, "me", lock::now_ms()).unwrap();
+        assert_eq!(lock::read_request(root).unwrap(), Some(young));
+
+        filed("me", 15);
+        keep_asking(root, "me", lock::now_ms()).unwrap();
+        let renewed = lock::read_request(root).unwrap().unwrap();
+        assert!(lock::request_is_fresh(&renewed, later(15)));
+
+        let theirs = filed("somebody", 15);
+        keep_asking(root, "me", lock::now_ms()).unwrap();
+        assert_eq!(lock::read_request(root).unwrap(), Some(theirs));
     }
 
     #[test]

@@ -986,6 +986,63 @@ export interface Document {
   pm_refreshed_at: string | null;
 }
 
+/** What the editor may do with a document (#1135), and one line to show for it.
+ *  "in_place": Save writes the document's own file, and Save as is offered too. "copy_only": the text
+ *  opens and can be changed, but only kept as a new document. "none": it isn't opened in the editor. */
+export interface DocumentEditPolicy {
+  mode: "in_place" | "copy_only" | "none";
+  reason: string;
+}
+
+/** What the document editor opens with. */
+export interface DocumentEdit {
+  id: number;
+  title: string;
+  policy: DocumentEditPolicy;
+  /** The text alone: the header PM keeps at the top of the vault file is never sent. Line ends are
+   *  "\n", with no blank lines at either end. Null when `policy.mode` is "none". */
+  body: string | null;
+  /** Names `body`. A save sends it back, so one based on text that has since changed is refused. */
+  base_hash: string | null;
+}
+
+/** Why a save or a new document was turned down. Nothing was written, so the editor keeps the text. */
+export type DocumentRefusal =
+  /** The document's text changed after it was opened. Save as keeps this version. */
+  | "stale"
+  /** A Rebuild is running, or something else that can't share the index or the vault (a change of key, a
+   *  move). `message` says which. */
+  | "rebuilding"
+  /** The document engine isn't set up. */
+  | "engine_not_ready"
+  /** Another person or computer has the shared vault. */
+  | "another_writer"
+  /** Past 2 MiB of text. */
+  | "too_long"
+  /** Past 200 characters. */
+  | "title_too_long"
+  /** Past 200 characters. */
+  | "project_too_long"
+  /** The policy says no; `message` is its reason. */
+  | "not_editable"
+  /** The document has been deleted. Save as keeps the text. */
+  | "gone";
+
+/** What `saveDocumentText` and `createDocument` came to. `message` is ready to show. A failure
+ *  part-way is a rejection instead, and its words say what state it left. */
+export type DocumentWrite =
+  | {
+      status: "saved";
+      document: Document;
+      /** The `base_hash` for the editor's next save. */
+      base_hash: string;
+      /** False when the text was already exactly what is saved, so nothing was written. */
+      changed: boolean;
+      /** A copy whose original had been deleted by the time it was made. */
+      original_gone: boolean;
+    }
+  | { status: "refused"; because: DocumentRefusal; message: string };
+
 /**
  * One chunk's span in a document, for the reader's chunk-boundary overlay. `start_offset`/`end_offset`
  * are BYTE offsets into the document body (see `readDocumentBody`); they are `null` for chunk kinds that

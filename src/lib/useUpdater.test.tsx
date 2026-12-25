@@ -40,6 +40,7 @@ vi.mock("./ipc", () => ({
   suspendModFrames: (reason: string) => suspendModFrames(reason),
 }));
 
+import { answerUnsavedAsk, closeEditor, editorShown, newDocument } from "./docEditor/shown";
 import { useUpdater } from "./useUpdater";
 
 beforeEach(() => {
@@ -50,7 +51,11 @@ beforeEach(() => {
   macosVersion.mockResolvedValue(null);
   rawJson = {};
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  closeEditor();
+  suspendModFrames.mockImplementation(async () => undefined);
+});
 
 /** Mount the hook and wait until the update is downloaded and waiting for a restart. */
 async function staged() {
@@ -111,6 +116,61 @@ describe("useUpdater restart", () => {
     act(() => result.current.restart());
     await waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
     expect(order).toEqual(["suspend:quit", "install"]);
+  });
+
+  /** Type in the document editor, open or not. */
+  const type = async (text: string) => {
+    if (editorShown().state !== "open") await newDocument();
+    const shown = editorShown();
+    if (shown.state !== "open") throw new Error(shown.state);
+    shown.session.showMarkdown(true);
+    shown.session.setPlain(text);
+  };
+
+  it("touches nothing while a document isn't saved, until its text may go", async () => {
+    install.mockResolvedValue(undefined);
+    const { result } = await staged();
+    await type("Not saved");
+    act(() => result.current.restart());
+    await act(async () => {});
+    expect(suspendModFrames).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+    // Asked once: the text is what was let go, the whole way.
+    act(() => answerUnsavedAsk(true));
+    await waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
+  });
+
+  it("asks about text typed while the frames save, before Windows' installer can end PM", async () => {
+    install.mockResolvedValue(undefined);
+    suspendModFrames.mockImplementation(() => type("Typed since"));
+    const { result } = await staged();
+    act(() => result.current.restart());
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await act(async () => {});
+    expect(install).not.toHaveBeenCalled();
+    // Going back takes nothing away, and blames no installer at the next start.
+    act(() => answerUnsavedAsk(false));
+    expect(install).not.toHaveBeenCalled();
+    expect(localStorage.getItem("pm.update.attemptedVersion")).toBeNull();
+    act(() => result.current.restart());
+    act(() => answerUnsavedAsk(true));
+    await waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
+  });
+
+  it("asks about text typed while the update installs, and then only starts PM again", async () => {
+    install.mockImplementation(() => type("Typed since"));
+    const { result } = await staged();
+    act(() => result.current.restart());
+    await waitFor(() => expect(install).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(relaunch).not.toHaveBeenCalled();
+    expect(result.current.status).toBe("ready");
+    act(() => answerUnsavedAsk(false));
+    expect(relaunch).not.toHaveBeenCalled();
+    act(() => result.current.restart());
+    act(() => answerUnsavedAsk(true));
+    await waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
+    expect(install).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -69,6 +69,18 @@ describe("useFocusTrap", () => {
     expect(document.activeElement).toBe(getByTestId("last"));
   });
 
+  // What WebKitGTK sends for Shift+Tab (seen in PM on Linux): only the physical key names it.
+  it("wraps the Shift+Tab that WebKitGTK calls Unidentified, and no other such key", () => {
+    const { getByTestId } = render(<Harness />);
+    openDialog(getByTestId);
+    const first = getByTestId("first");
+    fireEvent.keyDown(first, { key: "Unidentified", code: "F13", shiftKey: true });
+    expect(document.activeElement).toBe(first);
+    const wrapped = !fireEvent.keyDown(first, { key: "Unidentified", code: "Tab", shiftKey: true });
+    expect(wrapped).toBe(true);
+    expect(document.activeElement).toBe(getByTestId("last"));
+  });
+
   // The dialog itself holds focus after a click on its background, or when the link notice's ×
   // hands focus back to it. The engine's own Shift+Tab from there would leave the dialog.
   it("wraps Shift+Tab from the container itself to the last element", () => {

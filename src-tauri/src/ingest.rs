@@ -20,13 +20,15 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{Error, Result};
-use crate::model_gateway::ModelGateway;
+use crate::model_gateway::{IndexEngine, ModelGateway};
 use crate::photos::{self, PhotoRecord, PhotoSourceType};
 use crate::registry::{self, ModelEntry};
 use crate::splitter::{self, ChunkKind, SplitMeta, Splitter};
 use crate::spreadsheets::{self, SpreadsheetRecord};
 use crate::vault::MarkdownCipher;
 use crate::AppState;
+
+pub mod edit;
 
 /// Extensions MarkItDown handles well. Anything else is skipped (still findable
 /// on disk, just not ingested). Lower-case, no dot. Spreadsheet types (`xlsx`/`csv`) are
@@ -556,19 +558,77 @@ fn ingest_one(
         (created_at, ingested_at)
     };
 
-    let chunks = split_document(gateway, &markdown, &title, &content_hash)?;
+    let source = imported_file_source(SourceMeta::default(), props, path, &created_at, byte_size);
+    let import = ImportedText {
+        source_path: path.to_string_lossy().into(),
+        ext,
+        title,
+        markdown,
+        content_hash,
+        byte_size,
+        created_at,
+        ingested_at,
+        source,
+    };
+    let document = write_and_index_import(state, gateway, vault, cipher, import)?;
+    Ok(Outcome::Indexed {
+        document,
+        warning: None,
+    })
+}
+
+/// A file somebody added, once it has been turned into Markdown and found to be new.
+struct ImportedText {
+    source_path: String,
+    ext: Option<String>,
+    title: String,
+    /// Trimmed, and not empty.
+    markdown: String,
+    /// `markdown`'s.
+    content_hash: String,
+    byte_size: Option<i64>,
+    created_at: String,
+    ingested_at: String,
+    source: SourceMeta,
+}
+
+/// Embed an imported file's text, write its vault file, then its rows: [`ingest_one`] from the point
+/// where nothing more is asked of the sidecar but the embedding. Over an [`IndexEngine`], so the tests
+/// import a file with this very code.
+fn write_and_index_import(
+    state: &AppState,
+    engine: &impl IndexEngine,
+    vault: &Path,
+    cipher: &MarkdownCipher,
+    import: ImportedText,
+) -> Result<Document> {
+    let ImportedText {
+        source_path,
+        ext,
+        title,
+        markdown,
+        content_hash,
+        byte_size,
+        created_at,
+        ingested_at,
+        source,
+    } = import;
+    let chunks = split_document(engine, &markdown, &title, &content_hash)?;
     let texts = leaf_embed_texts(&chunks);
-    let embeddings = gateway.embed_documents(&texts)?;
-    check_embeddings(&embeddings, texts.len(), gateway.embedder().dimension)?;
+    let embeddings = engine.embed_documents(&texts)?;
+    check_embeddings(&embeddings, texts.len(), engine.embedder().dimension)?;
 
     // Write the vault file (source of truth) before indexing. A freshly ingested
     // document enters the review queue: project Unsorted, no tags/importance,
     // `reviewed = false`, and `last_activity` seeded from ingest time. The on-disk
     // name (and whether the bytes are ciphertext) follows the vault's policy.
-    let vault_name = cipher.on_disk_name(&vault_filename(&title, &content_hash));
+    let vault_name = {
+        let conn = state.conn()?;
+        free_import_name(&conn, vault, cipher, &title, &content_hash)?
+    };
     let front = Frontmatter {
         title: &title,
-        source_path: &path.to_string_lossy(),
+        source_path: &source_path,
         ext: ext.as_deref(),
         content_hash: &content_hash,
         created_at: &created_at,
@@ -588,9 +648,8 @@ fn ingest_one(
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &markdown))?;
 
-    let source = imported_file_source(SourceMeta::default(), props, path, &created_at, byte_size);
     let meta = DocMeta {
-        source_path: Some(path.to_string_lossy().into()),
+        source_path: Some(source_path),
         vault_path: vault_name,
         title,
         content_hash,
@@ -606,12 +665,7 @@ fn ingest_one(
         reviewed: false,
         source,
     };
-    let document =
-        index_fresh_document(state, &vault_file, &meta, &chunks, &embeddings, None, None)?;
-    Ok(Outcome::Indexed {
-        document,
-        warning: None,
-    })
+    index_fresh_document(state, &vault_file, &meta, &chunks, &embeddings, None, None)
 }
 
 /// The source facts of a file the user handed PM directly — a drag-and-drop or folder import (#709).
@@ -2167,7 +2221,7 @@ pub fn rebuild(
 
 fn rebuild_one(
     state: &AppState,
-    gateway: &ModelGateway<'_>,
+    gateway: &impl IndexEngine,
     cipher: &MarkdownCipher,
     vault_file: &Path,
     // The file's path relative to the vault root, `/`-separated — what `documents.vault_path`
@@ -2225,12 +2279,15 @@ fn rebuild_one(
         .get("project")
         .cloned()
         .unwrap_or_else(|| "Unsorted".into());
+    // The header always writes these two lines, blank when the document has neither, so blank reads
+    // back as "none": the row a note or a document written in PM was given in the first place.
+    let stated = |key: &str| fields.get(key).filter(|v| !v.is_empty()).cloned();
     let meta = DocMeta {
-        source_path: fields.get("source_path").cloned(),
+        source_path: stated("source_path"),
         vault_path: vault_rel.to_string(),
         title,
         content_hash,
-        ext: fields.get("ext").cloned(),
+        ext: stated("ext"),
         byte_size: None,
         created_at: fields.get("created_at").cloned(),
         linked_projects: linked_projects_from_fields(&fields, &project),
@@ -4898,6 +4955,52 @@ fn vault_filename(title: &str, content_hash: &str) -> String {
     // take the first 12 chars defensively so a shorter/non-ASCII value can't panic.
     let short: String = content_hash.chars().take(12).collect();
     format!("{slug}-{short}.md")
+}
+
+/// The on-disk name an imported document's vault file takes: [`vault_filename`], or that name with a
+/// number after it while another document has it.
+///
+/// The name carries the hash of the text the file was imported with, and used to be free whenever that
+/// text was new to PM. An edit breaks that: the document keeps its file and its name while its text
+/// (and hash) move on, so importing the ORIGINAL file again finds no such text and asks for a name the
+/// edited document is still using. Writing there would replace the person's edits, and the failed
+/// insert after it would then remove the file. A name counts as taken when a row has it, or when a file
+/// is there that isn't this very text (PM's own leftover of an import that died before its row is, and
+/// is replaced as it always was).
+fn free_import_name(
+    conn: &Connection,
+    vault: &Path,
+    cipher: &MarkdownCipher,
+    title: &str,
+    content_hash: &str,
+) -> Result<String> {
+    let first = vault_filename(title, content_hash);
+    let stem = first.strip_suffix(".md").unwrap_or(&first).to_string();
+    let mut n = 1usize;
+    loop {
+        let name = cipher.on_disk_name(&match n {
+            1 => first.clone(),
+            n => format!("{stem}-{n}.md"),
+        });
+        let owned: bool = conn
+            .query_row(
+                "SELECT 1 FROM documents WHERE vault_path = ?1",
+                params![name],
+                |_| Ok(()),
+            )
+            .optional_exists()?;
+        let file = vault.join(&name);
+        // `symlink_metadata`, so a dangling link counts as a file, as it does for a note.
+        let holds_another_text = std::fs::symlink_metadata(&file).is_ok()
+            && !cipher.read(&file).is_ok_and(|raw| {
+                parse_frontmatter(&raw)
+                    .is_some_and(|(_, body)| hex_digest(body.trim().as_bytes()) == content_hash)
+            });
+        if !owned && !holds_another_text {
+            return Ok(name);
+        }
+        n += 1;
+    }
 }
 
 pub(crate) fn hex_digest(bytes: &[u8]) -> String {

@@ -12,6 +12,7 @@
 import { useState } from "react";
 
 import type { RestoredMod, RestoreSummary, SwitchOutcome } from "../../lib/types";
+import { beforeLosingText } from "../../lib/docEditor/shown";
 import { formatDateTime } from "../../lib/format";
 import { switchToVault } from "../../lib/ipc";
 import { Button } from "../ui";
@@ -171,7 +172,11 @@ export function RestoredVaultCard({ restored, setError }: RestoredVaultCardProps
         Developer mode comes back off, and apps you had connected need connecting again.
       </p>
       <div className="mt-2">
-        <Button variant="primary" onClick={doSwitch} disabled={switching}>
+        <Button
+          variant="primary"
+          onClick={() => beforeLosingText("restart", () => void doSwitch())}
+          disabled={switching}
+        >
           {switching ? "Switching…" : "Switch to the restored vault"}
         </Button>
       </div>

@@ -120,6 +120,9 @@ export function Modal({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      // The Escape that drops what an input method is composing does nothing more (WebKit sends it
+      // after the composition, as key code 229).
+      if (e.isComposing || e.keyCode === 229) return;
       // One Escape closes one dialog. The topmost test alone isn't enough: a host that re-renders
       // re-binds an outer dialog's listener after an inner one's, and React can commit the inner
       // close before the outer listener runs, which then finds itself topmost. Whoever handles the

@@ -17,6 +17,7 @@ import {
   setProjectMetadata,
 } from "../lib/ipc";
 import { useArchiveProject } from "../lib/archiveProject";
+import { useDocumentWrites } from "../lib/documentWrites";
 import { projectMenuItems } from "../lib/projectMenu";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { MilestoneList } from "./MilestoneList";
@@ -174,6 +175,9 @@ export function FocusView({
       if (aliveRef.current) setLoading(false);
     }
   }
+
+  // A document saved from the editor touches its project, or files a new one.
+  useDocumentWrites(() => void refresh());
 
   // After a flag is asserted done in the focus box: regenerate the briefing (the resolved flag drops
   // out) AND reload the project overviews — a milestone-anchored flag also ticks its milestone `met`

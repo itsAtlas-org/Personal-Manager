@@ -208,6 +208,7 @@ mod sweep;
 mod tags;
 mod tasks;
 mod tray;
+mod unsaved;
 mod update_delivery;
 mod usage_keys;
 mod vault;
@@ -652,7 +653,13 @@ pub struct AppState {
     /// `DELETE FROM documents` destroys the first's in-progress work. The UI's own guard is
     /// component-local and resets on remount, which made that reachable by simply switching tabs and
     /// clicking again.
+    ///
+    /// Not only a Rebuild takes it: a save in the document editor, a change to the vault's key or place,
+    /// and the others in [`IndexHolder`] do too. Take it with [`AppState::claim_index`], which writes
+    /// down whose it is.
     pub ingest_busy: AtomicBool,
+    /// Whose `ingest_busy` is, while somebody has it ([`AppState::index_holder`]).
+    index_holder: Mutex<Option<IndexHolder>>,
     /// When the user was last active (a chat send / an ingest). The idle chat-indexer (`chat_index`)
     /// reads this so it only runs during a lull and never competes with active use.
     pub last_user_activity: Mutex<Instant>,
@@ -779,7 +786,168 @@ impl Drop for BusyGuard<'_> {
     }
 }
 
+/// Who holds [`AppState::ingest_busy`], so whoever is turned away can be told what is really going on.
+/// A flag nobody put a name to reads as [`Self::Rebuild`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IndexHolder {
+    Rebuild,
+    /// The document editor, for the moment its write takes.
+    Saving,
+    /// `vault::migrate::migrate_vault`: a key change, a change of the files' encryption, a move.
+    VaultChange,
+    /// One of those that stopped half-way. The next launch puts its backup back over the whole vault, so
+    /// anything written until then would be lost: the flag is never let go of.
+    VaultChangeFailed,
+    /// The Documents list's look for files deleted outside PM.
+    VaultCheck,
+    /// "Remove and fetch again" for the connected files.
+    ConnectorReset,
+    /// The shared vault going over to another account that asked for it (`lock_session`).
+    HandOff,
+}
+
+impl IndexHolder {
+    /// Whether it lets go of the index in a moment, so that waiting for it is better than giving up.
+    pub(crate) fn is_passing(self) -> bool {
+        match self {
+            Self::Saving | Self::VaultCheck | Self::ConnectorReset | Self::HandOff => true,
+            Self::Rebuild | Self::VaultChange | Self::VaultChangeFailed => false,
+        }
+    }
+
+    /// Why something else has to wait, as the person is told it.
+    pub(crate) fn busy_message(self) -> &'static str {
+        match self {
+            Self::Rebuild => {
+                "PM is rebuilding the search index right now. Try again once it's finished."
+            }
+            Self::Saving => "PM is saving a document. Try again in a moment.",
+            Self::VaultChange => "PM is changing your vault right now. Try again once it's finished.",
+            Self::VaultChangeFailed => {
+                "A change to your vault didn't finish. Restart PM, which puts the vault back as it was \
+                 before the change, then try again."
+            }
+            Self::VaultCheck => "PM is checking your vault's files. Try again in a moment.",
+            Self::ConnectorReset => {
+                "PM is removing your connected files so it can fetch them again. Try again in a moment."
+            }
+            Self::HandOff => {
+                "PM is handing this shared vault over to the other account that asked for it."
+            }
+        }
+    }
+}
+
+/// [`AppState::ingest_busy`], held under a name. Let go of on drop.
+pub(crate) struct IndexClaim<'a> {
+    pub(crate) state: &'a AppState,
+    _busy: BusyGuard<'a>,
+}
+
+impl IndexClaim<'_> {
+    /// Never let go of it: nothing may write to this vault before PM starts again.
+    pub(crate) fn keep_until_restart(self) {
+        self.state
+            .name_index_holder(Some(IndexHolder::VaultChangeFailed));
+        std::mem::forget(self);
+    }
+}
+
+impl Drop for IndexClaim<'_> {
+    fn drop(&mut self) {
+        // The name first: a flag with no name is a Rebuild's, a name with no flag would be nobody's.
+        self.state.name_index_holder(None);
+    }
+}
+
+/// How long a write or a button press waits for the index. Long enough for a save or the Documents list's
+/// look at the vault, which take the flag for a moment; a Rebuild is not worth waiting for.
+pub(crate) const INDEX_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How often a waiter looks again.
+const INDEX_POLL: std::time::Duration = std::time::Duration::from_millis(50);
+
 impl AppState {
+    /// Take the flag a Rebuild holds, or say who has it. Never with the DB guard held: the other holders
+    /// take the flag first.
+    pub(crate) fn claim_index(
+        &self,
+        holder: IndexHolder,
+    ) -> std::result::Result<IndexClaim<'_>, IndexHolder> {
+        let Some(busy) = BusyGuard::acquire(&self.ingest_busy) else {
+            return Err(self.index_holder().unwrap_or(IndexHolder::Rebuild));
+        };
+        self.name_index_holder(Some(holder));
+        Ok(IndexClaim {
+            state: self,
+            _busy: busy,
+        })
+    }
+
+    /// [`Self::claim_index`] for async code: a holder that is only passing is waited for, up to `limit`
+    /// (`None`: until it has let go), and any other is the answer at once. Sleeps on the timer, so it
+    /// never holds up a worker.
+    pub(crate) async fn claim_index_soon(
+        &self,
+        holder: IndexHolder,
+        limit: Option<std::time::Duration>,
+    ) -> std::result::Result<IndexClaim<'_>, IndexHolder> {
+        let since = Instant::now();
+        loop {
+            match self.claim_index(holder) {
+                Err(other) if other.is_passing() && limit.is_none_or(|l| since.elapsed() < l) => {}
+                done => return done,
+            }
+            tokio::time::sleep(INDEX_POLL).await;
+        }
+    }
+
+    /// Whether the index is anybody's, waiting as [`Self::claim_index_soon`] does. For what can't run
+    /// beside the holder and doesn't take the flag itself.
+    pub(crate) async fn index_free_soon(&self) -> std::result::Result<(), IndexHolder> {
+        let since = Instant::now();
+        loop {
+            match self.index_holder() {
+                None => return Ok(()),
+                Some(holder) if holder.is_passing() && since.elapsed() < INDEX_WAIT => {}
+                Some(holder) => return Err(holder),
+            }
+            tokio::time::sleep(INDEX_POLL).await;
+        }
+    }
+
+    /// [`Self::claim_index`], waiting a little for whoever has it. Blocking: never on the main thread or
+    /// an async worker.
+    pub(crate) fn wait_to_claim_index(
+        &self,
+        holder: IndexHolder,
+    ) -> std::result::Result<IndexClaim<'_>, IndexHolder> {
+        let until = Instant::now() + INDEX_WAIT;
+        loop {
+            match self.claim_index(holder) {
+                Err(_) if Instant::now() < until => {
+                    std::thread::sleep(INDEX_POLL);
+                }
+                done => return done,
+            }
+        }
+    }
+
+    /// Who has the flag now, `None` when nobody does.
+    pub(crate) fn index_holder(&self) -> Option<IndexHolder> {
+        if !self.rebuild_running() {
+            return None;
+        }
+        let named = self.index_holder.lock().ok().and_then(|name| *name);
+        Some(named.unwrap_or(IndexHolder::Rebuild))
+    }
+
+    fn name_index_holder(&self, holder: Option<IndexHolder>) {
+        if let Ok(mut name) = self.index_holder.lock() {
+            *name = holder;
+        }
+    }
+
     /// The state as launch builds it: the store and its vault runtime as the boot open left them
     /// (both `None` for a vault that opened locked, or failed to open), the boot's fault and meta
     /// notice, and everything else at rest. One constructor so a test can build exactly what launch
@@ -814,6 +982,7 @@ impl AppState {
             retag_job: Mutex::new(RetagJobState::default()),
             retag_busy: AtomicBool::new(false),
             ingest_busy: AtomicBool::new(false),
+            index_holder: Mutex::new(None),
             last_user_activity: Mutex::new(Instant::now()),
             chat_index_busy: AtomicBool::new(false),
             summary_busy: AtomicBool::new(false),
@@ -1185,19 +1354,39 @@ impl AppState {
     /// Replace the active vault's Markdown runtime in place (the connection stays open).
     /// Used when a transition changes the Markdown policy — e.g. making a vault
     /// shareable flips encryption on without reopening the store.
+    ///
+    /// Test-only: the app's one such change swaps it under the guard it converts the files with
+    /// ([`Self::swap_vault_runtime`]). This takes no guard, so a test can use it with no store open.
+    #[cfg(test)]
     pub fn set_vault_runtime(&self, runtime: VaultRuntime) -> error::Result<()> {
-        {
-            let mut guard = self
-                .vault
-                .lock()
-                .map_err(|_| error::Error::Other("vault lock poisoned".into()))?;
-            *guard = Some(runtime);
-        }
-        // A policy/key transition swaps the rules + manifest ciphers too; reconcile heals each file
-        // under the new key (the mirror survived the SQLCipher rekey intact). Best-effort.
+        *self.vault.lock().unwrap() = Some(runtime);
+        self.reconcile_after_key_change();
+        Ok(())
+    }
+
+    /// Put `runtime` in place under the DB guard the caller holds. A writer takes that guard and then
+    /// asks for the ciphers, so one that waited for the guard while the files were converted gets the
+    /// ciphers those files are now in, never the ones from before. DB then vault, the order
+    /// [`Self::open_session`] takes the two in.
+    pub(crate) fn swap_vault_runtime(
+        &self,
+        _held: &DbGuard<'_>,
+        runtime: VaultRuntime,
+    ) -> error::Result<()> {
+        let mut guard = self
+            .vault
+            .lock()
+            .map_err(|_| error::Error::Other("vault lock poisoned".into()))?;
+        *guard = Some(runtime);
+        Ok(())
+    }
+
+    /// A policy or key change swaps the rules and manifest ciphers too; this heals each file under the
+    /// new key (the mirror survived the SQLCipher rekey intact). Best-effort. Not under the DB guard:
+    /// each step takes it.
+    pub(crate) fn reconcile_after_key_change(&self) {
         self.reconcile_entity_rules();
         self.reconcile_index_only();
-        Ok(())
     }
 
     /// Clear the active vault's Markdown runtime (used alongside `take_conn` when the lock
@@ -1453,8 +1642,11 @@ impl AppState {
         };
         // The Drive re-keys and the heal wait while a Rebuild runs (#1211): it restores from a snapshot
         // of the manifest, and a move made after it would let the old id be restored beside the row.
-        // The next open makes them.
-        if !self.rebuild_running() {
+        // The next open makes them. A vault change holds the same flag, but it is the one calling this:
+        // while it does, no Rebuild has a snapshot, so there is nothing to wait for.
+        let a_rebuild_may_be_reading =
+            !matches!(self.index_holder(), None | Some(IndexHolder::VaultChange));
+        if !a_rebuild_may_be_reading {
             // v19 follow-up: retire identical shared-drive twins (harmless duplicates); a divergent twin is
             // left in place for a user-facing merge (deferred). Best-effort, cheap after the first pass.
             match crate::drive::resolve_shared_drive_twins(&conn) {
@@ -1510,7 +1702,7 @@ impl AppState {
             Ok(minted) => {
                 // The file no longer names the old ids the heal above left in place: their paths move
                 // now. Not after a failed write, which leaves them named.
-                if !self.rebuild_running() {
+                if !a_rebuild_may_be_reading {
                     Self::heal_vault_paths(&conn, &vault_root, &cipher);
                 }
                 drop(conn);
@@ -1687,7 +1879,11 @@ pub fn run() {
             app.manage(mods::folder_watch::FolderWatch::default());
             app.manage(mods::watchdog::Watchdog::default());
             mods::watchdog::spawn(handle.clone());
+            // Whether the page holds text a quit would lose (`unsaved`), known before the page is.
+            app.manage(unsaved::UnsavedText::default());
             mods::build_main_window(handle)?;
+            #[cfg(any(target_os = "macos", windows))]
+            unsaved::hook_system_quit(handle);
             // One-time: move the Google Calendar token from the legacy shared keychain key to its
             // per-service key (the move to per-service connectors). Keychain-only, no vault needed;
             // idempotent and best-effort, so a keychain hiccup never blocks startup.
@@ -2249,6 +2445,10 @@ pub fn run() {
             commands::ingest_paths,
             commands::rebuild_index,
             commands::ingest_note,
+            commands::document_edit_policy,
+            commands::document_edit_text,
+            commands::save_document_text,
+            commands::create_document,
             #[cfg(debug_assertions)]
             commands::dev_apply_change_event,
             commands::list_documents,
@@ -2576,6 +2776,9 @@ pub fn run() {
             // and relays a frame's `flushed`.
             mods::suspend::mod_frames_suspend,
             mods::suspend::mod_frame_flushed,
+            // Unsaved text in the document editor holds a quit until the person has answered.
+            unsaved::set_unsaved_text,
+            unsaved::answer_quit,
             // The Mods tab (spec §1.13): what is installed, installing from a file or the catalogue
             // with the user's consent, uninstalling, pausing, permissions, the disclaimer and the
             // safety list's status. Main window only.
@@ -2654,9 +2857,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app, event| {
-            // The OS asking PM to quit with no code (macOS Cmd+Q and Dock Quit, the last window
-            // gone) is held while a running mod's frame saves (`mods::suspend`, never past its
-            // deadline); `quit` then exits with a code, which passes here.
+            // An exit with no code (the last window gone) is held while a running mod's frame saves
+            // (`mods::suspend`, never past its deadline); `quit` then exits with a code, which passes
+            // here. macOS's Cmd+Q and Dock Quit don't come this way (`unsaved`).
             if let tauri::RunEvent::ExitRequested {
                 code: None, api, ..
             } = &event

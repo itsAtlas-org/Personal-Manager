@@ -2162,6 +2162,19 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE contact_labels ADD COLUMN inherit INTEGER NOT NULL DEFAULT 1 CHECK (inherit IN (0,1));
     CREATE INDEX idx_contact_labels_parent ON contact_labels(parent_id);
     "#,
+    // v69: nothing changes in the store. The number alone is the point: a build from before the document
+    // editor refuses this store from here on, as it refuses any newer one (I-28; builds before 3.173.0
+    // have no such check and open it all the same).
+    //
+    // An edited document keeps its vault file's name, which older builds take to say what is in it. One
+    // that is given the original file again writes the original text over the person's edits, fails to add
+    // a row (the name is taken), and then deletes the file it thinks it made. Only this build and later
+    // look for a free name first (`ingest::free_import_name`, I-43). A shared vault or a downgrade is all
+    // it takes to meet one.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // test finds it by the words "document-editor barrier".
+    "-- document-editor barrier: no schema change",
 ];
 
 /// Whether a store at `stored` is one this build can open: at or below the migrations it knows.
@@ -2560,7 +2573,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 68,
+            version, 69,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2599,7 +2612,8 @@ mod tests {
              the usage detail columns and their index are v64; \
              each mirrored event's own start and end zones are v65; \
              PM's copy of iCloud calendars' event files is v66; \
-              an address's pin on the map is v67; labels under labels is v68)"
+             an address's pin on the map is v67; labels under labels is v68; \
+             the document editor's barrier to older builds is v69)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -5409,6 +5423,40 @@ mod tests {
             )
             .unwrap();
         assert_eq!(kept, pin);
+    }
+
+    /// A store this build has opened is one a build from before the document editor refuses, and that is
+    /// all the step does: the schema and what is in it are the same on both sides of it.
+    #[test]
+    fn the_document_editors_step_only_shuts_older_builds_out() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let before = super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("document-editor barrier"))
+            .expect("the step is there");
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open_keyed(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        apply_through(&conn, before);
+        conn.execute(
+            "INSERT INTO documents(vault_path, title, content_hash) VALUES ('a.md', 'A', 'h')",
+            [],
+        )
+        .unwrap();
+        let everything = || -> Vec<(String, Option<String>)> {
+            let mut stmt = conn
+                .prepare("SELECT name, sql FROM sqlite_master ORDER BY type, name")
+                .unwrap();
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+            rows.map(|r| r.unwrap()).collect()
+        };
+        let was = everything();
+        conn.execute_batch(super::MIGRATIONS[before]).unwrap();
+        conn.pragma_update(None, "user_version", (before + 1) as i64)
+            .unwrap();
+        assert_eq!(everything(), was);
+        assert!(!super::opens_here(user_version(&conn), before));
+        assert!(super::opens_here(user_version(&conn), before + 1));
+        super::run(&conn).expect("and this build opens it");
     }
 
     /// v67 only ADDs the one column: no UPDATE, DELETE, DROP or RENAME, no index, so no

@@ -11,6 +11,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Document } from "./types";
+import { useDocumentWrites } from "./documentWrites";
 import { getDocument, vaultStatus } from "./ipc";
 import { DocumentReader } from "../components/DocumentReader";
 import { Callout, TONE_MIX, TONE_TOKEN } from "../components/ui";
@@ -38,12 +39,15 @@ const ReaderContext = createContext<ReaderState | null>(null);
 export function ReaderProvider({
   view,
   onOpenProject,
+  onOpenPinboard,
   children,
 }: {
   view: string;
   /** Navigate to a document's project (the reader's clickable project name). Provided by App; the
    *  reader auto-closes on the resulting view change. */
   onOpenProject?: (project: string) => void;
+  /** Go to the Pinboard, for a note's own document. Absent when there is no Pinboard tab. */
+  onOpenPinboard?: () => void;
   children: ReactNode;
 }) {
   const [current, setCurrent] = useState<Document | null>(null);
@@ -85,6 +89,15 @@ export function ReaderProvider({
         ),
       );
   }, []);
+
+  // The editor saved the document shown: its new title, and its text read again. Saved as a new one,
+  // the reader goes on with the copy, as the editor does.
+  const [written, setWritten] = useState(0);
+  useDocumentWrites((doc, copyOf) => {
+    if (current == null || (doc.id !== current.id && copyOf !== current.id)) return;
+    setCurrent(doc);
+    setWritten((n) => n + 1);
+  });
 
   return (
     <ReaderContext.Provider
@@ -128,8 +141,10 @@ export function ReaderProvider({
         <DocumentReader
           doc={current}
           stale={stale}
+          written={written}
           onClose={closeReader}
           onOpenProject={onOpenProject}
+          onOpenPinboard={onOpenPinboard}
         />
       )}
     </ReaderContext.Provider>

@@ -4166,6 +4166,24 @@ mod tests {
         assert_eq!(manifest_ids(&state), vec!["gdrive:sd:D1:F1".to_string()]);
     }
 
+    /// A vault change holds the flag a Rebuild holds and runs this reconcile itself, under it. No Rebuild
+    /// can be reading then, so the sweep is not put off to the next open.
+    #[test]
+    fn the_twin_sweep_does_not_wait_for_the_vault_change_that_runs_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::AppState::for_tests(dir.path(), DB_KEY);
+        let twin = format!("gdrive:{EMAIL}:sd:D1:F1");
+        let id = {
+            let conn = state.conn().unwrap();
+            row_with_location(&conn, &twin)
+        };
+        manifest_now(&state);
+        let _change = state.claim_index(crate::IndexHolder::VaultChange).unwrap();
+        state.reconcile_after_key_change();
+        assert_eq!(source_of(&state, id), "gdrive:sd:D1:F1");
+        assert_eq!(manifest_ids(&state), vec!["gdrive:sd:D1:F1".to_string()]);
+    }
+
     #[test]
     fn a_twin_adopted_at_the_open_keeps_the_newer_filing_its_old_id_has_in_the_file() {
         // The file is the truth for a filing at the open: it may hold one made on another device

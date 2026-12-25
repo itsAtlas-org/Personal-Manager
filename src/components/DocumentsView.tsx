@@ -107,6 +107,10 @@ import { DevTableGrid } from "./dev/DevTableGrid";
 import { ImportancePicker } from "./ImportancePicker";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { documentMenuItems, documentMenuLabel } from "../lib/documentMenu";
+import { useDocumentWrites, withWritten } from "../lib/documentWrites";
+import { editDocument, newDocument, useEditorShown } from "../lib/docEditor/shown";
+import { showLinkFailure } from "../lib/linkFailure";
+import { isAnyDialogOpen } from "../lib/useDialogLayer";
 import {
   DeleteDocumentButton,
   DeleteDocumentDialog,
@@ -148,6 +152,9 @@ interface Summary {
 // How long the list waits after the local-folder watcher's last `local://changed` before it re-reads.
 // The watcher sends one per batch, and batches come about every half second while files keep changing.
 const LOCAL_CHANGE_SETTLE_MS = 750;
+
+/** How often the tab asks whether a set-up of the document engine that it didn't start has ended. */
+const INSTALLING_EVERY_MS = 3000;
 
 // Image extensions that go through the photo pipeline (mirrors `PHOTO_EXTS` in the Rust ingest). Used
 // only to decide whether to offer the one-time OCR install before a drop — the backend re-checks.
@@ -341,6 +348,7 @@ export function DocumentsView({ onReviewClick }: Props) {
       documentMenuLabel(doc),
       documentMenuItems(doc, {
         open: () => openReader(doc),
+        editText: () => void editDocument(doc),
         openProject: onOpenProject,
         edit: teachVisible ? () => openEditor(doc) : undefined,
         importFully: promoting == null ? () => void promote(doc.id) : undefined,
@@ -425,10 +433,28 @@ export function DocumentsView({ onReviewClick }: Props) {
 
   useEffect(() => {
     void refresh();
-    sidecarStatus()
-      .then(setStatus)
-      .catch(() => {});
   }, []);
+  // Read again when the document editor closes: it can set the document engine up too.
+  const editing = useEditorShown().state !== "closed";
+  // And while a set-up nobody here started is on its way (the editor's, or a sync's), until it has ended:
+  // one that failed has a banner to show.
+  useEffect(() => {
+    if (editing) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let over = false;
+    const read = () =>
+      void sidecarStatus()
+        .then((now) => {
+          setStatus(now);
+          if (now.state === "installing" && !over) timer = setTimeout(read, INSTALLING_EVERY_MS);
+        })
+        .catch(() => {});
+    read();
+    return () => {
+      over = true;
+      clearTimeout(timer);
+    };
+  }, [editing]);
 
   // A rebuild runs detached from this view, so switching tabs unmounts us while the work carries on.
   // Restore whatever is in flight from the backend's snapshot, then follow the global event for the
@@ -507,7 +533,8 @@ export function DocumentsView({ onReviewClick }: Props) {
 
   useEffect(() => {
     if (status?.state === "error") {
-      if (!guideAutoOpened.current) {
+      // Never behind the document editor, where it would take the editor's Escape.
+      if (!guideAutoOpened.current && !editing) {
         guideAutoOpened.current = true;
         setGuideOpen(true);
       }
@@ -515,12 +542,22 @@ export function DocumentsView({ onReviewClick }: Props) {
       guideAutoOpened.current = false;
       if (status?.state === "ready") setGuideOpen(false);
     }
-  }, [status?.state]);
+  }, [status?.state, editing]);
 
   // Window-level file drag-and-drop (Tauri gives us absolute paths).
   useEffect(() => {
     const unlisten = getCurrentWebview().onDragDropEvent((event) => {
       const payload = event.payload;
+      // Over a dialog (the document editor, say) the files weren't meant for the tab behind it.
+      if (isAnyDialogOpen()) {
+        setDragging(false);
+        if (payload.type === "drop" && payload.paths.length > 0) {
+          showLinkFailure(
+            "PM didn’t add what you dropped, because something is open over the Documents tab. Close it and drop it there again.",
+          );
+        }
+        return;
+      }
       if (payload.type === "over" || payload.type === "enter") {
         setDragging(true);
       } else if (payload.type === "leave") {
@@ -592,6 +629,10 @@ export function DocumentsView({ onReviewClick }: Props) {
       setDocuments((prev) => mergeLandings(prev, landed));
     });
   }, []);
+
+  // What the document editor saved, and what it made: a document filed straight into a project is no
+  // landing, so nothing else says it is here.
+  useDocumentWrites((doc) => setDocuments((prev) => withWritten(prev, doc)));
 
   // A watched local folder changed under an open list: a rename (its new name), a delete or a move
   // out. Arrivals already come through the landings above; this re-reads the list for the rest, once
@@ -912,6 +953,9 @@ export function DocumentsView({ onReviewClick }: Props) {
   );
   const opened = folderTree ? openFolder(folderTree, folderPath) : null;
   const tableDocuments = opened ? opened.folder.files : sortedDocuments;
+  // The project whose folder is open in the Projects layout: where a new document starts out.
+  const openProjectName =
+    (docView === "projects" && opened?.trail.find((f) => f.key.startsWith("p:"))?.name) || "";
 
   return (
     <div className="flex h-full flex-col">
@@ -943,6 +987,9 @@ export function DocumentsView({ onReviewClick }: Props) {
           </Button>
           <Button onClick={pickFolder} disabled={busy || installingOcr} data-help="documents-add">
             Add folder
+          </Button>
+          <Button onClick={() => void newDocument(openProjectName)} data-help="documents-new">
+            New document
           </Button>
           {/* Faint, like Rebuild beside it: a rarely-used tool that acts on this list, not a
               primary action. The count is the whole return on checking in the background — without

@@ -60,6 +60,20 @@ describe("documentMenuItems", () => {
     expect(last).toMatchObject({ label: "Delete…", danger: true });
   });
 
+  // The words promise no more than is known: some of these can only be edited as a copy.
+  it("offers the editor on what PM holds the text of, and nowhere else", () => {
+    const editText = vi.fn();
+    const items = documentMenuItems(doc(), { ...h, editText });
+    expect(names(items).slice(0, 2)).toEqual(["Open", "Open in the editor"]);
+    item(items, "Open in the editor").onSelect();
+    expect(editText).toHaveBeenCalledOnce();
+    for (const source_type of ["chat", "photo", "spreadsheet", "index_only"] as const) {
+      expect(names(documentMenuItems(doc({ source_type }), { ...h, editText }))).not.toContain(
+        "Open in the editor",
+      );
+    }
+  });
+
   it("Delete… asks and does nothing else", () => {
     const askDelete = vi.fn();
     item(documentMenuItems(doc(), { ...h, askDelete }), "Delete…").onSelect();

@@ -10,6 +10,7 @@
 import { useState } from "react";
 import { continueHere, forceTakeVault } from "../lib/ipc";
 import type { VaultLockStatus } from "../lib/types";
+import { UnsavedKept } from "./docEditor/UnsavedQuestion";
 import { Button, Callout } from "./ui";
 
 export function VaultCurtain({
@@ -67,6 +68,8 @@ export function VaultCurtain({
           time. Continue here to take over.
         </p>
       </div>
+
+      <UnsavedKept />
 
       {status.stale ? (
         <div className="flex max-w-sm flex-col items-center gap-2">

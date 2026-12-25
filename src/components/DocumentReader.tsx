@@ -10,10 +10,11 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ChunkSpan, Document, ImageData } from "../lib/types";
-import { IconButton, Popover } from "./ui";
+import type { ChunkSpan, Document, DocumentEditPolicy, ImageData } from "../lib/types";
+import { Button, IconButton, Popover } from "./ui";
 import {
   documentChunkSpans,
+  documentEditPolicy,
   fetchIndexOnlyBody,
   openSource,
   readDocumentBody,
@@ -23,18 +24,21 @@ import {
 import { Markdown } from "../lib/markdown";
 import { parentGroupStarts, segmentByLeaves, shadeLeaves } from "../lib/chunkOverlay";
 import { formatDate } from "../lib/format";
+import { isPinboardNote } from "../lib/documentFolders";
 import { sourceFacts } from "../lib/sourceFacts";
 import { DocumentBreadcrumb } from "./DocumentBreadcrumb";
 import { DocumentPlaces } from "./DocumentPlaces";
 import { useDepth } from "../theme";
 import { useDevMode } from "../lib/capabilities";
+import { editDocument } from "../lib/docEditor/shown";
+import { isAnyDialogOpen } from "../lib/useDialogLayer";
 
 // The document reader: a read-only, docked view onto already-indexed state. It dispatches on
 // `source_type` (a new type later = a new case), renders content through the app's single sanitizing
 // Markdown boundary, and — for power users — paints the splitter's chunk boundaries over the body.
-// It never mutates the store: no editing, no re-chunking, no boundary editing. Mounted once at app
-// scope (see lib/reader.tsx) and opened from the Documents tab, a project's file list, or a chat
-// citation.
+// It never mutates the store: no re-chunking, no boundary editing, and its Edit opens the document
+// editor (components/docEditor), which does the writing. Mounted once at app scope (see
+// lib/reader.tsx) and opened from the Documents tab, a project's file list, or a chat citation.
 
 // The live source types the reader can render. Anything else falls to a graceful placeholder rather than
 // raw bytes or a broken view.
@@ -51,9 +55,13 @@ interface Props {
   doc: Document;
   /** Vault-level retrieval-config staleness (one global signal — never per-document). */
   stale: boolean;
+  /** Counts the editor's writes to the document shown: a new number reads it again. */
+  written?: number;
   onClose: () => void;
   /** Navigate to the document's project — renders the project name as a link when provided. */
   onOpenProject?: (project: string) => void;
+  /** Go to the Pinboard, where a note's document is really edited. Absent when that tab isn't there. */
+  onOpenPinboard?: () => void;
 }
 
 // The reader is a resizable right dock. It never grows past half the window (the reading pane should
@@ -70,7 +78,14 @@ function clampReaderWidth(w: number): number {
   return Math.max(min, Math.min(max, w));
 }
 
-export function DocumentReader({ doc, stale, onClose, onOpenProject }: Props) {
+export function DocumentReader({
+  doc,
+  stale,
+  written = 0,
+  onClose,
+  onOpenProject,
+  onOpenPinboard,
+}: Props) {
   // Two orthogonal axes: `showPower` (density preset) turns the overlay ON; `devMode` (capability)
   // swaps the overlay substrate from rendered Markdown to raw source.
   const { showPower } = useDepth();
@@ -174,12 +189,35 @@ export function DocumentReader({ doc, stale, onClose, onOpenProject }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [doc.id, doc.source_type, known, isIndexOnly]);
+  }, [doc.id, doc.source_type, known, isIndexOnly, written]);
 
-  // Esc closes the reader (matches the app's other dismissible surfaces).
+  // Whether the document can be edited here, and how. The last answer stays up until the next one: the
+  // editor hands focus back to the Edit button, so it can't go while the editor is open over it.
+  const [policy, setPolicy] = useState<DocumentEditPolicy | null>(null);
+  useEffect(() => {
+    let gone = false;
+    documentEditPolicy(doc.id)
+      .then((p) => {
+        if (!gone) setPolicy(p);
+      })
+      .catch(() => {
+        if (!gone) setPolicy(null);
+      });
+    return () => {
+      gone = true;
+    };
+  }, [doc.id, written]);
+  // The reason helps where someone would look for Edit. A photo or a chat says it by being one.
+  const whyNot =
+    policy?.mode === "none" && ["vault", "index_only", "spreadsheet"].includes(doc.source_type)
+      ? policy.reason
+      : null;
+
+  // Esc closes the reader (matches the app's other dismissible surfaces), but not from under a dialog
+  // that is open over it: the editor's Escape is the editor's.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !e.defaultPrevented && !isAnyDialogOpen()) onClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -337,7 +375,28 @@ export function DocumentReader({ doc, stale, onClose, onOpenProject }: Props) {
               one place, which is nearly all of them — the source line above already said where it
               is, and "In 1 place" beneath it would be chrome restating the header. */}
           <DocumentPlaces docId={doc.id} />
+          {whyNot && <p className="mt-1 text-xs text-ink4">{whyNot}</p>}
+          {onOpenPinboard && isPinboardNote(doc) && (
+            <button
+              type="button"
+              onClick={onOpenPinboard}
+              className="mt-1 text-xs text-accent-text hover:brightness-110"
+            >
+              Edit on the Pinboard
+            </button>
+          )}
         </div>
+        {policy && policy.mode !== "none" && (
+          <Button
+            size="xs"
+            className="shrink-0"
+            data-help="document-edit"
+            title={policy.reason}
+            onClick={() => void editDocument(doc)}
+          >
+            {policy.mode === "in_place" ? "Edit" : "Edit a copy"}
+          </Button>
+        )}
         {canOverlay && (
           <button
             type="button"

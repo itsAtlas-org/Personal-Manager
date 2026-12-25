@@ -31,7 +31,7 @@ use super::{
 };
 use crate::error::{Error, Result};
 use crate::secret::Secret;
-use crate::{db, ingest, paths, secrets, AppState, VaultRuntime};
+use crate::{db, ingest, paths, secrets, AppState, IndexClaim, IndexHolder, VaultRuntime};
 
 /// A requested vault transition. The four spec transitions are all expressed as plans:
 /// make shareable (Device to Passphrase, encrypt), make private (Passphrase to Device,
@@ -511,6 +511,169 @@ fn update_keychain(new_meta: &VaultMeta, new_key: &Secret) -> Result<()> {
     }
 }
 
+/// The flag a Rebuild and a document save take, for as long as a vault change runs.
+fn claim_vault_change(state: &AppState) -> Result<IndexClaim<'_>> {
+    state
+        .wait_to_claim_index(IndexHolder::VaultChange)
+        .map_err(|holder| {
+            Error::Other(match holder {
+                IndexHolder::Rebuild => {
+                    "PM is rebuilding the search index right now, and it's reading every file in your \
+                     vault. Wait for it to finish (the Documents tab shows its progress), then change \
+                     your vault again."
+                        .into()
+                }
+                other => other.busy_message().into(),
+            })
+        })
+}
+
+/// Whether the next launch will put the pre-change backup back over the vault: what [`recover`] does
+/// with a journal of the in-place phase whose backup is still there. A journal that can't be read counts.
+fn rollback_is_owed(data_dir: &Path) -> bool {
+    match read_journal(data_dir) {
+        Ok(Some(journal)) => {
+            journal.stage != MigrationStage::Relocating
+                && journal.backup_dir.is_some_and(|backup| backup.exists())
+        }
+        Ok(None) => false,
+        Err(_) => true,
+    }
+}
+
+/// The in-place half of a migration: the store, every vault file and the sidecars go from one key (or
+/// file encryption) to another, with a full backup to go back to. Hands the claim back when it is done.
+/// When it fails once the backup is what the next launch will restore, the claim is kept for good, so
+/// that nothing is saved into a vault about to be put back as it was.
+pub(crate) fn change_in_place<'a>(
+    claim: IndexClaim<'a>,
+    data_dir: &Path,
+    resolved: &super::ResolvedVault,
+    target_location: Option<&Path>,
+    from: (&VaultMeta, &Secret),
+    to: (&VaultMeta, &Secret),
+) -> Result<IndexClaim<'a>> {
+    match convert_in_place(claim.state, data_dir, resolved, target_location, from, to) {
+        Ok(()) => Ok(claim),
+        Err(e) => {
+            if rollback_is_owed(data_dir) {
+                claim.keep_until_restart();
+            }
+            Err(e)
+        }
+    }
+}
+
+/// [`change_in_place`]'s work.
+///
+/// The DB guard is held from before the backup until the session has the new ciphers. Everything that
+/// files, tags or saves a document takes that guard, then asks for the ciphers, then writes. So none of
+/// them can write a file after the backup copied it (a rollback would undo that without a word), nor write
+/// one under the old key after it was converted (nothing could read it again).
+fn convert_in_place(
+    state: &AppState,
+    data_dir: &Path,
+    resolved: &super::ResolvedVault,
+    target_location: Option<&Path>,
+    (old_meta, old_key): (&VaultMeta, &Secret),
+    (new_meta, new_key): (&VaultMeta, &Secret),
+) -> Result<()> {
+    let old_master = master_from_db_key_hex(old_key.expose())?;
+    let old_cipher = MarkdownCipher::from_meta(old_meta, &old_master);
+    let new_master = master_from_db_key_hex(new_key.expose())?;
+    let new_cipher = MarkdownCipher::from_meta(new_meta, &new_master);
+
+    let mut conn = state.conn()?;
+    crate::lock_session::check_still_ours(state, &resolved.vault_root)?;
+    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+    let backup = backup_dir(data_dir);
+    let _ = std::fs::remove_dir_all(&backup);
+    std::fs::create_dir_all(&backup)?;
+    vacuum_into(&conn, &backup.join(DB_FILENAME))?;
+    copy_tree_verified(&resolved.markdown_dir, &backup.join(MARKDOWN_DIRNAME))?;
+    let meta_src = meta_path(&resolved.vault_root);
+    if meta_src.exists() {
+        copy_file_verified(&meta_src, &meta_path(&backup))?;
+    }
+    // Back up the encrypted sidecars too, so a rollback (which restores from this backup and
+    // first clears the destination via delete_vault_artifacts — which includes them) doesn't
+    // lose the linked principals, the entity rules, or the index-only classifications. The last
+    // two are re-encrypted below, so without them here a rollback would restore a vault on the
+    // OLD key beside sidecars written under the NEW one.
+    for name in [
+        access::ACCESS_FILENAME,
+        crate::entities::RULES_FILENAME,
+        crate::index_only::MANIFEST_FILENAME,
+    ] {
+        let src = resolved.vault_root.join(name);
+        if src.exists() {
+            copy_file_verified(&src, &backup.join(name))?;
+        }
+    }
+    let mut journal = MigrationJournal {
+        stage: MigrationStage::Rekeying,
+        started_at: chrono::Utc::now().to_rfc3339(),
+        from_root: resolved.vault_root.clone(),
+        backup_dir: Some(backup.clone()),
+        target_location: target_location.map(Path::to_path_buf),
+    };
+    write_journal(data_dir, &journal)?;
+
+    if old_key.expose() != new_key.expose() {
+        db::rekey(&conn, new_key.expose())?;
+    }
+
+    journal.stage = MigrationStage::Markdown;
+    write_journal(data_dir, &journal)?;
+    {
+        let tx = conn.transaction()?;
+        // The WHOLE vault, not just the Markdown: the opt-in saved photo originals are encrypted
+        // with the same subkey, so they move with it or they stay stranded under the old key
+        // forever — the copy the user kept precisely so they could delete the original. Both
+        // halves are idempotent, so an interrupted migration re-runs cleanly; a failure here
+        // leaves the journal at `Markdown` with the backup intact (`copy_tree_verified` is
+        // recursive, so it already holds `photos/`), which is what `recover` restores from.
+        ingest::convert_vault_files(&tx, &resolved.markdown_dir, &old_cipher, &new_cipher)?;
+        tx.commit()?;
+    }
+
+    // The two portable sidecars move with the key as well. They are encrypted under a subkey of
+    // the vault master, so a key change leaves them unreadable, and the boot-time heal would then
+    // rewrite the manifest from the DB mirror alone — silently dropping any classification the
+    // file holds that the mirror doesn't (#517). Converting them here means that heal never has
+    // to run. Both helpers are idempotent, so an interrupted migration re-runs cleanly.
+    crate::entities::reencrypt_rules_file(
+        &resolved.vault_root,
+        &crate::entities::RulesCipher::from_master(&old_meta.vault_id, &old_master),
+        &crate::entities::RulesCipher::from_master(&new_meta.vault_id, &new_master),
+    )?;
+    crate::index_only::reencrypt_manifest(
+        &resolved.vault_root,
+        &crate::index_only::ManifestCipher::from_master(&old_meta.vault_id, &old_master),
+        &crate::index_only::ManifestCipher::from_master(&new_meta.vault_id, &new_master),
+    )?;
+
+    // Commit the in-place phase. Write the new on-disk identity, then swap the live session onto
+    // the new key BEFORE the two best-effort cleanups below — so a failure in either can't leave
+    // the running session on the OLD cipher, which would keep writing Markdown under the previous
+    // key until the next restart. (The connection is still open + valid at this root; the new
+    // master moves both the Markdown and rules-file subkeys, and the reconcile below puts the
+    // rules file right under the new key.)
+    journal.stage = MigrationStage::Finalizing;
+    write_journal(data_dir, &journal)?;
+    store_meta(&resolved.vault_root, new_meta)?;
+    state.swap_vault_runtime(&conn, VaultRuntime::build(resolved, new_meta, &new_master))?;
+    // Remove the decryptable pre-migration backup BEFORE clearing the journal: a crash between
+    // the two must not strand a full recoverable copy that recover() (which keys off the journal)
+    // would then never see. Until the journal is cleared, recover() still finishes the cleanup.
+    // Both still under the guard: while the backup is there, a crash puts it back over the vault.
+    let _ = std::fs::remove_dir_all(&backup);
+    let cleared = clear_journal(data_dir);
+    drop(conn);
+    state.reconcile_after_key_change();
+    cleared
+}
+
 /// Run a vault migration: the single ordered routine behind every mode change (spec §6).
 /// Validates the invariant, then performs the in-place key/Markdown change (backed up for
 /// rollback) and finally the optional relocation (source kept until the pointer commits),
@@ -525,13 +688,10 @@ pub fn migrate_vault(app: &AppHandle, plan: MigrationPlan) -> Result<Vec<String>
     // relocate the whole root out from under a pass that is mid-walk — reading files by a path that stops
     // existing, and re-encrypting the very files it is reading. This is the one guarded seam every mode
     // change funnels through, so it covers make-shareable, change-passphrase and relocate alike.
-    if state.rebuild_running() {
-        return Err(Error::Other(
-            "PM is rebuilding the search index right now, and it's reading every file in your vault. \
-             Wait for it to finish (the Documents tab shows its progress), then change your vault again."
-                .into(),
-        ));
-    }
+    //
+    // And nobody else's while this runs: the flag is held to the end, so no Rebuild starts part-way and no
+    // document is saved into a vault whose files are changing key, or being copied to their new folder.
+    let claim = claim_vault_change(state)?;
     let data_dir = paths::data_dir(app)?;
     let resolved = resolve(app)?;
     let old_meta = load_meta(&resolved.vault_root)?
@@ -580,109 +740,22 @@ pub fn migrate_vault(app: &AppHandle, plan: MigrationPlan) -> Result<Vec<String>
     let old_key = current_key_hex(&old_meta)?;
     let (new_key, new_meta) = plan_new_key_and_meta(&old_meta, &plan)?;
 
-    let old_master = master_from_db_key_hex(old_key.expose())?;
-    let old_cipher = MarkdownCipher::from_meta(&old_meta, &old_master);
-    let new_master = master_from_db_key_hex(new_key.expose())?;
-    let new_cipher = MarkdownCipher::from_meta(&new_meta, &new_master);
-
-    let key_changes = old_key.expose() != new_key.expose();
     // The in-place phase runs when the key changes (which also moves the Markdown subkey)
     // or the Markdown policy changes — either way the files must be re-encoded.
-    let needs_inplace = key_changes || old_meta.markdown.encryption != new_meta.markdown.encryption;
+    let needs_inplace = old_key.expose() != new_key.expose()
+        || old_meta.markdown.encryption != new_meta.markdown.encryption;
 
     // ---- Phase A: in-place key + Markdown change (the risky, fully-backed-up part) ----
-    if needs_inplace {
-        {
-            let conn = state.conn()?;
-            conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
-        }
-        let backup = backup_dir(&data_dir);
-        let _ = std::fs::remove_dir_all(&backup);
-        std::fs::create_dir_all(&backup)?;
-        {
-            let conn = state.conn()?;
-            vacuum_into(&conn, &backup.join(DB_FILENAME))?;
-        }
-        copy_tree_verified(&resolved.markdown_dir, &backup.join(MARKDOWN_DIRNAME))?;
-        let meta_src = meta_path(&resolved.vault_root);
-        if meta_src.exists() {
-            copy_file_verified(&meta_src, &meta_path(&backup))?;
-        }
-        // Back up the encrypted sidecars too, so a rollback (which restores from this backup and
-        // first clears the destination via delete_vault_artifacts — which includes them) doesn't
-        // lose the linked principals, the entity rules, or the index-only classifications. The last
-        // two are re-encrypted below, so without them here a rollback would restore a vault on the
-        // OLD key beside sidecars written under the NEW one.
-        for name in [
-            access::ACCESS_FILENAME,
-            crate::entities::RULES_FILENAME,
-            crate::index_only::MANIFEST_FILENAME,
-        ] {
-            let src = resolved.vault_root.join(name);
-            if src.exists() {
-                copy_file_verified(&src, &backup.join(name))?;
-            }
-        }
-        let mut journal = MigrationJournal {
-            stage: MigrationStage::Rekeying,
-            started_at: chrono::Utc::now().to_rfc3339(),
-            from_root: resolved.vault_root.clone(),
-            backup_dir: Some(backup.clone()),
-            target_location: plan.target_location.clone(),
-        };
-        write_journal(&data_dir, &journal)?;
-
-        if key_changes {
-            let conn = state.conn()?;
-            db::rekey(&conn, new_key.expose())?;
-        }
-
-        journal.stage = MigrationStage::Markdown;
-        write_journal(&data_dir, &journal)?;
-        {
-            let mut conn = state.conn()?;
-            let tx = conn.transaction()?;
-            // The WHOLE vault, not just the Markdown: the opt-in saved photo originals are encrypted
-            // with the same subkey, so they move with it or they stay stranded under the old key
-            // forever — the copy the user kept precisely so they could delete the original. Both
-            // halves are idempotent, so an interrupted migration re-runs cleanly; a failure here
-            // leaves the journal at `Markdown` with the backup intact (`copy_tree_verified` is
-            // recursive, so it already holds `photos/`), which is what `recover` restores from.
-            ingest::convert_vault_files(&tx, &resolved.markdown_dir, &old_cipher, &new_cipher)?;
-            tx.commit()?;
-        }
-
-        // The two portable sidecars move with the key as well. They are encrypted under a subkey of
-        // the vault master, so a key change leaves them unreadable, and the boot-time heal would then
-        // rewrite the manifest from the DB mirror alone — silently dropping any classification the
-        // file holds that the mirror doesn't (#517). Converting them here means that heal never has
-        // to run. Both helpers are idempotent, so an interrupted migration re-runs cleanly.
-        crate::entities::reencrypt_rules_file(
-            &resolved.vault_root,
-            &crate::entities::RulesCipher::from_master(&old_meta.vault_id, &old_master),
-            &crate::entities::RulesCipher::from_master(&new_meta.vault_id, &new_master),
+    // Held to the end of the function either way.
+    let _claim = if needs_inplace {
+        let claim = change_in_place(
+            claim,
+            &data_dir,
+            &resolved,
+            plan.target_location.as_deref(),
+            (&old_meta, &old_key),
+            (&new_meta, &new_key),
         )?;
-        crate::index_only::reencrypt_manifest(
-            &resolved.vault_root,
-            &crate::index_only::ManifestCipher::from_master(&old_meta.vault_id, &old_master),
-            &crate::index_only::ManifestCipher::from_master(&new_meta.vault_id, &new_master),
-        )?;
-
-        // Commit the in-place phase. Write the new on-disk identity, then swap the live session onto
-        // the new key BEFORE the two best-effort cleanups below — so a failure in either can't leave
-        // the running session on the OLD cipher, which would keep writing Markdown under the previous
-        // key until the next restart. (The connection is still open + valid at this root; the new
-        // master moves both the Markdown and rules-file subkeys, and set_vault_runtime reconciles the
-        // rules file under the new key.)
-        journal.stage = MigrationStage::Finalizing;
-        write_journal(&data_dir, &journal)?;
-        store_meta(&resolved.vault_root, &new_meta)?;
-        state.set_vault_runtime(VaultRuntime::build(&resolved, &new_meta, &new_master))?;
-        // Remove the decryptable pre-migration backup BEFORE clearing the journal: a crash between
-        // the two must not strand a full recoverable copy that recover() (which keys off the journal)
-        // would then never see. Until the journal is cleared, recover() still finishes the cleanup.
-        let _ = std::fs::remove_dir_all(&backup);
-        clear_journal(&data_dir)?;
         // The keychain cache is a convenience only; a failure costs at most one extra passphrase
         // prompt (see update_keychain), so it must never abort a migration that has already committed.
         if let Err(e) = update_keychain(&new_meta, &new_key) {
@@ -690,7 +763,10 @@ pub fn migrate_vault(app: &AppHandle, plan: MigrationPlan) -> Result<Vec<String>
                 "vault: could not cache the new vault key ({e}); you may be prompted to unlock once"
             );
         }
-    }
+        claim
+    } else {
+        claim
+    };
 
     let mut warnings = Vec::new();
     let final_root = plan
@@ -1059,6 +1135,48 @@ mod tests {
         // …and a path equal to itself still matches even when neither side resolves, so a
         // committed move to an unreadable location isn't mistaken for an abort.
         assert!(same_dir(&never_made, &never_made));
+    }
+
+    /// A vault change never starts over something else that has the index, and says what that is.
+    #[test]
+    fn a_vault_change_refuses_while_something_else_has_the_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        for (holder, words) in [
+            (IndexHolder::Rebuild, "rebuilding the search index"),
+            (IndexHolder::Saving, "saving a document"),
+        ] {
+            let _held = state.claim_index(holder).unwrap();
+            let Err(e) = claim_vault_change(&state) else {
+                panic!("the vault would change under {holder:?}");
+            };
+            assert!(e.to_string().contains(words), "{e}");
+        }
+        let claim = claim_vault_change(&state).unwrap();
+        assert_eq!(state.index_holder(), Some(IndexHolder::VaultChange));
+        assert!(
+            state.rebuild_running(),
+            "so a Rebuild and a sync stand down"
+        );
+        drop(claim);
+        assert!(!state.rebuild_running());
+    }
+
+    /// The claim is taken once, before anything is looked at, and lives to the end: the move, which
+    /// comes after the key change, is under it too. Held to that by text, because the function takes the
+    /// app's handle.
+    #[test]
+    fn the_whole_migration_is_under_one_claim() {
+        let source = include_str!("migrate.rs");
+        let from = source.find("pub fn migrate_vault(").unwrap();
+        let body = &source[from..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        let claimed = body
+            .find("let claim = claim_vault_change(state)?;")
+            .unwrap();
+        assert!(claimed < body.find("resolve(app)").unwrap());
+        assert!(body.contains("let _claim = if needs_inplace {"));
+        assert!(!body.contains("drop(_claim)") && !body.contains("drop(claim)"));
     }
 
     fn plan(mode: KeyMode, pass: Option<&str>, md: MarkdownEncryption) -> MigrationPlan {

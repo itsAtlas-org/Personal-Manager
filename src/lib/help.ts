@@ -403,7 +403,31 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "documents-view": {
     title: "All files, Folders or Projects",
-    body: "How the list is laid out. All files is every document in one list. Folders sorts them by where each one came from: a folder for each Google account's Drive, Shared with you, shared drives, each OneDrive, each folder PM watches on this computer, and the files you added to PM yourself, your photos, pinboard notes and chats. Inside a connected account you find the same folders as in the account itself. Projects gives each project a folder; a document in several projects is in each of their folders. Click a folder to open it, and the path at the top to go back up. The files in a folder are listed with the same columns and sorting as All files. PM remembers the layout and the folder you had open on this computer. Right-click a file (Shift+F10 on its row) for Open, Open source, Open project, Copy title and Delete…, which asks first.",
+    body: "How the list is laid out. All files is every document in one list. Folders sorts them by where each one came from: a folder for each Google account's Drive, Shared with you, shared drives, each OneDrive, each folder PM watches on this computer, the files you added, what you wrote in PM, your photos, pinboard notes and chats. Inside a connected account you find the same folders as in the account itself. Projects gives each project a folder; a document in several projects is in each of them. Click a folder to open it, and the path at the top to go back up. A folder's files have the same columns and sorting as All files. PM remembers the layout and the open folder on this computer. Right-click a file (Shift+F10 on its row) for Open, Open in the editor, Open source, Open project, Copy title and Delete…, which asks first.",
+  },
+  "documents-new": {
+    title: "New document",
+    body: "Opens a blank page to write on. Nothing is kept until you save it: Save asks for a title and a project, and from then on it's a document like any other, that search and chat can find. With a project's folder open in the Projects layout, that project is filled in for you. Ctrl K (⌘K on a Mac) has New document too, and starts it in the project you're in.",
+  },
+  "document-edit": {
+    title: "Edit",
+    body: "Opens the document's text to change it. Edit changes the document PM holds: for a file you added, that's PM's copy, and the file on your computer stays as it was. Edit a copy is there when PM shouldn't write over the text, because it came out of a PDF, a chat or a note: you can change anything, and save it as a new document. A file that lives in Google Drive, OneDrive or one of your folders is edited there, and PM picks up the change.",
+  },
+  "document-editor": {
+    title: "The document",
+    body: "Write here as you would in any document. Typing works as a shortcut too: # and a space starts a heading, - a list, [ ] a checkbox, > a quote. Tab moves a list item in, or goes to the next cell of a table; right-click a table for its rows and columns. Ctrl+Enter (⌘Enter on a Mac) ticks a checkbox. F10 goes to the buttons and Escape comes back. Hold Ctrl (⌘) and click a link to open it. Anything PM can't draw, such as a picture or a footnote, is shown as its own Markdown. What you don't touch is saved exactly as it was.",
+  },
+  "document-editor-format": {
+    title: "Formatting",
+    body: "Each button acts on the words you've selected, or on what you type next. Point at one for its name and shortcut. Table adds one with three rows and columns; in a table, the same button lists what you can do with its rows and columns. The left and right arrow keys move along the buttons, and Escape goes back to the text.",
+  },
+  "document-editor-markdown": {
+    title: "Markdown",
+    body: "Shows the document as plain text with its Markdown marks: # for a heading, ** round bold words. It's the same document either way, so you can change it here and switch back. A very long document, or one PM can't show with its formatting without changing it, is only shown like this.",
+  },
+  "document-editor-save": {
+    title: "Save and Save as",
+    body: "Save (Ctrl+S, ⌘S on a Mac) writes your changes over the document. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new document and leaves the original alone; you go on with the new one. Choose its title and project there. Leave the project empty and it's Unsorted, which puts it in Review. PM doesn't save by itself: close the document or quit PM with something unsaved and it asks first. If the document changed since you opened it, PM won't write over it: Save as keeps your version, and Reload shows the newer one and drops yours.",
   },
   "documents-review-banner": {
     title: "Documents to review",

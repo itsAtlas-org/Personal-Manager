@@ -85,7 +85,10 @@ import type {
   RouteEdited,
   RouteStatusResult,
   Document,
+  DocumentEdit,
+  DocumentEditPolicy,
   DocumentLocation,
+  DocumentWrite,
   DraftPreference,
   DriveAccount,
   DriveFolder,
@@ -754,6 +757,20 @@ export const onVaultCurtain = (handler: (e: VaultCurtainEvent) => void): Promise
 export const onVaultAcquired = (handler: () => void): Promise<UnlistenFn> =>
   listen("vault://acquired", () => handler());
 
+// --- Unsaved text and a quit (#1135; src-tauri/src/unsaved.rs) ---
+
+/** Whether the document editor holds text that isn't saved: while it does, a quit asks first. */
+export const setUnsavedText = (unsaved: boolean): Promise<void> =>
+  invoke<void>("set_unsaved_text", { unsaved });
+
+/** Answer a quit the backend holds. Without `goOn` it only hears that the page is asking; with it, PM
+ *  quits and the text goes. */
+export const answerQuit = (goOn: boolean): Promise<void> => invoke<void>("answer_quit", { goOn });
+
+/** Subscribe to a held quit. Unanswered for a few seconds, the backend quits without the page. */
+export const onQuitHeld = (handler: () => void): Promise<UnlistenFn> =>
+  listen("quit://held", () => handler());
+
 // --- Structured preferences (spec §4.5 — the typed model that replaces the Learning-You blob) ---
 
 /** Every structured preference record (the Teach tab's list). */
@@ -891,6 +908,32 @@ export interface NoteIngest {
  *  deleted. */
 export const ingestNote = (widgetId: string, title: string, text: string) =>
   invoke<NoteIngest>("ingest_note", { widgetId, title, text });
+
+// The document editor (#1135). A refusal is an answer (`status: "refused"`), not a rejection, so a
+// caller can branch on `because`; both writes embed the text first, so they can take a while.
+
+/** Whether a document can be edited in place, only saved as a new one, or neither, and why. */
+export const documentEditPolicy = (docId: number) =>
+  invoke<DocumentEditPolicy>("document_edit_policy", { docId });
+
+/** What the editor opens with. */
+export const documentEditText = (docId: number) =>
+  invoke<DocumentEdit>("document_edit_text", { docId });
+
+/** Save over the document's own vault file. `baseHash` is the one the text was opened with, or the one
+ *  the last save answered with. */
+export const saveDocumentText = (docId: number, baseHash: string, text: string) =>
+  invoke<DocumentWrite>("save_document_text", { docId, baseHash, text });
+
+/** New document, or Save as when `copyOf` is the document the text was opened from (the copy takes its
+ *  tags and importance). An empty `project` leaves it Unsorted, where Review proposes a filing. An empty
+ *  `title` is taken from the text's first line. */
+export const createDocument = (
+  title: string,
+  project: string,
+  text: string,
+  copyOf: number | null = null,
+) => invoke<DocumentWrite>("create_document", { title, project, text, copyOf });
 
 /**
  * Dev-only (debug builds): drive the index-only substrate (board card 3) through its reducer without

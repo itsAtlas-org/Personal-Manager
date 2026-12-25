@@ -328,7 +328,13 @@ fn request_quit<H: Host>(
 /// [`SUSPEND_DEADLINE`] for it; only a frame whose mod says `answersSuspend` is waited for, so with
 /// none of those running PM exits at once. Every way PM quits by itself (the tray's Quit, the main window's
 /// close, the OS's own quit through [`exit_needs_wait`]) calls this, not `AppHandle::exit`.
+///
+/// Text in the document editor that isn't saved holds the quit first (`crate::unsaved`): the person is
+/// asked, and "Discard" comes back here. No frame has been told anything by then.
 pub fn quit(app: &AppHandle) {
+    if crate::unsaved::holds_quit(app) {
+        return;
+    }
     if app.try_state::<ModRuntime>().is_none() {
         QUITTING.store(true, Ordering::SeqCst);
         app.exit(0);
@@ -338,7 +344,8 @@ pub fn quit(app: &AppHandle) {
     request_quit(app, &QUITTING, SUSPEND_DEADLINE, move || exiting.exit(0));
 }
 
-/// The OS asked PM to exit with no code (macOS Cmd+Q and Dock Quit, the last window gone): true when
+/// PM is about to exit with no code (the last window gone; not macOS's Cmd+Q or Dock Quit, which tao
+/// 0.38 ends PM on without this event, so there no frame is waited for): true when
 /// the exit must be held back so [`quit`] can run, that is when a frame is running or a quit is
 /// already waiting on one. A requested exit with a code is `quit`'s own and passes.
 pub fn exit_needs_wait(app: &AppHandle) -> bool {

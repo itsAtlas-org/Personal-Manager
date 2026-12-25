@@ -65,6 +65,8 @@ import { ModPageHooksHost } from "./components/mods/ModPageHooksHost";
 import { ModTabHost } from "./components/mods/ModTabHost";
 import { BriefingProvider } from "./lib/briefing";
 import { BriefingPanel } from "./components/BriefingPanel";
+import { DocumentEditorHost } from "./components/docEditor/DocumentEditorHost";
+import { beforeLosingText, newDocument } from "./lib/docEditor/shown";
 import { readBriefingFloat, writeBriefingFloat } from "./lib/briefingPrefs";
 import { installAxisScrollNormalizer } from "./lib/scrollAxis";
 import { useResizable } from "./lib/useResizable";
@@ -392,7 +394,7 @@ export default function App() {
         ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "r");
       if (isDevBuild && reloadKey && !e.repeat && !isAnyDialogOpen() && !isTypingTarget(e.target)) {
         e.preventDefault();
-        window.location.reload();
+        beforeLosingText("restart", () => window.location.reload());
       }
     }
     window.addEventListener("keydown", onKey);
@@ -1223,7 +1225,15 @@ export default function App() {
           sidebar panel and the floating panel can all be mounted at once, and the backend's
           regenerate command has no single-flight guard of its own. */}
       <BriefingProvider>
-        <ReaderProvider view={view} onOpenProject={openProject}>
+        <ReaderProvider
+          view={view}
+          onOpenProject={openProject}
+          onOpenPinboard={
+            isReachable(PINBOARD_VIEW, navEntries, nav, modsLoaded)
+              ? () => setView(PINBOARD_VIEW)
+              : undefined
+          }
+        >
           <div className={`flex h-full flex-col bg-bg text-ink ${helpMode ? "help-mode" : ""}`}>
             <UpdateBanner update={update} />
             {metaWarning && (
@@ -1633,6 +1643,7 @@ export default function App() {
                     writeFold(connectorFoldKey("Address search"), true);
                     openSettings("connectors", CONNECTOR_ANCHORS.addressSearch);
                   }}
+                  onNewDocument={() => void newDocument(inProject ? selectedProject : "")}
                 />
               )}
             </div>
@@ -1643,6 +1654,10 @@ export default function App() {
                 user has switched it on. */}
 
             <BriefingPanel />
+
+            {/* The document editor's dialog, over the reader and any tab (#1135). What is typed in it
+                lives outside React, so the curtain above doesn't lose it. */}
+            <DocumentEditorHost />
 
             <HelpOverlay />
           </div>

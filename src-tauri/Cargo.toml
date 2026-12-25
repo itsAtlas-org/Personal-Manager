@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.238.1-alpha"
+version = "3.239.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -221,6 +221,11 @@ windows = { version = "0.61", features = [
     # environment PM creates itself so that WebView2's crash reports stay on this computer
     # (src/mods/engine.rs). A feature of a crate already locked, so no new package or licence.
     "Win32_Globalization",
+    # A log-out or shutdown with an unsaved document (src/unsaved.rs): answering the system's question
+    # and saying why. Features of the crate already locked, so no new package or licence.
+    "Win32_System_Shutdown",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 windows-future = "0.2"
 # Mods (spec §1.4): WebView2's own SmartScreen setting (`ICoreWebView2Settings8`), switched off on

@@ -443,7 +443,35 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
+    // The rename is a change to the FOLDER, which the sync above says nothing about: without this a
+    // power cut can bring the old file back after the caller has said "saved". Best-effort: the new file
+    // is in place either way, and some file systems refuse to sync a folder.
+    #[cfg(unix)]
+    if let Some(folder) = path.parent() {
+        let _ = sync_folder(folder);
+    }
     Ok(())
+}
+
+/// Flush a folder's own entries to disk.
+#[cfg(unix)]
+fn sync_folder(folder: &Path) -> std::io::Result<()> {
+    // A bare file name's parent is the empty path, which means the current folder.
+    let folder = if folder.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        folder
+    };
+    std::fs::File::open(folder)?.sync_all()?;
+    #[cfg(test)]
+    SYNCED_FOLDERS.with_borrow_mut(|seen| seen.push(folder.to_path_buf()));
+    Ok(())
+}
+
+#[cfg(all(test, unix))]
+thread_local! {
+    /// The folders this thread has flushed. A flush can't be seen from outside, so a test asks here.
+    static SYNCED_FOLDERS: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Read `vault-meta.json` if present. `None` means no metadata yet (a brand-new
@@ -2410,6 +2438,18 @@ mod tests {
         c.write_bytes_to(&photo, &[0xffu8; 64]).unwrap();
         assert_eq!(c.read_bytes(&photo).unwrap(), vec![0xffu8; 64]);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    /// The rename that puts a file in place is flushed too, so a power cut can't bring the old one back.
+    #[cfg(unix)]
+    #[test]
+    fn a_vault_write_flushes_the_folder_it_renamed_in() {
+        let dir = tempfile::tempdir().unwrap();
+        SYNCED_FOLDERS.with_borrow_mut(Vec::clear);
+        write_atomic(&dir.path().join("a.md"), b"one").unwrap();
+        SYNCED_FOLDERS.with_borrow(|seen| assert_eq!(seen, &[dir.path().to_path_buf()]));
+        // A name with no folder before it is in the current one.
+        assert!(sync_folder(Path::new("")).is_ok());
     }
 
     #[test]

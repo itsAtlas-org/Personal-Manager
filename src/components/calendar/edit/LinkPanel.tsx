@@ -26,9 +26,20 @@ interface Props {
   onApply: (text: string, href: string) => void;
   onRemove: () => void;
   onCancel: () => void;
+  /** Whether the link's own address, left as it was, may stay: the description's rule unless given.
+   *  A Markdown document keeps any address it has (`./notes.md`). */
+  keep?: (href: string) => string | null;
 }
 
-export function LinkPanel({ text, href, editing, onApply, onRemove, onCancel }: Props) {
+export function LinkPanel({
+  text,
+  href,
+  editing,
+  onApply,
+  onRemove,
+  onCancel,
+  keep = keptLink,
+}: Props) {
   const [words, setWords] = useState(text);
   const [address, setAddress] = useState(href);
   const [refused, setRefused] = useState(false);
@@ -38,7 +49,7 @@ export function LinkPanel({ text, href, editing, onApply, onRemove, onCancel }: 
   const apply = () => {
     // The link's own address, left as it was, stays when the link rule keeps it: a phone link's
     // (C2-H5) is one `linkFromTyped` doesn't read.
-    const kept = address.trim() === href ? keptLink(href) : null;
+    const kept = href !== "" && address.trim() === href ? keep(href) : null;
     const url = kept ?? linkFromTyped(address);
     if (url === null) {
       setRefused(true);

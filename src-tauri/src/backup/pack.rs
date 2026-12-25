@@ -162,8 +162,12 @@ pub(super) fn pack_as(
                     };
                     bundle::write_entry(&mut zstd_w, path, data.len() as u64, &mut pr)?;
                 }
-                Source::File { path, disk, len } => {
+                Source::File { path, disk, .. } => {
                     let f = File::open(disk)?;
+                    // Its size now, not when the folder was listed: a document saved since then has
+                    // another file under the same name (`vault::write_atomic` renames one into place),
+                    // and this handle keeps to the one it opened. `len` is only the progress bar's.
+                    let len = f.metadata()?.len();
                     let mut pr = ProgressReader {
                         inner: f,
                         done: &mut done,
@@ -173,7 +177,7 @@ pub(super) fn pack_as(
                         report: &mut report,
                         cancel,
                     };
-                    bundle::write_entry(&mut zstd_w, path, *len, &mut pr)?;
+                    bundle::write_entry(&mut zstd_w, path, len, &mut pr)?;
                 }
             }
         }
@@ -504,6 +508,44 @@ mod tests {
             beside_db_bytes(&dir.path().join("gone"), &dir.path().join("nope")),
             0
         );
+    }
+
+    /// A document saved after the vault folder was listed and before its turn in the archive has another
+    /// size. That is a document being worked on, not a broken backup.
+    #[test]
+    fn a_document_saved_while_the_backup_runs_does_not_fail_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let meta = vault::ensure_device_meta(dir.path()).unwrap();
+        let snap = dir.path().join("snap.sqlite");
+        std::fs::write(&snap, vec![7u8; 50_000]).unwrap();
+        let markdown_dir = dir.path().join("vault");
+        std::fs::create_dir(&markdown_dir).unwrap();
+        let note = markdown_dir.join("note.md");
+        std::fs::write(&note, b"short").unwrap();
+        let inputs = PackInputs {
+            vault_root: dir.path().to_path_buf(),
+            db_snapshot: snap,
+            markdown_dir,
+            meta,
+            db_key_hex: Secret::from("00".repeat(32)),
+            app_version: "test".into(),
+            created_at: "2026-12-24T00:00:00Z".into(),
+            mods_index: None,
+            mods: None,
+        };
+        let dest = dir.path().join("mine.pmbackup");
+        let mut saves = 0;
+        // The manifest is packed first, so the first progress of the pack comes before the note.
+        let save_meanwhile = |phase: BackupPhase, _: f32| {
+            if saves == 0 && matches!(phase, BackupPhase::Pack) {
+                vault::write_atomic(&note, b"a good deal longer than it was").unwrap();
+                saves += 1;
+            }
+        };
+        let cancel = AtomicBool::new(false);
+        pack(inputs, &dest, "a passphrase", save_meanwhile, &cancel).unwrap();
+        assert_eq!(saves, 1, "the note did change under it");
+        assert!(dest.exists());
     }
 
     #[test]
