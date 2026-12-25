@@ -757,7 +757,7 @@ fn a_trashed_person_is_invisible_to_search_list_dupes_and_other_timelines() {
         ListFilter::Label(label),
     ] {
         assert_eq!(
-            names(&list_people(&conn, filter, None, ListSort::First).unwrap()),
+            names(&list_people(&conn, filter.clone(), None, ListSort::First).unwrap()),
             ["Kay Kept"],
             "{filter:?}"
         );
@@ -1989,7 +1989,7 @@ fn forgetting_links_needs_a_transaction_when_called_in() {
 
 #[test]
 fn the_consts_are_the_spec_vocabulary() {
-    assert_eq!(DETAIL_KINDS.len(), 12);
+    assert_eq!(DETAIL_KINDS.len(), 13);
     assert!(DETAIL_KINDS.contains(&"former_name") && DETAIL_KINDS.contains(&"location"));
     assert_eq!(PROVIDERS, ["vcard", "google", "icloud"]);
     assert_eq!(SOURCE_STATES.len(), 6);
@@ -2097,4 +2097,47 @@ fn correcting_a_word_of_an_address_keeps_its_parts() {
     // Words of somebody's own stand alone.
     let own = "2 New Street, York";
     assert_eq!(saved(own), (own.into(), None));
+}
+
+#[test]
+fn a_whatsapp_number_is_found_by_searching_for_it() {
+    let (_d, conn) = store();
+    let mut d = draft("Sam", "Reed");
+    d.details = vec![detail("web", "https://wa.me/442079460000")];
+    create_person(&conn, &d).unwrap();
+    for q in ["+44 20 7946 0000", "020 7946 0000", "79460000"] {
+        assert_eq!(search_people(&conn, q, 10).unwrap().len(), 1, "{q}");
+    }
+}
+
+#[test]
+fn people_are_found_by_their_usernames_and_so_are_those_saved_before() {
+    let (_d, conn) = store();
+    let mut d = draft("Cleo", "Marsh");
+    d.details = vec![
+        detail("web", "https://www.instagram.com/cm.example/"),
+        detail("web", "marsh_m"),
+        detail("web", "https://wa.me/442079460000"),
+    ];
+    create_person(&conn, &d).unwrap();
+    let found = |q: &str| search_people(&conn, q, 10).unwrap().len();
+    let all = ["cm.example", "@marsh_m", "MARSH_M", "79460000"];
+    for q in all {
+        assert_eq!(found(q), 1, "{q}");
+    }
+    // The site is not part of the name.
+    assert_eq!(found("instagram"), 0);
+
+    // A key as an older build writes it.
+    conn.execute(
+        "UPDATE people SET search_key = 'cleo marsh' || char(31)",
+        [],
+    )
+    .unwrap();
+    assert_eq!(found("marsh_m"), 0);
+    assert_eq!(refresh_link_keys(&conn).unwrap(), 1);
+    assert_eq!(refresh_link_keys(&conn).unwrap(), 0);
+    for q in all {
+        assert_eq!(found(q), 1, "{q}");
+    }
 }

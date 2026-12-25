@@ -22,14 +22,8 @@ import {
 } from "./partialDate";
 import { SECTION_KINDS, type SectionId } from "./personRecord";
 import { insertFlatLine } from "./places";
-import type {
-  LeapDay,
-  Person,
-  PersonDetailDraft,
-  PersonDetailKind,
-  PersonDraft,
-  PlaceDraft,
-} from "./types";
+import { isSocial, networkOf, shownName, siteName, socialValue } from "./social";
+import type { LeapDay, Person, PersonDetailDraft, PersonDetailKind, PersonDraft } from "./types";
 
 /** Said under the birthday when it is 29 February and the choice is still open. */
 export const LEAP_DAY_NEEDED = "Choose which day to mark the birthday in other years.";
@@ -86,16 +80,17 @@ export interface EditorRow {
   isCurrent: boolean;
   /** What the stored row had, so keys the editor draws no field for survive a save. */
   parts: Record<string, string> | null;
-  /** The text the address's parts were last composed into (what they were stored with, until a pick
-   *  or a flat change asks Rust to compose them again), to tell whether the text was then edited by
-   *  hand: only a hand edit drops the parts and the pin. */
+  /** The text the address's parts were last composed into (what they were stored with, until a flat
+   *  change asks Rust to compose them again), to tell whether the text was then edited by hand: only
+   *  a hand edit drops the parts (and, in Rust, the pin). A social row's stored text too, which its
+   *  box shows as a username. */
   storedValue: string;
+  /** A link row under Social rather than among the links. Fixed when the row is made, so a row
+   *  doesn't jump between the two while its label is typed. */
+  social: boolean;
   /** An address's "Flat, floor or unit": the `extended` part when the address has parts, else a line
    *  put after the first line of its text on Save. Not on "where they are now" rows. */
   flat: string;
-  /** A pin picked in this editing session (Find): it travels with the next Save. A saved row's own
-   *  pin isn't held here, Rust keeps it until the text or parts change. */
-  place: PlaceDraft | null;
   /** The stored dates, for kinds the editor draws no date control for. */
   storedFrom: string | null;
   storedTo: string | null;
@@ -128,7 +123,7 @@ export const hasDates = (kind: PersonDetailKind) =>
 
 /** Whether the editor draws a label control for this kind (a job has none). */
 export const hasLabel = (kind: PersonDetailKind) =>
-  !["work", "school", "nickname", "former_name", "location"].includes(kind);
+  !["work", "school", "nickname", "former_name", "location", "to_you"].includes(kind);
 
 let nextKey = 1;
 export const newKey = () => nextKey++;
@@ -149,8 +144,8 @@ export function blankRow(kind: PersonDetailKind): EditorRow {
     isCurrent: false,
     parts: null,
     storedValue: "",
+    social: false,
     flat: "",
-    place: null,
     storedFrom: null,
     storedTo: null,
     country: null,
@@ -197,12 +192,14 @@ export function modelFromPerson(person: Person | null): EditorModel {
     starred: person.starred,
     rows: details.map((d) => {
       const parts = d.parts ?? null;
+      const social = d.kind === "web" && isSocial(d.label, d.value);
       return {
         key: newKey(),
         id: d.id,
         kind: d.kind,
         label: d.label,
-        value: d.value,
+        value: social ? shownName(networkOf(d.label, d.value), d.value) : d.value,
+        social,
         title: parts?.title ?? parts?.field ?? "",
         department: parts?.department ?? "",
         when: d.kind === "date" ? fieldsFromIso(d.value) : { ...NO_DATE },
@@ -212,7 +209,6 @@ export function modelFromPerson(person: Person | null): EditorModel {
         parts,
         storedValue: d.value,
         flat: d.kind === "address" ? (parts?.extended ?? "") : "",
-        place: null,
         storedFrom: d.from_date,
         storedTo: d.to_date,
         country: null,
@@ -333,7 +329,7 @@ export function isBlank(r: EditorRow): boolean {
 // --- to a draft ------------------------------------------------------------------------------------------
 
 function draftOf(r: EditorRow): PersonDetailDraft {
-  let value = r.value;
+  let value = r.social ? socialValue(r.label, r.value, r.storedValue) : r.value;
   if (r.kind === "date") value = isoFromFields(r.when, WHEN_MODE).iso ?? "";
 
   let parts: Record<string, string> | null = r.parts;
@@ -370,18 +366,18 @@ function draftOf(r: EditorRow): PersonDetailDraft {
   const spans = hasDates(r.kind);
   const from = spans ? isoFromFields(r.from, SPAN_MODE).iso : r.storedFrom;
   const to = r.kind === "location" || !spans ? r.storedTo : isoFromFields(r.to, SPAN_MODE).iso;
+  let label = hasLabel(r.kind) ? r.label.trim() : r.label;
+  // A new or changed one only: a row left as it was stays as its address book wrote it.
+  if (r.social && label === "" && value !== r.storedValue) label = siteName(value) ?? "";
   return {
     id: r.id,
     kind: r.kind,
-    label: hasLabel(r.kind) ? r.label.trim() : r.label,
+    label,
     value,
     parts,
     from_date: from,
     to_date: to,
     is_current: r.isCurrent,
-    // A pin only goes with a row that still reads as the place it was picked for: the row's own
-    // edits (a hand edit of the text) clear it as they happen, so what is here is current.
-    ...(r.place && (r.kind === "address" || r.kind === "location") ? { place: r.place } : {}),
   };
 }
 
@@ -410,9 +406,13 @@ export function modelToDraft(model: EditorModel): PersonDraft {
 /** A section's rows as the editor draws them, and as a save will number them: grouped by kind in the
  *  section's order, each kind in the order the rows are held in. */
 export function rowsOfSection(rows: readonly EditorRow[], id: SectionId): EditorRow[] {
+  if (id === "social") return rows.filter((r) => r.social);
   const kinds = SECTION_KINDS[id];
-  return kinds.flatMap((k) => rows.filter((r) => r.kind === k));
+  return kinds.flatMap((k) => rows.filter((r) => r.kind === k && !r.social));
 }
+
+/** Whether two rows are neighbours in the editor: the same kind, under the same heading. */
+export const sameGroup = (a: EditorRow, b: EditorRow) => a.kind === b.kind && a.social === b.social;
 
 /** Swap a row with the next one of its own kind (`by` -1 up, +1 down). Order only means something
  *  within a kind (the first email is the primary one), so that is the only neighbour there is; a row
@@ -421,9 +421,8 @@ export function moveRow(rows: readonly EditorRow[], key: number, by: -1 | 1): Ed
   const next = [...rows];
   const i = next.findIndex((r) => r.key === key);
   if (i < 0) return next;
-  const kind = next[i].kind;
   let j = i + by;
-  while (j >= 0 && j < next.length && next[j].kind !== kind) j += by;
+  while (j >= 0 && j < next.length && !sameGroup(next[j], next[i])) j += by;
   if (j < 0 || j >= next.length) return next;
   [next[i], next[j]] = [next[j], next[i]];
   return next;

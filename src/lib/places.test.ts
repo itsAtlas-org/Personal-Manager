@@ -2,12 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { insertFlatLine, OSM_CREDIT, oneLine, pinLine, SEARCH_CREDIT } from "./places";
+import { insertFlatLine, OSM_CREDIT, pinLine } from "./places";
 
 describe("pinLine", () => {
-  it("says what the pin is exact to, and No pin without one", () => {
-    expect(pinLine(null)).toBe("No pin");
-    expect(pinLine(undefined)).toBe("No pin");
+  it("says what the pin is exact to", () => {
     expect(pinLine({ precision: "building" })).toBe("Pinned to the building");
     expect(pinLine({ precision: "street" })).toBe("Pinned to the street");
     expect(pinLine({ precision: "postcode" })).toBe("Pinned to the postcode area");
@@ -31,16 +29,8 @@ describe("insertFlatLine", () => {
   });
 });
 
-describe("oneLine", () => {
-  it("joins an address's lines with commas and drops the blank ones", () => {
-    expect(oneLine("Lisbon\n\n Portugal \n")).toBe("Lisbon, Portugal");
-    expect(oneLine("Lisbon")).toBe("Lisbon");
-  });
-});
-
-describe("the credits", () => {
-  it("name OpenStreetMap, and the footer names Photon", () => {
+describe("the credit", () => {
+  it("names OpenStreetMap", () => {
     expect(OSM_CREDIT).toBe("© OpenStreetMap contributors");
-    expect(SEARCH_CREDIT).toBe("Search by Photon · © OpenStreetMap contributors");
   });
 });

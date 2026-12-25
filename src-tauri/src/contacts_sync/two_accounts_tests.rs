@@ -1254,3 +1254,135 @@ async fn two_contacts_of_one_person_at_google_hear_of_each_other() {
     assert!(two.apple.text("dee").contains("NOTE:From the twin\r\n"));
     assert_eq!((two.google.writes().len(), two.apple.sent().len()), (1, 1));
 }
+
+const OLD_LINK: &str = "x-apple:dee";
+const LINK: &str = "https://www.instagram.com/dee/";
+/// A line that reads as written, and the iPhone's own, which PM 3.235.1 read the same way.
+const URL_LINE: &str = "item1.URL:x-apple:dee\r\nitem1.X-ABLabel:Instagram\r\n";
+const SOCIAL_LINE: &str = "X-SOCIALPROFILE;type=Instagram;x-user=dee:x-apple:dee\r\n";
+
+fn links_in_pm(env: &Env) -> Vec<String> {
+    env.names("SELECT value FROM person_details WHERE kind = 'web'")
+}
+
+/// The stored copies as PM 3.235.1 left them over the iPhone's line: the card's version doesn't
+/// move, so nothing reads it again by itself.
+fn to_the_iphone_s_line(apple: &Apple) {
+    apple.with(|b| {
+        let card = b.cards.get_mut(&path_of("dee")).unwrap();
+        assert!(card.data.contains(URL_LINE), "{}", card.data);
+        card.data = card.data.replace(URL_LINE, SOCIAL_LINE);
+    });
+}
+
+fn with_url_line(apple: &Apple) {
+    let card = apple.text("dee");
+    let end = format!("{URL_LINE}END:VCARD");
+    apple.put("dee", &card.replace("END:VCARD", &end));
+}
+
+fn copies(env: &Env, provider: &str) -> String {
+    let sql = format!("SELECT snapshot FROM person_sources WHERE provider = '{provider}'");
+    env.names(&sql).remove(0)
+}
+
+fn repair(env: &Env) -> usize {
+    env.store
+        .read(|c| people::social::repair_stored(c).unwrap())
+}
+
+/// Someone in both, whose iPhone line PM 3.235.1 kept as written and sent on to Google.
+#[tokio::test]
+async fn putting_an_old_social_line_right_sends_nothing_and_asks_nothing() {
+    let two = both().await;
+    with_url_line(&two.apple);
+    two.google.with(|w| {
+        let urls = json!([{ "value": OLD_LINK, "type": "Instagram" }]);
+        w.change(DEE_THERE, |c| c.urls = Some(urls));
+    });
+    two.settled().await;
+    two.google.writes();
+    two.apple.sent();
+    to_the_iphone_s_line(&two.apple);
+    assert_eq!(links_in_pm(&two.env), [OLD_LINK]);
+    let google_holds = copies(&two.env, "google");
+    let quiet = |two: &Two| {
+        two.nothing_sent();
+        assert!(two.asking().is_empty());
+        assert_eq!(links_in_pm(&two.env), [LINK]);
+    };
+
+    assert_eq!(repair(&two.env), 1, "the row alone");
+    assert_eq!(copies(&two.env, "google"), google_holds);
+    assert_eq!(
+        two.env
+            .n("SELECT COUNT(*) FROM person_sources WHERE dirty_at IS NOT NULL"),
+        0
+    );
+    two.settled().await;
+    quiet(&two);
+
+    // The card is read again: the same link there as in PM.
+    let card = two.apple.text("dee");
+    two.apple.put("dee", &card);
+    two.settled().await;
+    quiet(&two);
+    assert!(copies(&two.env, "icloud").contains(LINK));
+    assert!(copies(&two.env, "google").contains(OLD_LINK));
+
+    // So is Google's contact, after something else of theirs changed.
+    two.google
+        .with(|w| w.change(DEE_THERE, |c| c.notes = "Met at the fair".into()));
+    two.settled().await;
+    assert_eq!(two.google.writes(), [""; 0]);
+    assert!(two.asking().is_empty());
+    assert_eq!(links_in_pm(&two.env), [LINK]);
+    two.apple.sent();
+    assert!(two.apple.text("dee").contains(SOCIAL_LINE));
+
+    // PM's next send for another reason takes the link to Google, with nothing to ask.
+    two.mail_in_pm("d@example.org");
+    two.pass(true).await;
+    two.settled().await;
+    let urls = two.google.with(|w| w.contact(DEE_THERE).urls.clone());
+    assert_eq!(urls.unwrap()[0]["value"], LINK);
+    assert!(two.asking().is_empty());
+    assert_eq!(links_in_pm(&two.env), [LINK]);
+    assert!(two.apple.text("dee").contains(SOCIAL_LINE));
+}
+
+/// Someone in iCloud alone: the copy is put right too, so deleting the link takes it off the card
+/// and it does not come back.
+#[tokio::test]
+async fn an_old_social_line_put_right_can_be_deleted_for_good() {
+    let env = env();
+    let apple = Apple::default();
+    apple.put("dee", &person(DEE, "Dee", "dee@example.org"));
+    with_url_line(&apple);
+    assert!(env.pass(&apple).await.stop.is_none());
+    env.store
+        .read(|c| contacts_accounts::set_writing_choice_for(c, ACCOUNT, Some(Choice::On)).unwrap());
+    assert!(env.pass(&apple).await.stop.is_none());
+    to_the_iphone_s_line(&apple);
+    apple.sent();
+
+    assert_eq!(repair(&env), 2, "the row and the copy");
+    assert!(env.pass(&apple).await.stop.is_none());
+    assert_eq!(apple.sent(), []);
+    assert_eq!(links_in_pm(&env), [LINK]);
+
+    let dee = env.who("dee");
+    env.tx(|tx| {
+        let watch = people::outbox::Watch::begin(tx, &[dee]).unwrap();
+        tx.execute("DELETE FROM person_details WHERE kind = 'web'", [])
+            .unwrap();
+        watch.finish(tx).unwrap();
+    });
+    for _ in 0..2 {
+        assert!(env.pass(&apple).await.stop.is_none());
+    }
+    assert_eq!(apple.sent().len(), 1);
+    assert!(!apple.text("dee").contains("x-apple:"));
+    assert_eq!(links_in_pm(&env), [""; 0]);
+    assert!(env.questions().is_empty());
+}

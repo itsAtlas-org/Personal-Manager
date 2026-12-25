@@ -7,22 +7,14 @@
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-use super::place::PlaceDraft;
+use super::pin_tests::{pin, set_pin};
+use super::place::PlacePin;
 use super::tests::{detail, draft, person, store};
 use super::zone_hint::{hints, HintSource, ZoneHint};
 use super::*;
 use crate::calendar::Attendee;
 
 const TODAY: &str = "2026-12-24";
-
-fn pin(lat: f64, lon: f64, precision: &str, code: &str) -> Option<PlaceDraft> {
-    Some(PlaceDraft {
-        lat,
-        lon,
-        precision: precision.into(),
-        country_code: code.into(),
-    })
-}
 
 fn address(label: &str, parts: Value) -> DetailDraft {
     DetailDraft {
@@ -72,19 +64,27 @@ fn read(details: Vec<DetailDraft>) -> (Option<&'static str>, String, Vec<String>
     (h.zone, h.country, h.areas)
 }
 
+/// [`read`] for one row that carries a stored pin.
+fn read_pinned(row: DetailDraft, pin: PlacePin) -> (Option<&'static str>, String, Vec<String>) {
+    let (_d, conn) = store();
+    let id = with(&conn, vec![row]);
+    set_pin(&conn, get_person(&conn, id).unwrap().details[0].id, &pin);
+    let h = hint(&conn, id).expect("a hint");
+    (h.zone, h.country, h.areas)
+}
+
 #[test]
 fn a_pin_at_a_town_or_finer_names_the_zone_and_a_coarser_one_only_the_country() {
     let parts = json!({"city": "Los Angeles", "region": "California", "country": "United States"});
     for precision in ["building", "street", "postcode", "city"] {
-        let mut d = address("home", parts.clone());
-        d.place = pin(34.0537, -118.2428, precision, "US");
-        assert_eq!(read(vec![d]).0, Some("America/Los_Angeles"), "{precision}");
+        let d = address("home", parts.clone());
+        let zone = read_pinned(d, pin(34.0537, -118.2428, precision, "US")).0;
+        assert_eq!(zone, Some("America/Los_Angeles"), "{precision}");
     }
     for precision in ["region", "country"] {
-        let mut d = address("home", parts.clone());
-        d.place = pin(37.0, -119.5, precision, "US");
+        let d = address("home", parts.clone());
         assert_eq!(
-            read(vec![d]),
+            read_pinned(d, pin(37.0, -119.5, precision, "US")),
             (
                 None,
                 "US".into(),
@@ -94,9 +94,8 @@ fn a_pin_at_a_town_or_finer_names_the_zone_and_a_coarser_one_only_the_country() 
         );
     }
     // A pin with no words to go on still says the country.
-    let mut d = plain("", "Somewhere quiet");
-    d.place = pin(46.0, 2.0, "country", "FR");
-    assert_eq!(read(vec![d]).1, "FR");
+    let d = plain("", "Somewhere quiet");
+    assert_eq!(read_pinned(d, pin(46.0, 2.0, "country", "FR")).1, "FR");
 }
 
 #[test]
@@ -174,9 +173,11 @@ fn georgia_at_the_end_of_a_line_is_the_country_only_beside_its_own_towns() {
     // A country field, or a pin, is no guess.
     let parts = json!({"city": "Gori", "country": "Georgia"});
     assert_eq!(read(vec![address("home", parts)]).1, "GE");
-    let mut pinned = now_at("Gori, Georgia", None);
-    pinned.place = pin(41.98, 44.11, "region", "GE");
-    assert_eq!(read(vec![pinned]).1, "GE");
+    let pinned = now_at("Gori, Georgia", None);
+    assert_eq!(
+        read_pinned(pinned, pin(41.98, 44.11, "region", "GE")).1,
+        "GE"
+    );
 }
 
 #[test]
@@ -258,12 +259,19 @@ fn nobody_without_an_address_or_a_place_has_a_hint() {
 #[test]
 fn the_list_the_record_and_the_meeting_card_carry_it_and_nothing_else_does() {
     let (_d, conn) = store();
-    let mut home = address(
+    let home = address(
         "home",
         json!({"city": "London", "country": "United Kingdom"}),
     );
-    home.place = pin(51.50348781, -0.12769651, "building", "GB");
     let id = with(&conn, vec![home, detail("email", "alex@example.com")]);
+    let home_id = get_person(&conn, id)
+        .unwrap()
+        .details
+        .iter()
+        .find(|d| d.kind == "address")
+        .unwrap()
+        .id;
+    set_pin(&conn, home_id, &pin(51.503488, -0.127697, "building", "GB"));
     let bare = person(&conn, "Ramit", "Example");
 
     let rows = list_people(&conn, ListFilter::All, None, ListSort::First).unwrap();

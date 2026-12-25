@@ -29,6 +29,7 @@ import {
 } from "../../lib/contactsWords";
 import {
   addInteraction,
+  choosePeopleMe,
   createLabel,
   deleteInteraction,
   deleteLabel,
@@ -38,6 +39,7 @@ import {
   labelPeople,
   mergeIdenticalPairs,
   previewLabelChange,
+  relatePeople,
   renameLabel,
   restorePeople,
   starPeople,
@@ -56,10 +58,12 @@ import {
   readStarredFirst,
   SORT_OPTIONS,
   starredFirst,
+  youFirst,
   upcomingBirthdays,
   writePeopleSort,
   writeStarredFirst,
 } from "../../lib/people";
+import { relationFilterName } from "../../lib/relations";
 import {
   alsoRenamedWords,
   clashWords,
@@ -109,6 +113,7 @@ import { DuplicatePeoplePanel } from "./DuplicatePeoplePanel";
 import { DeleteThereTick } from "./DeleteThereTick";
 import { EntryDialog } from "./EntryDialog";
 import { OwedList } from "./OwedList";
+import { ThisIsMe } from "./ThisIsMe";
 import { PersonTimeline } from "./PersonTimeline";
 import { ExportMenu } from "./ExportMenu";
 import { ExportPeopleDialog } from "./ExportPeopleDialog";
@@ -122,6 +127,7 @@ import { PeopleList } from "./PeopleList";
 import { BirthdayStrip, FilterRail, NoPersonPane } from "./PeopleSide";
 import { PersonEditor } from "./PersonEditor";
 import { PersonRecord } from "./PersonRecord";
+import { RelationPicker } from "./RelationPicker";
 import { SelectionBar } from "./SelectionBar";
 import { UndoStrip, useUndoNotices, useUndoShortcut } from "./UndoStrip";
 import { gateOf, sendingAddresses, useContactsState } from "./useContactsState";
@@ -197,6 +203,7 @@ export function PeopleView({
 
   const [checked, setChecked] = useState<ReadonlySet<number>>(new Set());
   const anchor = useRef<number | null>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
   const [activeId, setActiveId] = useState<number | null>(null);
   const undo = useUndoNotices();
   useUndoShortcut(undo.undoNewest);
@@ -279,7 +286,7 @@ export function PeopleView({
   // The list in the order it is drawn, so arrow keys, Shift ranges, focus after a row goes and the
   // reveal all walk what the person sees.
   const rows = useMemo(
-    () => (starsFirst ? starredFirst(data.rows) : data.rows),
+    () => youFirst(starsFirst ? starredFirst(data.rows) : data.rows),
     [starsFirst, data.rows],
   );
 
@@ -441,6 +448,8 @@ export function PeopleView({
         starred,
       ),
     );
+
+  const setMe = (id: number | null) => void run(() => choosePeopleMe(id));
 
   const toggleLabel = (ids: number[], labelId: number, on: boolean) =>
     run(() => (on ? labelPeople(ids, labelId) : unlabelPeople(ids, labelId)));
@@ -681,7 +690,8 @@ export function PeopleView({
       const token = await deleteLabel(label.id);
       labelGone.current = { id: label.id, after };
       // The filter it was showing is gone with it.
-      if (typeof filter === "object" && filter.Label === label.id) chooseFilter("All");
+      if (typeof filter === "object" && "Label" in filter && filter.Label === label.id)
+        chooseFilter("All");
       const deleted = `Deleted the label ${label.name}.`;
       if (!token) {
         setNote(deleted);
@@ -914,6 +924,7 @@ export function PeopleView({
           count: targets.length,
           trashed: targets.every((r) => r.trashed_at !== null),
           allStarred: targets.every((r) => r.starred),
+          isMe: row.is_me === true,
           // In the sidebar's order, by the names their chips have.
           labels: labelRows(data.labels).map(({ label: l }) => ({
             id: l.id,
@@ -948,6 +959,7 @@ export function PeopleView({
             else setPicking(row);
           },
           exportThem: () => setExporting([selectionExportChoice(ids)]),
+          setMe: (on) => setMe(on ? row.id : null),
           logMeeting: () => {
             anchor.current = row.id;
             setActiveId(row.id);
@@ -972,12 +984,18 @@ export function PeopleView({
   ].sort((a, b) => accountKey(a).localeCompare(accountKey(b)));
   const dupesButton = duplicatesButtonLabel(dupes.report);
   const showDupes = dupesOpen && (dupesButton !== null || dupes.report !== null);
-  const shownLabel =
-    typeof filter === "object" ? data.labels.find((l) => l.id === filter.Label) : undefined;
+  const labelFilter = typeof filter === "object" && "Label" in filter ? filter.Label : null;
+  const relationFilter =
+    typeof filter === "object" && "Relations" in filter ? filter.Relations : null;
+  const shownLabel = data.labels.find((l) => l.id === labelFilter);
   // A label's view shows the people of the labels under it too, and its words say so when it has some.
   const shownHasBelow =
     shownLabel !== undefined && data.labels.some((l) => l.parent_id === shownLabel.id);
-  const filterName = typeof filter === "object" ? (shownLabel?.name ?? "Label") : filter;
+  const filterName = relationFilter
+    ? relationFilterName(relationFilter)
+    : typeof filter === "object"
+      ? (shownLabel?.name ?? "Label")
+      : filter;
   const sources = importSources({
     googleLinked: contacts.accounts.some((a) => a.provider === "google"),
     appleLinked: contacts.accounts.some((a) => a.provider === "icloud"),
@@ -995,9 +1013,11 @@ export function PeopleView({
       ? offersLink
         ? "Nobody here yet. Add someone, import a vCard file from your phone or iCloud, or link Google or Apple Contacts in Settings."
         : "Nobody here yet. Add someone, or import a vCard file from your phone or iCloud."
-      : EMPTY_WORDS[
-          typeof filter !== "object" ? filter : shownHasBelow ? "LabelAndBelow" : "Label"
-        ];
+      : relationFilter
+        ? "Nobody is that to you now."
+        : EMPTY_WORDS[
+            typeof filter !== "object" ? filter : shownHasBelow ? "LabelAndBelow" : "Label"
+          ];
 
   // What just happened, or went wrong. Above the list; above the duplicate review while that stands
   // in the panes' place, since the header's buttons stay usable there.
@@ -1041,6 +1061,7 @@ export function PeopleView({
         <div className="flex w-full max-w-2xl flex-wrap items-center gap-2">
           <div className="min-w-[12rem] flex-1" data-help="people-list">
             <Input
+              ref={searchBox}
               type="search"
               aria-label="Search people"
               placeholder="Search names, emails, companies, phone numbers"
@@ -1171,6 +1192,7 @@ export function PeopleView({
           <FilterRail
             filter={filter}
             labels={data.labels}
+            relations={data.relations}
             folds={folds}
             actions={{
               newSublabel: (under) => setLabelling({ ids: [], under }),
@@ -1189,8 +1211,8 @@ export function PeopleView({
           aria-label={searching ? "Search results" : filterName}
           className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col border-r border-border"
         >
-          <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2">
-            <div className="flex min-w-0 items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
+            <div className="flex min-w-0 flex-1 basis-20 items-center gap-3">
               {/* In the rows' tick-box column. With nothing to tick it keeps its place, so the
                   heading doesn't jump each time a filter's list loads. */}
               {!data.loading && rows.length > 0 ? (
@@ -1224,7 +1246,7 @@ export function PeopleView({
                 )}
               </h2>
             </div>
-            <div className="flex shrink-0 items-center gap-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {canStarFirst && (
                 <label
                   data-help="people-list"
@@ -1346,6 +1368,7 @@ export function PeopleView({
                     {selected.every((r) => r.starred) ? "Unstar" : "Star"}
                   </Button>
                   <LabelPicker
+                    escapeClipping
                     labels={data.labels}
                     targets={selected}
                     onToggle={(labelId, on) =>
@@ -1357,6 +1380,22 @@ export function PeopleView({
                     }
                     onNew={(initial) => setLabelling({ ids: selected.map((r) => r.id), initial })}
                   />
+                  {/* You have no relation to yourself. */}
+                  {selected.some((r) => !r.is_me) && (
+                    <RelationPicker
+                      buttonLabel="Relation"
+                      targets={selected.filter((r) => !r.is_me).map((r) => r.relations ?? [])}
+                      onToggle={(value, on) =>
+                        void run(() =>
+                          relatePeople(
+                            selected.map((r) => r.id),
+                            value,
+                            on,
+                          ),
+                        )
+                      }
+                    />
+                  )}
                   {selected.length === 2 && (
                     <Button
                       variant="secondary"
@@ -1404,6 +1443,14 @@ export function PeopleView({
               </>
             ) : (
               <>
+                {filter === "All" && !searching && (
+                  <ThisIsMe
+                    version={data.changes + bump}
+                    onChoose={setMe}
+                    run={(write) => void run(write)}
+                    onGone={() => searchBox.current?.focus()}
+                  />
+                )}
                 {filter === "All" && !searching && onReviewMeetings && (
                   <OwedList meetings={owed} onReview={onReviewMeetings} />
                 )}
@@ -1446,6 +1493,7 @@ export function PeopleView({
               onNewLabel={(initial) => setLabelling({ ids: [active.id], initial })}
               onOpenProject={onOpenProject}
               onLogMeeting={() => setLogging({ person: active, entry: null })}
+              onSetMe={(on) => setMe(on ? active.id : null)}
               contacts={contacts}
               timeline={(person, today) => (
                 <PersonTimeline

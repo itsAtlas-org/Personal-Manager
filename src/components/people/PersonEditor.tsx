@@ -17,7 +17,7 @@ import { createPerson, getPerson, updatePerson } from "../../lib/ipc";
 import { LeapDayChoice } from "./LeapDayChoice";
 import { PartialDateFields } from "./PartialDateFields";
 import { DetailRow } from "./DetailRow";
-import { errorWords } from "../../lib/people";
+import { errorWords, labelWords } from "../../lib/people";
 import { loadPhoneLib, savedPhone, zoneCountry } from "../../lib/phoneNumber";
 import {
   chooseAccount,
@@ -40,15 +40,31 @@ import {
   moveRow,
   readsLeapDay,
   rowsOfSection,
+  sameGroup,
   sameModel,
   validateModel,
   type EditorModel,
   type EditorRow,
 } from "../../lib/personDraft";
 import { SECTION_TITLES, type SectionId } from "../../lib/personRecord";
+import { SOCIAL_SUGGESTIONS, isSocial, networkOf, siteName } from "../../lib/social";
+import { relationWord, sameRelation } from "../../lib/relations";
 import { boxesIn } from "../../lib/storedWhere";
 import type { Person, PersonDetailKind } from "../../lib/types";
-import { Button, Callout, ConfirmDialog, Dialog, Field, Input, Select, Textarea } from "../ui";
+import {
+  Button,
+  Callout,
+  ConfirmDialog,
+  Dialog,
+  Field,
+  Input,
+  Popover,
+  Select,
+  Textarea,
+  intoPanel,
+  outOfPanel,
+} from "../ui";
+import { RelationPicker } from "./RelationPicker";
 import { NoBoxNotes } from "./StoredNotes";
 import { useContactsWrites } from "./useContactsWrites";
 import { useLinkedBoxes } from "./useLinkedBoxes";
@@ -64,9 +80,10 @@ const KIND_NAMES: Record<PersonDetailKind, string> = {
   nickname: "Nickname",
   former_name: "Former name",
   date: "Date",
-  relation: "Relation",
+  relation: "Their relation",
   custom: "Custom field",
   location: "Place",
+  to_you: "Relation to you",
 };
 
 /** The buttons that add a row, per section. */
@@ -79,7 +96,7 @@ const ADD: Partial<Record<SectionId, { kind: PersonDetailKind; words: string }[]
     { kind: "email", words: "Add an email" },
     { kind: "phone", words: "Add a phone number" },
     { kind: "address", words: "Add an address" },
-    { kind: "web", words: "Add a link or social" },
+    { kind: "web", words: "Add a link" },
   ],
   work: [
     { kind: "work", words: "Add work" },
@@ -87,14 +104,16 @@ const ADD: Partial<Record<SectionId, { kind: PersonDetailKind; words: string }[]
   ],
   dates: [{ kind: "date", words: "Add a date" }],
   now: [{ kind: "location", words: "Add a place" }],
-  relations: [{ kind: "relation", words: "Add a relation" }],
+  relations: [{ kind: "relation", words: "Add their relation" }],
   custom: [{ kind: "custom", words: "Add a custom field" }],
 };
 
 /** The order the dialog lists its sections in. */
 const ORDER: SectionId[] = [
   "name",
+  "you",
   "contact",
+  "social",
   "work",
   "dates",
   "met",
@@ -122,12 +141,17 @@ interface Props {
   zone?: string | null;
 }
 
+/** A row whose box holds a number: a phone, or a WhatsApp one (which may hold a username instead,
+ *  and the phone rules leave that as typed). */
+const takesNumber = (r: EditorRow) =>
+  r.kind === "phone" || (r.social && networkOf(r.label, r.storedValue || r.value) === "whatsapp");
+
 /** The phone numbers of a model in the form they are saved in: international, for a number that has
  *  a country (the one shown, or the one its "+" names). A number with none, and one that was never
  *  touched (its row carries no country), keeps its text. The phone library loads only when there is
  *  one to rewrite, and if it can't load the numbers are saved as typed: a save is never held up. */
 async function withSavedPhones(model: EditorModel): Promise<EditorModel> {
-  const todo = model.rows.filter((r) => r.kind === "phone" && r.country && r.value.trim() !== "");
+  const todo = model.rows.filter((r) => takesNumber(r) && r.country && r.value.trim() !== "");
   if (todo.length === 0) return model;
   try {
     const lib = await loadPhoneLib();
@@ -184,6 +208,8 @@ export function PersonEditor({
   const [reloading, setReloading] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const focusKey = useRef<number | null>(null);
+  const socialButton = useRef<HTMLButtonElement>(null);
+  const socialPanel = useRef<HTMLDivElement>(null);
   // The section whose add buttons take focus after its last row was removed.
   const focusAdders = useRef<SectionId | null>(null);
 
@@ -203,7 +229,7 @@ export function PersonEditor({
         // Only the first edit: choosing "No country" afterwards must stick.
         const saved = initial.rows.find((i) => i.key === key);
         const firstEdit =
-          next.kind === "phone" &&
+          takesNumber(next) &&
           !next.country &&
           r.country === null &&
           saved?.country === null &&
@@ -220,6 +246,27 @@ export function PersonEditor({
     focusKey.current = row.key;
     setModel((m) => ({ ...m, rows: [...m.rows, row] }));
   };
+  const addSocial = (label: string) => {
+    const row = { ...blankRow("web"), social: true, label };
+    if (takesNumber(row)) row.country = zoneCountry(zone);
+    focusKey.current = row.key;
+    setModel((m) => ({ ...m, rows: [...m.rows, row] }));
+  };
+  // What they are to you: a row per word, ticked and unticked in the picker.
+  const relations = model.rows.filter((r) => r.kind === "to_you").map((r) => r.value);
+  const relate = (value: string, on: boolean) =>
+    setModel((m) => {
+      const others = m.rows.filter((r) => r.kind !== "to_you" || !sameRelation(r.value, value));
+      return { ...m, rows: on ? [...others, { ...blankRow("to_you"), value }] : others };
+    });
+  // The numbers a WhatsApp box can take in one press; an extension or a short code is no use there.
+  const numbers = model.rows
+    .filter((r) => r.kind === "phone" && /^\+?[\d\s().-]{7,}$/.test(r.value.trim()))
+    .map((r) => ({
+      value: r.value.trim(),
+      country: r.country ?? (r.value.trim().startsWith("+") ? null : zoneCountry(zone)),
+    }))
+    .filter((n, i, all) => all.findIndex((o) => o.value === n.value) === i);
 
   // A new row takes focus, and so does a removed row's neighbour (or the section's add buttons when
   // it was the last): the button that was clicked is gone, and focus must not drop to the page
@@ -322,8 +369,14 @@ export function PersonEditor({
     }
   }
 
-  const rowName = (r: EditorRow) =>
-    `${KIND_NAMES[r.kind]} ${model.rows.filter((x) => x.kind === r.kind).indexOf(r) + 1}`;
+  // A social also says which one it is ("Social 2, LinkedIn"): its label is a list of its own beside it,
+  // and one from an address book may have none.
+  const rowName = (r: EditorRow) => {
+    const at = model.rows.filter((x) => sameGroup(x, r)).indexOf(r) + 1;
+    if (!r.social) return `${KIND_NAMES[r.kind]} ${at}`;
+    const site = isSocial(r.label, "") ? labelWords(r.label) : siteName(r.storedValue);
+    return site ? `Social ${at}, ${site}` : `Social ${at}`;
+  };
 
   function rowsFor(id: SectionId): ReactNode {
     const rows = rowsOfSection(model.rows, id);
@@ -331,13 +384,14 @@ export function PersonEditor({
     return (
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {rows.map((r) => {
-          const sameKind = model.rows.filter((x) => x.kind === r.kind);
+          const sameKind = model.rows.filter((x) => sameGroup(x, r));
           return (
             <DetailRow
               key={r.key}
               row={r}
               name={rowName(r)}
               problems={shown}
+              numbers={numbers}
               first={sameKind[0] === r}
               last={sameKind[sameKind.length - 1] === r}
               onChange={(p) => patchRow(r.key, p)}
@@ -398,11 +452,98 @@ export function PersonEditor({
         {adders("name")}
       </>
     ),
+    you: (
+      <div data-help="people-relation" className="flex flex-wrap items-center gap-2">
+        {relations.length > 0 && (
+          <ul aria-label="Chosen relations" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+            {relations.map((value) => (
+              <li
+                key={value}
+                className="inline-flex max-w-full items-center gap-1 rounded-full border border-ink4 px-2 py-0.5 text-xs text-ink2"
+              >
+                <span className="min-w-0 break-words">{relationWord(value)}</span>
+                <button
+                  type="button"
+                  className="text-ink4 hover:text-ink"
+                  aria-label={`Remove ${relationWord(value)}`}
+                  onClick={(e) => {
+                    // The chip goes: focus moves to its neighbour's ×, or to Choose.
+                    const chip = e.currentTarget.closest("li");
+                    const next = chip?.nextElementSibling ?? chip?.previousElementSibling;
+                    const to =
+                      next?.querySelector("button") ??
+                      chip
+                        ?.closest("[data-help]")
+                        ?.querySelector<HTMLButtonElement>("[aria-haspopup]");
+                    to?.focus();
+                    relate(value, false);
+                  }}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <RelationPicker withinDialog buttonLabel="Choose" targets={[relations]} onToggle={relate} />
+      </div>
+    ),
     contact: (
       <>
         {rowsFor("contact")}
         {adders("contact")}
       </>
+    ),
+    social: (
+      <div data-help="people-social" className="flex flex-col gap-3">
+        {rowsFor("social")}
+        <div data-adders>
+          <Popover
+            withinDialog
+            escapeClipping
+            ariaLabel="Add a social"
+            panelClassName="min-w-[12rem] p-2"
+            trigger={({ open, toggle }) => (
+              <Button
+                ref={socialButton}
+                variant="secondary"
+                size="xs"
+                aria-haspopup="true"
+                aria-expanded={open}
+                onClick={toggle}
+                onKeyDown={(e) => {
+                  if (open) intoPanel(e, socialPanel.current);
+                }}
+              >
+                Add a social
+              </Button>
+            )}
+          >
+            {({ close }) => (
+              <div
+                ref={socialPanel}
+                className="flex flex-col gap-1"
+                onKeyDown={(e) => outOfPanel(e, socialPanel.current, socialButton.current, close)}
+              >
+                {[...SOCIAL_SUGGESTIONS, "Other"].map((s) => (
+                  <Button
+                    key={s}
+                    variant="tertiary"
+                    size="xs"
+                    className="justify-start"
+                    onClick={() => {
+                      close();
+                      addSocial(s === "Other" ? "" : s);
+                    }}
+                  >
+                    {s}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </Popover>
+        </div>
+      </div>
     ),
     work: (
       <>
@@ -531,7 +672,8 @@ export function PersonEditor({
                   : `${count} things need a look before you save.`)}
             </Callout>
           )}
-          {ORDER.map((id) => (
+          {/* You have no relation to yourself; what was chosen before stays with the record. */}
+          {ORDER.filter((id) => !(id === "you" && person?.is_me)).map((id) => (
             <section
               key={id}
               data-section={id}

@@ -872,3 +872,26 @@ fn the_one_way_door_strings_are_pinned() {
     }
     assert!(!MAPPED_KINDS.contains(&"location"));
 }
+
+#[test]
+fn a_social_link_goes_to_google_and_comes_back_as_the_same_row() {
+    // The page's own forms (#1307): a link under the network's name, which `urls` keeps.
+    for (label, value) in [
+        ("Instagram", "https://www.instagram.com/sam.example/"),
+        ("WhatsApp", "https://wa.me/442079460000"),
+    ] {
+        let sent = detail("web", label, value);
+        let (field, item) = new_item(&sent).unwrap();
+        assert_eq!(field, "urls");
+        assert_eq!(item, json!({"value": value, "type": label}));
+        let back = detail_of(field, &item).unwrap();
+        assert_eq!((back.label.as_str(), back.value.as_str()), (label, value));
+    }
+    // A username kept as a chat account reads as a WhatsApp row.
+    let item = json!({"username": "sam_example", "protocol": "WhatsApp"});
+    let back = detail_of("imClients", &item).unwrap();
+    assert_eq!(
+        (back.label.as_str(), back.value.as_str()),
+        ("WhatsApp", "sam_example")
+    );
+}

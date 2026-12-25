@@ -23,6 +23,7 @@ import {
   secondaryLine,
   starredFirst,
   upcomingBirthdays,
+  youFirst,
   writePeopleSort,
   writeStarredFirst,
 } from "./people";
@@ -138,6 +139,12 @@ describe("parseBornOn", () => {
 
 describe("upcomingBirthdays", () => {
   const names = (list: ReturnType<typeof upcomingBirthdays>) => list.map((u) => u.row.display_name);
+
+  it("leaves your own out, and puts your row first", () => {
+    const rows = [row(1, "Abe", "--04-10"), row(2, "Ben", "--04-01", { is_me: true })];
+    expect(names(upcomingBirthdays(rows, new Date(2026, 3, 1)))).toEqual(["Abe"]);
+    expect(youFirst(rows).map((r) => r.id)).toEqual([2, 1]);
+  });
 
   it("picks the next 30 days, today included, soonest first", () => {
     const today = new Date(2026, 3, 1);

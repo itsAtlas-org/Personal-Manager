@@ -1261,3 +1261,67 @@ fn any_change_to_any_card_reads_back_and_keeps_the_rest() {
         assert_eq!(more, None, "seed {seed}: sent twice after\n{fresh}");
     }
 }
+
+/// A social profile as an iPhone writes it (#1307).
+const SOCIAL: &str = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Example;Dee;;;\r\nFN:Dee Example\r\n\
+X-SOCIALPROFILE;type=INSTAGRAM;x-user=dee.example;x-userid=42:x-apple:dee.example\r\n\
+UID:66666666-7777-8888-9999-000000000000\r\nEND:VCARD\r\n";
+
+#[test]
+fn an_iphone_s_social_box_takes_another_name_and_keeps_its_form() {
+    let mut pm = Pm::holding(SOCIAL);
+    let row = pm.detail("web", 0);
+    assert_eq!(row.value, "https://www.instagram.com/dee.example/");
+    row.value = "https://www.instagram.com/dee.new/".into();
+    let changes = pm.owes(SOCIAL);
+    let planned = plan::update(SOCIAL, &changes);
+    assert!(planned.asked.is_empty());
+    let after = planned.text.expect("the card changes");
+    assert_eq!(
+        only_in(&after, SOCIAL),
+        ["X-SOCIALPROFILE;type=INSTAGRAM;x-user=dee.new:x-apple:dee.new"]
+    );
+    // It reads back as what PM holds: the same row, not a second one.
+    assert!(read_card(&after).unwrap().details == pm.card.details);
+}
+
+#[test]
+fn a_text_that_is_no_profile_stays_out_of_the_social_box() {
+    for value in ["dee on insta", "https://example.org/dee"] {
+        let mut pm = Pm::holding(SOCIAL);
+        pm.detail("web", 0).value = value.into();
+        let planned = plan::update(SOCIAL, &pm.owes(SOCIAL));
+        assert!(planned.text.is_none(), "{value}");
+    }
+    // Nor is the box's label PM's to change: it is the network.
+    let mut pm = Pm::holding(SOCIAL);
+    pm.detail("web", 0).label = "Photos".into();
+    assert!(plan::update(SOCIAL, &pm.owes(SOCIAL)).text.is_none());
+}
+
+#[test]
+fn a_social_row_added_or_taken_away_in_pm_reads_back_the_same() {
+    let mut pm = Pm::holding(SOCIAL);
+    let added = [
+        detail(
+            "web",
+            "LinkedIn",
+            "https://www.linkedin.com/in/dee-example/",
+        ),
+        detail("web", "WhatsApp", "https://wa.me/442079460000"),
+    ];
+    pm.card.details.extend(added.clone());
+    let after = plan::update(SOCIAL, &pm.owes(SOCIAL)).text.expect("added");
+    // Each comes back once, under its network's name, as the address PM holds.
+    let read = read_card(&after).unwrap().details;
+    for row in &added {
+        let same = |d: &&CardDetail| d.label == row.label && d.value == row.value;
+        assert_eq!(read.iter().filter(same).count(), 1, "{after}");
+    }
+    assert_eq!(read.len(), 3, "{after}");
+
+    let mut pm = Pm::holding(SOCIAL);
+    pm.remove("web", 0);
+    let after = plan::update(SOCIAL, &pm.owes(SOCIAL)).text.expect("taken");
+    assert!(!after.contains("X-SOCIALPROFILE"), "{after}");
+}

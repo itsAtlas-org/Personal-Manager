@@ -1286,3 +1286,41 @@ fn an_events_guests_carry_replies_and_say_whether_the_user_is_listed() {
     with_me.push(serde_json::from_value(google_me("accepted")).unwrap());
     assert!(event_guests(&conn, &with_me).unwrap().you_listed);
 }
+
+#[test]
+fn your_own_addresses_are_you_and_not_a_guest() {
+    let (_dir, conn) = store();
+    calendars(&conn);
+    let now = pinned();
+    let start = iso(now - Duration::hours(3));
+    let end = iso(now - Duration::hours(2));
+    let you = person(&conn, "Ada", "Byron");
+    conn.execute(
+        "INSERT INTO person_details(person_id, kind, value, value_key) \
+         VALUES (?1, 'email', 'Ada@home.example.org', 'ada@home.example.org')",
+        params![you],
+    )
+    .unwrap();
+    // Only you at a personal address: nobody to ask about. With someone else, only them.
+    let mut alone = ev("alone", &start, Some(&end), false);
+    alone.guests = vec![guest("Ada", "ADA@home.example.org")];
+    let mut two = ev("two", &start, Some(&end), false);
+    two.guests.push(guest("Ada", "ada@home.example.org"));
+    // Declined from that address: not owed.
+    let mut no = ev("no", &start, Some(&end), false);
+    let mut mine = guest("Ada", "ada@home.example.org");
+    mine["response"] = json!("declined");
+    no.guests.push(mine);
+    for e in [&alone, &two, &no] {
+        put(&conn, e);
+    }
+    assert_eq!(owed_uids(&conn, now, gmt(0)).len(), 3);
+
+    super::me::set_me(&conn, Some(you)).unwrap();
+    let owed = owed_meetings_at(&conn, now, gmt(0)).unwrap();
+    assert_eq!(owed.len(), 1);
+    assert_eq!(owed[0].event_ical, "two");
+    assert!(owed[0].known.is_empty());
+    assert_eq!(owed[0].unknown.len(), 1);
+    assert!(owed[0].you_listed);
+}

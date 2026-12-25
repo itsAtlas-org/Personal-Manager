@@ -36,8 +36,6 @@ interface Props {
   onOpenSettings: () => void;
   /** Settings → Connectors, on the Apple (iCloud) accounts. */
   onOpenAppleAccounts?: () => void;
-  /** Settings → Connectors, on the address search (Find in People). */
-  onOpenAddressSearch?: () => void;
   /** Open the document editor on a new document. */
   onNewDocument?: () => void;
 }
@@ -123,7 +121,6 @@ export function CommandPalette({
   onNavigate,
   onOpenSettings,
   onOpenAppleAccounts,
-  onOpenAddressSearch,
   onNewDocument,
 }: Props) {
   const { showPower } = useDepth();
@@ -164,7 +161,6 @@ export function CommandPalette({
     onNavigate,
     onOpenSettings,
     onOpenAppleAccounts,
-    onOpenAddressSearch,
     onNewDocument,
   });
   cbRef.current = {
@@ -176,7 +172,6 @@ export function CommandPalette({
     onNavigate,
     onOpenSettings,
     onOpenAppleAccounts,
-    onOpenAddressSearch,
     onNewDocument,
   };
   const q = normalizeQuery(query);
@@ -321,18 +316,6 @@ export function CommandPalette({
         search: "apple icloud carddav caldav calendar contacts settings go to",
         activate: () => {
           cbRef.current.onOpenAppleAccounts?.();
-          cbRef.current.onClose();
-        },
-      },
-      {
-        id: "goto:address-search",
-        kind: "goto",
-        label: "Address search",
-        sublabel: "Settings",
-        searchOnly: true,
-        search: "address search openstreetmap photon find map settings go to",
-        activate: () => {
-          cbRef.current.onOpenAddressSearch?.();
           cbRef.current.onClose();
         },
       },

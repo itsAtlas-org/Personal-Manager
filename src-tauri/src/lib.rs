@@ -155,7 +155,6 @@ mod people_google;
 mod people_icloud;
 mod photos;
 mod pinboard_legacy;
-mod places;
 /// The Calendar in a window of its own (#1039).
 mod popout;
 // The On battery policy (#432): the pure latch and settings parsers in `power`, the per-OS reading of
@@ -1300,9 +1299,24 @@ impl AppState {
         // The Local AI switch (D7), decided on this store's first open and then read: the loops
         // park on it and the executor's gate reads it, and neither can read the store itself.
         self.learn_local_ai_switch();
+        // People saved before search read usernames are found by them too.
+        self.refresh_people_keys();
         // Remove the people who have been in Trash for 30 days (E4). After unlock by construction:
         // `conn()` refuses on a locked vault, so a store that is still shut is never touched.
         self.purge_expired_people();
+        // Social rows an older PM stored in a form the address books no longer read them as.
+        self.repair_social_rows();
+    }
+
+    /// [`people::social::repair_stored`]. Best-effort like every open-time step, and the line holds
+    /// a count, never a contact's value.
+    fn repair_social_rows(&self) {
+        let Ok(conn) = self.conn() else { return };
+        match people::social::repair_stored(&conn) {
+            Ok(0) => {}
+            Ok(n) => eprintln!("people: put {n} stored social links into today's form"),
+            Err(e) => eprintln!("people: social link repair skipped ({e})"),
+        }
     }
 
     /// Register any project that only has its row ([`projects::register_unlisted`]). Best-effort like
@@ -1311,6 +1325,17 @@ impl AppState {
         let Ok(conn) = self.conn() else { return };
         if let Err(e) = projects::register_unlisted(&conn) {
             eprintln!("projects: registering document-less projects skipped ({e})");
+        }
+    }
+
+    /// [`people::refresh_link_keys`]. Best-effort like every open-time step, and the line holds a
+    /// count, never a contact's value.
+    fn refresh_people_keys(&self) {
+        let Ok(conn) = self.conn() else { return };
+        match people::refresh_link_keys(&conn) {
+            Ok(0) => {}
+            Ok(n) => eprintln!("people: made {n} findable by their usernames"),
+            Err(e) => eprintln!("people: refreshing the search keys skipped ({e})"),
         }
     }
 
@@ -2459,11 +2484,6 @@ pub fn run() {
             location::commands::get_travel_location,
             location::commands::set_travel_location,
             location::commands::location_zone,
-            // The address search (Find in People): its switch, service address and this computer's
-            // yes. Main window only; the search itself is `commands::search_places`.
-            places::get_place_search,
-            places::set_place_search,
-            places::set_place_lookup,
             settings::get_pref,
             settings::set_pref,
             settings::app_lock_status,
@@ -2597,6 +2617,11 @@ pub fn run() {
             commands::restore_people,
             commands::delete_people_now,
             commands::star_people,
+            commands::people_me_prompt,
+            commands::choose_people_me,
+            commands::dismiss_people_me_prompt,
+            commands::list_relations,
+            commands::relate_people,
             commands::list_labels,
             commands::create_label,
             commands::preview_label_change,
@@ -2625,9 +2650,7 @@ pub fn run() {
             commands::people_table_rows,
             commands::search_people,
             commands::people_guest_matches,
-            commands::search_places,
             commands::compose_address,
-            commands::pin_address,
             commands::list_timeline,
             commands::add_interaction,
             commands::update_interaction,

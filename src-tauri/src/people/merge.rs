@@ -673,6 +673,8 @@ pub struct UndoStep {
     pairs_before: Vec<RowImage>,
     /// The pair rows the merge wrote, `(low, high)`.
     pairs_created: Vec<(String, String)>,
+    /// The folded person was "you", so the merge moved that to the survivor.
+    moved_me: bool,
 }
 
 impl std::fmt::Debug for UndoStep {
@@ -1099,6 +1101,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
 
     // The folded person goes: their remaining label, timeline and project rows cascade, and
     // nothing else points at them any more.
+    let moved_me = super::me::follow_merge(tx, from, into)?;
     tx.execute("DELETE FROM people WHERE id = ?1", params![from])?;
     rekey_person(tx, into)?;
     touch_people(tx, &[into])?;
@@ -1129,6 +1132,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         added_timeline,
         folded_projects,
         added_projects,
+        moved_me,
         moved_sources,
         dropped_creates,
         pairs_before,
@@ -1409,6 +1413,10 @@ fn undo_step(tx: &Connection, s: &UndoStep) -> Result<()> {
     }
     for pair in &s.pairs_before {
         pair.insert(tx, "person_distinct_pairs", true)?;
+    }
+    // Unless someone else has been chosen since.
+    if s.moved_me {
+        super::me::follow_merge(tx, s.survivor, s.folded)?;
     }
     // Both people read as they did before the merge; a Google contact the merge had updated needs
     // putting back (the merge's own mark may already have been sent).

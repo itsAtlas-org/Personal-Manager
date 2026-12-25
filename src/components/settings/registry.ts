@@ -43,8 +43,6 @@ export const CONNECTOR_ANCHORS = {
   microsoft: "sec-connectors-microsoft",
   apple: "sec-connectors-apple",
   appleContacts: "sec-connectors-apple-contacts",
-  /** Address search (Find in People): the switch, the service address and this computer's yes. */
-  addressSearch: "sec-connectors-address",
 } as const;
 
 export type SettingsTab =

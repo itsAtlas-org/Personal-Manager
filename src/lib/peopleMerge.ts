@@ -9,6 +9,7 @@
 
 import { describeBirthdayChoice, formatPartial } from "./partialDate";
 import { labelWords } from "./people";
+import { relationWord } from "./relations";
 import type {
   DupeCard,
   DupePair,
@@ -150,6 +151,7 @@ export interface CardRow {
 }
 
 const KIND_LABEL: Record<string, string> = {
+  to_you: "Relation to you",
   email: "Email",
   phone: "Phone",
   address: "Address",
@@ -159,7 +161,7 @@ const KIND_LABEL: Record<string, string> = {
   nickname: "Nickname",
   former_name: "Former name",
   date: "Other dates",
-  relation: "Relations",
+  relation: "Their relations",
   custom: "Custom fields",
   location: "Where they are now",
 };
@@ -176,7 +178,10 @@ function metText(card: DupeCard): string[] {
 function detailTexts(card: DupeCard, kind: string): string[] {
   return card.details
     .filter((d) => d.kind === kind)
-    .map((d) => (d.label.trim() ? `${d.value} (${labelWords(d.label)})` : d.value));
+    .map((d) => {
+      const value = kind === "to_you" ? relationWord(d.value) : d.value;
+      return d.label.trim() ? `${value} (${labelWords(d.label)})` : value;
+    });
 }
 
 /** Every row both cards draw, in one order, so the labels line up whatever either side holds. A

@@ -24,6 +24,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.241.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "People now have a Social section of their own: add Instagram, LinkedIn, Facebook or WhatsApp by typing a username or pasting a profile link, and PM opens the right profile. All optional.",
+      "WhatsApp takes a username or a phone number, and one press uses a number you already have for them.",
+      "Say what someone is to you: Mum, Friend, Flatmate, Colleague or your own word, as many as fit. Filter People by it, or just search for “mum”. It stays in PM: Google, Apple and exported files never get it.",
+      "Tell People which contact is you: choose This is me and you're marked You at the top of the list, your own addresses count as you after meetings, and PM stops reminding you about your own birthday.",
+      "Find, which looked an address up online, is gone, because PM couldn't say what the service behind it kept. The addresses and map pins you already have stay, and a lookup that runs on your own computer is planned with the World Map.",
+    ],
+  },
+  {
     version: "3.240.0-alpha",
     date: "2026-12-25",
     highlights: [

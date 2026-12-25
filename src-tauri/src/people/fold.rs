@@ -12,6 +12,8 @@
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
+use super::social;
+
 /// What separates the words of a person's `search_key` from the phone-number digits that follow
 /// them (ASCII "unit separator", which `clean_text` removes from every value, so no typed text can
 /// forge it). The split lets a short word such as "12" match names and emails only, while a query
@@ -196,8 +198,8 @@ pub struct SearchParts<'a> {
     pub details: &'a [(&'a str, &'a str)],
 }
 
-/// The folded haystack a search matches (spec 2.2): names, nicknames, former names, emails and
-/// companies as words, then [`KEY_SPLIT`], then each phone's digits. Only the phone half answers a
+/// The folded haystack a search matches (spec 2.2): names, nicknames, former names, emails,
+/// companies and usernames as words, then [`KEY_SPLIT`], then each phone's digits. Only the phone half answers a
 /// query of three or more digits (see [`KEY_SPLIT`]).
 pub fn search_key(parts: &SearchParts<'_>) -> String {
     let mut words: Vec<String> = Vec::new();
@@ -217,9 +219,18 @@ pub fn search_key(parts: &SearchParts<'_>) -> String {
     }
     for (kind, value) in parts.details {
         match *kind {
-            "nickname" | "former_name" | "work" => add(&mut words, fold_key(value)),
+            // "mum" finds your mum.
+            "nickname" | "former_name" | "work" | "to_you" => add(&mut words, fold_key(value)),
             "email" => add(&mut words, fold_key(&email_key(value))),
             "phone" => add(&mut digits, digits_key(value)),
+            "web" => {
+                if let Some(number) = social::number_key(value) {
+                    add(&mut digits, number);
+                }
+                if let Some(name) = social::username(value) {
+                    add(&mut words, fold_key(&name));
+                }
+            }
             _ => {}
         }
     }

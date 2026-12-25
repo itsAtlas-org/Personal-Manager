@@ -42,7 +42,7 @@ pub enum HintSource {
 #[derive(Clone, PartialEq, Serialize)]
 pub struct ZoneHint {
     pub source: HintSource,
-    /// The row it was read from, so the record can offer Find on map for it.
+    /// The row it was read from.
     pub detail_id: i64,
     /// The IANA zone at the pin, when the pin is a town or finer.
     pub zone: Option<&'static str>,

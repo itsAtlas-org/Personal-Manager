@@ -8,7 +8,13 @@
 // dropped, so a slow answer for an old filter never replaces a fast one for the new.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listLabels, listPeople, onPeopleChanged, searchPeople } from "../../lib/ipc";
+import {
+  listLabels,
+  listPeople,
+  listRelations,
+  onPeopleChanged,
+  searchPeople,
+} from "../../lib/ipc";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
 import type { PeopleFilter, PeopleSort, PersonLabel, PersonRow } from "../../lib/types";
 
@@ -26,6 +32,8 @@ export interface PeopleData {
    *  another filter are never returned, so they can't be drawn under the new one's heading. */
   rows: PersonRow[];
   labels: PersonLabel[];
+  /** Each person's relations to you, for the side panel's filters. */
+  relations: string[][];
   /** There are no rows to show yet: the first read, or the first read of a newly chosen filter. */
   loading: boolean;
   /** The last read failed; the rows shown (if any) are from before it. */
@@ -45,6 +53,7 @@ export interface PeopleData {
 export function usePeopleData(filter: PeopleFilter, query: string, sort: PeopleSort): PeopleData {
   const [rows, setRows] = useState<PersonRow[]>([]);
   const [labels, setLabels] = useState<PersonLabel[]>([]);
+  const [relations, setRelations] = useState<string[][]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
@@ -68,11 +77,13 @@ export function usePeopleData(filter: PeopleFilter, query: string, sort: PeopleS
     void Promise.all([
       q ? searchPeople(q, SEARCH_LIMIT) : listPeople(filterRef.current, null, sort),
       listLabels(),
+      listRelations(),
     ])
-      .then(([r, l]) => {
+      .then(([r, l, to]) => {
         if (n !== sent.current) return;
         setRows(r);
         setLabels(l);
+        setRelations(to);
         setFailed(false);
         setLoading(false);
         setLoadedKey(key);
@@ -115,6 +126,7 @@ export function usePeopleData(filter: PeopleFilter, query: string, sort: PeopleS
   return {
     rows: switching ? NO_ROWS : rows,
     labels,
+    relations,
     loading: loading || (switching && !failed),
     failed,
     settled: loadedKey === key,

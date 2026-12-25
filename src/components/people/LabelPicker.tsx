@@ -15,7 +15,7 @@ import { listed } from "../../lib/labelChangeWords";
 import { errorWords, foldName, labelCoverage } from "../../lib/people";
 import { labelIndent, labelRows, labelsAddedToo } from "../../lib/peopleLabels";
 import type { PersonLabel, PersonLabelRef } from "../../lib/types";
-import { Button, Callout, Dialog, Input, Popover } from "../ui";
+import { Button, Callout, Dialog, Input, Popover, intoPanel, outOfPanel } from "../ui";
 
 interface PickerProps {
   labels: readonly PersonLabel[];
@@ -26,6 +26,8 @@ interface PickerProps {
   onNew: (typed: string) => void;
   /** The trigger's words; "Label" in the selection bar, "Add label" on a record. */
   buttonLabel?: string;
+  /** Where the window or a scrolling column may cut the list off. In a record it stays with its button. */
+  escapeClipping?: boolean;
 }
 
 export function LabelPicker({
@@ -34,10 +36,13 @@ export function LabelPicker({
   onToggle,
   onNew,
   buttonLabel = "Label",
+  escapeClipping,
 }: PickerProps) {
   const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   return (
     <Popover
+      escapeClipping={escapeClipping}
       ariaLabel="Labels"
       trigger={({ open, toggle }) => (
         <Button
@@ -47,6 +52,9 @@ export function LabelPicker({
           aria-haspopup="true"
           aria-expanded={open}
           onClick={toggle}
+          onKeyDown={(e) => {
+            if (open) intoPanel(e, panel.current);
+          }}
         >
           {buttonLabel}
         </Button>
@@ -54,25 +62,32 @@ export function LabelPicker({
       panelClassName="w-64 p-2"
     >
       {({ close }) => (
-        <PickerPanel
-          labels={labels}
-          targets={targets}
-          onToggle={onToggle}
-          onNew={(typed) => {
-            // The pressed item goes with the panel, so focus returns to the button: the dialog gives it
-            // back to whatever held it when it opened.
-            close();
-            button.current?.focus();
-            onNew(typed);
-          }}
-        />
+        <div ref={panel} onKeyDown={(e) => outOfPanel(e, panel.current, button.current, close)}>
+          <PickerPanel
+            labels={labels}
+            targets={targets}
+            onToggle={onToggle}
+            onNew={(typed) => {
+              // The pressed item goes with the panel, so focus returns to the button: the dialog gives it
+              // back to whatever held it when it opened.
+              close();
+              button.current?.focus();
+              onNew(typed);
+            }}
+          />
+        </div>
       )}
     </Popover>
   );
 }
 
 /** Its own component, so what was typed and said goes with the panel when it closes. */
-function PickerPanel({ labels, targets, onToggle, onNew }: Omit<PickerProps, "buttonLabel">) {
+function PickerPanel({
+  labels,
+  targets,
+  onToggle,
+  onNew,
+}: Omit<PickerProps, "buttonLabel" | "escapeClipping">) {
   const [typed, setTyped] = useState("");
   // The label just ticked, and those that were to come with it.
   const [ticked, setTicked] = useState<{ id: number; too: PersonLabel[] } | null>(null);

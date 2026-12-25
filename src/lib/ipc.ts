@@ -181,11 +181,9 @@ import type {
   InteractionDraft,
   MeetingAnswer,
   MeetingAnswered,
+  MePrompt,
   OwedMeeting,
   PeopleGuestMatch,
-  PlaceDraft,
-  PlaceSearch,
-  PlaceSearchState,
   PersonRef,
   TimelineCursor,
   TimelinePage,
@@ -1485,6 +1483,15 @@ export const onTasksChanged = (handler: () => void): Promise<UnlistenFn> =>
 // `eventGuests`, and `answerMeeting`, which writes) may come from the main window or the pop-out
 // Calendar; everything else is the main window's, and the backend refuses it elsewhere.
 
+/** Whether to offer the "This is me" line, and who its picker starts on. */
+export const peopleMePrompt = () => invoke<MePrompt>("people_me_prompt");
+
+/** Say which person is the user, or (null) that nobody is. */
+export const choosePeopleMe = (id: number | null) => invoke<void>("choose_people_me", { id });
+
+/** Dismiss the "This is me" line for good. */
+export const dismissPeopleMePrompt = () => invoke<void>("dismiss_people_me_prompt");
+
 /** The People list: one filter, an optional search, one sort. Trash shows only under "Trash". */
 export const listPeople = (filter: PeopleFilter, query: string | null, sort: PeopleSort) =>
   invoke<PersonRow[]>("list_people", { filter, query, sort });
@@ -1517,6 +1524,13 @@ export const starPeople = (ids: number[], starred: boolean) =>
 
 /** Every label, the one it is under, and how many people (outside Trash) are in it, by whole name. */
 export const listLabels = () => invoke<PersonLabel[]>("list_labels");
+
+/** The relations to you in use, a list per person outside Trash who has any. */
+export const listRelations = () => invoke<string[][]>("list_relations");
+
+/** Give people a relation to you, or take it off them. Resolves to how many changed. */
+export const relatePeople = (ids: number[], relation: string, on: boolean) =>
+  invoke<number>("relate_people", { ids, relation, on });
 
 /** Add a label. With a parent, `name` is its own name under it (no "/"). With none, "Friends/Hiking" goes
  *  under "Friends" if that is a label, and is an ordinary label if not. Resolves to its id. */
@@ -1585,43 +1599,10 @@ export const searchPeople = (query: string, limit: number) =>
 export const peopleGuestMatches = (query: string, limit: number) =>
   invoke<PeopleGuestMatch[]>("people_guest_matches", { query, limit });
 
-// --- People: finding an address (the address search) ---
-//
-// One request to a Photon server, only when Find is pressed and only after this computer has said yes
-// once (`setPlaceLookup`). Rust makes it; the page only sees the answer's status and the matches. The
-// text is composed in Rust too (`composeAddress`): the page never writes an address.
-
-/** Find: search the address service for the text in an address or "where they are now" field. The
- *  answer says whether to show the disclosure, the dropdown or the quiet failure; it never carries the
- *  typed text. `lang` is the page's language ("en-GB"). */
-export const searchPlaces = (text: string, lang: string | null) =>
-  invoke<PlaceSearch>("search_places", { text, lang });
-
-/** The text an address's parts make, the way its country writes it. Reads and writes nothing. */
+/** The text an address's parts make, the way its country writes it (Rust composes it: the page never
+ *  writes an address). Reads and writes nothing. */
 export const composeAddress = (parts: Record<string, string>) =>
   invoke<string>("compose_address", { parts });
-
-/** Find on map: pin a saved address or place to a picked match. With `parts` ("Use this address")
- *  the row's parts and the text composed from them are replaced too, a normal edit that is sent when
- *  sending is on; without, only the pin is stored and nothing Google or Apple holds changes. */
-export const pinAddress = (
-  id: number,
-  detailId: number,
-  pin: PlaceDraft,
-  parts: Record<string, string> | null,
-) => invoke<void>("pin_address", { id, detailId, pin, parts });
-
-/** The address search's switch, service address and this computer's yes. */
-export const getPlaceSearch = () => invoke<PlaceSearchState>("get_place_search");
-
-/** Save the switch and the service address (blank is the default). A refused address rejects with
- *  words for the field and changes nothing. */
-export const setPlaceSearch = (on: boolean, service: string) =>
-  invoke<PlaceSearchState>("set_place_search", { on, service });
-
-/** Say yes (or take it back) to sending a search to the service from this computer. Resolves to what
- *  it is now, read back. */
-export const setPlaceLookup = (on: boolean) => invoke<boolean>("set_place_lookup", { on });
 
 /** One page of a person's timeline, newest first. Pass the last page's `next` as `before` for the
  *  following page; `limit` defaults to 20 and is capped at 100. Main window only. */

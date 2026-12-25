@@ -176,37 +176,6 @@ describe("CommandPalette's Go to", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("finds the address search by what it is, and opens it rather than Settings at large", async () => {
-    expect(await gotoLabels()).not.toContain("Address search");
-    cleanup();
-    const onClose = vi.fn();
-    const onOpenSettings = vi.fn();
-    const onOpenAddressSearch = vi.fn();
-    const { getByRole, findByRole, queryByRole } = render(
-      <CommandPalette
-        onClose={onClose}
-        onOpenProject={noop}
-        onOpenConversation={noop}
-        onOpenEvent={noop}
-        onOpenPerson={noop}
-        onNavigate={noop}
-        onOpenSettings={onOpenSettings}
-        onOpenAddressSearch={onOpenAddressSearch}
-      />,
-    );
-    await waitFor(() => expect(listDocuments).toHaveBeenCalled());
-    for (const typed of ["address", "OpenStreetMap", "photon"]) {
-      fireEvent.change(getByRole("combobox"), { target: { value: typed } });
-      expect(await findByRole("option", { name: /Address search/ })).toBeTruthy();
-    }
-    // The words lead to one place: Settings on its own no longer answers to them.
-    expect(queryByRole("option", { name: /^Settings/ })).toBeNull();
-    fireEvent.click(await findByRole("option", { name: /Address search/ }));
-    expect(onOpenAddressSearch).toHaveBeenCalledTimes(1);
-    expect(onOpenSettings).not.toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
   it("finds New document once it is typed for, and closes before it opens", async () => {
     expect(await gotoLabels()).not.toContain("New document");
     cleanup();

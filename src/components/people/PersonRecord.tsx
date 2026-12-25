@@ -16,7 +16,8 @@
 // There are no `tel:` links.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { copyViaHost } from "../../lib/contextMenu";
+import { copyViaHost, openContextMenu } from "../../lib/contextMenu";
+import { meMenuItem } from "../../lib/personMenu";
 import { useRememberedFold } from "../../lib/foldPrefs";
 import { formatDate } from "../../lib/format";
 import { getPerson, updatePerson } from "../../lib/ipc";
@@ -30,9 +31,13 @@ import {
 import { labelWords, personCircleBackground, personInitials } from "../../lib/people";
 import { chipNames } from "../../lib/peopleLabels";
 import { isChangedElsewhere, modelFromPerson, modelToDraft } from "../../lib/personDraft";
+import { loadPhoneLib, typePhone } from "../../lib/phoneNumber";
+import { isSocial, networkOf, shownName, siteName, socialAddress } from "../../lib/social";
+import { relationWords } from "../../lib/relations";
 import {
   copiedWords,
   detailsOfKinds,
+  detailsOfSection,
   emptySections,
   lastMetLine,
   linkTarget,
@@ -53,6 +58,7 @@ import { PersonProjects } from "./PersonProjects";
 import { SourcesSection } from "./SourcesSection";
 import { ClosingLine, HeaderNotes, OwnNote, StoredNote, StoredWhereProvider } from "./StoredNotes";
 import { PersonTimeLine } from "./TimeThere";
+import { YouBadge } from "./YouBadge";
 import { gateOf, NO_CONTACTS, sourcesWorthShowing, type ContactsState } from "./useContactsState";
 
 interface Props {
@@ -75,6 +81,8 @@ interface Props {
   timeline?: (person: Person, today: Date) => ReactNode;
   /** "Log a meeting": open the entry dialog for this person. Without it the button is not drawn. */
   onLogMeeting?: () => void;
+  /** Mark this person as the user, or nobody; the ⋯ menu shows only when it is given. */
+  onSetMe?: (on: boolean) => void;
   /** What the tab knows about Google Contacts: the accounts, which are sending, and what waits.
    *  Without it the record draws no Google controls. */
   contacts?: ContactsState;
@@ -112,6 +120,7 @@ export function PersonRecord({
   onOpenProject,
   timeline,
   onLogMeeting,
+  onSetMe,
   contacts = NO_CONTACTS,
 }: Props) {
   const [person, setPerson] = useState<Person | null>(null);
@@ -138,6 +147,7 @@ export function PersonRecord({
   const ident = person?.uid ?? row.uid;
   const starred = person?.starred ?? row.starred;
   const trashed = (person?.trashed_at ?? row.trashed_at) !== null;
+  const isMe = person?.is_me ?? row.is_me ?? false;
   const carried = person?.labels ?? row.labels;
   const chips = useMemo(() => chipNames(labels), [labels]);
   const today = new Date();
@@ -166,7 +176,8 @@ export function PersonRecord({
       className="flex flex-col gap-5 p-6"
     >
       <header className="flex flex-col gap-3">
-        <div className="flex items-start gap-4">
+        {/* In a narrow pane the name, then the buttons, go on lines of their own. */}
+        <div className="flex flex-wrap items-start gap-4">
           <span
             aria-hidden
             style={{ background: personCircleBackground(ident) }}
@@ -174,12 +185,15 @@ export function PersonRecord({
           >
             {personInitials(name)}
           </span>
-          <div className="min-w-0 flex-1">
-            <h2 className="break-words font-head text-lg font-semibold text-ink">{name}</h2>
+          <div className="min-w-[min(100%,8rem)] flex-1">
+            <h2 className="flex items-center gap-2 break-words font-head text-lg font-semibold text-ink">
+              <span className="min-w-0 break-words">{name}</span>
+              {isMe && <YouBadge />}
+            </h2>
             {person && <NameLines person={person} today={today} lastMet={!timeline} />}
-            {person && !trashed && <PersonTimeLine person={person} run={run} />}
+            {person && !trashed && !isMe && <PersonTimeLine person={person} />}
           </div>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             {!trashed && (
               <Button
                 variant="tertiary"
@@ -191,7 +205,7 @@ export function PersonRecord({
                 {starred ? "★" : "☆"}
               </Button>
             )}
-            {person && !trashed && onLogMeeting && (
+            {person && !trashed && !isMe && onLogMeeting && (
               <Button variant="secondary" size="xs" onClick={onLogMeeting}>
                 Log a meeting
               </Button>
@@ -199,6 +213,17 @@ export function PersonRecord({
             {person && !trashed && (
               <Button variant="secondary" size="xs" onClick={() => onEdit(person)}>
                 Edit
+              </Button>
+            )}
+            {person && !trashed && onSetMe && (
+              <Button
+                variant="tertiary"
+                size="xs"
+                aria-haspopup="menu"
+                aria-label={`More for ${name}`}
+                onClick={(e) => openContextMenu(e, `More for ${name}`, [meMenuItem(isMe, onSetMe)])}
+              >
+                ⋯
               </Button>
             )}
           </div>
@@ -337,8 +362,19 @@ function NameLines({
     .join(" ");
   const nicknames = detailsOfKinds(person, ["nickname"]).map((d) => d.value);
   const former = detailsOfKinds(person, ["former_name"]).map((d) => d.value);
+  // Yours, if you chose one before saying this is you, is hidden.
+  const toYou = person.is_me ? [] : detailsOfKinds(person, ["to_you"]).map((d) => d.value);
   return (
     <div className="mt-0.5 flex flex-col gap-0.5 text-sm text-ink3">
+      {toYou.length > 0 && (
+        <div className="break-words text-ink2">
+          <p>
+            <span className="sr-only">Relation to you: </span>
+            {relationWords(toYou)}
+          </p>
+          <OwnNote what="Relation to you" />
+        </div>
+      )}
       {parts !== "" && parts !== person.display_name && <p className="break-words">{parts}</p>}
       {nicknames.length > 0 && <p className="break-words">Also known as {nicknames.join(", ")}</p>}
       {former.length > 0 && <p className="break-words">Formerly {former.join(", ")}</p>}
@@ -413,8 +449,8 @@ function Sections({
       {has("contact") && (
         <RecordSection id="contact">
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {detailsOfKinds(person, SECTION_KINDS.contact).map((d) => (
-              <ContactLine key={d.id} d={d} person={person} trashed={trashed} run={run} />
+            {detailsOfSection(person, "contact").map((d) => (
+              <ContactLine key={d.id} d={d} />
             ))}
           </ul>
           {detailsOfKinds(person, SECTION_KINDS.contact).some((d) => d.place) && (
@@ -422,6 +458,16 @@ function Sections({
               <OwnNote what="Map pins" />
             </div>
           )}
+        </RecordSection>
+      )}
+
+      {has("social") && (
+        <RecordSection id="social">
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {detailsOfSection(person, "social").map((d) => (
+              <ContactLine key={d.id} d={d} />
+            ))}
+          </ul>
         </RecordSection>
       )}
 
@@ -507,7 +553,7 @@ function Sections({
               <li key={d.id} className="break-words text-sm text-ink2">
                 {d.value}
                 {rangeText(d) !== "" && <span className="text-ink3"> ({rangeText(d)})</span>}
-                <AddressPin person={person} d={d} trashed={trashed} run={run} />
+                <AddressPin d={d} />
               </li>
             ))}
           </ul>
@@ -663,9 +709,9 @@ function LeapDayQuestion({
 /** A name and a value on one line, and where it is stored under the value. */
 function Pair({ name, value, note }: { name: string; value: string; note: ReactNode }) {
   return (
-    <li className="flex items-baseline gap-2 text-sm">
+    <li className="flex flex-wrap items-baseline gap-2 text-sm">
       <span className="w-24 shrink-0 break-words text-xs text-ink3">{name}</span>
-      <div className="min-w-0 flex-1 break-words text-ink2">
+      <div className="min-w-[min(100%,8rem)] flex-1 break-words text-ink2">
         <span>{value}</span>
         {note}
       </div>
@@ -673,45 +719,73 @@ function Pair({ name, value, note }: { name: string; value: string; note: ReactN
   );
 }
 
+/** A "+" number laid out the way its country writes it, once the phone library has loaded; the
+ *  text itself until then, and null for nothing. */
+function useLaidOutNumber(number: string | null): string | null {
+  const [laid, setLaid] = useState<{ of: string; words: string } | null>(null);
+  useEffect(() => {
+    if (!number?.startsWith("+")) return;
+    let live = true;
+    loadPhoneLib().then(
+      (lib) => live && setLaid({ of: number, words: typePhone(lib, number, null, true).value }),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [number]);
+  return laid && laid.of === number ? laid.words : number;
+}
+
 /** One email, phone, address or web value. An address shows as written, line breaks and all. */
-function ContactLine({
-  d,
-  person,
-  trashed,
-  run,
-}: {
-  d: PersonDetail;
-  person: Person;
-  trashed: boolean;
-  run: Props["run"];
-}) {
+function ContactLine({ d }: { d: PersonDetail }) {
+  const social = d.kind === "web" && isSocial(d.label, d.value);
+  const network = social ? networkOf(d.label, d.value) : null;
+  // A social row shows its username (a WhatsApp number laid out) and opens the profile.
+  const name = shownName(network, d.value);
+  const shown = useLaidOutNumber(network === "whatsapp" && name !== d.value ? name : null) ?? name;
+  const address = social ? socialAddress(network, d.value) : d.value;
   const href =
-    d.kind === "email" ? mailTarget(d.value) : d.kind === "web" ? linkTarget(d.value) : null;
+    d.kind === "email"
+      ? mailTarget(d.value)
+      : d.kind === "web" && address !== null
+        ? linkTarget(address)
+        : null;
+  const generic = ["", "website"].includes(d.label.trim().toLowerCase());
   return (
-    <li className="flex items-baseline gap-2 text-sm">
+    <li className="flex flex-wrap items-baseline gap-2 text-sm">
       <span className="w-24 shrink-0 break-words text-xs text-ink3">
-        {labelWords(d.label) || KIND_WORD[d.kind]}
+        {(social && generic && siteName(d.value)) || labelWords(d.label) || KIND_WORD[d.kind]}
       </span>
-      <div className="min-w-0 flex-1 break-words text-ink2">
+      <div className="min-w-[min(100%,8rem)] flex-1 break-words text-ink2">
         {href ? (
           <button
             type="button"
             className="break-all text-left text-accent-text underline underline-offset-2"
             onClick={() => openLink(href)}
           >
-            {d.value}
+            {shown}
           </button>
         ) : (
-          <span className="whitespace-pre-line">{d.value}</span>
+          <span className="whitespace-pre-line">{shown}</span>
         )}
         <StoredNote field="detail" id={d.id} />
-        {d.kind === "address" && <AddressPin person={person} d={d} trashed={trashed} run={run} />}
+        {d.kind === "address" && <AddressPin d={d} />}
       </div>
       <Button
         variant="tertiary"
         size="xs"
-        aria-label={`Copy ${oneLine(d.value)}`}
-        onClick={() => copyViaHost(d.value, copiedWords(d.kind))}
+        aria-label={`Copy ${oneLine(shown)}`}
+        onClick={() =>
+          copyViaHost(
+            shown,
+            name === d.value
+              ? copiedWords(d.kind)
+              : name.startsWith("+")
+                ? "Phone number copied"
+                : "Username copied",
+          )
+        }
       >
         Copy
       </Button>

@@ -480,6 +480,7 @@ describe("the Google Contacts help", () => {
     "people-labels",
     "people-list",
     "people-export",
+    "people-social",
   ];
 
   it("has an entry, with a title, for each new id", () => {

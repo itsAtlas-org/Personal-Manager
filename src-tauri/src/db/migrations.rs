@@ -2140,7 +2140,8 @@ const MIGRATIONS: &[&str] = &[
         unread      TEXT                      -- the files Apple lists and doesn't give, as JSON (dav::unread)
     );
     "#,
-    // v67: where an address or a "where they are now" entry is on the map (Find, the address search).
+    // v67: where an address or a "where they are now" entry is on the map. The online address search
+    // that filled it was taken out again (#1306), so nothing writes a new one; the stored ones stay.
     // PM's own, never sent: JSON `{"lat","lon","precision","country_code","source","at"}` (precision
     // building|street|postcode|city|region|country, six decimals, source "photon", `at` the day it was
     // picked), or NULL for no pin. A column of its own, not a key of `parts`: nothing that builds a
