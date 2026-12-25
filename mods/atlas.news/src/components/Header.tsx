@@ -37,8 +37,11 @@ export function Header({
   const on = state.settings.sources.map((id) => state.sources[id]);
   const loading = on.filter((s) => s.loading).length;
   const last = Math.max(0, ...on.map((s) => s.checkedAt ?? 0));
-  const never = on.some((s) => s.error !== null) ? "Couldn't check" : checkedText(null, now);
-  if (said.text === CHECKING && loading === 0) setSaid({ text: "Finished checking.", n: said.n });
+  const failed = state.internetOff || on.some((s) => s.error !== null);
+  const never = failed ? "Couldn't check" : checkedText(null, now);
+  if (said.text === CHECKING && loading === 0) {
+    setSaid({ text: state.internetOff ? "Couldn't check." : "Finished checking.", n: said.n });
+  }
   return (
     // The 12px is the width of the scrollbar in the pane below (style.css).
     <header data-help="news-views" className="shrink-0 border-b border-rule pr-[12px]">
@@ -59,7 +62,7 @@ export function Header({
               <span className="text-xs text-ink3">
                 {loading > 0
                   ? `Checking ${count(loading, "source", "sources")}…`
-                  : last > 0
+                  : last > 0 && !state.internetOff
                     ? checkedText(last, now)
                     : never}
               </span>

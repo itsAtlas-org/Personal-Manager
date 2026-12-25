@@ -429,6 +429,66 @@ describe("a feed that fails", () => {
   });
 });
 
+describe("with the internet off for News", () => {
+  const off = refuse("MOD-2001", "That permission is off for this mod.");
+  const errors = () => Object.values(store.get().sources).map((s) => s.error);
+  const all = SOURCES.map((s) => s.id);
+
+  it.each([
+    ["it is off", off],
+    ["PM asked, and there is no yes yet", refuse("MOD-2002", "This needs your permission first.")],
+  ])("that is said once and not as each source's failure: %s", async (_name, answer) => {
+    for (const id of all) feeds[id] = answer;
+    const kept = cache([story("gov-uk", "A bridge opens")], START - 3 * HOUR);
+    await open({ settings: settings(all), [storyKey("gov-uk")]: kept });
+    expect(store.get().internetOff).toBe(true);
+    expect(errors()).toEqual(all.map(() => null));
+    expect(read().sort()).toEqual([...all].sort());
+    expect(titles()).toEqual(["A bridge opens"]);
+    // No site was asked, so none is noted as failed.
+    expect(pm.of("storage.set")).toEqual([]);
+  });
+
+  it("Refresh reads them all as soon as it is allowed", async () => {
+    for (const id of all) feeds[id] = off;
+    await open({ settings: settings(all) });
+    feeds = { "gov-uk": feedOf("gov-uk", "A bridge opens") };
+    store.refresh();
+    await quiet();
+    expect(store.get().internetOff).toBe(false);
+    expect(titles()).toEqual(["A bridge opens"]);
+    expect(Object.values(store.get().sources).every((s) => s.checkedAt === START)).toBe(true);
+  });
+
+  it("they are read without Refresh too, when News is opened again or stays open", async () => {
+    feeds["gov-uk"] = off;
+    await open({ settings: settings(["gov-uk"]) });
+    await reopen();
+    expect(store.get().internetOff).toBe(true);
+    feeds["gov-uk"] = feedOf("gov-uk", "A bridge opens");
+    clock.advance(5 * MINUTE);
+    await quiet();
+    expect(store.get().internetOff).toBe(false);
+    expect(titles()).toEqual(["A bridge opens"]);
+  });
+
+  it("a site that is down once it is allowed is that source's own failure again", async () => {
+    feeds["gov-uk"] = off;
+    await open({ settings: settings(["gov-uk"]) });
+    feeds["gov-uk"] = refuse("MOD-6004", "PM couldn't reach that website in time.");
+    store.refresh();
+    await quiet();
+    expect(store.get().internetOff).toBe(false);
+    expect(store.get().sources["gov-uk"].error).toBe("PM couldn't reach that website in time.");
+    // And the other way round: what was wrong with the site is not known any more.
+    feeds["gov-uk"] = off;
+    store.refresh();
+    await quiet();
+    expect(store.get().internetOff).toBe(true);
+    expect(store.get().sources["gov-uk"].error).toBeNull();
+  });
+});
+
 describe("turning a source off", () => {
   it("while it is being read: what comes back is neither shown nor kept", async () => {
     const { answer, give } = later();
@@ -741,6 +801,14 @@ describe("briefings", () => {
     expect(old).not.toBeNull();
     for (const [answer, text] of [
       [refuse("MOD-3004", "This mod has reached its monthly AI limit."), /^This mod has reached/],
+      [
+        refuse("MOD-2001", "That permission is off for this mod."),
+        /^News can't use your AI model yet/,
+      ],
+      [
+        refuse("MOD-2002", "This needs your permission first (ai)."),
+        /^News can't use your AI model yet/,
+      ],
       [reply("I can't help with that."), /^The model's answer couldn't be used\. Try again\.$/],
     ] as const) {
       pm.answer("ai.complete", answer);
@@ -978,6 +1046,24 @@ describe("briefings", () => {
       await quiet();
       expect(asked()).toEqual(["day", "week"]);
       expect(store.get().briefings.day?.read).toBe(6);
+    });
+
+    it("not while the internet is off for News, but as soon as it is allowed", async () => {
+      const old = ["One", "Two", "Three"].map((t) => story("gov-uk", t, START - 17 * HOUR));
+      feeds["gov-uk"] = refuse("MOD-2001", "That permission is off for this mod.");
+      await open(
+        {
+          settings: settings(["gov-uk"], AUTO),
+          [storyKey("gov-uk")]: cache(old, START - 16 * HOUR),
+        },
+        { "ai.complete": GOOD },
+      );
+      expect(titles()).toHaveLength(3);
+      expect(asked()).toEqual([]);
+      feeds["gov-uk"] = three();
+      store.refresh();
+      await quiet();
+      expect(asked()).toEqual(["day", "week"]);
     });
 
     it("too few stories is not a failure: nothing is asked and nothing is said", async () => {

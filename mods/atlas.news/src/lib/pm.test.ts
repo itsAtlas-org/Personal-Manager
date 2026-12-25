@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import errorRs from "../../../../src-tauri/src/mods/api/error.rs?raw";
 import {
   CODE,
+  SAID_NO,
   PmAnswerError,
   PmError,
   complete,
@@ -24,8 +25,15 @@ afterEach(() => connectPm(null));
 
 const failure = (promise: Promise<unknown>) => promise.catch((error: unknown) => error);
 
-it("the code the page acts on is the Rust code of the same name", () => {
-  expect(/Self::StaleRevision => "(MOD-\d{4})"/.exec(errorRs)?.[1]).toBe(CODE.staleRevision);
+it("each code the page acts on is the Rust code of the same name", () => {
+  for (const [name, code] of Object.entries(CODE)) {
+    const rust = name.charAt(0).toUpperCase() + name.slice(1);
+    expect(new RegExp(`Self::${rust} => "(MOD-\\d{4})"`).exec(errorRs)?.[1]).toBe(code);
+  }
+});
+
+it("knows a person's no by the sentence PM gives it", () => {
+  expect(errorRs).toContain(`Self::new(Code::Declined, "${SAID_NO}")`);
 });
 
 describe("storage", () => {

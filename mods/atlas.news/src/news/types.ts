@@ -145,6 +145,9 @@ export interface NewsState {
   /** What is stored for the settings or the saved stories can't be read, so it is left as it is and
    *  nothing is written over it. */
   locked: { settings: boolean; saved: boolean };
+  /** PM doesn't let News reach the internet, so no source can be read. It is the same for all of them,
+   *  so it is no source's own `error`. */
+  internetOff: boolean;
   briefings: Readonly<Record<Span, Briefing | null>>;
   /** The briefing being written now. */
   writing: Span | null;

@@ -67,6 +67,7 @@ export function fakeStore(change: Partial<NewsState> = {}): FakeStore {
     sources: fakeSources(),
     saved: [],
     locked: { settings: false, saved: false },
+    internetOff: false,
     briefings: { day: null, week: null },
     writing: null,
     briefingError: null,

@@ -14,6 +14,7 @@
 //   once in 7 days for the week's. It notes the try before it asks: a tab switch ends the page, and
 //   with it the answer, but not the cost.
 
+import { AI_OFF, isNotAllowed } from "../lib/permissions";
 import { CODE, PmError, complete, getStored, setStored } from "../lib/pm";
 import {
   BRIEFING_LEAST,
@@ -266,6 +267,7 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
     sources: sourcesNow(NO_SETTINGS),
     saved: [],
     locked: { settings: false, saved: false },
+    internetOff: false,
     briefings: { day: null, week: null },
     writing: null,
     briefingError: null,
@@ -447,7 +449,13 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
       void desk.shelf.change(() => cache);
     };
     desk.busy = null;
-    if (got.kind === "failed") {
+    // Any other outcome shows that PM lets News out again, even that of a site that is down.
+    const internetOff = got.kind === "off";
+    if (internetOff !== state.internetOff) set({ internetOff });
+    if (got.kind === "off") {
+      // Not a failure of the source, so it stays due: asking PM again asks nothing of the publisher.
+      desk.error = null;
+    } else if (got.kind === "failed") {
       desk.error = got.text;
       desk.retryAt = now() + RETRY_LEAST;
       // Not when PM couldn't reach the site: that is no fault of its own, and may be over at the next
@@ -498,7 +506,7 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
         });
       }
     } catch (error) {
-      problem = reasonOf(error);
+      problem = isNotAllowed(error) ? AI_OFF : reasonOf(error);
     }
     // Turned off, or closed, while the model was answering: nobody wants the answer any more.
     if (life !== "open" || !state.settings.briefings) {
@@ -539,8 +547,9 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
    *  to. Only then, because the person was told that it happens when they open News. */
   async function writeDue(): Promise<void> {
     if (!arriving || desks.some((desk) => desk.busy !== null)) return;
-    const readable = desks.filter((desk) => desk.source.briefings && isOn(desk));
     // None could be read, so there is only yesterday's news to sum up: wait for a round that can.
+    const readable = desks.filter((desk) => desk.source.briefings && isOn(desk));
+    if (state.internetOff) return;
     if (readable.length > 0 && readable.every((desk) => desk.error !== null)) return;
     arriving = false;
     for (const span of SPANS) {

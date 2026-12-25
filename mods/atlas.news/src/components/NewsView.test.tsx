@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { connectPm } from "../lib/pm";
 import { showLinkFailure } from "../lib/links";
-import { fakeStore, fakeStory } from "./fakeStore";
+import { fakeSources, fakeStore, fakeStory } from "./fakeStore";
 import { button, headlines, renderNews, sections } from "./testRender";
 
 afterEach(() => {
@@ -122,6 +122,19 @@ describe("the header", () => {
       // One that News begins by itself is not read out, whatever was pressed before it.
       act(() => store.set({ sources: { ...sources, eff: reading } }));
       expect(live()).toBe("Finished checking.");
+    });
+
+    it.each([
+      ["never read", null],
+      ["read before", Date.now() - 20 * 60_000],
+    ])("doesn't say that it checked when the internet is off: %s", (_, checkedAt) => {
+      const sources = fakeSources({}, checkedAt);
+      const store = fakeStore({ sources, internetOff: true });
+      renderNews(store);
+      expect(screen.getByText("Couldn't check")).toBeTruthy();
+      fireEvent.click(button("Refresh"));
+      act(() => store.set({ sources }));
+      expect(live()).toMatch(/^Couldn't check\./);
     });
 
     it("doesn't say that it checked when there was nothing to ask, however often it is pressed", () => {

@@ -8,6 +8,7 @@
 // on. It never throws.
 
 import { formatClock, formatDateLocal } from "../../../../src/kit/lib/format";
+import { isNotAllowed } from "../lib/permissions";
 import { PmError, fetchText } from "../lib/pm";
 import { parseFeed } from "./feeds";
 import { mergeStories } from "./library";
@@ -27,7 +28,9 @@ export type FeedReading =
   /** `text`: why, as a sentence to show. `answered`: the site did answer, only not with its feed. */
   | { kind: "failed"; text: string; answered: boolean }
   /** The publisher asked not to be read again before `until` (epoch ms). */
-  | { kind: "wait"; until: number };
+  | { kind: "wait"; until: number }
+  /** PM doesn't let News reach the internet. The site was not asked. */
+  | { kind: "off" };
 
 /** When a Retry-After header says to come back (seconds or a date), or null when it says nothing. */
 function askedTime(header: string | undefined, now: number): number | null {
@@ -111,6 +114,7 @@ export async function fetchFeed(
       },
     };
   } catch (error) {
+    if (isNotAllowed(error)) return { kind: "off" };
     if (error instanceof PmError) return failed(error.message, false);
     return failed(`${source.name} sent something News can't read.`);
   }

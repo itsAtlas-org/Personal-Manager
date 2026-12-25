@@ -7,6 +7,7 @@
 
 import { act, cleanup, createEvent, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { INTERNET_OFF } from "../lib/permissions";
 import { connectPm } from "../lib/pm";
 import type { SourceId, SourceState } from "../news/types";
 import { memoryPm } from "../testing";
@@ -99,12 +100,12 @@ describe("a story", () => {
 
   it("says why in the notice when PM won't open it", async () => {
     const pm = await memoryPm({
-      answers: { "shell.openLink": { refuse: { code: "MOD-2001", message: "Links are off." } } },
+      answers: { "shell.openLink": { refuse: { code: "MOD-3001", message: "Too many links." } } },
     });
     renderNews(fakeStore({ stories: [fakeStory("gov-uk", "A notice")] }));
     fireEvent.click(screen.getByRole("link", { name: "A notice" }));
     await act(() => pm.settle());
-    expect(screen.getByText("Links are off.")).toBeTruthy();
+    expect(screen.getByText("Too many links.")).toBeTruthy();
     fireEvent.click(button("Dismiss"));
   });
 
@@ -205,6 +206,34 @@ describe("with nothing to show", () => {
     expect(status.isConnected).toBe(true);
   });
 
+  it("says once that the internet is off, and nothing that sounds as if waiting would help", () => {
+    const store = fakeStore({ settings, sources: states({}), internetOff: true });
+    renderNews(store);
+    expect(page()).toBe(INTERNET_OFF);
+    fireEvent.click(button("This week"));
+    expect(page()).toBe(INTERNET_OFF);
+    fireEvent.click(button("Saved"));
+    expect(page()).not.toContain(INTERNET_OFF);
+    fireEvent.click(button("Today"));
+    // It stays while News asks again, and goes with the first answer.
+    act(() => store.set({ sources: states({ loading: true }) }));
+    expect(page()).toBe(INTERNET_OFF);
+    act(() => store.set({ internetOff: false }));
+    expect(page()).toBe("Fetching your first stories…Reading GOV.UK and EFF.");
+  });
+
+  it("with the internet off, doesn't call a day quiet that it couldn't read", () => {
+    const sources = fakeSources({ eff: { checkedAt: null } });
+    renderNews(fakeStore({ settings, sources, internetOff: true }));
+    expect(page()).toBe(
+      `${INTERNET_OFF}News has nothing from the last 24 hours.This week may have something.Show this week`,
+    );
+    fireEvent.click(button("UK"));
+    expect(page()).toContain("News has nothing on UK from the last 24 hours.");
+    fireEvent.click(button("Show this week"));
+    expect(page()).toContain("News has nothing on UK from the last 7 days.");
+  });
+
   it("leaves the focus on Refresh when there was nothing to ask", () => {
     const store = fakeStore({ settings, sources: states({ error: "PM is offline." }) });
     store.refresh = () => undefined;
@@ -225,6 +254,13 @@ describe("with nothing to show", () => {
     fireEvent.click(button("Tech"));
     expect(page()).toMatch(/^News couldn't read EFF\./);
   });
+});
+
+it("keeps the old stories up when the internet is off", () => {
+  renderNews(fakeStore({ internetOff: true, stories: [fakeStory("eff", "From before")] }));
+  expect(screen.getAllByText(INTERNET_OFF)).toHaveLength(1);
+  expect(headlines()).toEqual(["From before"]);
+  expect(page()).not.toContain("couldn't read");
 });
 
 it("keeps the old stories up when a source fails, and says which", () => {

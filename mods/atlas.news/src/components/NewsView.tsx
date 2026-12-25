@@ -6,7 +6,9 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { Callout } from "../../../../src/kit";
 import { useNowTick } from "../../../../src/kit/lib/useNowTick";
+import { INTERNET_OFF } from "../lib/permissions";
 import { sourceOf, TOPICS } from "../news/sources";
 import type { NewsStore, TopicId } from "../news/types";
 import { Header } from "./Header";
@@ -90,7 +92,15 @@ export function NewsView({ store }: { store: NewsStore }) {
         aria-label={welcome ? "Welcome" : VIEWS.find((v) => v.value === view)?.label}
         className="pm-scrollbars min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
       >
-        <div className="mx-auto max-w-[46rem] px-4 pb-12 pt-5">{page()}</div>
+        <div className="mx-auto max-w-[46rem] px-4 pb-12 pt-5">
+          {/* Said once, here, and not under each source. The saved stories don't need the internet. */}
+          {state.internetOff && settings.sources.length > 0 && view !== "saved" && (
+            <Callout tone="warning" size="md" live className="mb-8 break-words">
+              {INTERNET_OFF}
+            </Callout>
+          )}
+          {page()}
+        </div>
       </main>
     </>
   );

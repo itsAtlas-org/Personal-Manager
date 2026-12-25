@@ -22,7 +22,7 @@ export function SourcesView({
   state: NewsState;
   now: number;
 }) {
-  const { settings, sources, locked } = state;
+  const { settings, sources, locked, internetOff } = state;
   return (
     <div className="space-y-8">
       {locked.settings && (
@@ -40,7 +40,7 @@ export function SourcesView({
                 ? "Off"
                 : loading
                   ? "Checking…"
-                  : checkedAt === null && error !== null
+                  : checkedAt === null && (internetOff || error !== null)
                     ? "Couldn't check"
                     : checkedText(checkedAt, now);
               return (

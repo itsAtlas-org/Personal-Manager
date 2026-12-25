@@ -208,22 +208,27 @@ function Nothing({
     );
   }
 
+  const { internetOff } = state;
+  const errors = on.map((id) => state.sources[id].error).filter((e) => e !== null);
+  const never = on.every((id) => state.sources[id].checkedAt === null);
+  // The top of the page says why, and what to do about it.
+  if (internetOff && never && errors.length < on.length) return null;
+
   // Not read yet and nothing wrong counts as being read: it is next in line.
   const waiting = on.filter((id) => {
     const { loading, checkedAt, error } = state.sources[id];
-    return loading || (checkedAt === null && error === null);
+    return loading || (checkedAt === null && error === null && !internetOff);
   });
   const about = topic === "all" ? "" : ` on ${topicLabel(topic)}`;
   if (waiting.length > 0) {
     const names = listOf(waiting.map((id) => sourceOf(id).name));
-    return on.every((id) => state.sources[id].checkedAt === null) ? (
+    return never ? (
       <Empty title="Fetching your first stories…">Reading {names}.</Empty>
     ) : (
       <Empty title={`Nothing${about} ${LAST[span]} so far.`}>Still reading {names}.</Empty>
     );
   }
 
-  const errors = on.map((id) => state.sources[id].error).filter((e) => e !== null);
   if (errors.length === on.length) {
     return (
       <Empty
@@ -247,15 +252,16 @@ function Nothing({
   const note =
     unread.length > 0 &&
     ` News couldn't read ${listOf(unread.map((id) => sourceOf(id).name))} the last time it tried.`;
+  // With the internet off it may not have been a quiet day at all, only one News knows nothing about.
+  const none = internetOff
+    ? `News has nothing${about} from ${span === "day" ? "the last 24 hours" : "the last 7 days"}.`
+    : `Nothing${about} ${LAST[span]}.`;
   return span === "day" ? (
-    <Empty
-      title={`Nothing${about} ${LAST.day}.`}
-      action={<Button onClick={() => onView("week")}>Show this week</Button>}
-    >
+    <Empty title={none} action={<Button onClick={() => onView("week")}>Show this week</Button>}>
       This week may have something.{note}
     </Empty>
   ) : (
-    <Empty title={`Nothing${about} ${LAST.week}.`} action={toSources}>
+    <Empty title={none} action={toSources}>
       Sources shows when each one was last read.{note}
     </Empty>
   );

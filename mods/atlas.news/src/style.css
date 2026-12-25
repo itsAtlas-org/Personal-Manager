@@ -119,9 +119,10 @@ body {
   outline-offset: 2px;
 }
 
-/* The pane reaches the window's edges, so its own ring is drawn inside them. */
+/* Not round the whole pane, which only holds the focus for a button that has gone, or after a click in
+ * it: it is no control. PM's own stylesheet leaves the ring off such a section too. */
 main:focus-visible {
-  outline-offset: -2px;
+  outline: none;
 }
 
 /* PM's own Reduced motion setting: the provider stamps data-reduced-motion="on", and every animation

@@ -17,7 +17,7 @@ function Notice({ text, onDismiss }: { text: string; onDismiss: () => void }) {
       className="mx-3 mb-3 flex shrink-0 items-center justify-between gap-3 rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-2 text-sm text-ink2"
     >
       <span className="min-w-0 break-words">{text}</span>
-      <Button variant="tertiary" size="xs" onClick={onDismiss}>
+      <Button variant="tertiary" size="xs" className="shrink-0" onClick={onDismiss}>
         Dismiss
       </Button>
     </div>

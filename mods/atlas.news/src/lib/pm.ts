@@ -34,8 +34,15 @@ export class PmAnswerError extends PmError {
 /** The codes the page acts on (pm.test.ts pins them to the Rust codes of the same names). Every other
  *  refusal is only shown, in PM's words. */
 export const CODE = {
+  notGranted: "MOD-2001",
+  needsPrompt: "MOD-2002",
+  declined: "MOD-2004",
   staleRevision: "MOD-4001",
 } as const;
+
+/** PM's sentence for a "no" to its question about one call. `declined` is also its answer when the
+ *  question had run out, and then the person may have said yes. */
+export const SAID_NO = "The person chose not to allow that.";
 
 let current: ModHost | null = null;
 
