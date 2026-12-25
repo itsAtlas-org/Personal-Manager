@@ -59,8 +59,7 @@ export function BriefingPanel({
         </p>
       )}
       {error !== null && !writing && (
-        // In ink: the red is too faint on the panel's own ground.
-        <Callout as="p" body="ink" className="break-words">
+        <Callout as="p" className="break-words">
           {error}
         </Callout>
       )}

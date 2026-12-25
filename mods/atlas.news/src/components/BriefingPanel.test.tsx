@@ -136,10 +136,7 @@ describe("the briefing panel", () => {
     const briefingError = { span: "day" as const, text: "The model didn't answer." };
     const store = withBriefings({ briefings, briefingError });
     renderNews(store);
-    const alert = screen.getByRole("alert");
-    expect(alert.textContent).toBe("The model didn't answer.");
-    // In the page's ink: the red falls short of 4.5:1 on the panel in the light themes.
-    expect(alert.style.color).toBe("");
+    expect(screen.getByRole("alert").textContent).toBe("The model didn't answer.");
     expect(panel().textContent).toContain("The government announced two things.");
     fireEvent.click(button("This week"));
     expect(screen.queryByRole("alert")).toBeNull();
