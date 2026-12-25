@@ -127,7 +127,13 @@ off an up-to-date `main` with a short, descriptive name (`feat/…`, `fix/…`, 
 
 The [`justfile`](justfile) is the **single source of truth** for every check. You,
 the pre-commit hook, and CI all invoke the *same* recipes, so local and CI cannot
-drift — if it's green locally, the PR's automated jobs will be green too.
+drift — if it's green locally, the PR's automated jobs will be green too. It needs `just`
+1.42 or newer; an older one can't read the file.
+
+Windows and macOS are the exception: `just check` tests the system you're on. CI covers the
+other two on `main` after a merge, and on a PR when it moves a dependency or touches code
+that differs between systems. To run them for any other branch:
+`gh workflow run rust-os.yml --ref <branch>`.
 
 ```bash
 just check        # everything a PR is gated on — run this before you push
@@ -167,7 +173,7 @@ So you can trust the green checkmark, here's the full static net (defined in the
 | Area | Checks |
 | --- | --- |
 | **Format / lint / types** | Prettier, ESLint, `tsc --noEmit`; rustfmt, Clippy (`-D warnings`); Ruff check + format |
-| **Compile + unit tests** | `cargo check --tests`, `cargo test` (incl. the encrypted-store test and pure-logic tests) |
+| **Compile + unit tests** | `cargo test` (incl. the encrypted-store test and pure-logic tests); Clippy above compiles every target first |
 | **Supply chain** | cargo-deny (advisories, licences, bans, sources), pip-audit, npm audit |
 | **Secrets & workflows** | gitleaks over the tree, zizmor over the workflows |
 | **Version & hygiene** | version lockstep + bump-vs-base + changelog presence, files-in-place, SPDX headers, licence integrity |
