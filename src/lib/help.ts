@@ -326,6 +326,14 @@ export const HELP: Record<string, HelpEntry> = {
     title: "In your own words",
     body: "Type a preference as a plain sentence and PM fills in the fields for you. Check them before saving — nothing is stored until you do.",
   },
+  "teach-pref-ends": {
+    title: "Ends on",
+    body: "For something that stops being true on a known day, like a week away or a membership. PM uses it up to and including that day, then stops. Leave it empty for no end.",
+  },
+  "teach-pref-ended": {
+    title: "Ended preferences",
+    body: "Their end date has passed, so PM no longer uses them. Nothing is deleted: edit one and give it a new date, or clear the date, to bring it back.",
+  },
   "settings-sidebar-placement": {
     title: "Sidebar tabs",
     body: "Right-click a tab in the sidebar to arrange it, or select it with the keyboard and press Shift+F10 (or the Menu key). 'Pin to the top' moves it above the rest; 'Hide' takes it out of the sidebar, and Ctrl K (⌘K on a Mac) still finds it; 'Show' on any tab brings one back. To move a tab, hold it for a second, then drag it and let go; Escape puts it back. Once something is pinned, dropping a tab above the dashed line pins it there and dragging a pinned tab below the line unpins it; with nothing pinned a drag only reorders. 'Move up' and 'Move down' in the menu move it one step within its group. Review and Teach move together, and hiding them also hides the filing controls in Documents and a project's files; nothing is lost. On Minimal they start hidden, and 'Show' brings them back pinned. Focus always stays, and Dev comes and goes with Developer mode. It's remembered on this device; 'Reset sidebar placement' puts every tab back where it started, in the original order.",

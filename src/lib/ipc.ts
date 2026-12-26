@@ -894,16 +894,18 @@ export const addPreference = (
   entityId: number | null,
   condition: string | null,
   value: string,
-) => invoke<number>("add_preference", { scope, entityId, condition, value });
+  endsOn: string | null,
+) => invoke<number>("add_preference", { scope, entityId, condition, value, endsOn });
 
-/** Edit a preference's scope/target/condition/value (also marks it confirmed). */
+/** Edit a preference's scope/target/condition/value/end day (also marks it confirmed). */
 export const updatePreference = (
   id: number,
   scope: string,
   entityId: number | null,
   condition: string | null,
   value: string,
-) => invoke<void>("update_preference", { id, scope, entityId, condition, value });
+  endsOn: string | null,
+) => invoke<void>("update_preference", { id, scope, entityId, condition, value, endsOn });
 
 /** Mark an inferred preference as user-confirmed (the Teach-tab "✓ Confirm"). */
 export const confirmPreference = (id: number) => invoke<void>("confirm_preference", { id });

@@ -526,14 +526,16 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
     if text.is_empty() {
         return Ok(flags::FocusRoute::Unclear);
     }
-    let (candidates, project_names) = {
+    let (candidates, project_names, day) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
         let zone = resolve_zone(&conn);
         let today = clock::today_sql_in(zone);
         let candidates = flags::describe_active(&conn, &today, zone)?;
         let project_names = entities::canonical_project_names(&conn)?;
-        (candidates, project_names)
+        // The person's own day, for "until Friday".
+        let day = clock::today_in_at(zone, chrono::Utc::now());
+        (candidates, project_names, day)
     };
     let Some(plan) = llm_gateway::resolve_plan(&app, Role::Background)? else {
         return Err(Error::Other(llm_gateway::no_provider_message_for(
@@ -542,7 +544,7 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
         )));
     };
 
-    let messages = flags::render_route_request(&text, &candidates, &project_names);
+    let messages = flags::render_route_request(&text, &candidates, &project_names, day);
     let shape = flags::route_shape();
     let llm_gateway::LlmOutcome { completion, meta } =
         llm_gateway::complete(&app, &plan, &messages, false, Some(&shape)).await?;
@@ -565,7 +567,7 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
     // its own default, but "the model did not finish" and "the model chose the default" are not the
     // same thing and only one of them should act.
     let route = match completion.usable_text() {
-        Some(text_out) => flags::parse_route(text_out, &candidates, &text),
+        Some(text_out) => flags::parse_route(text_out, &candidates, &text, day),
         None => flags::FocusRoute::Unclear,
     };
 

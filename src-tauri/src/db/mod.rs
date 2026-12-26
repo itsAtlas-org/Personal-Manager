@@ -1621,7 +1621,9 @@ mod tests {
             // v63: the eleven people tables go before everything, children first: `person_projects`
             // points at `projects` and every other one at `people` or `contact_labels`.
             // v70: `event_projects` points at `projects` too.
-            "DROP TABLE event_projects; \
+            // v71: the one column `preferences` gained.
+            "ALTER TABLE preferences DROP COLUMN ends_on; \
+             DROP TABLE event_projects; \
              DROP TABLE person_distinct_pairs; \
              DROP TABLE person_projects; \
              DROP TABLE meet_prompt_answers; \
@@ -1859,7 +1861,9 @@ mod tests {
             // v63: the eleven people tables go before everything, children first: `person_projects`
             // points at `projects` and every other one at `people` or `contact_labels`.
             // v70: `event_projects` points at `projects` too.
-            "DROP TABLE event_projects; \
+            // v71: the one column `preferences` gained.
+            "ALTER TABLE preferences DROP COLUMN ends_on; \
+             DROP TABLE event_projects; \
              DROP TABLE person_distinct_pairs; \
              DROP TABLE person_projects; \
              DROP TABLE meet_prompt_answers; \
