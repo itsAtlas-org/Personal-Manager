@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.245.0-alpha"
+version = "3.245.1-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -33,6 +33,17 @@ license = "AGPL-3.0-or-later"
 [profile.dev]
 incremental = false
 debug = "line-tables-only"
+
+# Every crate but PM's own is built with light optimisation in dev and test builds (the test profile takes
+# this over). Much of what the tests compute is in dependencies: SQLite and SQLCipher's own code, argon2,
+# the other ciphers. With those unoptimised the Rust suite took twice the processor time: on four cores,
+# which is what CI has, 175 s without this and 101 s with it (26 December 2026). Level 3 was no faster and
+# took longer to build. Level 1 for PM's own crate saved 8 s more and more than doubled every rebuild of it
+# (about 205 s against 89). Debug assertions and overflow checks stay on. The price is a longer first
+# build, 168 s instead of 125 s on twelve cores, paid whenever the dependencies are compiled afresh: one
+# of them moves, Rust is updated, the target folder is new. CI pays it on main (rust-cache.yml).
+[profile.dev.package."*"]
+opt-level = 1
 
 [profile.release]
 lto = "thin"

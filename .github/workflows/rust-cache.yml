@@ -8,9 +8,12 @@ name: Rust cache
 # on Linux, 17 to 25 December 2026) and saved a copy only it could read. A day of those is more than the
 # 10 GB the repository may keep, so they pushed each other out as well. Pull requests only read now.
 #
-# WHAT IT COSTS. The key is the Rust version, the runner's image and the dependencies; PM's own version is
-# not in it. After a merge that changes none of them the entry is there already, and this ends after the
-# restore.
+# WHAT IT COSTS. The key is the Rust version, the runner's image, the dependencies and the build settings
+# (all of Cargo.toml but PM's own version, and .cargo/config.toml). After a merge that changes none of them
+# the entry is there already, and this ends after the restore.
+#
+# A build setting that recompiles every dependency needs a new `shared-key`, here, in pr.yml and in
+# rust-os.yml. Under the old name the old entry is restored first and both sets are saved together.
 #
 # This job and pr.yml's must agree on the runner, the toolchain, `shared-key` and `env-vars`, or a pull
 # request finds nothing. Its log says which: "Restored from cache key" or "No cache found". release.yml
@@ -51,7 +54,7 @@ jobs:
         id: cache
         with:
           workspaces: src-tauri
-          shared-key: checks
+          shared-key: checks-o1
           env-vars: ImageOS
       - name: Install Linux Tauri build dependencies
         if: ${{ steps.cache.outputs.cache-hit != 'true' }}
