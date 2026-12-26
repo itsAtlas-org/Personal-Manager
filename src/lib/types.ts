@@ -1301,13 +1301,16 @@ export type ProjectStatus = "due_soon" | "blocked" | "quick_win" | "take_a_look"
 /** A rough effort estimate for a project ("quick" → Quick win), or unset. */
 export type ProjectSize = "quick" | "standard" | "large" | null;
 
-/** One dated entry of the Pinboard on the Calendar (the `pm:pinboard` overlay), as
- *  `calendar_pinboard_entries` answers. `id` is `<widgetId>:<itemId>`; the Calendar's event is
- *  `pinboard:<id>`. `date` is a real `YYYY-MM-DD` day and `label` is never empty. */
-export interface PinboardEntry {
-  id: string;
-  date: string;
+/** What the Calendar draws for one installed mod, as `calendar_overlays` answers. `source` is the
+ *  calendar id its entries are drawn under and hidden by (`mod:<mod id>`; the Pinboard's stays
+ *  `pm:pinboard`), `label` its row in the calendar list, and `tab` its tab's name while a click on an
+ *  entry can open it. In an entry, `id` is the mod's own, `date` a real `YYYY-MM-DD` day and `label`
+ *  is never empty. */
+export interface CalendarOverlay {
+  source: string;
   label: string;
+  tab: string | null;
+  entries: { id: string; date: string; label: string }[];
 }
 
 /** One project milestone (card 7). A milestone is either PM-native (a user-set,
@@ -2788,6 +2791,9 @@ export interface CalendarEvent {
   /** PM's milestone overlay events only (never sent by the backend): the milestone is reached. What
    *  `isEventPast` reads to let a met milestone recede; the check mark in its summary is display only. */
   done?: boolean;
+  /** Mods' entries only (never sent by the backend): a click has nowhere to go, so no view draws the
+   *  entry as something to press. */
+  inert?: boolean;
 }
 
 // --- Calendar editing (#884; mirrors `calendar_write::dto`) ---

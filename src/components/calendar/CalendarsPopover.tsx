@@ -15,13 +15,14 @@
 // meant to sit beside other apps, where a side panel would take a third of its width.
 
 import { rosterCount } from "../../lib/calendarPrefs";
-import type { Calendar, CalendarAccount } from "../../lib/types";
+import type { Calendar, CalendarAccount, CalendarOverlay } from "../../lib/types";
 import { Button, Popover } from "../ui";
 import { CalendarSourceList } from "./CalendarSourceList";
 
 interface Props {
   accounts: CalendarAccount[];
   calendars: Calendar[];
+  overlays: readonly CalendarOverlay[];
   /** Calendar ids the user has hidden from the view. */
   hidden: Set<string>;
   onToggle: (calendarId: string) => void;
@@ -32,6 +33,7 @@ interface Props {
 export function CalendarsPopover({
   accounts,
   calendars,
+  overlays,
   hidden,
   onToggle,
   colorOf,
@@ -61,6 +63,7 @@ export function CalendarsPopover({
       <CalendarSourceList
         accounts={accounts}
         calendars={calendars}
+        overlays={overlays}
         hidden={hidden}
         onToggle={onToggle}
         colorOf={colorOf}

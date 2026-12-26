@@ -80,6 +80,7 @@ pub mod ledger;
 pub mod mcp;
 pub mod netfetch;
 pub mod outbox;
+pub mod overlay;
 pub mod package;
 pub mod pinboard_move;
 pub mod policy;

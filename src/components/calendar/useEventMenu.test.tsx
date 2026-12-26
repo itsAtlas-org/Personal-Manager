@@ -82,7 +82,12 @@ function deps(over: Partial<EventMenuDeps> = {}): EventMenuDeps {
     editTask: vi.fn(),
     setTaskStatus: vi.fn(),
     onOpenProject: vi.fn(),
-    onOpenPinboard: vi.fn(),
+    overlays: [
+      { source: PINBOARD_CALENDAR_ID, label: "Pinboard", tab: "Pinboard", entries: [] },
+      { source: "mod:acme.habits", label: "Habits", tab: "My habits", entries: [] },
+      { source: "mod:acme.bins", label: "Bin days", tab: null, entries: [] },
+    ],
+    onOpenMod: vi.fn(),
     ...over,
   };
 }
@@ -259,7 +264,7 @@ describe("Project…", () => {
       }),
     ).toBe(false);
     expect(
-      has(ev({ id: "pin:1", calendar_id: PINBOARD_CALENDAR_ID }), { onOpenPinboard: vi.fn() }),
+      has(ev({ id: "pin:1", calendar_id: PINBOARD_CALENDAR_ID }), { onOpenMod: vi.fn() }),
     ).toBe(false);
     // Nowhere to open the choice: no item.
     expect(has(ev(), { pickProject: undefined })).toBe(false);
@@ -305,7 +310,22 @@ describe("the overlays' menus", () => {
     const pm = menu(pEv, d);
     expect(labels(pm)).toEqual(["Open in Pinboard"]);
     pick(pm, "Open in Pinboard");
-    expect(d.onOpenPinboard).toHaveBeenCalledTimes(1);
+    expect(d.onOpenMod).toHaveBeenCalledWith("mod:atlas.pinboard");
+  });
+
+  it("a mod's entry opens its tab by the tab's name, and has no menu when there is none to open", () => {
+    const d = deps();
+    const entry = (source: string) => ev({ id: `${source}:1`, calendar_id: source, uid: null });
+    const m = menu(entry("mod:acme.habits"), d);
+    expect(m.label).toBe("Entry Standup");
+    expect(labels(m)).toEqual(["Open in My habits"]);
+    pick(m, "Open in My habits");
+    expect(d.onOpenMod).toHaveBeenCalledWith("mod:acme.habits");
+    expect(eventMenu(entry("mod:acme.bins"), d, () => rect)).toBeNull();
+    // Gone since it was drawn, and a Calendar that can open nothing.
+    expect(eventMenu(entry("mod:acme.gone"), d, () => rect)).toBeNull();
+    const nowhere = deps({ onOpenMod: undefined });
+    expect(eventMenu(entry("mod:acme.habits"), nowhere, () => rect)).toBeNull();
   });
 });
 

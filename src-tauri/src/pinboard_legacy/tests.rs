@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::mods::api::test_support::{insert_mod, store, ModRow};
+use crate::mods::overlay::READ_LIMIT;
 
 const FIXTURES: &str = include_str!("../../../tests/pinboard-overlay-fixtures.json");
 
@@ -522,9 +523,11 @@ fn the_table_takes_every_fixtures_clamped_entries_and_reads_them_back_as_the_leg
 #[test]
 fn the_command_is_registered_and_wrapped() {
     let lib = include_str!("../lib.rs");
-    assert!(lib.contains("commands::calendar_pinboard_entries,"));
+    assert!(lib.contains("commands::calendar_overlays,"));
     let ipc = include_str!("../../../src/lib/ipc.ts");
-    assert!(ipc.contains("invoke<PinboardEntry[]>(\"calendar_pinboard_entries\")"));
+    assert!(ipc.contains("invoke<CalendarOverlay[]>(\"calendar_overlays\")"));
+    // The page listens for the event the backend sends.
+    assert!(ipc.contains(&format!("\"{}\"", crate::mods::overlay::OVERLAYS_CHANGED)));
 }
 
 // ---- the notes (K5b): the same fixtures, read for the notes an uninstall keeps ----

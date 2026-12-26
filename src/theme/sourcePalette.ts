@@ -10,6 +10,7 @@
 // coherently when the System changes. Everything else around an event (card, border, rules, tints)
 // still uses tokens.
 
+import { oklabLCH } from "./oklab";
 import { ACCENTS, MONO_ACCENT, type System } from "./profiles";
 
 // Colour-blind-safe (Okabe–Ito) source hues, used when the colour-blind axis is on in place of the
@@ -112,4 +113,64 @@ const TASK_HUES: Record<System, string> = {
 
 export function taskColor(system: System): string {
   return TASK_HUES[system];
+}
+
+/** How far apart two hues are to the eye (distance in OKLab). */
+function hueDistance(a: string, b: string): number {
+  const [p, q] = [a, b].map((hex) => {
+    const { L, C, H } = oklabLCH(hex);
+    const rad = (H * Math.PI) / 180;
+    return [L, C * Math.cos(rad), C * Math.sin(rad)];
+  });
+  return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+}
+
+/** Nearer than this and a mod's hue would pass for one of PM's own overlays at a dot's size: it drops
+ *  the source hues that all but repeat one (the colour-blind set's vermilion is slate's Pinboard rust)
+ *  and leaves at least three in every System. */
+const TOO_CLOSE = 0.1;
+
+/** A place for `id` that is the same at every start (FNV-1a). */
+function placeOf(id: string, places: number): number {
+  let h = 0x811c9dc5;
+  for (const c of id) h = Math.imul(h ^ c.codePointAt(0)!, 0x01000193);
+  return (h >>> 0) % places;
+}
+
+/** A colour for each mod that puts dates on the Calendar (its source id, `mod:<id>`), from the same
+ *  hues as the calendars less the ones too near PM's own overlays. Its place comes from its id, so it
+ *  is the same at every start and in every window whatever else is installed, unless another mod has
+ *  the place already or one of `calendars` has the hue: then the next free one. With none free it
+ *  shares a calendar's, and only when the mods have every hue is one used by two of them; each entry
+ *  ends with its mod's name, so a shared hue doesn't pass it off as an event. Only synced (`selected`)
+ *  calendars count, as no other draws anything; hidden ones do, or a tick would recolour the mods. */
+export function modColors(
+  sources: string[],
+  calendars: readonly { id: string; selected: boolean }[],
+  system: System,
+  accent: string,
+  colorblind = false,
+): Map<string, string> {
+  const slots = sourceColors(
+    calendars.map((c) => c.id),
+    system,
+    accent,
+    colorblind,
+  );
+  const synced = new Set(calendars.filter((c) => c.selected).map((c) => slots.get(c.id)));
+  const own = [milestoneColor(system), pinboardColor(system), taskColor(system)];
+  const palette = sourcePalette(system, accent, colorblind).filter((hue) =>
+    own.every((o) => hueDistance(hue, o) >= TOO_CLOSE),
+  );
+  const map = new Map<string, string>();
+  let taken = new Set<string>();
+  for (const id of [...new Set(sources)].sort()) {
+    if (taken.size === palette.length) taken = new Set();
+    const at = placeOf(id, palette.length);
+    const left = [...palette.slice(at), ...palette.slice(0, at)].filter((hue) => !taken.has(hue));
+    const hue = left.find((h) => !synced.has(h)) ?? left[0];
+    taken.add(hue);
+    map.set(id, hue);
+  }
+  return map;
 }

@@ -305,6 +305,9 @@ release remain the open post-v1 work.
     (`suspend.rs`, I-38); `refs.rs` rewrites a mod's stored project names when a project is renamed,
     merged or deleted (`data.projectRefs`); `pinboard_move.rs` is the Pinboard's copy into its mod
     (migration v62 asks for it, the restore's `autoinstall::rearm_pinboard` asks again; I-36), and
+    `overlay.rs` is what the Calendar draws for every mod that declares `calendar.overlay`, read from
+    its stored rows without running it, a paused mod left out (the page's half is
+    `src/lib/calendarOverlays.ts`);
     `pinboard_legacy.rs` is what core still reads of the old board (the Calendar's dots before the
     move, the frozen snapshot after it). `mods/atlas.pinboard/` is the Pinboard, built on `src/kit`;
     core has no Pinboard of its own (the swap, #1044), and the old `settings['pinboard']` row is never

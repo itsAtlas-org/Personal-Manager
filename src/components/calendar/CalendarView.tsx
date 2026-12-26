@@ -15,23 +15,22 @@
 // whose draft is drawn on the grid as it's typed (C10). In Day and Week an event can be dragged to a new
 // time, or by its edges to a new start or end, and in Month to another day, asking what a save would
 // ask (C16b-c, `useCalendarGesture` and `edit/MoveFlow`); a click or drag on empty time, the all-day
-// row or a day in Month opens quick create beside it (C17); everything else stays read-only. The two
-// first-party overlays — project milestones (click opens their project) and freeform pinboard
-// timeline entries (click opens the Pinboard) — are each an all-day event in its own hue, injected
-// here and never written back to any calendar. A third, open tasks (PA-1), rides the same way on
-// their plan window or deadline, and a click opens the task editor.
+// row or a day in Month opens quick create beside it (C17); everything else stays read-only. The
+// overlays — project milestones (click opens their project) and the dated entries installed mods
+// publish, the Pinboard's timelines first (click opens the mod's tab; `lib/calendarOverlays`) — are
+// each an all-day event in its own hue, injected here and never written back to any calendar. Open
+// tasks (PA-1) ride the same way on their plan window or deadline, and a click opens the task editor.
 //
 // Agenda has two layouts (PA-2): the dated list, and the Runway, a board of tasks in columns from
 // today (`views/RunwayBoard`, Terminal's `terminal/TerminalRunway`). The tasks come from the one
 // global list, read here and again on every `tasks://changed`; the Runway writes them through the
-// task IPC only, never a calendar write. Its columns also show, read-only, the events and pinboard
+// task IPC only, never a calendar write. Its columns also show, read-only, the events and mods'
 // entries this tab shows on their days.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   calendarOverview,
-  calendarPinboardEntries,
   listAllCalendarEvents,
   listArchivedProjects,
   listTasks,
@@ -44,14 +43,7 @@ import {
   requestCalendarAccess,
   syncCalendar,
 } from "../../lib/ipc";
-import type {
-  CalendarEvent,
-  CalendarOverview,
-  PinboardEntry,
-  Task,
-  TaskInput,
-  TaskStack,
-} from "../../lib/types";
+import type { CalendarEvent, CalendarOverview, Task, TaskInput, TaskStack } from "../../lib/types";
 import {
   laterToLoad,
   nextWindow,
@@ -62,6 +54,13 @@ import {
   type MonthWindow,
 } from "../../lib/calendarWindow";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
+import {
+  modOverlayEvents,
+  otherMods,
+  overlayTab,
+  useCalendarOverlays,
+} from "../../lib/calendarOverlays";
+import type { ModView } from "../../lib/nav";
 import { milestoneOverlayEvents, taskOverlayEvents } from "../../lib/runway";
 import {
   hideFinished,
@@ -163,8 +162,8 @@ import {
   ghostAfterRead,
   isDraftEvent,
   isMilestoneEvent,
+  isModEvent,
   isOverlayEvent,
-  isPinboardEvent,
   isTaskEvent,
   MILESTONE_CALENDAR_ID,
   milestoneOverlayId,
@@ -181,6 +180,7 @@ import {
 import {
   deviceTimeZoneOrNull,
   milestoneColor,
+  modColors,
   pinboardColor,
   sourceColors,
   sourceShapeIndex,
@@ -250,7 +250,6 @@ const DEFAULT_VIEW: CalendarViewMode = "month";
 // mirror re-reads (mirrors FocusView's cache).
 let cachedEvents: CalendarEvent[] = [];
 let cachedOverview: CalendarOverview | null = null;
-let cachedPinboard: PinboardEntry[] = [];
 let cachedTasks: Task[] = [];
 let cachedStacks: TaskStack[] = [];
 let cachedArchived: Set<string> = new Set();
@@ -369,8 +368,8 @@ interface CalendarViewProps {
   /** Open a project's page — wired to the milestone overlay events, and to a synced event's linked
    *  milestone in its details. */
   onOpenProject?: (project: string) => void;
-  /** Open the Pinboard tab — wired to the pinboard overlay events, which have no project to open. */
-  onOpenPinboard?: () => void;
+  /** Open a mod's tab — wired to the entries mods put on the calendar, the Pinboard's among them. */
+  onOpenMod?: (view: ModView) => void;
   /** Open the Calendar in a window of its own (#1039). Absent in that window itself. */
   onPopOut?: () => void;
   /** Hold the calendar list in the header, as a "Calendars n/m" popover. Set by the pop-out, which has
@@ -401,7 +400,7 @@ const CURSOR_SETTLE_MS = 250;
 
 export function CalendarView({
   onOpenProject,
-  onOpenPinboard,
+  onOpenMod,
   onPopOut,
   rosterInHeader = false,
   reveal,
@@ -416,7 +415,7 @@ export function CalendarView({
   const [events, setEvents] = useState<CalendarEvent[]>(() => cachedEvents);
   // Read, drawn where one was just dropped, and moved, beside the other writes (#1362).
   const { milestones, moving: movingMilestones, load: loadMilestones } = useMilestones();
-  const [pinboardItems, setPinboardItems] = useState<PinboardEntry[]>(() => cachedPinboard);
+  const overlays = useCalendarOverlays();
   const [tasks, setTasks] = useState<Task[]>(() => cachedTasks);
   const [stacks, setStacks] = useState<TaskStack[]>(() => cachedStacks);
   const [archived, setArchived] = useState<Set<string>>(() => cachedArchived);
@@ -615,21 +614,6 @@ export function CalendarView({
       });
   }, [mirrorEnd, anySelected, view, settledCursor, dayCount, laterEpoch]);
 
-  // The Pinboard's dots come from one backend command (the board's own freeform timeline entries, or
-  // the Pinboard mod's overlay rows once the board has moved to it), a plain read like everything else
-  // here. Switching tabs unmounts this view, so the mount load below picks up any board edit; the focus
-  // listener covers one made while the window was away.
-  const loadPinboard = useCallback(async () => {
-    try {
-      const entries = await calendarPinboardEntries();
-      if (!aliveRef.current) return;
-      setPinboardItems(entries);
-      cachedPinboard = entries;
-    } catch {
-      // Keep the last-good entries; a read failure is transient and the overlay is non-critical.
-    }
-  }, []);
-
   // The one global task list (PA-1), its stacks and which projects are archived: the Runway's cards
   // and the tasks overlay. Each keeps its last-good value on a failed read, as the milestones do.
   // Only the newest read applies, so a burst of `tasks://changed` can't land an older list last.
@@ -727,24 +711,22 @@ export function CalendarView({
     void loadOverview();
     void loadEvents();
     void loadMilestones();
-    void loadPinboard();
     void loadTasks();
-    // Re-read EVERYTHING on focus — events, overview, milestones, the board AND the tasks. The
-    // background poll can have shifted the synced band, added a calendar, or changed the last-sync
-    // time while we were away, and milestone/board/task edits happen in other tabs (which unmount
-    // this one), so refreshing events alone would leave the range hint, source colours, "synced"
-    // label, overlays and the Runway stale.
+    // Re-read EVERYTHING on focus — events, overview, milestones AND the tasks (`useCalendarOverlays`
+    // does the same for the mods' entries). The background poll can have shifted the synced band,
+    // added a calendar, or changed the last-sync time while we were away, and milestone/task edits
+    // happen in other tabs (which unmount this one), so refreshing events alone would leave the range
+    // hint, source colours, "synced" label, overlays and the Runway stale.
     const onFocus = () => {
       void loadEvents();
       void loadOverview();
       void loadMilestones();
-      void loadPinboard();
       void loadTasks();
       setWindows(readRunwayWindows());
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [loadOverview, loadEvents, loadMilestones, loadPinboard, loadTasks]);
+  }, [loadOverview, loadEvents, loadMilestones, loadTasks]);
 
   // Any task write, from any surface (this tab's Runway, the editor, the pinboard's list, a project
   // rename), fires `tasks://changed`: read the list again. The milestones too: a date moved in
@@ -770,20 +752,14 @@ export function CalendarView({
     forgetLater();
     try {
       await syncCalendar();
-      await Promise.all([
-        loadEvents(),
-        loadOverview(),
-        loadMilestones(),
-        loadPinboard(),
-        loadTasks(),
-      ]);
+      await Promise.all([loadEvents(), loadOverview(), loadMilestones(), loadTasks()]);
       if (aliveRef.current) announce("Calendars refreshed");
     } catch (e) {
       if (aliveRef.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
       if (aliveRef.current) setSyncing(false);
     }
-  }, [loadEvents, loadOverview, loadMilestones, loadPinboard, loadTasks, forgetLater, announce]);
+  }, [loadEvents, loadOverview, loadMilestones, loadTasks, forgetLater, announce]);
 
   // The visibility TOGGLES live in the sidebar block (one control, one home), so this view mostly
   // reads the set — but the sidebar is mounted right beside it, so a tick there has to land here
@@ -1273,15 +1249,23 @@ export function CalendarView({
   }, [onPrev, onNext, onToday, startCreate, runwayShown, pagesVertically]);
 
   const colorOf = useMemo(() => {
-    const ids = overview?.calendars.map((c) => c.id) ?? [];
+    const calendars = overview?.calendars ?? [];
+    const ids = calendars.map((c) => c.id);
     const map = sourceColors(ids, system, accent, colorblind);
+    const mods = modColors(
+      otherMods(overlays).map((o) => o.source),
+      calendars,
+      system,
+      accent,
+      colorblind,
+    );
     return (calendarId: string) => {
       if (calendarId === MILESTONE_CALENDAR_ID) return milestoneColor(system);
       if (calendarId === PINBOARD_CALENDAR_ID) return pinboardColor(system);
       if (calendarId === TASK_CALENDAR_ID) return taskColor(system);
-      return map.get(calendarId) ?? "var(--ink4)";
+      return mods.get(calendarId) ?? map.get(calendarId) ?? "var(--ink4)";
     };
-  }, [overview, system, accent, colorblind]);
+  }, [overview, overlays, system, accent, colorblind]);
 
   // The per-source SHAPE slot, parallel to colorOf, for the colour-blind axis's redundant dot shapes.
   // Only real calendars get a slot; overlays (milestones/pinboard) return undefined → plain circle,
@@ -1299,24 +1283,14 @@ export function CalendarView({
     [milestones],
   );
 
-  // Freeform pinboard timeline entries as synthetic all-day events — the second first-party overlay.
-  // The backend has already dropped project-bound timelines (their entries are real milestones, drawn
-  // above), opted-out widgets and dateless entries, so this is a straight projection.
-  const pinboardEvents = useMemo<CalendarEvent[]>(
-    () =>
-      pinboardItems.map((e) => ({
-        id: `pinboard:${e.id}`,
-        calendar_id: PINBOARD_CALENDAR_ID,
-        summary: e.label,
-        description: null,
-        location: null,
-        start: e.date,
-        end: null,
-        all_day: true,
-        html_link: null,
-        uid: null,
-      })),
-    [pinboardItems],
+  // The mods' dated entries (the Pinboard's freeform timelines among them) as synthetic all-day events.
+  // The backend has already dropped the Pinboard's project-bound timelines (their entries are real
+  // milestones, drawn above), opted-out widgets and dateless entries: those are drawn as they come.
+  // The other mods share a few places a day, so the hidden ones are left out here, before the count.
+  const opensMods = !!onOpenMod;
+  const modEvents = useMemo(
+    () => modOverlayEvents(overlays, opensMods, hidden),
+    [overlays, opensMods, hidden],
   );
 
   // Open tasks as synthetic all-day events — the third first-party overlay (PA-1): one chip on the
@@ -1391,18 +1365,18 @@ export function CalendarView({
       markDeclined(out, copies, (id) => address.get(id) ?? null),
       writes.moves,
     );
-    // Both first-party overlays ride on top, each toggleable like a calendar via the same `hidden` set.
+    // PM's own overlays and the mods' ride on top, each toggleable like a calendar via the same `hidden` set.
     // Their events carry a null uid + a unique calendar_id, so they skip the dedup and hide filter
     // cleanly.
     if (!hidden.has(MILESTONE_CALENDAR_ID)) shown.push(...milestoneEvents);
-    if (!hidden.has(PINBOARD_CALENDAR_ID)) shown.push(...pinboardEvents);
+    shown.push(...modEvents);
     if (!hidden.has(TASK_CALENDAR_ID)) shown.push(...taskEvents);
     return shown;
   }, [
     events,
     hidden,
     milestoneEvents,
-    pinboardEvents,
+    modEvents,
     taskEvents,
     writes.hiddenIds,
     writes.removalIds,
@@ -1598,10 +1572,10 @@ export function CalendarView({
     ? (events.find((e) => e.id === eventPopup.ev.id) ?? eventPopup.ev)
     : null;
 
-  // Clicking an event: a PM overlay keeps its jump (a milestone opens its project, a freeform pinboard
-  // entry opens the Pinboard), while a real synced event opens the in-place detail popup anchored at
-  // the click. Every event is now clickable (was overlay-only). While quick create is open, a click
-  // on any event (its own ghost included) goes back to it: an overlay's jump would switch tabs and
+  // Clicking an event: a PM overlay keeps its jump (a milestone opens its project, a mod's entry the
+  // mod's tab), while a real synced event opens the in-place detail popup anchored at the click. Every
+  // event is clickable but a mod's with no tab to open (`inert`, which the views draw as such). While
+  // quick create is open, a click on any event (its own ghost included) goes back to it: an overlay's jump would switch tabs and
   // lose the draft, and an event's details would be a second box with a second primary button.
   const quickOpen = creating?.mode === "quick";
   const onEventClick = useCallback(
@@ -1610,8 +1584,9 @@ export function CalendarView({
         focusCreateRef.current?.();
         return;
       }
-      if (isPinboardEvent(ev)) {
-        onOpenPinboard?.();
+      if (isModEvent(ev)) {
+        const to = overlayTab(overlays, ev);
+        if (to) onOpenMod?.(to.view);
         return;
       }
       if (isMilestoneEvent(ev)) {
@@ -1628,7 +1603,7 @@ export function CalendarView({
       }
       setEventPopup({ ev, anchor });
     },
-    [quickOpen, milestones, tasks, onOpenProject, onOpenPinboard],
+    [quickOpen, milestones, tasks, overlays, onOpenProject, onOpenMod],
   );
   // The right-click menu of every event drawn, one handler on the root below (useEventMenu).
   const onEventMenu = useEventMenu({
@@ -1642,7 +1617,8 @@ export function CalendarView({
     logMeeting: setMetEvent,
     pickProject: (ev, anchor) => setEventPopup({ ev, anchor, pickProject: true }),
     onOpenProject,
-    onOpenPinboard,
+    overlays,
+    onOpenMod,
     quickOpen,
     announce,
   });
@@ -2015,10 +1991,12 @@ export function CalendarView({
   // Both first-party overlays exist WITHOUT any connected calendar, so the grid has to render for them
   // alone — otherwise a user with milestones or pinboard entries and no account is told "No calendars
   // connected yet." over data the Calendars menu is simultaneously offering to show/hide. Read the raw
-  // overlay memos, not `visibleEvents`: hiding an overlay should empty the grid, never swap the whole
+  // overlays, not `visibleEvents`: hiding an overlay should empty the grid, never swap the whole
   // body for an onboarding message. The empty state is then honest — it means nothing to draw at all.
   const hasOverlay =
-    milestoneEvents.length > 0 || pinboardEvents.length > 0 || taskEvents.length > 0;
+    milestoneEvents.length > 0 ||
+    overlays.some((o) => o.entries.length > 0) ||
+    taskEvents.length > 0;
   // Where the extra time-zone columns are on screen: Day and Week's pixel grid (Terminal's tables
   // draw none), while the grid is drawn at all ("No calendars connected yet." stands in its place
   // when there is nothing to draw, also after a failed first read of the calendar list).
@@ -2229,6 +2207,7 @@ export function CalendarView({
             <CalendarsPopover
               accounts={overview.accounts}
               calendars={overview.calendars}
+              overlays={overlays}
               hidden={hidden}
               onToggle={onToggleCalendar}
               colorOf={colorOf}
@@ -2277,11 +2256,11 @@ export function CalendarView({
         </div>
       )}
 
-      {/* Overlays but no connected calendar: the grid below is real (milestones / pinboard entries), so
+      {/* Overlays but no connected calendar: the grid below is real (milestones / mods' entries), so
           the connect-a-calendar nudge demotes to a hint strip rather than replacing the body. */}
       {!hasCalendars && hasOverlay && !runwayShown && (
         <div className="border-b border-rule bg-panel px-4 py-1.5 text-center font-mono text-xs text-ink4">
-          No calendars connected — showing your milestones, tasks and pinboard entries only.
+          No calendars connected — showing only your milestones, tasks and the dates your mods add.
         </div>
       )}
 

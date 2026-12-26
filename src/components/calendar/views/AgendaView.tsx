@@ -87,7 +87,7 @@ export function AgendaView({ events, fromDay, colorOf, now, onEventClick, emptyT
             </div>
             <ul className="flex flex-1 flex-col gap-1">
               {g.items.map((ev) => {
-                const clickable = !!onEventClick;
+                const clickable = !!onEventClick && !ev.inert;
                 const own = eventColour(ev.color_id);
                 const ghost = draftNote(ev);
                 const declined = isDeclined(ev);

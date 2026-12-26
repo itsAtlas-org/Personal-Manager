@@ -43,16 +43,14 @@ use super::vaults::require_vault_owner;
 mod icloud_turn;
 pub(super) use icloud_turn::icloud_answers_again;
 
-/// The Pinboard's dated entries for the Calendar's `pm:pinboard` overlay: the Pinboard mod's own
-/// `mod_overlay` rows once the board has moved to it, else derived from the stored board. Never
-/// fails on a bad board (a bad entry is dropped; see `pinboard_legacy::clamp_overlay`). Each entry's
-/// `id` is `<widgetId>:<itemId>`, and the Calendar's event is `pinboard:<id>`.
+/// What the Calendar draws for mods: one group for the Pinboard (its own rows, or the board PM still
+/// holds) and one for each other installed mod that declares `calendar.overlay` and isn't paused.
+/// Read from the stored rows, so no mod runs for it, and never fails on a bad row
+/// (`mods::overlay::overlays`).
 #[tauri::command]
-pub fn calendar_pinboard_entries(
-    state: State<'_, AppState>,
-) -> Result<Vec<crate::pinboard_legacy::Entry>> {
+pub fn calendar_overlays(state: State<'_, AppState>) -> Result<Vec<crate::mods::overlay::Overlay>> {
     let conn = state.conn()?;
-    crate::pinboard_legacy::calendar_entries(&conn)
+    crate::mods::overlay::overlays(&conn)
 }
 
 // --- personal assistant: calendar (multi-provider, read-only — cards 6A/6B) ---

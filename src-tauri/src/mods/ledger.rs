@@ -104,7 +104,7 @@ pub const OVERLAY_SOURCE_PREFIX: &str = "mod:";
 /// `src/lib/calendar-layout.ts`'s `PINBOARD_CALENDAR_ID`).
 const LEGACY_OVERLAY_SOURCES: [(&str, &str); 1] = [("atlas.pinboard", "pm:pinboard")];
 
-/// The calendar source id of a mod's overlay. PR-2's overlay must draw under exactly this name.
+/// The calendar source id of a mod's overlay: what `mods::overlay` answers and the page draws under.
 pub fn overlay_source(id: &ModId) -> String {
     LEGACY_OVERLAY_SOURCES
         .iter()
@@ -3307,6 +3307,14 @@ mod tests {
             serde_json::json!(["mod:atlas.map", "work@example.com"])
         );
         assert_eq!(ui["last_create"], "work@example.com");
+        // And any other mod's the same way, by the name every mod but the Pinboard has (#1274).
+        w.ledger().uninstall(&id("atlas.map")).unwrap();
+        assert_eq!(w.sql::<i64>("SELECT count(*) FROM mod_overlay"), 0);
+        let ui: Value = serde_json::from_str(
+            &w.sql::<String>("SELECT value FROM settings WHERE key = 'calendar_ui'"),
+        )
+        .unwrap();
+        assert_eq!(ui["hidden"], serde_json::json!(["work@example.com"]));
     }
 
     #[test]

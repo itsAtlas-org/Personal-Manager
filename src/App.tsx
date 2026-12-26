@@ -1481,7 +1481,7 @@ export default function App() {
                   <main className="flex h-full flex-1 flex-col">
                     <CalendarView
                       onOpenProject={openProject}
-                      onOpenPinboard={() => setView(PINBOARD_VIEW)}
+                      onOpenMod={setView}
                       onPopOut={() => void openCalendarWindow().catch(() => {})}
                       reveal={calendarReveal}
                       onRevealTaken={() => setCalendarReveal(null)}

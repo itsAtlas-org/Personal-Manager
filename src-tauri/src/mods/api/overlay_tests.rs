@@ -58,6 +58,12 @@ async fn the_callers_whole_set_is_replaced_and_another_mods_rows_are_left_alone(
         .await,
     );
     assert_eq!(v, json!({"count": 2}));
+    // Any mod's publish tells the open Calendars, once it is committed, and nobody else.
+    assert_eq!(host.settled().len(), 1);
+    assert!(host
+        .settled()
+        .iter()
+        .all(|a| a.overlays && !a.tasks && !a.briefing));
     value(set(&host, &other, vec![entry("x", "2026-01-01", "Theirs")]).await);
     assert_eq!(
         rows(&host, "atlas.drawer"),
@@ -85,6 +91,51 @@ async fn the_callers_whole_set_is_replaced_and_another_mods_rows_are_left_alone(
     assert_eq!(value(set(&host, &s, vec![]).await), json!({"count": 0}));
     assert!(rows(&host, "atlas.drawer").is_empty());
     assert_eq!(rows(&host, "atlas.other").len(), 1);
+}
+
+/// A mod that publishes in a loop: the set that is stored already tells no Calendar to read again.
+/// Anything else does, a new order (a day draws its first few) and a row written past the call too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_set_that_is_stored_already_tells_nobody() {
+    let (host, s) = drawer();
+    let told = |host: &TestHost| host.settled().iter().filter(|a| a.overlays).count();
+    let a = || entry("a", "2026-12-01", "Launch");
+    let b = || entry("b", "2026-12-01", "Review");
+    // Nothing stored, and nothing sent.
+    assert_eq!(value(set(&host, &s, vec![]).await), json!({"count": 0}));
+    assert_eq!(told(&host), 0);
+    for _ in 0..3 {
+        assert_eq!(
+            value(set(&host, &s, vec![b(), a()]).await),
+            json!({"count": 2})
+        );
+        assert_eq!(told(&host), 1);
+    }
+    let changes = [
+        vec![a(), b()],
+        vec![a()],
+        vec![a(), b()],
+        vec![a(), entry("b", "2026-12-02", "Review")],
+        vec![a(), entry("b", "2026-12-02", "Moved")],
+        vec![],
+    ];
+    for (n, entries) in changes.into_iter().enumerate() {
+        value(set(&host, &s, entries).await);
+        assert_eq!(told(&host), n + 2, "change {n}");
+    }
+    // A cell that isn't text is no reason to refuse the set, and the set heals it.
+    value(set(&host, &s, vec![a()]).await);
+    host.sql(|c| {
+        c.execute("UPDATE mod_overlay SET label = x'ff00'", [])
+            .unwrap()
+    });
+    let before = told(&host);
+    value(set(&host, &s, vec![a()]).await);
+    assert_eq!(told(&host), before + 1);
+    assert_eq!(
+        rows(&host, "atlas.drawer"),
+        [row("a", "2026-12-01", "Launch")]
+    );
 }
 
 /// "Mutation: let `overlay.set` skip the manifest check": a mod that never declared an overlay is

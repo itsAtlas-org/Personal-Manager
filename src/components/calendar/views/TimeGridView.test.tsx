@@ -95,6 +95,23 @@ describe("TimeGridView", () => {
     expect(screen.getAllByRole("button", { name: "Holiday" })).toHaveLength(1);
   });
 
+  it("puts mods' entries in rows below every one of the person's, the Pinboard's among those", () => {
+    const day = { start: "2026-10-12", end: null, all_day: true };
+    grid([
+      ev({ ...day, id: "m", calendar_id: "mod:acme.habits", summary: "Run · Habits" }),
+      ev({ ...day, id: "a", summary: "Holiday" }),
+      ev({ ...day, id: "p", calendar_id: "pm:pinboard", summary: "Seed order" }),
+      ev({ ...day, id: "b", start: "2026-10-13", summary: "Fair" }),
+      ev({ ...day, id: "n", start: "2026-10-13", calendar_id: "mod:acme.habits", summary: "Swim" }),
+    ]);
+    const top = (name: string) => screen.getByRole("button", { name }).style.top;
+    expect(["Holiday", "Seed order", "Fair"].map(top)).toEqual(["0px", "20px", "0px"]);
+    expect(["Run · Habits", "Swim"].map(top)).toEqual(["40px", "40px"]);
+    // The strip is as tall as both, and the name says whose the entry is.
+    expect(screen.getByRole("button", { name: "Swim" }).parentElement!.style.height).toBe("60px");
+    expect(screen.getByRole("button", { name: "Run · Habits" }).title).toBe("Run · Habits");
+  });
+
   // The "N events" line under each date is gone at every Depth: it said little the day's own cards
   // don't, and it cost a line of header height. (It used to print at Power, "1 events" included.)
   it.each(["min", "standard", "power"])(

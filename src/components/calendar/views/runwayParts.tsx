@@ -22,8 +22,8 @@ import { DeleteTaskDialog } from "../../tasks/DeleteTaskDialog";
 import { Button, Callout, ConfirmDialog, Dialog, Input, Popover, cn } from "../../ui";
 import { moveChoices, newWindowId, runMoveChoice, stripWhen, type MoveChoice } from "./runwayLogic";
 
-/** A column's events, read-only, at its head (R1): each opens its details (a pinboard entry opens
- *  the Pinboard). Nothing is drawn for a column with none. Later's says how many more the List
+/** A column's events, read-only, at its head (R1): each opens its details (a mod's entry opens the
+ *  mod's tab, when it has one to open). Nothing is drawn for a column with none. Later's says how many more the List
  *  has. */
 export function EventsStrip({
   strip,
@@ -66,32 +66,45 @@ export function EventsStrip({
         {strip.events.map((ev) => {
           const when = stripWhen(ev, column);
           const color = colorOf?.(ev.calendar_id);
+          const look = cn(
+            "flex w-full min-w-0 items-baseline gap-1.5 text-left text-xs text-ink2",
+            !ev.inert && "hover:text-ink",
+            isEventPast(ev, now) && PAST_EVENT_CLASS,
+          );
+          const words = (
+            <>
+              {terminal ? (
+                <span aria-hidden className="text-ink4">
+                  ·
+                </span>
+              ) : (
+                <span
+                  aria-hidden
+                  className="inline-block h-2 w-2 shrink-0 self-center rounded-full bg-ink4"
+                  style={color ? { background: color } : undefined}
+                />
+              )}
+              <span className="shrink-0 font-mono text-[0.6875rem] text-ink3">{when}</span>
+              <span className="min-w-0 truncate">{ev.summary}</span>
+            </>
+          );
           return (
             <li key={ev.id} className="min-w-0">
-              <button
-                type="button"
-                title={ev.summary}
-                data-piece-of={ev.id}
-                onClick={(e) => onEventClick?.(ev, e.currentTarget.getBoundingClientRect())}
-                className={cn(
-                  "flex w-full min-w-0 items-baseline gap-1.5 text-left text-xs text-ink2 hover:text-ink",
-                  isEventPast(ev, now) && PAST_EVENT_CLASS,
-                )}
-              >
-                {terminal ? (
-                  <span aria-hidden className="text-ink4">
-                    ·
-                  </span>
-                ) : (
-                  <span
-                    aria-hidden
-                    className="inline-block h-2 w-2 shrink-0 self-center rounded-full bg-ink4"
-                    style={color ? { background: color } : undefined}
-                  />
-                )}
-                <span className="shrink-0 font-mono text-[0.6875rem] text-ink3">{when}</span>
-                <span className="min-w-0 truncate">{ev.summary}</span>
-              </button>
+              {ev.inert ? (
+                <div title={ev.summary} data-piece-of={ev.id} className={look}>
+                  {words}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  title={ev.summary}
+                  data-piece-of={ev.id}
+                  onClick={(e) => onEventClick?.(ev, e.currentTarget.getBoundingClientRect())}
+                  className={look}
+                >
+                  {words}
+                </button>
+              )}
             </li>
           );
         })}

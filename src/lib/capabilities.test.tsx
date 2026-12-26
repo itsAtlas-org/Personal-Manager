@@ -17,8 +17,14 @@ let changedHandler: ((e: ModsChanged) => void) | null = null;
 let devHandler: ((e: { on: boolean }) => void) | null = null;
 const unlistenChanged = vi.fn();
 const unlistenDev = vi.fn();
+// The stored blobs (`calendar_ui` holds the hidden calendars).
+const stored = new Map<string, string>();
 
 vi.mock("./ipc", () => ({
+  getPref: async (key: string) => stored.get(key) ?? null,
+  setPref: async (key: string, value: string) => void stored.set(key, value),
+  announceStoredPref: async () => {},
+  onStoredPref: async () => () => {},
   devModeState: () => devModeState(),
   devModeSwitch: (on: boolean) => devModeSwitch(on),
   onModsChanged: (h: (e: ModsChanged) => void) => {
@@ -31,7 +37,9 @@ vi.mock("./ipc", () => ({
   },
 }));
 
+import { readHidden, toggleHiddenId, writeHidden } from "./calendarPrefs";
 import { CapabilityProvider, useDevMode } from "./capabilities";
+import { __resetStoredPrefs, hydrateStoredPrefs } from "./storedPrefs";
 
 const LS_KEY = "pm:dev:mode";
 
@@ -202,6 +210,22 @@ describe("the toggle awaits the backend and reverts on failure", () => {
     devModeSwitch.mockResolvedValueOnce(sw(false));
     await act(async () => api.setDevMode(true));
     expect(shown()).toBe("off");
+  });
+
+  // The switch takes a test folder's untick out of the store, and this page has a copy of its own.
+  it("off forgets the hidden calendar of each test mod it unloaded, so the next tick can't write it back", async () => {
+    stored.set("calendar_ui", JSON.stringify({ hidden: ["mod:acme.tool", "mod:acme.kept"] }));
+    await hydrateStoredPrefs();
+    devModeState.mockResolvedValue(state(true));
+    mount();
+    await waitFor(() => expect(shown()).toBe("on"));
+    stored.set("calendar_ui", JSON.stringify({ hidden: ["mod:acme.kept"] }));
+    devModeSwitch.mockResolvedValueOnce({ ...sw(false), unloaded: ["acme.tool", "acme.other"] });
+    await act(async () => api.setDevMode(false));
+    writeHidden(toggleHiddenId(readHidden(), "gcal:work"));
+    expect(JSON.parse(stored.get("calendar_ui")!).hidden).toEqual(["mod:acme.kept", "gcal:work"]);
+    __resetStoredPrefs();
+    stored.clear();
   });
 
   it("a failed write rejects, and leaves the value and the cache exactly as they were", async () => {

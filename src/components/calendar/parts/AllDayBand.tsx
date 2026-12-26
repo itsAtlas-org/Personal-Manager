@@ -20,6 +20,7 @@ import {
   draftNote,
   eventDaySpan,
   isEventPast,
+  isOtherModEvent,
   packBands,
   PAST_EVENT_CLASS,
   PENDING_EVENT_CLASS,
@@ -134,13 +135,16 @@ export function AllDayBand({
         ev,
       });
     }
-    const { bands, laneCount } = packBands(inputs);
+    // What mods other than the Pinboard put there is packed by itself, below every row of the person's
+    // own, so it can't push one of theirs down.
+    const own = packBands(inputs.filter((i) => !isOtherModEvent(i.ev)));
+    const mods = packBands(inputs.filter((i) => isOtherModEvent(i.ev)));
     const byId = new Map(inputs.map((i) => [i.id, i]));
-    const placed = bands.map((b) => {
-      const src = byId.get(b.id)!;
-      return { ...src, lane: b.lane };
-    });
-    return { placed, laneCount };
+    const placed = [
+      ...own.bands,
+      ...mods.bands.map((b) => ({ ...b, lane: own.laneCount + b.lane })),
+    ].map((b) => ({ ...byId.get(b.id)!, lane: b.lane }));
+    return { placed, laneCount: own.laneCount + mods.laneCount };
   }, [events, days, ndays]);
 
   if (laneCount === 0 && !drag) return null;
@@ -164,7 +168,7 @@ export function AllDayBand({
           const own = eventColour(b.ev.color_id);
           const leftPct = (b.startDay / ndays) * 100;
           const widthPct = ((b.endDay - b.startDay + 1) / ndays) * 100;
-          const clickable = !!onEventClick;
+          const clickable = !!onEventClick && !b.ev.inert;
           const past = isEventPast(b.ev, nowRef);
           const ghost = draftNote(b.ev);
           const edges = drag?.bandEdges(b.ev) ?? false;

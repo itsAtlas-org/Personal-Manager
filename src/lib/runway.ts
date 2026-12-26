@@ -29,6 +29,7 @@ import {
   eventDaySpan,
   isDraftEvent,
   isMilestoneEvent,
+  isOtherModEvent,
   isTaskEvent,
   MILESTONE_CALENDAR_ID,
   MILESTONE_MET_MARK,
@@ -850,8 +851,13 @@ export function placeEvents(
     // it, and the first piece can still span months.
     const later = c.id === LATER_COLUMN_ID || c.id.startsWith(`${LATER_COLUMN_ID}:`);
     const cap = c.end === null || later ? LATER_EVENTS : Infinity;
+    // Other mods' entries only take the places the person's own leave, or a mod with one a day would
+    // fill Later before their next event.
+    const own = list.filter((x) => !isOtherModEvent(x.ev));
+    const theirs = list.filter((x) => isOtherModEvent(x.ev));
+    const kept = new Set([...own, ...theirs].slice(0, cap));
     out[c.id] = {
-      events: list.slice(0, cap).map((x) => x.ev),
+      events: list.filter((x) => kept.has(x)).map((x) => x.ev),
       more: Math.max(0, list.length - cap),
     };
   }

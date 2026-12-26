@@ -114,7 +114,7 @@ export function TerminalMonthTable({ cursor, events, colorOf, now, onEventClick 
                   ) : (
                     <div className="flex min-h-0 flex-col gap-0.5 overflow-hidden">
                       {cell.chips.slice(0, maxChips).map((ev) => {
-                        const clickable = !!onEventClick;
+                        const clickable = !!onEventClick && !ev.inert;
                         const own = eventColour(ev.color_id);
                         // Struck through when the user declined it, as Google draws it.
                         const declined = isDeclined(ev);

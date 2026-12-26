@@ -54,8 +54,19 @@ pub(super) fn tasks_changed<T>(value: T) -> Wrote<T> {
     Wrote {
         value,
         aftermath: Aftermath {
-            briefing: false,
             tasks: true,
+            ..Aftermath::default()
+        },
+    }
+}
+
+/// A write that tells the open Calendars to re-read what they draw for mods.
+pub(super) fn overlays_changed<T>(value: T) -> Wrote<T> {
+    Wrote {
+        value,
+        aftermath: Aftermath {
+            overlays: true,
+            ..Aftermath::default()
         },
     }
 }

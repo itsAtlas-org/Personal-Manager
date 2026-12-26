@@ -502,7 +502,9 @@ export function MonthView({
                                 declined={isDeclined(ev)}
                                 pieceOf={ev.id}
                                 onClick={
-                                  onEventClick ? (rect) => onEventClick(ev, rect) : undefined
+                                  onEventClick && !ev.inert
+                                    ? (rect) => onEventClick(ev, rect)
+                                    : undefined
                                 }
                                 drag={
                                   interaction

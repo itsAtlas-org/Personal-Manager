@@ -123,7 +123,7 @@ export function TerminalAgenda({
             ) : (
               <ul className="flex flex-col gap-0.5">
                 {row.items.map((ev) => {
-                  const clickable = !!onEventClick;
+                  const clickable = !!onEventClick && !ev.inert;
                   const declined = isDeclined(ev);
                   return (
                     <li

@@ -26,9 +26,9 @@ use rusqlite::{Connection, OptionalExtension};
 
 use crate::error::{Error, Result};
 use crate::mods::api::real_overlay_date;
-use crate::{briefing, flags, milestones, project_activity, projects, tasks, AppState};
+use crate::{briefing, flags, milestones, mods, project_activity, projects, tasks, AppState};
 
-/// What a milestone change leaves to do after the caller's DB guard is dropped.
+/// What a milestone change, or a mod's write, leaves to do after the caller's DB guard is dropped.
 #[must_use = "settle it with `finish` once the DB guard is dropped, or the briefing and the task views are not told"]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Aftermath {
@@ -36,6 +36,9 @@ pub struct Aftermath {
     pub briefing: bool,
     /// A task's deadline can follow this milestone: [`tasks::announce_changed`].
     pub tasks: bool,
+    /// A mod published its calendar entries (never a milestone's doing):
+    /// [`mods::overlay::announce_changed`].
+    pub overlays: bool,
 }
 
 impl Aftermath {
@@ -47,6 +50,9 @@ impl Aftermath {
         if self.tasks {
             tasks::announce_changed(app);
         }
+        if self.overlays {
+            mods::overlay::announce_changed(app);
+        }
     }
 }
 
@@ -54,6 +60,7 @@ impl Aftermath {
 const CHANGED: Aftermath = Aftermath {
     briefing: true,
     tasks: true,
+    overlays: false,
 };
 
 /// Bump the activity date of the project owning milestone `id` and log the observation: editing a
@@ -71,6 +78,7 @@ pub(crate) fn touch_milestone_project(conn: &Connection, id: i64) -> Result<()> 
 const ADDED: Aftermath = Aftermath {
     briefing: true,
     tasks: false,
+    overlays: false,
 };
 
 /// Add a milestone to a project (creating the project's metadata row if needed). A non-empty
@@ -378,13 +386,15 @@ mod tests {
         let changed = Aftermath {
             briefing: true,
             tasks: true,
+            overlays: false,
         };
         let (id, added) = add(&conn, "Atlas", "Launch", None, None).unwrap();
         assert_eq!(
             added,
             Aftermath {
                 briefing: true,
-                tasks: false
+                tasks: false,
+                overlays: false
             },
             "a new milestone moves the briefing, but no task follows it yet"
         );

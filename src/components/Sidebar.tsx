@@ -47,12 +47,14 @@ import {
   sourceColors,
   sourceShapeIndex,
   taskColor,
+  modColors,
 } from "../theme";
 import {
   MILESTONE_CALENDAR_ID,
   PINBOARD_CALENDAR_ID,
   TASK_CALENDAR_ID,
 } from "../lib/calendar-layout";
+import { otherMods, useCalendarOverlays } from "../lib/calendarOverlays";
 import { CalendarSourceList } from "./calendar/CalendarSourceList";
 import { Button, Collapsible, ConfirmDialog, Dialog, NavItem, Select } from "./ui";
 import { globalChats, projectChats } from "../lib/chatNav";
@@ -373,6 +375,7 @@ export function Sidebar({
       unlisten?.();
     };
   }, [view]);
+  const calOverlays = useCalendarOverlays(view === "calendar");
   // The grid writes the same set, and this sidebar is mounted alongside it, so follow the app-wide
   // signal writeHidden emits — otherwise the two lists would disagree until a remount.
   useEffect(() => {
@@ -389,17 +392,25 @@ export function Sidebar({
   // Pure functions of the id SET (sorted internally), so this map provably matches the grid's without
   // any plumbing between them.
   const calColorOf = useMemo(() => {
-    const ids = calOverview?.calendars.map((c) => c.id) ?? [];
+    const calendars = calOverview?.calendars ?? [];
+    const ids = calendars.map((c) => c.id);
     const map = sourceColors(ids, system, accent, colorblind);
+    const mods = modColors(
+      otherMods(calOverlays).map((o) => o.source),
+      calendars,
+      system,
+      accent,
+      colorblind,
+    );
     // The Personal Manager rows take the colours their entries have on the calendar (as
     // CalendarView's `colorOf` does), not the grey fallback for an unknown calendar.
     return (id: string) => {
       if (id === MILESTONE_CALENDAR_ID) return milestoneColor(system);
       if (id === PINBOARD_CALENDAR_ID) return pinboardColor(system);
       if (id === TASK_CALENDAR_ID) return taskColor(system);
-      return map.get(id) ?? "var(--ink4)";
+      return mods.get(id) ?? map.get(id) ?? "var(--ink4)";
     };
-  }, [calOverview, system, accent, colorblind]);
+  }, [calOverview, calOverlays, system, accent, colorblind]);
   const calShapeOf = useMemo(() => {
     const slots = sourceShapeIndex(calOverview?.calendars.map((c) => c.id) ?? []);
     return (id: string) => slots.get(id);
@@ -682,6 +693,7 @@ export function Sidebar({
                 <CalendarSourceList
                   accounts={calOverview.accounts}
                   calendars={calOverview.calendars}
+                  overlays={calOverlays}
                   hidden={calHidden}
                   onToggle={toggleCalendar}
                   colorOf={calColorOf}

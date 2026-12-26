@@ -39,6 +39,7 @@ import {
   type ReactNode,
 } from "react";
 import { devModeState, devModeSwitch, onDevMode, onModsChanged } from "./ipc";
+import { modFoldKey, pruneAfterUninstall } from "./modFolds";
 
 /** Build-time signal: true only in a dev build. The ONE place `import.meta.env.DEV` is read. */
 export const isDevBuild: boolean = import.meta.env.DEV;
@@ -121,6 +122,12 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
       // A rejection leaves the state and the cache exactly as they were.
       const done = await devModeSwitch(on);
       adopt(done.on);
+      // Off ends every test folder, and what this page remembers of each goes as it does for an
+      // uninstall: its copy of the hidden calendars, written back whole at the next tick, would put
+      // the mod's untick back in the store and so in the backups.
+      for (const id of done.unloaded) {
+        pruneAfterUninstall(id, { tab: `mod:${id}`, foldPrefix: modFoldKey(id) });
+      }
     },
     [adopt],
   );

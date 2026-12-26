@@ -41,6 +41,24 @@ export function isPinboardEvent(ev: CalendarEvent): boolean {
   return ev.calendar_id === PINBOARD_CALENDAR_ID;
 }
 
+/** The pseudo-calendar of a day's "N more from mods" entry: what the mods beside the Pinboard have on
+ *  a day past what is drawn. No mod's own, so it has no row, no colour and nothing to open. */
+export const MODS_MORE_CALENDAR_ID = "pm:mods-more";
+
+/** True for an entry of a mod other than the Pinboard, whose pseudo-calendar is `mod:<mod id>`, and for
+ *  the "N more" that stands for several. No synced calendar's id starts so (they start with their
+ *  provider). Anybody may have written such a mod, so these come after everything of the person's own
+ *  wherever a day is listed. */
+export function isOtherModEvent(ev: CalendarEvent): boolean {
+  return ev.calendar_id.startsWith("mod:") || ev.calendar_id === MODS_MORE_CALENDAR_ID;
+}
+
+/** True for an entry an installed mod put on the Calendar (vs a real synced event): the Pinboard's, or
+ *  another mod's. */
+export function isModEvent(ev: CalendarEvent): boolean {
+  return isPinboardEvent(ev) || isOtherModEvent(ev);
+}
+
 /** The pseudo-calendar carrying the tasks overlay (PA-1): open tasks, on their plan window or, with
  *  none, on their deadline. Injected by CalendarView from the one global task list, toggled like a
  *  calendar via the same `hidden` set, and never written to any calendar. Their `id` is
@@ -59,11 +77,12 @@ export function taskIdOfEvent(ev: CalendarEvent): number | null {
   return Number.isInteger(id) ? id : null;
 }
 
-/** True for any first-party PM overlay event (a milestone, a pinboard entry or a task). A click on
- *  one jumps to where it lives (its project, the Pinboard, the task editor); a click on a synced
- *  event opens its details. Of them only a milestone can be dragged on the grid (`dragCapability`). */
+/** True for any event PM lays over the calendars itself (a milestone, a mod's entry or a task). A
+ *  click on one jumps to where it lives (its project, the mod's tab, the task editor) unless it is
+ *  `inert`; a click on a synced event opens its details. Of them only a milestone can be dragged on
+ *  the grid (`dragCapability`). */
 export function isOverlayEvent(ev: CalendarEvent): boolean {
-  return isMilestoneEvent(ev) || isPinboardEvent(ev) || isTaskEvent(ev);
+  return isMilestoneEvent(ev) || isModEvent(ev) || isTaskEvent(ev);
 }
 
 // --- the new event's ghost (#884, C10c) ---------------------------------------------------------------
@@ -306,8 +325,9 @@ export function weekdayShort(d: Date): string {
   return d.toLocaleDateString(undefined, { weekday: "short" });
 }
 
-/** Ordering for a day's event list: all-day events first, then by start instant. Shared by the
- *  month grids and both agendas so the sort never drifts.
+/** Ordering for a day's event list: all-day events first, then by start instant, and last what mods
+ *  other than the Pinboard put there, timed events of the person's own before them. Shared by the
+ *  month grids, both agendas and the Runway so the sort never drifts.
  *
  *  The string compare is chronological only because the BACKEND guarantees it: every timed start in
  *  the mirror is normalised to UTC `…Z` as it is parsed (Google's provider-offset RFC3339 included —
@@ -317,6 +337,8 @@ export function weekdayShort(d: Date): string {
  *  happening an hour EARLIER. It is a property of what the mirror stores, so it holds here and
  *  would not on raw provider data. */
 export function compareEventsForDay(a: CalendarEvent, b: CalendarEvent): number {
+  const theirs = isOtherModEvent(a);
+  if (theirs !== isOtherModEvent(b)) return theirs ? 1 : -1;
   if (a.all_day !== b.all_day) return a.all_day ? -1 : 1;
   return String(a.start).localeCompare(String(b.start));
 }
