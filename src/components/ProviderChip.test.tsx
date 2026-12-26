@@ -9,6 +9,7 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ProviderChip } from "./ProviderChip";
+import { tintedBadge } from "../kit/ui/tone";
 import type { LocalLlmStatus } from "../lib/types";
 import { LOCAL_STATE_LABEL } from "../lib/localStatus";
 import { INERT_POWER_VIEW } from "../lib/powerRoute";
@@ -126,5 +127,14 @@ describe("ProviderChip", () => {
       expect(container.textContent).toContain("Local");
       expect(container.textContent).toContain("connected");
     }
+  });
+});
+
+describe("ProviderChip tint", () => {
+  it("takes its words and fill from the badge recipe, which stays readable", () => {
+    const { container } = render(<ProviderChip status={st({ reachable: false })} />);
+    const chip = container.firstElementChild as HTMLElement;
+    expect(chip.style.color).toBe(tintedBadge("--st-due").color);
+    expect(chip.style.background).toBe(tintedBadge("--st-due").background);
   });
 });

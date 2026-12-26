@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { NoteEditor, type NoteEditorHandle } from "./NoteEditor";
 import { toggleWrap, type TextEdit } from "../lib/pinboard/notesMarkdown";
+import { isTabKey } from "../../../../src/kit/lib/tabKey";
 
 vi.mock("../lib/pm", () => ({ openUrl: vi.fn(() => Promise.resolve()) }));
 
@@ -92,7 +93,18 @@ describe("NoteEditor", () => {
   describe("leaving the note with the keyboard (#1234)", () => {
     // The real keyEdit has an edit for Tab (an indent) and none for the other keys used here.
     const edit = (e: unknown) =>
-      (e as KeyboardEvent).key === "Tab" ? { text: "  a", selStart: 3, selEnd: 3 } : null;
+      isTabKey(e as KeyboardEvent) ? { text: "  a", selStart: 3, selEnd: 3 } : null;
+
+    it("leaves WebKitGTK's Shift+Tab to the browser after Escape too", () => {
+      const keyEdit = vi.fn(edit);
+      const { container } = mount("a", keyEdit);
+      const cm = container.querySelector(".cm-content")!;
+      fireEvent.keyDown(cm, { key: "Escape" });
+      keyEdit.mockClear();
+      const gtk = { key: "Unidentified", code: "Tab", shiftKey: true };
+      expect(fireEvent.keyDown(cm, gtk)).toBe(true);
+      expect(keyEdit).not.toHaveBeenCalled();
+    });
 
     it("leaves a Tab to the browser after Escape, and keeps it for the editor otherwise", () => {
       const keyEdit = vi.fn(edit);

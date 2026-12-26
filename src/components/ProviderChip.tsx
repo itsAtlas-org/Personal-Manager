@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { tintedBadge } from "../kit/ui/tone";
 import type { LocalLlmStatus } from "../lib/types";
 import { localEndpointState, LOCAL_STATE_LABEL, LOCAL_STATE_TOKEN } from "../lib/localStatus";
 import { COMPOSER_POWER_TITLE, powerTag } from "../lib/powerRoute";
@@ -26,10 +27,7 @@ export function ProviderChip({ status }: { status: LocalLlmStatus | null }) {
   return (
     <span
       className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[0.625rem] font-medium"
-      style={{
-        color: `var(${token})`,
-        background: `color-mix(in oklab, var(${token}) 15%, transparent)`,
-      }}
+      style={tintedBadge(token)}
       title={
         onBattery
           ? COMPOSER_POWER_TITLE

@@ -95,6 +95,7 @@ import {
 import { todayIso } from "../../../../src/kit/lib/dateField";
 import { isDialogOpenOutside } from "../../../../src/kit/lib/useDialogLayer";
 import { isLetterKey } from "../../../../src/kit/lib/letterKey";
+import { isTabKey } from "../../../../src/kit/lib/tabKey";
 import { usePinboard } from "../lib/pinboard/usePinboard";
 import {
   keepsNativeUndo,
@@ -1560,7 +1561,7 @@ export function noteKeyEdit(
   if (e.isComposing) return null;
   const fmt = formatForKey(e);
   if (fmt) return fmt.apply(value, selStart, selEnd);
-  if (e.key === "Tab") return tabEdit(value, selStart, selEnd, e.shiftKey);
+  if (isTabKey(e)) return tabEdit(value, selStart, selEnd, e.shiftKey);
   const plain = !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey;
   if (
     e.key === "Backspace" &&

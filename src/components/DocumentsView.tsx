@@ -96,6 +96,7 @@ import {
 import { sourceFactKnown, sourceFactValue } from "../lib/sourceFacts";
 import {
   Button,
+  Callout,
   Card,
   Collapsible,
   ConfirmDialog,
@@ -103,6 +104,7 @@ import {
   Popover,
   SegmentedControl,
 } from "./ui";
+import { TONE_MIX, tintedBadge, toneMix, toneSurface } from "../kit/ui/tone";
 import { DevTableGrid } from "./dev/DevTableGrid";
 import { ImportancePicker } from "./ImportancePicker";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
@@ -1035,11 +1037,7 @@ export function DocumentsView({ onReviewClick }: Props) {
               onClick={onReviewClick}
               data-help="documents-review-banner"
               className="mb-4 flex w-full items-center justify-between rounded-[var(--radius-sm)] border px-3 py-2 text-sm transition-colors hover:brightness-110"
-              style={{
-                borderColor: "color-mix(in oklab, var(--st-due) 50%, transparent)",
-                background: "color-mix(in oklab, var(--st-due) 12%, transparent)",
-                color: "var(--st-due)",
-              }}
+              style={toneSurface("danger")}
             >
               <span>
                 {unreviewed} document{unreviewed === 1 ? "" : "s"} to review
@@ -1993,11 +1991,7 @@ function SourceBadge({ doc }: { doc: Document }) {
       className="shrink-0 rounded-full border border-border bg-surface px-1.5 py-0.5 text-[0.625rem] font-medium uppercase tracking-wide text-ink3"
       style={
         warn
-          ? {
-              borderColor: "color-mix(in oklab, var(--st-due) 50%, transparent)",
-              background: "color-mix(in oklab, var(--st-due) 12%, transparent)",
-              color: "var(--st-due)",
-            }
+          ? { ...tintedBadge("--st-due"), borderColor: toneMix("--st-due", TONE_MIX.border) }
           : undefined
       }
       title={title}
@@ -2065,17 +2059,10 @@ function Banner({
 }) {
   if (tone === "warn") {
     return (
-      <div
-        data-help={helpId}
-        className="mb-4 rounded-[var(--radius-sm)] border px-3 py-2 text-sm"
-        style={{
-          borderColor: "color-mix(in oklab, var(--st-due) 50%, transparent)",
-          background: "color-mix(in oklab, var(--st-due) 12%, transparent)",
-          color: "var(--st-due)",
-        }}
-      >
+      // Not announced: the engine's status is read on opening the tab, not only when something fails.
+      <Callout tone="danger" live={false} size="md" data-help={helpId} className="mb-4">
         {children}
-      </div>
+      </Callout>
     );
   }
   return (

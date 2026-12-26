@@ -119,8 +119,8 @@ describe("PinboardView right-click", () => {
       "Redo",
     ]);
     // Nothing done yet on this visit, so nothing to undo.
-    expect((screen.getByRole("menuitem", { name: /Undo/ }) as HTMLButtonElement).disabled).toBe(
-      true,
+    expect(screen.getByRole("menuitem", { name: /Undo/ }).getAttribute("aria-disabled")).toBe(
+      "true",
     );
     fireEvent.click(screen.getByRole("menuitem", { name: "New note here" }));
     // The original note covers cells 0-6 across, so a note at (5, 2) would overlap it: it takes the
