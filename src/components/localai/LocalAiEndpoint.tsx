@@ -35,6 +35,7 @@ import {
   SectionLabel,
   useFieldA11y,
 } from "../ui";
+import { tintedBadge } from "../../kit/ui/tone";
 
 /**
  * "Model server" — the address, the token, and what PM will and won't send there.
@@ -491,7 +492,7 @@ function StatusChip({ status }: { status: LocalLlmStatus | null }) {
   return <TokenChip token={token}>{label}</TokenChip>;
 }
 
-function EndpointCheckResult({ check }: { check: EndpointCheck }) {
+export function EndpointCheckResult({ check }: { check: EndpointCheck }) {
   const bad = check.scheme_verdict === "refused_public_cleartext" || !check.reachable;
   // A server that answers but serves nothing is not a pass, and the fall-through token is the
   // green one — which reads as "you're set" at the exact moment there is still a download to do.
@@ -512,7 +513,7 @@ function EndpointCheckResult({ check }: { check: EndpointCheck }) {
         color: "var(--ink2)",
       }}
     >
-      <p className="font-medium" style={{ color: `var(${token})` }}>
+      <p className="font-medium" style={{ color: tintedBadge(token).color }}>
         {check.reachable ? `Reachable · ${check.models.length} model(s)` : "Not reachable"}
         {check.posture !== "loopback" ? ` · ${check.posture}` : ""}
       </p>

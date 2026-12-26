@@ -22,6 +22,7 @@ import { directState, openaiView, settingsFor } from "../lib/directProvidersFixt
 import { claudeRow, geminiRow, orRow, routeView } from "../lib/routeFixture";
 import type { LocalLlmStatus } from "../lib/types";
 import { DirectRouteChip } from "./DirectRouteChip";
+import { tintedBadge } from "../kit/ui/tone";
 
 const direct = settingsFor({ chat_provider: "openai", chat_cloud_model: "openai/gpt-6.2-sol" });
 const localAnswering = { chat_local_model: "qwen3:8b" } as unknown as LocalLlmStatus;
@@ -96,6 +97,7 @@ describe("the composer chip", () => {
     );
     render(<DirectRouteChip settings={direct} localAi={null} />);
     const chip = await screen.findByText("OpenAI: no key");
+    expect(chip.style.color).toBe(tintedBadge("--st-due").color);
     expect(chip.getAttribute("title")).toContain("Chat can't answer until you fix this.");
     expect(chip.getAttribute("style")).toContain("--st-due");
   });

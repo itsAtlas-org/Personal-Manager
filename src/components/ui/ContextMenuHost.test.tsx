@@ -31,8 +31,8 @@ describe("ContextMenuHost", () => {
       ]),
     );
     const menu = screen.getByRole("menu", { name: "Note" });
-    expect((screen.getByRole("menuitem", { name: "Delete" }) as HTMLButtonElement).disabled).toBe(
-      true,
+    expect(screen.getByRole("menuitem", { name: "Delete" }).getAttribute("aria-disabled")).toBe(
+      "true",
     );
     fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
     expect(onSelect).toHaveBeenCalledOnce();

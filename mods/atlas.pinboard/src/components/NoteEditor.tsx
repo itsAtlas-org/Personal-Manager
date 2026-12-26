@@ -35,6 +35,7 @@ import { toggleTaskAt, type TextEdit } from "../lib/pinboard/notesMarkdown";
 import { openLink } from "../lib/linkFailure";
 import { canOpenLink } from "../lib/pinboard/links";
 import { LEAVE_NOTE_HINT, leaveArmedAfter } from "../lib/pinboard/leaveNote";
+import { isTabKey } from "../../../../src/kit/lib/tabKey";
 
 /** A transaction that brings the editor in line with `value` from outside, so it isn't echoed back. */
 const external = Annotation.define<boolean>();
@@ -266,8 +267,8 @@ export const NoteEditor = memo(
             return false;
           },
           keydown(e, view) {
-            leaving.current = leaveArmedAfter(leaving.current, e.key);
-            if (leaving.current && e.key === "Tab") return false;
+            leaving.current = leaveArmedAfter(leaving.current, e);
+            if (leaving.current && isTabKey(e)) return false;
             const sel = view.state.selection.main;
             const edit = cb.current.keyEdit(e, view.state.doc.toString(), sel.from, sel.to);
             if (!edit) return false;

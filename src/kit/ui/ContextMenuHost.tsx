@@ -41,11 +41,13 @@ const keyShortcut = (hint: string) =>
  *  one at key-up (Windows) as well as at key-down, and the second would open the system menu. */
 const NATIVE_FOLLOW_UP_MS = 500;
 
-/** Rows are the menu's own buttons: items and the colour swatches. A disabled row keeps the native
- *  `disabled` attribute for now, so the arrow keys pass over it (the APG allows either way). Keeping
- *  it focusable with `aria-disabled` instead waits for the Pinboard mod's next version, whose own test
- *  reads `.disabled` (#1136). */
-const ROWS = "[role^=menuitem]:not(:disabled)";
+/** Rows are the menu's own buttons: items and the colour swatches. A disabled row takes focus with
+ *  the arrow keys like any other, so a screen reader hears that it is there, and why where it says:
+ *  it is `aria-disabled` and does nothing when pressed (the APG's menu pattern), never the native
+ *  `disabled`, which can't be focused (#1136). */
+const ROWS = "[role^=menuitem]";
+/** The rows that do something: where a menu opened by key starts, and where a letter jumps. */
+const USABLE_ROWS = `${ROWS}:not([aria-disabled])`;
 
 export function ContextMenuHost({ openUrl }: { openUrl?: (url: string) => void }) {
   const menu = useContextMenu();
@@ -184,13 +186,13 @@ function Menu() {
 
   // Focus only once it is placed and showing: until then it is `visibility: hidden`, and a browser
   // will not focus a hidden element, so the arrow keys and Escape did nothing. Opened by key, the
-  // first item (the menu pattern's rule); with the mouse, the menu itself, so the arrow keys work at
+  // first item you can use; with the mouse, the menu itself, so the arrow keys work at
   // once and no row starts lit up that the pointer never touched.
   const placed = pos !== null;
   useLayoutEffect(() => {
     if (!placed) return;
     const el = ref.current!;
-    const first = menu.viaKeyboard ? el.querySelector<HTMLElement>(ROWS) : null;
+    const first = menu.viaKeyboard ? el.querySelector<HTMLElement>(USABLE_ROWS) : null;
     (first ?? el).focus();
   }, [placed, menu.viaKeyboard]);
 
@@ -265,9 +267,10 @@ function Menu() {
       items[e.key === "Home" ? 0 : items.length - 1].focus();
     } else if (e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey) {
       // Typing a letter jumps to the next row that starts with it.
-      const from = items.indexOf(document.activeElement as HTMLElement) + 1;
-      const hit = [...items.slice(from), ...items.slice(0, from)].find((el) =>
-        rowName(el).toLowerCase().startsWith(e.key.toLowerCase()),
+      const from = at + 1;
+      const hit = [...items.slice(from), ...items.slice(0, from)].find(
+        (el) =>
+          el.matches(USABLE_ROWS) && rowName(el).toLowerCase().startsWith(e.key.toLowerCase()),
       );
       if (hit) {
         e.preventDefault();
@@ -337,13 +340,17 @@ function Row({ item, choose }: { item: MenuItem; choose: (f: () => void) => void
       // One choice among several (a status) is a radio; anything else an action.
       role={item.checked === undefined ? "menuitem" : "menuitemradio"}
       aria-checked={item.checked}
-      // See ROWS for why this is still the native attribute.
-      disabled={item.disabled}
+      // See ROWS for why this is not the native attribute.
+      aria-disabled={item.disabled || undefined}
       data-label={item.label}
       aria-keyshortcuts={item.hint ? keyShortcut(item.hint) : undefined}
-      onClick={() => choose(item.onSelect)}
+      // Enter and Space arrive here too. A refused row is not a choice, so the menu stays.
+      onClick={() => {
+        if (!item.disabled) choose(item.onSelect);
+      }}
       // `min-h-6`: a row is never under 24px tall (WCAG 2.5.8), whatever the text size.
-      className={`flex min-h-6 w-full items-center gap-4 rounded-[var(--radius-sm)] px-2 py-1 text-left hover:bg-surface focus:bg-surface focus:outline-none disabled:opacity-50 disabled:hover:bg-transparent ${
+      // A disabled row's words fade, not the row: its focus highlight stays at full strength.
+      className={`flex min-h-6 w-full items-center gap-4 rounded-[var(--radius-sm)] px-2 py-1 text-left hover:bg-surface focus:bg-surface focus:outline-none aria-disabled:[&>*]:opacity-50 aria-disabled:[&:not(:focus)]:bg-transparent ${
         item.danger ? "text-st-due" : "text-ink2"
       }`}
     >

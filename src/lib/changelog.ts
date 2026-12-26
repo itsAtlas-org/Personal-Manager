@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.245.3-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Red labels, warnings and status chips are easier to read, especially in the light theme.",
+      "Continue after restoring a backup now asks before discarding unsaved writing, and notices in the editor no longer sit against the bottom bar.",
+      "In right-click menus the arrow keys now reach the greyed-out rows, so a screen reader can tell you they are there. Pinboard 1.0.6 has that too, and fixes Shift+Tab in notes on Linux.",
+    ],
+  },
+  {
     version: "3.245.2-alpha",
     date: "2026-12-26",
     highlights: [

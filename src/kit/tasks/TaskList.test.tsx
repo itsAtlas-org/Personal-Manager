@@ -415,8 +415,8 @@ describe("TaskList right-click menu", () => {
     );
     render(<List project="Atlas" />);
     rightClick(await screen.findByRole("button", { name: "Edit First" }));
-    expect((screen.getByRole("menuitem", { name: "Move up" }) as HTMLButtonElement).disabled).toBe(
-      true,
+    expect(screen.getByRole("menuitem", { name: "Move up" }).getAttribute("aria-disabled")).toBe(
+      "true",
     );
     fireEvent.click(screen.getByRole("menuitem", { name: "Move down" }));
     await waitFor(() => expect(data.reorder).toHaveBeenCalled());

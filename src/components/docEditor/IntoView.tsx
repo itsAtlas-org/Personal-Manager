@@ -19,5 +19,10 @@ export function IntoView({
     // "nearest": anything else scrolls the whole app along.
     ref.current?.scrollIntoView({ block: "nearest" });
   }, [when]);
-  return <div ref={ref}>{children}</div>;
+  // The margin matches the padding of the part that scrolls, or "nearest" stops flush against its edge.
+  return (
+    <div ref={ref} className="scroll-my-3">
+      {children}
+    </div>
+  );
 }

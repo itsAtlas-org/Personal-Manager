@@ -150,18 +150,16 @@ describe("SidebarNav", () => {
     rightClick(screen.getByRole("button", { name: "Documents" }));
     const menu = screen.getByRole("menu", { name: "Documents tab" });
     for (const name of ["Move up", "Move down"]) {
-      expect((within(menu).getByRole("menuitem", { name }) as HTMLButtonElement).disabled).toBe(
-        true,
+      expect(within(menu).getByRole("menuitem", { name }).getAttribute("aria-disabled")).toBe(
+        "true",
       );
     }
     // A greyed item with no word on why reads as broken: the menu says what it waits for.
     expect(
-      (
-        within(menu).getByRole("menuitem", {
-          name: navMovesBlocked(false, false)!,
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
+      within(menu)
+        .getByRole("menuitem", { name: navMovesBlocked(false, false)! })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
   });
 
   it("moves a tab a step from its menu, and gives it the keyboard focus back", async () => {
@@ -189,8 +187,8 @@ describe("SidebarNav", () => {
 
     rightClick(screen.getByRole("button", { name: "Focus" }));
     const top = screen.getByRole("menu", { name: "Focus tab" });
-    const up = within(top).getByRole("menuitem", { name: "Move up" }) as HTMLButtonElement;
-    expect(up.disabled).toBe(true);
+    const up = within(top).getByRole("menuitem", { name: "Move up" });
+    expect(up.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("hides the learning tools together", () => {

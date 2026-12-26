@@ -381,6 +381,16 @@ describe("RichNoteEditor", () => {
       expect(table.onChange).not.toHaveBeenCalled();
     });
 
+    it("leaves on Escape then Shift+Tab as WebKitGTK reports it", () => {
+      const { container, onChange, caretAfter } = mount(". one\n  . two");
+      const pm = container.querySelector(".ProseMirror")!;
+      caretAfter("two");
+      key(pm, "Escape");
+      // The keyCode is what ProseMirror's keymap goes by when the key has no name.
+      expect(key(pm, "Unidentified", { code: "Tab", keyCode: 9, shiftKey: true })).toBe(true);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
     it("forgets the Escape on any other key, and when the note loses focus", () => {
       const { container, caretAfter } = mount(". one\n. two");
       const pm = container.querySelector(".ProseMirror")!;
