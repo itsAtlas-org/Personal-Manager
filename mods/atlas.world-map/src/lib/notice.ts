@@ -4,6 +4,7 @@
 // The one line under the map: what the person should know first about what they see, and the button that
 // helps. Never more than one, however much went wrong.
 
+import { isInside } from "../map/view";
 import { CODE, DEEPEST_ZOOM, type Area, type PmError } from "./pm";
 import { hasSource, isUndecided, type MapState } from "./store";
 
@@ -11,6 +12,10 @@ export interface Notice {
   text: string;
   /** What the button does: ask again, open PM's window, or open it on the part in view. */
   action?: { does: "retry" | "window" | "area"; label: string };
+  /** It says that part of the map isn't there. */
+  isAbsentPart?: true;
+  /** The list of people says it too, where that is open. */
+  isInList?: true;
 }
 
 const RETRY = { does: "retry", label: "Try again" } as const;
@@ -18,11 +23,9 @@ const WINDOW = { does: "window", label: "Map data" } as const;
 
 /** The areas in this state that the middle of the map is in. */
 function areasHere({ status, view: { lng, lat } }: MapState, state: Area["state"]): Area[] {
-  return (status?.areas ?? []).filter(({ state: its, bounds: [w, s, e, n] }) => {
-    // An area across the 180 degree line has its west side east of its east side.
-    const isBetween = w <= e ? lng >= w && lng <= e : lng >= w || lng <= e;
-    return its === state && isBetween && lat >= s && lat <= n;
-  });
+  return (status?.areas ?? []).filter(
+    (area) => area.state === state && isInside(area.bounds, lng, lat),
+  );
 }
 
 /** There is an area here, all of it on this computer, but not as close as the map now is. */
@@ -40,52 +43,102 @@ function isLostHere(state: MapState): boolean {
   );
 }
 
-/** What stops the map whichever call met it. */
-function blocked(problem: PmError): Notice | null {
+const ABOUT = {
+  map: { show: "show map data", use: "use map data" },
+  people: { show: "show people on the map", use: "see where people live" },
+};
+
+/** What stops the map, or the people on it, whichever call met it. */
+function blocked(problem: PmError, about: keyof typeof ABOUT): Notice | null {
   if (problem.gone) {
     return { text: "World Map lost its connection to PM. Close this tab and open it again." };
   }
   if (problem.code === CODE.unknownCall) {
-    return { text: "This version of PM can't show map data. Update PM, then open this tab again." };
+    return {
+      text: `This version of PM can't ${ABOUT[about].show}. Update PM, then open this tab again.`,
+    };
   }
   if (problem.code === CODE.permissionOff) {
     return {
-      text: "World Map isn't allowed to use map data. You can allow it in PM's Mods tab.",
+      text: `World Map isn't allowed to ${ABOUT[about].use}. You can allow it in PM's Mods tab.`,
       action: RETRY,
     };
   }
   return null;
 }
 
-export function noticeFor(state: MapState): Notice | null {
-  const { status, statusProblem, windowProblem, drawProblem, missing } = state;
+/** Why nobody is on the map while people are shown; null when somebody is, or PM couldn't say. */
+export function whyNobody({ showPeople, spots, hidden, peopleProblem }: MapState): string | null {
+  if (!showPeople || peopleProblem) return null;
+  if (!spots) return "Looking up where people are…";
+  if (spots.length === 0) return "Nobody in PM's People tab has an address yet.";
+  const shown = spots.filter(({ group }) => !hidden.includes(group));
+  if (shown.length === 0) return "Nobody has a place of the kinds you chose.";
+  if (shown.every(({ position }) => position === null)) {
+    return "PM couldn't put any of the addresses on the map yet.";
+  }
+  return null;
+}
+
+export function noticeFor(state: MapState, isListOpen: boolean): Notice | null {
+  const map = aboutMap(state);
+  const nobody = whyNobody(state);
+  // Without the list this line alone says it, and that matters more than a part of the map that isn't there.
+  const isFirst = map === null || (!isListOpen && map.isAbsentPart === true);
+  return nobody !== null && isFirst ? { text: nobody, isInList: true } : map;
+}
+
+function aboutMap(state: MapState): Notice | null {
+  const { status, statusProblem, windowProblem, peopleProblem, drawProblem, missing } = state;
   if (statusProblem) {
     return (
-      blocked(statusProblem) ?? { text: "PM couldn't say what map data you have.", action: RETRY }
+      blocked(statusProblem, "map") ?? {
+        text: "PM couldn't say what map data you have.",
+        action: RETRY,
+      }
     );
   }
   if (windowProblem) {
+    const { window, error } = windowProblem;
+    if (window === "person") {
+      return (
+        blocked(error, "people") ?? { text: "PM couldn't open its People tab. Try once more." }
+      );
+    }
     // A mod can't open the window again and again: for ten seconds after it was closed, PM says no.
     const text =
-      windowProblem.code === CODE.tooFast
+      error.code === CODE.tooFast
         ? "PM can't open its Map data window again so soon after it was closed. Try once more in a few seconds."
         : "PM couldn't open its Map data window. Try once more.";
-    return blocked(windowProblem) ?? { text };
+    return blocked(error, "map") ?? { text };
+  }
+  if (peopleProblem) {
+    return (
+      blocked(peopleProblem, "people") ?? {
+        text: "PM couldn't say where people are.",
+        action: RETRY,
+      }
+    );
   }
   if (!status) return null;
   if (missing.failed) {
     return (
-      (drawProblem && blocked(drawProblem)) ?? {
+      (drawProblem && blocked(drawProblem, "map")) ?? {
         text: "Part of the map didn't load.",
         action: RETRY,
       }
     );
   }
   if (missing.held) {
-    return {
-      text: "Streets aren't streamed while people are shown, so no one learns whose street you're looking at.",
-      action: WINDOW,
-    };
+    return state.showPeople
+      ? {
+          text: "Streets aren't streamed while people are shown, so no one learns whose street you're looking at.",
+          action: WINDOW,
+        }
+      : {
+          text: "PM still holds streets back, because people were shown. If trying again is no use, open this tab again.",
+          action: RETRY,
+        };
   }
   if (missing.unavailable !== "none") {
     if (isUndecided(status) && !state.hasPieces) {
@@ -95,13 +148,18 @@ export function noticeFor(state: MapState): Notice | null {
         : null;
     }
     if (areasHere(state, "downloading").length > 0) {
-      return { text: "This part is still being downloaded.", action: WINDOW };
+      return {
+        text: "This part is still being downloaded.",
+        action: WINDOW,
+        isAbsentPart: true,
+      };
     }
     const hasOnlyLost = !isUndecided(status) && !hasSource(status);
     if (hasOnlyLost || isLostHere(state)) {
       return {
         text: "PM can't find the map data you downloaded. If you keep it on a drive, connect the drive.",
         action: WINDOW,
+        isAbsentPart: true,
       };
     }
     let text = "Some of this part isn't on your computer.";
@@ -110,7 +168,7 @@ export function noticeFor(state: MapState): Notice | null {
         ? "Closer detail of this part isn't on your computer."
         : "This part isn't on your computer.";
     }
-    return { text, action: { does: "area", label: "Get this part" } };
+    return { text, action: { does: "area", label: "Get this part" }, isAbsentPart: true };
   }
   return null;
 }

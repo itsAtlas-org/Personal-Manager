@@ -18,7 +18,7 @@ import manifest from "../manifest.json";
 import { boot } from "./frame/boot";
 import { connectPm } from "./lib/pm";
 import { VIEW_SAVE_MS } from "./lib/store";
-import { area, fakeDrawing, memoryPm, status, type MemoryPm } from "./testing";
+import { area, fakeDrawing, memoryPm, place, status, type MemoryPm } from "./testing";
 
 // ---- what PM says ---------------------------------------------------------------------------------
 
@@ -44,7 +44,7 @@ const RAW = import.meta.glob("./**/*.{ts,tsx}", {
 
 /** The page's own sources without their comment lines: prose that names a call is not a use of it. */
 const CODE = Object.entries(RAW)
-  .filter(([path]) => !/\.test\.tsx?$/.test(path) && path !== "./testing.ts")
+  .filter(([path]) => !/\.test\.tsx?$/.test(path) && !path.startsWith("./testing"))
   .map(([, text]) =>
     text
       .split("\n")
@@ -53,11 +53,13 @@ const CODE = Object.entries(RAW)
   )
   .join("\n");
 const named = [...ROWS.keys()].filter((name) => CODE.includes(`"${name}"`)).sort();
-const EVENTS = ["grants.changed", "lifecycle.suspend", "map.changed", "theme.changed"];
+const EVENTS = [
+  ...["grants.changed", "lifecycle.suspend", "map.changed", "people.changed", "theme.changed"],
+];
 
 // ---- what the page does ---------------------------------------------------------------------------
 
-/** Every call of a run through the whole page: the first choice, the map, an area, a move, a switch. */
+/** Every call of a run through the whole page: the first choice, the map, an area, a move, a switch, somebody. */
 let run: MemoryPm;
 
 beforeAll(async () => {
@@ -96,7 +98,15 @@ beforeAll(async () => {
     void desk.want({ z: 0, x: 0, y: 0 }, new AbortController().signal);
     events.moved(drawing.view, false);
   }, VIEW_SAVE_MS + 50);
-  await doing(() => fireEvent.click(screen.getByRole("switch")));
+  const flip = (name: string) => doing(() => fireEvent.click(screen.getByRole("switch", { name })));
+  await flip("Show downloaded areas");
+  run.answer("people.places", { places: [place()], next: null });
+  run.answer("ui.openPerson", { opened: true });
+  await flip("Show people");
+  await doing(() => fireEvent.click(screen.getByRole("button", { name: /Wren Alder/ })));
+  await doing(() => fireEvent.click(screen.getByRole("button", { name: "Open in People" })));
+  run.answer("people.done", { done: true });
+  await flip("Show people");
   act(() => void window.dispatchEvent(new Event("pagehide")));
   connectPm(null);
 });
@@ -108,10 +118,11 @@ const keysOf = (method: string): string[] =>
 // ---- the tests ------------------------------------------------------------------------------------
 
 describe("what the page does is covered by what the manifest asks for", () => {
-  it("the calls the source names are the calls a run makes, and these six", () => {
+  it("the calls the source names are the calls a run makes, and these nine", () => {
     const calls = [
-      ...["map.status", "map.tile", "storage.get", "storage.set", "theme.get"],
-      "ui.openMapData",
+      ...["map.status", "map.tile", "people.done", "people.places"],
+      ...["storage.get", "storage.set", "theme.get"],
+      ...["ui.openMapData", "ui.openPerson"],
     ];
     expect(named).toEqual([...calls, ...EVENTS].sort());
     expect(run.methods().sort()).toEqual(calls);
@@ -123,9 +134,10 @@ describe("what the page does is covered by what the manifest asks for", () => {
     expect(written).toHaveLength(CODE.split(/\bhost\.call\(/).length - 1);
   });
 
-  it("asks for storage, a tab and map data, and nothing else", () => {
+  it("asks for storage, a tab, map data and people's places, and nothing else", () => {
     const declared = manifest.permissions.map((p) => p.id).sort();
-    expect(declared).toEqual(["map.tiles", "storage", "ui.tab"]);
+    expect(declared).toEqual(["map.tiles", "people.places", "storage", "ui.tab"]);
+    // It sees where people live, so there is no way to anyone else among these: check-mods holds it to that too.
     const needed = new Set<string | null>([
       "ui.tab", // the tab itself, not a call
       ...named.map((name) => ROWS.get(name) ?? null),
@@ -172,13 +184,15 @@ describe("the help", () => {
     expect(anchors).toHaveLength(CODE.split("data-help").length - 1);
   });
 
-  it("says who made the map, with a link to each", () => {
+  it("says who made the map and the lists of places, with a link to each", () => {
     const body = help.find((h) => h.id === "world-map-credit")?.body ?? "";
     for (const [name, link] of [
       ["OpenFreeMap", "https://openfreemap.org"],
       ["OpenMapTiles", "https://openmaptiles.org"],
       ["OpenStreetMap", "https://www.openstreetmap.org/copyright"],
       ["Natural Earth", "https://www.naturalearthdata.com"],
+      ["GeoNames", "https://www.geonames.org"],
+      ["Creative Commons Attribution 4.0", "https://creativecommons.org/licenses/by/4.0/"],
     ]) {
       expect(body).toContain(name);
       expect(body).toContain(link);

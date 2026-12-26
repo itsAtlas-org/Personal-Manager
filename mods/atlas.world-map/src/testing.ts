@@ -22,7 +22,8 @@ import {
 import type { FakeMapData } from "../../../src/kit/fakeMapData";
 import { FakeClock, fakePm, type FakePm, type Handler } from "../../../src/kit/fakePm";
 import { MAP_CALL } from "../../../src/kit/mapData";
-import { connectPm, type Area, type MapStatus } from "./lib/pm";
+import type { Spot } from "./lib/people";
+import { connectPm, type Area, type Bounds, type MapStatus, type Place } from "./lib/pm";
 import type { EngineOptions, MapEngine, StartEngine } from "./map/engine";
 import type { Scene } from "./map/style";
 import type { Clock } from "./map/tiles";
@@ -95,6 +96,28 @@ export const area = (over: Partial<Area> = {}): Area => ({
   maxZoom: 14,
   state: "ready",
   bytes: 5_000_000,
+  ...over,
+});
+
+/** Somebody's place in Larkhaven, as PM answers it. */
+export const place = (over: Partial<Place> = {}): Place => ({
+  person: "p1",
+  name: "Wren Alder",
+  id: "a1",
+  kind: "address",
+  label: "Home",
+  text: "3 Gull Steps, Larkhaven",
+  since: null,
+  position: { lat: 35, lon: -30, precision: "building" },
+  needs: null,
+  ...over,
+});
+
+/** The same, as the page holds it. */
+export const spot = (over: Partial<Spot> = {}): Spot => ({
+  ...place(),
+  n: 1,
+  group: "home",
   ...over,
 });
 
@@ -221,10 +244,14 @@ export interface FakeDrawing {
   now(): Scene | undefined;
   /** Everything else it was told, in order. */
   told: string[];
+  /** Where it was told to go, first to last. */
+  went: { lng: number; lat: number; zoom: number }[];
   /** The next start throws, as it does without WebGL 2. */
   isBroken: boolean;
   /** Where the map is. */
   view: View;
+  /** The part of the world in view. */
+  inView: Bounds;
   /** That is as far away as it goes. */
   isFurthest: boolean;
 }
@@ -234,8 +261,10 @@ export function fakeDrawing(): FakeDrawing {
   const drawing: FakeDrawing = {
     scenes: [],
     told: [],
+    went: [],
     isBroken: false,
     view: { lng: -30, lat: 35, zoom: 12, bearing: 0 },
+    inView: [-30.1, 34.9, -29.9, 35.1],
     isFurthest: false,
     now: () => drawing.scenes[drawing.scenes.length - 1],
     options() {
@@ -251,12 +280,20 @@ export function fakeDrawing(): FakeDrawing {
       options.container.append(picture);
       drawing.told.push("start");
       drawing.scenes.push(options.scene);
+      options.events.stepped(Math.floor(options.view.zoom));
       const engine: MapEngine = {
         show: (scene) => void drawing.scenes.push(scene),
-        bounds: () => [-30.1, 34.9, -29.9, 35.1],
+        bounds: () => drawing.inView,
         zoom: (step) => void drawing.told.push(step === 1 ? "closer" : "further"),
         faceNorth: () => void drawing.told.push("north"),
+        goTo: (place) => void drawing.went.push(place),
         isFurthest: () => drawing.isFurthest,
+        stop: () => void drawing.told.push("stop"),
+        backTo: (zoom) => {
+          drawing.told.push(`back to ${zoom}`);
+          drawing.view = { ...drawing.view, zoom };
+          options.events.moved(drawing.view, false);
+        },
         focus: () => picture.focus(),
         reload: () => void drawing.told.push("reload"),
         destroy: () => {

@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Where the keyboard goes when what it was on goes away: to the map, instead of to nothing.
+// Where the keyboard goes: to what the person has just opened, and to the map, instead of to nothing, when
+// what it was on goes away.
 
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import type { MapEngine } from "../map/engine";
 
 type Engine = () => MapEngine | null;
@@ -23,6 +24,38 @@ export function giveKeyboard(engine: Engine): void {
     if (document.activeElement === document.body) engine()?.focus();
   };
   window.addEventListener("focus", onBack, { once: true });
+}
+
+/** The keyboard is to go to what opens next. The press that opens it makes the wish, and what opens takes it,
+ *  once: the same thing coming back by itself later leaves the keyboard where it is. */
+export interface Wish {
+  make(): void;
+  /** Whether there was one. There is none after this. */
+  take(): boolean;
+}
+
+export function useWish(): Wish {
+  const isMade = useRef(false);
+  return useMemo(
+    () => ({
+      make() {
+        isMade.current = true;
+      },
+      take() {
+        const was = isMade.current;
+        isMade.current = false;
+        return was;
+      },
+    }),
+    [],
+  );
+}
+
+/** Give `part` the keyboard when that is wished for, also when it is open already. */
+export function useWished(wish: Wish, part: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    if (wish.take()) part.current?.focus({ preventScroll: true });
+  });
 }
 
 /** Buttons that come and go. When they go with the keyboard on one of them, the map gets it. */
