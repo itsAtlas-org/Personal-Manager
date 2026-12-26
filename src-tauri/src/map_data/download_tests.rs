@@ -14,7 +14,9 @@ use super::super::source::Arrived;
 use super::super::testing::{
     an_area, cut_off, gz, serve, sheet, site, square_of, write_area, SHEET_URL, TOWN,
 };
-use super::super::{Fetched, GLANCE, PATIENT};
+use super::super::Fetched;
+#[cfg(unix)]
+use super::super::{GLANCE, PATIENT};
 use super::*;
 use crate::mods::netfetch::fake::{reply, ScriptedHops, Seen};
 use crate::mods::netfetch::{FetchError, HopReply};
