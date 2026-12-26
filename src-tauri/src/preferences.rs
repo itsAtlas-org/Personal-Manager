@@ -27,9 +27,11 @@
 
 use rusqlite::{params, Connection, Row};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use crate::error::{Error, Result};
 use crate::openrouter::{background_user_message, ChatMessage};
+use crate::reply_shape::{list_of, object, ReplyShape};
 
 /// The three preference scopes (the `scope` CHECK domain).
 pub const SCOPE_GLOBAL: &str = "global";
@@ -524,17 +526,23 @@ fn clean_opt(s: Option<&str>, max: usize) -> Option<String> {
 /// model may restate one anyway, which is what [`near_duplicate_exists`] is for — but asking first
 /// catches the rewordings too different for token overlap to see ("has completed second year of
 /// degree" vs "has just finished second year of Computer Science degree").
+///
+/// `shape` is [`distill_shape`] for an import, and `None` for the one-time migration. A local model
+/// held to a list can't say it has lost the text: it answers `[]`, which reads as "nothing in there"
+/// (measured, 6 of 6 with only the prompt's last line left, where the same model unheld asked for the
+/// text). An import can be pasted again. The migration stamps its flag and never runs again.
 pub async fn distill_blob(
     app: &tauri::AppHandle,
     plan: &crate::llm_gateway::Plan,
     blob: &str,
     existing: &[String],
+    shape: Option<&ReplyShape>,
 ) -> Result<Vec<DraftPreference>> {
     let messages = distill_messages(blob, existing);
     let crate::llm_gateway::LlmOutcome {
         completion: c,
         meta,
-    } = crate::llm_gateway::complete(app, plan, &messages, false).await?;
+    } = crate::llm_gateway::complete(app, plan, &messages, false, shape).await?;
     log_billed(app, plan, &c, &meta);
     // This one must not degrade quietly. Its caller — `commands::prefs::migrate_preferences_once` —
     // stamps `MIGRATED_FLAG_KEY` in the same transaction as the records it inserts, and that flag is
@@ -631,6 +639,18 @@ fn distill_messages(blob: &str, existing: &[String]) -> Vec<ChatMessage> {
     ]
 }
 
+/// The reply [`distill_messages`] asks for.
+pub fn distill_shape() -> ReplyShape {
+    ReplyShape {
+        name: "profile_preferences",
+        schema: list_of(object(&[
+            ("scope", json!({ "enum": [SCOPE_GLOBAL, SCOPE_CONTEXT] })),
+            ("condition", json!({ "type": ["string", "null"] })),
+            ("value", json!({ "type": "string" })),
+        ])),
+    }
+}
+
 /// The default seed confidence for a distilled (inferred) record.
 pub fn inferred_seed_confidence() -> f64 {
     INFERRED_SEED_CONFIDENCE
@@ -653,7 +673,7 @@ pub async fn parse_statement(
     let crate::llm_gateway::LlmOutcome {
         completion: c,
         meta,
-    } = crate::llm_gateway::complete(app, plan, &messages, false).await?;
+    } = crate::llm_gateway::complete(app, plan, &messages, false, Some(&statement_shape())).await?;
     log_billed(app, plan, &c, &meta);
     // A cut-off or blank reply is the MODEL's failure — saying "try rephrasing" for it blames the
     // user's sentence for something no rephrasing can fix.
@@ -700,7 +720,37 @@ fn parse_messages(text: &str, project_names: &[String]) -> Vec<ChatMessage> {
     ]
 }
 
+/// One record as both prompts that may name a project ask for it: [`parse_messages`] for one,
+/// [`render_chat_extract_request`] for a list.
+fn record_schema() -> serde_json::Value {
+    object(&[
+        (
+            "scope",
+            json!({ "enum": [SCOPE_GLOBAL, SCOPE_PROJECT, SCOPE_CONTEXT] }),
+        ),
+        ("project", json!({ "type": ["string", "null"] })),
+        ("condition", json!({ "type": ["string", "null"] })),
+        ("value", json!({ "type": "string" })),
+    ])
+}
+
+/// The reply [`parse_messages`] asks for.
+fn statement_shape() -> ReplyShape {
+    ReplyShape {
+        name: "preference",
+        schema: record_schema(),
+    }
+}
+
 // --- chat extraction (card 7F) ----------------------------------------------
+
+/// The reply [`render_chat_extract_request`] asks for. An empty list is the common answer.
+pub fn chat_extract_shape() -> ReplyShape {
+    ReplyShape {
+        name: "chat_preferences",
+        schema: list_of(record_schema()),
+    }
+}
 
 /// Build the background request that pulls EXPLICIT stated preferences out of a batch of the user's
 /// chat messages. Unlike [`parse_messages`] (one sentence the user deliberately submitted as a
@@ -812,8 +862,8 @@ fn validate_raw(raw: RawPref, allow_project: bool) -> Option<DraftPreference> {
 /// which extracts these fields in its own classification call, so it doesn't re-parse via
 /// [`parse_statement`]). `value` is required (empty ⇒ `None`); `scope` is coerced into the CHECK domain;
 /// a project scope keeps the project NAME for the caller to resolve to an entity; a context scope keeps
-/// its condition. When `allow_project` is false a `project` scope collapses to `global` (the blob
-/// distillation has no entity to resolve against).
+/// its condition, and any other scope that comes with one is a context scope. When `allow_project` is
+/// false a `project` scope collapses to `global` (the blob distillation has no entity to resolve against).
 pub fn draft_from_fields(
     scope: Option<&str>,
     project: Option<&str>,
@@ -826,16 +876,16 @@ pub fn draft_from_fields(
         return None;
     }
     let value: String = value.chars().take(MAX_VALUE_CHARS).collect();
+    let condition = clean_opt(condition, MAX_CONDITION_CHARS);
     let scope = match scope.map(str::trim) {
         Some(SCOPE_PROJECT) if allow_project => SCOPE_PROJECT,
         Some(SCOPE_CONTEXT) => SCOPE_CONTEXT,
+        // A small model often names a condition and still says "global". The condition is the more
+        // telling of the two: without it, "short answers at work" would apply everywhere.
+        _ if condition.is_some() => SCOPE_CONTEXT,
         _ => SCOPE_GLOBAL,
     };
-    let condition = if scope == SCOPE_CONTEXT {
-        clean_opt(condition, MAX_CONDITION_CHARS)
-    } else {
-        None
-    };
+    let condition = condition.filter(|_| scope == SCOPE_CONTEXT);
     let project_name = if scope == SCOPE_PROJECT {
         project
             .map(str::trim)
@@ -1373,9 +1423,55 @@ mod tests {
         assert!(!none[1].content.contains("Already on record"));
     }
 
+    /// "Short answers at work" is not a rule for everywhere, whatever scope the model put on it.
+    #[test]
+    fn a_condition_makes_a_rule_conditional_whatever_its_scope_says() {
+        let of = |scope, condition| {
+            let d =
+                draft_from_fields(scope, Some("Atlas"), condition, "short answers", true).unwrap();
+            (d.scope, d.condition, d.project_name)
+        };
+        let at_work = (SCOPE_CONTEXT.to_string(), Some("at work".to_string()), None);
+        assert_eq!(of(Some("global"), Some(" at work ")), at_work);
+        assert_eq!(of(None, Some("at work")), at_work);
+        assert_eq!(of(Some("context"), Some("at work")), at_work);
+        // No condition, or a blank one: it applies everywhere.
+        let everywhere = (SCOPE_GLOBAL.to_string(), None, None);
+        assert_eq!(of(Some("global"), None), everywhere);
+        assert_eq!(of(Some("global"), Some("  ")), everywhere);
+        // A project's rule stays the project's.
+        let atlas = (SCOPE_PROJECT.to_string(), None, Some("Atlas".to_string()));
+        assert_eq!(of(Some("project"), Some("at work")), atlas);
+    }
+
+    /// The shapes a local model is held to are the ones the prompts spell out, each reads back through
+    /// its own parser, and an empty list is an answer to both that ask for one.
+    #[test]
+    fn the_reply_shapes_are_the_ones_the_prompts_ask_for() {
+        use crate::reply_shape::check::{assert_fits, assert_follows_the_prompt};
+        assert_follows_the_prompt(&distill_shape(), &distill_messages("p", &[]));
+        assert_follows_the_prompt(&statement_shape(), &parse_messages("s", &[]));
+        let chat = render_chat_extract_request(&["m".to_string()], &[]);
+        assert_follows_the_prompt(&chat_extract_shape(), &chat);
+
+        let profile = r#"[{"scope":"global","condition":null,"value":"files invoices under Finances"},
+            {"scope":"context","condition":"during work hours","value":"terse"}]"#;
+        assert_fits(&distill_shape(), profile);
+        assert_eq!(parse_pref_array(profile).unwrap().len(), 2);
+
+        let stated = r#"[{"scope":"global","project":null,"condition":null,"value":"Use DD-MM-YYYY dates"},
+            {"scope":"project","project":"Atlas","condition":null,"value":"Keep replies terse"}]"#;
+        assert_fits(&chat_extract_shape(), stated);
+        assert_eq!(parse_chat_preferences(stated).unwrap().len(), 2);
+
+        assert_fits(&distill_shape(), "[]");
+        assert_fits(&chat_extract_shape(), "[]");
+    }
+
     #[test]
     fn parse_pref_object_handles_project_and_garbage() {
         let obj = "{\"scope\":\"project\",\"project\":\"PM\",\"condition\":null,\"value\":\"high importance\"}";
+        crate::reply_shape::check::assert_fits(&statement_shape(), obj);
         let d = parse_pref_object(obj).unwrap();
         assert_eq!(d.scope, SCOPE_PROJECT);
         assert_eq!(d.project_name.as_deref(), Some("PM"));

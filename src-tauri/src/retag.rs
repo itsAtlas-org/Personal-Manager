@@ -33,9 +33,11 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use crate::error::Result;
 use crate::openrouter::{background_user_message, ChatMessage};
+use crate::reply_shape::{list_of, object, ReplyShape};
 
 /// How many document titles the vocabulary call sees. The point is a store-wide view, so this wants
 /// to be large; it is bounded because the titles ride in one message and a 20k-document library
@@ -192,6 +194,27 @@ pub fn vocabulary_messages(titles: &[&str], max: usize) -> Vec<ChatMessage> {
              fit several of these titles.",
         ),
     ]
+}
+
+/// The reply [`vocabulary_messages`] asks for.
+pub fn vocabulary_shape() -> ReplyShape {
+    ReplyShape {
+        name: "tag_vocabulary",
+        schema: object(&[("tags", list_of(json!({ "type": "string" })))]),
+    }
+}
+
+/// The reply [`assign_messages`] asks for. The tags are any text, not the vocabulary: those are the
+/// person's own words, and [`parse_assignments`] drops what isn't among them.
+pub fn assign_shape() -> ReplyShape {
+    let entry = object(&[
+        ("index", json!({ "type": "integer" })),
+        ("tags", list_of(json!({ "type": "string" }))),
+    ]);
+    ReplyShape {
+        name: "tag_assignments",
+        schema: object(&[("assignments", list_of(entry))]),
+    }
 }
 
 /// Pass 2: label a batch of documents from the fixed vocabulary.
@@ -474,6 +497,32 @@ mod tests {
             body: HOSTILE,
         }];
         assert_guard_closes(&assign_messages(&docs, &["invoice".to_string()]));
+    }
+
+    /// The shapes a local model is held to are the ones the prompts spell out, and each reads back.
+    #[test]
+    fn the_reply_shapes_are_the_ones_the_prompts_ask_for() {
+        use crate::reply_shape::check::{assert_fits, assert_follows_the_prompt};
+        assert_follows_the_prompt(&vocabulary_shape(), &vocabulary_messages(&["t"], 5));
+        let docs = [RetagInput {
+            title: "Notes",
+            body: "b",
+        }];
+        let vocab = vec!["invoice".to_string()];
+        assert_follows_the_prompt(&assign_shape(), &assign_messages(&docs, &vocab));
+
+        let tags = r#"{"tags": ["invoice", "tax"]}"#;
+        assert_fits(&vocabulary_shape(), tags);
+        assert_eq!(parse_vocabulary(tags, VOCAB_FLOOR).len(), 2);
+        let assigned =
+            r#"{"assignments": [{"index": 1, "tags": ["invoice"]}, {"index": 2, "tags": []}]}"#;
+        assert_fits(&assign_shape(), assigned);
+        assert_eq!(
+            parse_assignments(assigned, 2, &vocab),
+            [Some(vocab.clone()), Some(vec![])]
+        );
+        assert_fits(&vocabulary_shape(), r#"{"tags": []}"#);
+        assert_fits(&assign_shape(), r#"{"assignments": []}"#);
     }
 
     #[test]

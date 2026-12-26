@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.248.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "If you run your models in a recent Ollama, PM now holds them to the form of answer it needs when it files documents, suggests tags, picks up preferences or estimates a project. A small model's answer is less often thrown away because PM couldn't read it.",
+      'A preference you state for one situation, such as "short answers at work", is no longer sometimes saved as applying everywhere.',
+      "Importing AI memory keeps the text you pasted when it finds nothing new in it.",
+    ],
+  },
+  {
     version: "3.247.0-alpha",
     date: "2026-12-26",
     highlights: [

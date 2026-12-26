@@ -179,6 +179,8 @@ mod projects;
 mod python_fetch;
 mod region;
 mod registry;
+// The JSON a background reply must be, for a local server that can hold a model to it (#787).
+mod reply_shape;
 mod residency;
 mod retag;
 mod retrieval;

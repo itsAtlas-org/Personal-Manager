@@ -43,8 +43,9 @@ async fn migrate_preferences_once(app: AppHandle) -> Result<()> {
     };
 
     // A one-shot migration of the legacy blob: nothing else has written records yet, so there is
-    // nothing to tell the distiller not to restate.
-    let drafts = preferences::distill_blob(&app, &plan, &blob, &[]).await?;
+    // nothing to tell the distiller not to restate. No shape, because the flag below is stamped over
+    // whatever list comes back (see `distill_blob`).
+    let drafts = preferences::distill_blob(&app, &plan, &blob, &[], None).await?;
 
     let state = app.state::<AppState>();
     let conn = state.conn()?;
@@ -225,7 +226,8 @@ async fn import_memory(app: AppHandle, text: String) -> Result<usize> {
         let conn = state.conn()?;
         preferences::all_preference_values(&conn)?
     };
-    let drafts = preferences::distill_blob(&app, &plan, &text, &known).await?;
+    let shape = preferences::distill_shape();
+    let drafts = preferences::distill_blob(&app, &plan, &text, &known, Some(&shape)).await?;
 
     let state = app.state::<AppState>();
     let conn = state.conn()?;

@@ -275,10 +275,13 @@ pub(crate) async fn extract_for_session(app: &AppHandle, conversation_id: i64) -
     }
 
     // 3. Extract (async, no lock held). A model/parse failure propagates so the cursor is NOT advanced
-    //    and the turns are retried next time.
+    //    and the turns are retried next time. One case it no longer catches: a model held to the shape
+    //    that has lost the text answers `[]`, where unheld it answered in prose. That takes a window
+    //    smaller than the span was cut to, which only an unproven one can be, so the shape stays.
     let messages = preferences::render_chat_extract_request(&user_turns, &project_names);
+    let shape = preferences::chat_extract_shape();
     let crate::llm_gateway::LlmOutcome { completion, meta } =
-        crate::llm_gateway::complete(app, &route, &messages, false).await?;
+        crate::llm_gateway::complete(app, &route, &messages, false, Some(&shape)).await?;
     // The comment above has always claimed a parse failure keeps the cursor put. Only the CALL
     // error did: `parse_chat_preferences` never fails — it is deliberately defensive, so an
     // unreadable reply became an empty Vec, and `persist_extraction` advanced the cursor over those

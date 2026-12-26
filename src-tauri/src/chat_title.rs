@@ -181,7 +181,7 @@ pub(crate) async fn generate_title(app: &AppHandle, conversation_id: i64) -> Res
     // 3. Name the conversation (async, no lock held).
     let messages = render_title_request(&segment);
     let crate::llm_gateway::LlmOutcome { completion, meta } =
-        crate::llm_gateway::complete(app, &route, &messages, false).await?;
+        crate::llm_gateway::complete(app, &route, &messages, false, None).await?;
     // `apply_title` is guarded on `pending`, so a title that lands is the one this conversation
     // keeps — a name cut off mid-word would stick until the user renamed it by hand. The rejected
     // call was still billed, so its spend is logged before bailing (the success path logs inside

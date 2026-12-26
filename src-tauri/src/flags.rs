@@ -64,6 +64,7 @@ use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use chrono_tz::Tz;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use tauri::{AppHandle, Manager};
 
 use crate::calendar::{self, CalendarEvent};
@@ -72,6 +73,7 @@ use crate::milestones;
 use crate::openrouter::{background_user_message, ChatMessage};
 use crate::preferences::{self, DraftPreference};
 use crate::projects::{self, ProjectOverview};
+use crate::reply_shape::{object, ReplyShape};
 use crate::retrieval;
 use crate::{clock, db, AppState};
 
@@ -535,6 +537,30 @@ pub fn render_route_request(
              \"condition\": string|null, \"value\": string|null, \"text\": string|null}.",
         ),
     ]
+}
+
+/// The reply [`render_route_request`] asks for. `flag_id` is any whole number: which ids there are is
+/// [`parse_route`]'s to check, and writing them in would put the person's flags in the shape.
+pub fn route_shape() -> ReplyShape {
+    let text = || json!({ "type": ["string", "null"] });
+    ReplyShape {
+        name: "focus_route",
+        schema: object(&[
+            (
+                "kind",
+                json!({ "enum": ["resolve", "prefer", "ask", "edit", "unclear"] }),
+            ),
+            ("flag_id", json!({ "type": ["integer", "null"] })),
+            (
+                "scope",
+                json!({ "enum": ["global", "project", "context", null] }),
+            ),
+            ("project", text()),
+            ("condition", text()),
+            ("value", text()),
+            ("text", text()),
+        ]),
+    }
 }
 
 /// Parse the router's reply into a [`FocusRoute`], defensively (untrusted model JSON). `resolve` keeps
@@ -2775,6 +2801,43 @@ mod tests {
                 flag_id: 9,
                 label: raw_label.into()
             }
+        );
+    }
+
+    /// The shape a local model is held to is the one the prompt spells out, and each kind of answer
+    /// written in it reads back as that kind.
+    #[test]
+    fn the_route_shape_is_the_one_the_prompt_asks_for() {
+        use crate::reply_shape::check;
+        let cands = vec![candidate(7, TYPE_HAPPENING_TODAY, "Standup")];
+        check::assert_follows_the_prompt(&route_shape(), &render_route_request("x", &cands, &[]));
+        let route = |raw: &str| {
+            check::assert_fits(&route_shape(), raw);
+            parse_route(raw, &cands, "x")
+        };
+        assert!(matches!(
+            route(
+                r#"{"kind":"resolve","flag_id":7,"scope":null,"project":null,"condition":null,"value":null,"text":null}"#
+            ),
+            FocusRoute::Resolve { flag_id: 7, .. }
+        ));
+        assert!(matches!(
+            route(
+                r#"{"kind":"prefer","flag_id":null,"scope":"context","project":null,"condition":"in the mornings","value":"remind me later","text":null}"#
+            ),
+            FocusRoute::Prefer { .. }
+        ));
+        assert!(matches!(
+            route(
+                r#"{"kind":"ask","flag_id":null,"scope":null,"project":null,"condition":null,"value":null,"text":"am I ready?"}"#
+            ),
+            FocusRoute::Ask { .. }
+        ));
+        assert_eq!(
+            route(
+                r#"{"kind":"unclear","flag_id":null,"scope":null,"project":null,"condition":null,"value":null,"text":null}"#
+            ),
+            FocusRoute::Unclear
         );
     }
 
