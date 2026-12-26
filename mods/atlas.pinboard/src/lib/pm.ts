@@ -155,6 +155,16 @@ function readMilestone(raw: unknown): Milestone | null {
  *  milestone, in pages, and the project is picked out here: the call takes no filter. */
 export async function listMilestones(project: string): Promise<Milestone[]> {
   const wanted = project.trim().toLowerCase();
+  return readMilestones((m) => m.project_name.trim().toLowerCase() === wanted);
+}
+
+/** One milestone as PM holds it now, whichever project it is under by now; null when PM has none. */
+export async function findMilestone(id: number): Promise<Milestone | null> {
+  const [found] = await readMilestones((m) => m.id === id);
+  return found ?? null;
+}
+
+async function readMilestones(keep: (m: Milestone) => boolean): Promise<Milestone[]> {
   const out: Milestone[] = [];
   let after = 0;
   for (let page = 0; page < MAX_PAGES; page += 1) {
@@ -163,7 +173,7 @@ export async function listMilestones(project: string): Promise<Milestone[]> {
       throw new PmAnswerError("milestones.list");
     for (const raw of reply.milestones) {
       const m = readMilestone(raw);
-      if (m && m.project_name.trim().toLowerCase() === wanted) out.push(m);
+      if (m && keep(m)) out.push(m);
     }
     const next = reply.next;
     if (next === null || next === undefined) return out;
