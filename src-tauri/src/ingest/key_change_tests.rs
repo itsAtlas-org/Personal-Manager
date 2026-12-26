@@ -2667,7 +2667,6 @@ fn a_rollback_that_is_owed_is_not_forgotten_for_another_change() {
             target_location: None,
             instance: None,
             about: None,
-            told_of_old_place: false,
         };
         std::fs::create_dir_all(migrate::backup_dir(&data_dir)).unwrap();
         migrate::write_journal(&data_dir, &journal).unwrap();
@@ -2766,6 +2765,31 @@ fn a_move_that_is_tried_again_never_writes_over_a_vault_somebody_works_in() {
         let theirs: i64 = conn.query_row(sql, [], |r| r.get(0)).unwrap();
         assert_eq!(theirs, i64::from(joined), "{what}");
         assert_eq!(root.join(vault::DB_FILENAME).exists(), joined, "{what}");
+    }
+}
+
+/// A move stopped, its drive doesn't answer, and the vault is moved somewhere else or gets another key instead.
+/// Nothing would speak of the half copy any more, so the person hears where it is.
+#[test]
+fn a_change_that_takes_the_place_of_a_stopped_move_says_what_that_left() {
+    for moves in [false, true] {
+        let mut world = World::new();
+        let to = world.dir.path().join("drive");
+        stop_a_move(&world, &to);
+        // It is in a folder of its own, which the pointer names outside these tests.
+        let pointer = vault::pointer::VaultPointer::new(world.place());
+        vault::pointer::store(&world.data_dir(), &pointer).unwrap();
+        assert_eq!(next_launch_if(&world, &|at| at != to).unwrap(), None);
+        open_again(&mut world);
+        if moves {
+            move_to(&world, &world.dir.path().join("elsewhere")).unwrap();
+        } else {
+            let claim = migrate::claim_vault_change(&world.state).unwrap();
+            drop(apply_under(claim, &world.data_dir(), Change::Key).unwrap());
+        }
+        let told = world.state.vault_notice().unwrap();
+        assert!(told.contains(&*to.to_string_lossy()), "{told}");
+        assert!(to.join(vault::DB_FILENAME).exists());
     }
 }
 

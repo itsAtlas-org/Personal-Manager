@@ -2813,7 +2813,6 @@ mod tests {
                 target_location: None,
                 instance: None,
                 about: None,
-                told_of_old_place: false,
             };
             write_journal(&data_dir, &journal).unwrap();
         };

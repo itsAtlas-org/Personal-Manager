@@ -120,16 +120,23 @@ no vault, and says why in its window, with one way out that deletes nothing eith
 all of this, the folder of a vault outside PM's own is asked once whether it answers, for fifteen seconds at
 most, and nothing touches the vault while it doesn't until Try again has asked (`vault::answers`). Only the
 vault this profile uses has to answer. The other place of a move that stopped, or of a change to another
-vault, is asked in the same way before `vault::recover` looks there. While that one is silent, nothing is
-deleted at either place of a move, its journal is kept, and the vault opens where the pointer leads. The same
-goes for the old place of a move that is done when its folder isn't there: a drive that isn't connected. The
-person is told once that it is still to be cleared, and, if this account goes to another vault or begins an
-empty store meanwhile, that the whole vault may be there (`vault::migrate::forget_a_move`). Where no lock file
-could tell whether somebody has worked in that old vault since, because it was never shared, PM clears it only
-within a week of the move. Later it stays, and PM says so. What a launch and Try again then open is one
-decision (`vault::settings_to_open`), and neither puts anything into a folder a pointer leads to that has no
-vault in it: that can be the empty place of a drive. What can take minutes waits until there is a window to say
-so in, and deleting a backup that is done with keeps nobody waiting at all.
+vault, is asked as well before `vault::recover` looks there, for two seconds at a launch and fifteen from the
+window. While it is silent nothing is deleted at either place of a move, and the vault opens where the pointer
+leads.
+
+**The old place of a move that is done is cleared by the move itself, which has checked every file it copied, or
+by the first launch after it, which looks through the vault that took its place first. Otherwise it is never
+cleared** (`vault::recover::Do::ClearOldPlace`, `LeaveOldPlace`). If it is silent at that launch, or its folder
+isn't there (a drive that isn't connected), or the vault in use isn't surely whole, the person is told where the
+old copy is, and nothing here speaks of it any more. By the time a drive comes back the old copy can be the only
+whole one.
+The unfinished copy of a move that isn't done is the one thing that is waited for while its place is silent:
+the vault never left the old one. If another change or another vault takes that journal's place, the person is
+told what may be left (`vault::migrate::forget_a_move`).
+
+What a launch and Try again then open is one decision (`vault::settings_to_open`), and neither puts anything into
+a folder a pointer leads to that has no vault in it: that can be the empty place of a drive. What can take minutes
+waits until there is a window to say so in, and deleting a backup that is done with keeps nobody waiting at all.
 
 **No backup is deleted until the vault has been opened with its key and holds every file its store names that
 the backup has** (`vault::kept::settle`). An empty file doesn't count as there if the backup has one with

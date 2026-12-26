@@ -96,8 +96,8 @@ pub(crate) fn gives_one(root: &Path) -> bool {
     answers(root, &Looks::default(), WAIT)
 }
 
-/// The same for a launch, about a place that the vault it opens doesn't need: there is no window yet, and the
-/// next launch asks again.
+/// The same for a launch, about a place that the vault it opens doesn't need: there is no window yet. What can't
+/// be settled without that place is asked again from the window, or at the next launch.
 pub(super) fn gives_one_at_once(root: &Path) -> bool {
     answers(root, &Looks::default(), GLANCE)
 }
@@ -252,7 +252,6 @@ mod tests {
             target_location: to.map(Path::to_path_buf),
             instance: None,
             about: None,
-            told_of_old_place: false,
         };
         write_journal(data_dir, &journal).unwrap();
     }

@@ -718,7 +718,6 @@ mod tests {
                     vault_id: meta.vault_id,
                     shared: false,
                 }),
-                told_of_old_place: false,
             },
         )
         .unwrap();

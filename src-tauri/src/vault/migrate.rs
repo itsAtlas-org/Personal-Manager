@@ -154,10 +154,6 @@ pub struct MigrationJournal {
     /// from before the first change until after the backup is deleted.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub about: Option<JournalAbout>,
-    /// Whether the person has heard that the old place of this move, which is done, is still to be cleared.
-    /// They are told once, not at every launch until its drive is back.
-    #[serde(skip_serializing_if = "std::ops::Not::not", default)]
-    pub told_of_old_place: bool,
 }
 
 /// See [`MigrationJournal::about`].
@@ -835,9 +831,9 @@ fn refuse_while_owed(data_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// This profile leaves its vault for another. If a move of it was still to be tidied up, nobody will: the
-/// next launch would find a pointer that leads to neither place, and take the one it moved to for a copy
-/// that was never finished.
+/// This profile leaves its vault for another, or begins another change to it. If a move of it was still to be
+/// tidied up, nobody will: the next launch would find a pointer that leads to neither place, and take the one
+/// it moved to for a copy that was never finished, or find the other change's journal in place of this one.
 ///
 /// Before the pointer changes: it says whether the move was done. What comes back is what the person should
 /// be told: where there is more of the vault, that nothing here speaks of any more.
@@ -852,7 +848,7 @@ pub(crate) fn forget_a_move(data_dir: &Path) -> Result<Option<String>> {
                     aside.display()
                 )
             });
-            let told = aside.or_else(|| an_old_place_that_stays(data_dir, &journal));
+            let told = aside.or_else(|| what_stays_of(data_dir, &journal));
             clear_journal(data_dir)?;
             Ok(told)
         }
@@ -860,18 +856,29 @@ pub(crate) fn forget_a_move(data_dir: &Path) -> Result<Option<String>> {
     }
 }
 
-/// Of a move that was done: a journal of one is only still there if its old place can't be reached, or if the
-/// vault that is in use since has lost its store. The old one may be whole.
-fn an_old_place_that_stays(data_dir: &Path, journal: &MigrationJournal) -> Option<String> {
-    let uses = pointer::load(data_dir).ok().flatten()?;
-    let done = journal.target_location.as_ref() == Some(&uses.vault_root);
-    done.then(|| {
-        format!(
+/// The journal of a move is only still there after a launch if the vault isn't where it was moved to: then the
+/// old place may have the only whole one. Or if the move wasn't done, and the new place didn't answer: then
+/// there may be a part of the vault in it.
+fn what_stays_of(data_dir: &Path, journal: &MigrationJournal) -> Option<String> {
+    let uses = pointer::load(data_dir).ok()?;
+    let uses = uses.map_or(data_dir.to_path_buf(), |uses| uses.vault_root);
+    let target = journal.target_location.as_ref()?;
+    if *target == uses {
+        Some(format!(
             "The folder your vault was in before you moved it, {}, may still have the whole vault, so PM \
              won't clear it any more.",
             journal.from_root.display()
-        )
-    })
+        ))
+    } else if journal.from_root == uses && !target.starts_with(data_dir) {
+        Some(format!(
+            "Moving your vault to {} had stopped half-way, and PM couldn't reach that folder since, so there \
+             may still be a part of the vault in it. PM won't clear it any more: delete it yourself if you \
+             don't need it.",
+            target.display()
+        ))
+    } else {
+        None
+    }
 }
 
 /// A move into PM's own folder that wasn't done left a part of the vault there: the store came first and the
@@ -1022,12 +1029,10 @@ fn convert_in_place(
             vault_id: old_meta.vault_id.clone(),
             shared: crate::lock_session::has_a_lock(state, root),
         }),
-        told_of_old_place: false,
     };
     // What an earlier change left makes way first. It is not this one's to delete.
-    if let Some(told) = kept::settle(data_dir, root, conn)? {
-        state.set_vault_notice(Some(told));
-    }
+    state.add_to_vault_notice(kept::settle(data_dir, root, conn)?);
+    state.add_to_vault_notice(forget_a_move(data_dir)?);
     if let Err(e) = back_up_first(state, conn, data_dir, resolved, &mut journal) {
         // Nothing has changed yet, so there is nothing to put back, and the backup would only be a second
         // copy of the vault on this disk.
@@ -1409,6 +1414,7 @@ fn relocate_and_reopen(
         // A shared vault that somebody took while this PM slept is theirs: nothing is written to it, and
         // the copy they are working on is not what gets moved. Before the journal, so nothing is owed.
         crate::lock_session::check_still_ours(state, from_root)?;
+        state.add_to_vault_notice(forget_a_move(data_dir)?);
         write_journal(
             data_dir,
             &MigrationJournal {
@@ -1422,7 +1428,6 @@ fn relocate_and_reopen(
                     vault_id: new_meta.vault_id.clone(),
                     shared: crate::lock_session::has_a_lock(state, from_root),
                 }),
-                told_of_old_place: false,
             },
         )?;
         // From here until the old place is empty, or the move has failed, the vault there can't be opened by
@@ -1687,7 +1692,7 @@ fn somebody_is_there() -> Error {
 ///
 /// There are files there that the move would write over, and delete if it fails. That goes for what an earlier
 /// move left half-done as well, whatever its marker says: somebody can have worked in it since, or it has the
-/// only store there is by now. Otherwise it goes at the next launch ([`recover`]), and then the move works.
+/// only store there is by now. Otherwise the next launch clears it ([`recover`]) if its drive is there then.
 ///
 /// It is the folder it is in, by another name (a link, another case): copying a file onto itself empties
 /// it. Or there is a lock file, which could keep everybody out of the vault for good once it is there. In
@@ -1839,7 +1844,6 @@ mod tests {
             target_location: None,
             instance: None,
             about: None,
-            told_of_old_place: false,
         };
         write_journal(&data_dir, &journal).unwrap();
         // An older build's. Its backup already gone: that change was done.
@@ -2273,7 +2277,6 @@ mod tests {
                 vault_id: "a-vault".into(),
                 shared: true,
             }),
-            told_of_old_place: true,
         };
         write_journal(dir.path(), &j).unwrap();
         assert_eq!(read_journal(dir.path()).unwrap().as_ref(), Some(&j));
@@ -2285,7 +2288,6 @@ mod tests {
         .unwrap();
         let older = read_journal(dir.path()).unwrap().unwrap();
         assert_eq!((older.stage, older.about), (MigrationStage::Markdown, None));
-        assert!(!older.told_of_old_place);
         clear_journal(dir.path()).unwrap();
         assert!(read_journal(dir.path()).unwrap().is_none());
         // Clearing again is a no-op, not an error.
@@ -2308,7 +2310,6 @@ mod tests {
             target_location: None,
             instance: None,
             about: None,
-            told_of_old_place: false,
         };
         write_journal(data_dir.path(), &j).unwrap();
 
@@ -2465,7 +2466,6 @@ mod tests {
                 target_location: Some(dst.clone()),
                 instance: None,
                 about: None,
-                told_of_old_place: false,
             },
         )
         .unwrap();
@@ -2540,7 +2540,6 @@ mod tests {
                 target_location: Some(dst.clone()),
                 instance: None,
                 about: None,
-                told_of_old_place: false,
             },
         )
         .unwrap();

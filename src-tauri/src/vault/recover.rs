@@ -38,23 +38,25 @@
 //! | names a backup | there | complete | our "half-changed", or a vault that was never shared | puts the backup back |
 //! | names a backup | there | anything else | | [`Do::AskTheVault`] |
 //! | a move, done | new place not there | | | nothing yet |
-//! | a move, done | both there | | our word, or a vault that was never shared | clears the old place |
+//! | a move, done | both there | | our word, or a vault that was never shared | looks through the new one, and clears the old place if it is whole: [`Do::ClearOldPlace`] |
 //! | a move, done | both there | | anything else | leaves the old place: somebody has been in it |
 //! | a move, not done | old place there | | the move's own at the new place, or none on a vault nobody shares | deletes the copy it had begun |
 //! | a move, not done | | | somebody else's there, or none on a vault others can open | leaves it: they have taken it over |
-//! | a move, done | old place silent, or its folder not there | | | nothing yet, and says so once |
-//! | a move, done, never shared | both there, the old one waited for, a week later | | | leaves the old place, and says so |
+//! | a move, done | new place there, old one silent or its folder not there | | | leaves the old place for good, and says so: [`Do::LeaveOldPlace`] |
 //! | a move, done | old place there, without the vault | | | step 6 |
 //! | a move, not done | new place silent | | our word, or our lock | takes it off the old place, and nothing else yet: [`Do::FreeOldPlace`] |
 //! | any other change | silent | | | as one that is not there |
 //!
 //! Silent is a place on a drive that gives no answer ([`super::answers`]). It is asked before anything looks
 //! there, and only if the change needs it: the vault this profile uses has answered before any of this, and
-//! where a change in place was going to move the vault afterwards is nothing to it. A journal that is kept
-//! for a silent place lasts until that answers, or another change or another vault takes its place. Then
-//! what is at the silent place stays there. The folder a vault was moved from can be on a drive that isn't
-//! connected as well, so one that isn't there is waited for in the same way. Whoever has deleted it
-//! themselves keeps the journal, which keeps nobody from anything.
+//! where a change in place was going to move the vault afterwards is nothing to it.
+//!
+//! The old place of a move that is done is cleared at the first launch after the move, or not at all. Nobody
+//! can tell later what has become of either copy: the one in use can have broken, and the old one be the only
+//! whole one there is. So nothing waits for a drive to come back to delete a vault on it, and the person is
+//! told where the old copy is. The unfinished copy at the new place is waited for while that is silent: the
+//! vault never left the old one. That journal lasts until the place answers, or another change or another
+//! vault takes its place, and then the person is told as well ([`super::migrate::forget_a_move`]).
 //!
 //! A journal from an older build doesn't say whether the vault was shared, and can name a backup that is
 //! half-deleted or gone. For one of those, or one that is lost, the vault is always asked first. Wherever it
@@ -143,8 +145,6 @@ struct Found {
     there: bool,
     /// Whether not even that folder is there, or nobody can tell.
     away: bool,
-    /// Whether the old place has been waited for, and the move was longer ago than [`CLEARED_WITHIN`].
-    overdue: bool,
     /// The change was finished.
     done: bool,
     has_store: bool,
@@ -189,8 +189,11 @@ enum Do {
     WaitForThem,
     /// Touch nothing and carry on; the journal is still needed.
     Later,
-    /// The vault at the old place is the one that was copied and hasn't been opened since.
+    /// The vault at the old place is the one that was copied and hasn't been opened since. It goes if the one
+    /// that is in use is whole ([`whole::check`]), and is left otherwise.
     ClearOldPlace,
+    /// The move is done, and its old place is out of reach: what is there stays, and the person is told.
+    LeaveOldPlace,
     DropCopy,
     /// The vault never left the old place, and the copy can't be looked at. Our word goes from the lock at the
     /// old place, so that the vault can be opened, and the journal stays for the copy.
@@ -205,6 +208,7 @@ impl Do {
                 | Self::AskTheStore
                 | Self::WaitForTheVault
                 | Self::Later
+                | Self::LeaveOldPlace
                 | Self::FreeOldPlace
         )
     }
@@ -214,7 +218,6 @@ impl Do {
 fn what_to_do(found: &Found) -> Do {
     let shared = found.shared;
     match found.says {
-        Says::Moved if found.silent.is_some() => Do::Later,
         Says::NotMoved if found.silent == Some(Place::Old) => Do::Later,
         Says::Whole | Says::NotMoved if !found.there && shared == Some(true) => Do::Later,
         Says::NotMoved if found.silent == Some(Place::New) => Do::FreeOldPlace,
@@ -232,19 +235,14 @@ fn what_to_do(found: &Found) -> Do {
             // a PM that doesn't know the word. Or the backup isn't what it was.
             _ => Do::AskTheVault,
         },
-        Says::Moved if !found.arrived || found.away => Do::Later,
+        Says::Moved if !found.arrived => Do::Later,
+        Says::Moved if found.silent.is_some() || found.away => Do::LeaveOldPlace,
         Says::Moved if !found.there => Do::Tidy,
         Says::Moved => {
             let untouched = match shared {
                 Some(true) => found.lock == Lock::OurWord,
-                // Nothing there says that it is what the move left, and not a copy somebody has put in its
-                // place since. That is less likely the sooner it is.
-                Some(false) => matches!(found.lock, Lock::Nobody | Lock::Ours) && !found.overdue,
-                None => {
-                    found.private
-                        && !matches!(found.lock, Lock::Live | Lock::Unreadable)
-                        && !found.overdue
-                }
+                Some(false) => matches!(found.lock, Lock::Nobody | Lock::Ours),
+                None => found.private && !matches!(found.lock, Lock::Live | Lock::Unreadable),
             };
             if untouched {
                 Do::ClearOldPlace
@@ -468,37 +466,45 @@ fn recover_now(data_dir: &Path, ask: &Asking) -> Result<Option<String>> {
     let found = look(data_dir, &journal, now.as_deref(), silent, ask.patient);
     let root = journal.from_root.clone();
     let mut next = what_to_do(&found);
-    if !ask.patient && !next.is_quick() {
+    // A drive that is only asleep answers whoever waits longer for it than a launch does.
+    let gave_up_early = next == Do::LeaveOldPlace && silent.is_some();
+    if !ask.patient && (!next.is_quick() || gave_up_early) {
         return Err(once_there_is_a_window(&root));
     }
     if matches!(next, Do::AskTheStore | Do::AskTheVault) {
         next = ask_first(data_dir, ask, &found, &mut journal, next)?;
     }
+    let mut left = None;
+    if next == Do::LeaveOldPlace {
+        left = Some(format!(
+            "Your vault has been moved. PM can't reach the folder it was in before, {}. If that is on a drive \
+             that isn't connected, the old copy is still there, and PM won't clear it: delete the folder \
+             yourself if you don't need it.",
+            root.display()
+        ));
+    }
+    if let (Do::ClearOldPlace, Some(target)) = (next, new_place(&journal)) {
+        let verdict = (ask.look)(target, Look::Everything, Some(&root));
+        if verdict != Verdict::Whole {
+            left = Some(format!(
+                "The folder your vault was in before you moved it, {}, still has the vault as it was then. PM \
+                 couldn't make sure that the one in {} is whole ({}), so it has left the old one there. Keep it \
+                 until you have seen that nothing is missing, then delete the folder yourself.",
+                root.display(),
+                target.display(),
+                and_why(target, verdict).0
+            ));
+            next = Do::LeaveOldPlace;
+        }
+    }
     let mut told = None;
     match next {
         Do::Later => {
-            // The move is done, and only its old place is out of reach.
-            let in_use = found.says == Says::Moved
-                && (found.silent == Some(Place::Old) || found.arrived && found.away);
-            // The vault is in use at the new place for as long as that lasts. The marker would have it taken
-            // for a copy that was never finished.
-            if let (true, Some(target)) = (in_use, &journal.target_location) {
-                let _ = std::fs::remove_file(target.join(VAULT_MARKER));
-            }
             look_into_a_left_mark(data_dir, ask)?;
-            if !in_use || journal.told_of_old_place {
-                return Ok(None);
-            }
-            journal.told_of_old_place = true;
-            // If it can't be written the vault opens all the same, and the next launch says it again.
-            let _ = write_journal(data_dir, &journal);
-            return Ok(Some(format!(
-                "Your vault has been moved. The folder it was in before, {}, is on a drive that doesn't \
-                 answer right now, so the old copy is still there. PM clears it when it starts with that \
-                 drive connected.",
-                root.display()
-            )));
+            return Ok(None);
         }
+        // Not the word in its lock either: with that nobody works in the old one by mistake.
+        Do::LeaveOldPlace => look_into_a_left_mark(data_dir, ask)?,
         Do::FreeOldPlace => {
             if let (Some(us), Lock::OurWord | Lock::Ours) = (&journal.instance, found.lock) {
                 lock::release(&root, us)?;
@@ -546,7 +552,6 @@ fn recover_now(data_dir: &Path, ask: &Asking) -> Result<Option<String>> {
         }
         Do::Tidy | Do::AskTheStore => {}
     }
-    let left_there = found.says == Says::Moved && found.there && found.overdue && next == Do::Tidy;
     // Whichever launch it was that put it there: one can be cut short once the vault is whole again.
     let told = match found.silent {
         Some(Place::Old) => told,
@@ -567,20 +572,14 @@ fn recover_now(data_dir: &Path, ask: &Asking) -> Result<Option<String>> {
         write_journal(data_dir, &journal)?;
     }
     let whole = match &journal.instance {
+        _ if next == Do::LeaveOldPlace => Ok(()),
         Some(us) if next == Do::PutBack || matches!(found.lock, Lock::OurWord | Lock::Ours) => {
             lock::release(&root, us)
         }
         _ => Ok(()),
     };
     tidy_up(data_dir, whole)?;
-    if left_there {
-        return Ok(Some(format!(
-            "The folder your vault was in before you moved it, {}, still has a copy of the vault. PM couldn't \
-             reach it for a while, so it leaves that copy to you: delete the folder if you don't need it.",
-            root.display()
-        )));
-    }
-    Ok(told.filter(|_| journal.stage != MigrationStage::Relocating))
+    Ok(left.or(told.filter(|_| journal.stage != MigrationStage::Relocating)))
 }
 
 /// Nobody opens a shared vault while a backup is being put back over it. If our word has gone from its lock
@@ -711,20 +710,11 @@ fn stand_in(now_at: PathBuf, backup_dir: Option<PathBuf>) -> MigrationJournal {
         target_location: None,
         instance: None,
         about: None,
-        told_of_old_place: false,
     }
 }
 
 fn id_of(root: &Path) -> Option<String> {
     load_meta(root).ok().flatten().map(|meta| meta.vault_id)
-}
-
-/// How long after a move PM still clears its old place by itself, if it had to wait for that.
-const CLEARED_WITHIN: chrono::Duration = chrono::Duration::days(7);
-
-fn started_within(limit: chrono::Duration, started_at: &str) -> bool {
-    chrono::DateTime::parse_from_rfc3339(started_at)
-        .is_ok_and(|at| chrono::Utc::now().signed_duration_since(at).abs() < limit)
 }
 
 /// Where a move was going. A change in place knows as well where the vault is to go after it, and has nothing
@@ -787,19 +777,21 @@ fn look(
         Some(false) => Backup::Damaged,
         None => Backup::Unproven,
     };
+    let has_arrived = |target: &Path| is_at(target) && has_store(target);
     if silent == Some(Place::Old) {
+        // Where the vault was moved to is the one place that has answered: this profile uses it.
+        let arrived = says == Says::Moved && target.is_some_and(has_arrived);
         return Found {
             says,
             silent,
             shared,
             there: false,
             away: false,
-            overdue: false,
             done: false,
             has_store: false,
             backup: copy,
             lock: Lock::Nobody,
-            arrived: false,
+            arrived,
             taken: false,
             private: false,
         };
@@ -820,7 +812,6 @@ fn look(
                         && (root.join(DB_FILENAME).exists()
                             || !matches!(lock::read_lock(root), Ok(None)))),
         away: !root.exists(),
-        overdue: journal.told_of_old_place && !started_within(CLEARED_WITHIN, &journal.started_at),
         // They are written when everything else has been, and a rollback clears the store before them.
         done: journal.stage == MigrationStage::Finalizing
             && has_store(root)
@@ -828,7 +819,7 @@ fn look(
         has_store: has_store(root),
         backup: copy,
         lock: who_has(root, journal.instance.as_deref(), patient),
-        arrived: target.is_some_and(|target| is_at(target) && has_store(target)),
+        arrived: target.is_some_and(has_arrived),
         taken: target.is_some_and(|target| match lock::read_lock(target) {
             // A move takes the lock there before it copies a vault that others can open, and lets go of it only
             // once the copy is in use or gone. So somebody has opened this one since, and has closed it again.
