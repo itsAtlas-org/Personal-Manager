@@ -15,7 +15,7 @@
 //! | `projects.merged` | `projects.read` | `{from, into}` | a merge, after its commit |
 //! | `projects.deleted` | `projects.read` | `{name}` | a project delete, after its commit |
 //! | `calendar.synced` | `calendar.read` | `{}` | [`crate::commands::calendars`]' `announce_synced`, events written by a sync or a change check, or a calendar ticked or unticked, coalesced (experimental) |
-//! | `map.changed` | `map.tiles` | `{}` | [`map_changed`]: the person turned streaming the map on or off, or its credit changed, coalesced (experimental, API 1.2) |
+//! | `map.changed` | `map.tiles` | `{}` | [`map_changed`]: the person turned streaming the map on or off, an area of theirs began, ended, went missing, came back or was deleted, or the map's credit changed, coalesced (experimental, API 1.2) |
 //! | `lifecycle.suspend` | none | `{reason}` | PM, to one frame, before it takes the frame down ([`lifecycle_suspend`]); PM waits for the answer only from a mod whose manifest says `answersSuspend: true` |
 //!
 //! **Rust filters before anything is sent.** [`emit_with`] is the one way an event reaches a frame. For

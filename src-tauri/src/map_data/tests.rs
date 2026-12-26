@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use super::choices;
 use super::testing::{gz, serve, site, square_of, SHEET_URL};
 use super::*;
 use crate::mods::netfetch::fake::ScriptedHops;
@@ -75,13 +76,13 @@ async fn on_counts_only_once_it_is_written_and_off_counts_at_once() {
 #[test]
 fn off_doesnt_wait_for_the_files() {
     for off in [
-        (|map| map.set_streaming(false)) as fn(&Scripted) -> io::Result<()>,
-        |map| map.forget(),
+        (|map| map.set_streaming(false).is_ok()) as fn(&Scripted) -> bool,
+        |map| map.forget().is_nothing(),
     ] {
         let (dir, map) = map();
         map.set_streaming(true).unwrap();
-        let mut switch = map.switch.subscribe();
-        let keeping = map.files();
+        let mut switch = map.shelf.switch.subscribe();
+        let keeping = map.shelf.files();
         std::thread::scope(|threads| {
             let turned = threads.spawn(|| off(&map));
             let began = std::time::Instant::now();
@@ -94,10 +95,31 @@ fn off_doesnt_wait_for_the_files() {
             );
             assert!(!turned.is_finished(), "and not written yet");
             drop(keeping);
-            turned.join().unwrap().unwrap();
+            assert!(turned.join().unwrap());
         });
         assert!(!choices::read(dir.path()).streaming);
     }
+}
+
+/// Nor for a disk that takes its time over the list.
+#[test]
+fn off_doesnt_wait_while_the_list_is_written() {
+    let (_dir, map) = map();
+    map.set_streaming(true).unwrap();
+    let turning = Arc::clone(&map);
+    let (tell, told) = std::sync::mpsc::channel();
+    choices::MEANWHILE.set(Some(Box::new(move || {
+        let (map, done) = (Arc::clone(&turning), std::sync::mpsc::channel());
+        std::thread::spawn(move || {
+            map.turn(false);
+            let _ = done.0.send(());
+        });
+        let off = done.1.recv_timeout(Duration::from_secs(5)).is_ok();
+        let _ = tell.send(off);
+    })));
+    map.shelf.save(&mut map.shelf.files()).unwrap();
+    choices::MEANWHILE.set(None);
+    assert!(told.recv().unwrap(), "off, with the disk still writing");
 }
 
 #[tokio::test(start_paused = true)]
@@ -182,13 +204,20 @@ async fn the_request_goes_on_when_the_first_to_ask_leaves_and_stops_with_the_las
     assert!(left.values().all(|f| f.upgrade().is_none()), "dropped");
 }
 
-/// Nothing these files print, panic with or build a sentence from can say which square it was, or the
-/// cache's key: a line that prints is one fixed sentence, and nothing else here can reach a log.
+/// Nothing these files print, panic with or build a sentence from can say which square it was, which area,
+/// or the cache's key: a line that prints is one fixed sentence, and nothing else here can reach a log.
 #[test]
-fn no_log_line_can_name_a_square_or_the_key() {
+fn no_log_line_can_name_a_square_an_area_or_the_key() {
     let files = [
         ("mod.rs", include_str!("mod.rs"), 0),
         ("choices.rs", include_str!("choices.rs"), 0),
+        ("areas.rs", include_str!("areas.rs"), 0),
+        ("download.rs", include_str!("download.rs"), 0),
+        ("folders.rs", include_str!("folders.rs"), 0),
+        ("grid.rs", include_str!("grid.rs"), 0),
+        ("looks.rs", include_str!("looks.rs"), 0),
+        ("mbtiles.rs", include_str!("mbtiles.rs"), 0),
+        ("shelf.rs", include_str!("shelf.rs"), 0),
         // The two `format!`s are the cache's file name and the square's own address.
         ("cache.rs", include_str!("cache.rs"), 1),
         ("source.rs", include_str!("source.rs"), 2),
@@ -217,10 +246,7 @@ fn no_log_line_can_name_a_square_or_the_key() {
             ", Debug",
             "write!",
         ] {
-            // The choices are one switch, and say nothing of a square.
-            if !(name == "choices.rs" && word == ", Debug") {
-                assert!(!code.contains(word), "{name}: {word}");
-            }
+            assert!(!code.contains(word), "{name}: {word}");
         }
         assert_eq!(code.matches("format!").count(), formats, "{name}");
         for printed in code.split("println!(").skip(1) {
@@ -289,7 +315,7 @@ fn forgetting_the_map_leaves_nothing_of_it() {
     let era = map.era();
     map.keep(&cache, at(9, 1, 2), &gz(&square_of(100)), era);
     assert!(map.kept_bytes() > 0);
-    map.forget().unwrap();
+    assert!(map.forget().is_nothing());
     assert!(!map.streaming());
     let left: Vec<_> = std::fs::read_dir(dir.path())
         .unwrap()
@@ -299,5 +325,5 @@ fn forgetting_the_map_leaves_nothing_of_it() {
     // One that was on its way doesn't bring the folder back.
     map.keep(&cache, at(9, 1, 2), &gz(&square_of(100)), era);
     assert_eq!(map.kept_bytes(), 0);
-    map.forget().unwrap();
+    assert!(map.forget().is_nothing());
 }

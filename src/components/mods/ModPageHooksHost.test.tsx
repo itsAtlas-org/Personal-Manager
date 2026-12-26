@@ -9,16 +9,23 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { useContext } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ModPageHooksContext, type ModPageHooks, type ModSource } from "./modPageHooks";
+import {
+  ModPageHooksContext,
+  type AreaRequest,
+  type ModPageHooks,
+  type ModSource,
+} from "./modPageHooks";
 import { ModPageHooksHost, REOPEN_AFTER_MS } from "./ModPageHooksHost";
 import type { Task, TaskInput } from "../../lib/types";
 import { Modal } from "../ui";
 
 const listTasks = vi.fn();
 const getMapData = vi.fn();
+const sizeMapArea = vi.fn();
 vi.mock("../../lib/ipc", () => ({
   listTasks: () => listTasks(),
   getMapData: () => getMapData(),
+  sizeMapArea: (bounds: unknown) => sizeMapArea(bounds),
 }));
 // The primitives reach for `useTheme`; the real provider pulls in IPC.
 vi.mock("../../kit/theme", async (importOriginal) => ({
@@ -73,9 +80,9 @@ describe("ModPageHooksHost", () => {
   describe("the Map data window", () => {
     const OTHER: ModSource = { ...SOURCE, modId: "acme.other" };
     const windows = () => screen.queryAllByRole("dialog", { name: "Map data" });
-    async function ask(from = SOURCE) {
+    async function ask(from = SOURCE, area?: AreaRequest) {
       let opened: boolean | undefined;
-      await act(async () => void (opened = hooks.openMapData!(from)));
+      await act(async () => void (opened = hooks.openMapData!(from, area)));
       return opened;
     }
     const close = () => act(async () => screen.getByRole("button", { name: "Close" }).click());
@@ -87,9 +94,25 @@ describe("ModPageHooksHost", () => {
         keptCapBytes: 1,
         keptDays: 30,
         credit: "An invented town",
+        areas: [],
       });
+      sizeMapArea.mockResolvedValue([
+        { maxZoom: 14, squares: 666, bytes: 40_000_000, parts: 1, tooLarge: false },
+      ]);
     });
     afterEach(() => void vi.useRealTimers());
+
+    it("opens on the area it was asked for, and stays on that one while it is open", async () => {
+      const bounds: AreaRequest["bounds"] = [4.5, 52.2, 5.1, 52.4];
+      expect(await ask(SOURCE, { bounds, name: "Amsterdam" })).toBe(true);
+      expect(sizeMapArea.mock.calls).toEqual([[bounds]]);
+      const name = () => (screen.getByLabelText("Name") as HTMLInputElement).value;
+      expect(name()).toBe("Amsterdam");
+      // Another area asked for now would change the form under the person's hand.
+      expect(await ask(SOURCE, { bounds: [0, 0, 1, 1], name: "Elsewhere" })).toBe(true);
+      expect(name()).toBe("Amsterdam");
+      expect(sizeMapArea).toHaveBeenCalledTimes(1);
+    });
 
     it("is one, however often it is asked for", async () => {
       expect(windows()).toHaveLength(0);

@@ -203,7 +203,7 @@ pub(super) async fn run<H: Host>(
         Method::CalendarOverlaySet => overlay_calls::set(host, auth, args).await,
         Method::DocumentsSearch => search_calls::search(host, auth, args).await,
         Method::CalendarAgenda => calendar_calls::agenda_call(host, auth, args).await,
-        Method::MapStatus => map_calls::status(host, args),
+        Method::MapStatus => map_calls::status(host, args).await,
         Method::MapTile => map_calls::tile(host, auth, args).await,
         Method::UiOpenMapData => map_calls::open_map_data(args),
         #[cfg(test)]

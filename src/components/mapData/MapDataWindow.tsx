@@ -1,74 +1,232 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// PM's own "Map data" window (#1269): whether PM streams the map, and what it keeps of it here. A map mod
-// can ask for it (`ui.openMapData`, through ModPageHooksHost) and Settings → Storage opens it, and it is
-// the only place that turns streaming on: a mod can't, and nothing else does it for the person.
+// PM's own "Map data" window (#1269): whether PM streams the map, the areas the person downloaded, and what
+// else it keeps of it here. A map mod can ask for it, on an area or not (`ui.openMapData`, through
+// ModPageHooksHost), and Settings → Storage opens it. It is the only place that turns streaming on or
+// downloads anything: a mod can't, and nothing else does it for the person.
 //
-// Streaming tells a website which part of the map is on screen, so who hears that is said beside the
-// switch and never folded away. What the window says of the kept parts holds with the switch on or off.
+// Both tell a website which part of the map someone looks at, so who hears that is said beside each and
+// never folded away. What the window says of the kept parts holds with the switch on or off.
 //
-// A mod chooses when this window appears, so it could have the person double-click where the switch is
-// about to be. A press that would turn streaming on does nothing until the switch has been on screen for
-// as long as PM's other questions wait (PROMPT_GUARD_MS). Turning it off never waits.
+// A mod chooses when this window appears, so a press that would ask the network does nothing until its
+// button has been on screen for a moment (`useHold`). Turning streaming off and stopping a download never
+// wait.
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { formatBytes } from "../../lib/format";
-import { clearMapData, getMapData, setMapStreaming } from "../../lib/ipc";
-import type { MapDataInfo } from "../../lib/types";
-import { PROMPT_GUARD_MS } from "../mods/ModPermissionPrompt";
+import {
+  clearMapData,
+  deleteMapArea,
+  downloadMapArea,
+  downloadNextMapPart,
+  getMapData,
+  keepMapAreaHere,
+  setMapStreaming,
+  sizeMapArea,
+  stopMapDownload,
+} from "../../lib/ipc";
+import type { MapAreaSize, MapDataInfo } from "../../lib/types";
+import type { AreaRequest } from "../mods/modPageHooks";
 import { Button, Callout, Dialog, SectionLabel, SettingRow, Toggle, VisuallyHidden } from "../ui";
+import { AreaList } from "./AreaList";
+import { isBeingPlaced, LIST_UNREAD } from "./areaWords";
+import { DownloadArea } from "./DownloadArea";
+import { useHold } from "./useHold";
 
-export function MapDataWindow({ onClose }: { onClose: () => void }) {
+/** How often the window looks again while an area comes in. */
+export const LOOK_EVERY_MS = 1000;
+
+/** Which part of the window something went wrong in, for the words to stand there. */
+type Part = "window" | "stream" | "download" | "areas" | "kept";
+
+export function MapDataWindow({ area, onClose }: { area?: AreaRequest; onClose: () => void }) {
   const [info, setInfo] = useState<MapDataInfo | null>(null);
+  // What the area asked for would come to. The form is there while there are sizes to choose from.
+  const [sizes, setSizes] = useState<MapAreaSize[] | null>(null);
+  const [begun, setBegun] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [wrong, setWrong] = useState<{ part: Part; words: string } | null>(null);
   const alive = useRef(true);
+  // Goes up with each thing the person does here, so a look that was under way doesn't undo it on screen.
+  const turn = useRef(0);
 
+  // The area is the one the window opened on: it is for one area as long as it is open.
+  const [asked] = useState(area);
   useEffect(() => {
     alive.current = true;
-    getMapData()
-      .then((now) => alive.current && setInfo(now))
-      .catch((e: unknown) => alive.current && setError(String(e)));
+    // Together, so that everything there is to press comes at once and nothing moves under the pointer.
+    Promise.all([getMapData(), asked ? sizeMapArea(asked.bounds) : null])
+      .then(([now, comesTo]) => {
+        if (!alive.current) return;
+        setInfo(now);
+        setSizes(comesTo);
+      })
+      .catch((e: unknown) => {
+        if (alive.current) setWrong({ part: "window", words: String(e) });
+      });
     return () => {
       alive.current = false;
     };
+  }, [asked]);
+
+  const held = useHold(info !== null);
+
+  const running = info?.areas.find((a) => a.state === "downloading");
+  const downloading = running !== undefined;
+  // PM gives a folder two seconds, and a drive that slept needs more: what the row says then isn't so for long.
+  const following = downloading || (info?.areas.some((a) => a.place === "unreadable") ?? false);
+  useEffect(() => {
+    if (!following) return;
+    let over = false;
+    let next: ReturnType<typeof setTimeout>;
+    async function look() {
+      const at = turn.current;
+      const now = await getMapData().catch(() => null);
+      if (over) return;
+      if (now && at === turn.current) setInfo(now);
+      next = setTimeout(() => void look(), LOOK_EVERY_MS);
+    }
+    next = setTimeout(() => void look(), LOOK_EVERY_MS);
+    return () => {
+      over = true;
+      clearTimeout(next);
+    };
+  }, [following]);
+
+  // The person was elsewhere, maybe to connect a drive or to move a file, and what the window says of the
+  // areas has to be true before they act on it.
+  useEffect(() => {
+    let over = false;
+    async function look() {
+      const at = turn.current;
+      const now = await getMapData().catch(() => null);
+      if (now && !over && at === turn.current) setInfo(now);
+    }
+    const back = () => void look();
+    window.addEventListener("focus", back);
+    return () => {
+      over = true;
+      window.removeEventListener("focus", back);
+    };
   }, []);
-
-  // The wait starts when the switch is there to press, not when the window opened: reading what is here
-  // can take longer than the wait. A layout effect, so it starts in the commit that paints it.
-  const shown = info !== null;
-  const [armed, setArmed] = useState(false);
-  useLayoutEffect(() => {
-    if (!shown) return;
-    const t = setTimeout(() => setArmed(true), PROMPT_GUARD_MS);
-    return () => clearTimeout(t);
-  }, [shown]);
-
-  const cantClear = busy || !info?.keptBytes;
 
   // Focus starts at the top of the text. The trap would give it to Close, the only control there is until
   // the rest has been read, and in a small window that is below the edge.
   const text = useRef<HTMLDivElement>(null);
   useEffect(() => text.current?.focus({ preventScroll: true }), []);
 
-  async function change(what: () => Promise<MapDataInfo>) {
-    if (busy) return;
+  /** Do one thing at a time. Resolves how things stand after it, or null if it didn't work. */
+  async function change(part: Part, what: () => Promise<MapDataInfo>): Promise<MapDataInfo | null> {
+    if (busy) return null;
     setBusy(true);
-    setError(null);
+    setWrong(null);
+    turn.current += 1;
     let now: MapDataInfo | null;
+    let done = true;
     try {
       now = await what();
     } catch (e) {
-      if (alive.current) setError(String(e));
+      done = false;
+      if (alive.current) setWrong({ part, words: String(e) });
       // Turning it off takes effect also when it couldn't be saved, so what is true now is asked for.
       now = await getMapData().catch(() => null);
     }
-    if (!alive.current) return;
+    turn.current += 1;
+    if (!alive.current) return null;
     if (now) setInfo(now);
     setBusy(false);
+    return done ? now : null;
   }
+
+  const wentWrong = (part: Part) =>
+    wrong?.part === part && (
+      <Callout size="md" className="mt-2">
+        {wrong.words}
+      </Callout>
+    );
+
+  const cantClear = busy || !info?.keptBytes;
+
+  const stream = info && (
+    <section>
+      <SettingRow
+        label="Stream the map"
+        emphasis="strong"
+        spacing="none"
+        description="PM asks OpenFreeMap for each part of the map you look at. OpenFreeMap, and Cloudflare, which carries its traffic, can see your internet address and which parts you ask for. OpenFreeMap says its access logs keep neither, but its error log may."
+      >
+        {(a11y) => (
+          <Toggle
+            {...a11y}
+            checked={info.streaming}
+            busy={busy || (!info.streaming && held)}
+            onChange={(on) => void change("stream", () => setMapStreaming(on))}
+          />
+        )}
+      </SettingRow>
+      <p className="mt-2 text-xs text-ink3">
+        {info.streaming
+          ? "On, on this computer only. Turn it off and PM stops asking for what you look at, at once."
+          : "While this is off, PM asks nobody for the map you look at. It asks only for an area you choose to download."}
+        {/* Whichever way the switch stands: it has no say over a download. One that only has to be put in its
+            place asks nobody. */}
+        {running &&
+          !isBeingPlaced(running) &&
+          " An area is being downloaded now, and that goes on until it's done or you stop it."}
+      </p>
+      {wentWrong("stream")}
+    </section>
+  );
+
+  const form = info && asked && sizes && (
+    <DownloadArea
+      area={asked}
+      sizes={sizes}
+      busy={busy}
+      downloading={downloading}
+      wentWrong={wentWrong("download")}
+      onDownload={(name, maxZoom, elsewhere) =>
+        void change("download", () => downloadMapArea(name, asked.bounds, maxZoom, elsewhere)).then(
+          (now) => {
+            if (!now) return;
+            setSizes(null);
+            setBegun(now.areas[0]?.id ?? null);
+          },
+        )
+      }
+    />
+  );
+
+  const unread = info?.listUnread && <p className="text-xs text-ink3">{LIST_UNREAD}</p>;
+
+  const areas =
+    info &&
+    (info.areas.length > 0 ? (
+      <AreaList
+        areas={info.areas}
+        busy={busy}
+        focusOn={begun}
+        wentWrong={wentWrong("areas")}
+        onNext={(id) => void change("areas", () => downloadNextMapPart(id))}
+        onStop={() => void change("areas", stopMapDownload)}
+        onKeepHere={(id, shown) => void change("areas", () => keepMapAreaHere(id, shown))}
+        onLook={async () => (await change("areas", getMapData))?.areas ?? null}
+        onDelete={async (id, shown) => void (await change("areas", () => deleteMapArea(id, shown)))}
+      />
+    ) : (
+      !form && (
+        <section>
+          <SectionLabel as="h3">Your areas</SectionLabel>
+          <p className="mt-2 text-xs text-ink3">
+            {!info?.listUnread && "None yet. "}An area you download works with streaming off, and
+            without the internet. To download one, look at the place in a mod that shows the map,
+            and ask for it there.
+          </p>
+        </section>
+      )
+    ));
 
   return (
     <Dialog
@@ -83,43 +241,37 @@ export function MapDataWindow({ onClose }: { onClose: () => void }) {
         </Button>
       }
     >
-      <div ref={text} tabIndex={-1} className="mt-3 space-y-5 focus:outline-none">
-        {error && <Callout size="md">{error}</Callout>}
+      <div ref={text} tabIndex={-1} className="mt-3 space-y-6 focus:outline-none">
+        {wentWrong("window")}
         {info === null ? (
-          !error && <p className="text-sm text-ink4">Looking at what is here…</p>
+          !wrong && <p className="text-sm text-ink4">Looking at what is here…</p>
         ) : (
           <>
-            <section>
-              <SettingRow
-                label="Stream the map"
-                emphasis="strong"
-                spacing="none"
-                description="PM asks OpenFreeMap for each part of the map you look at. OpenFreeMap, and Cloudflare, which carries its traffic, can see your internet address and which parts you ask for. OpenFreeMap says its access logs keep neither, but its error log may."
-              >
-                {(a11y) => (
-                  <Toggle
-                    {...a11y}
-                    checked={info.streaming}
-                    busy={busy || (!info.streaming && !armed)}
-                    onChange={(on) => void change(() => setMapStreaming(on))}
-                  />
-                )}
-              </SettingRow>
-              <p className="mt-2 text-xs text-ink3">
-                {info.streaming
-                  ? "On, on this computer only. Turn it off and PM stops asking at once."
-                  : "While this is off, PM asks nobody for any of the map."}
-              </p>
-            </section>
+            {/* What the person came for stands first. */}
+            {asked ? (
+              <>
+                {form}
+                {areas}
+                {unread}
+                {stream}
+              </>
+            ) : (
+              <>
+                {stream}
+                {areas}
+                {unread}
+              </>
+            )}
 
             <section>
               <SectionLabel as="h3">Kept on this computer</SectionLabel>
               <div className="mt-2 flex items-start justify-between gap-4">
                 <p className="text-xs text-ink3">
-                  PM keeps what it fetched for {info.keptDays} days, encrypted, so it needn&apos;t
-                  ask for the same part again. It takes up {formatBytes(info.keptCapBytes)} at most
-                  and is never in a backup. Turning streaming off doesn&apos;t delete it. Clear
-                  does.
+                  PM keeps what it fetched while you looked for {info.keptDays} days, encrypted, so
+                  it needn&apos;t ask for the same part again. It takes up{" "}
+                  {formatBytes(info.keptCapBytes)} at most and is never in a backup. Turning
+                  streaming off doesn&apos;t delete it. Clear does, and leaves the areas you
+                  downloaded.
                 </p>
                 <div className="flex shrink-0 items-center gap-3">
                   <span role="status" className="font-mono text-xs text-ink3">
@@ -134,13 +286,14 @@ export function MapDataWindow({ onClose }: { onClose: () => void }) {
                     aria-disabled={cantClear || undefined}
                     className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                     onClick={() => {
-                      if (!cantClear) void change(clearMapData);
+                      if (!cantClear) void change("kept", clearMapData);
                     }}
                   >
                     Clear
                   </Button>
                 </div>
               </div>
+              {wentWrong("kept")}
             </section>
 
             <p className="text-xs text-ink4">Map data: {info.credit}</p>

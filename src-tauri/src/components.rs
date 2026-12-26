@@ -111,19 +111,34 @@ pub struct StorageReport {
 }
 
 /// What PM keeps of the map on this computer (`map_data`), beside the mods because only a mod draws it.
-/// `None` for whoever has no use for a row about it: nothing kept, nothing streamed, no such mod.
+/// `None` for whoever has no use for a row about it: nothing kept or downloaded, nothing streamed, no such
+/// mod, and no list PM couldn't read (which the row's window tells of).
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct MapStorage {
+    /// All of it, the areas included.
     size_bytes: u64,
+    /// How many areas the person downloaded, one on a drive that isn't there now included, and what they
+    /// take up here, in folders of their own too.
+    areas: usize,
+    area_bytes: u64,
     streaming: bool,
     /// Whether an installed mod draws it.
     drawn: bool,
 }
 
 impl MapStorage {
-    fn of(size_bytes: u64, streaming: bool, drawn: bool) -> Option<Self> {
-        (size_bytes > 0 || streaming || drawn).then_some(Self {
+    fn of(
+        kept_bytes: u64,
+        (areas, area_bytes): (usize, u64),
+        streaming: bool,
+        drawn: bool,
+        list_unread: bool,
+    ) -> Option<Self> {
+        let size_bytes = kept_bytes + area_bytes;
+        (size_bytes > 0 || areas > 0 || streaming || drawn || list_unread).then_some(Self {
             size_bytes,
+            areas,
+            area_bytes,
             streaming,
             drawn,
         })
@@ -607,9 +622,14 @@ pub async fn list_storage_components(app: AppHandle) -> Result<StorageReport> {
         let mut report = build_report(&venv, &embedder, ocr_ready);
         report.mods = mods;
         let map = app.state::<crate::map_data::Map>();
-        let kept = map.kept_bytes();
-        report.total_bytes += kept;
-        report.map = MapStorage::of(kept, map.streaming(), draws_map);
+        report.map = MapStorage::of(
+            map.kept_bytes(),
+            (map.area_count(), map.area_bytes()),
+            map.streaming(),
+            draws_map,
+            map.list_unread(),
+        );
+        report.total_bytes += report.map.as_ref().map_or(0, |map| map.size_bytes);
         report
     })
     .await
@@ -918,13 +938,29 @@ mod tests {
 
     #[test]
     fn the_map_has_a_row_only_for_whoever_has_to_do_with_it() {
-        assert_eq!(MapStorage::of(0, false, false), None);
-        for (bytes, streaming, drawn) in [(1, false, false), (0, true, false), (0, false, true)] {
-            let row = MapStorage::of(bytes, streaming, drawn).unwrap();
+        assert_eq!(MapStorage::of(0, (0, 0), false, false, false), None);
+        assert!(MapStorage::of(0, (0, 0), false, false, true).is_some());
+        for (kept, areas, streaming, drawn) in [
+            (1, (0, 0), false, false),
+            (2, (3, 40), false, false),
+            // An area on a drive that isn't there: it takes up nothing, and there is something to say.
+            (0, (1, 0), false, false),
+            // What is left of areas that no list has any more.
+            (0, (0, 40), false, false),
+            (0, (0, 0), true, false),
+            (0, (0, 0), false, true),
+        ] {
+            let row = MapStorage::of(kept, areas, streaming, drawn, false).unwrap();
             // The wire shape the TS type mirrors.
             assert_eq!(
                 serde_json::to_value(row).unwrap(),
-                serde_json::json!({"size_bytes": bytes, "streaming": streaming, "drawn": drawn})
+                serde_json::json!({
+                    "size_bytes": kept + areas.1,
+                    "areas": areas.0,
+                    "area_bytes": areas.1,
+                    "streaming": streaming,
+                    "drawn": drawn,
+                })
             );
         }
     }

@@ -5,8 +5,9 @@
 // strict readers. First-party only, and outside the mod API's stability promise.
 //
 // PM SERVES THE MAP, AND NOT YET THE PEOPLE. `map.*` and `ui.openMapData` came with mod API 1.2, where
-// `areas` is always empty, `streamMaxZoom` always 14, and what `ui.openMapData` is asked to open on is
-// checked and not used yet. `people.*` and `ui.openPerson` come with 1.3, and until then they answer
+// `streamMaxZoom` is always 14 and a country `ui.openMapData` is asked to open on is checked and not used
+// yet; an area fills in the form of PM's window, and downloading it is the person's own press there.
+// `people.*` and `ui.openPerson` come with 1.3, and until then they answer
 // MOD-1001 in a real PM. A mod is built and tested on `fakeMapData.ts`, which stands in for all of it,
 // and `tests/map-data-fixtures.json` holds the examples that the readers here and PM's Rust side
 // (`src-tauri/src/mods/api/map_calls.rs`) must both agree with.

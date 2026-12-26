@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.253.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "PM can now download an area of the map from OpenFreeMap when you ask for one in its \"Map data\" window, into PM's own folder or one you choose, to look at without the internet and with streaming off. You start this from a map, and Atlas's World Map, the mod that shows one, is still being made, so there is nothing to download yet.",
+    ],
+  },
+  {
     version: "3.252.0-alpha",
     date: "2026-12-26",
     highlights: [

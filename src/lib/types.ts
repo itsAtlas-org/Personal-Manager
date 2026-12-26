@@ -2572,7 +2572,12 @@ export interface StorageMod {
 }
 /** What PM keeps of the map on this computer, for the Storage tab's row. */
 export interface StorageMap {
+  /** All of it, the areas included. */
   size_bytes: number;
+  /** How many areas the person downloaded, one on a drive that isn't there now included, and what they
+   *  take up, in folders of the person's own too. */
+  areas: number;
+  area_bytes: number;
   streaming: boolean;
   /** Whether an installed mod draws a map. */
   drawn: boolean;
@@ -2583,7 +2588,8 @@ export interface StorageReport {
   total_bytes: number;
   components: StorageComponent[];
   mods: StorageMod[];
-  /** Null when there is nothing to say: nothing kept, nothing streamed, no mod that draws a map. */
+  /** Null when there is nothing to say: nothing kept or downloaded, nothing streamed, no mod that draws a
+   *  map. */
   map: StorageMap | null;
 }
 
@@ -2598,6 +2604,65 @@ export interface MapDataInfo {
   keptDays: number;
   /** The credit that goes with the map, as plain text. */
   credit: string;
+  /** The areas the person downloaded, the newest first. */
+  areas: MapAreaInfo[];
+  /** PM couldn't read all of a list of areas, so files of ones it doesn't show may be in folders the person
+   *  chose. */
+  listUnread: boolean;
+}
+
+/** West, south, east, north, in degrees. `west` is the larger where the area crosses the 180th
+ *  meridian. */
+export type MapAreaBounds = [west: number, south: number, east: number, north: number];
+
+/** How near a downloaded area goes: with buildings, or as far as the streets. */
+export type MapAreaZoom = 14 | 13;
+
+/** How the last part of an area ended (Rust `areas::End`). All but `ready` leave it partly here:
+ *  `limit` the site's limit for one download, `stopped` by the person, `network` no answer, `site` an
+ *  answer that was no use, `disk` it couldn't be saved, `folder` all of it came and couldn't be put in the
+ *  folder they chose, `closed` PM ended. */
+export type MapAreaEnd =
+  "ready" | "limit" | "stopped" | "network" | "site" | "disk" | "folder" | "closed";
+
+/** What there is where an area is kept (Rust `areas::Place`): `here` its file, or all that was ever put there;
+ *  `away` nothing PM can find, though something can be on a drive that isn't connected; `foreign` a file by
+ *  its name that isn't PM's; `unreadable` a file PM can't read now, or a folder that doesn't answer. */
+export type MapAreaPlace = "here" | "away" | "foreign" | "unreadable";
+
+/** An area of the map the person downloaded, as PM's own window shows it. A mod is told less: never the
+ *  folder. */
+export interface MapAreaInfo {
+  id: string;
+  name: string;
+  bounds: MapAreaBounds;
+  maxZoom: MapAreaZoom;
+  /** `missing`: it was whole, and its file isn't there now, or can't be used. */
+  state: "ready" | "partial" | "downloading" | "missing";
+  /** Goes back with a delete, and with "Keep it in PM's own folder": PM does neither when it finds something
+   *  else than the person was shown. */
+  place: MapAreaPlace;
+  bytes: number;
+  /** How many of its squares are here, and how many it has. */
+  squares: number;
+  of: number;
+  /** Null while a part is on its way. */
+  end: MapAreaEnd | null;
+  /** When the last part ended, or began. */
+  at: string;
+  /** The folder the person chose for it, or null for PM's own. */
+  folder: string | null;
+}
+
+/** What downloading an area would come to, for one of the two ways to do it. */
+export interface MapAreaSize {
+  maxZoom: MapAreaZoom;
+  squares: number;
+  /** About how many bytes: a guess from measured averages. */
+  bytes: number;
+  /** In how many parts those come, each a press of its own. */
+  parts: number;
+  tooLarge: boolean;
 }
 
 /** One attendee on an event, as surfaced in the detail popup. */

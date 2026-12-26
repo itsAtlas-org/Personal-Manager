@@ -16,7 +16,7 @@ import { uninstallPreview } from "../../lib/ipc";
 import { formatBytes } from "../../lib/format";
 import { clearModError, useModActions } from "../../lib/modActions";
 import { useModRows } from "../../lib/modRows";
-import { failureText, type UninstallPreview } from "../../lib/modsTypes";
+import { failureText, type MapToEnd, type UninstallPreview } from "../../lib/modsTypes";
 import { Button, Callout, Dialog } from "../ui";
 import { ModName } from "./ModName";
 import { modText } from "./modText";
@@ -285,11 +285,25 @@ export function UninstallDialog({
 
 /** What ends for a mod that drew a map, as far as there is anything to end. The map is the computer's, so
  *  a mod in another vault loses it as well, and that is said. */
-function mapChoice({ bytes, streaming }: { bytes: number; streaming: boolean }): string {
+function mapChoice({ bytes, areas, areaBytes, streaming, listUnread }: MapToEnd): string {
   const everywhere = "for every vault on this computer";
-  if (bytes === 0) return `Also stop streaming the map, ${everywhere}`;
-  const kept = `Also delete the parts of the map PM kept (${formatBytes(bytes)})`;
-  return `${kept}${streaming ? " and stop streaming" : ""}, ${everywhere}`;
+  const goes = [];
+  if (bytes > 0) goes.push(`the parts of the map PM kept (${formatBytes(bytes)})`);
+  if (areas > 0) {
+    // One on a drive that isn't there now takes up nothing PM can see.
+    const size = areaBytes > 0 ? ` (${formatBytes(areaBytes)})` : "";
+    goes.push(
+      areas === 1
+        ? `the map area you downloaded${size}, wherever you keep it`
+        : `the ${areas} map areas you downloaded${size}, wherever you keep them`,
+    );
+  } else if (areaBytes > 0) {
+    goes.push(`what is left of map areas PM no longer lists (${formatBytes(areaBytes)})`);
+  }
+  if (listUnread) goes.push("a list of map areas PM couldn't read");
+  if (goes.length === 0) return `Also stop streaming the map, ${everywhere}`;
+  const stop = streaming ? `${areas > 0 ? "," : ""} and stop streaming` : "";
+  return `Also delete ${goes.join(goes.length > 2 ? ", and " : " and ")}${stop}, ${everywhere}`;
 }
 
 /** Where keeping the Pinboard's notes stands. `total` is null until the plan is read. */

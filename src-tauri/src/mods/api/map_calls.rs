@@ -6,10 +6,13 @@
 //! `tests/map-data-fixtures.json` on both sides.
 //!
 //! A mod names a square by three whole numbers. It can't name a site, a path or a header, and it is told
-//! nothing of where PM keeps the map or of who asked for a square before it.
+//! nothing of where PM keeps the map or of who asked for a square before it. Of an area the person
+//! downloaded it learns the name, the edges, how near it goes, how it stands and its size, never the
+//! folder; and it can start no download: what it says of an area to `ui.openMapData` only fills in the
+//! form of PM's own window.
 //!
 //! **`map.tile`, step by step:**
-//! 1. What is kept on this computer answers first, streaming on or off.
+//! 1. What is on this computer answers first, streaming on or off: the areas, then the kept squares.
 //! 2. With streaming off the answer is `unavailable`, and nothing is asked of the network.
 //! 3. Otherwise PM fetches it, for as long as the call is still the mod's (`until_over`): a lock, a pause
 //!    or a closed tab drops the request, unless another frame waits for the same square.
@@ -32,8 +35,9 @@ use super::{
     blocking, events, recheck, still_current, Authorised, Host, ModError, PageAction, Reply,
 };
 use crate::map_data::cache;
+use crate::map_data::grid::Bounds;
 use crate::map_data::source::{Square, MAX_ZOOM};
-use crate::map_data::Fetched;
+use crate::map_data::{plain_name, AreaView, Fetched};
 use crate::mods::netfetch::FetchError;
 
 /// The first word of a square's bytes. The document vectors' is 1 (`embeddings::FORMAT_VERSION`).
@@ -41,18 +45,48 @@ pub const SQUARE_FORMAT: u32 = 2;
 const HEADER_BYTES: usize = 16;
 
 /// `map.status()`: what there is to draw the map from.
-pub(super) fn status<H: Host>(host: &H, args: &Value) -> Result<Reply, ModError> {
+pub(super) async fn status<H: Host>(host: &H, args: &Value) -> Result<Reply, ModError> {
     no_args(args)?;
-    let map = host.map();
-    Ok(Reply::value(json!({
-        "streaming": map.streaming(),
-        "streamMaxZoom": MAX_ZOOM,
-        "minZoom": 0,
-        "maxZoom": MAX_ZOOM,
-        "schema": "openmaptiles",
-        "attribution": map.credit(),
-        "areas": [],
-    })))
+    let status = {
+        let host = host.clone();
+        // Whether an area's file is there is asked of the disk it is on.
+        blocking(move || {
+            let map = host.map();
+            let areas: Vec<_> = map.areas().iter().map(area).collect();
+            tell(&host);
+            Ok(json!({
+                "streaming": map.streaming(),
+                "streamMaxZoom": MAX_ZOOM,
+                "minZoom": 0,
+                "maxZoom": MAX_ZOOM,
+                "schema": "openmaptiles",
+                "attribution": map.credit(),
+                "areas": areas,
+            }))
+        })
+    };
+    let status = within_call_timeout(status).await?;
+    Ok(Reply::value(status))
+}
+
+/// An area as a mod may know it.
+fn area(area: &AreaView) -> Value {
+    json!({
+        "id": area.id,
+        "name": area.name,
+        "bounds": area.bounds,
+        "maxZoom": area.max_zoom,
+        "state": area.state,
+        "bytes": area.bytes,
+    })
+}
+
+/// Tell the frames when something they were told of the map changed by itself: its credit, which is a
+/// condition of showing it, or an area that has gone missing or is back. Blocking.
+fn tell<H: Host>(host: &H) {
+    if host.map().news() {
+        events::map_changed(host);
+    }
 }
 
 #[derive(Deserialize)]
@@ -87,7 +121,7 @@ pub(super) async fn tile<H: Host>(
 }
 
 async fn answer<H: Host>(host: &H, auth: &Authorised, at: Square) -> Result<Reply, ModError> {
-    let (kept, era) = {
+    let (here, era) = {
         let (host, auth) = (host.clone(), auth.clone());
         blocking(move || {
             #[cfg(test)]
@@ -99,12 +133,16 @@ async fn answer<H: Host>(host: &H, auth: &Authorised, at: Square) -> Result<Repl
                 cache::existing(&conn, map.dir())
             };
             let era = map.era();
-            Ok((cache.and_then(|cache| map.look(&cache, at)), era))
+            let here = map
+                .look_in_areas(at)
+                .or_else(|| cache.and_then(|cache| map.look(&cache, at)));
+            tell(&host);
+            Ok((here, era))
         })
         .await?
     };
     still_current(host, auth)?;
-    if let Some(data) = kept {
+    if let Some(data) = here {
         return square(&data);
     }
 
@@ -130,15 +168,13 @@ async fn answer<H: Host>(host: &H, auth: &Authorised, at: Square) -> Result<Repl
             if let Some(cache) = cache {
                 map.keep(&cache, at, &arrived.packed, era);
             }
+            // The first square of a run is when PM reads the credit.
+            tell(&host);
             Ok(())
         })
         .await?;
     }
     still_current(host, auth)?;
-    // The credit is a condition of showing the map, and the first square of a run is when PM reads it.
-    if host.map().credit_news() {
-        events::map_changed(host);
-    }
     square(&arrived.data)
 }
 
@@ -176,14 +212,14 @@ fn failure(e: FetchError) -> ModError {
     }
 }
 
-/// West, south, east, north, in degrees. `west` is the larger where the area crosses the 180th meridian.
+/// An area as a mod asks for it. Its edges are checked as they are read ([`Bounds`]).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AreaArgs {
-    bounds: [f64; 4],
-    /// Any text the mod calls the place by. Not used yet.
-    #[serde(default, rename = "name")]
-    _name: Option<String>,
+    bounds: Bounds,
+    /// Any text the mod calls the place by.
+    #[serde(default)]
+    name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -195,41 +231,44 @@ struct OpenArgs {
     country: Option<String>,
 }
 
-fn is_area([west, south, east, north]: [f64; 4]) -> bool {
-    let within = |v: f64, most: f64| (-most..=most).contains(&v);
-    within(west, 180.0)
-        && within(east, 180.0)
-        && within(south, 90.0)
-        && within(north, 90.0)
-        && west != east
-        && south < north
-}
-
 fn is_country(code: &str) -> bool {
     code.len() == 2 && code.bytes().all(|b| b.is_ascii_uppercase())
 }
 
-/// `ui.openMapData({area?} | {country?})`: PM's own "Map data" window. What to open it on is checked and
-/// not used yet: downloading an area and the postcode lists come later (#1269), and the page is told only
-/// to open.
-pub(super) fn open_map_data(args: &Value) -> Result<Reply, ModError> {
-    let ok = match OpenArgs::deserialize(args) {
-        _ if !args.is_object() => args.is_null(),
-        Err(_) => false,
-        Ok(OpenArgs { area, country }) => match (area, country) {
-            (None, None) => true,
-            (Some(AreaArgs { bounds, .. }), None) => is_area(bounds),
-            (None, Some(country)) => is_country(&country),
-            (Some(_), Some(_)) => false,
-        },
-    };
-    if !ok {
-        return Err(ModError::bad_args(
-            "Name an area by its bounds, or a country by its two capital letters, or neither.",
-        ));
+/// What the window opens on, for the page: an area with its name made plain and short, or nothing.
+fn opens_on(args: &Value) -> Option<Value> {
+    if !args.is_object() {
+        return args.is_null().then_some(Value::Null);
     }
+    match OpenArgs::deserialize(args).ok()? {
+        OpenArgs {
+            area: Some(AreaArgs { bounds, name }),
+            country: None,
+        } => {
+            let name = name.as_deref().map(plain_name);
+            Some(json!({ "area": { "bounds": bounds, "name": name } }))
+        }
+        OpenArgs {
+            area: None,
+            country,
+        } => country
+            .is_none_or(|code| is_country(&code))
+            .then_some(Value::Null),
+        _ => None,
+    }
+}
+
+/// `ui.openMapData({area?} | {country?})`: PM's own "Map data" window. An area fills in the form there, for
+/// the person to look at and press Download or not. A country is checked and not used yet: the postcode
+/// lists come later (#1269).
+pub(super) fn open_map_data(args: &Value) -> Result<Reply, ModError> {
+    let args = opens_on(args).ok_or_else(|| {
+        ModError::bad_args(
+            "Name an area by its bounds, or a country by its two capital letters, or neither.",
+        )
+    })?;
     Ok(Reply::Page {
         action: PageAction::UiOpenMapData,
-        args: Value::Null,
+        args,
     })
 }

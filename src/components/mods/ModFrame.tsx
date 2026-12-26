@@ -99,6 +99,7 @@ import { ModAbout } from "./ModAbout";
 import { ModConfirmDialog } from "./ModConfirmDialog";
 import {
   ModPageHooksContext,
+  readMapArea,
   readNotice,
   readSecretAsk,
   readTaskEditorRequest,
@@ -287,9 +288,10 @@ function performPageAction(action: PageAction, args: unknown, ctx: PageContext):
     case "ui.openMapData": {
       // PM's own window, which lives on when this tab closes. One already open simply stays open. Only
       // the page knows what else is open, and when the person last closed it.
+      const area = readMapArea(args);
       if (!ctx.hooks.openMapData)
         throw new Error("ui.openMapData: nothing to open the window with");
-      if (!ctx.hooks.openMapData(ctx.source)) {
+      if (!ctx.hooks.openMapData(ctx.source, area)) {
         throw new PageRefusal(
           "rateLimited",
           "PM can't open the Map data window now: it was just closed, or something else is open.",

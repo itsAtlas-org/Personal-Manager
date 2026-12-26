@@ -1653,33 +1653,67 @@ body quoted in an error "to help", a command that echoes its argument back, a se
 owner, in the tier table. Anything that wants the password for another purpose is a deliberate design
 of its own that changes this entry on purpose.
 
-### I-44 · The map asks nobody anything until the person turns streaming on, and where they looked stays on the computer — **Enforced**
+### I-44 · The map asks nobody anything until the person says so, and where they looked stays on the computer — **Enforced**
 
 `map_data/source.rs` is the only file that knows the map's site (`tiles.openfreemap.org`) and the only
-way out to it. It asks for nothing, the site's description of itself included, until the person has
-turned "Stream the map" on in PM's own window, and turning it off ends what is on its way
-(`MapData::fetch`). The switch is this computer's (`data_dir/map.json`), never the store's, so a backup, a
-restored vault or a shared one can't arrive with it on; a file PM can't read is the switch being off.
+way out to it. It asks for nothing, the site's description of itself included, until the person has said
+so in PM's own window ("Map data"), in one of two ways that don't stand in for each other:
+
+- **Streaming**, a switch that is off until they turn it on, for the squares they look at. Turning it off
+  ends what is on its way (`MapData::fetch`). It is this computer's (`data_dir/map.json`), never the
+  store's, so a backup, a restored vault or a shared one can't arrive with it on; a file PM can't read is
+  the switch being off.
+- **Download**, a press for one area they see named and sized (`map_data/download.rs`). It turns no
+  streaming on. One press is one part, within the site's terms for one download: at most 3,000 requests
+  (the site's description is one) and 50 MB (what failed tries brought included), over 4 connections. The
+  next part is another press: nothing goes on by itself, not after a
+  failure and not at the next start. A part asks for no square that is already here.
 
 A mod gives three whole numbers and gets a square back, or a word for why not. It can't name a site, a
-path or a header. PM takes no address from the site's description but one under its own path, follows no
-redirect, and dials no address that isn't on the public internet.
+path or a header. It can ask for the window, on an area, which fills in the form there and starts nothing.
+PM takes no address from the site's description but one under its own path, follows no redirect, and dials
+no address that isn't on the public internet.
 
-**Which square was asked for is where somebody looked**, a friend's street as easily as a country. So its
-numbers are in no log line, no error and no panic, `Square` has no `Debug`, the kept squares are encrypted
-with a key in the store (`map_cache_key`, never in a backup), and clearing, "Remove PM data" and
-uninstalling the last mod that draws the map take them away.
+**Which square was asked for is where somebody looked**, a friend's street as easily as a country, and an
+area's edges and name say the same. So none of them is in a log line, an error or a panic, `Square`,
+`Bounds` and what holds an area have no `Debug`, and the kept squares are encrypted with a key in the store
+(`map_cache_key`, never in a backup). An area is a plain `.mbtiles` file, which other programs can open. In
+a folder the person chose, whoever can open that folder can read it, and the window says so beside the
+choice. The folder is the system's own window's answer, kept in Rust: PM's page only shows it, and a mod
+never learns it. A mod does learn which areas there are and what they are called, and its permission's words
+say so.
 
-**Why.** A map tells the site it comes from what is looked at. That is the person's to agree to once, in
+**What PM deletes.** "Remove PM data" and uninstalling the last mod that draws the map take the kept
+squares and the areas away, stopping a download first; clearing takes the kept squares only. In PM's own
+folder an area's file goes by its name. In a folder of the person's, only a file by that name that also
+says inside that it is that area (`mbtiles::is_ours`): anything else there is theirs and stays, and so does
+one PM can't read at that moment. What had to stay is named, with where it is and that it isn't encrypted,
+and never said to be gone: a file that isn't in a chosen folder can be on a drive that was pulled out, and so
+can the beginning of a copy (`Area::place`). Deleting one area does what the question said or nothing: what
+the person was shown goes with their answer, and when PM finds something else it says so
+(`Shelf::delete`). Keeping an area in PM's own folder after all works the same way, since PM forgets the
+chosen folder then (`MapData::keep_here`). A list of areas that can't be read is put aside, not written
+over. For as long as it is there, at a later start too, no file is taken for one that nobody has, and the
+window says that files of areas may be left in folders the person chose (`Shelf::list_unread`). Only
+"Remove PM data" and the uninstall delete it, and they say the same as they do.
+
+A folder the person chose is never waited for with the map's lock held, and nobody waits for one for ever
+(`map_data/looks.rs`): what is only shown waits two seconds, and what is to be done or drawn there twenty.
+Turning streaming off and stopping a download wait for none. A folder inside the vault, PM's own data or a folder PM reads documents from is refused
+(`map_data/folders.rs`).
+
+**Why.** A map tells the site it comes from what is looked at. That is the person's to agree to, in
 words that say who hears it, and not something a mod, a restore or a helpful default may agree to for
 them. And a private address book beside a map is a good reason to keep the list of what was looked at
 from lying about in a log.
 
-**Co-signers.** Whatever PM fetches or keeps of the map next (areas, postcode lists) goes out through
+**Co-signers.** Whatever PM fetches or keeps of the map next (postcode lists) goes out through
 `source.rs`, or through a door of its own that is held to the same: nothing before the person asked for it.
-Tests that count at the network edge (`map_data/tests.rs`, `mods/api/map_tests.rs`), one that reads the
-sources for anything that prints, and one in `backup/pack.rs` keep this true. When a mod may read people's
-places beside the map, how near PM streams is lowered in PM, not left to the mod.
+Tests that count at the network edge (`map_data/tests.rs`, `map_data/download_tests.rs`,
+`mods/api/map_tests.rs`), one that reads every source for anything that starts a part
+(`commands/map_data.rs`), one that reads the map's for anything that prints, and one in `backup/pack.rs`
+keep this true. When a mod may read people's places beside the map, how near PM streams is lowered in PM,
+not left to the mod.
 
 ---
 

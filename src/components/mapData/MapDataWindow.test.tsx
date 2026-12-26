@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The "Map data" window: off until the person turns it on, who hears it said in the open, what is kept
-// and how to clear it, and the truth after a change that couldn't be saved.
+// and how to clear it, and the truth after a change that couldn't be saved. The areas are in
+// `areas.test.tsx`.
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +33,8 @@ const base: MapDataInfo = {
   keptCapBytes: 200 * MB,
   keptDays: 30,
   credit: "An invented town, not a real map",
+  areas: [],
+  listUnread: false,
 };
 let now: MapDataInfo;
 const onClose = vi.fn();
@@ -70,7 +73,7 @@ describe("MapDataWindow", () => {
         "carries its traffic, can see your internet address and which parts you ask for. OpenFreeMap " +
         "says its access logs keep neither, but its error log may.",
     );
-    expect(dialog.textContent).toContain("PM asks nobody for any of the map");
+    expect(dialog.textContent).toContain("PM asks nobody for the map you look at.");
     expect(dialog.textContent).toContain("An invented town, not a real map");
     expect(ipc.setMapStreaming).not.toHaveBeenCalled();
     expect(ipc.clearMapData).not.toHaveBeenCalled();
@@ -83,9 +86,12 @@ describe("MapDataWindow", () => {
     expect(document.activeElement).toBe(text);
   });
 
-  it("says nothing of areas to download, which it can't do yet", async () => {
+  it("says how to get an area, and offers no download, when it was opened on none", async () => {
     await open({ streaming: true, keptBytes: MB });
-    expect(screen.getByRole("dialog").textContent).not.toMatch(/download|area/i);
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "To download one, look at the place in a mod that shows the map, and ask for it there.",
+    );
+    expect(screen.queryByRole("button", { name: /Download/ })).toBeNull();
   });
 
   it("takes no press to turn it on until the switch has been there for a moment, focus kept", async () => {

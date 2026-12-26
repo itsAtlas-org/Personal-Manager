@@ -73,6 +73,7 @@ const uninstalled: ModUninstalled = {
   filesRemoved: true,
   giftsDeleted: null,
   mapDeleted: null,
+  mapLeft: null,
   prune: { tab: "mod:atlas.pinboard", foldPrefix: "mods.mod.atlas.pinboard" },
 };
 

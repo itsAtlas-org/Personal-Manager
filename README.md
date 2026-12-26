@@ -18,8 +18,9 @@ run (one on this machine sends nothing off it; a remote or LAN one receives the 
 it) — a launch-time update check, a fetch of PM's signed mod safety list, a one-time first-run download of PM's local models, and — only if
 you set them up — a web search for a chat message you switch it on for (what you typed in that
 message goes to Brave with your own key), a calendar fetch (plus the event changes you make, if you
-turn on editing for a Google account), the parts of a map you look at, if you turn on streaming, a
-read-only sync of any cloud accounts you connect, and encrypted backups to your own cloud.
+turn on editing for a Google account), the parts of a map you look at, if you turn on streaming, or of an
+area you choose to download, a read-only sync of any cloud accounts you connect, and encrypted backups
+to your own cloud.
 
 This repo is the **application code**. Your personal data is never committed — it lives
 in a separate, machine-local data directory (see [Where your data lives](#where-your-data-lives)).
@@ -329,8 +330,8 @@ own Brave key, and sends nothing of your files, your profile or the rest of the 
 when your chat runs on a local model), a calendar fetch (plus the event changes you make,
 if you turn on editing for a Google account), a read of the contacts of a Google account you link
 for People (plus the changes you make in PM, if you turn on sending them for that account), the parts
-of a map you look at in one of PM's own mods (from OpenFreeMap, if you turn on streaming), a
-read-only sync of the cloud accounts you connect
+of a map you look at in one of PM's own mods (from OpenFreeMap, if you turn on streaming) or of an
+area of it you choose to download, a read-only sync of the cloud accounts you connect
 (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
 chosen cloud (Proton Drive or Google Drive). Nothing else leaves the machine from PM itself: it
 has no telemetry, analytics, or crash reporting, and it switches off the usage reporting of the

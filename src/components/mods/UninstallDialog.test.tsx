@@ -61,6 +61,7 @@ const done = (extra: Partial<ModUninstalled> = {}): ModUninstalled => ({
   filesRemoved: true,
   giftsDeleted: null,
   mapDeleted: null,
+  mapLeft: null,
   prune: { tab: "mod:acme.tool", foldPrefix: "mods.mod.acme.tool" },
   ...extra,
 });
@@ -252,10 +253,12 @@ describe("uninstalling", () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  const NO_MAP = { bytes: 0, areas: 0, areaBytes: 0, streaming: false, listUnread: false };
+
   it("ends the map with the last mod that drew it, unless the person unticks that", async () => {
     uninstallMod.mockResolvedValue(done({ mapDeleted: true }));
     uninstallPreview.mockResolvedValue(
-      preview({ map: { bytes: 12 * 1024 ** 2, streaming: true } }),
+      preview({ map: { ...NO_MAP, bytes: 12 * 1024 ** 2, streaming: true } }),
     );
     open();
     const choice = (await screen.findByRole("checkbox", {
@@ -273,8 +276,9 @@ describe("uninstalling", () => {
   });
 
   it("offers of the map only what there is to end, and says when some of it stayed", async () => {
-    uninstallPreview.mockResolvedValue(preview({ map: { bytes: 0, streaming: true } }));
-    uninstallMod.mockResolvedValue(done({ mapDeleted: false }));
+    uninstallPreview.mockResolvedValue(preview({ map: { ...NO_MAP, streaming: true } }));
+    const mapLeft = { kept: false, areas: ["/media/a.mbtiles"], strangers: [], listUnread: false };
+    uninstallMod.mockResolvedValue(done({ mapDeleted: false, mapLeft }));
     open();
     expect(
       await screen.findByRole("checkbox", {
@@ -282,15 +286,35 @@ describe("uninstalling", () => {
       }),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Uninstall" }));
-    expect(await screen.findByText(/couldn't delete all it kept of it/)).toBeTruthy();
-    cleanup();
-    uninstallPreview.mockResolvedValue(preview({ map: { bytes: 2048, streaming: false } }));
-    open();
-    expect(
-      await screen.findByRole("checkbox", {
-        name: "Also delete the parts of the map PM kept (2 KB), for every vault on this computer",
-      }),
-    ).toBeTruthy();
+    const note = await screen.findByText(/couldn't delete all it kept of it/);
+    expect(note.textContent).toContain("aren't encrypted: /media/a.mbtiles.");
+    for (const [map, name] of [
+      [
+        { ...NO_MAP, bytes: 2048 },
+        "Also delete the parts of the map PM kept (2 KB), for every vault on this computer",
+      ],
+      [
+        { ...NO_MAP, areas: 1 },
+        "Also delete the map area you downloaded, wherever you keep it, for every vault on this computer",
+      ],
+      [
+        { ...NO_MAP, areaBytes: 4096 },
+        "Also delete what is left of map areas PM no longer lists (4 KB), for every vault on this computer",
+      ],
+      [
+        { ...NO_MAP, listUnread: true },
+        "Also delete a list of map areas PM couldn't read, for every vault on this computer",
+      ],
+      [
+        { ...NO_MAP, bytes: 2048, areas: 2, areaBytes: 96 * 1024 ** 2, streaming: true },
+        "Also delete the parts of the map PM kept (2 KB) and the 2 map areas you downloaded (96 MB), wherever you keep them, and stop streaming, for every vault on this computer",
+      ],
+    ] as const) {
+      cleanup();
+      uninstallPreview.mockResolvedValue(preview({ map }));
+      open();
+      expect(await screen.findByRole("checkbox", { name })).toBeTruthy();
+    }
   });
 
   it("deletes what it made only when the person ticked the choice", async () => {

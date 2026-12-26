@@ -2,27 +2,40 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The map PM can show (World Map, #1269): whether it may be streamed, fetching it a square at a time,
-//! and keeping what was fetched for a while. A mod draws it and asks for squares by their numbers
-//! (`mods/api/map_calls.rs`); PM fetches, keeps and decides.
+//! keeping what was fetched for a while, and downloading the areas the person asks for. A mod draws it and
+//! asks for squares by their numbers (`mods/api/map_calls.rs`); PM fetches, keeps and decides.
 //!
 //! - [`source`]: the site, and the only way out to it.
 //! - [`cache`]: the squares already looked at, encrypted, on this computer.
-//! - [`choices`]: whether the person turned streaming on, on this computer.
+//! - [`areas`]: the areas the person downloaded, each a file ([`mbtiles`]) of the squares that cover it
+//!   ([`grid`]); [`download`] gets them, a part for each press of a button, and [`folders`] says where
+//!   they may be kept.
+//! - [`choices`]: the small file with the switch and the list of areas, and [`shelf`] the one lock around
+//!   all of the files. [`looks`] asks a folder the person chose without waiting for it for ever.
 //!
-//! **Nothing is asked of the network until the person turns streaming on**, the site's description of
-//! itself included, and turning it off stops what is on its way ([`MapData::fetch`]). What was kept is
-//! still shown while it is off, until it is a month old or cleared.
+//! **Nothing is asked of the network until the person says so**, the site's description of itself
+//! included. They say it in one of two ways, both in PM's own window: by turning streaming on, for what
+//! they look at, and by pressing Download, for that area and no more. Neither does the other's work.
+//! Turning streaming off stops what is on its way ([`MapData::fetch`]). What was kept is still shown while
+//! it is off, until it is a month old or cleared, and an area until it is deleted.
 //!
 //! **One request for a square however many ask** ([`MapData::fetch`]): the callers share it, and it goes
 //! on for as long as one of them is still there. When the last one goes, its request is dropped.
 //!
 //! **What was looked at stays private.** The numbers of a square are where someone looked, which can be a
-//! friend's street. No log line, error or panic here carries one, nor the cache's key (a test in
-//! `tests.rs` reads the sources to keep it so), and nothing about a person reaches this module: a caller
-//! has three whole numbers to give and no more.
+//! friend's street, and so are the edges and the name of an area. No log line, error or panic here carries
+//! one, nor the cache's key (a test in `tests.rs` reads the sources to keep it so), and nothing about a
+//! person reaches this module: a mod has three whole numbers to give and no more.
 
+mod areas;
 pub mod cache;
 mod choices;
+mod download;
+pub mod folders;
+pub mod grid;
+mod looks;
+mod mbtiles;
+mod shelf;
 pub mod source;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -30,15 +43,19 @@ pub(crate) mod testing;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::{BoxFuture, FutureExt, Shared, WeakShared};
 use tauri::{AppHandle, Manager};
-use tokio::sync::watch;
 
+pub use self::areas::{plain_name, Place};
 use self::cache::CacheFile;
-use self::choices::Choices;
+use self::download::Slot;
+pub use self::download::{parts, Part, Refusal};
+pub use self::looks::{GLANCE, PATIENT};
+pub use self::shelf::{AreaView, Deleted, Left};
+use self::shelf::{Files, Shelf};
 use self::source::{Arrived, Source, Square};
 use crate::mods::netfetch::{FetchError, HopFetcher, PooledHops};
 use crate::{paths, AppState};
@@ -50,13 +67,12 @@ type Fetching = BoxFuture<'static, Result<Arc<Arrived>, FetchError>>;
 
 pub struct MapData<F> {
     source: Arc<Source<F>>,
-    /// PM's data folder on this computer.
-    dir: PathBuf,
-    /// Whether PM may stream.
-    switch: watch::Sender<bool>,
-    /// Held while the choice or a cache file is read, written or deleted. It counts the times the
-    /// person changed the switch or cleared the cache ([`MapData::era`]).
-    files: Mutex<u64>,
+    /// The switch, the areas and the files, and the lock around them.
+    shelf: Arc<Shelf>,
+    /// The one download of an area there may be.
+    slot: Arc<Slot>,
+    /// The folder the person last chose to keep an area in, until PM closes.
+    chosen: Mutex<Option<PathBuf>>,
     fetching: Mutex<HashMap<Square, WeakShared<Fetching>>>,
 }
 
@@ -114,12 +130,11 @@ impl Map {
 
 impl<F: HopFetcher + 'static> MapData<F> {
     pub(crate) fn over(net: F, dir: PathBuf) -> Self {
-        let on = choices::read(&dir).streaming;
         Self {
             source: Arc::new(Source::new(net)),
-            dir,
-            switch: watch::Sender::new(on),
-            files: Mutex::new(0),
+            shelf: Arc::new(Shelf::new(dir)),
+            slot: Arc::default(),
+            chosen: Mutex::default(),
             fetching: Mutex::default(),
         }
     }
@@ -131,7 +146,7 @@ impl<F: HopFetcher + 'static> MapData<F> {
     }
 
     pub fn streaming(&self) -> bool {
-        *self.switch.borrow()
+        *self.shelf.switch.borrow()
     }
 
     /// The credit to show with the map, as plain text.
@@ -139,24 +154,26 @@ impl<F: HopFetcher + 'static> MapData<F> {
         self.source.credit()
     }
 
-    /// Whether the credit changed since this was last asked, so whoever shows it reads it again.
-    pub fn credit_news(&self) -> bool {
-        self.source.credit_news()
-    }
-
-    fn files(&self) -> MutexGuard<'_, u64> {
-        self.files.lock().unwrap_or_else(PoisonError::into_inner)
+    /// Whether anything a map shows beside its squares changed by itself since this was last asked: the
+    /// credit, or an area that isn't there any more or is back. Whoever shows it then reads it again.
+    /// Blocking.
+    pub fn news(&self) -> bool {
+        self.source.credit_news() | self.shelf.news()
     }
 
     /// Turn streaming on or off, and write that down. Off is off at once, whether or not it could be
     /// written; on only counts once it is. Blocking.
     pub fn set_streaming(&self, on: bool) -> io::Result<()> {
         if !on {
-            return self.off(choices::turn_off);
+            return self.off(|files| {
+                self.shelf.make_way(files)?;
+                choices::turn_off(self.dir(), &files.areas)
+            });
         }
-        let mut era = self.files();
-        *era += 1;
-        choices::write(&self.dir, &Choices { streaming: true })?;
+        let mut files = self.shelf.files();
+        files.era += 1;
+        self.shelf.make_way(&mut files)?;
+        choices::write(self.dir(), true, &files.areas)?;
         self.turn(true);
         Ok(())
     }
@@ -164,82 +181,163 @@ impl<F: HopFetcher + 'static> MapData<F> {
     /// Turn the switch off, then do `work` on the files. The switch goes before the wait for them, which
     /// squares being kept can make long, and once more after it: an "on" that had them in the meantime
     /// was asked for first.
-    fn off(&self, work: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+    fn off<T>(&self, work: impl FnOnce(&mut Files) -> T) -> T {
         self.turn(false);
-        let mut era = self.files();
-        *era += 1;
+        let mut files = self.shelf.files();
+        files.era += 1;
         self.turn(false);
-        work(&self.dir)
+        work(&mut files)
     }
 
     /// Off and on again is told as two changes, however quickly: what was on its way before them is not
     /// wanted after. On when it is on already is none.
     fn turn(&self, on: bool) {
-        self.switch
+        self.shelf
+            .switch
             .send_if_modified(|was| std::mem::replace(was, on) != on);
     }
 
-    /// Be as if the map had never been used on this computer: streaming off, and nothing kept. What
-    /// can't be deleted doesn't keep the rest here. Blocking.
-    pub fn forget(&self) -> io::Result<()> {
-        self.off(|dir| {
-            let squares = cache::clear(dir);
-            squares.and(choices::forget(dir))
+    /// Be as if the map had never been used on this computer: streaming off, a download stopped, no area
+    /// and nothing kept. What can't be deleted doesn't keep the rest here, and an area whose file stays is
+    /// still on the list ([`Left`]). Blocking.
+    pub fn forget(&self) -> Left {
+        self.turn(false);
+        self.slot.stop(None);
+        // The folders the person chose first: nobody waits for those with the files held.
+        let there = self.shelf.erase_there();
+        self.off(|files| {
+            let mut left = self.shelf.delete_all(files, there);
+            for stays in areas::clear_own(self.dir()) {
+                if !left.areas.iter().any(|named| named.starts_with(&stays)) {
+                    left.areas.push(stays);
+                }
+            }
+            let squares = cache::clear(self.dir());
+            let list = if files.areas.is_empty() {
+                self.shelf.forget_list()
+            } else {
+                self.shelf.save(files)
+            };
+            left.kept = squares.and(list).is_err();
+            left
         })
+    }
+
+    /// Forget the areas [`MapData::forget`] couldn't delete, once the person has been told where they are, and
+    /// of a list that couldn't be read. Blocking.
+    pub fn forget_the_list(&self) -> io::Result<()> {
+        self.shelf.files().areas.clear();
+        self.shelf.forget_list()
+    }
+
+    /// Whether PM couldn't read all of a list of areas, in this run or before it, so that files of areas it
+    /// doesn't show may be in folders the person chose. Blocking.
+    pub fn list_unread(&self) -> bool {
+        self.shelf.list_unread()
+    }
+
+    /// What `work` finds in a folder the person chose, or `None` when that doesn't answer within `limit`
+    /// ([`GLANCE`], [`PATIENT`]). Everything that looks there for an answer goes this way. Blocking.
+    pub fn ask_folder<T: Send + 'static>(
+        &self,
+        folder: &Path,
+        limit: Duration,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Option<T> {
+        self.shelf.looks.at(folder, limit, work)
     }
 
     /// PM's data folder on this computer, where `cache::existing` and `cache::for_store` look.
     pub fn dir(&self) -> &Path {
-        &self.dir
+        &self.shelf.dir
+    }
+
+    /// A square from the areas that are here, unpacked: empty for bare land, `None` when none has it.
+    /// Blocking.
+    pub fn look_in_areas(&self, at: Square) -> Option<Vec<u8>> {
+        self.shelf.look(at)
+    }
+
+    /// Every area as it stands, the newest first. Blocking.
+    pub fn areas(&self) -> Vec<AreaView> {
+        self.shelf.views(self.slot.running().as_deref(), true)
+    }
+
+    /// The same, with what the last look found in the folders the person chose: for an answer that waits for
+    /// none of them. Blocking.
+    pub fn areas_as_last_seen(&self) -> Vec<AreaView> {
+        self.shelf.views(self.slot.running().as_deref(), false)
+    }
+
+    /// How many areas there are, whole or not. Blocking.
+    pub fn area_count(&self) -> usize {
+        self.shelf.files().areas.len()
+    }
+
+    /// What the areas take up on this computer, in the person's own folders too, with what is in PM's folders
+    /// for them that none of them has. Blocking.
+    pub fn area_bytes(&self) -> u64 {
+        self.shelf.area_bytes()
+    }
+
+    /// The folder to keep an area in, as the person last chose it in the system's own window.
+    pub fn chosen_folder(&self) -> Option<PathBuf> {
+        let chosen = self.chosen.lock().unwrap_or_else(PoisonError::into_inner);
+        chosen.clone()
+    }
+
+    pub fn choose_folder(&self, folder: PathBuf) {
+        *self.chosen.lock().unwrap_or_else(PoisonError::into_inner) = Some(folder);
     }
 
     /// What was kept of a square, unpacked: empty for bare land, `None` when it isn't here. Blocking.
     pub fn look(&self, cache: &CacheFile, at: Square) -> Option<Vec<u8>> {
-        let _files = self.files();
+        let _files = self.shelf.files();
         source::unpack(&cache.get(at, now_ms())?).ok()
     }
 
     /// When a request began, for [`MapData::keep`] to know whether the person changed their mind since.
     pub fn era(&self) -> u64 {
-        *self.files()
+        self.shelf.files().era
     }
 
     /// Keep a square that was asked for in `era`, unless streaming was turned off or the cache cleared
     /// since: what the person just let go of doesn't come back with a square that was on its way.
     /// Blocking.
     pub fn keep(&self, cache: &CacheFile, at: Square, packed: &[u8], era: u64) {
-        let files = self.files();
-        if *files == era {
+        let files = self.shelf.files();
+        if files.era == era {
             cache.put(at, packed, now_ms());
         }
     }
 
     /// What the kept squares take up on this computer, of every vault opened on it. Blocking.
     pub fn kept_bytes(&self) -> u64 {
-        cache::bytes(&self.dir)
+        cache::bytes(self.dir())
     }
 
-    /// Let go of every kept square on this computer. Blocking.
+    /// Let go of every kept square on this computer. The areas stay. Blocking.
     pub fn clear(&self) -> io::Result<()> {
-        let mut era = self.files();
-        *era += 1;
-        cache::clear(&self.dir)
+        let mut files = self.shelf.files();
+        files.era += 1;
+        cache::clear(self.dir())
     }
 
     /// Let go of what is a month old: in the open store's cache, when it has one, and whole caches
-    /// no square was kept in for that long. Blocking.
+    /// no square was kept in for that long. And of what a crash left of an area nobody has. Blocking.
     pub fn tidy(&self, open: Option<&CacheFile>) {
-        let _files = self.files();
+        let files = self.shelf.files();
         let now = now_ms();
         if let Some(cache) = open {
             cache.tidy(now);
         }
-        cache::drop_untouched(&self.dir, now);
+        cache::drop_untouched(self.dir(), now);
+        self.shelf.drop_strays(&files);
     }
 
     /// Fetch one square, if streaming is on. Turning it off meanwhile ends the wait at once.
     pub async fn fetch(&self, at: Square) -> Fetched {
-        let mut switch = self.switch.subscribe();
+        let mut switch = self.shelf.switch.subscribe();
         if !*switch.borrow_and_update() {
             return Fetched::Off;
         }

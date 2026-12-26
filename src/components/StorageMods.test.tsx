@@ -105,6 +105,7 @@ const gone = (id: string, extra: Partial<ModUninstalled> = {}): ModUninstalled =
   filesRemoved: true,
   giftsDeleted: null,
   mapDeleted: null,
+  mapLeft: null,
   prune: { tab: `mod:${id}`, foldPrefix: `mods.mod.${id}` },
   ...extra,
 });
@@ -359,19 +360,29 @@ describe("Remove all mods", () => {
   });
 
   it("says that the map ends with them, only when one of them draws it and there is something to end", async () => {
-    const kept = { size_bytes: MB, streaming: false, drawn: true };
+    const kept = { size_bytes: MB, areas: 0, area_bytes: 0, streaming: false, drawn: true };
+    const ends = "PM also stops streaming the map and deletes what it kept of it";
+    const everywhere = ", for every vault on this computer.";
     for (const [map, said] of [
-      [kept, true],
-      [{ ...kept, drawn: false }, false],
-      [{ ...kept, size_bytes: 0 }, false],
-      [null, false],
+      [kept, ends + everywhere],
+      [{ ...kept, drawn: false }, null],
+      [{ ...kept, size_bytes: 0 }, null],
+      [null, null],
+      // On a drive that isn't there: nothing PM can count, and it goes with the rest.
+      [
+        { ...kept, size_bytes: 0, areas: 1 },
+        `${ends} and 1 area you downloaded, wherever you keep it${everywhere}`,
+      ],
+      [
+        { ...kept, areas: 2, area_bytes: MB },
+        `${ends} and 2 areas you downloaded, wherever you keep them${everywhere}`,
+      ],
     ] as const) {
       listStorageComponents.mockResolvedValue({ ...report(tool, beta), map });
       render(view());
       const dialog = await openConfirm();
-      const ends = /stops streaming the map .* for every vault on\s+this computer/;
-      expect(within(dialog).queryByText(ends) !== null).toBe(said);
-      expect(dialog.textContent!.includes("streaming the map")).toBe(said);
+      if (said) expect(within(dialog).getByText(said)).toBeTruthy();
+      expect(dialog.textContent!.includes("streaming the map")).toBe(said !== null);
       cleanup();
     }
   });
