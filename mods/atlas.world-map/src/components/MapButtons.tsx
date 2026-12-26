@@ -1,0 +1,143 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// PM's own buttons on the map: its data on one side, moving it on the other. In a window too small for
+// everything they are the first to give way, and scroll.
+
+import type { ReactNode } from "react";
+import { Button } from "../../../../src/kit";
+import type { MapState, MapStore } from "../lib/store";
+import type { MapEngine } from "../map/engine";
+import { CLOSEST_ZOOM } from "../map/view";
+import { MinusIcon, NorthIcon, PlusIcon } from "./icons";
+import { Passing } from "./keyboard";
+import { Switch } from "./Switch";
+
+/** A button at the end of its range says so, and keeps the keyboard where it is, as `disabled` wouldn't. */
+const AT_END = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
+
+/** A solid ground for a button that stands on the map. */
+function OnMap({ children }: { children: ReactNode }) {
+  return <div className="pointer-events-auto rounded-[var(--radius-sm)] bg-panel">{children}</div>;
+}
+
+export function MapButtons({
+  state: { isReady, view, showAreas, showPeople },
+  store,
+  engine,
+  hasMap,
+  hasEdges,
+  isDrawn,
+  isFurthest,
+  onOpenPlain,
+  onOpenHere,
+  onShowPeople,
+  onShowList,
+}: {
+  state: MapState;
+  store: MapStore;
+  engine: () => MapEngine | null;
+  /** The person has chosen what the map is drawn from. */
+  hasMap: boolean;
+  /** Something of it is on this computer. */
+  hasEdges: boolean;
+  /** There is a map to move. */
+  isDrawn: boolean;
+  isFurthest: boolean;
+  onOpenPlain: () => void;
+  onOpenHere: () => void;
+  onShowPeople: (on: boolean) => void;
+  /** There while the list of people could be shown and isn't. */
+  onShowList?: () => void;
+}) {
+  return (
+    <div className="pm-scrollbars flex min-h-0 shrink-[4] items-start justify-between gap-2 overflow-y-auto p-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {hasMap && (
+          <Passing engine={engine}>
+            <OnMap>
+              <Button size="sm" data-help="world-map-data" onClick={onOpenPlain}>
+                Map data
+              </Button>
+            </OnMap>
+            <OnMap>
+              <Button size="sm" data-help="world-map-data" onClick={onOpenHere}>
+                Download this area
+              </Button>
+            </OnMap>
+          </Passing>
+        )}
+        {hasEdges && (
+          <Passing engine={engine}>
+            <OnMap>
+              <div className="px-2 py-0.5">
+                <Switch
+                  label="Show downloaded areas"
+                  checked={showAreas}
+                  onChange={(on) => store.setShowAreas(on)}
+                />
+              </div>
+            </OnMap>
+          </Passing>
+        )}
+        {isReady && (
+          <OnMap>
+            <div data-help="world-map-people" className="px-2 py-0.5">
+              <Switch label="Show people" checked={showPeople} onChange={onShowPeople} />
+            </div>
+          </OnMap>
+        )}
+        {onShowList && (
+          <Passing engine={engine}>
+            <OnMap>
+              <Button size="sm" onClick={onShowList}>
+                Show list
+              </Button>
+            </OnMap>
+          </Passing>
+        )}
+      </div>
+      {isDrawn && (
+        <Passing engine={engine}>
+          <div role="group" aria-label="Move the map" className="flex shrink-0 flex-col gap-1">
+            <OnMap>
+              <Button
+                size="sm"
+                aria-label="Closer"
+                aria-disabled={view.zoom >= CLOSEST_ZOOM || undefined}
+                className={AT_END}
+                onClick={() => engine()?.zoom(1)}
+              >
+                <PlusIcon />
+              </Button>
+            </OnMap>
+            <OnMap>
+              <Button
+                size="sm"
+                aria-label="Further away"
+                aria-disabled={isFurthest || undefined}
+                className={AT_END}
+                onClick={() => engine()?.zoom(-1)}
+              >
+                <MinusIcon />
+              </Button>
+            </OnMap>
+            {view.bearing !== 0 && (
+              <Passing engine={engine}>
+                <OnMap>
+                  <Button
+                    size="sm"
+                    aria-label="Turn north up"
+                    onClick={() => engine()?.faceNorth()}
+                  >
+                    <NorthIcon />
+                  </Button>
+                </OnMap>
+              </Passing>
+            )}
+          </div>
+        </Passing>
+      )}
+    </div>
+  );
+}

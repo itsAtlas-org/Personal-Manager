@@ -118,6 +118,12 @@ body {
   outline-offset: 2px;
 }
 
+/* Not round a whole list or section that the page itself moves the keyboard to (`tabindex="-1"`, no role): it
+ * is no control, and its scroller cuts the ring's sides off. */
+:where(ul, ol, section, div)[tabindex="-1"]:not([role]):focus-visible {
+  outline: none;
+}
+
 /* The map reaches the window's edges, so its own ring is drawn inside them, and over the picture. */
 .maplibregl-canvas:focus-visible {
   outline-offset: -3px;

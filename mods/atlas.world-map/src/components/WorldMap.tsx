@@ -1,45 +1,53 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The page: the map over all of it, and on the map PM's own buttons, the first choice, one line about
-// what is missing, and the credit. They stand in one column that is filled from the bottom, the credit
-// first, and nothing in it lies over anything else: in a window too small for all of them the buttons
-// and the choice give way and scroll, and the credit is the last to go.
+// The page: the map, the list of people beside it when they are shown, and on the map PM's own buttons, the
+// first choice, the card of a pin, one line about what is missing, and the credit. What stands on the map
+// stands in one column that is filled from the bottom, the credit first, and nothing in it lies over anything
+// else: in a window too small for all of them the buttons, the choice, the card and the list give way and
+// scroll, and the credit is the last to go.
 
-import { useId, type ReactNode } from "react";
-import { Button, Toggle } from "../../../../src/kit";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { Button, cn } from "../../../../src/kit";
 import type { FrameThemeStore } from "../frame/theme";
-import { noticeFor, type Notice } from "../lib/notice";
+import { noticeFor, whyNobody, type Notice } from "../lib/notice";
+import type { Spot } from "../lib/people";
+import { TOWN_ZOOM } from "../lib/pm";
 import { downloaded, isUndecided, mustChoose, type MapStore } from "../lib/store";
 import type { MapEngine, StartEngine } from "../map/engine";
-import { CLOSEST_ZOOM } from "../map/view";
+import { onMap, townBounds, zoomToward } from "../map/view";
 import { Choices } from "./Choices";
-import { MinusIcon, NorthIcon, PlusIcon } from "./icons";
-import { Passing } from "./keyboard";
+import { Passing, useWish } from "./keyboard";
+import { MapButtons } from "./MapButtons";
+import { PeoplePanel } from "./PeoplePanel";
+import { GroupCard, PlaceCard } from "./PlaceCard";
+import { useCard, type Card } from "./useCard";
+import { useIsWide } from "./useIsWide";
 import { useMapEngine, useMapState } from "./useMapEngine";
-
-/** A button at the end of its range says so, and keeps the keyboard where it is, as `disabled` wouldn't. */
-const AT_END = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
-
-/** A solid ground for a button that stands on the map. */
-function OnMap({ children }: { children: ReactNode }) {
-  return <div className="pointer-events-auto rounded-[var(--radius-sm)] bg-panel">{children}</div>;
-}
 
 function NoticeLine({
   notice,
+  isListOpen,
   engine,
   onAct,
 }: {
   notice: Notice | null;
+  isListOpen: boolean;
   engine: () => MapEngine | null;
   onAct: () => void;
 }) {
-  // The line's place is always there: a screen reader reads out what appears in it.
+  // The line's place is always there: a screen reader reads out what appears in it. What the list says too is
+  // there for that alone, and stays the same line when the list comes or goes, so that it isn't read out again.
   return (
-    <div role="status" className="min-w-0">
+    <div role="status" className="relative min-w-0">
       {notice && (
-        <div className="pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--radius-sm)] border border-border2 bg-panel px-3 py-1.5 text-sm text-ink2">
+        <div
+          className={
+            isListOpen && notice.isInList
+              ? "sr-only"
+              : "pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--radius-sm)] border border-border2 bg-panel px-3 py-1.5 text-sm text-ink2"
+          }
+        >
           <span className="min-w-0 break-words">{notice.text}</span>
           {notice.action && (
             <Passing engine={engine}>
@@ -54,15 +62,17 @@ function NoticeLine({
   );
 }
 
-function Credit({ text }: { text: string | null }) {
+function Credit({ map, places }: { map: string | null; places: string | null }) {
   return (
     <p
       data-help="world-map-credit"
       className="pointer-events-auto ml-auto max-w-full break-words rounded-[var(--radius-sm)] bg-panel px-2 py-0.5 text-right text-xs text-ink2"
     >
       {/* Someone else's words: kept in their own direction, apart from ours. */}
-      {text !== null && <bdi>{text}</bdi>}
-      {text !== null && " · "}
+      {map !== null && <bdi>{map}</bdi>}
+      {map !== null && " · "}
+      {places !== null && <bdi>{places}</bdi>}
+      {places !== null && " · "}
       Outline: Natural Earth
     </p>
   );
@@ -108,126 +118,214 @@ export function WorldMap({
   startEngine: StartEngine;
 }) {
   const state = useMapState(store);
-  const { holder, engine, picture, isFurthest, failures, drawAgain } = useMapEngine(
+  const { status, spots, hidden, showPeople } = state;
+  const look = useSyncExternalStore(theme.subscribe, theme.snapshot);
+  const isWide = useIsWide(look?.textScale ?? 1);
+
+  const listed = useMemo(
+    () => spots?.filter(({ group }) => !hidden.includes(group)) ?? null,
+    [spots, hidden],
+  );
+  const placed = useMemo(() => listed?.filter(({ position }) => position !== null) ?? [], [listed]);
+  const { card: open, wish: cardWish, press, openRow, turnTo, close } = useCard(placed);
+  /** The person hid the list or asked for it; until then it is there where there is room for it. */
+  const [listChoice, setListChoice] = useState<boolean | null>(null);
+  // Where there is room for it, it is there by itself. What was asked for in a narrow window ends there, or the
+  // list would lie over the map again as soon as the window is made narrow.
+  if (isWide && listChoice === true) setListChoice(null);
+  const listWish = useWish();
+  const isListOpen = showPeople && (listChoice ?? isWide);
+  // Without room beside the map, the list has the page to itself but for the credit.
+  const isListOver = isListOpen && !isWide;
+  const card = isListOver ? null : open;
+
+  const { holder, engine, picture, isFurthest, failures, drawAgain, pins, step } = useMapEngine(
     store,
     theme,
     startEngine,
+    {
+      spots: placed,
+      chosen: card?.spot?.n ?? card?.members[0].n ?? null,
+      onPicked: press,
+    },
   );
-  const switchId = useId();
-  const { status } = state;
-  const notice = noticeFor(state);
+  const notice = noticeFor(state, isListOpen);
   const isChoosing = mustChoose(state);
   // Whether there is a choice to make isn't known before PM has looked for what it kept.
   const isSettled = status !== null && !(isUndecided(status) && state.hasPieces === null);
-  const hasEdges = status !== null && downloaded(status).length > 0;
+  const isDrawn = picture === "drawn";
 
-  const openHere = () => void store.openWindow(engine()?.bounds());
+  /** The part of the world in view. While PM holds streets back for the people on it, a whole town of it: the
+   *  map service sees which area is downloaded, and one drawn closely round a home says whose. */
+  const areaHere = () => {
+    const bounds = engine()?.bounds();
+    return bounds && store.isTownOnly ? townBounds(bounds) : bounds;
+  };
+  const openHere = () => void store.openWindow(areaHere());
   const openPlain = () => void store.openWindow();
   const act = () => {
     if (notice?.action?.does === "retry") store.retry();
     else if (notice?.action?.does === "area") openHere();
     else openPlain();
   };
+  const openPerson = ({ person }: Spot) => void store.openPerson(person);
+
+  const onShowPeople = (on: boolean) => {
+    if (!on) {
+      const map = engine();
+      // It may be on its way to somebody.
+      map?.stop();
+      if (store.isHeldBack(map?.bounds())) {
+        if (map) map.backTo(TOWN_ZOOM);
+        store.leaveStreets();
+      }
+    }
+    store.setShowPeople(on);
+  };
+
+  const showList = () => {
+    listWish.make();
+    setListChoice(true);
+  };
+
+  const goTo = ({ position }: Spot) => {
+    if (!position) return;
+    const { lon: lng, lat } = position;
+    engine()?.goTo({ lng, lat: onMap(lat), zoom: zoomToward(position, status, state.hasPieces) });
+  };
+  /** To where the group comes apart, or as near to that as the map goes by itself to its middle and to each of
+   *  those in it. */
+  const goToGroup = (members: readonly Spot[]) => {
+    const pin = pins.of(members[0].n, step);
+    if (!pin) return;
+    const { lng, lat } = pin;
+    const places = [{ lon: lng, lat }, ...members.flatMap(({ position }) => position ?? [])];
+    const most = Math.min(
+      ...places.map((at) => zoomToward({ ...at, precision: "building" }, status, state.hasPieces)),
+    );
+    const zoom = pins.apart(
+      members.map(({ n }) => n),
+      step,
+      most,
+    );
+    engine()?.goTo({ lng, lat, zoom });
+  };
+  const pickRow = (spot: Spot) => {
+    openRow(spot);
+    goTo(spot);
+    // Over the map the list has done its work; beside it, it stays.
+    if (!isWide) setListChoice(null);
+  };
+
+  const list = isListOpen && (
+    <PeoplePanel
+      spots={listed}
+      placed={placed}
+      whyNobody={whyNobody(state)}
+      isShown={(kind) => !hidden.includes(kind)}
+      wish={listWish}
+      engine={engine}
+      chosen={card?.spot?.n ?? null}
+      onPick={pickRow}
+      onShowKind={(kind, on) => store.setKindShown(kind, on)}
+      onOpenCountry={(country) => void store.openCountry(country)}
+      onOpenPerson={openPerson}
+      onHide={() => setListChoice(isWide ? false : null)}
+    />
+  );
+  const cardOf = ({ members, spot, after }: Card) =>
+    spot ? (
+      <PlaceCard
+        spot={spot}
+        wish={cardWish}
+        engine={engine}
+        onGo={isDrawn ? () => goTo(spot) : undefined}
+        onOpenPerson={() => openPerson(spot)}
+        onBack={members.length > 1 ? () => turnTo(null) : undefined}
+        onClose={close}
+      />
+    ) : (
+      <GroupCard
+        spots={members}
+        after={after}
+        wish={cardWish}
+        engine={engine}
+        onPick={({ n }) => turnTo(n)}
+        onGo={isDrawn ? () => goToGroup(members) : undefined}
+        onClose={close}
+      />
+    );
 
   return (
-    <main aria-label="World Map" className="relative h-full overflow-hidden bg-bg">
-      <div ref={holder} data-help="world-map-move" className="absolute inset-0" />
-      <div className="pointer-events-none absolute inset-0 flex flex-col justify-end overflow-hidden">
-        <div className="pm-scrollbars flex min-h-0 items-start justify-between gap-2 overflow-y-auto p-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {isSettled && !isChoosing && (
-              <Passing engine={engine}>
-                <OnMap>
-                  <Button size="sm" data-help="world-map-data" onClick={openPlain}>
-                    Map data
-                  </Button>
-                </OnMap>
-                <OnMap>
-                  <Button size="sm" data-help="world-map-data" onClick={openHere}>
-                    Download this area
-                  </Button>
-                </OnMap>
+    <main
+      aria-label="World Map"
+      className="flex h-full overflow-hidden bg-bg"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        if (card) close();
+        else if (isListOver) setListChoice(null);
+      }}
+    >
+      <div className="relative min-w-0 flex-1 overflow-hidden">
+        <div ref={holder} data-help="world-map-move" className="absolute inset-0" />
+        <div className="pointer-events-none absolute inset-0 flex flex-col justify-end overflow-hidden">
+          {!isListOver && (
+            <MapButtons
+              state={state}
+              store={store}
+              engine={engine}
+              hasMap={isSettled && !isChoosing}
+              hasEdges={status !== null && downloaded(status).length > 0}
+              isDrawn={isDrawn}
+              isFurthest={isFurthest}
+              onOpenPlain={openPlain}
+              onOpenHere={openHere}
+              onShowPeople={onShowPeople}
+              onShowList={showPeople && !isListOpen ? showList : undefined}
+            />
+          )}
+          <div className="flex min-h-0 flex-1 items-center justify-center px-2">
+            {isListOver ? (
+              <Passing key="list" engine={engine}>
+                <div className="pointer-events-auto mt-2 min-h-0 w-full self-stretch rounded-[var(--radius)] border border-border2 bg-panel">
+                  {list}
+                </div>
               </Passing>
-            )}
-            {hasEdges && (
-              <Passing engine={engine}>
-                <OnMap>
-                  <div className="flex items-center gap-2 px-2 py-0.5 text-xs text-ink2">
-                    <label id={`${switchId}-label`} htmlFor={switchId}>
-                      Show downloaded areas
-                    </label>
-                    <Toggle
-                      id={switchId}
-                      aria-labelledby={`${switchId}-label`}
-                      checked={state.showAreas}
-                      onChange={(on) => store.setShowAreas(on)}
-                    />
-                  </div>
-                </OnMap>
+            ) : !isDrawn ? (
+              <Passing key="picture" engine={engine}>
+                <NoPicture wasLost={picture === "lost"} failures={failures} onRetry={drawAgain} />
               </Passing>
+            ) : (
+              isChoosing &&
+              !card && (
+                <Passing key="choice" engine={engine}>
+                  <Choices onStream={openPlain} onDownload={() => store.wantArea(areaHere())} />
+                </Passing>
+              )
             )}
           </div>
-          {picture === "drawn" && (
-            <div role="group" aria-label="Move the map" className="flex shrink-0 flex-col gap-1">
-              <OnMap>
-                <Button
-                  size="sm"
-                  aria-label="Closer"
-                  aria-disabled={state.view.zoom >= CLOSEST_ZOOM || undefined}
-                  className={AT_END}
-                  onClick={() => engine()?.zoom(1)}
-                >
-                  <PlusIcon />
-                </Button>
-              </OnMap>
-              <OnMap>
-                <Button
-                  size="sm"
-                  aria-label="Further away"
-                  aria-disabled={isFurthest || undefined}
-                  className={AT_END}
-                  onClick={() => engine()?.zoom(-1)}
-                >
-                  <MinusIcon />
-                </Button>
-              </OnMap>
-              {state.view.bearing !== 0 && (
-                <Passing engine={engine}>
-                  <OnMap>
-                    <Button
-                      size="sm"
-                      aria-label="Turn north up"
-                      onClick={() => engine()?.faceNorth()}
-                    >
-                      <NorthIcon />
-                    </Button>
-                  </OnMap>
-                </Passing>
-              )}
-            </div>
-          )}
-        </div>
-        <div className="flex min-h-0 flex-1 items-center justify-center px-2">
-          {picture !== "drawn" ? (
-            <Passing key="picture" engine={engine}>
-              <NoPicture wasLost={picture === "lost"} failures={failures} onRetry={drawAgain} />
+          {card && (
+            <Passing key={card.spot?.n ?? `group ${card.opening}`} engine={engine}>
+              {/* A group's list may be of any length: it leaves room for the buttons, and for the map. */}
+              <div className={cn("flex min-h-0 shrink px-2 pt-2", !card.spot && "max-h-[60%]")}>
+                {cardOf(card)}
+              </div>
             </Passing>
-          ) : (
-            isChoosing && (
-              <Passing key="choice" engine={engine}>
-                <Choices
-                  onStream={openPlain}
-                  onDownload={() => store.wantArea(engine()?.bounds())}
-                />
-              </Passing>
-            )
           )}
-        </div>
-        <div className="flex shrink-0 flex-wrap items-end gap-2 p-2">
-          <NoticeLine notice={notice} engine={engine} onAct={act} />
-          <Credit text={status?.attribution ?? null} />
+          <div className="flex shrink-0 flex-wrap items-end gap-2 p-2">
+            <NoticeLine notice={notice} isListOpen={isListOpen} engine={engine} onAct={act} />
+            <Credit
+              map={status?.attribution ?? null}
+              places={showPeople ? (status?.placesAttribution ?? null) : null}
+            />
+          </div>
         </div>
       </div>
+      {list && isWide && (
+        <Passing engine={engine}>
+          <div className="w-72 shrink-0 border-l border-border2 bg-panel">{list}</div>
+        </Passing>
+      )}
     </main>
   );
 }

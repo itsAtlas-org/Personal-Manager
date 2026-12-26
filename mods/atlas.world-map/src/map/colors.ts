@@ -111,6 +111,10 @@ export interface Palette {
   label: string;
   quietLabel: string;
   seaLabel: string;
+  /** A pin at an address, one where somebody is now, and the edge that parts both from the map. */
+  pin: string;
+  now: string;
+  pinEdge: string;
 }
 
 /** What is drawn with when PM's theme lacks a colour: the page's own first paint (style.css). */
@@ -165,5 +169,8 @@ export function palette(vars: Readonly<Record<string, string>>): Palette {
     label: css(ink),
     quietLabel: css(ink2),
     seaLabel: css(mix(ink2, water, 0.2)),
+    pin: css(accent),
+    now: css(mix(plant, ink, dark ? 0.1 : 0.3)),
+    pinEdge: css(token("--bg")),
   };
 }

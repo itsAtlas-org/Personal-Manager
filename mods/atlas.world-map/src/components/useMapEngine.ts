@@ -9,8 +9,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { prefersReducedMotion } from "../../../../src/kit";
 import type { FrameThemeStore } from "../frame/theme";
 import { downloaded, type MapState, type MapStore } from "../lib/store";
+import type { Spot } from "../lib/people";
 import { palette } from "../map/colors";
 import type { MapEngine, StartEngine } from "../map/engine";
+import { Pins, type Pin } from "../map/pins";
 import type { Scene } from "../map/style";
 import { giveKeyboard, holdsKeyboard } from "./keyboard";
 
@@ -37,7 +39,24 @@ const systemCalm = {
 /** The map is drawn; this computer can't draw it; or it could, and lost the means to. */
 export type Picture = "drawn" | "none" | "lost";
 
-export function useMapEngine(store: MapStore, theme: FrameThemeStore, startEngine: StartEngine) {
+const pinWith = (n: number, pins: readonly Pin[]): Pin | undefined =>
+  pins.find(({ members }) => members.includes(n));
+
+export interface People {
+  /** The places to put on the map. */
+  spots: readonly Spot[];
+  /** The number of the one whose card is open. */
+  chosen: number | null;
+  /** The person pressed on a pin, given by the numbers of the places in it, or beside them all. */
+  onPicked: (members: readonly number[] | null) => void;
+}
+
+export function useMapEngine(
+  store: MapStore,
+  theme: FrameThemeStore,
+  startEngine: StartEngine,
+  { spots, chosen, onPicked }: People,
+) {
   const { isReady, status, showAreas, round } = useMapState(store);
   const look = useSyncExternalStore(theme.subscribe, theme.snapshot);
   const isSystemCalm = useSyncExternalStore(systemCalm.subscribe, systemCalm.get);
@@ -57,14 +76,26 @@ export function useMapEngine(store: MapStore, theme: FrameThemeStore, startEngin
   /** The keyboard was on the map that was taken down: the next one gets it. */
   const hadKeyboard = useRef(false);
 
+  const picked = useRef(onPicked);
+  useEffect(() => {
+    picked.current = onPicked;
+  }, [onPicked]);
+
+  /** How many whole steps in the map is, which is what the pins are grouped by. */
+  const [step, setStep] = useState(0);
+  const textScale = look?.textScale ?? 1;
+  const pins = useMemo(() => new Pins(spots, textScale), [spots, textScale]);
+
   const scene = useMemo<Scene>(
     () => ({
       colors: palette(look?.vars ?? {}),
-      textScale: look?.textScale ?? 1,
+      textScale,
       hasData: status !== null,
       areas: status && showAreas ? downloaded(status) : [],
+      pins: pins.at(step),
+      chosen,
     }),
-    [look, status, showAreas],
+    [look, textScale, status, showAreas, pins, step, chosen],
   );
   const latest = useRef(scene);
 
@@ -88,6 +119,15 @@ export function useMapEngine(store: MapStore, theme: FrameThemeStore, startEngin
           moved: (view, furthest) => {
             store.moved(view);
             setIsFurthest(furthest);
+          },
+          stepped: (next) => {
+            store.stepped(next);
+            setStep(next);
+          },
+          picked: (n) => {
+            const pin = n === null ? null : pinWith(n, latest.current.pins);
+            // A pin that went in this very moment is as good as none.
+            picked.current(pin?.members ?? null);
           },
           settled: (zoom) => store.settled(started.bounds(), zoom),
           lost: () => setPicture("lost"),
@@ -126,5 +166,5 @@ export function useMapEngine(store: MapStore, theme: FrameThemeStore, startEngin
     hasAsked.current = true;
     setAttempt((n) => n + 1);
   }, []);
-  return { holder, engine: current, picture, isFurthest, failures, drawAgain };
+  return { holder, engine: current, picture, isFurthest, failures, drawAgain, pins, step };
 }
