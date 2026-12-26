@@ -51,10 +51,10 @@
 //! there, and only if the change needs it: the vault this profile uses has answered before any of this, and
 //! where a change in place was going to move the vault afterwards is nothing to it.
 //!
-//! The old place of a move that is done is cleared at the first launch after the move, or not at all. Nobody
-//! can tell later what has become of either copy: the one in use can have broken, and the old one be the only
-//! whole one there is. So nothing waits for a drive to come back to delete a vault on it, and the person is
-//! told where the old copy is. The unfinished copy at the new place is waited for while that is silent: the
+//! The old place of a move that is done is cleared at the first launch that finds the vault where it was moved
+//! to, or not at all. Nobody can tell later what has become of either copy: the one in use can have broken, and
+//! the old one be the only whole one there is. So nothing waits for the old place's drive to come back to delete
+//! a vault on it, and the person is told where the old copy is. The unfinished copy at the new place is waited for while that is silent: the
 //! vault never left the old one. That journal lasts until the place answers, or another change or another
 //! vault takes its place, and then the person is told as well ([`super::migrate::forget_a_move`]).
 //!
@@ -463,7 +463,7 @@ fn recover_now(data_dir: &Path, ask: &Asking) -> Result<Option<String>> {
         _ => None,
     };
     let silent = who_is_silent(data_dir, &journal, ask);
-    let found = look(data_dir, &journal, now.as_deref(), silent, ask.patient);
+    let mut found = look(data_dir, &journal, now.as_deref(), silent, ask.patient);
     let root = journal.from_root.clone();
     let mut next = what_to_do(&found);
     // A drive that is only asleep answers whoever waits longer for it than a launch does.
@@ -475,27 +475,29 @@ fn recover_now(data_dir: &Path, ask: &Asking) -> Result<Option<String>> {
         next = ask_first(data_dir, ask, &found, &mut journal, next)?;
     }
     let mut left = None;
-    if next == Do::LeaveOldPlace {
+    if let (Do::ClearOldPlace, Some(target)) = (next, new_place(&journal)) {
+        match (ask.look)(target, Look::Everything, Some(&root)) {
+            Verdict::Whole => {
+                // That can have taken minutes. Somebody can have opened the old one meanwhile, or its drive be
+                // gone.
+                let silent = who_is_silent(data_dir, &journal, ask);
+                found = look(data_dir, &journal, now.as_deref(), silent, ask.patient);
+                next = what_to_do(&found);
+            }
+            verdict => {
+                left = Some(kept_for_a_doubt(
+                    data_dir, &journal, target, &found, verdict,
+                ));
+                next = Do::LeaveOldPlace;
+            }
+        }
+    }
+    if next == Do::LeaveOldPlace && left.is_none() {
         left = Some(format!(
             "Your vault has been moved. PM can't reach the folder it was in before, {}. If that is on a drive \
-             that isn't connected, the old copy is still there, and PM won't clear it: delete the folder \
-             yourself if you don't need it.",
+             that isn't connected, the old copy of the vault is still there, and PM won't clear it.",
             root.display()
         ));
-    }
-    if let (Do::ClearOldPlace, Some(target)) = (next, new_place(&journal)) {
-        let verdict = (ask.look)(target, Look::Everything, Some(&root));
-        if verdict != Verdict::Whole {
-            left = Some(format!(
-                "The folder your vault was in before you moved it, {}, still has the vault as it was then. PM \
-                 couldn't make sure that the one in {} is whole ({}), so it has left the old one there. Keep it \
-                 until you have seen that nothing is missing, then delete the folder yourself.",
-                root.display(),
-                target.display(),
-                and_why(target, verdict).0
-            ));
-            next = Do::LeaveOldPlace;
-        }
     }
     let mut told = None;
     match next {
@@ -580,6 +582,46 @@ fn recover_now(data_dir: &Path, ask: &Asking) -> Result<Option<String>> {
     };
     tidy_up(data_dir, whole)?;
     Ok(left.or(told.filter(|_| journal.stage != MigrationStage::Relocating)))
+}
+
+/// The old place of a move isn't cleared because the vault at `target` isn't surely whole: what the person
+/// should hear. In PM's own folder it would be opened as this account's vault whenever that leaves the one it
+/// moved, so there it is put aside, as anything else that PM keeps. Nobody is told to delete the folder: it can
+/// be PM's own, or have other files of theirs in it.
+fn kept_for_a_doubt(
+    data_dir: &Path,
+    journal: &MigrationJournal,
+    target: &Path,
+    found: &Found,
+    verdict: Verdict,
+) -> String {
+    let root = &journal.from_root;
+    let what = match found.has_store {
+        true => "the old copy",
+        // The store goes first when a place is cleared.
+        false => "what is left of the old copy",
+    };
+    let aside = root
+        .starts_with(data_dir)
+        .then(|| kept::make_room(root).ok().flatten())
+        .flatten();
+    let where_it_is = match aside {
+        Some(aside) => format!(
+            "PM has put {what} aside, in {}, and won't delete it by itself: you can see it in Settings → \
+             Storage",
+            aside.display()
+        ),
+        None => format!(
+            "PM has left {what} in the folder it was in before, {}",
+            root.display()
+        ),
+    };
+    format!(
+        "PM couldn't make sure that your vault is whole in {}, where you moved it ({}). So {where_it_is}. Keep \
+         it until you have seen that nothing is missing.",
+        target.display(),
+        and_why(target, verdict).0
+    )
 }
 
 /// Nobody opens a shared vault while a backup is being put back over it. If our word has gone from its lock

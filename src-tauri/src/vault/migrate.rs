@@ -842,9 +842,9 @@ pub(crate) fn forget_a_move(data_dir: &Path) -> Result<Option<String>> {
         Ok(Some(journal)) if journal.stage == MigrationStage::Relocating => {
             let aside = clear_a_copy_at_home(data_dir, &journal)?.map(|aside| {
                 format!(
-                    "Moving your vault into PM's own folder had stopped half-way, so PM has put the part of \
-                     it that was there aside, in {}, and won't delete it by itself: you can see it in \
-                     Settings → Storage.",
+                    "Moving your vault into PM's own folder had stopped before it was done, so PM has put \
+                     what was there aside, in {}, and won't delete it by itself: you can see it in Settings → \
+                     Storage.",
                     aside.display()
                 )
             });
@@ -870,10 +870,16 @@ fn what_stays_of(data_dir: &Path, journal: &MigrationJournal) -> Option<String> 
             journal.from_root.display()
         ))
     } else if journal.from_root == uses && !target.starts_with(data_dir) {
+        // The copy can be complete, and the vault it was made of lost since.
+        let id = journal.about.as_ref().map(|about| about.vault_id.as_str());
+        let sure = id.is_some_and(|id| super::answers::surely_has(&journal.from_root, id));
+        let what = if sure {
+            "There may still be files of the vault in it, and PM won't clear them any more."
+        } else {
+            "It may have the whole vault in it, so PM won't clear it any more. Keep it until you are sure."
+        };
         Some(format!(
-            "Moving your vault to {} had stopped half-way, and PM couldn't reach that folder since, so there \
-             may still be a part of the vault in it. PM won't clear it any more: delete it yourself if you \
-             don't need it.",
+            "Moving your vault to {} had stopped before it was done. {what}",
             target.display()
         ))
     } else {
@@ -1097,7 +1103,7 @@ fn convert_in_place(
     journal.backup_dir = None;
     write_journal(data_dir, &journal)?;
     let whole = crate::lock_session::say_half_changed(state, root, false);
-    let settled = kept::settle(data_dir, root, conn).map(|told| state.set_vault_notice(told));
+    let settled = kept::settle(data_dir, root, conn).map(|told| state.add_to_vault_notice(told));
     if let Err(e) = settled.and(tidy_up(data_dir, whole)) {
         // The change is made and nothing is owed. The next launch does the rest.
         eprintln!("vault: the change is done, but not everything it left could be cleared: {e}");

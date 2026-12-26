@@ -1612,6 +1612,77 @@ fn an_old_place_is_not_cleared_for_a_vault_that_is_not_whole() {
     }
 }
 
+/// Looking through the one in use takes minutes, and meanwhile the old one can be opened, or its drive go.
+#[test]
+fn an_old_place_somebody_opens_during_the_look_is_left_to_them() {
+    use std::cell::Cell;
+    for what in ["opened", "opened and closed", "its drive goes"] {
+        let (stopped, moved) = moving(Some(true));
+        let root = stopped.root().to_path_buf();
+        let drive = stopped.dir.path().join("drive");
+        let looked = Cell::new(false);
+        let asked = Asking {
+            now_at: &|| Ok(moved.clone()),
+            look: &|at, look, other| {
+                if at == moved {
+                    looked.set(true);
+                    match what {
+                        "its drive goes" => std::fs::rename(&root, &drive).unwrap(),
+                        "opened" => stopped.lock("other", "Ramit", false, 0),
+                        _ => std::fs::remove_file(stopped.lock_file()).unwrap(),
+                    }
+                }
+                whole::check(at, &stopped.keys(), look, other)
+            },
+            may_look: &|_| true,
+            answers: &|_| true,
+            patient: true,
+        };
+        let told = recover_in(&stopped.data_dir(), &asked).unwrap();
+        assert!(looked.get());
+        let gone = what == "its drive goes";
+        assert_eq!(told.is_some(), gone, "{what}: {told:?}");
+        assert_eq!(notes_in(if gone { &drive } else { &root }), before());
+        assert_eq!(stopped.lock_file().exists(), what == "opened");
+        assert!(read_journal(&stopped.data_dir()).unwrap().is_none());
+    }
+}
+
+/// The vault was in PM's own folder, and the one it was moved to isn't surely whole. Left where it is, the old
+/// one would be opened as this account's own when it leaves the one in use. Nobody is told to delete a folder.
+#[test]
+fn an_old_vault_in_pms_own_folder_is_put_aside_in_a_doubt() {
+    for shared in BOTH {
+        for half_cleared in BOTH {
+            let (mut stopped, moved) = moving_from("data", Some(shared));
+            if !shared {
+                store_meta(stopped.root(), &private_settings()).unwrap();
+                store_meta(&moved, &private_settings()).unwrap();
+            }
+            stopped.has_keys = false;
+            let data = stopped.data_dir();
+            assert_eq!(stopped.root(), data);
+            if half_cleared {
+                std::fs::remove_file(data.join(DB_FILENAME)).unwrap();
+            }
+            let told = stopped.next_launch_at(&moved).unwrap().unwrap();
+            let kept = kept::all_kept(&data);
+            assert_eq!(kept.len(), 1, "{told}");
+            let aside = std::fs::read_dir(&data).unwrap().map(|e| e.unwrap().path());
+            let aside = aside.filter(|at| at.is_dir() && at.join(MARKDOWN_DIRNAME).exists());
+            let aside: Vec<_> = aside.collect();
+            assert_eq!(aside.len(), 1);
+            assert!(told.contains(&*aside[0].to_string_lossy()), "{told}");
+            assert!(!told.contains("delete the folder"), "{told}");
+            assert_eq!(told.contains("what is left of"), half_cleared, "{told}");
+            assert_eq!(notes_in(&aside[0]), before());
+            assert_eq!(aside[0].join(DB_FILENAME).exists(), !half_cleared);
+            assert!(load_meta(&data).unwrap().is_none() && !stopped.lock_file().exists());
+            assert!(read_journal(&data).unwrap().is_none());
+        }
+    }
+}
+
 /// Somebody else's change stopped in the vault that is in use, and the person asks for it to be looked through,
 /// while the journal of a move waits for a place that is silent.
 #[test]
@@ -1652,7 +1723,8 @@ fn whoever_forgets_a_move_hears_what_may_be_left_of_it() {
     use crate::vault::answers::dead_drive;
     use crate::vault::pointer::{self, VaultPointer};
     for done in BOTH {
-        for what in ["silent", "away", "there"] {
+        // A copy that was never finished can be complete, and is all there is once the vault itself is lost.
+        for what in ["silent", "away", "there", "all there is"] {
             let (stopped, moved) = moving(Some(false));
             let (root, data) = (stopped.root().to_path_buf(), stopped.data_dir());
             let (now, other) = if done {
@@ -1661,11 +1733,12 @@ fn whoever_forgets_a_move_hears_what_may_be_left_of_it() {
                 (&root, &moved)
             };
             pointer::store(&data, &VaultPointer::new(now.clone())).unwrap();
-            if done {
+            let lost = done || what == "all there is";
+            if lost {
                 // What "Start a new empty store" is offered for.
-                std::fs::remove_file(moved.join(DB_FILENAME)).unwrap();
+                std::fs::remove_file(now.join(DB_FILENAME)).unwrap();
             }
-            if what != "there" {
+            if matches!(what, "silent" | "away") {
                 std::fs::rename(other, stopped.dir.path().join("drive")).unwrap();
             }
             if what == "silent" {
@@ -1675,7 +1748,7 @@ fn whoever_forgets_a_move_hears_what_may_be_left_of_it() {
             let told = dead_drive::in_time(move || forget_a_move(&forgets)).unwrap();
             let told = told.expect(what);
             assert!(told.contains(&*other.to_string_lossy()), "{told}");
-            assert_eq!(told.contains("the whole vault"), done, "{told}");
+            assert_eq!(told.contains("the whole vault"), lost, "{told}");
             assert!(read_journal(&data).unwrap().is_none(), "{what}");
         }
     }

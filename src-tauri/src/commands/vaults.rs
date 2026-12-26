@@ -477,8 +477,8 @@ pub fn create_replacement_store(app: AppHandle, state: State<'_, AppState>) -> R
         Err(e) => return Err(e),
         Ok((resolved, meta)) => return open_own_vault(&app, &state, claim, &resolved, &meta),
     }
-    // A move that is kept until its silent old place answers would then clear that place, for a vault with
-    // an empty store. It may have the only whole one.
+    // A move that still has to be tidied up would be, with an empty store in place of the vault. The place it
+    // came from may have the only whole one.
     state.add_to_vault_notice(vault::migrate::forget_a_move(&data_dir)?);
     // An empty store misses nothing, so a copy that a change left would go once it is open.
     if let Some(aside) = vault::kept::set_aside(&data_dir)? {

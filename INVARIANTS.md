@@ -125,11 +125,12 @@ window. While it is silent nothing is deleted at either place of a move, and the
 leads.
 
 **The old place of a move that is done is cleared by the move itself, which has checked every file it copied, or
-by the first launch after it, which looks through the vault that took its place first. Otherwise it is never
-cleared** (`vault::recover::Do::ClearOldPlace`, `LeaveOldPlace`). If it is silent at that launch, or its folder
-isn't there (a drive that isn't connected), or the vault in use isn't surely whole, the person is told where the
-old copy is, and nothing here speaks of it any more. By the time a drive comes back the old copy can be the only
-whole one.
+by the first launch that finds the vault where it was moved to, which looks through that one first and then once
+more at the old one. Otherwise it is never cleared** (`vault::recover::Do::ClearOldPlace`, `LeaveOldPlace`). If
+it is silent at that launch, or its folder isn't there (a drive that isn't connected), or the vault in use isn't
+surely whole, the person is told where the old copy is, and nothing here speaks of it any more. In PM's own
+folder it is put aside, so that it is never opened as this account's vault. By the time a drive comes back the
+old copy can be the only whole one.
 The unfinished copy of a move that isn't done is the one thing that is waited for while its place is silent:
 the vault never left the old one. If another change or another vault takes that journal's place, the person is
 told what may be left (`vault::migrate::forget_a_move`).
