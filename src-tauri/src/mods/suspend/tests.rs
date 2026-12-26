@@ -749,6 +749,7 @@ fn every_path_that_closes_the_store_is_either_asked_first_or_has_a_reason() {
     let ipc = include_str!("../../../../src/lib/ipc.ts");
     for command in [
         "make_vault_private",
+        "set_files_encrypted",
         "move_vault",
         "create_shareable_vault",
         "adopt_shared_vault",

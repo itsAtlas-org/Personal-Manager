@@ -4696,14 +4696,16 @@ pub(crate) fn convert_markdown(
         {
             continue;
         }
-        let content = read_with.decode(&raw, &file.path)?;
+        // As bytes: what another tool saved in some other encoding goes through as it is, rather than
+        // stopping the change for every file.
+        let content = read_with.decode_bytes(raw, &file.path)?;
         // Write beside the original, never back at the vault root — a chat must stay in `chats/`.
         // The AAD binds the file NAME only (`MarkdownCipher::aad_stem`), so which folder a file
         // sits in never enters the ciphertext.
         let parent = file.path.parent().unwrap_or(dir);
         let path = parent.join(&new_name);
         write_with
-            .write_to(&path, &content)
+            .write_bytes_to(&path, &content)
             .map_err(at("write a document", &path))?;
         if new_name != old_name {
             std::fs::remove_file(&file.path)

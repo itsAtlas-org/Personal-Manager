@@ -18,6 +18,7 @@ import type { VaultStatus } from "../lib/types";
 
 const changeVaultPassphrase = vi.fn(async () => ({ warnings: [] }));
 const makeVaultPrivate = vi.fn(async () => ({ warnings: [] }));
+const setFilesEncrypted = vi.fn(async () => ({ warnings: [] }));
 const vaultStatus = vi.fn();
 
 const PASS = "correct horse battery staple";
@@ -35,6 +36,7 @@ vi.mock("../lib/ipc", () => ({
   exportPlaintextMarkdown: vi.fn(),
   forgetVaultPassphrase: vi.fn(),
   makeVaultPrivate: (...args: unknown[]) => makeVaultPrivate(...(args as [])),
+  setFilesEncrypted: (...args: unknown[]) => setFilesEncrypted(...(args as [])),
   vaultStatus: () => vaultStatus(),
   // Children.
   scorePassphrase: vi.fn(async () => ({
@@ -178,6 +180,47 @@ describe("VaultCard, when a change is over", () => {
     other.focus();
     await finish();
     expect(document.activeElement).toBe(other);
+  });
+});
+
+describe("VaultCard, encrypting the files of a private vault", () => {
+  const files = () => screen.findByRole("switch", { name: "Encrypt your files too" });
+  const own = (over: Partial<VaultStatus> = {}) =>
+    status({ mode: "device", ownership: "device", markdown_encrypted: false, ...over });
+
+  it("is off, and turning it on asks first and says what is given up", async () => {
+    vaultStatus.mockResolvedValue(own());
+    render(<VaultCard />);
+    const toggle = await files();
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle);
+    expect(setFilesEncrypted).not.toHaveBeenCalled();
+    expect(screen.getByText(/only a PM backup brings your files back/)).toBeTruthy();
+
+    vaultStatus.mockResolvedValue(own({ markdown_encrypted: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Encrypt files" }));
+    await screen.findByText("Your files are now encrypted.");
+    expect(setFilesEncrypted).toHaveBeenCalledWith(true);
+    expect((await files()).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("goes back to plain files the same way, and Cancel changes nothing", async () => {
+    vaultStatus.mockResolvedValue(own({ markdown_encrypted: true }));
+    render(<VaultCard />);
+    fireEvent.click(await files());
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("button", { name: "Stop encrypting" })).toBeNull();
+    fireEvent.click(await files());
+    fireEvent.click(screen.getByRole("button", { name: "Stop encrypting" }));
+    await screen.findByText("Your files are plain Markdown again.");
+    expect(setFilesEncrypted.mock.calls).toEqual([[false]]);
+  });
+
+  it("is not there on a shared vault, whose files are always encrypted", async () => {
+    vaultStatus.mockResolvedValue(status());
+    render(<VaultCard />);
+    await screen.findByText(/This vault is/);
+    expect(screen.queryByRole("switch")).toBeNull();
   });
 });
 

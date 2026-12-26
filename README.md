@@ -306,7 +306,9 @@ backups and exports leave it out. The Markdown vault's at-rest protection depend
 it up:
 
 - A **device vault** (the default) stores Markdown as plaintext on disk and relies on
-  your OS full-disk encryption (BitLocker / FileVault / LUKS) — so enable that.
+  your OS full-disk encryption (BitLocker / FileVault / LUKS) — so enable that. You can
+  have PM encrypt the files too, at setup or later in Settings → Data & Security; it is
+  off by default, because other tools can then no longer read them.
 - A **passphrase-protected vault** additionally encrypts each Markdown file at rest,
   so it stays protected even when shared or carried to another machine.
 

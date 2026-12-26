@@ -6,6 +6,7 @@ import {
   getSettings,
   hasOpenRouterKey,
   languageOptions,
+  setFilesEncrypted,
   setIndexingSpeed,
   setOnboardingDone,
   setOpenRouterKey,
@@ -64,6 +65,8 @@ import {
   NavItem,
   SectionLabel,
   SegmentedControl,
+  SettingRow,
+  Toggle,
   useFieldA11y,
 } from "./ui";
 
@@ -137,6 +140,10 @@ export function SettingsView({
   // checklist and `set_vault_embedder` is suppressed. (First-run always creates a device vault;
   // sharing happens later through the guided wizard.)
   const [joinedVault, setJoinedVault] = useState(false);
+  // Whether the vault's files are encrypted (null until known), and what the wizard's switch says. Off on
+  // a new vault. It is applied at the end, while there is next to nothing to go through.
+  const [filesEncrypted, setFilesEncryptedNow] = useState<boolean | null>(null);
+  const [encryptFiles, setEncryptFiles] = useState(false);
   // Indexing speed: "fast" (default) or "gentle" (paced for low-end machines).
   const [indexingSpeed, setIndexingSpeedState] = useState<"fast" | "gentle">("fast");
   // Search-language choices: the selectable embedders + the chosen id (onboarding picks one;
@@ -264,6 +271,8 @@ export function SettingsView({
         try {
           const vs = await vaultStatus();
           setJoinedVault(vs.mode === "passphrase");
+          setFilesEncryptedNow(vs.markdown_encrypted);
+          setEncryptFiles(vs.markdown_encrypted);
         } catch {
           /* ignore — standard onboarding */
         }
@@ -350,6 +359,15 @@ export function SettingsView({
         embedderId !== langOpts.selected
       ) {
         await setVaultEmbedder(embedderId);
+      }
+      if (
+        onboarding &&
+        !joinedVault &&
+        filesEncrypted !== null &&
+        encryptFiles !== filesEncrypted
+      ) {
+        await setFilesEncrypted(encryptFiles);
+        setFilesEncryptedNow(encryptFiles);
       }
       // First-run always creates a device vault (the recommended default). Sharing with other
       // Windows accounts is set up afterwards via the guided wizard, which moves the vault to a
@@ -483,10 +501,25 @@ export function SettingsView({
               </p>
               <p className="mt-2 text-xs text-ink4">
                 Your documents and chats, and notes you save as documents, are also kept as Markdown
-                files that any tool can open. Those are <strong>not encrypted</strong> by PM. To
-                protect them when this computer is off, turn on its disk encryption (BitLocker on
-                Windows, FileVault on macOS, LUKS on Linux).
+                files that any tool can open. Those are <strong>not encrypted</strong> by PM unless
+                you ask for it here. Your computer&rsquo;s own disk encryption (BitLocker on
+                Windows, FileVault on macOS, LUKS on Linux) protects them too when it is off.
               </p>
+              {filesEncrypted !== null && (
+                <SettingRow
+                  label="Encrypt your files too"
+                  description="PM works at the same speed, but other tools can no longer open them. The key is kept in this computer's keychain; if that is ever lost, only a PM backup brings them back. You can change this later in Settings → Data & Security."
+                >
+                  {(a11y) => (
+                    <Toggle
+                      {...a11y}
+                      checked={encryptFiles}
+                      onChange={setEncryptFiles}
+                      disabled={saving}
+                    />
+                  )}
+                </SettingRow>
+              )}
               {/* Windows only: the guided share flow it points at is offered nowhere else (VaultCard),
                   so on a Mac or Linux the line named a button that isn't there. */}
               {PLATFORM === "windows" && (

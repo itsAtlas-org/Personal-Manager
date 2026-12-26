@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.244.0-alpha",
+    date: "2026-12-25",
+    highlights: [
+      "PM can now encrypt the files of your documents, chats and saved photos as well as its database. It's off unless you turn it on, during setup or in Settings → Data & Security.",
+      "It doesn't slow PM down, and there's no password to type. Other tools can no longer open the files while it's on, and you can turn it off again at any time.",
+      "The key stays in your computer's keychain. If that is ever lost, only a PM backup brings your files back, so make one before you turn it on.",
+    ],
+  },
+  {
     version: "3.243.1-alpha",
     date: "2026-12-25",
     highlights: [

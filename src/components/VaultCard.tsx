@@ -8,7 +8,8 @@
 // one order that can't strand the vault in the profile dir (issue #337); joining an
 // existing shared vault is the "Open an existing shared vault…" form. Markdown
 // encryption is forced on (and the toggle hidden) for a shareable vault, because once it
-// can be opened from another account folder isolation no longer protects the notes. The
+// can be opened from another account folder isolation no longer protects the notes. On a private
+// one it is a choice, off unless somebody turns it on. The
 // plaintext export is always offered — the promise that the user is never locked in.
 
 import { useEffect, useRef, useState } from "react";
@@ -20,10 +21,11 @@ import {
   detachFromSharedVault,
   forgetVaultPassphrase,
   makeVaultPrivate,
+  setFilesEncrypted,
   vaultStatus,
 } from "../lib/ipc";
 import type { PassphraseScore, VaultStatus } from "../lib/types";
-import { Button, Callout, Collapsible, Input, SectionInfo } from "./ui";
+import { Button, Callout, Collapsible, Input, SectionInfo, SettingRow, Toggle } from "./ui";
 import { PLATFORM } from "../lib/setupGuide";
 import { beforeLosingText } from "../lib/docEditor/shown";
 import { formatDate } from "../lib/format";
@@ -34,7 +36,7 @@ import { joinErrorMessage } from "./VaultJoin";
 import { markJustJoinedVault } from "../lib/joinedVault";
 
 /** Which inline form/confirmation is currently open (only one at a time). */
-type Pending = "change" | "private" | "adopt" | "delete" | null;
+type Pending = "files" | "change" | "private" | "adopt" | "delete" | null;
 
 export function VaultCard() {
   const [status, setStatus] = useState<VaultStatus | null>(null);
@@ -193,6 +195,66 @@ export function VaultCard() {
             ? "So are the Markdown files of your documents and chats."
             : "The Markdown files of your documents and chats are not, so any tool can read them."}
         </p>
+      )}
+
+      {status && !shareable && !status.needs_unlock && !status.fault && (
+        <SettingRow
+          label="Encrypt your files too"
+          description="Documents, chats and saved photos. PM works at the same speed, but other tools can no longer open them."
+          helpId="settings-vault-files"
+        >
+          {(a11y) => (
+            <Toggle
+              {...a11y}
+              checked={status.markdown_encrypted}
+              onChange={() => setPending(pending === "files" ? null : "files")}
+              disabled={busy}
+            />
+          )}
+        </SettingRow>
+      )}
+      {status && !shareable && pending === "files" && (
+        <div className="mt-3 space-y-2 rounded-[var(--radius-sm)] border border-border2 p-3">
+          {status.markdown_encrypted ? (
+            <p className="text-xs text-ink4">
+              Turn the files back into plain Markdown? Any tool can open them again, and so can
+              anyone who gets hold of this disk, unless the disk itself is encrypted.
+            </p>
+          ) : (
+            <>
+              <p className="text-xs text-ink4">
+                PM goes through every file once, which can take a few minutes in a big vault. After
+                that you won&rsquo;t notice it: there is no password to type. You can turn it off
+                again, or export plain Markdown, at any time.
+              </p>
+              <p className="text-xs text-ink3">
+                The key is kept in this computer&rsquo;s keychain. If that is ever lost, only a PM
+                backup brings your files back, so make one first.
+              </p>
+              <p className="text-xs text-ink4">
+                Copies made earlier, by a sync tool or a system snapshot, stay readable.
+              </p>
+            </>
+          )}
+          <div className="flex gap-2">
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={() => {
+                const on = !status.markdown_encrypted;
+                void run(
+                  () => setFilesEncrypted(on),
+                  on ? "Your files are now encrypted." : "Your files are plain Markdown again.",
+                );
+              }}
+            >
+              {busy ? "Working…" : status.markdown_encrypted ? "Stop encrypting" : "Encrypt files"}
+            </Button>
+            <Button variant="tertiary" onClick={reset} disabled={busy}>
+              Cancel
+            </Button>
+          </div>
+        </div>
       )}
 
       {/* The one live reader of the ownership-transfer record. It is written under the vault
@@ -448,7 +510,7 @@ export function VaultCard() {
                       <p className="text-xs text-ink4">
                         Make this vault private to this device again? It's re-keyed to a device-only
                         key and its Markdown is decrypted back to plaintext. Other profiles will no
-                        longer be able to open it.
+                        longer be able to open it. You can encrypt the files again afterwards.
                       </p>
                       <div className="flex gap-2">
                         <Button

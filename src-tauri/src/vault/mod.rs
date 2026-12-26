@@ -50,6 +50,10 @@ use verifier::Verifier;
 
 /// Filename of the per-vault, non-secret metadata, stored inside the vault folder.
 pub const META_FILENAME: &str = "vault-meta.json";
+/// A second copy of [`META_FILENAME`], beside it, for a private vault whose files are encrypted. Each file is
+/// bound to the vault id in there, so without it none of them could be read again; a plain vault loses
+/// nothing. Read by [`ensure_device_meta`] alone, and only when the other is gone.
+pub const META_COPY_FILENAME: &str = "vault-meta.copy.json";
 /// Filename of the encrypted SQLCipher store inside the vault folder. [`resolve_layout`] is the
 /// layout rule; this const exists so the backup, export, wipe, preflight and migration paths that
 /// must name the file directly can agree with it instead of retyping the string.
@@ -630,16 +634,74 @@ pub fn store_meta(vault_root: &Path, meta: &VaultMeta) -> Result<()> {
     let json = serde_json::to_vec_pretty(meta)
         .map_err(|e| Error::Other(format!("could not encode {META_FILENAME}: {e}")))?;
     write_atomic(&path, &json).map_err(io_at("write the vault's settings", &path))?;
+    let copy = vault_root.join(META_COPY_FILENAME);
+    if meta.key_mode == KeyMode::Device && meta.markdown.encryption != MarkdownEncryption::None {
+        write_atomic(&copy, &json).map_err(io_at("write the vault's settings", &copy))?;
+    } else if copy.exists() {
+        // A stale one says the same vault id, so one that can't be removed does no harm.
+        let _ = std::fs::remove_file(&copy);
+    }
     Ok(())
 }
 
 /// Ensure a vault folder has metadata, creating device-mode metadata on first run.
 /// Idempotent: returns the existing meta untouched if present. This is what makes
 /// every vault — even the zero-friction default — uniform from creation (spec §6).
+///
+/// Never new metadata over encrypted files: nothing could read them under another vault id, and turning
+/// encryption on again wouldn't help. Theirs is taken from its copy, or else this fails and writes nothing.
 pub fn ensure_device_meta(vault_root: &Path) -> Result<VaultMeta> {
     if let Some(meta) = load_meta(vault_root)? {
         return Ok(meta);
     }
+    if holds_an_encrypted_file(&vault_root.join(MARKDOWN_DIRNAME)) {
+        if let Some(meta) = meta_from_its_copy(vault_root) {
+            store_meta(vault_root, &meta)?;
+            return Ok(meta);
+        }
+        return Err(Error::Other(format!(
+            "the vault's settings file, {}, is missing. The documents in this vault are encrypted, and PM \
+             can't read them without it. Nothing has been changed. Put the file back if you have it, or \
+             restore a PM backup",
+            meta_path(vault_root).display()
+        )));
+    }
+    new_device_meta(vault_root)
+}
+
+/// The same for a vault whose store is gone as well, where an empty one was asked for: its own metadata if
+/// there is a copy, or new. Without either its encrypted files are lost whatever is written here.
+pub fn remake_device_meta(vault_root: &Path) -> Result<VaultMeta> {
+    match ensure_device_meta(vault_root) {
+        Err(_) if !meta_path(vault_root).exists() => new_device_meta(vault_root),
+        done => done,
+    }
+}
+
+fn meta_from_its_copy(vault_root: &Path) -> Option<VaultMeta> {
+    let json = std::fs::read(vault_root.join(META_COPY_FILENAME)).ok()?;
+    serde_json::from_slice(&json).ok()
+}
+
+/// Whether anything under `folder` is encrypted, by what is in it: a name can say so and be wrong.
+fn holds_an_encrypted_file(folder: &Path) -> bool {
+    let is_one = |file: &Path| {
+        use std::io::Read;
+        let mut start = Vec::new();
+        std::fs::File::open(file)
+            .and_then(|f| f.take(64).read_to_end(&mut start))
+            .is_ok_and(|_| crypto::is_encrypted(&start))
+    };
+    std::fs::read_dir(folder).is_ok_and(|entries| {
+        entries.flatten().any(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => holds_an_encrypted_file(&entry.path()),
+            Ok(kind) if kind.is_file() => is_one(&entry.path()),
+            _ => false,
+        })
+    })
+}
+
+fn new_device_meta(vault_root: &Path) -> Result<VaultMeta> {
     let meta = VaultMeta::new_device();
     store_meta(vault_root, &meta)?;
     Ok(meta)
@@ -853,6 +915,25 @@ fn is_shareable(meta: &VaultMeta, master: &[u8; KEY_LEN]) -> bool {
             .is_some_and(|v| verifier::check(v, master).unwrap_or(true))
 }
 
+/// Whether a private vault's file encryption, which is a choice there, was switched off in the settings file
+/// and not by PM: the MAC fails as the file stands, and holds for the same file with it on.
+///
+/// Only that one edit can be told. A file whose MAC line went with it reads as one from before there was a
+/// MAC; whoever can do that to a private folder is this account, or has the disk.
+fn switched_off_outside_pm(meta: &VaultMeta, master: &[u8; KEY_LEN]) -> bool {
+    let stored = meta
+        .meta_mac
+        .as_deref()
+        .and_then(|hex| blake3::Hash::from_hex(hex).ok());
+    let Some(stored) = stored.filter(|_| meta.markdown.encryption == MarkdownEncryption::None)
+    else {
+        return false;
+    };
+    let mut on = meta.clone();
+    on.markdown.encryption = MarkdownEncryption::XChaCha20Poly1305;
+    meta_mac(&on, master).is_ok_and(|mac| mac == stored)
+}
+
 /// Authenticate the non-secret `vault-meta.json` against a keyed MAC under a master subkey, and repair a
 /// silently-downgraded Markdown policy (M-3). `master` MUST already be authenticated by the caller (the
 /// DB opened, or the passphrase verifier passed) — this is the first point where that trust exists.
@@ -895,6 +976,9 @@ pub fn authenticate_meta(
         fixed.markdown.encryption = MarkdownEncryption::XChaCha20Poly1305;
         fixed.markdown.subkey = MARKDOWN_SUBKEY_SCHEME.to_string();
         report.downgrade_corrected = true;
+    } else if switched_off_outside_pm(meta, master) {
+        // The MAC has failed, so nothing is written: `from_meta` goes on encrypting, and this says so.
+        report.downgrade_corrected = true;
     }
     // Stamp a legacy vault, or persist a downgrade repair. A clean, already-stamped vault is a pure
     // verify with no write — and so, now, is a tampered one.
@@ -919,6 +1003,8 @@ pub fn normalize_adopted_meta(vault_root: &Path, master: &[u8; KEY_LEN]) -> Resu
     let Some(mut meta) = load_meta(vault_root)? else {
         return Ok(());
     };
+    // What the files really are, asked while the MAC that can contradict the file's claim is still there.
+    meta.markdown.encryption = MarkdownCipher::from_meta(&meta, master).encryption;
     meta.owner_sid = None;
     meta.ownership_transfer = None;
     meta.meta_mac = None;
@@ -1029,7 +1115,7 @@ pub const ENCRYPTED_SUFFIX: &str = ".pmenc";
 pub struct MarkdownCipher {
     vault_id: String,
     encryption: MarkdownEncryption,
-    /// Present iff `encryption` is on; absent for plaintext (device) vaults.
+    /// Present iff `encryption` is on; absent for a plaintext vault (a device vault, unless chosen).
     subkey: Option<Zeroizing<[u8; 32]>>,
 }
 
@@ -1066,7 +1152,7 @@ impl MarkdownCipher {
         // The claim to distrust is `key_mode` as much as `encryption`: reading the mode straight off
         // the file left the enforcement resting on the one field an edit would target first, so this
         // asks [`is_shareable`] instead, which wants evidence the master can corroborate.
-        let encryption = if is_shareable(meta, master) {
+        let encryption = if is_shareable(meta, master) || switched_off_outside_pm(meta, master) {
             MarkdownEncryption::XChaCha20Poly1305
         } else {
             meta.markdown.encryption
@@ -1080,6 +1166,11 @@ impl MarkdownCipher {
             encryption,
             subkey,
         }
+    }
+
+    /// The policy this cipher writes by, which is not always the one the settings file claims.
+    pub fn policy(&self) -> MarkdownEncryption {
+        self.encryption
     }
 
     /// Whether this vault encrypts Markdown at rest.
@@ -2313,6 +2404,98 @@ mod tests {
             report.downgrade_corrected,
             "an unstamped downgrade is still caught and still warned about"
         );
+    }
+
+    #[test]
+    fn a_private_vault_that_encrypts_goes_on_when_its_settings_are_edited() {
+        let dir = tempfile::tempdir().unwrap();
+        let master = [3u8; KEY_LEN];
+        let mut meta = VaultMeta::new_device();
+        meta.markdown.encryption = MarkdownEncryption::XChaCha20Poly1305;
+        store_meta(dir.path(), &meta).unwrap();
+        assert!(!authenticate_meta(dir.path(), &meta, &master)
+            .unwrap()
+            .needs_warning());
+        let stamped = load_meta(dir.path()).unwrap().unwrap();
+        assert_eq!(stamped.key_mode, KeyMode::Device);
+        assert!(MarkdownCipher::from_meta(&stamped, &master).encryption_on());
+
+        let mut edited = stamped.clone();
+        edited.markdown.encryption = MarkdownEncryption::None;
+        store_meta(dir.path(), &edited).unwrap();
+        assert!(MarkdownCipher::from_meta(&edited, &master).encryption_on());
+        let report = authenticate_meta(dir.path(), &edited, &master).unwrap();
+        assert!(report.mac_mismatch && report.downgrade_corrected);
+        assert_eq!(
+            load_meta(dir.path()).unwrap().unwrap(),
+            edited,
+            "not re-signed"
+        );
+
+        // Nor does adopting it as a restored vault take its word, though that writes the file anew.
+        normalize_adopted_meta(dir.path(), &master).unwrap();
+        let adopted = load_meta(dir.path()).unwrap().unwrap();
+        assert_eq!(
+            adopted.markdown.encryption,
+            MarkdownEncryption::XChaCha20Poly1305
+        );
+
+        // PM's own way of switching it off drops the MAC with it, and is believed.
+        edited.meta_mac = None;
+        assert!(!MarkdownCipher::from_meta(&edited, &master).encryption_on());
+        // And a plain vault with some other edit doesn't start encrypting.
+        authenticate_meta(dir.path(), &edited, &master).unwrap();
+        let mut plain = load_meta(dir.path()).unwrap().unwrap();
+        plain.app = "another".into();
+        assert!(!MarkdownCipher::from_meta(&plain, &master).encryption_on());
+    }
+
+    #[test]
+    fn lost_settings_never_become_new_ones_over_encrypted_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let copy = root.join(META_COPY_FILENAME);
+        let chats = root.join(MARKDOWN_DIRNAME).join("chats");
+        std::fs::create_dir_all(&chats).unwrap();
+
+        // A plain vault has no copy, and gets new settings as it always did.
+        let plain = ensure_device_meta(root).unwrap();
+        std::fs::write(chats.join("a.md"), "Fish.").unwrap();
+        assert!(!copy.exists());
+        std::fs::remove_file(meta_path(root)).unwrap();
+        let mut meta = ensure_device_meta(root).unwrap();
+        assert_ne!(meta.vault_id, plain.vault_id);
+
+        // An encrypted one gets its own back, and its files open with them.
+        let master = [3u8; KEY_LEN];
+        meta.markdown.encryption = MarkdownEncryption::XChaCha20Poly1305;
+        store_meta(root, &meta).unwrap();
+        let file = chats.join("a.md.pmenc");
+        MarkdownCipher::from_meta(&meta, &master)
+            .write_to(&file, "Fish.")
+            .unwrap();
+        std::fs::remove_file(meta_path(root)).unwrap();
+        let back = ensure_device_meta(root).unwrap();
+        assert_eq!(back, meta);
+        assert_eq!(load_meta(root).unwrap().unwrap(), meta);
+        let cipher = MarkdownCipher::from_meta(&back, &master);
+        assert_eq!(cipher.read(&file).unwrap(), "Fish.");
+
+        // With the copy gone too PM says so, and writes nothing.
+        std::fs::remove_file(meta_path(root)).unwrap();
+        std::fs::remove_file(&copy).unwrap();
+        let e = ensure_device_meta(root).unwrap_err().to_string();
+        assert!(e.contains("restore a PM backup"), "{e}");
+        assert!(!meta_path(root).exists());
+        // Unless the store is gone as well and an empty one was asked for.
+        assert_ne!(remake_device_meta(root).unwrap().vault_id, meta.vault_id);
+
+        // Once the files are plain again there is nothing to keep a copy for.
+        store_meta(root, &meta).unwrap();
+        assert!(copy.exists());
+        meta.markdown.encryption = MarkdownEncryption::None;
+        store_meta(root, &meta).unwrap();
+        assert!(!copy.exists());
     }
 
     #[test]

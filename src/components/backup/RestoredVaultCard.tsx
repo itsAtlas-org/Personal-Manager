@@ -137,7 +137,8 @@ export function RestoredVaultCard({ restored, setError }: RestoredVaultCardProps
             />
             <span>
               <span className="text-ink2">Make it private to this device</span> — recommended; your
-              notes are re-encrypted with a device key and open without a passphrase.
+              vault opens without a passphrase, and your notes become plain files. You can encrypt
+              them again in Settings → Data &amp; Security.
             </span>
           </label>
           <label className="flex cursor-pointer items-start gap-2 text-xs text-ink3">
