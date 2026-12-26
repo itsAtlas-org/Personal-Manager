@@ -647,16 +647,12 @@ describe("a title brought from the palette", () => {
   const enter = (more: object = {}) =>
     fireEvent.keyDown(screen.getByDisplayValue("Buy milk"), { key: "Enter", ...more });
 
-  it("isn't saved by an Enter pressed at once, nor by a repeated one", async () => {
-    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
-    render(<TaskEditor open defaults={{ title: "Buy milk" }} guardEnter onClose={() => {}} />);
-    enter();
-    now.mockReturnValue(1400);
+  it("isn't saved by a held Enter's repeats", async () => {
+    render(<TaskEditor open defaults={{ title: "Buy milk" }} onClose={() => {}} />);
     enter({ repeat: true });
     expect(mocked.addTask).not.toHaveBeenCalled();
     enter();
     await waitFor(() => expect(mocked.addTask).toHaveBeenCalledTimes(1));
-    now.mockRestore();
   });
 
   it.each([{ isComposing: true }, { keyCode: 229 }])(

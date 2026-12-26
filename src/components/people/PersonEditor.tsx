@@ -296,6 +296,11 @@ export function PersonEditor({
     }
   }, [model.rows]);
   useEffect(() => {
+    // Someone new starts at their name, not at Cancel, the dialog's first control.
+    if (!person && !section) {
+      const part = initialName ? "display" : "given";
+      body.current?.querySelector<HTMLElement>(`[data-part="${part}"]`)?.focus();
+    }
     if (!section) return;
     const at = body.current?.querySelector<HTMLElement>(`[data-section="${section}"]`);
     at?.scrollIntoView?.({ block: "start" });
@@ -435,6 +440,7 @@ export function PersonEditor({
         <Input
           {...c}
           value={model[key] as string}
+          data-part={key}
           placeholder={extra}
           onChange={(e) => patch({ [key]: e.target.value } as Partial<EditorModel>)}
         />

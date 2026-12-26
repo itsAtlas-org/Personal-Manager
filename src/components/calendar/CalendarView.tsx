@@ -993,8 +993,6 @@ export function CalendarView({
     beside?: boolean;
     timeTouched?: boolean;
     copy?: CopyOf & { from: string };
-    /** Opened on a title from the palette (`NewEventEditor`'s). */
-    guardEnter?: boolean;
   } | null>(null);
   // The event being read from Google for a copy (Duplicate, C18c): null = none.
   const [copying, setCopying] = useState<CalendarEvent | null>(null);
@@ -1089,7 +1087,6 @@ export function CalendarView({
         calendarId: target.calendar.id,
         mode: anchor ? mode : "full",
         anchor,
-        guardEnter: title !== "",
       });
       return true;
     },
@@ -2443,7 +2440,6 @@ export function CalendarView({
           colorOf={colorOf}
           shapeOf={shapeOf}
           focusRef={focusCreateRef}
-          guardEnter={creating.guardEnter}
           handover={creating.handover}
           copyOf={creating.copy}
           onSaved={onTimedSaved}

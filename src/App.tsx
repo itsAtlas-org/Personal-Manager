@@ -1776,7 +1776,6 @@ export default function App() {
                 defaults={
                   newTask === null ? undefined : { ...newTaskDefaults(new Date()), title: newTask }
                 }
-                guardEnter={!!newTask}
                 onClose={() => setNewTask(null)}
               />
             </div>

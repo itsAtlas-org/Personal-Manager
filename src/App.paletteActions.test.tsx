@@ -79,6 +79,8 @@ beforeEach(async () => {
   await screen.findByPlaceholderText(/^Mark something done/);
 });
 afterEach(() => {
+  // A row picked in one test leaves no Enter ignored in the next.
+  fireEvent.keyDown(window, { key: "Shift" });
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -101,7 +103,7 @@ describe("Ctrl+K does things", () => {
   it("opens Add a person on the People tab, with the name typed", async () => {
     await ask("add person Ada Example");
     expect(await screen.findByRole("dialog", { name: "Add a person" })).toBeTruthy();
-    expect(screen.getByDisplayValue("Ada Example")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByDisplayValue("Ada Example"));
   });
 
   it("starts a chat on the Chats tab", async () => {
@@ -114,13 +116,18 @@ describe("Ctrl+K does things", () => {
     expect(screen.getByRole("dialog", { name: "What's New" })).toBeTruthy();
   });
 
-  it("doesn't save that task on an Enter pressed at once", async () => {
-    await ask("add task Buy milk");
-    await act(async () =>
-      fireEvent.keyDown(screen.getByDisplayValue("Buy milk"), { key: "Enter" }),
-    );
-    expect(screen.getByDisplayValue("Buy milk")).toBeTruthy();
-  });
+  it.each(["add task Buy milk", "add person Ada Example", "back up", "what's new", "focus"])(
+    "ignores the second press of the Enter that asked for “%s”",
+    async (typed) => {
+      await ask(typed);
+      expect(screen.queryByRole("dialog", { name: "Command palette" })).toBeNull();
+      // Not cancelled, an Enter presses the button that has focus.
+      const left = await act(async () =>
+        fireEvent.keyDown(document.activeElement!, { key: "Enter" }),
+      );
+      expect(left).toBe(false);
+    },
+  );
 
   it("opens Settings at Backup for a backup, and starts none", async () => {
     await ask("back up");

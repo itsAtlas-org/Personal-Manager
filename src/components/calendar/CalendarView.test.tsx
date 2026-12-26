@@ -4454,18 +4454,4 @@ describe("Add an event, asked for from the palette: when it opens", () => {
     expect(screen.queryByRole("dialog", { name: "New event" })).toBeNull();
     expect(taken).toHaveBeenCalledTimes(1);
   });
-
-  it("doesn't let an Enter pressed at once, on the title it filled, make the event", async () => {
-    ipc.createCalendarEvent.mockResolvedValue({ outcome: "saved", warnings: [] });
-    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
-    const { CalendarView } = await import("./CalendarView");
-    render(<CalendarView add={ask} />);
-    const title = await screen.findByDisplayValue("Dentist");
-    await act(async () => fireEvent.keyDown(title, { key: "Enter" }));
-    expect(ipc.createCalendarEvent).not.toHaveBeenCalled();
-    now.mockReturnValue(1400);
-    await act(async () => fireEvent.keyDown(title, { key: "Enter" }));
-    await waitFor(() => expect(ipc.createCalendarEvent).toHaveBeenCalledTimes(1));
-    now.mockRestore();
-  });
 });

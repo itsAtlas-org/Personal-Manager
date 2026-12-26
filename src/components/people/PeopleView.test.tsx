@@ -1290,6 +1290,15 @@ describe("Import…", () => {
 });
 
 describe("Add a person, asked for from the palette", () => {
+  it("starts at the name, as + Add person does, not at Cancel", async () => {
+    await view({ add: { name: "Ada Example", nonce: 1 } });
+    expect(document.activeElement).toBe(screen.getByDisplayValue("Ada Example"));
+    cleanup();
+    await view();
+    fireEvent.click(screen.getByRole("button", { name: /Add person/ }));
+    expect(document.activeElement).toBe(screen.getByLabelText("Given name"));
+  });
+
   it("opens the same dialog with the name in it, once, and asks before dropping it", async () => {
     const taken = vi.fn();
     await view({ add: { name: "Ada Example", nonce: 1 }, onAddTaken: taken });

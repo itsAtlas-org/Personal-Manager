@@ -8,8 +8,9 @@ vi.mock("./ipc", () => ipc);
 
 import {
   ACTIONS,
-  loadCalendarWritable,
+  loadActionState,
   matchActions,
+  NOTHING_KNOWN,
   type ActionHost,
   type ActionState,
 } from "./actions";
@@ -24,7 +25,7 @@ const host: ActionHost = {
   openBackup: noop,
   showWhatsNew: noop,
 };
-const all: ActionState = { calendarWritable: true };
+const all: ActionState = { calendarWritable: true, noEventsBecause: null };
 
 /** The ids matched, and whether they go first. */
 function ids(query: string, state = all, h = host) {
@@ -114,9 +115,19 @@ describe("what a query asks to do", () => {
   });
 
   it("leaves out what isn't available", () => {
-    expect(ids("add", { calendarWritable: false }).ids).toEqual(["add-task", "add-person"]);
+    expect(ids("add", NOTHING_KNOWN).ids).toEqual(["add-task", "add-person"]);
     expect(ids("add", all, {}).ids).toEqual([]);
     expect(ACTIONS.every((a) => !a.available(all, {}))).toBe(true);
+  });
+
+  it("says why an event can't be added, when one is asked for and nothing else is", () => {
+    const none: ActionState = { calendarWritable: false, noEventsBecause: "Not here." };
+    expect(matchActions("add event Dentist", none, host).why).toBe("Not here.");
+    // Not when something else answers, or it can be, or the reason isn't known, or it wasn't asked.
+    expect(matchActions("add", none, host).why).toBeUndefined();
+    expect(matchActions("add event Dentist", all, host).why).toBeUndefined();
+    expect(matchActions("add event Dentist", NOTHING_KNOWN, host).why).toBeUndefined();
+    expect(matchActions("dentist event", none, host).why).toBeUndefined();
   });
 });
 
@@ -139,10 +150,17 @@ describe("what availability is read from", () => {
   it("can add an event only where a calendar takes one", async () => {
     const overview = { accounts: [account], editing: { g: "on" }, calendars: [calendar] };
     ipc.calendarOverview.mockResolvedValue(overview);
-    expect(await loadCalendarWritable()).toBe(true);
+    expect(await loadActionState()).toEqual(all);
     ipc.calendarOverview.mockResolvedValue({ ...overview, editing: { g: "off" } });
-    expect(await loadCalendarWritable()).toBe(false);
+    expect(await loadActionState()).toEqual({
+      calendarWritable: false,
+      noEventsBecause: expect.stringMatching(/^Turn on editing for a Google account/),
+    });
+    // Apple's calendars are read-only in PM.
+    const apple = { accounts: [{ id: "a", provider: "icloud" }], editing: {}, calendars: [] };
+    ipc.calendarOverview.mockResolvedValue(apple);
+    expect((await loadActionState()).noEventsBecause).toMatch(/only add events to a Google/);
     ipc.calendarOverview.mockRejectedValue(new Error("locked"));
-    expect(await loadCalendarWritable()).toBe(false);
+    expect(await loadActionState()).toEqual(NOTHING_KNOWN);
   });
 });

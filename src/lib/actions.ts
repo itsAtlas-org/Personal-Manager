@@ -10,7 +10,8 @@
 // there is no button that locks PM or makes a new project. A backup is never started from here: its
 // action opens Settings at Backup, where the person presses the page's own button.
 
-import { createTargets } from "./calendarEdit/createTargets";
+import { createReasonFor, createTargets } from "./calendarEdit/createTargets";
+import { settingsPlace } from "./calendarEdit/settingsPlace";
 import { calendarOverview } from "./ipc";
 
 /** What a host can do, each the same thing as a button of PM's. A host leaves out what it has no
@@ -29,13 +30,15 @@ export interface ActionHost {
   showWhatsNew?: () => void;
 }
 
-/** What availability depends on, read by `loadCalendarWritable`. */
+/** What availability depends on, read by `loadActionState`. */
 export interface ActionState {
   /** A new event can be made somewhere, as the Calendar's own button asks. */
   calendarWritable: boolean;
+  /** Why none can, for the person. Null when one can, or when that isn't known. */
+  noEventsBecause: string | null;
 }
 
-export const NOTHING_KNOWN: ActionState = { calendarWritable: false };
+export const NOTHING_KNOWN: ActionState = { calendarWritable: false, noEventsBecause: null };
 
 export interface Action {
   id: string;
@@ -49,6 +52,8 @@ export interface Action {
   /** Whether what is typed after its name goes into the form. */
   takesText: boolean;
   available: (state: ActionState, host: ActionHost) => boolean;
+  /** Why it isn't available, where the person can do something about it. */
+  why?: (state: ActionState) => string | null;
   run: (host: ActionHost, text: string) => void;
 }
 
@@ -78,6 +83,7 @@ export const ACTIONS: readonly Action[] = [
     keywords: ["event"],
     takesText: true,
     available: (s, h) => !!h.addEvent && s.calendarWritable,
+    why: (s) => s.noEventsBecause,
     run: (h, text) => h.addEvent?.(text),
   },
   {
@@ -158,6 +164,8 @@ export interface ActionMatches {
   /** What was typed begins as these are asked for, so they belong before anything found. */
   leading: boolean;
   matches: ActionMatch[];
+  /** What was typed asks for something that can't be done now, and this is why. */
+  why?: string;
 }
 
 /** A word as it is compared: no capitals, accents, apostrophes or the chat's leading "@". */
@@ -211,6 +219,9 @@ export function matchActions(query: string, state: ActionState, host: ActionHost
   });
   if (leading.length > 0) return { leading: true, matches: leading.slice(0, ACTIONS_MAX) };
 
+  const why = ACTIONS.filter((a) => !offered.includes(a) && beginning(a, typed, restAfter) !== null)
+    .map((a) => a.why?.(state))
+    .find((reason) => !!reason);
   const last = typed[typed.length - 1];
   const behind = offered
     .filter((a) =>
@@ -220,14 +231,25 @@ export function matchActions(query: string, state: ActionState, host: ActionHost
       ),
     )
     .map((action) => ({ action, text: "" }));
-  return { leading: false, matches: behind.slice(0, ACTIONS_MAX) };
+  return { leading: false, matches: behind.slice(0, ACTIONS_MAX), why: why ?? undefined };
 }
 
-/** As the Calendar decides whether its New event button can be used. A failed read says no. */
-export async function loadCalendarWritable(): Promise<boolean> {
+/** As the Calendar decides whether its New event button can be used, and in its words for why not. With
+ *  no Google account the Calendar has no such button, so those words are only here. A failed read says
+ *  no, and nothing about why. */
+export async function loadActionState(): Promise<ActionState> {
   try {
-    return createTargets(await calendarOverview()).groups.length > 0;
+    const overview = await calendarOverview();
+    const targets = createTargets(overview);
+    if (targets.groups.length > 0) return { calendarWritable: true, noEventsBecause: null };
+    const connected = overview.accounts.some((a) => a.provider === "google");
+    return {
+      calendarWritable: false,
+      noEventsBecause: connected
+        ? createReasonFor(overview, targets)
+        : `PM can only add events to a Google calendar. You can connect one in ${settingsPlace("Connectors")}.`,
+    };
   } catch {
-    return false;
+    return NOTHING_KNOWN;
   }
 }
