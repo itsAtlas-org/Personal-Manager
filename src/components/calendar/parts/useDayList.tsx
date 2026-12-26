@@ -5,12 +5,28 @@
 // Months (`MonthView` and the Terminal's `TerminalMonthTable`). A cell that draws the button marks
 // itself `data-month-cell`, which the list sits over.
 
-import { useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import type { CalendarEvent } from "../../../lib/types";
 import { cn } from "../../ui";
 import { DayListPanel } from "./DayListPanel";
 import { dayKey } from "../../../lib/calendar-layout";
 import { dayList, longDay } from "./useMonthGrid";
+
+/** "+N more" as a day's button says it. The word goes where the cell (a `@container`) is too narrow
+ *  for the line: 3.25rem holds "+NN more" in the mono (8 characters of 0.6 × 0.625rem, and `pl-1`). */
+export const moreWords = (hidden: number) => (
+  <>
+    {`+${hidden}`}
+    <span className="hidden @min-[3.25rem]:inline"> more</span>
+  </>
+);
 
 type PanelProps = Omit<
   ComponentProps<typeof DayListPanel>,
@@ -42,13 +58,17 @@ export function useDayList(events: CalendarEvent[]) {
   const moreButton = (
     day: Date,
     hidden: number,
-    label: string,
+    label: ReactNode,
     className: string,
     noCreate?: string,
   ) => (
     <button
       type="button"
-      className={cn("text-ink3 hover:underline focus-visible:-outline-offset-2", className)}
+      // Its line is set, not inherited: the rows make room for exactly it (`monthRoom`).
+      className={cn(
+        "shrink-0 whitespace-nowrap leading-[0.875rem] text-ink3 hover:underline focus-visible:-outline-offset-2",
+        className,
+      )}
       aria-label={`${hidden} more on ${longDay(day)}`}
       aria-haspopup="dialog"
       data-no-create={noCreate}

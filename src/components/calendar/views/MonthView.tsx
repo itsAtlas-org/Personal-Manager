@@ -38,6 +38,7 @@ import {
   DRAG_ORIGIN_CLASS,
   draftNote,
   eventDaySpan,
+  isDraftEvent,
   isEventPast,
   PAST_EVENT_CLASS,
   PENDING_EVENT_CLASS,
@@ -64,7 +65,15 @@ import { SnapMarkers } from "../parts/SnapMarkers";
 import { SourceDot } from "../parts/SourceDot";
 import { useProgrammaticScroll } from "../parts/useProgrammaticScroll";
 import { buildWeekRows, chipsShown, weekStartMonday, weekdayLabels } from "../parts/useMonthGrid";
-import { useDayList } from "../parts/useDayList";
+import { moreWords, useDayList } from "../parts/useDayList";
+import {
+  chipsThatFit,
+  dotsThatFit,
+  lanesThatFit,
+  leastRowH,
+  monthHeights,
+  rootRem,
+} from "../parts/monthRoom";
 
 interface Props {
   /** The anchor day; its month is what the view scrolls to when it changes from outside. */
@@ -112,18 +121,12 @@ function lookOf(
   return past && PAST_EVENT_CLASS;
 }
 
-const BAND_H = 16;
-const NUM_H = 22;
-const CELL_PAD = 4; // matches the cells' py-1, so the row-relative band overlay clears the number row
-const MAX_DOTS = 5;
-
 // The stream's extent each side of the anchor month: ten years, ~1,045 week rows. It was ±20 months
 // (#358) because the event mirror then ended there; PM keeps every event now (#1047), so a bound only
 // has to be too far to reach by scrolling. A jump past it (search reveal, the mini-calendar) re-anchors.
 const PAST_MONTHS = 120;
 const FUTURE_MONTHS = 120;
 const VISIBLE_WEEKS = 6; // weeks that fill the pane (a full month) → sets the week-row height
-const MIN_WEEK_H = 56;
 const MS_PER_WEEK = 7 * 86_400_000;
 // A PM-driven scroll farther than a quarter ahead jumps rather than glides (a held ↓ outruns a glide).
 const MAX_GLIDE_WEEKS = 13;
@@ -182,11 +185,28 @@ export function MonthView({
     const b = streamBounds(anchor);
     return sliceRows(monthRow(b.gridStart, b.rows, cursor), VISIBLE_WEEKS + 1, 1, b.rows);
   });
+  // The week-row height, and the root font size it was measured at (Text size), which every part of
+  // a row is drawn in.
+  const [weekH, setWeekH] = useState(0);
+  const [rem, setRem] = useState(16);
+  // The pane's width, for how many dots a day has room for. 0 until measured.
+  const [paneW, setPaneW] = useState(0);
+  const heights = monthHeights(rem);
+  // (Nothing measured yet: all three lanes.)
+  const lanes = weekH > 0 ? lanesThatFit(weekH, rem) : undefined;
   // Lanes are packed over the whole stream; only the drawn rows are built (`weeks[i]` is row
   // `slice.first + i`), so a keystroke in quick create's draft doesn't rebuild a decade.
   const weeks = useMemo(
-    () => buildWeekRows(gridStart, rows, events, undefined, { from: slice.first, to: slice.last }),
-    [gridStart, rows, events, slice],
+    () =>
+      buildWeekRows(
+        gridStart,
+        rows,
+        events,
+        undefined,
+        { from: slice.first, to: slice.last },
+        lanes,
+      ),
+    [gridStart, rows, events, slice, lanes],
   );
   const labels = useMemo(() => weekdayLabels(), []);
 
@@ -194,7 +214,6 @@ export function MonthView({
   const { openDay, close: closeList, moreButton, panel: listPanel } = useDayList(events);
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [weekH, setWeekH] = useState(0);
   // The month the scroll last reported / was last driven to — the guard that breaks the feedback loop
   // between "scroll updates the cursor" and "a cursor change scrolls the view".
   const focusKeyRef = useRef(monthKey(cursor));
@@ -241,24 +260,29 @@ export function MonthView({
     [weekH, rows, scrollTo],
   );
 
-  // Measure the pane → week-row height (a full month fills it), first synchronously to avoid a flash,
-  // then track resizes.
+  // Measure the pane → week-row height (a full month fills it) and width, first synchronously to
+  // avoid a flash, then track resizes. A change of Text size resizes the pane too (the weekday header
+  // above it is in rem), so the rem is read here with it.
+  const measure = useCallback((paneH: number, width: number) => {
+    const at = rootRem();
+    setRem(at);
+    setPaneW(width);
+    setWeekH(Math.max(leastRowH(at), Math.round(paneH / VISIBLE_WEEKS)));
+  }, []);
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (el && el.clientHeight > 0) {
-      setWeekH(Math.max(MIN_WEEK_H, Math.round(el.clientHeight / VISIBLE_WEEKS)));
-    }
-  }, []);
+    if (el && el.clientHeight > 0) measure(el.clientHeight, el.clientWidth);
+  }, [measure]);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const ro = new ResizeObserver((entries) => {
-      const h = entries[0]?.contentRect.height;
-      if (h && h > 0) setWeekH(Math.max(MIN_WEEK_H, Math.round(h / VISIBLE_WEEKS)));
+      const box = entries[0]?.contentRect;
+      if (box && box.height > 0) measure(box.height, box.width || 0);
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [measure]);
 
   // Keep the WEEK at the top, not the pixel, when the rows change height: the strip above the grid
   // appearing, a window resize, the header wrapping. Ten years out, the same few pixels of row height
@@ -383,7 +407,10 @@ export function MonthView({
         ref={scrollRef}
         onScroll={onScroll}
         className={cn(
-          "relative min-h-0 flex-1 overflow-y-auto",
+          // Years long, so its scrollbar is no use to anybody: where it floats, a press on what is under
+          // it (the end of a Sunday) would jump years, and where it takes room the days no longer
+          // line up with the weekday names.
+          "relative min-h-0 flex-1 overflow-y-auto pm-no-scrollbar",
           interaction?.live ? "snap-none" : "snap-y snap-proximity",
           interaction && "select-none",
         )}
@@ -394,8 +421,8 @@ export function MonthView({
         // Rows come and go around the viewport; the browser mustn't shift the scroll to follow them.
         style={{ overflowAnchor: "none" }}
       >
-        {/* The whole stream's height, so the scrollbar and every offset are the stream's, with only
-            the drawn rows in it, each placed at its own row. */}
+        {/* The whole stream's height, so every offset is the stream's, with only the drawn rows
+            in it, each placed at its own row. */}
         <div className="relative" style={{ height: `${rows * weekH}px` }}>
           {weekH > 0 &&
             weeks.map((week, i) => {
@@ -415,23 +442,45 @@ export function MonthView({
                   style={{ top: `${(slice.first + i) * weekH}px`, height: `${weekH}px` }}
                 >
                   {week.cells.map((cell) => {
-                    const hidden = Math.max(0, cell.chips.length - maxChips) + cell.hiddenBands;
-                    const dotsHidden = Math.max(0, cell.chips.length - MAX_DOTS) + cell.hiddenBands;
+                    const fit = chipsThatFit({
+                      rowPx: weekH,
+                      rem,
+                      lanes: week.laneCount,
+                      count: cell.chips.length,
+                      max: maxChips,
+                      othersHidden: cell.hiddenBands > 0,
+                    });
+                    // The new event's ghost is drawn even where no chip fits: it takes the "+N
+                    // more" line's room while it is typed, and the count goes up beside the day
+                    // number.
+                    const drafting = cell.chips.some(isDraftEvent);
+                    const chips = chipsShown(cell.chips, drafting ? Math.max(1, fit) : fit);
+                    const hidden = cell.chips.length - chips.length + cell.hiddenBands;
+                    const countUp = !minimal && drafting && fit === 0 && hidden > 0;
+                    // At Minimal depth, the whole dots the day is wide enough for.
+                    const dotRoom = dotsThatFit({
+                      cellPx: paneW / 7,
+                      rem,
+                      count: cell.chips.length,
+                      othersHidden: cell.hiddenBands,
+                    });
+                    const dots = chipsShown(cell.chips, drafting ? Math.max(1, dotRoom) : dotRoom);
+                    const dotsHidden = cell.chips.length - dots.length + cell.hiddenBands;
                     const firstOfM = cell.date.getDate() === 1;
                     const tint = (cell.date.getFullYear() * 12 + cell.date.getMonth()) % 2 === 1;
                     return (
                       <div
                         key={dayKey(cell.date)}
                         className={cn(
-                          "flex min-h-0 flex-col overflow-hidden border-l border-rule px-1 py-1 first:border-l-0",
+                          "@container flex min-h-0 flex-col overflow-hidden border-l border-rule px-1 py-1 first:border-l-0",
                           tint && "bg-panel",
                         )}
                         data-day={interaction ? dayKey(cell.date) : undefined}
                         data-month-cell=""
                       >
                         <div
-                          className="flex items-start justify-between"
-                          style={{ height: `${NUM_H}px` }}
+                          className="flex shrink-0 items-start justify-between"
+                          style={{ height: `${heights.num}px` }}
                         >
                           <span className="flex items-center gap-1 overflow-hidden">
                             {firstOfM && (
@@ -455,44 +504,64 @@ export function MonthView({
                               {cell.date.getDate()}
                             </span>
                           </span>
-                          {showPower && cell.chips.length > 0 && (
-                            <span
-                              className="font-mono text-[0.625rem] text-ink4"
-                              data-no-create={noCreate}
-                            >
-                              {cell.chips.length}
-                            </span>
-                          )}
+                          {countUp
+                            ? moreButton(
+                                cell.date,
+                                hidden,
+                                `+${hidden}`,
+                                "font-mono text-[0.625rem]",
+                                noCreate,
+                              )
+                            : showPower &&
+                              cell.chips.length > 0 && (
+                                <span
+                                  className="font-mono text-[0.625rem] text-ink4"
+                                  data-no-create={noCreate}
+                                >
+                                  {cell.chips.length}
+                                </span>
+                              )}
                         </div>
 
                         {/* Reserve room so chips clear the band overlay. */}
-                        <div style={{ height: `${week.laneCount * BAND_H}px` }} />
+                        <div
+                          className="shrink-0"
+                          style={{ height: `${week.laneCount * heights.band}px` }}
+                        />
 
                         {minimal ? (
-                          <div className="flex flex-wrap items-center gap-0.5">
-                            {chipsShown(cell.chips, MAX_DOTS).map((ev) => {
-                              const note = draftNote(ev);
-                              const dot = (
-                                <SourceDot
-                                  key={ev.id}
-                                  // The event's own colour when it has one; the shape stays its
-                                  // calendar's.
-                                  color={eventColour(ev.color_id)?.hex ?? colorOf(ev.calendar_id)}
-                                  shapeIndex={shapeOf?.(ev.calendar_id)}
-                                  ghost={note !== null}
-                                  className="h-2 w-2"
-                                />
-                              );
-                              if (note === null) return dot;
-                              // The ghost's ring keeps a click on it from closing quick create, and is
-                              // the one dot with a name: the others are saved events, this isn't one.
-                              return (
-                                <span key={ev.id} data-draft-event="" className="inline-flex">
-                                  {dot}
-                                  <span className="sr-only">{spokenName(note, ev.summary)}</span>
-                                </span>
-                              );
-                            })}
+                          // One line, so "+N" is never wrapped out of a low row. Only the dots
+                          // that fit are drawn; the clipping is a guard, the ghost's drawn first.
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <span className="flex min-w-0 items-center gap-0.5 overflow-hidden">
+                              {dots.map((ev) => {
+                                const note = draftNote(ev);
+                                const dot = (
+                                  <SourceDot
+                                    key={ev.id}
+                                    // The event's own colour when it has one; the shape stays its
+                                    // calendar's.
+                                    color={eventColour(ev.color_id)?.hex ?? colorOf(ev.calendar_id)}
+                                    shapeIndex={shapeOf?.(ev.calendar_id)}
+                                    ghost={note !== null}
+                                    className="h-2 w-2"
+                                  />
+                                );
+                                if (note === null) return dot;
+                                // The ghost's ring keeps a click on it from closing quick create, and is
+                                // the one dot with a name: the others are saved events, this isn't one.
+                                return (
+                                  <span
+                                    key={ev.id}
+                                    data-draft-event=""
+                                    className="order-first inline-flex shrink-0"
+                                  >
+                                    {dot}
+                                    <span className="sr-only">{spokenName(note, ev.summary)}</span>
+                                  </span>
+                                );
+                              })}
+                            </span>
                             {dotsHidden > 0 &&
                               moreButton(
                                 cell.date,
@@ -504,7 +573,7 @@ export function MonthView({
                           </div>
                         ) : (
                           <div className="flex min-h-0 flex-col gap-0.5 overflow-hidden">
-                            {chipsShown(cell.chips, maxChips).map((ev) => (
+                            {chips.map((ev) => (
                               <EventChip
                                 key={ev.id}
                                 summary={ev.summary}
@@ -533,10 +602,11 @@ export function MonthView({
                               />
                             ))}
                             {hidden > 0 &&
+                              !countUp &&
                               moreButton(
                                 cell.date,
                                 hidden,
-                                `+${hidden} more`,
+                                moreWords(hidden),
                                 "self-start pl-1 font-mono text-[0.625rem]",
                                 noCreate,
                               )}
@@ -549,7 +619,7 @@ export function MonthView({
                   {/* Multi-day band overlay for this week row, aligned to the in-cell reserved spacer. */}
                   <div
                     className="pointer-events-none absolute inset-x-0"
-                    style={{ top: `${NUM_H + CELL_PAD}px` }}
+                    style={{ top: `${heights.num + heights.pad}px` }}
                   >
                     {week.bands.map((b) => {
                       const color = colorOf(b.ev.calendar_id);
@@ -573,10 +643,10 @@ export function MonthView({
                           data-draft-event={draft !== null ? "" : undefined}
                           data-event-id={interaction ? b.ev.id : undefined}
                           style={{
-                            top: `${b.lane * BAND_H}px`,
+                            top: `${b.lane * heights.band}px`,
                             left: `${leftPct}%`,
                             width: `${widthPct}%`,
-                            height: `${BAND_H - 2}px`,
+                            height: `${heights.band - 2}px`,
                             background: eventFill(own, color, 20),
                             borderLeft: b.continuesLeft ? undefined : `3px solid ${color}`,
                             borderTopLeftRadius: b.continuesLeft ? 0 : "var(--radius-sm)",
@@ -645,7 +715,7 @@ export function MonthView({
                         box={{
                           top: 0,
                           // The ghost's one line is a little taller than a band's.
-                          height: `${BAND_H + 2}px`,
+                          height: `${heights.band + 2}px`,
                           left: `${(ghostHere.startDay / 7) * 100}%`,
                           width: `${((ghostHere.endDay - ghostHere.startDay + 1) / 7) * 100}%`,
                         }}

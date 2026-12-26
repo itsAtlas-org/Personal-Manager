@@ -6,18 +6,34 @@
 // the mono/flat CLI treatment. Everything is JetBrains Mono, corners drop to --radius-sm squares, and
 // chips lose their fill for a flat source-coloured left tick. Green (the accent) is reserved for
 // today's number chip only — every source colour comes from the categorical palette, never the accent.
-// A day's "+N more" is a button that lists everything on it, as the shared MonthView's is.
+// A day's "+N more" is a button that lists everything on it, as the shared MonthView's is, and a day
+// shows only what its row has room for (`parts/monthRoom`). Rows too low for one lane and that button
+// stop shrinking, and the weeks scroll.
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type UIEvent } from "react";
 import type { CalendarEvent } from "../../../lib/types";
-import { dayKey, isEventPast, PAST_EVENT_CLASS } from "../../../lib/calendar-layout";
+import {
+  dayDiff,
+  dayKey,
+  isDraftEvent,
+  isEventPast,
+  PAST_EVENT_CLASS,
+} from "../../../lib/calendar-layout";
 import { isDeclined } from "../../../lib/calendarEdit/rsvp";
 import { formatClockIso } from "../../../lib/format";
 import { useDepth } from "../../../theme";
 import { eventColour, eventFill, eventHover, inkOn } from "../../../theme/eventPalette";
 import { cn } from "../../ui";
-import { useDayList } from "../parts/useDayList";
-import { useMonthGrid } from "../parts/useMonthGrid";
+import { moreWords, useDayList } from "../parts/useDayList";
+import { chipsShown, useMonthGrid, weeksInMonth } from "../parts/useMonthGrid";
+import {
+  chipsThatFit,
+  dotsThatFit,
+  lanesThatFit,
+  leastRowH,
+  monthHeights,
+  rootRem,
+} from "../parts/monthRoom";
 
 interface Props {
   /** A date within the month to render. */
@@ -33,11 +49,6 @@ interface Props {
   onSelectDay?: (d: Date) => void;
 }
 
-const BAND_H = 16;
-const NUM_H = 22;
-const CELL_PAD = 4; // matches the cells' py-1, so the row-relative band overlay clears the number row
-const MAX_DOTS = 5;
-
 export function TerminalMonthTable({
   cursor,
   events,
@@ -50,16 +61,70 @@ export function TerminalMonthTable({
   const maxChips = showPower ? 4 : 3;
   const nowDate = now ?? new Date();
 
-  const { weeks, weekdayLabels } = useMonthGrid(cursor, events);
-  const { close, moreButton, panel } = useDayList(events);
+  // The weeks' own height, and the root font size it was measured at (Text size). A change of Text
+  // size resizes them too: the weekday header above is in rem.
+  const weeksRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ paneH: 0, paneW: 0, rem: 16 });
+  useLayoutEffect(() => {
+    const el = weeksRef.current;
+    if (!el) return;
+    const measure = (paneH: number, paneW: number) => {
+      if (paneH > 0) setSize({ paneH, paneW, rem: rootRem() });
+    };
+    measure(el.clientHeight, el.clientWidth);
+    const ro = new ResizeObserver((entries) => {
+      const box = entries[0]?.contentRect;
+      measure(box?.height ?? 0, box?.width || 0);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const { paneH, paneW, rem } = size;
+  const heights = monthHeights(rem);
+  // Each week's height: an equal share of the pane, or the least a row may be. 0 until measured.
+  const rowH = paneH > 0 ? Math.max(leastRowH(rem), Math.floor(paneH / weeksInMonth(cursor))) : 0;
+
+  const { weeks, weekdayLabels } = useMonthGrid(
+    cursor,
+    events,
+    rowH > 0 ? lanesThatFit(rowH, rem) : undefined,
+  );
+  const { openDay, close, moreButton, panel } = useDayList(events);
   // Another month's table has other days: the list goes with the one it was on.
   const month = cursor.getFullYear() * 12 + cursor.getMonth();
   useEffect(() => close(), [month, close]);
 
+  // The room a scrollbar takes from the weeks, which the weekday header above them leaves too.
+  const [scrollbarW, setScrollbarW] = useState(0);
+  useLayoutEffect(() => {
+    const el = weeksRef.current;
+    if (el) setScrollbarW(el.offsetWidth - el.clientWidth);
+  }, [paneH, rowH, weeks.length]);
+  // Another month starts at its top, or far enough down for today's week to be in view. Once per
+  // month, when the rows are first measured: a resize leaves the user's scroll alone.
+  const scrolledMonthRef = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = weeksRef.current;
+    if (!el || rowH === 0 || scrolledMonthRef.current === month) return;
+    scrolledMonthRef.current = month;
+    const today = weeks.findIndex((w) => w.cells.some((c) => c.isToday && c.inMonth));
+    el.scrollTop = Math.max(0, (today + 1) * rowH - el.clientHeight);
+  }, [month, rowH, weeks]);
+  // A day's list goes once its week is scrolled out of sight, as in MonthView.
+  const onScroll = (e: UIEvent<HTMLDivElement>) => {
+    if (!openDay || rowH === 0) return;
+    const at = Math.floor(dayDiff(weeks[0].cells[0].date, openDay) / 7) * rowH;
+    const { scrollTop, clientHeight } = e.currentTarget;
+    if (at + rowH <= scrollTop || at >= scrollTop + clientHeight) close();
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col font-mono">
       {/* Weekday header — mono, lowercased for the CLI feel. */}
-      <div className="grid grid-cols-7 border-b border-rule">
+      <div
+        className="grid grid-cols-7 border-b border-rule"
+        style={{ paddingRight: scrollbarW || undefined }}
+      >
         {weekdayLabels.map((w, i) => (
           <div
             key={i}
@@ -71,27 +136,58 @@ export function TerminalMonthTable({
       </div>
 
       {/* Week rows */}
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div
+        ref={weeksRef}
+        onScroll={onScroll}
+        // No scrollbar, as in Month's other look: where it floats, it lay over "+N more" on a Sunday.
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto pm-no-scrollbar"
+      >
         {weeks.map((week, wi) => (
           <div
             key={wi}
             className="relative grid min-h-0 flex-1 grid-cols-7 border-b border-rule last:border-b-0"
+            style={{ minHeight: rowH > 0 ? `${leastRowH(rem)}px` : undefined }}
           >
             {week.cells.map((cell) => {
-              const hiddenCount = Math.max(0, cell.chips.length - maxChips) + cell.hiddenBands;
-              const dotsHidden = Math.max(0, cell.chips.length - MAX_DOTS) + cell.hiddenBands;
+              const fit =
+                rowH > 0
+                  ? chipsThatFit({
+                      rowPx: rowH,
+                      rem,
+                      lanes: week.laneCount,
+                      count: cell.chips.length,
+                      max: maxChips,
+                      othersHidden: cell.hiddenBands > 0,
+                      chipPad: 0, // a row here has no `py-px`
+                    })
+                  : maxChips;
+              // The new event's ghost is drawn even where no chip fits, and the count then goes up
+              // beside the day number, as in MonthView.
+              const drafting = cell.chips.some(isDraftEvent);
+              const chips = chipsShown(cell.chips, drafting ? Math.max(1, fit) : fit);
+              const hiddenCount = cell.chips.length - chips.length + cell.hiddenBands;
+              const countUp = !minimal && drafting && fit === 0 && hiddenCount > 0;
+              // At Minimal depth, the whole dots the day is wide enough for.
+              const dotRoom = dotsThatFit({
+                cellPx: paneW / 7,
+                rem,
+                count: cell.chips.length,
+                othersHidden: cell.hiddenBands,
+              });
+              const dots = chipsShown(cell.chips, drafting ? Math.max(1, dotRoom) : dotRoom);
+              const dotsHidden = cell.chips.length - dots.length + cell.hiddenBands;
               return (
                 <div
                   key={dayKey(cell.date)}
                   className={cn(
-                    "flex min-h-0 flex-col overflow-hidden border-l border-rule px-1 py-1 first:border-l-0",
+                    "@container flex min-h-0 flex-col overflow-hidden border-l border-rule px-1 py-1 first:border-l-0",
                     !cell.inMonth && "bg-panel",
                   )}
                   data-month-cell=""
                 >
                   <div
-                    className="flex items-start justify-between"
-                    style={{ height: `${NUM_H}px` }}
+                    className="flex shrink-0 items-start justify-between"
+                    style={{ height: `${heights.num}px` }}
                   >
                     <span
                       className={cn(
@@ -103,33 +199,42 @@ export function TerminalMonthTable({
                     >
                       {cell.date.getDate()}
                     </span>
-                    {showPower && cell.chips.length > 0 && (
-                      <span className="text-[0.625rem] text-ink4">{cell.chips.length}</span>
-                    )}
+                    {countUp
+                      ? moreButton(cell.date, hiddenCount, `+${hiddenCount}`, "text-[0.625rem]")
+                      : showPower &&
+                        cell.chips.length > 0 && (
+                          <span className="text-[0.625rem] text-ink4">{cell.chips.length}</span>
+                        )}
                   </div>
 
                   {/* Reserve room so chips clear the band overlay. */}
-                  <div style={{ height: `${week.laneCount * BAND_H}px` }} />
+                  <div
+                    className="shrink-0"
+                    style={{ height: `${week.laneCount * heights.band}px` }}
+                  />
 
                   {minimal ? (
-                    <div className="flex flex-wrap items-center gap-0.5">
-                      {cell.chips.slice(0, MAX_DOTS).map((ev) => (
-                        <span
-                          key={ev.id}
-                          aria-hidden
-                          className="inline-block h-2 w-2 shrink-0 rounded-[var(--radius-sm)]"
-                          style={{
-                            backgroundColor:
-                              eventColour(ev.color_id)?.hex ?? colorOf(ev.calendar_id),
-                          }}
-                        />
-                      ))}
+                    // One line, so "+N" is never wrapped out of a low row.
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <span className="flex min-w-0 items-center gap-0.5 overflow-hidden">
+                        {dots.map((ev) => (
+                          <span
+                            key={ev.id}
+                            aria-hidden
+                            className="inline-block h-2 w-2 shrink-0 rounded-[var(--radius-sm)]"
+                            style={{
+                              backgroundColor:
+                                eventColour(ev.color_id)?.hex ?? colorOf(ev.calendar_id),
+                            }}
+                          />
+                        ))}
+                      </span>
                       {dotsHidden > 0 &&
                         moreButton(cell.date, dotsHidden, `+${dotsHidden}`, "text-[0.5625rem]")}
                     </div>
                   ) : (
                     <div className="flex min-h-0 flex-col gap-0.5 overflow-hidden">
-                      {cell.chips.slice(0, maxChips).map((ev) => {
+                      {chips.map((ev) => {
                         const clickable = !!onEventClick && !ev.inert;
                         const own = eventColour(ev.color_id);
                         // Struck through when the user declined it, as Google draws it.
@@ -138,7 +243,7 @@ export function TerminalMonthTable({
                           <div
                             key={ev.id}
                             className={cn(
-                              "flex items-center gap-1 overflow-hidden border-l-2 pl-1 text-[0.6875rem] leading-tight",
+                              "flex shrink-0 items-center gap-1 overflow-hidden border-l-2 pl-1 text-[0.6875rem] leading-tight",
                               clickable && `cursor-pointer ${eventHover(own)}`,
                               isEventPast(ev, nowDate) && PAST_EVENT_CLASS,
                             )}
@@ -187,10 +292,11 @@ export function TerminalMonthTable({
                         );
                       })}
                       {hiddenCount > 0 &&
+                        !countUp &&
                         moreButton(
                           cell.date,
                           hiddenCount,
-                          `+${hiddenCount} more`,
+                          moreWords(hiddenCount),
                           "self-start pl-1 text-[0.625rem]",
                         )}
                     </div>
@@ -203,7 +309,7 @@ export function TerminalMonthTable({
                 source-coloured left tick (no fill) with the mono title — the width conveys the span. */}
             <div
               className="pointer-events-none absolute inset-x-0"
-              style={{ top: `${NUM_H + CELL_PAD}px` }}
+              style={{ top: `${heights.num + heights.pad}px` }}
             >
               {week.bands.map((b) => {
                 const color = colorOf(b.ev.calendar_id);
@@ -222,10 +328,10 @@ export function TerminalMonthTable({
                       isEventPast(b.ev, nowDate) && PAST_EVENT_CLASS,
                     )}
                     style={{
-                      top: `${b.lane * BAND_H}px`,
+                      top: `${b.lane * heights.band}px`,
                       left: `${leftPct}%`,
                       width: `${widthPct}%`,
-                      height: `${BAND_H - 2}px`,
+                      height: `${heights.band - 2}px`,
                       background: eventFill(own, color, 14),
                       borderLeft: b.continuesLeft ? undefined : `3px solid ${color}`,
                       borderTopLeftRadius: b.continuesLeft ? 0 : "var(--radius-sm)",

@@ -224,7 +224,8 @@ describe("Month's +N more", () => {
       ],
       { originId: null, ghost: null, pendingIds: new Set(["At 12"]), live: false },
     );
-    const panel = open(4);
+    // A lane of bands in a row of 100 px leaves room for two chips.
+    const panel = open(5);
     expect(rows()[0].textContent).toBe("Away");
     // The mods' line opens nothing, as on the grid.
     expect(panel.queryByRole("button", { name: "3 more from mods: Bins (3)" })).toBeNull();

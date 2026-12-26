@@ -115,6 +115,8 @@ describe("the page Settings opens on", () => {
     expect(screen.queryByText("General tab")).toBeNull();
     expect(railTab("Developer").getAttribute("aria-current")).toBe("page");
     expect(railTab("General").getAttribute("aria-current")).toBeNull();
+    // The next Enter stays on the page.
+    expect(document.activeElement).toBe(railTab("Developer"));
   });
 
   it("can still be moved to another page from there", async () => {
