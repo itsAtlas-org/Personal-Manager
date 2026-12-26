@@ -262,7 +262,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "sidebar-search": {
     title: "Search",
-    body: "Opens the command palette — a quick-jump to any project, file, past conversation, or calendar event. You can also open it anytime with Ctrl+K (⌘K on a Mac).",
+    body: "Opens the command palette — a quick-jump to any project, file, past conversation, or calendar event. It does things too, such as 'add task buy milk'. You can also open it anytime with Ctrl+K (⌘K on a Mac).",
   },
   "sidebar-new-chat": {
     title: "New chat",
@@ -409,7 +409,7 @@ export const HELP: Record<string, HelpEntry> = {
   // Command palette (Step 5b)
   "command-palette": {
     title: "Command palette",
-    body: "Type to jump anywhere: a project opens its focus view, a file opens its project with the file highlighted, a conversation reopens it, an event opens the Calendar on its day with its details, and 'Go to' jumps to a section. Events are found by title or place, however old, with one entry per repeating event. Use ↑↓ to move, Enter to open, Esc to close.",
+    body: "Type to jump anywhere: a project opens its focus view, a file opens its project with the file highlighted, a conversation reopens it, an event opens the Calendar on its day with its details, and 'Go to' jumps to a section. Events are found by title or place, however old, with one entry per repeating event. It does things too: type 'add task', 'add event' or 'add person' and then a name, and Enter opens the form with it filled in (PM reads no date from it). 'New document', 'New chat' and 'What's new' work the same way, each only where its own button would. 'Back up…' opens Settings at Backup, where you press Back up now yourself. Use ↑↓ to move, Enter to open, Esc to close.",
   },
 
   // Documents view

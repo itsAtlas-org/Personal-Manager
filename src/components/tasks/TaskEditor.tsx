@@ -472,7 +472,12 @@ function TaskEditorBody({
               onChange={(e) => setTitle(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
+                  // The Enter that ends composed text (Chinese, Japanese) saves nothing; WebKit sends it
+                  // after the composition, as key code 229.
+                  if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
                   e.preventDefault();
+                  // Nor again on a held key's repeats.
+                  if (e.repeat) return;
                   void save();
                 }
               }}

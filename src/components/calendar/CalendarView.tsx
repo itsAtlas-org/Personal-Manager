@@ -220,6 +220,7 @@ import { MoveFlow } from "./edit/MoveFlow";
 import { useMoveDrops } from "./edit/useMoveDrops";
 import {
   dropMilestone,
+  noteSeriesNotice,
   undoLatest,
   useDeleteDialog,
   useEventWrites,
@@ -380,6 +381,10 @@ interface CalendarViewProps {
   reveal?: { event: CalendarEvent; nonce: number } | null;
   /** Called once `reveal` is taken, so the owner can drop it and a later visit doesn't jump. */
   onRevealTaken?: () => void;
+  /** A new event to open in the full editor under this title, from the palette's Add an event: as
+   *  `reveal`, taken once and a new `nonce` asks again. */
+  add?: { title: string; nonce: number } | null;
+  onAddTaken?: () => void;
   /** Open a person in the People tab, from a name on the "Log who you met" card: the main window
    *  opens it itself, the pop-out asks the main window to (`showInMainWindow`). Without it the names
    *  are plain text. */
@@ -405,6 +410,8 @@ export function CalendarView({
   rosterInHeader = false,
   reveal,
   onRevealTaken,
+  add,
+  onAddTaken,
   onOpenPerson,
   onOpenTimeZoneSettings,
 }: CalendarViewProps) {
@@ -506,6 +513,8 @@ export function CalendarView({
     writeCursorDay(cursor);
   }, [cursor]);
   const [loading, setLoading] = useState(cachedOverview === null);
+  // Whether a read of this view's own has come back, not only the overview kept from before.
+  const [overviewRead, setOverviewRead] = useState(false);
   const [syncing, setSyncing] = useState(false);
   // The polite live region's words: "Moving …", "Put back.", why it can't move, and Refresh's start
   // and finish. Declared up here, before `onRefresh`: a `useCallback` whose deps name `announce` would
@@ -656,7 +665,10 @@ export function CalendarView({
     } catch {
       // Keep the last-good overview.
     } finally {
-      if (aliveRef.current) setLoading(false);
+      if (aliveRef.current) {
+        setLoading(false);
+        setOverviewRead(true);
+      }
     }
   }, []);
 
@@ -1050,14 +1062,15 @@ export function CalendarView({
   // default length. Times are this computer's; without its zone, the calendar's (and then nothing can
   // be saved, which they say).
   const startCreate = useCallback(
-    (mode: "quick" | "full") => {
+    (mode: "quick" | "full", title = "") => {
+      // Says whether an editor is open now, for the palette's request below.
       if (creating) {
         focusCreateRef.current?.();
-        return;
+        return true;
       }
-      if (!overview || !targets) return;
+      if (!overview || !targets) return false;
       const target = defaultTarget(targets, readLastCreate());
-      if (!target) return;
+      if (!target) return false;
       const anchor =
         mode === "quick" ? (createButtonRef.current?.getBoundingClientRect() ?? null) : null;
       const now = new Date();
@@ -1067,14 +1080,37 @@ export function CalendarView({
       setLanded(null);
       setLandedTask(null);
       setCreating({
-        seed: newEventSeed(dayKey(startOfDay(day)), now, zone, lengthFor(overview, target)),
+        seed: {
+          ...newEventSeed(dayKey(startOfDay(day)), now, zone, lengthFor(overview, target)),
+          summary: title,
+        },
         calendarId: target.calendar.id,
         mode: anchor ? mode : "full",
         anchor,
       });
+      return true;
     },
     [creating, overview, targets, dayToAddOn],
   );
+
+  // The palette's Add an event is New event with a title. The overview kept from before may still
+  // say nothing takes an event (editing turned on in Settings a moment ago), so the request is only
+  // given up once this view's own read is in, with the New event button's words for why.
+  const addNonce = add?.nonce;
+  const addRef = useRef({ add, onAddTaken });
+  addRef.current = { add, onAddTaken };
+  const addDone = useRef<number | null>(null);
+  useEffect(() => {
+    const { add: asked, onAddTaken: taken } = addRef.current;
+    if (!asked || addDone.current === asked.nonce) return;
+    if (!startCreate("full", asked.title)) {
+      if (!overviewRead) return;
+      const why = overview && targets ? createReasonFor(overview, targets) : null;
+      if (why) noteSeriesNotice(why);
+    }
+    addDone.current = asked.nonce;
+    taken?.();
+  }, [addNonce, startCreate, overviewRead, overview, targets]);
 
   // Quick create closed: when it saved, its last draft stays drawn until a read that started after
   // the save lands (one starts now: the read the save itself set off may have begun before it).

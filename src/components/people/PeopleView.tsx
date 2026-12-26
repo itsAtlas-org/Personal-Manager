@@ -157,6 +157,9 @@ interface Props {
   reveal?: { uid: string; nonce: number } | null;
   /** Called once `reveal` is taken, so the owner drops it and a later visit doesn't jump. */
   onRevealTaken?: () => void;
+  /** Add a person under this name, from the palette: as `reveal`, taken once. */
+  add?: { name: string; nonce: number } | null;
+  onAddTaken?: () => void;
   /** Open a project (a record's project chips). Without it the chips are plain text. */
   onOpenProject?: (project: string) => void;
   /** The meetings waiting for an answer: listed at the top of the All view. */
@@ -182,6 +185,8 @@ const EMPTY_WORDS: Record<string, string> = {
 export function PeopleView({
   reveal,
   onRevealTaken,
+  add,
+  onAddTaken,
   onOpenProject,
   owed = [],
   onReviewMeetings,
@@ -245,7 +250,21 @@ export function PeopleView({
   } | null>(null);
   // The accounts ticked (`provider:address`): none to begin with.
   const [trashTicked, setTrashTicked] = useState<ReadonlySet<string>>(new Set());
-  const [editor, setEditor] = useState<{ person: Person | null; section?: SectionId } | null>(null);
+  const [editor, setEditor] = useState<{
+    person: Person | null;
+    section?: SectionId;
+    name?: string;
+  } | null>(null);
+  // Add a person, asked for from the palette: the + Add person dialog, with the name typed there.
+  const addNonce = add?.nonce;
+  const addRef = useRef({ add, onAddTaken });
+  addRef.current = { add, onAddTaken };
+  useEffect(() => {
+    const { add: asked, onAddTaken: taken } = addRef.current;
+    if (!asked) return;
+    setEditor({ person: null, name: asked.name });
+    taken?.();
+  }, [addNonce]);
   // The duplicate review replaces the two panes while it is open; a merge dialog is two ids (the
   // older one stays); "Merge with…" first asks who the other person is.
   const [dupesOpen, setDupesOpen] = useState(false);
@@ -1654,6 +1673,7 @@ export function PeopleView({
         <PersonEditor
           person={editor.person}
           section={editor.section}
+          initialName={editor.name}
           googleAccounts={sendingAddresses(contacts, "google")}
           icloudAccounts={sendingAddresses(contacts, "icloud")}
           zone={zone}

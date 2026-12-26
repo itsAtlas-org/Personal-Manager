@@ -454,8 +454,11 @@ describe("what a card keeps while its dialog is closed", () => {
         false,
       ),
     );
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(onClose).toHaveBeenCalledOnce();
+    // The dialog takes its new `onClose` in an effect, a moment after the button is drawn.
+    await waitFor(() => {
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(onClose).toHaveBeenCalledOnce();
+    });
   });
 });
 
