@@ -18,6 +18,7 @@
 pub mod access;
 pub mod acl;
 pub mod advert;
+pub(crate) mod copy;
 pub mod crypto;
 pub(crate) mod hold;
 pub mod kdf;
@@ -486,10 +487,44 @@ fn write_beside(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
     Ok(tmp)
 }
 
+/// Whether a file of this name is one that [`write_beside`] makes: half-written, or left by a crash. Anybody
+/// else's file may end in `.tmp` as well, so all of the shape counts.
+pub(crate) fn is_half_written(name: &str) -> bool {
+    let number = |part: Option<&str>| {
+        part.is_some_and(|it| !it.is_empty() && it.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let mut parts = name.rsplitn(4, '.');
+    parts.next() == Some("tmp")
+        && number(parts.next())
+        && number(parts.next())
+        && parts.next().is_some_and(|name| !name.is_empty())
+}
+
 fn put_in_place(tmp: &Path, path: &Path) -> std::io::Result<()> {
-    std::fs::rename(tmp, path).inspect_err(|_| {
+    once_it_is_free(|| std::fs::rename(tmp, path)).inspect_err(|_| {
         let _ = std::fs::remove_file(tmp);
     })
+}
+
+/// `replace` a file, tried again for a second while somebody has the old one open: a backup that is copying it
+/// (on Windows, where the disk is exFAT, FAT or a network drive; NTFS doesn't mind), or a virus scanner. A
+/// failure of any other kind is one at once.
+fn once_it_is_free(mut replace: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    for _ in 0..20 {
+        match replace() {
+            Err(e) if is_in_use(&e) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            done => return done,
+        }
+    }
+    replace()
+}
+
+/// Whether `e` says that a file is in somebody's use. Windows says "access denied" (5) for that as well, or
+/// that it is shared (32) or locked (33).
+fn is_in_use(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{ExecutableFileBusy, ResourceBusy};
+    matches!(e.kind(), ExecutableFileBusy | ResourceBusy)
+        || (cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)))
 }
 
 /// A point between two writes where PM could be stopped: a test looks at what is on disk then
@@ -2867,6 +2902,72 @@ mod tests {
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 
+    /// A save that finds the file in use waits a moment for it, and only for that.
+    #[test]
+    fn a_save_waits_a_moment_for_a_file_that_is_in_use() {
+        use std::io::{Error, ErrorKind};
+        let after = |busy: usize, why: ErrorKind| {
+            let mut tries = 0;
+            let done = once_it_is_free(|| {
+                tries += 1;
+                (tries > busy).then_some(()).ok_or(Error::from(why))
+            });
+            (tries, done.map_err(|e| e.kind()))
+        };
+        assert_eq!(after(0, ErrorKind::ResourceBusy), (1, Ok(())));
+        assert_eq!(after(3, ErrorKind::ResourceBusy), (4, Ok(())));
+        let never = Err(ErrorKind::ResourceBusy);
+        assert_eq!(after(99, ErrorKind::ResourceBusy), (21, never));
+        let shut = Err(ErrorKind::PermissionDenied);
+        assert_eq!(after(3, ErrorKind::PermissionDenied), (1, shut));
+        assert_eq!(is_in_use(&Error::from_raw_os_error(32)), cfg!(windows));
+    }
+
+    /// The same on Windows itself, with a file that nobody else may have while it is open.
+    #[cfg(windows)]
+    #[test]
+    fn a_save_waits_for_whoever_has_the_file_open() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let note = dir.path().join("note.md");
+        write_atomic(&note, b"old").unwrap();
+        let open = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&note)
+            .unwrap();
+        let reading = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            drop(open);
+        });
+        write_atomic(&note, b"new").unwrap();
+        reading.join().unwrap();
+        assert_eq!(std::fs::read(&note).unwrap(), b"new");
+    }
+
+    /// A backup leaves out the file that a save is still writing, or that a crash left of one, and no file of
+    /// anybody else's.
+    #[test]
+    fn a_half_written_file_is_known_by_all_of_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.md", "b.12.34.png.pmenc", "c"] {
+            assert!(!is_half_written(name));
+            let half = write_beside(&dir.path().join(name), b"half").unwrap();
+            assert!(is_half_written(half.file_name().unwrap().to_str().unwrap()));
+        }
+        for theirs in [
+            "notes.tmp",
+            "notes.md.tmp",
+            "minutes.12.tmp",
+            "minutes.v2.12.tmp",
+            "minutes.12..tmp",
+            ".12.34.tmp",
+            "minutes.12.34.tmp.md",
+        ] {
+            assert!(!is_half_written(theirs), "{theirs}");
+        }
+    }
+
     /// The rename that puts a file in place is flushed too, so a power cut can't bring the old one back.
     #[cfg(unix)]
     #[test]
@@ -2983,7 +3084,7 @@ mod tests {
         std::fs::write(vault.join("notes.txt"), "ignore me").unwrap();
 
         let dest = dir.path().join("export");
-        let n = crate::ingest::export_plaintext(&vault, &c, &dest).unwrap();
+        let n = crate::ingest::export_plaintext(&vault, &c, &dest, &|| Ok(())).unwrap();
         assert_eq!(n, 2);
         assert_eq!(
             std::fs::read_to_string(dest.join("a.md")).unwrap(),
@@ -3013,7 +3114,7 @@ mod tests {
             .unwrap();
 
         let dest = dir.path().join("export");
-        let n = crate::ingest::export_plaintext(&vault, &c, &dest).unwrap();
+        let n = crate::ingest::export_plaintext(&vault, &c, &dest, &|| Ok(())).unwrap();
         assert_eq!(n, 2, "the document and the photo both count as written");
         assert_eq!(
             std::fs::read(dest.join("photos").join("abc123.png")).unwrap(),
@@ -3157,7 +3258,7 @@ mod tests {
         .unwrap();
 
         let dest = dir.path().join("export");
-        let n = crate::ingest::export_plaintext(&vault, &c, &dest).unwrap();
+        let n = crate::ingest::export_plaintext(&vault, &c, &dest, &|| Ok(())).unwrap();
         assert_eq!(n, 2, "the document AND the chat");
         assert_eq!(
             std::fs::read_to_string(dest.join("chats").join("chat-01-01-2026-a.md")).unwrap(),

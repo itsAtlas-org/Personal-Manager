@@ -24,6 +24,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.251.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "PM keeps working while it makes a backup or an export: you can go on writing, chatting and adding files. Only changes to the vault itself, such as a new passphrase or another place, have to wait until PM has copied it. PM used to freeze meanwhile, for many seconds in a big vault.",
+      "Adding, changing or deleting something during a backup no longer makes the backup fail, or leaves it holding only half of what you did. And if the drive your vault is on comes loose halfway, PM says so instead of saving a backup without your notes.",
+      "You can close the export window while PM exports your data. On every tab PM shows which step it is at, lets you stop it, and tells you when the file is there or what went wrong.",
+      "Before it starts, PM works out how much free space a backup or an export needs, and tells you how much is missing. It needs more than before while it works, because it first makes a copy of your vault in its own folder. That copy is deleted as soon as the file is made, before anything is uploaded.",
+      "When you switch to a restored vault, PM tells you if the backup held documents that it can't show you yet, and how to bring them in. And if a chat's file went missing from your vault and you put it back, the next Rebuild gives it to the chat again.",
+    ],
+  },
+  {
     version: "3.250.0-alpha",
     date: "2026-12-26",
     highlights: [

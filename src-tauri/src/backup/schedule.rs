@@ -160,15 +160,19 @@ fn unlocked(app: &AppHandle) -> bool {
     app.state::<AppState>().conn().is_ok()
 }
 
-/// Whether all "run a backup now" gates are met: vault open, user idle past `threshold`, no sync
-/// running, and nothing already backing up/restoring. Shared by BOTH the launch catch-up and the
+/// Whether all "run a backup now" gates are met: vault open, user idle past `threshold`, no sync or Rebuild
+/// running, and nothing already backing up, restoring or exporting. Shared by BOTH the launch catch-up and the
 /// idle loop, so an overdue backup never packs + uploads while a sync is active or the user is
 /// mid-task. (`backup_busy` is also re-checked by the `BusyGuard` inside `run_backup`.)
 fn ready_to_backup(app: &AppHandle, threshold: Duration) -> bool {
     let state = app.state::<AppState>();
     // First, because a change to the vault holds the store until it is over. Its backup would be refused
-    // (`AppState::mark_vault`); the next tick asks again.
+    // (`AppState::mark_vault`), also between two changes in a row; the next tick asks again.
     if state.mark_vault().is_err() {
+        return false;
+    }
+    // Refused as well, once the vault has been copied for nothing (`Copying::pin_with`).
+    if state.is_rebuilding() {
         return false;
     }
     // Bind `open` first: `state.conn()` returns a guard borrowing the block-local `state`.
@@ -214,11 +218,15 @@ pub fn spawn_backup_scheduler(app: AppHandle) {
 /// failures are logged, and because `last_backup_at` is only stamped on success, a failed pass
 /// stays due and retries next tick (bounded by `TICK_SECS`, so no hammering).
 async fn maybe_run_scheduled_backup(app: &AppHandle) {
-    // 1) Read cadence + retention + last-run under the DB lock, then release it.
-    let (freq, retention_n, last_at) = {
+    // 1) Read cadence + retention + last-run under the DB lock, then release it. And whose they are:
+    //    another vault can be open by the time a later step looks, and none of this is about that one.
+    let (vault_id, freq, retention_n, last_at) = {
         let state = app.state::<AppState>();
         let Ok(conn) = state.conn() else {
             return; // vault not open
+        };
+        let Some(vault_id) = state.active_vault_id() else {
+            return;
         };
         let freq = Frequency::from_setting(
             &db::get_setting(&conn, BACKUP_FREQUENCY_KEY)
@@ -232,7 +240,7 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
             .and_then(|s| s.parse::<u32>().ok())
             .unwrap_or(DEFAULT_RETENTION_N);
         let last_at = db::get_setting_time(&conn, LAST_BACKUP_AT_KEY);
-        (freq, retention_n, last_at)
+        (vault_id, freq, retention_n, last_at)
     };
 
     // 2) Preconditions (cheap, no network).
@@ -250,7 +258,7 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
     //    path under the lock.
     let (proton_enabled, gdrive_enabled, gdrive_account, proton_cli_override) = {
         let state = app.state::<crate::AppState>();
-        let Ok(conn) = state.conn() else {
+        let Ok(conn) = state.conn_of(&vault_id) else {
             return;
         };
         (
@@ -314,7 +322,13 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
     }
     if targets.is_empty() {
         // Nothing ready this pass: try again next tick. Said once it has gone on for a while.
-        note_missed(app, |conn| missed::still_trying(conn, Utc::now(), left_out));
+        note_missed(app, &vault_id, |conn| {
+            missed::still_trying(conn, Utc::now(), left_out)
+        });
+        return;
+    }
+    // Asking the destinations took a moment. These are this vault's, and no other's backup goes there.
+    if app.state::<AppState>().conn_of(&vault_id).is_err() {
         return;
     }
     let started = Utc::now();
@@ -332,7 +346,7 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
     {
         // Nothing was stamped, so it stays due and is tried again next tick.
         eprintln!("scheduled backup skipped: {e}");
-        // Stopped by hand, or never started because another backup is running: it didn't fail.
+        // Stopped by hand, or never started because another backup, or an export, is running: it didn't fail.
         if !cancelled(app)
             && !app
                 .state::<crate::AppState>()
@@ -340,7 +354,9 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
                 .load(Ordering::SeqCst)
         {
             left_out.extend(sent_to.into_iter().map(failed_at));
-            note_missed(app, |conn| missed::still_trying(conn, started, left_out));
+            note_missed(app, &vault_id, |conn| {
+                missed::still_trying(conn, started, left_out)
+            });
         }
         return;
     }
@@ -350,12 +366,15 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
     //    Stopped by the person part of the way, the rest wasn't missed: they said no to it. What
     //    wasn't ready before it began still is said.
     if cancelled(app) {
-        note_missed(app, |conn| missed::stopped(conn, started, left_out));
+        note_missed(app, &vault_id, |conn| {
+            missed::stopped(conn, started, left_out)
+        });
         return;
     }
     let failed: Vec<Missed> = {
         let state = app.state::<crate::AppState>();
-        let Ok(conn) = state.conn() else {
+        // The stamps went to this vault's store, if it was still open. Another's says nothing about this run.
+        let Ok(conn) = state.conn_of(&vault_id) else {
             return;
         };
         sent_to
@@ -365,7 +384,9 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
             .collect()
     };
     left_out.extend(failed);
-    note_missed(app, |conn| missed::record(conn, started, left_out));
+    note_missed(app, &vault_id, |conn| {
+        missed::record(conn, started, left_out)
+    });
 }
 
 /// Whether the run that just ended was stopped by hand.
@@ -383,13 +404,15 @@ fn failed_at(kind: &str) -> Missed {
     }
 }
 
-/// Keep what a run left out ([`missed`]) and tell the window if that is news. Best-effort, as the run is.
+/// Keep what a run for the vault `vault_id` left out ([`missed`]) and tell the window if that is news.
+/// Best-effort, as the run is.
 fn note_missed(
     app: &AppHandle,
+    vault_id: &str,
     write: impl FnOnce(&rusqlite::Connection) -> crate::error::Result<bool>,
 ) {
     let state = app.state::<crate::AppState>();
-    let noted = state.conn().and_then(|conn| write(&conn));
+    let noted = state.conn_of(vault_id).and_then(|conn| write(&conn));
     match noted {
         Ok(true) => {
             let _ = app.emit(missed::EVENT, ());

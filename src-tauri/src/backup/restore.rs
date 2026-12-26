@@ -11,7 +11,7 @@
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use chacha20poly1305::{Key, KeyInit, XChaCha20Poly1305};
@@ -21,7 +21,7 @@ use crate::secret::Secret;
 use crate::vault::kdf;
 use crate::{db, vault};
 
-use super::{bundle, format, manifest, BackupPhase, ProgressReader};
+use super::{bundle, format, manifest, BackupPhase, ProgressReader, StoppableReader};
 
 /// Cap on the in-memory manifest read — a manifest is tiny JSON, so anything larger is a
 /// decompression bomb or corruption. The bundle framing caps the entry at its declared
@@ -140,14 +140,17 @@ pub fn restore(
     let payload_len = archive_len.saturating_sub(header_len);
     let mut done: u64 = 0;
     let mut last_pct: i32 = -1;
+    let stop = || cancel.load(Ordering::Relaxed);
     let metered = ProgressReader {
-        inner: file,
+        inner: StoppableReader {
+            inner: file,
+            stop: &stop,
+        },
         done: &mut done,
         total: payload_len,
         last_pct: &mut last_pct,
         phase: BackupPhase::Restore,
         report: &mut report,
-        cancel,
     };
 
     // --- decrypt → decompress → unbundle into staging -------------------------------
@@ -311,8 +314,8 @@ mod tests {
 
     /// Every durable file a real vault holds, relative to the vault root, with its bytes.
     ///
-    /// The fixture used to be a single flat `vault/note.md`, which meant `collect_tree`'s
-    /// recursion and both `push_optional` calls in pack.rs were dead code as far as the suite was
+    /// The fixture used to be a single flat `vault/note.md`, which meant that neither the walk into
+    /// subfolders nor the two sidecars of `vault::copy::files::durable` were covered as far as the suite was
     /// concerned — a backup that silently dropped the chats subfolder, the photo originals, or
     /// either encrypted sidecar would have passed all three round-trip tests. The bytes are
     /// deliberately non-UTF-8 for the photo, because a photo original is a byte file and a
@@ -320,7 +323,7 @@ mod tests {
     fn vault_contents() -> Vec<(&'static str, &'static [u8])> {
         vec![
             ("vault/note.md", b"# hello\n\nbody" as &[u8]),
-            // A nested level — the only thing that exercises collect_tree's recursion.
+            // A nested level, for the walk into subfolders.
             (
                 "vault/chats/chat-01-01-2026-a.md",
                 b"# chat\n\n**You:** hi\n",
@@ -330,7 +333,7 @@ mod tests {
                 "vault/photos/0f1e2d3c.png.pmenc",
                 &[0x00, 0x01, 0xff, 0xfe, 0x80, 0x0a, 0x0d, 0x1a],
             ),
-            // The two always-encrypted sidecars pack.rs pushes optionally.
+            // The two always-encrypted sidecars, which a vault may not have yet.
             (crate::entities::RULES_FILENAME, b"\x01encrypted-rules"),
             (
                 crate::index_only::MANIFEST_FILENAME,
@@ -403,8 +406,8 @@ mod tests {
         let archive = root.path().join("backup.pmbackup");
         let inputs = PackInputs {
             vault_root: src_vault.clone(),
+            files: crate::vault::copy::files::listed(&src_vault),
             db_snapshot: snap,
-            markdown_dir: src_vault.join("vault"),
             meta: meta.clone(),
             db_key_hex: Secret::from(key_hex.clone()),
             app_version: "test".into(),
@@ -476,8 +479,8 @@ mod tests {
         let archive = root.path().join("backup.pmbackup");
         let inputs = PackInputs {
             vault_root: src_vault.clone(),
+            files: crate::vault::copy::files::listed(&src_vault),
             db_snapshot: snap,
-            markdown_dir: src_vault.join("vault"),
             meta,
             db_key_hex: Secret::from(key_hex),
             app_version: "test".into(),
@@ -509,8 +512,8 @@ mod tests {
         let archive = root.path().join("backup.pmbackup");
         let inputs = PackInputs {
             vault_root: src_vault.clone(),
+            files: crate::vault::copy::files::listed(&src_vault),
             db_snapshot: snap,
-            markdown_dir: src_vault.join("vault"),
             meta,
             db_key_hex: Secret::from(key_hex),
             app_version: "test".into(),
@@ -596,8 +599,8 @@ mod tests {
         }
         let inputs = PackInputs {
             vault_root: src.clone(),
+            files: crate::vault::copy::files::listed(&src),
             db_snapshot: snap,
-            markdown_dir: src.join("vault"),
             meta,
             db_key_hex: Secret::from(key_hex.clone()),
             app_version: "test".into(),
@@ -636,8 +639,7 @@ mod tests {
         );
         let archive = root.path().join("old.pmbackup");
         let cancel = AtomicBool::new(false);
-        let whole = || Ok(());
-        crate::backup::pack::pack_as(inputs, &archive, "pw", |_, _| {}, &cancel, 1, whole).unwrap();
+        crate::backup::pack::pack_as(inputs, &archive, "pw", |_, _| {}, &|| false, 1).unwrap();
         // What an older PM wrote: format 1 in the preamble, and so in the AAD.
         let (_, _, header) = format::read_header(&mut File::open(&archive).unwrap()).unwrap();
         assert_eq!(header.format_version, 1);

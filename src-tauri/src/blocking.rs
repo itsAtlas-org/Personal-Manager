@@ -16,10 +16,10 @@
 //! - [`spawn_blocking_result`] **flattens**: a panic and a returned `Err` both arrive as one `Err`.
 //!   Right for the sites that do nothing with the outcome but `?` it.
 //! - [`spawn_blocking_join`] **does not flatten**: it maps only the `JoinError` and hands back the
-//!   closure's own `Result` untouched. The backup/restore commands bind that inner result and
-//!   inspect it — to emit `BackupEvent::Failed`, and to relabel the error as "Backup cancelled."
+//!   closure's own `Result` untouched. The restore commands bind that inner result and
+//!   inspect it — to emit `BackupEvent::Failed`, and to relabel the error as "Restore cancelled."
 //!   when the user pressed Cancel. Flattening there would route a task PANIC into that arm and
-//!   report a crash to the user as a cancellation, so those five sites take this one instead.
+//!   report a crash to the user as a cancellation, so those three sites take this one instead.
 //!
 //! Not every `spawn_blocking` in the tree fits either shape, and the ones that do not are left
 //! hand-rolled with a comment saying why (a closure returning `Option`, a message that says
@@ -44,7 +44,7 @@ where
 /// As [`spawn_blocking_result`], but keeps the two layers APART: only the `JoinError` is mapped, and
 /// the closure's own `Result` comes back intact for the caller to inspect.
 ///
-/// Use this wherever the inner result is examined rather than propagated — the backup and restore
+/// Use this wherever the inner result is examined rather than propagated — the restore
 /// commands read it to decide whether to emit `BackupEvent::Failed` and whether the failure was
 /// really the user's Cancel. Flattening would make a panic indistinguishable from those, which is
 /// the one way this refactor could have changed what a user sees.
@@ -87,7 +87,7 @@ mod tests {
 
     #[tokio::test]
     async fn spawn_blocking_join_keeps_a_panic_and_a_returned_error_distinguishable() {
-        // The property the five backup/restore sites depend on: an inner `Err` stays INSIDE the Ok
+        // The property the three restore sites depend on: an inner `Err` stays INSIDE the Ok
         // arm, so the caller's `Failed`/"cancelled" handling is reached only by a real failure — a
         // panic comes back as the outer `Err` and never wears the cancellation label.
         let inner = spawn_blocking_join("backup", || -> Result<()> {

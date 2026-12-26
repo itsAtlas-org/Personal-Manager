@@ -209,10 +209,47 @@ measurement (`local_measure`, minutes) is done the same way, and says that its r
 such work hands something to is part of it only if it is asked for with `vault::hold::spawn_blocking` or the
 helpers in `blocking`.
 
-A backup and "Export all data" read the files for too long to keep anybody out. They mark the vault before
-they read anything (`mark_vault`), and an archive that a change got into is thrown away before it takes its
-name (`backup::pack::pack_open_vault`, `commands::export_open_vault`), so nothing is uploaded, trimmed or
-counted as a backup for it.
+A backup and an export first copy all of the vault into PM's own folder, under one hold of their own
+(`vault::copy::Copying::copy_into`), so that a key change, a move or another vault never gets into the middle:
+they are refused meanwhile, and told what for. Writing goes on, and the DB guard is held only to fix the
+moment of the store that is copied, milliseconds (all of the copy, where the store's disk can't give it a
+`-wal`). The hold goes with the copying. What is made of the copy after that, the strip, the archive and the
+upload, can take an hour and reads nothing of the vault, so the vault may get another key or place then: the
+archive is of the vault as it was, with the key that opens it.
+
+**What is copied is of one moment: every row has its file, and every file its row.** The files are copied
+first. Then the store's moment is fixed, and the files are looked at again: if none has changed since they
+were copied, and nobody had a hold when the moment was fixed, that is it. PM writes a file before its row and
+takes a row away before its file, so whoever is between the two has a hold or the guard. Otherwise what has
+changed is copied again and another moment is fixed, five times at most. If somebody is at it all the time, an
+import of many files say, there can be a file that is newer than its row or has none yet, which a Rebuild puts
+right. A row without its file takes a document that was added and deleted again between the last two looks, and
+the Documents list drops it. A Rebuild has no hold, and one that changes the search model takes every row out
+and puts them back one by one: while one is running no moment counts, and if it still is at the last look the
+copy is refused. One that is asked for while a Rebuild is running is refused at once
+(`commands::backups::can_be_copied`; an automatic backup isn't begun, and is tried again). A Rebuild that
+stopped part-way has left its mark in the store, so whoever opens the copy finishes it.
+
+A file that has gone is left out; one that can't be read fails the copy.
+So does a vault whose settings have gone, whose folder of notes has, or of whose rows no file is there: a drive
+that was pulled out is not a vault whose notes were all deleted (`vault::copy::files`). Somebody who did delete
+them all runs a Rebuild, after which the store names none of them, chats' files included
+(`ingest::sweep_after_rebuild`; the Documents list's own sweep leaves a chat the name of its file). If a chat's
+file comes back, the next Rebuild gives it to the chat again (`ingest::rebuild_chat`). A Rebuild can't look
+through a folder that isn't there, so whoever deleted the folder itself is told to restart PM first, which makes
+a new one. The archive is made of the list of what was copied, and not of what is in the copy's folder by then: a file that has gone from there, or has another length, fails it
+(`files::open_copied`). The settings in the copy
+have to be the open vault's, and a shared vault's have to ask for the key the store in the copy is under
+(`Copying::check_settings`).
+
+There is one of them at a time, and none beside a restore, the switch to a restored vault, the deletion of a
+shared one or "Remove PM data": each has the slot (`claim_backup_slot`) for all of its run, an upload
+included, and takes it before anything else. A backup is turned away while the vault changes, and between two
+changes that belong together (`HeldFor::copies`). While it copies it gives way to another account that asked
+for the shared vault and to a lock that was lost, and to the end to the person's Stop and PM's exit: it asks
+before every read (`Copying::stop`, then `backup_cancel`), and while it waits for an upload. Only the strip can't
+be stopped, and is looked at before and after; the windows say "Stopping…" until then. An archive that isn't
+finished never takes its name, so nothing is uploaded, trimmed or counted as a backup for it.
 
 **One PM at a time writes a shared vault**, and the lock file says which (`vault::lock`, `lock_session`).
 Opening a store writes to it (migrations, the rules file, repairs), so the lock comes first: every way to
@@ -578,7 +615,7 @@ considered against all six:
 | Key-migration re-encrypt | `ingest::convert_markdown` |
 | Photo-originals re-encrypt | `ingest::convert_photo_originals` |
 | Plaintext export ("never locked in") | `ingest::export_plaintext` |
-| Backup tree collection | `backup::pack::collect_tree` |
+| Copy for a backup or an export | `vault::copy::files::durable` |
 | Teardown | `vault::migrate::delete_vault_artifacts` |
 
 **Why.** A walk that misses a subdirectory does not error — it silently excludes those files from
@@ -1051,36 +1088,50 @@ blacklist.
 ### I-32 · A copy of the store leaves the computer only through the strip, and a restored store is reset before it serves — **Held** (one gate: `backup::strip`'s site scan)
 
 Every file that carries the database off the live store (the typed `.pmbackup`, the scheduled and
-cloud backups that share `run_backup`, and the export zip) takes its snapshot through
-`backup::strip::snapshot_for_leaving`: a `VACUUM INTO` copy, then, on the COPY's own connection,
+cloud backups that share `run_backup`, and the export zip) takes its copy of the vault through
+`backup::strip::copy_for_leaving`: the vault's files, and its store page by page as it is, of one
+moment and while PM goes on writing to both (`vault::copy`, I-43). Then, on the COPY's own connection,
 `secure_delete` on, the deletes of D4 (`mod_secrets`, `mcp_clients`, `mod_doc_data`, cache-class
 `mod_kv`, every `installed_from = 'folder'` mod and the rows hanging off it, and content-class
 `mod_kv` when "Also save mod data in my backups" is off), a folder mod's name taken out of what
 outlives its row (its gifts' `mod_ledger` attribution blanked to "a test mod", its
 `usage_log.mod_id` set to NULL, its overlay out of the calendar's hidden set), then a `VACUUM INTO`
 the file that leaves (no temporary database: the bundled SQLCipher keeps those in RAM) and a check
-of each step on that file, so nothing is left in a page or a free page. A snapshot whose strip
+of each step on that file, so nothing is left in a page or a free page, of what the strip took or of
+what somebody had deleted in the live store (the first copy has its free pages). A copy whose strip
 fails is deleted and the backup fails, with an error; no archive that might hold a secret is
 written. The copies are made under `data_dir/copies-in-progress/` (`strip::WORK_DIR`), on disk,
-never the OS temp dir (tmpfs, RAM, on many Linux desktops); a run's folder goes when it ends, and
-the boot sweep and the wipe take what a crash left. A run creates only that one folder, never the
+never the OS temp dir (tmpfs, RAM, on many Linux desktops). The notes in it are as they are in the vault: those
+of a private vault whose files aren't encrypted can be read there, as they can in the vault itself, and
+for no longer than the archive takes to make. Then all of the copy is deleted (`strip::clear_copy`), before an
+upload begins, and a run that can't delete it fails and says so; only the encrypted archive is there while it
+is sent. However a run ends otherwise, its folder goes with it. PM's exit runs no destructors. It gives a run
+two seconds to stop, and if that isn't enough (the strip can't be stopped) it takes the copy away itself, the
+notes first (`strip::clear_at_exit`, best effort). Windows keeps a file that is in use, so an ordinary quit can
+leave the store there, which is encrypted, until PM next starts. A crash, a kill, a power cut or the updater on Windows, which ends
+PM without its exit, can leave the notes too, until then. The boot sweep takes whatever was left, and logs how
+many folders it couldn't, and so does the wipe. A run creates only that one folder, never the
 data folder itself (a wiped PM creates nothing), and refuses before the first copy when the volume
-has less than twice the store free, plus, for a scheduled or cloud backup (which packs its archive
-into that same folder), the vault's Markdown and sidecars (`pack::beside_db_bytes`); a typed
-backup packs into the destination the user chose and an export zips there, so they count the
-store only. The check is an estimate taken once, before the copy: a pack that still hits a full
-disk says so (`strip::say_if_disk_full`, also for the last zstd frame and the rename, which keep
-the OS error's kind) rather than failing with a raw I/O error. A Proton or Drive restore downloads
+has less free than twice the store plus the vault's other files, those files once more if the archive
+is written to that same volume (into that folder for a scheduled or cloud backup, or to wherever on it the user
+chose), and some for the user's own saves (`strip::room_needed`); an archive that goes to another volume
+has to fit there. The refusal says how much is needed and how much there is. A volume is unknown when PM can't
+tell which one a folder is on, or it doesn't say how big it is (`hardware::volume_of`: some network shares, on
+Windows and a Mac every one). It is then not checked, and never judged by the figures of another disk: a full one
+fails the run, which says so and leaves nothing half-written. The check is an estimate taken once, before the
+copy: a pack that still hits a full disk says so (`strip::say_if_disk_full`, also for the last zstd frame and
+the rename, which keep the OS error's kind) rather than failing with a raw I/O error. A Proton or Drive restore downloads
 its archive into a folder of the same place (`restore_scratch_dir`), for the same reason (not out
-of RAM); that download is NOT space-checked, its size isn't known to the command, and neither is
-the unpacking nor the export zip's write, so a full disk in any of them fails the run, said as a
+of RAM); that download is NOT space-checked, its size isn't known to the command, so a full disk there
+fails the run, as one that fills during an unpacking or a write does, said as a
 full disk (`Job::Restore`, `Job::Export`; the Proton CLI's own stderr is recognised by the OS's
 wording of it). The copy is opened with the key the live store
-was opened with, read from the open session under the same DB guard as the copy, never re-resolved
-from the keychain. A new place that copies the store out calls the same function;
+was opened with, read from the open session under the DB guard that fixes the moment of the copy, never
+re-resolved from the keychain. A new place that copies the store out calls the same function;
 `every_site_that_copies_the_store_out_goes_through_the_strip` fails on any other `vacuum_into` in
 the app outside `vault/migrate.rs` (its rollback copy never leaves the vault folder) and the test
-fixtures. The test reads every page of the stripped file decrypted (free pages included), so a
+fixtures, on a copy made page by page anywhere but in `vault/copy.rs`, and on anybody but the strip who
+asks for that one. The test reads every page of the stripped file decrypted (free pages included), so a
 value left in the file is found where grepping the encrypted bytes could not. A restore's commit
 (`switch_to_vault`) runs `backup::adopt_mods::reset_for_adopt`: developer mode off for EVERY device
 (`devmode::all_devices_off`: an empty per-device record, and the old row written `"false"` for an
@@ -1113,11 +1164,13 @@ restore's reset in it, and on any caller of `all_devices_off` but the restore's.
 private to it): `the_old_dev_mode_row_is_named_only_by_devmode_and_only_to_write_it_off` fails the
 moment any other Rust code names it, or `devmode.rs` uses it in any way but that one `UPDATE`.
 Nothing reads it: not a carry-over, not a migration, not the Dev tab (its value shows redacted).
-The copy is refused when the open store isn't the store the caller
-read its metadata and Markdown folder from (`snapshot_for_leaving`'s `Origin`: the vault id AND the
-vault folder, because a restore keeps the vault id and its copy sits beside the original as a
-second store of one vault; vault switching doesn't take the backup run's busy flag), so an archive
-never pairs one store's metadata and notes with another's database.
+An archive never pairs one vault's settings and notes with another's database: all of a copy is made
+under one hold, a switch takes the slot a backup has (I-43), and the settings that were copied are
+refused if they are another vault's or, in a shared vault, ask for another key than the store in the
+copy is under. In a restored vault PM never offers to delete the files that no row of its store names
+(`orphan_sweep_dismissed`, set by the same reset): a backup from before I-43 held one of anything that was
+added while it was made. The switch says how many documents of PM's there are like that, and that a Rebuild adds
+them (`commands::backups::documents_not_shown`).
 
 **Held to the limit of what the store records.** What names a mod outside the `mods` cascade is
 blanked for every folder mod AND for every unsigned mod whose row is already gone (an uninstalled

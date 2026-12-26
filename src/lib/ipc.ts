@@ -2774,7 +2774,8 @@ export const dataLocations = () => invoke<DataLocations>("data_locations");
 export const openDataFolder = () => invoke<void>("open_data_folder");
 
 /** Bundle the data folder into a single .zip at `destPath` (store snapshot + vault;
- *  the regenerable runtime/ is excluded). The store stays encrypted in the archive. */
+ *  the regenerable runtime/ is excluded). The store stays encrypted in the archive. Resolves when the file
+ *  is there; how far it is goes out on {@link onBackupProgress}, and {@link stopBackup} stops it. */
 export const exportAllData = (destPath: string) => invoke<void>("export_all_data", { destPath });
 
 /** "Remove PM data": erase the selected classes of on-machine data (regenerable runtime, vault +

@@ -12,15 +12,17 @@
 //     would be a security claim PM does not make;
 //   - the fourth cell does not exist, and must SAY so rather than silently doing something else.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const exportAllData = vi.fn();
 const exportPlaintextMarkdown = vi.fn();
 const createLocalBackup = vi.fn();
 const saveFileDialog = vi.fn();
+const stopBackup = vi.fn(async () => {});
 
 vi.mock("../lib/ipc", () => ({
+  stopBackup: () => stopBackup(),
   exportAllData: (dest: string) => exportAllData(dest),
   exportPlaintextMarkdown: () => exportPlaintextMarkdown(),
   createLocalBackup: (dest: string, pass: string) => createLocalBackup(dest, pass),
@@ -57,7 +59,10 @@ vi.mock("../kit/theme", async (importOriginal) => ({
   }),
 }));
 
+import { dismissFileRun, fileRunHeard } from "../lib/fileRun";
+import type { BackupEvent } from "../lib/types";
 import { ExportDataDialog } from "./ExportDataDialog";
+import { FileRunStrip } from "./FileRunStrip";
 
 const PASS = "correct horse battery staple";
 const disabled = (el: HTMLElement) => (el as HTMLButtonElement).disabled;
@@ -76,7 +81,12 @@ beforeEach(() => {
   exportPlaintextMarkdown.mockResolvedValue({ count: 12, dest: "D:\\md" });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // The run is the window's, not the dialog's.
+  fileRunHeard({ type: "failed", kind: "export", dest: "", stopping: false, message: "" });
+  dismissFileRun();
+});
 
 describe("the two axes", () => {
   it("defaults to everything + plain, and writes the zip", async () => {
@@ -122,6 +132,9 @@ describe("the two axes", () => {
     fireEvent.click(pick(/^export…$/i));
     await waitFor(() => expect(createLocalBackup).toHaveBeenCalledWith("D:\\out.zip", PASS));
     expect(exportAllData).not.toHaveBeenCalled();
+    // It is there by now, so that is what it says.
+    expect(await screen.findByText("Backup saved to D:\\out.zip")).toBeTruthy();
+    expect(screen.queryByText(/Writing your backup/)).toBeNull();
   });
 
   it("will not write an encrypted archive until the passphrase is confirmed", async () => {
@@ -136,6 +149,88 @@ describe("the two axes", () => {
       target: { value: "something else" },
     });
     expect(disabled(pick(/^export…$/i))).toBe(true);
+  });
+});
+
+describe("an export that takes long", () => {
+  const event = (e: object) =>
+    act(() =>
+      fileRunHeard({ kind: "export", dest: "D:\\out.zip", stopping: false, ...e } as BackupEvent),
+    );
+  const phase = (e: object = {}) => event({ type: "phase", phase: "pack", fraction: 0.4, ...e });
+
+  /** The dialog and the strip, as they are in Settings, and an export begun in it. */
+  async function begun() {
+    let done: { resolve: () => void; reject: (why: string) => void };
+    exportAllData.mockReturnValue(
+      new Promise<void>((resolve, reject) => (done = { resolve, reject })),
+    );
+    const onClose = vi.fn();
+    const both = (open: boolean) => (
+      <>
+        <FileRunStrip />
+        <ExportDataDialog open={open} onClose={onClose} />
+      </>
+    );
+    const view = render(both(true));
+    fireEvent.click(pick(/^export…$/i));
+    await waitFor(() => expect(exportAllData).toHaveBeenCalled());
+    phase({ phase: "snapshot", fraction: 0 });
+    return {
+      onClose,
+      close: () => view.rerender(both(false)),
+      ends: (how: "resolve" | "reject", why = "") => act(async () => done[how](why)),
+    };
+  }
+
+  it("can be closed, shows how far it is, and can be stopped", async () => {
+    const { onClose } = await begun();
+    const dialog = within(screen.getByRole("dialog"));
+    expect(
+      dialog.getByText(/You can close this and go on working\. The export goes on/),
+    ).toBeTruthy();
+    phase();
+    expect(dialog.getByRole("progressbar", { name: "Compressing" })).toBeTruthy();
+    expect(disabled(dialog.getByRole("button", { name: "Exporting…" }))).toBe(true);
+
+    fireEvent.click(dialog.getByRole("button", { name: "Stop" }));
+    expect(stopBackup).toHaveBeenCalledTimes(1);
+    phase({ phase: "strip", stopping: true });
+    expect(disabled(dialog.getByRole("button", { name: "Stopping…" }))).toBe(true);
+
+    fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't call a backup that was begun on the Backup tab an export", () => {
+    open();
+    phase({ kind: "backup" });
+    expect(screen.getByText(/You can export your data when that has ended/)).toBeTruthy();
+    expect(screen.queryByText(/The export goes on/)).toBeNull();
+    expect(disabled(screen.getByRole("button", { name: "Export…" }))).toBe(true);
+  });
+
+  it("is said here when it ends while this is open, and only here", async () => {
+    const { ends } = await begun();
+    const report = { kind: "export" };
+    event({ type: "finished", report });
+    await ends("resolve");
+    expect(screen.getAllByText(/D:\\out\.zip/).map((el) => el.textContent)).toEqual([
+      "Exported to D:\\out.zip",
+    ]);
+  });
+
+  it("is said by the strip when it ends or fails after this was closed", async () => {
+    const { close, ends } = await begun();
+    close();
+    expect(screen.getByText(/PM is exporting your data\. You can go on working/)).toBeTruthy();
+    event({ type: "failed", message: "the export wasn't finished: the disk ran out of space" });
+    await ends("reject", "the export wasn't finished: the disk ran out of space");
+    expect(screen.getByRole("alert").textContent).toContain(
+      "The export wasn't finished: the disk ran out of space",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

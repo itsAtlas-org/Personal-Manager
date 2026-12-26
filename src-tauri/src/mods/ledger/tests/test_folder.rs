@@ -1409,7 +1409,7 @@ fn a_real_folder_row_and_everything_hanging_off_it_stay_out_of_a_copy_that_leave
         "the ledger writes the value the strip looks for"
     );
 
-    // The copy a backup makes: a VACUUM INTO of the live store, then the strip.
+    // As a backup does it: a copy of the live store, then the strip.
     let work = w.dir.path().join("work.sqlite");
     let out = w.dir.path().join("leaves.sqlite");
     crate::vault::migrate::vacuum_into(&w.store.conn.lock().unwrap(), &work).unwrap();

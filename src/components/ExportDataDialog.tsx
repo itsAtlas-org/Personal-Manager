@@ -22,10 +22,17 @@
 // from a synchronous command or event handler, and a second window changes app-exit semantics (Tauri
 // exits only when every window is DESTROYED). A chooser is not worth either.
 
-import { useState } from "react";
+//
+// **It can be closed while it runs.** An export takes minutes in a big vault, and PM stays usable
+// meanwhile, so nobody has to sit in front of this. How far it is, and Stop, are here for as long as it is
+// open; after that `FileRunStrip` has them, and says how it ended.
+
+import { useEffect, useRef, useState } from "react";
 import { save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 
+import { dismissFileRun, useFileRun } from "../lib/fileRun";
 import { createLocalBackup, exportAllData, exportPlaintextMarkdown } from "../lib/ipc";
+import { BackupRunProgress } from "./backup/BackupRunProgress";
 import { Button, Dialog, Input, SegmentedControl } from "./ui";
 import { PassphraseStrengthMeter } from "./PassphraseStrengthMeter";
 import type { PassphraseScore } from "../lib/types";
@@ -75,6 +82,19 @@ export function ExportDataDialog({ open, onClose }: { open: boolean; onClose: ()
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  // An export begun here goes on when this closes, and another can't begin before it is over.
+  const run = useFileRun();
+  const running = run?.phase ? run : null;
+  // One that was begun before Settings was closed and opened again: nobody here waits for its answer.
+  const ended = run && !run.phase && !busy ? run : null;
+  // Whether anybody sees what is said here by the time there is something to say.
+  const shown = useRef(open);
+  useEffect(() => {
+    shown.current = open;
+    return () => {
+      shown.current = false;
+    };
+  }, [open]);
 
   // The one refused cell. Disabling the segment would leave the user guessing why; saying it is the
   // whole difference between a limitation and a bug.
@@ -84,23 +104,35 @@ export function ExportDataDialog({ open, onClose }: { open: boolean; onClose: ()
   const strongEnough = passScore?.acceptable !== false;
   const ready = refused ? false : format === "plain" || (passphrasesMatch && strongEnough);
 
-  async function run() {
+  /** Wait for `work`, and say how it ended: here, or if this was closed meanwhile, in the strip. */
+  async function finish(work: () => Promise<string | null>) {
+    setBusy(true);
+    let said: () => void;
+    try {
+      const done = await work();
+      said = () => setMsg(done);
+    } catch (e) {
+      said = () => setError(String(e));
+    }
+    setBusy(false);
+    if (!shown.current) return;
+    said();
+    dismissFileRun();
+  }
+
+  async function begin() {
     setError(null);
     setMsg(null);
+    dismissFileRun();
     // The plaintext-Markdown path picks its own folder in the BACKEND, deliberately: it writes
     // DECRYPTED content, so the destination must not be a path a compromised webview could
     // fabricate. Everything else takes a file path through the guarded save dialog.
     if (scope === "documents" && format === "plain") {
-      setBusy(true);
-      try {
+      await finish(async () => {
         const res = await exportPlaintextMarkdown();
-        if (res)
-          setMsg(`Exported ${res.count} Markdown file${res.count === 1 ? "" : "s"} to ${res.dest}`);
-      } catch (e) {
-        setError(String(e));
-      } finally {
-        setBusy(false);
-      }
+        if (!res) return null; // cancelled
+        return `Exported ${res.count} Markdown file${res.count === 1 ? "" : "s"} to ${res.dest}`;
+      });
       return;
     }
 
@@ -118,22 +150,15 @@ export function ExportDataDialog({ open, onClose }: { open: boolean; onClose: ()
       return;
     }
     if (!dest) return; // cancelled
-    setBusy(true);
-    try {
+    const to = dest;
+    await finish(async () => {
       if (encrypted) {
-        // Runs detached and reports through the Backup tab's progress event — the same job, so it
-        // reuses the same reporting rather than growing a second, quieter one here.
-        await createLocalBackup(dest, pass);
-        setMsg(`Writing your backup to ${dest}. Progress is on the Backup tab.`);
-      } else {
-        await exportAllData(dest);
-        setMsg(`Exported to ${dest}`);
+        await createLocalBackup(to, pass);
+        return `Backup saved to ${to}`;
       }
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
+      await exportAllData(to);
+      return `Exported to ${to}`;
+    });
   }
 
   return (
@@ -144,11 +169,15 @@ export function ExportDataDialog({ open, onClose }: { open: boolean; onClose: ()
       subtitle="Choose how much to take, and in what form."
       footer={
         <>
-          <Button variant="tertiary" onClick={onClose} disabled={busy}>
+          <Button variant="tertiary" onClick={onClose}>
             Close
           </Button>
-          <Button variant="primary" onClick={() => void run()} disabled={busy || !ready}>
-            {busy ? "Exporting…" : "Export…"}
+          <Button
+            variant="primary"
+            onClick={() => void begin()}
+            disabled={busy || running !== null || !ready}
+          >
+            {busy || running?.kind === "export" ? "Exporting…" : "Export…"}
           </Button>
         </>
       }
@@ -214,12 +243,35 @@ export function ExportDataDialog({ open, onClose }: { open: boolean; onClose: ()
           </div>
         )}
 
+        {running && (
+          <div>
+            <p className="text-xs text-ink3">
+              {running.kind === "export"
+                ? "You can close this and go on working. The export goes on, and PM tells you when it has ended."
+                : "PM is saving a backup. You can export your data when that has ended."}
+            </p>
+            <BackupRunProgress
+              running
+              kind={running.kind}
+              phase={running.phase}
+              fraction={running.fraction}
+              startedAt={running.startedAt}
+              stopping={running.stopping}
+            />
+          </div>
+        )}
         {error && (
           <p role="alert" className="break-all text-xs text-[var(--st-due)]">
             {error}
           </p>
         )}
         {msg && <p className="break-all text-xs text-ink4">{msg}</p>}
+        {ended && (
+          <p className="break-all text-xs text-ink4">
+            {ended.error ??
+              `${ended.kind === "export" ? "Exported" : "Backup saved"} to ${ended.dest}`}
+          </p>
+        )}
       </div>
     </Dialog>
   );

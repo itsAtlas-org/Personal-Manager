@@ -12,6 +12,7 @@ import {
   protonReach,
   scheduledDestinations,
   visibleRetentionNotes,
+  whyNot,
   type DestinationReach,
   type ScheduledDestination,
 } from "./backup";
@@ -23,19 +24,21 @@ describe("isOpaquePhase — shimmer vs percent bar (F-45)", () => {
     expect(isOpaquePhase("download")).toBe(true);
   });
 
-  it("treats snapshot and validate as opaque — they emit only 0 and 1", () => {
-    // This pair used to be pinned `false` under a comment claiming snapshot was "byte-metered via
-    // ProgressReader". It never was: ProgressReader appears only in pack.rs (:127/:140) and
-    // restore.rs (:134). `VACUUM INTO` is one opaque SQLite call — `begin_backup_run` opens the run
-    // on Snapshot and the next emission is fraction 1.0 (commands/backups.rs:122-129, :765-772) —
-    // and Validate is the same shape (restore.rs:201 → 0.0, :238 → 1.0). So both rendered as a bar
-    // frozen at 0% for the whole phase, which on a large store is the longest stretch of a backup.
-    expect(isOpaquePhase("snapshot")).toBe(true);
+  it("treats validate as opaque — it emits only 0 and 1", () => {
+    // One SQLite check with nothing reported during it (backup/restore.rs), so as a percentage it would
+    // be a bar frozen at 0%.
     expect(isOpaquePhase("validate")).toBe(true);
   });
 
+  it("treats strip as opaque: it says only that it has begun", () => {
+    // In a big vault it is minutes, which would be a bar that stands still (backup/strip.rs).
+    expect(isOpaquePhase("strip")).toBe(true);
+  });
+
   it("leaves the genuinely metered phases as determinate", () => {
-    // pack and restore read through ProgressReader, so their fractions are real byte counts.
+    // pack and restore read through ProgressReader, so their fractions are real byte counts. The
+    // snapshot counts the vault's files and the database's pages while it copies them.
+    expect(isOpaquePhase("snapshot")).toBe(false);
     expect(isOpaquePhase("pack")).toBe(false);
     expect(isOpaquePhase("restore")).toBe(false);
   });
@@ -228,5 +231,19 @@ describe("missedBackupWords", () => {
     expect(said).toMatch(/^The automatic backup on 08-12-2025 didn’t reach Proton Drive \(/);
     expect(said).toContain("may be out of date");
     expect(said).toContain("or Google Drive (PM has no permission to save there");
+  });
+});
+
+describe("whyNot", () => {
+  it("names a backup or an export once", () => {
+    expect(whyNot("backup", "Backup cancelled.")).toBe("Backup cancelled.");
+    expect(whyNot("export", "Export cancelled.")).toBe("Export cancelled.");
+    expect(whyNot("export", "the export wasn't finished: PM is rebuilding its index.")).toBe(
+      "The export wasn't finished: PM is rebuilding its index.",
+    );
+    expect(whyNot("backup", "nothing was saved: PM is rebuilding its index.")).toBe(
+      "Backup: nothing was saved: PM is rebuilding its index.",
+    );
+    expect(whyNot("export", "No such file")).toBe("Export: No such file");
   });
 });

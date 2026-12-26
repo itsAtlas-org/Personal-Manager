@@ -17,8 +17,8 @@ use crate::backup::{
 use crate::blocking::{spawn_blocking_join, spawn_blocking_result};
 use crate::error::{Error, Result};
 use crate::google;
-use crate::vault::hold::VaultMark;
-use crate::{pathguard, paths, secrets, vault, AppState, BusyGuard, VaultRuntime};
+use crate::vault::hold::HeldFor;
+use crate::{ingest, pathguard, paths, secrets, vault, AppState, BusyGuard, VaultRuntime};
 
 use super::shared::store_unchanged;
 use super::vaults::attach_profile_here;
@@ -29,44 +29,12 @@ use super::vaults::engage_or_warn;
 /// Update the shared backup snapshot and broadcast a `backup://progress` event globally
 /// (detached from the view that started the op, like the Drive sync). The snapshot lets
 /// the Backup settings UI restore an in-flight op after navigating away.
-fn emit_backup_progress(app: &AppHandle, ev: BackupEvent) {
+pub(super) fn emit_backup_progress(app: &AppHandle, ev: BackupEvent) {
     let state = app.state::<AppState>();
-    if let Ok(mut snap) = state.backup_state.lock() {
-        match &ev {
-            BackupEvent::Phase { phase, fraction } => {
-                // Edge-triggered on idle→running: EVERY phase transition arrives as a `Phase` event,
-                // so stamping unconditionally would reset the elapsed timer at snapshot→pack→upload
-                // and read even more wrongly than the mount-time fallback it replaces.
-                if !snap.running {
-                    snap.started_at_ms = Some(crate::epoch_ms());
-                }
-                snap.running = true;
-                snap.phase = Some(*phase);
-                snap.fraction = *fraction;
-                snap.last_error = None;
-                // …and drop the PREVIOUS run's outcome with it. Without this, a panel mounted
-                // mid-run replayed the last run's partial-failure banner underneath a live
-                // progress bar. Unconditional is fine here (unlike `started_at_ms` above, which
-                // must be edge-triggered): clearing is idempotent, and nothing reads
-                // `last_report` while a run is in flight.
-                snap.last_report = None;
-            }
-            BackupEvent::Finished { report } => {
-                snap.running = false;
-                snap.started_at_ms = None;
-                snap.phase = None;
-                snap.fraction = 1.0;
-                snap.last_report = Some(report.clone());
-            }
-            BackupEvent::Failed { message } => {
-                snap.running = false;
-                snap.started_at_ms = None;
-                snap.phase = None;
-                snap.last_error = Some(message.clone());
-            }
-        }
-    }
-    let _ = app.emit("backup://progress", ev);
+    let mut snap = state.backup_state.lock().unwrap_or_else(|e| e.into_inner());
+    let told = snap.hear(ev);
+    // With the snapshot held, so that a press of Stop is never told after the end of its run.
+    let _ = app.emit("backup://progress", told);
 }
 
 /// A restore's frontend-safe summary — deliberately WITHOUT the embedded DB key (which
@@ -96,54 +64,43 @@ pub struct SwitchOutcome {
     pub mods: Vec<RestoredMod>,
 }
 
-/// Snapshot the live store into `snapshot` for a backup and strip it ([`backup::strip`], D4), on
-/// the blocking pool (F-42): the copy of a multi-GB store must not pin a tokio worker, and the DB
-/// lock is taken and dropped inside the closure (`DbGuard` is `!Send`) via a cloned handle. Both
-/// backup sites call this and nothing else. It returns the mods the snapshot holds and the key it
-/// is encrypted with, the open store's own (the archive carries it), so a passphrase vault whose
-/// key this account didn't cache in the keychain still backs up while it is open.
+/// Make the archive of the open vault ([`backup::pack::back_up_open_vault`]), at `dest` or, for the
+/// cloud, in PM's own folder. All of it in one closure on the blocking pool (F-42): a multi-GB store
+/// must not pin a tokio worker, and the hold it is read under can't cross an `.await`. Both backup
+/// sites call this and nothing else.
 ///
-/// `resolved` and `vault_id` are the store the caller read its metadata and Markdown folder from:
-/// the copy is refused if the open store is another's by the time it is taken (another vault, or a
-/// restored copy of this one, which keeps its vault id). `packed_here`: whether the archive will be
-/// packed into the snapshot's own folder (the scheduled and cloud backups do; the typed backup packs
-/// into the user's chosen destination). The Markdown and sidecars of `resolved` are then measured
-/// here, off the runtime, so the free-space check ahead of the copy counts what the pack will hold
-/// on that volume.
-async fn snapshot_stripped(
+/// The run is under way by now, so whatever ends it says so to the progress feed, a panic included: its
+/// `Phase` events marked it running, and only `Finished` or `Failed` clears that (a bare `?` left the
+/// panel on a progress bar until PM restarted).
+async fn make_archive(
     app: &AppHandle,
-    vault_id: &str,
-    resolved: &vault::ResolvedVault,
-    snapshot: &std::path::Path,
-    packed_here: bool,
-) -> Result<backup::strip::Stripped> {
-    let app = app.clone();
-    let snapshot = snapshot.to_path_buf();
-    let from = backup::strip::Origin::of(vault_id, resolved);
-    let resolved = resolved.clone();
-    spawn_blocking_result("snapshot", move || {
-        let state = app.state::<AppState>();
-        let keep_content = backup::strip::keep_mod_data(&state)?;
-        let beside = if packed_here {
-            backup::pack::beside_db_bytes(&resolved.vault_root, &resolved.markdown_dir)
-        } else {
-            0
+    passphrase: zeroize::Zeroizing<String>,
+    dest: Option<std::path::PathBuf>,
+    created_at: chrono::DateTime<chrono::Utc>,
+) -> Result<backup::pack::Archive> {
+    let making = app.clone();
+    spawn_blocking_result("backup", move || {
+        let order = backup::pack::Order {
+            data_dir: paths::data_dir(&making)?,
+            dest,
+            passphrase,
+            app_version: making.package_info().version.to_string(),
+            created_at,
+            // The mod safety list's cached copy rides in the manifest.
+            mods_index: crate::mods::refresh::backup_copy(&making),
         };
-        backup::strip::snapshot_for_leaving(
-            &state,
-            &from,
-            &snapshot,
-            keep_content,
-            beside,
-            backup::strip::Job::Backup,
-        )
+        let report = |phase, fraction| {
+            emit_backup_progress(&making, BackupEvent::Phase { phase, fraction });
+        };
+        backup::pack::back_up_open_vault(&making.state::<AppState>(), order, report)
     })
     .await
+    .map_err(|e| backup_failed(app, e))
 }
 
-/// Report a backup step's failure to the detached progress feed (clearing the "running" state the
+/// Report a run's failure to the detached progress feed (clearing the "running" state the
 /// run's first `Phase` set) and hand the error back for the caller to return.
-fn backup_failed(app: &AppHandle, e: Error) -> Error {
+pub(super) fn backup_failed(app: &AppHandle, e: Error) -> Error {
     emit_backup_progress(
         app,
         BackupEvent::Failed {
@@ -154,10 +111,10 @@ fn backup_failed(app: &AppHandle, e: Error) -> Error {
 }
 
 /// Create an encrypted, portable `.pmbackup` at `dest_path`, protected by `passphrase`.
-/// The live DB is snapshotted (folding WAL, preserving SQLCipher) and the snapshot is stripped of
-/// what must not leave the computer (mod secrets, connected apps, rebuildable mod data), then — off
-/// the lock, in a blocking task — the snapshot + Markdown vault +
-/// metadata are streamed through zstd and a chunked XChaCha20-Poly1305 STREAM. The
+/// The vault's files and its live DB are copied as they are at one moment, while PM goes on working with
+/// them ([`vault::copy`]), and the copy of the DB is stripped of what must not leave the computer (mod
+/// secrets, connected apps, rebuildable mod data). Then the copy — DB, Markdown vault and
+/// metadata — is streamed through zstd and a chunked XChaCha20-Poly1305 STREAM. The
 /// archive embeds the DB key inside its encrypted layer, so it restores on any machine
 /// that has the passphrase (unlike `export_all_data`, which is same-machine only).
 #[tauri::command]
@@ -167,8 +124,8 @@ pub async fn create_local_backup(
     dest_path: String,
     passphrase: String,
 ) -> Result<()> {
-    // I-03: wipe the backup passphrase plaintext from memory on return — it flows into `pack` as a
-    // borrow and is dropped (zeroized) when the blocking task that owns it completes. The derived
+    // I-03: wipe the backup passphrase plaintext from memory on return — it goes into the blocking
+    // task that packs, and is dropped (zeroized) when that completes. The derived
     // key is already Zeroizing; the raw passphrase was the backup-family gap left after #257.
     let passphrase = zeroize::Zeroizing::new(passphrase);
     if passphrase.is_empty() {
@@ -179,111 +136,28 @@ pub async fn create_local_backup(
     pathguard::sanitize_destination(&dest_path)?;
     // M-4: strength floor before packing — the archive embeds the raw DB key and is portable.
     vault::kdf::validate_passphrase_strength(&passphrase)?;
-    let (_busy, since) = begin_backup(&app, &state)?;
+    let _busy = begin_backup(&app, &state, BackupKind::Backup, Some(&dest_path))?;
+    let dest = std::path::PathBuf::from(dest_path);
+    let made = make_archive(&app, passphrase, Some(dest), chrono::Utc::now()).await?;
+    finished_in_a_file(&app, BackupKind::Backup, Some(made.vault_id));
+    Ok(())
+}
 
-    // A step that fails after the run began has to say so (see `run_backup`).
-    let fail = |e: Error| backup_failed(&app, e);
-    let resolved = vault::resolve(&app).map_err(fail)?;
-    let meta = vault::load_meta(&resolved.vault_root)
-        .map_err(fail)?
-        .ok_or_else(|| Error::Other("this vault has no metadata to back up".into()))
-        .map_err(fail)?;
-
-    // Consistent, encrypted DB snapshot, stripped of what must not leave (D4); the strip is the
-    // backup's gate: a snapshot that couldn't be stripped fails the whole backup. Made on disk in
-    // PM's own folder, never the OS temp dir (tmpfs, RAM, on many Linux desktops).
-    let tmp = paths::data_dir(&app)
-        .and_then(|dir| {
-            backup::strip::work_dir(&dir, "pm-backup-snap-", backup::strip::Job::Backup)
-        })
-        .map_err(fail)?;
-    let snapshot = tmp.path().join(vault::DB_FILENAME);
-    let backup::strip::Stripped { mods, key: db_key } =
-        snapshot_stripped(&app, &meta.vault_id, &resolved, &snapshot, false)
-            .await
-            .map_err(fail)?;
+/// A backup or an export is in the place the person chose for it.
+pub(super) fn finished_in_a_file(app: &AppHandle, kind: BackupKind, vault_id: Option<String>) {
     emit_backup_progress(
-        &app,
-        BackupEvent::Phase {
-            phase: BackupPhase::Snapshot,
-            fraction: 1.0,
+        app,
+        BackupEvent::Finished {
+            report: BackupReport {
+                kind,
+                vault_id,
+                target_dir: None,
+                created_at: None,
+                failed_destinations: Vec::new(),
+                retention_notes: Vec::new(),
+            },
         },
     );
-
-    // The mod safety list's cached copy rides in the manifest (a small file read, off the runtime).
-    let mods_index = {
-        let app = app.clone();
-        tauri::async_runtime::spawn_blocking(move || crate::mods::refresh::backup_copy(&app))
-            .await
-            .ok()
-            .flatten()
-    };
-    let inputs = backup::pack::PackInputs {
-        vault_root: resolved.vault_root.clone(),
-        db_snapshot: snapshot,
-        markdown_dir: resolved.markdown_dir.clone(),
-        meta: meta.clone(),
-        db_key_hex: db_key,
-        app_version: app.package_info().version.to_string(),
-        created_at: chrono::Utc::now().to_rfc3339(),
-        mods_index,
-        mods: Some(mods),
-    };
-    let vault_id = meta.vault_id.clone();
-    let dest = std::path::PathBuf::from(dest_path);
-
-    let app2 = app.clone();
-    let result = spawn_blocking_join("backup", move || {
-        let st = app2.state::<AppState>();
-        let report = |phase, fraction| {
-            emit_backup_progress(&app2, BackupEvent::Phase { phase, fraction });
-        };
-        backup::pack::pack_open_vault(
-            &st,
-            since,
-            inputs,
-            &dest,
-            &passphrase,
-            report,
-            &st.backup_cancel,
-        )
-    })
-    .await?;
-    // The snapshot tempdir stayed alive through the task above; release it now.
-    drop(tmp);
-
-    match result {
-        Ok(()) => {
-            emit_backup_progress(
-                &app,
-                BackupEvent::Finished {
-                    report: BackupReport {
-                        kind: BackupKind::Backup,
-                        vault_id: Some(vault_id),
-                        target_dir: None,
-                        created_at: None,
-                        failed_destinations: Vec::new(),
-                        retention_notes: Vec::new(),
-                    },
-                },
-            );
-            Ok(())
-        }
-        Err(e) => {
-            let msg = if state.backup_cancel.load(Ordering::SeqCst) {
-                "Backup cancelled.".to_string()
-            } else {
-                backup::strip::say_if_disk_full(e, backup::strip::Job::Backup).to_string()
-            };
-            emit_backup_progress(
-                &app,
-                BackupEvent::Failed {
-                    message: msg.clone(),
-                },
-            );
-            Err(Error::Other(msg))
-        }
-    }
 }
 
 /// Restore a `.pmbackup` into a fresh folder under the data dir. Validated end-to-end
@@ -302,14 +176,19 @@ pub async fn restore_local_backup(
 ) -> Result<RestoreSummary> {
     // I-03: wipe the backup passphrase plaintext from memory on return (see `create_local_backup`).
     let passphrase = require_backup_passphrase(passphrase)?;
-    // Opens on `Restore`, not `Download`: the archive is already on this machine.
-    let _busy = begin_backup_run(&app, &state, BackupPhase::Restore)?;
-
     // L-5: `src_path` is a webview string pointing at an existing `.pmbackup` — require a real,
     // absolute, well-formed location before we open and validate the archive.
     pathguard::sanitize_source(&src_path)?;
     let src = std::path::PathBuf::from(src_path);
     let target = restore_staging_target(&app)?;
+    // Opens on `Restore`, not `Download`: the archive is already on this machine.
+    let _busy = begin_backup_run(
+        &app,
+        &state,
+        BackupKind::Restore,
+        None,
+        BackupPhase::Restore,
+    )?;
 
     let app2 = app.clone();
     let target2 = target.clone();
@@ -321,7 +200,8 @@ pub async fn restore_local_backup(
         backup::restore::restore(&src, &passphrase, &target2, report, &st.backup_cancel)
             .inspect(|o| crate::mods::refresh::take_restored(&app2, o.mods_index.as_ref()))
     })
-    .await?;
+    .await
+    .map_err(|e| backup_failed(&app, e))?;
 
     let outcome = unwrap_restore_result(&app, &state, result)?;
     Ok(finalize_restore(&app, &state, outcome))
@@ -553,6 +433,41 @@ fn adopt_restored_vault<'a>(
     Ok(warnings)
 }
 
+/// What to tell whoever has just switched to a restored vault with documents in it that no row of its store
+/// names: PM shows none of them until a Rebuild. A backup used to hold one of anything that was added while
+/// it was made, and still can when that went on without a pause (INVARIANTS.md I-43).
+///
+/// A chat's file is not counted: a Rebuild makes those from the store, and never the other way round. Nor is
+/// what PM didn't write: a Rebuild refuses the README somebody put beside their notes.
+fn documents_not_shown(state: &AppState) -> Result<Option<String>> {
+    let hold = state.hold_vault(HeldFor::AMoment)?;
+    // The rows after the files, so that a document that is added right now is among them.
+    let (files, _) = ingest::walk_vault_markdown(&hold.vault)?;
+    let known = ingest::known_paths(&*state.conn()?)?;
+    let chats = format!("{}/", ingest::CHATS_SUBDIR);
+    let not_shown = |rel: &str| !rel.starts_with(&chats) && !known.contains(rel);
+    let is_pms = |path: &std::path::Path| {
+        let text = hold.cipher.read(path).unwrap_or_default();
+        ingest::parse_frontmatter(&text).is_some_and(|(it, _)| it.contains_key("content_hash"))
+    };
+    let count = files
+        .iter()
+        .filter(|file| not_shown(&file.rel) && is_pms(&file.path))
+        .count();
+    Ok(match count {
+        0 => None,
+        1 => Some(
+            "1 file in this backup isn't in its search index, so you don't see it yet. Rebuild the search \
+             index in the Documents tab to add it."
+                .into(),
+        ),
+        n => Some(format!(
+            "{n} files in this backup aren't in its search index, so you don't see them yet. Rebuild the \
+             search index in the Documents tab to add them."
+        )),
+    })
+}
+
 /// Commit a restored (or otherwise relocated) vault as this profile's active vault, then reconcile it
 /// to this machine. `make_private` decides whether a restored passphrase ("shareable") vault is made
 /// private on this device or kept passphrase-protected (ignored for a device-mode restore). The key
@@ -564,6 +479,9 @@ pub async fn switch_to_vault(
     folder: String,
     make_private: bool,
 ) -> Result<SwitchOutcome> {
+    // For all of it, not for each of its changes: between two of them the claim is nobody's, and a backup
+    // that began there would have the next one refused. Before the key of the restored vault is used up, too.
+    let _busy = state.claim_backup_slot()?;
     // L-5: `folder` is a webview string pointing at an existing vault folder — require a real,
     // absolute, well-formed location before we open `folder/pm.sqlite` and promote its key.
     pathguard::sanitize_source(&folder)?;
@@ -652,6 +570,11 @@ pub async fn switch_to_vault(
                 Vec::new()
             }
         };
+        // Only for the telling: the vault is open and whole whatever comes of it.
+        match documents_not_shown(&state) {
+            Ok(told) => warnings.extend(told),
+            Err(e) => eprintln!("backup: couldn't look for documents without a row: {e}"),
+        }
         Ok((warnings, mods))
     })
     .await?;
@@ -710,11 +633,16 @@ pub fn backup_status(state: State<'_, AppState>) -> Result<crate::BackupState> {
         .map_err(|_| Error::Other("backup state lock poisoned".into()))
 }
 
-/// Cooperatively cancel the running backup/restore (checked between reads). A no-op when
-/// nothing is running.
+/// Cooperatively cancel the running backup/export/restore (checked between reads). A no-op when
+/// nothing is running. The strip can't be stopped part-way, so every window is told that the run is
+/// stopping until it has.
 #[tauri::command]
-pub fn stop_backup(state: State<'_, AppState>) {
+pub fn stop_backup(app: AppHandle, state: State<'_, AppState>) {
     state.backup_cancel.store(true, Ordering::SeqCst);
+    let mut snap = state.backup_state.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(told) = snap.stop() {
+        let _ = app.emit("backup://progress", told);
+    }
 }
 
 /// Whether the official `proton-drive` CLI is installed (for backing up to Proton Drive).
@@ -975,7 +903,7 @@ pub async fn list_proton_backups(
     spawn_blocking_result("list", move || crate::backup::proton::list_archives(&cli)).await
 }
 
-/// Shared core: snapshot the DB under the lock, then — off the lock — pack ONE `.pmbackup` and push
+/// Shared core: pack ONE `.pmbackup` of the open vault ([`make_archive`]) and push
 /// the same blob to every destination in `targets`, emitting the detached `backup://progress`
 /// events. `retention` (when `Some(n)`) trims each destination to keep-last-N after its upload.
 /// Reused by the manual `backup_to_proton` / `backup_to_gdrive` commands (one target, no retention)
@@ -1004,101 +932,20 @@ pub(crate) async fn run_backup(
     // reference — holding it across the `.await` below is fine, whereas an owned `app` would make
     // this future self-referential.
     let state = app.state::<AppState>();
-    let (_busy, since) = begin_backup(app, &state)?;
+    let _busy = begin_backup(app, &state, BackupKind::Backup, None)?;
 
-    // A step that fails after the run began has to say so: the run's `Phase` events marked it
-    // running, and only `Finished` or `Failed` clears that (a bare `?` left the panel on a progress
-    // bar until PM restarted).
-    let fail = |e: Error| backup_failed(app, e);
-    // The snapshot, and the archive packed from it, are made on disk in PM's own folder, never the
-    // OS temp dir (tmpfs, RAM, on many Linux desktops); the folder goes when `tmp` drops.
-    let tmp = paths::data_dir(app)
-        .and_then(|dir| backup::strip::work_dir(&dir, "pm-backup-", backup::strip::Job::Backup))
-        .map_err(fail)?;
-    let snapshot = tmp.path().join(vault::DB_FILENAME);
-    let resolved = vault::resolve(app).map_err(fail)?;
-    let meta = vault::load_meta(&resolved.vault_root)
-        .map_err(fail)?
-        .ok_or_else(|| Error::Other("this vault has no metadata to back up".into()))
-        .map_err(fail)?;
-    // Consistent, encrypted DB snapshot, stripped of what must not leave (D4), the mods it holds
-    // and the open store's key it is encrypted with. A snapshot that couldn't be stripped fails
-    // the backup.
-    let backup::strip::Stripped { mods, key: db_key } =
-        snapshot_stripped(app, &meta.vault_id, &resolved, &snapshot, true)
-            .await
-            .map_err(fail)?;
-    emit_backup_progress(
-        app,
-        BackupEvent::Phase {
-            phase: BackupPhase::Snapshot,
-            fraction: 1.0,
-        },
-    );
+    // Pack ONCE — the same destination-agnostic archive goes to every target. One that wasn't finished
+    // doesn't exist, so nothing below (an upload, the trim to keep-last-N, the last-run stamps) happens on
+    // the strength of it, and an automatic run stays due. `made` keeps the folder it is in.
     let now = chrono::Utc::now();
-    let archive_name = crate::backup::naming::archive_name(
-        &meta.vault_id,
-        &now.format("%Y%m%dT%H%M%SZ").to_string(),
-    );
-    let archive_path = tmp.path().join(&archive_name);
-    // The mod safety list's cached copy rides in the manifest (a small file read, off the runtime).
-    let mods_index = {
-        let app = app.clone();
-        tauri::async_runtime::spawn_blocking(move || crate::mods::refresh::backup_copy(&app))
-            .await
-            .ok()
-            .flatten()
-    };
-    let inputs = backup::pack::PackInputs {
-        vault_root: resolved.vault_root.clone(),
-        db_snapshot: snapshot,
-        markdown_dir: resolved.markdown_dir.clone(),
-        meta: meta.clone(),
-        db_key_hex: db_key,
-        app_version: app.package_info().version.to_string(),
-        created_at: now.to_rfc3339(),
-        mods_index,
-        mods: Some(mods),
-    };
-    let vault_id = meta.vault_id.clone();
-
-    // Pack ONCE (blocking) — the destination-agnostic archive is written to `archive_path`. One that a
-    // key change got into is thrown away in there, so nothing below (an upload, the trim to
-    // keep-last-N, the last-run stamps) happens on the strength of it, and an automatic run stays due.
-    let app2 = app.clone();
-    let archive_path2 = archive_path.clone();
-    let pack_result = spawn_blocking_join("backup", move || {
-        let st = app2.state::<AppState>();
-        let report = |phase, fraction| {
-            emit_backup_progress(&app2, BackupEvent::Phase { phase, fraction });
-        };
-        backup::pack::pack_open_vault(
-            &st,
-            since,
-            inputs,
-            &archive_path2,
-            &passphrase,
-            report,
-            &st.backup_cancel,
-        )
-    })
-    .await?;
-
-    if let Err(e) = pack_result {
-        drop(tmp);
-        let msg = if state.backup_cancel.load(Ordering::SeqCst) {
-            "Backup cancelled.".to_string()
-        } else {
-            backup::strip::say_if_disk_full(e, backup::strip::Job::Backup).to_string()
-        };
-        emit_backup_progress(
-            app,
-            BackupEvent::Failed {
-                message: msg.clone(),
-            },
-        );
-        return Err(Error::Other(msg));
-    }
+    let made = make_archive(app, passphrase, None, now).await?;
+    let vault_id = made.vault_id.clone();
+    let archive_name = made
+        .path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
 
     // Fan out: push the SAME blob to each target, then (optionally) trim it. Upload progress
     // brackets each destination's slice of 0.0..=1.0 (so a single target reads exactly 0→1).
@@ -1125,7 +972,7 @@ pub(crate) async fn run_backup(
                 fraction: i as f32 / n as f32,
             },
         );
-        match dest.upload(app, &archive_path, &archive_name).await {
+        match dest.upload(app, &made.path, &archive_name).await {
             Ok(()) => {
                 any_ok = true;
                 succeeded.push(dest.kind());
@@ -1181,26 +1028,10 @@ pub(crate) async fn run_backup(
             Err(e) => failures.push(format!("{}: {e}", dest.label())),
         }
     }
-    drop(tmp);
+    drop(made);
 
     if any_ok {
-        // Stamp last-run for BOTH manual and scheduled backups, so the cadence clock advances (a
-        // manual backup "counts") and Settings reflects it. Best-effort — a vault that locked
-        // during the upload just leaves the stamp for next time.
-        if let Ok(conn) = state.conn() {
-            let stamp = now.to_rfc3339();
-            let _ =
-                crate::db::set_setting(&conn, crate::backup::schedule::LAST_BACKUP_AT_KEY, &stamp);
-            // F-22: also stamp each destination that succeeded THIS run under its own key, so a sibling
-            // that persistently fails goes visibly stale instead of hiding behind the shared stamp above.
-            for kind in &succeeded {
-                let _ = crate::db::set_setting(
-                    &conn,
-                    &crate::backup::schedule::last_backup_at_key(kind),
-                    &stamp,
-                );
-            }
-        }
+        note_last_backup(&state, &vault_id, &now.to_rfc3339(), &succeeded);
         if !failures.is_empty() {
             eprintln!("backup: some destinations failed: {}", failures.join("; "));
         }
@@ -1236,6 +1067,23 @@ pub(crate) async fn run_backup(
             },
         );
         Err(Error::Other(msg))
+    }
+}
+
+/// Stamp last-run for BOTH manual and scheduled backups, so the cadence clock advances (a
+/// manual backup "counts") and Settings reflects it. Best-effort — a vault that locked
+/// during the upload just leaves the stamp for next time, and one that another vault was opened over is
+/// left alone too: nobody waits for an upload, and the stamp would have that vault's own backup be late.
+fn note_last_backup(state: &AppState, vault_id: &str, stamp: &str, succeeded: &[&str]) {
+    let Ok(conn) = state.conn_of(vault_id) else {
+        return;
+    };
+    let _ = crate::db::set_setting(&conn, crate::backup::schedule::LAST_BACKUP_AT_KEY, stamp);
+    // F-22: also stamp each destination that succeeded THIS run under its own key, so a sibling
+    // that persistently fails goes visibly stale instead of hiding behind the shared stamp above.
+    for kind in succeeded {
+        let key = crate::backup::schedule::last_backup_at_key(kind);
+        let _ = crate::db::set_setting(&conn, &key, stamp);
     }
 }
 
@@ -1383,8 +1231,14 @@ pub async fn restore_from_proton(
     let dest = BackupDestination::Proton {
         cli: require_proton_cli(&state)?,
     };
-    let _busy = begin_backup_run(&app, &state, BackupPhase::Download)?;
     let target = restore_staging_target(&app)?;
+    let _busy = begin_backup_run(
+        &app,
+        &state,
+        BackupKind::Restore,
+        None,
+        BackupPhase::Download,
+    )?;
 
     // The download goes through the destination enum (which threads `backup_cancel` into the CLI
     // child, F-13) rather than calling `proton::download_archive` directly, so Proton and Drive
@@ -1413,7 +1267,8 @@ pub async fn restore_from_proton(
         backup::restore::restore(&local, &passphrase, &target2, report, &st.backup_cancel)
             .inspect(|o| crate::mods::refresh::take_restored(&app2, o.mods_index.as_ref()))
     })
-    .await?;
+    .await
+    .map_err(|e| backup_failed(&app, e))?;
     // Only now: `dl` owns the downloaded archive the task above just read.
     drop(dl);
 
@@ -1440,21 +1295,28 @@ fn require_backup_passphrase(passphrase: String) -> Result<zeroize::Zeroizing<St
 /// happens at the end of the caller. Binding it to `_` would release `backup_busy` immediately and
 /// let two runs race into the same staging tree.
 ///
-/// The refusal names the erase as well as the two backup kinds, because `wipe::wipe_pm_data` holds
-/// this same guard for its whole run (so a copy can't finish uploading after "Remove PM data"
-/// reported success). Naming only "a backup or restore" would be a false claim in that case.
+/// The refusal ([`AppState::claim_backup_slot`]) names the erase and the export as well as the two backup
+/// kinds, because `wipe::wipe_pm_data` and the exports hold this same guard for their whole run (so a copy
+/// can't finish uploading after "Remove PM data" reported success). Naming only "a backup or restore"
+/// would be a false claim in that case.
 ///
 /// `phase` is a parameter because the opening phase is user-visible progress copy and the callers
 /// legitimately differ: a local restore opens on `Restore` (there is nothing to download), the two
-/// remote restores on `Download`, and the backup paths on `Snapshot`.
-fn begin_backup_run<'a>(
+/// remote restores on `Download`, and the backup and export paths on `Snapshot`. `dest` is the place the
+/// person chose, if they did.
+pub(super) fn begin_backup_run<'a>(
     app: &AppHandle,
     state: &'a AppState,
+    kind: BackupKind,
+    dest: Option<&str>,
     phase: BackupPhase,
 ) -> Result<BusyGuard<'a>> {
-    let busy = BusyGuard::acquire(&state.backup_busy)
-        .ok_or_else(|| Error::Other("a backup, restore or data erase is already running".into()))?;
-    state.backup_cancel.store(false, Ordering::SeqCst);
+    let busy = state.claim_backup_slot()?;
+    state
+        .backup_state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .begin(kind, dest.map(str::to_string));
     emit_backup_progress(
         app,
         BackupEvent::Phase {
@@ -1465,13 +1327,32 @@ fn begin_backup_run<'a>(
     Ok(busy)
 }
 
-/// [`begin_backup_run`] for a backup of the open vault, which never starts while the vault is changing or
-/// was left half-changed. Also the mark its archive is checked against ([`backup::pack::pack_open_vault`]),
-/// taken before any of the vault is read. The refusal comes before the opening phase, so there is no run
-/// to report as failed.
-fn begin_backup<'a>(app: &AppHandle, state: &'a AppState) -> Result<(BusyGuard<'a>, VaultMark)> {
-    let since = state.mark_vault()?;
-    Ok((begin_backup_run(app, state, BackupPhase::Snapshot)?, since))
+/// [`begin_backup_run`] for a copy of all of the open vault, if there can be one now ([`can_be_copied`]).
+pub(super) fn begin_backup<'a>(
+    app: &AppHandle,
+    state: &'a AppState,
+    kind: BackupKind,
+    dest: Option<&str>,
+) -> Result<BusyGuard<'a>> {
+    can_be_copied(state, kind)?;
+    begin_backup_run(app, state, kind, dest, BackupPhase::Snapshot)
+}
+
+/// A copy of the open vault never starts while the vault is changing or was left half-changed, nor during a
+/// Rebuild. Both are asked again once the vault is held ([`crate::vault::copy`]), and here so that the refusal
+/// comes before the opening phase, when there is no run to report as failed, and before the whole vault is
+/// copied for nothing.
+fn can_be_copied(state: &AppState, kind: BackupKind) -> Result<()> {
+    state.mark_vault()?;
+    if state.is_rebuilding() {
+        let job = match kind {
+            BackupKind::Backup => backup::strip::Job::Backup,
+            BackupKind::Export => backup::strip::Job::Export,
+            BackupKind::Restore => backup::strip::Job::Restore,
+        };
+        return Err(job.not_during_a_rebuild());
+    }
+    Ok(())
 }
 
 /// The staging folder a restore run builds into: `<data_dir>/restored-vaults/restore-<UTC stamp>`.
@@ -1517,7 +1398,8 @@ fn restore_scratch_in(
 /// that, anything else as it came.
 fn restore_failure_message(cancelled: bool, e: Error) -> String {
     if cancelled {
-        "Restore cancelled.".to_string()
+        let why = crate::vault::copy::Stop::Asked;
+        backup::strip::Job::Restore.stopped(why).to_string()
     } else {
         backup::strip::say_if_disk_full(e, backup::strip::Job::Restore).to_string()
     }
@@ -1772,30 +1654,19 @@ pub async fn restore_from_gdrive(
     let dest = BackupDestination::GoogleDrive {
         token_key: gdrive_backup_token_key(&app)?,
     };
-    let _busy = begin_backup_run(&app, &state, BackupPhase::Download)?;
     let target = restore_staging_target(&app)?;
+    let _busy = begin_backup_run(
+        &app,
+        &state,
+        BackupKind::Restore,
+        None,
+        BackupPhase::Download,
+    )?;
 
     // Pull the archive into a scratch dir (async — the Drive download is native async) that
-    // outlives the blocking restore below.
-    //
-    // The two failure tails below are deliberately NOT the ones the Proton command uses, and both
-    // divergences are pre-existing: a scratch-dir failure here returns with no terminal `Failed`
-    // event (leaving the panel on its last phase), and the download failure reports the raw error
-    // even when the user pressed Cancel. Unifying them would change what this command emits, so it
-    // is left for a fix that can carry a changelog line rather than folded into a refactor.
-    let dl = restore_scratch_dir(&app, &dest)?;
-    if let Err(e) = dest.download(&app, &name, dl.path()).await {
-        // Not through `restore_failure_message`: that would also turn a Cancel into "cancelled",
-        // which is the divergence noted above; the full-disk wording is the only change here.
-        let msg = backup::strip::say_if_disk_full(e, backup::strip::Job::Restore).to_string();
-        emit_backup_progress(
-            &app,
-            BackupEvent::Failed {
-                message: msg.clone(),
-            },
-        );
-        return Err(Error::Other(msg));
-    }
+    // outlives the blocking restore below. Both steps end the run in words of its own, as Proton's do.
+    let dl = unwrap_restore_result(&app, &state, restore_scratch_dir(&app, &dest))?;
+    unwrap_restore_result(&app, &state, dest.download(&app, &name, dl.path()).await)?;
     emit_backup_progress(
         &app,
         BackupEvent::Phase {
@@ -1815,7 +1686,8 @@ pub async fn restore_from_gdrive(
         backup::restore::restore(&local, &passphrase, &target2, report, &st.backup_cancel)
             .inspect(|o| crate::mods::refresh::take_restored(&app2, o.mods_index.as_ref()))
     })
-    .await?;
+    .await
+    .map_err(|e| backup_failed(&app, e))?;
     drop(dl);
 
     let outcome = unwrap_restore_result(&app, &state, result)?;
@@ -1924,6 +1796,233 @@ mod tests {
     fn drive() -> BackupDestination {
         BackupDestination::GoogleDrive {
             token_key: "google_oauth_token_drive::me@x.com".into(),
+        }
+    }
+
+    /// An upload keeps nobody from opening another vault, and its "last backup" is no word on that one's.
+    #[test]
+    fn a_backup_is_noted_only_in_the_vault_it_was_of() {
+        use crate::backup::schedule::{last_backup_at_key, LAST_BACKUP_AT_KEY};
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        let read = |key: &str| crate::db::get_setting(&state.conn().unwrap(), key).unwrap();
+        let keys = [LAST_BACKUP_AT_KEY.to_string(), last_backup_at_key("proton")];
+
+        note_last_backup(&state, "another vault", "2026-12-24T00:00:00Z", &["proton"]);
+        assert!(state.conn_of("another vault").is_err());
+        assert!(keys.iter().all(|key| read(key).is_none()));
+
+        let vault_id = state.active_vault_id().unwrap();
+        note_last_backup(&state, &vault_id, "2026-12-24T00:00:00Z", &["proton"]);
+        for key in &keys {
+            assert_eq!(read(key).as_deref(), Some("2026-12-24T00:00:00Z"), "{key}");
+        }
+        assert_eq!(read(&last_backup_at_key("gdrive")), None);
+        // A vault that is locked by then is nobody's to write to.
+        drop(state.take_conn().unwrap());
+        note_last_backup(&state, &vault_id, "2026-12-25T00:00:00Z", &["proton"]);
+    }
+
+    /// A backup or an export asked for during a Rebuild is refused before it begins, in the words that end one
+    /// a Rebuild came into, and not once the whole vault has been copied.
+    #[test]
+    fn a_copy_does_not_begin_during_a_rebuild() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        let kinds = [BackupKind::Backup, BackupKind::Export];
+        let ask = || kinds.map(|kind| can_be_copied(&state, kind).map_err(|e| e.to_string()));
+        assert_eq!(ask(), [Ok(()), Ok(())]);
+        let rebuild = state.claim_index(crate::IndexHolder::Rebuild).unwrap();
+        let refused = [
+            "nothing was saved: PM is rebuilding its index. Back up when that has finished.",
+            "the export wasn't finished: PM is rebuilding its index. Export your data when that has finished.",
+        ];
+        assert_eq!(ask(), refused.map(|words| Err(words.to_string())));
+        drop(rebuild);
+        // Whoever has the index for something else is in nobody's way.
+        let _saving = state.claim_index(crate::IndexHolder::Saving).unwrap();
+        assert_eq!(ask(), [Ok(()), Ok(())]);
+        let begin = body_of(include_str!("backups.rs"), "begin_backup<");
+        let (asked, begun) = (
+            begin.find("can_be_copied("),
+            begin.find("begin_backup_run("),
+        );
+        assert!(asked.is_some() && asked < begun);
+    }
+
+    /// Whoever switches to a restored vault is told of the documents in it that they won't see, and how many
+    /// there are. Not of a chat's file, which a Rebuild doesn't bring back.
+    #[test]
+    fn a_switch_says_how_many_documents_are_not_shown() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        let (folder, _) = state.markdown_io_to_read().unwrap();
+        std::fs::create_dir_all(folder.join("chats")).unwrap();
+        let there_is = |name: &str| {
+            let text = format!("---\ntitle: \"{name}\"\ncontent_hash: \"{name}\"\n---\n\n{name}\n");
+            std::fs::write(folder.join(name), text).unwrap();
+        };
+        let told = || documents_not_shown(&state).unwrap();
+
+        there_is("known.md");
+        there_is("chats/a-chat-that-had-just-begun.md");
+        state
+            .conn()
+            .unwrap()
+            .execute(
+                "INSERT INTO documents(vault_path, title, content_hash) VALUES ('known.md', 't', 'h')",
+                [],
+            )
+            .unwrap();
+        // Nor of what PM didn't write.
+        std::fs::write(folder.join("README.md"), "What is in this folder.").unwrap();
+        let of_another = "---\ntags: [walrus]\n---\n\nA note of another program.";
+        std::fs::write(folder.join("other.md"), of_another).unwrap();
+        assert_eq!(told(), None);
+        there_is("added.md");
+        let one = "1 file in this backup isn't in its search index, so you don't see it yet. Rebuild the \
+                   search index in the Documents tab to add it.";
+        assert_eq!(told().as_deref(), Some(one));
+        there_is("added too.md.pmenc");
+        let two = "2 files in this backup aren't in its search index, so you don't see them yet. Rebuild \
+                   the search index in the Documents tab to add them.";
+        assert_eq!(told().as_deref(), Some(two));
+
+        // The switch itself needs the app, so that it asks is by its text.
+        let switch = body_of(include_str!("backups.rs"), "switch_to_vault(");
+        let (opened, asked) = (
+            switch.find("adopt_restored_vault("),
+            switch.find("match documents_not_shown(&state)"),
+        );
+        assert!(opened.is_some() && opened < asked);
+    }
+
+    /// The body of the command, or whatever else is called `name`, without its comments.
+    fn body_of(source: &str, name: &str) -> String {
+        let from = source.find(&format!("fn {name}")).expect(name);
+        let body = &source[from..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        let code = body.lines().filter(|l| !l.trim_start().starts_with("//"));
+        code.flat_map(str::split_whitespace)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// The commands need the app, so this is by their text. Whoever carries a vault in, out or away has the
+    /// slot before anything of it is touched, and by a name that keeps it to the end.
+    #[test]
+    fn every_door_that_needs_the_slot_takes_it_first() {
+        let backups = include_str!("backups.rs");
+        let vaults = include_str!("vaults.rs");
+        let exports = include_str!("export.rs");
+        for (source, name, takes, before) in [
+            (
+                exports,
+                "export_all_data(",
+                "let _slot = begin_backup(",
+                "export_open_vault(",
+            ),
+            (
+                exports,
+                "export_plaintext_markdown(",
+                "let _slot = begin_backup_run(",
+                "export_markdown_to(",
+            ),
+            (
+                backups,
+                "create_local_backup(",
+                "let _busy = begin_backup(",
+                "make_archive(",
+            ),
+            (
+                backups,
+                "run_backup(",
+                "let _busy = begin_backup(",
+                "make_archive(",
+            ),
+            (
+                backups,
+                "restore_local_backup(",
+                "let _busy = begin_backup_run(",
+                "restore::restore(",
+            ),
+            (
+                backups,
+                "restore_from_proton(",
+                "let _busy = begin_backup_run(",
+                "restore_scratch_dir(",
+            ),
+            (
+                backups,
+                "restore_from_gdrive(",
+                "let _busy = begin_backup_run(",
+                "restore_scratch_dir(",
+            ),
+            (
+                backups,
+                "switch_to_vault(",
+                "let _busy = state.claim_backup_slot()?;",
+                "pending_restore_keys",
+            ),
+            (
+                vaults,
+                "delete_shared_vault(",
+                "let _slot = state.claim_backup_slot()?;",
+                "claim_vault_switch(",
+            ),
+        ] {
+            let body = body_of(source, name);
+            let taken = body.find(takes).unwrap_or_else(|| panic!("{name} {takes}"));
+            assert!(taken < body.find(before).expect(before), "{name}");
+        }
+        let begin = body_of(backups, "begin_backup_run");
+        assert!(begin.contains("state.claim_backup_slot()?") && begin.ends_with("Ok(busy)"));
+    }
+
+    /// Once a run has begun, whatever ends it clears the panel, the end of its thread by a panic included.
+    #[test]
+    fn a_run_that_panics_clears_the_panel() {
+        let source = include_str!("backups.rs");
+        assert!(body_of(source, "make_archive(")
+            .ends_with("}) .await .map_err(|e| backup_failed(app, e))"));
+        for (export, begins) in [
+            ("export_all_data(", "begin_backup("),
+            ("export_plaintext_markdown(", "begin_backup_run("),
+        ] {
+            let body = body_of(include_str!("export.rs"), export);
+            let begun = &body[body.find(begins).unwrap()..];
+            assert!(
+                begun.contains(".await .map_err(|e| backup_failed(&app, e))?; finished_in_a_file(")
+            );
+            // The beginning itself, and that one: no other way out.
+            assert_eq!(begun.matches("?;").count(), 2, "{export}");
+        }
+        for restore in [
+            "restore_local_backup(",
+            "restore_from_proton(",
+            "restore_from_gdrive(",
+        ] {
+            let body = body_of(source, restore);
+            let runs = &body[body.find("spawn_blocking_join(").unwrap()..];
+            let ended = &runs[runs.find(".await").unwrap()..];
+            assert!(
+                ended.starts_with(".await .map_err(|e| backup_failed(&app, e))?;"),
+                "{restore}"
+            );
+            // And nothing after the beginning leaves by a way of its own.
+            let begun = &body[body.find("begin_backup_run(").unwrap()..];
+            let ways_out: Vec<&str> = begun
+                .match_indices("?;")
+                .map(|(at, _)| &begun[..at])
+                .collect();
+            for before in &ways_out[1..] {
+                let statement = before.rsplit(';').next().unwrap();
+                assert!(
+                    statement.contains("unwrap_restore_result(")
+                        || statement.contains("backup_failed("),
+                    "{restore} {statement}"
+                );
+            }
         }
     }
 
@@ -2058,7 +2157,7 @@ mod tests {
         std::fs::write(dl.path().join("a.pmbackup"), b"archive").unwrap();
         let path = dl.path().to_path_buf();
         std::mem::forget(dl); // the crash: nothing ran the guard
-        assert_eq!(backup::strip::sweep_work_dir(data.path()), 1);
+        assert_eq!(backup::strip::sweep_work_dir(data.path()), (1, 0));
         assert!(!path.exists());
     }
 

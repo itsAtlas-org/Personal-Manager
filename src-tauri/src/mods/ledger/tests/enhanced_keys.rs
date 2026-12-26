@@ -156,7 +156,7 @@ async fn the_new_key_is_stored_as_cache_from_its_first_write_and_the_old_ones_ke
 async fn a_backup_strip_removes_the_new_key_and_keeps_the_settings() {
     let (host, updated) = update_adding_a_key("cache").await;
     updated.unwrap();
-    // The copy a backup makes: a VACUUM INTO of the live store, then the strip.
+    // As a backup does it: a copy of the live store, then the strip.
     let work = host.dir().join("work.sqlite");
     let out = host.dir().join("leaves.sqlite");
     crate::vault::migrate::vacuum_into(&host.store().conn().unwrap(), &work).unwrap();

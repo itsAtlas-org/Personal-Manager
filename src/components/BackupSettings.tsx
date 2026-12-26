@@ -41,7 +41,13 @@ import {
   setBackupPassphrase,
   setBackupSchedule,
 } from "../lib/ipc";
-import type { BackupPhase, PassphraseScore, RestoreSummary, RetentionNote } from "../lib/types";
+import type {
+  BackupKind,
+  BackupPhase,
+  PassphraseScore,
+  RestoreSummary,
+  RetentionNote,
+} from "../lib/types";
 import {
   describeFailures,
   describeForgetConsequences,
@@ -52,6 +58,7 @@ import {
   visibleRetentionNotes,
 } from "../lib/backup";
 import { readReconcileDismissed, writeReconcileDismissed } from "../lib/backupPrefs";
+import { dismissFileRun } from "../lib/fileRun";
 import { Button, SectionInfo } from "./ui";
 import { AutomaticBackupsSection } from "./backup/AutomaticBackupsSection";
 import { BackupModDataSection } from "./backup/BackupModDataSection";
@@ -79,7 +86,10 @@ export function BackupSettings() {
   // reopening this panel mid-op doesn't restart the elapsed timer. The backend stamps it
   // edge-triggered on idle -> running, so it survives every phase transition.
   const [startedAt, setStartedAt] = useState<number | null>(null);
-  // WHICH destination the running backup is for. `BackupEvent` carries no destination (types.ts),
+  // An export runs on the same feed, so this tab shows it too, by its own words.
+  const [kind, setKind] = useState<BackupKind | null>(null);
+  const [stopping, setStopping] = useState(false);
+  // WHICH destination the running backup is for. `BackupEvent` names no cloud destination (types.ts),
   // and running/phase/fraction are global — so a per-section progress bar needs this or a
   // Proton-only run paints "Uploading" under Google Drive's button too. Set by the call site that
   // started the run, which is the only place that knows.
@@ -177,6 +187,11 @@ export function BackupSettings() {
     });
   }, [conn?.account, schedule?.gdrive_account]);
 
+  // How far a run is and how it ended is said at the top of the tab, a screen or two above the buttons that
+  // start one with the passphrase typed here.
+  const top = useRef<HTMLDivElement>(null);
+  const showTop = () => top.current?.scrollIntoView?.({ block: "start" });
+
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -188,7 +203,10 @@ export function BackupSettings() {
         setPhase(s.phase);
         setFraction(s.fraction);
         setStartedAt(s.started_at_ms);
-        if (s.last_error) setError(s.last_error);
+        setKind(s.kind);
+        setStopping(s.stopping);
+        // Why an export failed is for the strip to say (FileRunStrip): it is no error of a backup's.
+        if (s.last_error && s.kind !== "export") setError(s.last_error);
         // Re-surface a partial-failure banner from the last finished run (F-22), so navigating
         // away and back doesn't lose "backed up, but Google Drive failed".
         if (s.last_report) {
@@ -203,6 +221,8 @@ export function BackupSettings() {
       .catch(() => {});
     const un = onBackupProgress((e) => {
       if (!mounted.current) return;
+      setKind(e.kind);
+      setStopping(e.stopping);
       if (e.type === "phase") {
         setRunning(true);
         setPhase(e.phase);
@@ -228,7 +248,7 @@ export function BackupSettings() {
         setPhase(null);
         setStartedAt(null);
         setActiveDest(null);
-        setError(e.message);
+        if (e.kind !== "export") setError(e.message);
       }
     });
     return () => {
@@ -323,6 +343,7 @@ export function BackupSettings() {
       return;
     }
     if (!dest) return; // cancelled
+    showTop();
     try {
       setRunning(true);
       await createLocalBackup(dest, pass);
@@ -335,6 +356,8 @@ export function BackupSettings() {
       setError(String(e));
     } finally {
       setRunning(false);
+      // Said here. Whoever has left this tab is told by the strip (FileRunStrip).
+      if (mounted.current) dismissFileRun();
     }
   }
 
@@ -449,7 +472,7 @@ export function BackupSettings() {
   }
 
   return (
-    <div className="mt-5 border-t border-border pt-4" data-help="settings-backup">
+    <div ref={top} className="mt-5 border-t border-border pt-4" data-help="settings-backup">
       <h2 className="block text-sm font-medium text-ink2">Encrypted backup</h2>
       {/* The no-recovery sentence stays inline and unfoldable — the one line whose absence
           costs a vault. The description of what a backup *is* folds beneath it. */}
@@ -470,11 +493,16 @@ export function BackupSettings() {
         destinations={destinations}
       />
 
+      {running && kind === "export" && (
+        <p className="mt-3 text-sm text-ink3">PM is exporting your data.</p>
+      )}
       <BackupRunProgress
         running={running}
         phase={phase}
         fraction={fraction}
         startedAt={startedAt}
+        kind={kind}
+        stopping={stopping}
       />
 
       {error && <p className="mt-2 break-words text-xs text-st-due">{error}</p>}
@@ -529,8 +557,14 @@ export function BackupSettings() {
         protonConnected={protonConnected}
         gdriveGranted={gdriveGranted}
         onSaveLocal={() => void doBackup()}
-        onSaveProton={() => void protonDest.doProtonBackup(pass)}
-        onSaveGdrive={() => void gdriveDest.doGdriveBackup(pass)}
+        onSaveProton={() => {
+          showTop();
+          void protonDest.doProtonBackup(pass);
+        }}
+        onSaveGdrive={() => {
+          showTop();
+          void gdriveDest.doGdriveBackup(pass);
+        }}
       />
 
       {/* --- Restore a backup --- */}

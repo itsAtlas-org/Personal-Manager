@@ -702,7 +702,7 @@ fn a_save_is_what_everything_reads_afterwards() {
         assert_eq!(world.body(id).trim_end(), NEW);
         let (folder, cipher) = world.state.markdown_io_to_read().unwrap();
         let out = tempfile::tempdir().unwrap();
-        export_plaintext(&folder, &cipher, out.path()).unwrap();
+        export_plaintext(&folder, &cipher, out.path(), &|| Ok(())).unwrap();
         let name = MarkdownCipher::logical_name(&world.vault_path(id));
         let exported = std::fs::read_to_string(out.path().join(name)).unwrap();
         assert!(exported.contains("pelican") && !exported.contains("walrus"));

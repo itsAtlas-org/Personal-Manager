@@ -35,6 +35,9 @@ interface Props {
    *  mount IS the start (the Rebuild modal, which fires the rebuild itself) or for the on-demand
    *  component downloads, which have no backend snapshot to restore from at all. */
   startedAt?: number;
+  /** Also write `label` under the bar, for work with more than one step: at every depth, since which step it
+   *  is isn't a figure. */
+  showLabel?: boolean;
 }
 
 export function IngestProgress({
@@ -44,6 +47,7 @@ export function IngestProgress({
   className,
   mode = "count",
   startedAt,
+  showLabel = false,
 }: Props) {
   const { minimal, showMeta, showPower } = useDepth();
   const frac = total && total > 0 ? Math.min(1, processed / total) : null;
@@ -67,11 +71,13 @@ export function IngestProgress({
   return (
     <div className={className}>
       <Progress value={value} label={label} valueText={valueText} />
-      {(showText || elapsed) && (
+      {(showText || elapsed || showLabel) && (
         // Rendered whenever there's a count line OR an elapsed timer — so at Power the timer is visible
         // even during the shimmer phase, where the count line (which needs a total) is not.
         <div className="mt-1 flex items-center justify-between gap-2 font-mono text-xs text-ink4">
           <span>
+            {showLabel && <span className="font-ui">{label}</span>}
+            {showLabel && showText && " · "}
             {showText
               ? mode === "percent"
                 ? `${pct}%`
