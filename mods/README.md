@@ -65,7 +65,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `publisher` | `tier` (`third` for you), `author`, `sourceRepo` (`owner/repo`) and `commit` (40 hex characters; zeros while you are only testing). |
 | `licence` | Always `AGPL-3.0-or-later`. |
 | `permissions` | A list of `{ "id", "why" }`. `why` is shown to the person, in your words. |
-| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay`, `help`. |
+| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `help`. |
 | `data.keys` | The storage keys the mod uses, each `content` (kept and backed up) or `cache` (may be dropped). |
 | `internetHosts`, `secrets` | The sites a mod may reach, and the named key slots (each tied to one site and one header). Only with the `internet` permission. |
 | `entry` | `{ "page": "app/index.html" }`, plus `workers` for scripts the page runs as Workers. |
@@ -161,6 +161,39 @@ This PM serves mod API 1.2.
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
 experimental are outside that promise.
+
+### Putting dates on the Calendar
+
+A mod whose manifest declares `calendar.overlay` can put dated entries on PM's Calendar with
+`calendar.overlay.set({ entries: [{ id, date, label }] })`. It needs the `storage` permission and no
+other. The entries you send are the whole set: they replace the ones you sent before, and an empty list
+takes them all away. At most 2,000 entries, each with an `id` of your own (one plain line of at most 200
+characters, used once), a real day as `YYYY-MM-DD`, and a `label` of one line, at most 140 characters.
+PM refuses the whole set when one entry breaks a rule.
+
+What you get:
+
+- **PM draws them,** as all-day entries in every calendar view and in the pop-out Calendar, from what
+  you last sent. Your mod need not be open, and an open Calendar shows a new set at once. Sending the
+  set PM already has changes nothing.
+- **Your name on each.** PM adds the `label` in your manifest to every entry ("Run 5k · Habits"), so it
+  can't be taken for one of the person's events.
+- **At most five entries a day, shared with other mods.** They come after everything of the person's
+  own that day. PM deals the places to the mods in turn, taking each mod's entries in the order you
+  sent them, so put what matters first. What doesn't fit becomes one line, "3 more from mods: Habits
+  (3)", that opens nothing. Mods the person has hidden don't count. The Pinboard's entries are outside
+  this limit.
+- **A row in the calendar list,** under "Mods", named by the `label` in your manifest (at most 40
+  characters), where the person can hide your entries. You are not told whether they have.
+- **A colour PM picks.** It differs from the colours of milestones, tasks and the Pinboard, and from the
+  person's synced calendars while there are enough colours to go round; with many mods or calendars it
+  is shared. It is the same each time PM starts, until the person's calendars, mods or theme change.
+  You can't choose it.
+- **A click opens your tab,** if you have one and the mod is turned on. PM doesn't tell you which entry
+  was clicked. Without a tab, a click does nothing. Entries can't be dragged.
+- **A pause hides them.** While your mod is paused, by the person or by PM, its entries and its row are
+  gone from the Calendar. PM keeps what you sent, so they are back when the pause ends. An uninstall
+  deletes them.
 
 ### Saving before PM takes the page down
 

@@ -90,6 +90,24 @@ describe("buildWeekRows (continuous stream)", () => {
     expect([bar.continuesLeft, bar.continuesRight]).toEqual([false, false]);
   });
 
+  it("lists a day's mod entries after everything of the person's own, timed events included", () => {
+    const day = { ...timed("2026-07-15", ""), end: null, all_day: true };
+    const weeks = buildWeekRows(start, 1, [
+      { ...day, id: "mod", calendar_id: "mod:acme.habits" },
+      { ...day, id: "more", calendar_id: "pm:mods-more" },
+      { ...timed("2026-07-15T18:00:00", "2026-07-15T19:00:00"), id: "dinner" },
+      { ...day, id: "pinboard", calendar_id: "pm:pinboard" },
+      { ...day, id: "holiday" },
+    ]);
+    expect(weeks[0].cells[2].chips.map((e) => e.id)).toEqual([
+      "pinboard",
+      "holiday",
+      "dinner",
+      "mod",
+      "more",
+    ]);
+  });
+
   // The new event's ghost (#884, C10c) is never folded into "+N more" as it's typed: past the lane
   // cap it would only add to the count. It takes the top lane instead.
   it("gives the new event's ghost band the top lane, under three bands already there", () => {

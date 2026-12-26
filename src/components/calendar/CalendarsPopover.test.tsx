@@ -8,7 +8,7 @@
 
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Calendar, CalendarAccount } from "../../lib/types";
+import type { Calendar, CalendarAccount, CalendarOverlay } from "../../lib/types";
 
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -37,11 +37,24 @@ const cal = (id: string, name: string, selected = true) =>
   ({ id, name, selected, source_id: "gcal:me@x.com" }) as Calendar;
 const CALENDARS = [cal("work", "Work"), cal("home", "Home"), cal("off", "Not synced", false)];
 
-function mount(hidden: string[] = ["home"], onToggle = vi.fn()) {
+const mod = (source: string, label: string): CalendarOverlay => ({
+  source,
+  label,
+  tab: null,
+  entries: [],
+});
+const PINBOARD = mod("pm:pinboard", "Pinboard");
+
+function mount(
+  hidden: string[] = ["home"],
+  onToggle = vi.fn(),
+  overlays: CalendarOverlay[] = [PINBOARD],
+) {
   render(
     <CalendarsPopover
       accounts={ACCOUNTS}
       calendars={CALENDARS}
+      overlays={overlays}
       hidden={new Set(hidden)}
       onToggle={onToggle}
       colorOf={() => "var(--ink4)"}
@@ -74,6 +87,34 @@ describe("CalendarsPopover", () => {
     expect((list.getByRole("checkbox", { name: "Home" }) as HTMLInputElement).checked).toBe(false);
   });
 
+  // A mod picks its row's name, so it sits under a heading of its own and never among PM's rows.
+  it("gives each mod a row under Mods, ticked unless hidden, and toggles it by its source", () => {
+    const { trigger, onToggle } = mount(["home", "mod:acme.bins"], vi.fn(), [
+      PINBOARD,
+      mod("mod:acme.habits", "Tasks"),
+      mod("mod:acme.bins", "Bin days"),
+    ]);
+    fireEvent.click(trigger);
+    const mods = within(screen.getByText("Mods").parentElement!);
+    expect(mods.getAllByRole("checkbox")).toHaveLength(2);
+    const habits = mods.getByRole("checkbox", { name: "Tasks" }) as HTMLInputElement;
+    expect(habits.checked).toBe(true);
+    const bins = mods.getByRole("checkbox", { name: "Bin days" }) as HTMLInputElement;
+    expect(bins.checked).toBe(false);
+    fireEvent.click(habits);
+    expect(onToggle).toHaveBeenCalledWith("mod:acme.habits");
+    const own = within(screen.getByText("Personal Manager").parentElement!);
+    expect(own.getAllByRole("checkbox")).toHaveLength(3);
+  });
+
+  it("has no Pinboard row and no Mods heading with no such mod installed", () => {
+    const { trigger } = mount(["home"], vi.fn(), []);
+    fireEvent.click(trigger);
+    expect(screen.getByRole("checkbox", { name: "Milestones" })).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "Pinboard" })).toBeNull();
+    expect(screen.queryByText("Mods")).toBeNull();
+  });
+
   it("says whose each group is when two accounts share an address", () => {
     render(
       <CalendarsPopover
@@ -85,6 +126,7 @@ describe("CalendarsPopover", () => {
           { ...cal("work", "Work"), provider: "google" },
           { ...cal("fam", "Family"), provider: "icloud", source_id: "icloudcal:me@x.com" },
         ]}
+        overlays={[]}
         hidden={new Set()}
         onToggle={vi.fn()}
         colorOf={() => "var(--ink4)"}

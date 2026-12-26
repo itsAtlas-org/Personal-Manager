@@ -18,8 +18,8 @@
 //     and the main one from writing each other's changes away.
 //   - The link interceptor and the sideways-scroll normaliser, which App installs for the whole app.
 //
-// Links that lead elsewhere in PM (a project, the Pinboard's tab) go to the main window and bring it
-// forward (`show_in_main_window`).
+// Links that lead elsewhere in PM (a project, a mod's tab) go to the main window and bring it forward
+// (`show_in_main_window`).
 
 import { useCallback, useEffect, useState } from "react";
 import { CalendarView } from "./components/calendar/CalendarView";
@@ -34,7 +34,6 @@ import {
   vaultStatus,
 } from "./lib/ipc";
 import { forgetAllDrafts } from "./lib/meetingDrafts";
-import { PINBOARD_VIEW } from "./lib/nav";
 import { followStoredPrefs, hydrateStoredPrefs } from "./lib/storedPrefs";
 import { subscribeUntilCleanup } from "./lib/subscribe";
 import { useCalendarChangeCheck } from "./lib/useCalendarChangeCheck";
@@ -95,7 +94,7 @@ export default function CalendarWindow() {
           // No sidebar here, so the calendar list rides in the header as "Calendars n/m".
           rosterInHeader
           onOpenProject={(project) => void showInMainWindow({ view: "project", project })}
-          onOpenPinboard={() => void showInMainWindow({ view: PINBOARD_VIEW })}
+          onOpenMod={(view) => void showInMainWindow({ view })}
           // A name on the "Log who you met" card: the People tab is the main window's, so ask it.
           onOpenPerson={(person) => void showInMainWindow({ view: "people", person })}
         />

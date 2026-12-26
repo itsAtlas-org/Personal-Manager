@@ -44,8 +44,8 @@ describe("App's handling of the pop-out Calendar's links", () => {
     );
   });
 
-  it("opens the Pinboard's mod tab from a Calendar dot, and has no core `pinboard` view left", () => {
-    expect(appSource).toContain("onOpenPinboard={() => setView(PINBOARD_VIEW)}");
+  it("opens a mod's tab from its entry on the Calendar, and has no core `pinboard` view left", () => {
+    expect(appSource).toContain("onOpenMod={setView}");
     expect(appSource).not.toMatch(/setView\(\s*["'`]pinboard["'`]/);
   });
 });

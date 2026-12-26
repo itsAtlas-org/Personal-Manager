@@ -64,6 +64,7 @@ import type {
   CalendarAccount,
   Attendee,
   CalendarEvent,
+  CalendarOverlay,
   CalendarOverview,
   ChatEvent,
   ChunkSpan,
@@ -184,7 +185,6 @@ import type {
   AnswerRating,
   EventKind,
   Milestone,
-  PinboardEntry,
   MilestoneStatus,
   ChecklistItem,
   ImportResult,
@@ -1396,10 +1396,15 @@ export const listMilestones = (project: string) =>
  *  `project_name` for click-to-open). */
 export const listAllMilestones = () => invoke<Milestone[]>("list_all_milestones");
 
-/** The Pinboard's dated entries for the Calendar's overlay: the Pinboard mod's own rows once the
- *  board has moved to it (an empty answer then means no dots), else derived from the stored board.
- *  Read-only; the Calendar's one reader of them. */
-export const calendarPinboardEntries = () => invoke<PinboardEntry[]>("calendar_pinboard_entries");
+/** What the Calendar draws for mods, a group each: the Pinboard's (its own rows, or the board PM still
+ *  holds), then every other installed mod that puts dates on the Calendar. A paused mod has none.
+ *  Read-only, and no mod runs for it. */
+export const calendarOverlays = () => invoke<CalendarOverlay[]>("calendar_overlays");
+
+/** Fires in every window when {@link calendarOverlays} may answer differently: a mod published its
+ *  entries, or was installed, removed, paused or resumed. */
+export const onCalendarOverlaysChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("calendar://overlays-changed", () => handler());
 
 /** Add a milestone to a project. A non-null `eventUid` makes it calendar-linked. */
 export const addMilestone = (

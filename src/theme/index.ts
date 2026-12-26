@@ -77,4 +77,5 @@ export {
   milestoneColor,
   pinboardColor,
   taskColor,
+  modColors,
 } from "./sourcePalette";

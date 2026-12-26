@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.256.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Mods can now put their dates on your Calendar. Until now only the Pinboard's showed up; from here on, any mod you install that keeps dates gets its own row in the calendar list, under Mods, to show or hide. Each date ends with the mod's name and comes after your own events, and a day shows at most five of them, with one line for the rest. Click a date to open the mod's tab, if it has one. Pause a mod and its dates step away until you turn it back on.",
+    ],
+  },
+  {
     version: "3.255.0-alpha",
     date: "2026-12-26",
     highlights: [

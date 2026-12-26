@@ -972,6 +972,19 @@ describe("the events strip", () => {
     ).toEqual({ today: "real" });
   });
 
+  it("puts a day's mod entries after its events, and gives them only the places in Later the events leave", () => {
+    const mod = (id: string, start: string) => ev(id, start, { calendar_id: "mod:acme.habits" });
+    expect(strips([mod("m", "2026-11-04"), ev("standup", "2026-11-04T09:00:00")]).today).toBe(
+      "standup m",
+    );
+    // A mod with one a day from the 1st, and an event on each of the 12th to the 14th.
+    const daily = Array.from({ length: 14 }, (_, i) =>
+      mod(`m${i + 1}`, `2026-12-${String(i + 1).padStart(2, "0")}`),
+    );
+    const own = [12, 13, 14].map((d) => ev(`e${d}`, `2026-12-${d}T09:00:00`));
+    expect(strips([...daily, ...own]).later).toBe("m1 m2 m3 m4 m5 m6 m7 e12 e13 e14 +7");
+  });
+
   it("fills a window's column, and lists Later's next ten, counting the rest", () => {
     const later = Array.from({ length: 13 }, (_, i) =>
       ev(`l${i + 1}`, `2026-12-${String(i + 1).padStart(2, "0")}`),

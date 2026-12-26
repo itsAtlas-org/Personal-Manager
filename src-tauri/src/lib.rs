@@ -2808,7 +2808,7 @@ pub fn run() {
             commands::propose_project_metadata,
             commands::list_milestones,
             commands::list_all_milestones,
-            commands::calendar_pinboard_entries,
+            commands::calendar_overlays,
             commands::add_milestone,
             commands::update_milestone,
             commands::move_milestone,
