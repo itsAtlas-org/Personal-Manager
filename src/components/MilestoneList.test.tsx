@@ -378,3 +378,14 @@ describe("the milestone row's right-click menu", () => {
     await waitFor(() => expect(reorderMilestones).toHaveBeenCalled());
   });
 });
+
+// Layout can't be measured in jsdom: the basis is what keeps the date readable in a narrow panel,
+// with the progress control wrapping below it.
+describe("a narrow panel", () => {
+  it("keeps room for a whole date in the date box", () => {
+    renderList(milestone());
+    const box = dateInput().parentElement!;
+    expect(box.className).toContain("basis-24");
+    expect(box.parentElement!.className).toContain("flex-wrap");
+  });
+});

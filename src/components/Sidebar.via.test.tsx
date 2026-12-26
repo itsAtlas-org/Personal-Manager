@@ -169,3 +169,18 @@ describe("the model footer's route", () => {
     expect(screen.queryByText(/^\+\d/)).toBeNull();
   });
 });
+
+// Layout can't be measured in jsdom, so the classes that hold it are pinned.
+describe("a sidebar in a short, narrow window", () => {
+  it("keeps a floor under the navigation, so the footer can't take the whole height", () => {
+    const { container } = renderSidebar();
+    expect(container.querySelector(".min-h-\\[7rem\\].overflow-y-auto")).toBeTruthy();
+  });
+
+  it("puts the search shortcut out of sight where it doesn't fit, not out of the name", () => {
+    renderSidebar();
+    const search = screen.getByRole("button", { name: /Search….*(Ctrl K|⌘K)/ });
+    expect(search.className).toContain("@container");
+    expect(search.lastElementChild?.className).toContain("sr-only");
+  });
+});

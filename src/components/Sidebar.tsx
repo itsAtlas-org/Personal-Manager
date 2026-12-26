@@ -433,10 +433,14 @@ export function Sidebar({
           onClick={onOpenPalette}
           data-help="sidebar-search"
           title="Search and jump to any project, file, conversation, or calendar event"
-          className="flex w-full items-center justify-between rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-1.5 text-left text-sm text-ink4 hover:text-ink2"
+          // A container, so a narrow sidebar can put the hint away instead of spilling it out.
+          className="@container flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-1.5 text-left text-sm text-ink4 hover:text-ink2"
         >
           <span>Search…</span>
-          <span className="ml-2 shrink-0 font-mono text-xs text-ink4">{SHORTCUT_HINT}</span>
+          {/* Out of sight, not removed, so the button's name is the same at every width. */}
+          <span className="sr-only shrink-0 font-mono text-xs text-ink4 @[7.5rem]:not-sr-only">
+            {SHORTCUT_HINT}
+          </span>
         </button>
       </div>
 
@@ -444,8 +448,10 @@ export function Sidebar({
           large text size used to push the footer (What's New / Settings) past the bottom edge, where
           the shell's `overflow-hidden` clipped it and left no way to reach it. `min-h-0` is what lets
           this shrink below its content so the scrollbar appears; the app-wide axis normaliser
-          (installed once in App) covers wheel behaviour, so nothing is wired per-surface here. */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
+          (installed once in App) covers wheel behaviour, so nothing is wired per-surface here.
+          The floor is about three nav rows: without one, a tall footer (the Calendar tab's list, at
+          a large text size) took the whole height and left no navigation on screen. */}
+      <div className="flex min-h-[7rem] flex-1 flex-col overflow-y-auto overflow-x-hidden">
         <SidebarNav
           view={view}
           onNavigate={onNavigate}
@@ -634,7 +640,10 @@ export function Sidebar({
         />
       )}
 
-      <div className="shrink-0 border-t border-border p-2">
+      {/* The footer gives way when the window is too short for it and the floor above. The calendar
+          list is what shrinks; the rest keeps its size, and the footer itself scrolls only if even
+          that is too tall. */}
+      <div className="flex min-h-0 flex-col overflow-y-auto overflow-x-hidden border-t border-border p-2">
         {/* The calendar roster, above the briefing. Collapsible and capped with its own scroller:
             `calendar_overview` returns EVERY registered calendar for every connected source with no
             `selected` filter, so a couple of Google accounts plus a feed is comfortably 15-25 rows —
@@ -642,7 +651,13 @@ export function Sidebar({
             footer. Unselected calendars are filtered out: they mirror no events and can never show
             one, which is far more conspicuous inline than it was inside a popover. */}
         {view === "calendar" && calOverview && (
-          <div className="mb-1 border-b border-border pb-2" data-help="calendar-filter">
+          <div
+            // Open, its floor is the heading and one row of the list.
+            className={`mb-1 flex flex-col border-b border-border pb-2 ${
+              rosterOpen ? "min-h-[4.75rem]" : "shrink-0"
+            }`}
+            data-help="calendar-filter"
+          >
             {/* Controlled, not `defaultOpen`: this block unmounts whenever you leave the Calendar
                 tab, so an uncontrolled fold reseeded itself open on the way back. The state lives in
                 Sidebar (which never unmounts) AND in localStorage, so the choice survives both a tab
@@ -655,8 +670,10 @@ export function Sidebar({
                 setRosterOpen(o);
                 writeRosterOpen(o);
               }}
+              // Carries the block's height through to the list, which is the part that scrolls.
+              className="min-h-0 [&>div]:min-h-0 [&>div>div]:flex [&>div>div]:min-h-0 [&>div>div]:flex-col"
             >
-              <div className="max-h-64 overflow-y-auto">
+              <div className="max-h-64 min-h-0 overflow-y-auto">
                 <CalendarSourceList
                   accounts={calOverview.accounts}
                   calendars={calOverview.calendars}
@@ -680,7 +697,7 @@ export function Sidebar({
           <Briefing
             variant="panel"
             hideWhenEmpty
-            className="mb-1 border-b border-border px-1 pb-2"
+            className="mb-1 shrink-0 border-b border-border px-1 pb-2"
           />
         )}
         {/* The model footer is an optional feature reveal. It follows the Depth preset by default,
@@ -693,7 +710,7 @@ export function Sidebar({
             onClick={onOpenSettings}
             data-help="sidebar-models"
             title="Models in use — click to change"
-            className="mb-1 w-full rounded-[var(--radius-sm)] px-3 py-1.5 text-left hover:bg-surface"
+            className="mb-1 w-full shrink-0 rounded-[var(--radius-sm)] px-3 py-1.5 text-left hover:bg-surface"
           >
             {/* `id` is the OpenRouter list; `local` is what routing will really reach for. The
                 rows used to render `id` unconditionally with no access to routing at all, so a
@@ -732,14 +749,14 @@ export function Sidebar({
         <button
           onClick={onOpenWhatsNew}
           data-help="sidebar-whats-new"
-          className="w-full rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink"
+          className="w-full shrink-0 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink"
         >
           What's New
         </button>
         <button
           onClick={onOpenSettings}
           data-help="sidebar-settings"
-          className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink"
+          className="flex w-full shrink-0 items-center gap-2 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink"
         >
           <span className="min-w-0 flex-1 truncate">Settings</span>
           {/* A better-fitting local model is available (#437). A quiet dot, never a count or a

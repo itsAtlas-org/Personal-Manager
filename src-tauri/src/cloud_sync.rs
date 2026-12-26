@@ -27,6 +27,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::connector_sync::StartedBy;
 use crate::error::{Error, Result};
 use crate::vault::hold::spawn_blocking;
 use crate::{connector_sync, db, drive, index_only, onedrive, AppState};
@@ -61,6 +62,22 @@ pub struct CloudSyncReport {
     pub issues_truncated: bool,
 }
 
+impl connector_sync::RunReport for CloudSyncReport {
+    fn adds_nothing_to(&self, shown: Option<&Self>) -> bool {
+        let listed = |i: &CloudSyncIssue| {
+            shown.is_some_and(|s| {
+                s.issues
+                    .iter()
+                    .any(|o| o.name == i.name && o.reason == i.reason)
+            })
+        };
+        self.indexed + self.updated + self.removed == 0
+            && !self.cancelled
+            && self.issues.iter().all(listed)
+            && (!self.issues_truncated || shown.is_some_and(|s| s.issues_truncated))
+    }
+}
+
 /// Progress for a running cloud sync, broadcast globally on the driver's `EVENT_NAME` (`drive://sync`
 /// / `onedrive://sync`) and mirrored into the shared snapshot. The frontend maps `processed`/`total`
 /// onto the shared `IngestProgress` bar and shows `report` when finished. One event type for both
@@ -84,7 +101,8 @@ pub enum CloudSyncEvent {
         name: String,
     },
     /// The run is done; `report` carries the breakdown + the not-indexed list (+ a `cancelled` flag).
-    Finished { report: CloudSyncReport },
+    /// `None` = nothing to say, so what is on screen stays ([`connector_sync::settle_report`]).
+    Finished { report: Option<CloudSyncReport> },
 }
 
 /// Marker key for a Drive sync started but not cleanly finished (crash-resume). Set when a sync begins
@@ -313,11 +331,8 @@ fn emit_progress<C: CloudDriver>(app: &AppHandle, ev: CloudSyncEvent) {
             snap.processed = *processed;
             snap.total = Some(*total);
         }
-        // Keep the last result in the snapshot too, so a user returning to Settings after the sync
-        // finished still sees the summary (the live event only reaches a mounted listener).
-        CloudSyncEvent::Finished { report } => {
-            snap.last_report = Some(report.clone());
-        }
+        // The snapshot's report is settled as the run ends, not by its event.
+        CloudSyncEvent::Finished { .. } => {}
     });
     let _ = app.emit(C::EVENT_NAME, ev);
 }
@@ -330,8 +345,8 @@ fn emit_progress<C: CloudDriver>(app: &AppHandle, ev: CloudSyncEvent) {
 /// indexed". `cancelled` takes the latest pass's value — whether the run ended by stopping is a
 /// property of how it ended, not a sum.
 fn accumulate_pass_report<C: CloudDriver>(app: &AppHandle, report: CloudSyncReport) {
-    with_cloud_snap::<C>(app, |snap| match snap.last_report.as_mut() {
-        None => snap.last_report = Some(report),
+    with_cloud_snap::<C>(app, |snap| match snap.run_report.as_mut() {
+        None => snap.run_report = Some(report),
         Some(run) => merge_pass_into_run(run, report),
     });
 }
@@ -360,16 +375,10 @@ fn emit_run_finished<C: CloudDriver>(app: &AppHandle) {
     let report = {
         let state = app.state::<AppState>();
         let guard = C::snapshot(state.inner()).lock();
-        guard.ok().and_then(|snap| snap.last_report.clone())
+        guard.ok().and_then(|snap| snap.announce.clone())
     };
-    // A run that never completed a pass (an early bail) has nothing accumulated; still terminate the
-    // UI's run rather than leaving a bar up forever.
-    let _ = app.emit(
-        C::EVENT_NAME,
-        CloudSyncEvent::Finished {
-            report: report.unwrap_or_default(),
-        },
-    );
+    // A run with nothing to say still terminates the UI's run rather than leaving a bar up forever.
+    let _ = app.emit(C::EVENT_NAME, CloudSyncEvent::Finished { report });
     // The run is over — check whatever it landed for duplicates, in the background and only if it
     // landed anything (#711). Deliberately here rather than per item: a pass that indexes four
     // hundred files should compare them once, together, not four hundred times.
@@ -666,6 +675,7 @@ async fn run_cloud_sync<C: CloudDriver>(
     app: &AppHandle,
     driver: C,
     account: Option<String>,
+    by: StartedBy,
 ) -> Result<usize> {
     let st: &AppState = app.state::<AppState>().inner();
     connector_sync::run_detached_sync(
@@ -674,6 +684,7 @@ async fn run_cloud_sync<C: CloudDriver>(
         C::cancel_flag(st),
         C::PENDING_KEY,
         account,
+        by,
         |req: connector_sync::PassRequest| {
             // The driver is rebuilt per PASS, not per run: a follow-up sweep answers a request that
             // was folded into this run without being recorded, so what it should cover can differ
@@ -2542,6 +2553,7 @@ pub(crate) async fn drive_sync_core(
     app: &AppHandle,
     account: Option<String>,
     include_shared_with_me: bool,
+    by: StartedBy,
 ) -> Result<usize> {
     run_cloud_sync(
         app,
@@ -2549,13 +2561,18 @@ pub(crate) async fn drive_sync_core(
             include_shared_with_me,
         },
         account,
+        by,
     )
     .await
 }
 
 /// The sync engine behind [`crate::commands::sync_onedrive`] / [`crate::commands::resume_onedrive_sync`].
-pub(crate) async fn onedrive_sync_core(app: &AppHandle, account: Option<String>) -> Result<usize> {
-    run_cloud_sync(app, OneDriveDriver, account).await
+pub(crate) async fn onedrive_sync_core(
+    app: &AppHandle,
+    account: Option<String>,
+    by: StartedBy,
+) -> Result<usize> {
+    run_cloud_sync(app, OneDriveDriver, account, by).await
 }
 
 #[cfg(test)]

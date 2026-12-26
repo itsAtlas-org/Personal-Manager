@@ -349,7 +349,9 @@ function MilestoneRow({
                 });
               }}
               ariaLabel="Milestone deadline"
-              wrapperClassName="min-w-0 flex-1"
+              // The basis is room for a whole DD-MM-YYYY (in rem, so it follows the text size):
+              // where it and the progress don't both fit, the progress wraps below.
+              wrapperClassName="min-w-0 flex-1 basis-24"
               className={`h-7 px-1.5 text-xs ${met ? "line-through" : ""}`}
             />
           )}
@@ -359,7 +361,7 @@ function MilestoneRow({
             aria-label="Milestone progress"
             title="How far along this milestone is"
             onChange={(e) => chooseStatus(e.target.value as MilestoneStatus)}
-            className="shrink-0"
+            className="max-w-full shrink-0"
           >
             {MILESTONE_STATUSES.map((s) => (
               <option key={s.value} value={s.value}>

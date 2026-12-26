@@ -341,9 +341,19 @@ pub struct CloudSyncState {
     /// `queued` would leave that row blank and reproduce the very bug this fixes.
     pub queued: Vec<String>,
     pub queued_all: bool,
-    /// The most recent finished sync's report (counts + the not-indexed list), so a user returning to
-    /// Settings after a sync has completed still sees the result. Cleared when a new sync starts.
+    /// The report on show: the last finished sync's counts and not-indexed list, so a user returning
+    /// to Settings after it still sees the result. Which runs replace it is
+    /// [`connector_sync::settle_report`]'s rule.
     pub last_report: Option<cloud_sync::CloudSyncReport>,
+    /// The running run's totals, across its passes.
+    #[serde(skip)]
+    pub run_report: Option<cloud_sync::CloudSyncReport>,
+    /// Whether a person asked for anything this run covers ([`connector_sync::StartedBy`]).
+    #[serde(skip)]
+    pub by_person: bool,
+    /// What the run's terminal event says, set as it ends; `None` = leave what is on screen.
+    #[serde(skip)]
+    pub announce: Option<cloud_sync::CloudSyncReport>,
     /// Whether a Stop has been requested for the pass that is running. **Derived at snapshot time from
     /// the connector's cancel flag, never stored here** — the flag is the one owner of that fact, so the
     /// two cannot drift.
@@ -381,8 +391,14 @@ pub struct LocalFolderSyncState {
     /// badging every row — a per-row "Queued" would narrate machine-initiated work as the user's.
     pub queued: Vec<String>,
     pub queued_all: bool,
-    /// The most recent finished sync's report, so a user returning after a sync still sees the result.
+    /// The report on show — see [`CloudSyncState::last_report`].
     pub last_report: Option<localfolder::LocalSyncReport>,
+    #[serde(skip)]
+    pub run_report: Option<localfolder::LocalSyncReport>,
+    #[serde(skip)]
+    pub by_person: bool,
+    #[serde(skip)]
+    pub announce: Option<localfolder::LocalSyncReport>,
     /// Whether a Stop has been requested for the running pass — derived at snapshot time from
     /// `local_sync_cancel`, never stored. See [`CloudSyncState::stopping`].
     pub stopping: bool,
@@ -521,8 +537,17 @@ impl connector_sync::SyncSlot for CloudSyncState {
             running: true,
             started_at_ms: Some(epoch_ms()),
             account: target,
+            last_report: self.last_report.take(),
             ..Default::default()
         };
+    }
+    fn asked_for(&mut self) {
+        self.by_person = true;
+    }
+    fn end_run(&mut self) {
+        let by = connector_sync::StartedBy::from_person(self.by_person);
+        let run = self.run_report.take();
+        self.announce = connector_sync::settle_report(by, run, &mut self.last_report);
     }
 }
 
@@ -547,8 +572,17 @@ impl connector_sync::SyncSlot for LocalFolderSyncState {
             running: true,
             started_at_ms: Some(epoch_ms()),
             folder: target,
+            last_report: self.last_report.take(),
             ..Default::default()
         };
+    }
+    fn asked_for(&mut self) {
+        self.by_person = true;
+    }
+    fn end_run(&mut self) {
+        let by = connector_sync::StartedBy::from_person(self.by_person);
+        let run = self.run_report.take();
+        self.announce = connector_sync::settle_report(by, run, &mut self.last_report);
     }
 }
 

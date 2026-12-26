@@ -549,10 +549,11 @@ export function ProjectView({
 
   const milestonesPanel = (
     <div className="px-4 pb-3 pt-3" data-help="project-milestones">
-      <div className="flex items-center justify-between gap-2">
+      {/* Wraps, so a narrow panel puts the sort buttons under the heading, not past its edge. */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono text-xs uppercase tracking-wide text-ink4">Milestones</span>
         {showMeta && milestones.length > 1 && (
-          <div className="flex items-center gap-2 text-[0.625rem] text-ink4">
+          <div className="flex flex-wrap items-center gap-2 text-[0.625rem] text-ink4">
             {msVisibility.controlShown && (
               <label
                 className="flex cursor-pointer items-center gap-1"
