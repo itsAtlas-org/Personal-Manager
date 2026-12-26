@@ -12,6 +12,7 @@
 
 mod archivist;
 mod assistant;
+mod backup_folder;
 mod backups;
 mod calendar_edit;
 mod calendar_repeat;
@@ -46,6 +47,7 @@ mod windows;
 
 pub use archivist::*;
 pub use assistant::*;
+pub use backup_folder::*;
 pub use backups::*;
 pub use calendar_edit::*;
 pub use calendar_repeat::*;

@@ -3,7 +3,8 @@
 
 //! Asking a folder the person chose, without waiting for it for ever. It can be on a network share that
 //! doesn't answer any more, and then a look at it never comes back: no call of the system's can be told to
-//! give up. So each is made on a thread of its own, and whoever asked goes on without it.
+//! give up. So each is made on a thread of its own, and whoever asked goes on without it. For the folders of
+//! map areas (`map_data::shelf`) and the one backups go to (`backup::folder`).
 //!
 //! Such a share must not collect a thread each time it is asked, and the window asks every second while an
 //! area comes in. So once a look has been out for longer than somebody would wait, they get their "no answer"
@@ -73,7 +74,7 @@ impl Looks {
         let (tell, told) = mpsc::channel();
         // Where no thread can be started, `look` goes with the closure.
         let started = std::thread::Builder::new()
-            .name("map-folder".into())
+            .name("folder-look".into())
             .spawn(move || {
                 let found = work();
                 // Before the answer: whoever gets it may ask again straight away.

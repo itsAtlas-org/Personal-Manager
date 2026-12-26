@@ -762,13 +762,17 @@ fn leave(state: &AppState, until: Instant) {
 
 /// A backup, an export or a restore was told to stop when PM began to exit ([`AppState::backup_cancel`]).
 /// Until `until` it gets the moment it takes to remove what it was writing, which for a file the person chose
-/// a place for nobody else would do. Not one that is being sent or fetched: that can't always be stopped, and
-/// what it leaves in PM's own folder goes at the next launch.
+/// a place for nobody else would do. So it is for the copy of a backup in the person's own folder. Not for one
+/// that is being sent or fetched: that can't always be stopped, and what it leaves in PM's own folder goes at
+/// the next launch.
 fn let_a_stopped_backup_finish(state: &AppState, until: Instant) {
     use crate::backup::BackupPhase::{Download, Upload};
     let on_its_way = || {
         let run = state.backup_state.lock();
-        run.is_ok_and(|run| matches!(run.phase, Some(Upload | Download)))
+        run.is_ok_and(|run| match run.phase {
+            Some(Upload) => !run.into_folder,
+            phase => phase == Some(Download),
+        })
     };
     while state.backup_busy.load(Ordering::SeqCst) && !on_its_way() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(20));
@@ -2042,7 +2046,7 @@ mod tests {
     }
 
     /// PM's exit gives a backup that it told to stop the moment to clear up, and no more than that. One that
-    /// is being sent can't be stopped, so it isn't waited for.
+    /// is being sent can't be stopped, so it isn't waited for, and one that is being copied to a folder can.
     #[test]
     fn closing_pm_waits_for_a_stopped_backup() {
         use crate::backup::BackupPhase;
@@ -2073,6 +2077,16 @@ mod tests {
         assert!(waited(&state, short) >= short);
         state.backup_state.lock().unwrap().phase = Some(BackupPhase::Upload);
         assert!(waited(&state, long) < long / 2);
+        state.backup_state.lock().unwrap().into_folder = true;
+        assert!(waited(&state, short) >= short);
+        state.backup_state.lock().unwrap().phase = Some(BackupPhase::Download);
+        assert!(waited(&state, long) < long / 2);
+        // Each place says which it is before its upload begins.
+        let run = include_str!("commands/backups.rs");
+        let run = &run[run.find("async fn run_backup(").unwrap()..];
+        let said = run.find(".into_folder = dest.kind() == \"folder\";");
+        let begins = run.find("phase: BackupPhase::Upload,");
+        assert!(said.is_some() && said < begins);
     }
 
     fn a_tick_that_was_late(state: &AppState, root: &Path) {

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Encrypted portable backups (`.pmbackup`) and every destination they reach: local disk,
-//! Proton Drive and Google Drive, plus restore/adopt and the schedule.
+//! Proton Drive and Google Drive, plus restore/adopt and the schedule. The folder or USB drive is in
+//! `backup_folder`.
 
 use rusqlite::Connection;
 use serde::Serialize;
@@ -10,9 +11,9 @@ use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::backup::adopt_mods::{self, RestoredMod};
+use crate::backup::destination::{asked_to_stop, BackupDestination, Unsent};
 use crate::backup::{
-    self, destination::BackupDestination, BackupEvent, BackupKind, BackupPhase, BackupReport,
-    RetentionOutcome,
+    self, schedule::Clock, BackupEvent, BackupKind, BackupPhase, BackupReport, RetentionOutcome,
 };
 use crate::blocking::{spawn_blocking_join, spawn_blocking_result};
 use crate::error::{Error, Result};
@@ -752,17 +753,31 @@ pub struct BackupSchedule {
     /// sibling keeps succeeding — the silent-staleness the shared stamp hid.
     pub proton_last_backup_at: Option<String>,
     pub gdrive_last_backup_at: Option<String>,
+    /// The folder backups go to on this computer, or null when none was chosen, and whether scheduled runs
+    /// use it. From this computer's own file, not the store (`backup::folder_choice`).
+    pub folder: Option<String>,
+    pub folder_enabled: bool,
+    pub folder_last_backup_at: Option<String>,
 }
 
 /// Read the current automatic-backup schedule (cadence + retention + opt-in state + last run +
 /// per-destination enable flags).
 #[tauri::command]
-pub fn get_backup_schedule(state: State<'_, AppState>) -> Result<BackupSchedule> {
+pub fn get_backup_schedule(app: AppHandle, state: State<'_, AppState>) -> Result<BackupSchedule> {
+    use crate::backup::missed::Moment;
     use crate::backup::schedule::{
-        setting_bool, BACKUP_FREQUENCY_KEY, BACKUP_GDRIVE_ACCOUNT_KEY, BACKUP_GDRIVE_ENABLED_KEY,
-        BACKUP_PROTON_ENABLED_KEY, BACKUP_RETENTION_KEY, DEFAULT_RETENTION_N, LAST_BACKUP_AT_KEY,
+        last_backup_at_key, setting_bool, BACKUP_FREQUENCY_KEY, BACKUP_GDRIVE_ACCOUNT_KEY,
+        BACKUP_GDRIVE_ENABLED_KEY, BACKUP_PROTON_ENABLED_KEY, BACKUP_RETENTION_KEY,
+        DEFAULT_RETENTION_N, LAST_BACKUP_AT_KEY,
     };
+    let folder = super::backup_folder::chosen(&app, &state)?;
     let conn = state.conn()?;
+    let last_of = |key: &str| crate::db::get_setting(&conn, key);
+    let folder_last = folder.as_ref().and_then(|choice| choice.last_backup_at);
+    let folder_last_backup_at = folder_last.map(String::from);
+    // A folder that got one without the clouds leaves the shared clock alone, and still had the last backup.
+    let shared = crate::db::get_setting_time(&conn, LAST_BACKUP_AT_KEY).map(Moment);
+    let caught_up = folder_last > shared;
     Ok(BackupSchedule {
         frequency: crate::db::get_setting(&conn, BACKUP_FREQUENCY_KEY)?
             .unwrap_or_else(|| "off".into()),
@@ -770,34 +785,39 @@ pub fn get_backup_schedule(state: State<'_, AppState>) -> Result<BackupSchedule>
             .and_then(|s| s.parse::<u32>().ok())
             .unwrap_or(DEFAULT_RETENTION_N),
         passphrase_stored: secrets::get_backup_passphrase()?.is_some(),
-        last_backup_at: crate::db::get_setting(&conn, LAST_BACKUP_AT_KEY)?,
+        last_backup_at: if caught_up {
+            folder_last_backup_at.clone()
+        } else {
+            last_of(LAST_BACKUP_AT_KEY)?
+        },
         proton_enabled: setting_bool(&conn, BACKUP_PROTON_ENABLED_KEY, true),
         gdrive_enabled: setting_bool(&conn, BACKUP_GDRIVE_ENABLED_KEY, false),
         gdrive_account: crate::db::get_setting(&conn, BACKUP_GDRIVE_ACCOUNT_KEY)?
             .filter(|s| !s.is_empty()),
-        proton_last_backup_at: crate::db::get_setting(
-            &conn,
-            &crate::backup::schedule::last_backup_at_key("proton"),
-        )?,
-        gdrive_last_backup_at: crate::db::get_setting(
-            &conn,
-            &crate::backup::schedule::last_backup_at_key("gdrive"),
-        )?,
+        proton_last_backup_at: last_of(&last_backup_at_key("proton"))?,
+        gdrive_last_backup_at: last_of(&last_backup_at_key("gdrive"))?,
+        folder_last_backup_at,
+        folder_enabled: folder.as_ref().is_some_and(|choice| choice.enabled),
+        folder: folder.map(|choice| choice.folder.to_string_lossy().into_owned()),
     })
 }
 
 /// What the last automatic backup didn't reach, if that still stands ([`crate::backup::missed`]).
 #[tauri::command]
 pub fn backup_missed(
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Option<crate::backup::missed::MissedNote>> {
-    crate::backup::missed::current(&*state.conn()?)
+    let folder = super::backup_folder::chosen(&app, &state)?;
+    crate::backup::missed::current(&*state.conn()?, folder.as_ref())
 }
 
 /// Put that note away. A later run that misses something writes a new one.
 #[tauri::command]
-pub fn dismiss_backup_missed(state: State<'_, AppState>) -> Result<()> {
-    crate::backup::missed::dismiss(&*state.conn()?)
+pub fn dismiss_backup_missed(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    crate::backup::missed::dismiss(&*state.conn()?)?;
+    super::backup_folder::change_the_chosen(&app, &state, |choice| choice.missed.dismiss())
+        .map(drop)
 }
 
 /// Set the automatic-backup cadence + retention. A non-`off` cadence requires a stored passphrase
@@ -906,9 +926,10 @@ pub async fn list_proton_backups(
 /// Shared core: pack ONE `.pmbackup` of the open vault ([`make_archive`]) and push
 /// the same blob to every destination in `targets`, emitting the detached `backup://progress`
 /// events. `retention` (when `Some(n)`) trims each destination to keep-last-N after its upload.
-/// Reused by the manual `backup_to_proton` / `backup_to_gdrive` commands (one target, no retention)
-/// and the scheduler ([`crate::backup::schedule`], the enabled set + retention). Single-flight via
-/// the `backup_busy` guard.
+/// Reused by the manual `backup_to_proton` / `backup_to_gdrive` / `backup_to_folder` commands (one
+/// target, no retention) and the scheduler ([`crate::backup::schedule`], the enabled set + retention).
+/// Single-flight via the `backup_busy` guard. `clock` says whether it counts as the vault's backup of this
+/// interval. What it says in the log never has the path of the person's folder.
 ///
 /// For a SINGLE target this is byte-for-byte the prior single-destination behavior: the Upload
 /// phase brackets `0.0 → 1.0`, `last_backup_at` is stamped on success, a failure emits `Failed`.
@@ -920,13 +941,14 @@ pub(crate) async fn run_backup(
     passphrase: String,
     targets: Vec<BackupDestination>,
     retention: Option<u32>,
-) -> Result<String> {
+    clock: Clock,
+) -> std::result::Result<String, Unsent> {
     // I-03: wipe the passphrase plaintext on return. This is the shared multi-destination path — the
     // scheduler reaches it by cloning the passphrase out of its keychain `Secret` (schedule.rs), so
     // that transient copy is owned (and zeroized) here rather than lingering on the stack.
     let passphrase = zeroize::Zeroizing::new(passphrase);
     if targets.is_empty() {
-        return Err(Error::Other("no backup destination selected".into()));
+        return Err(Error::Other("no backup destination selected".into()).into());
     }
     // `app` is borrowed (not owned) so the `State` we derive from it borrows *through* the
     // reference — holding it across the `.await` below is fine, whereas an owned `app` would make
@@ -954,6 +976,8 @@ pub(crate) async fn run_backup(
     let mut any_ok = false;
     let mut succeeded: Vec<&'static str> = Vec::new();
     let mut failures: Vec<String> = Vec::new();
+    // The same for the log.
+    let mut logged: Vec<String> = Vec::new();
     // Kept apart from `failures` deliberately: retention trouble happens INSIDE the per-destination
     // success arm, so it can never mean "this destination failed". Conflating them is what made a
     // clean backup report a failure.
@@ -965,6 +989,11 @@ pub(crate) async fn run_backup(
         if state.backup_cancel.load(Ordering::SeqCst) {
             break;
         }
+        state
+            .backup_state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .into_folder = dest.kind() == "folder";
         emit_backup_progress(
             app,
             BackupEvent::Phase {
@@ -994,15 +1023,16 @@ pub(crate) async fn run_backup(
                     // described something that never happened. They get their own field now:
                     // `over_limit` marks the count fact, which a later listing can heal, apart
                     // from a trim that errored, which it cannot.
-                    match dest.apply_retention(keep_n as usize, &prefix).await {
+                    let trim = dest.apply_retention(keep_n as usize, &prefix, asked_to_stop(app));
+                    match trim.await {
                         Ok(o) if o.skipped > 0 => {
                             retention_notes.push(crate::backup::RetentionNote {
                                 kind: dest.kind().to_string(),
-                                message: format!(
+                                message: as_sentence(format!(
                                     "{}: {}",
                                     dest.label(),
-                                    retention_refusal_message(o.skipped)
-                                ),
+                                    retention_refusal_message(dest.kind(), o.skipped)
+                                )),
                                 over_limit: true,
                             });
                         }
@@ -1016,7 +1046,10 @@ pub(crate) async fn run_backup(
                         Ok(_) => {}
                         Err(e) => retention_notes.push(crate::backup::RetentionNote {
                             kind: dest.kind().to_string(),
-                            message: format!("{}: trimming old backups failed: {e}", dest.label()),
+                            message: as_sentence(format!(
+                                "{}: trimming old backups failed: {e}",
+                                dest.label()
+                            )),
                             // A transport failure, not a count fact — a fresh listing showing the
                             // destination under its limit says nothing about whether the trim
                             // would work now, so this must never be auto-suppressed.
@@ -1025,15 +1058,26 @@ pub(crate) async fn run_backup(
                     }
                 }
             }
-            Err(e) => failures.push(format!("{}: {e}", dest.label())),
+            Err(e) => {
+                failures.push(format!("{}: {}", dest.label(), e.shown));
+                logged.push(format!("{}: {}", dest.kind(), e.logged));
+            }
         }
     }
     drop(made);
 
     if any_ok {
-        note_last_backup(&state, &vault_id, &now.to_rfc3339(), &succeeded);
-        if !failures.is_empty() {
-            eprintln!("backup: some destinations failed: {}", failures.join("; "));
+        note_last_backup(&state, &vault_id, &now.to_rfc3339(), &succeeded, clock);
+        for dest in &targets {
+            if let (BackupDestination::Folder { place }, true) =
+                (dest, succeeded.contains(&"folder"))
+            {
+                let _ = paths::data_dir(app)
+                    .map(|dir| note_last_in_folder(&dir, &vault_id, place, now));
+            }
+        }
+        if !logged.is_empty() {
+            eprintln!("backup: some destinations failed: {}", logged.join("; "));
         }
         emit_backup_progress(
             app,
@@ -1058,7 +1102,7 @@ pub(crate) async fn run_backup(
         } else if failures.is_empty() {
             "Backup failed.".to_string()
         } else {
-            failures.join("; ")
+            as_sentence(failures.join("; "))
         };
         emit_backup_progress(
             app,
@@ -1066,7 +1110,23 @@ pub(crate) async fn run_backup(
                 message: msg.clone(),
             },
         );
-        Err(Error::Other(msg))
+        Err(Unsent {
+            logged: if logged.is_empty() {
+                msg.clone()
+            } else {
+                logged.join("; ")
+            },
+            shown: Error::Other(msg),
+        })
+    }
+}
+
+/// `words` that begin with a destination's name, which for a folder is no name of its own.
+fn as_sentence(words: String) -> String {
+    let mut letters = words.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => words,
     }
 }
 
@@ -1074,22 +1134,45 @@ pub(crate) async fn run_backup(
 /// manual backup "counts") and Settings reflects it. Best-effort — a vault that locked
 /// during the upload just leaves the stamp for next time, and one that another vault was opened over is
 /// left alone too: nobody waits for an upload, and the stamp would have that vault's own backup be late.
-fn note_last_backup(state: &AppState, vault_id: &str, stamp: &str, succeeded: &[&str]) {
+/// The folder's own stamp isn't in the store ([`note_last_in_folder`]).
+fn note_last_backup(
+    state: &AppState,
+    vault_id: &str,
+    stamp: &str,
+    succeeded: &[&str],
+    clock: Clock,
+) {
     let Ok(conn) = state.conn_of(vault_id) else {
         return;
     };
-    let _ = crate::db::set_setting(&conn, crate::backup::schedule::LAST_BACKUP_AT_KEY, stamp);
+    if clock.moves(succeeded) {
+        let _ = crate::db::set_setting(&conn, crate::backup::schedule::LAST_BACKUP_AT_KEY, stamp);
+    }
     // F-22: also stamp each destination that succeeded THIS run under its own key, so a sibling
     // that persistently fails goes visibly stale instead of hiding behind the shared stamp above.
-    for kind in succeeded {
+    for kind in succeeded.iter().filter(|kind| **kind != "folder") {
         let key = crate::backup::schedule::last_backup_at_key(kind);
         let _ = crate::db::set_setting(&conn, &key, stamp);
     }
 }
 
-/// Build a single backup destination from its stable kind ("proton" | "gdrive") — the same keys
+/// Stamp a backup of the vault `vault_id` that reached the folder at `place`, beside that folder in this
+/// computer's own file: on another computer the vault's backups go somewhere else. Another folder that was
+/// chosen meanwhile hasn't had it. Best-effort as well.
+fn note_last_in_folder(
+    dir: &std::path::Path,
+    vault_id: &str,
+    place: &backup::folder::Place,
+    now: chrono::DateTime<chrono::Utc>,
+) {
+    let _ = backup::folder_choice::update(dir, vault_id, place, |choice| {
+        choice.last_backup_at = Some(backup::missed::Moment(now));
+    });
+}
+
+/// Build a single backup destination from its stable kind ("proton" | "gdrive" | "folder") — the same keys
 /// `BackupDestination::kind()` reports. Proton needs the located CLI; Google Drive needs the backup
-/// account's token key. Shared by the per-destination "Back up now" + reconciliation commands.
+/// account's token key; a folder has to be chosen. Shared by the per-destination "Back up now" + reconciliation commands.
 fn backup_destination_for(
     kind: &str,
     state: &AppState,
@@ -1102,6 +1185,7 @@ fn backup_destination_for(
         "gdrive" => Ok(BackupDestination::GoogleDrive {
             token_key: gdrive_backup_token_key(app)?,
         }),
+        "folder" => super::backup_folder::destination(app, state),
         other => Err(Error::Other(format!("unknown backup destination: {other}"))),
     }
 }
@@ -1124,10 +1208,15 @@ fn backup_retention_n(state: &AppState) -> Result<u32> {
         .unwrap_or(DEFAULT_RETENTION_N))
 }
 
+/// [`Clock::by_hand`] for a backup of the open vault.
+pub(super) fn clock_by_hand(state: &AppState, kind: &str) -> Result<Clock> {
+    Ok(Clock::by_hand(kind, &*state.conn()?))
+}
+
 /// Back up this vault to ONE already-connected destination now, using the STORED passphrase and
 /// pruning to keep-last-N (like a scheduled run). `destination` is the stable kind ("proton" |
-/// "gdrive"). Distinct from `backup_to_proton`/`backup_to_gdrive` (typed passphrase, no prune) — this
-/// is the connected-panel "Back up now" that only appears once a passphrase is remembered.
+/// "gdrive" | "folder"). Distinct from `backup_to_proton`/`backup_to_gdrive`/`backup_to_folder` (typed
+/// passphrase, no prune) — this is the connected-panel "Back up now" that only appears once a passphrase is remembered.
 #[tauri::command]
 pub async fn backup_now(app: AppHandle, destination: String) -> Result<()> {
     let pass = secrets::get_backup_passphrase()?.ok_or_else(|| {
@@ -1135,21 +1224,24 @@ pub async fn backup_now(app: AppHandle, destination: String) -> Result<()> {
     })?;
     // Build the destination + read retention under a short-lived state guard, dropped before the
     // long `run_backup` await so nothing non-Send is held across it.
-    let (dest, retention_n) = {
+    let (dest, retention_n, clock) = {
         let state = app.state::<AppState>();
         (
             backup_destination_for(&destination, &state, &app)?,
             backup_retention_n(&state)?,
+            clock_by_hand(&state, &destination)?,
         )
     };
+    dest.ready().await?;
     run_backup(
         &app,
         pass.expose().to_string(),
         vec![dest],
         Some(retention_n),
+        clock,
     )
-    .await
-    .map(|_| ())
+    .await?;
+    Ok(())
 }
 
 /// This vault's backup archive-name prefix (`pm-backup-<vaultId>-`), so the UI can tell THIS vault's
@@ -1161,20 +1253,25 @@ pub fn backup_archive_prefix(app: AppHandle) -> Result<String> {
     current_vault_prefix(&app)
 }
 
-/// What to tell the user when a destination refused PM write access to `n` of the archives it chose
-/// to trim. Kept as one function so the scheduled path and the manual button say the same thing.
-fn retention_refusal_message(n: usize) -> String {
+/// What to tell the user when the destination `kind` refused PM write access to `n` of the archives it chose
+/// to trim. The manual button says the same on the page (`prunedNote` in `src/lib/backup.ts`).
+fn retention_refusal_message(kind: &str, n: usize) -> String {
+    let (s, it) = if n == 1 { ("", "it") } else { ("s", "them") };
+    if kind == "folder" {
+        return format!(
+            "PM couldn't delete {n} older backup{s}. Another program may have {it} open, or PM isn't allowed \
+             to delete there. Delete {it} yourself if you want the space back."
+        );
+    }
     format!(
         "PM can only remove backups it uploaded with the current Google sign-in. \
-         {n} older archive{} left in place — delete {} in Google Drive if you want the space back.",
-        if n == 1 { "" } else { "s" },
-        if n == 1 { "it" } else { "them" },
+         {n} older archive{s} left in place — delete {it} in Google Drive if you want the space back."
     )
 }
 
 /// Prune this vault's backups at a destination to keep-last-N now — the reconciliation banner's
-/// "delete oldest" action. Recoverable (Proton Trash / Drive trash), never a hard delete; only this
-/// vault's archives (by prefix) are considered.
+/// "delete oldest" action. In the clouds recoverable (Proton Trash / Drive trash), never a hard delete; in a
+/// folder they are gone. Only this vault's archives (by prefix) are considered.
 ///
 /// Returns the full outcome rather than a bare count: a Google Drive destination can refuse PM write
 /// access to an archive it can nevertheless see and list, and "trimmed 0" alone is indistinguishable
@@ -1189,7 +1286,9 @@ pub async fn prune_own_backups(app: AppHandle, destination: String) -> Result<Re
             backup_retention_n(&state)?,
         )
     };
-    dest.apply_retention(keep_n as usize, &prefix).await
+    // It is no run, so there is no Stop for it, and one that was pressed before isn't meant.
+    dest.apply_retention(keep_n as usize, &prefix, || false)
+        .await
 }
 
 /// Create an encrypted archive and push it to Proton Drive. Same portable format as a local
@@ -1211,9 +1310,10 @@ pub async fn backup_to_proton(
         passphrase,
         vec![BackupDestination::Proton { cli }],
         None,
+        Clock::Moves,
     )
-    .await
-    .map(|_| ())
+    .await?;
+    Ok(())
 }
 
 /// Download an archive from Proton Drive and restore it into a fresh, validated folder (the
@@ -1635,9 +1735,10 @@ pub async fn backup_to_gdrive(app: AppHandle, passphrase: String) -> Result<()> 
         passphrase,
         vec![BackupDestination::GoogleDrive { token_key }],
         None,
+        Clock::Moves,
     )
-    .await
-    .map(|_| ())
+    .await?;
+    Ok(())
 }
 
 /// Download an archive from Google Drive (by name) and restore it into a fresh, validated folder
@@ -1807,20 +1908,143 @@ mod tests {
         let state = AppState::for_tests(dir.path(), &"00".repeat(32));
         let read = |key: &str| crate::db::get_setting(&state.conn().unwrap(), key).unwrap();
         let keys = [LAST_BACKUP_AT_KEY.to_string(), last_backup_at_key("proton")];
+        let note = |vault: &str, day: &str| {
+            let stamp = format!("2026-12-{day}T00:00:00Z");
+            note_last_backup(&state, vault, &stamp, &["proton"], Clock::Moves);
+        };
 
-        note_last_backup(&state, "another vault", "2026-12-24T00:00:00Z", &["proton"]);
+        note("another vault", "24");
         assert!(state.conn_of("another vault").is_err());
         assert!(keys.iter().all(|key| read(key).is_none()));
 
         let vault_id = state.active_vault_id().unwrap();
-        note_last_backup(&state, &vault_id, "2026-12-24T00:00:00Z", &["proton"]);
+        note(&vault_id, "24");
         for key in &keys {
             assert_eq!(read(key).as_deref(), Some("2026-12-24T00:00:00Z"), "{key}");
         }
         assert_eq!(read(&last_backup_at_key("gdrive")), None);
         // A vault that is locked by then is nobody's to write to.
         drop(state.take_conn().unwrap());
-        note_last_backup(&state, &vault_id, "2026-12-25T00:00:00Z", &["proton"]);
+        note(&vault_id, "25");
+    }
+
+    /// A folder that catches up isn't the vault's backup of this interval, and nor is one that only the folder
+    /// got: the clouds are due when they were. And its own stamp isn't the store's to keep.
+    #[test]
+    fn a_backup_only_the_folder_got_leaves_the_shared_clock_and_the_store_alone() {
+        use crate::backup::schedule::{last_backup_at_key, LAST_BACKUP_AT_KEY};
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        let read = |key: &str| crate::db::get_setting(&state.conn().unwrap(), key).unwrap();
+        let vault_id = state.active_vault_id().unwrap();
+        let (first, then) = ("2026-12-24T00:00:00Z", "2026-12-26T00:00:00Z");
+        note_last_backup(&state, &vault_id, first, &["gdrive"], Clock::Moves);
+        for clock in [Clock::Stays, Clock::MovesWithACloud] {
+            note_last_backup(&state, &vault_id, then, &["folder"], clock);
+            assert_eq!(read(LAST_BACKUP_AT_KEY).as_deref(), Some(first));
+        }
+        assert_eq!(read(&last_backup_at_key("gdrive")).as_deref(), Some(first));
+        assert_eq!(read(&last_backup_at_key("folder")), None);
+        let both = ["gdrive", "folder"];
+        note_last_backup(&state, &vault_id, then, &both, Clock::MovesWithACloud);
+        assert_eq!(read(LAST_BACKUP_AT_KEY).as_deref(), Some(then));
+        assert_eq!(read(&last_backup_at_key("folder")), None);
+    }
+
+    /// "Back up now" to the folder isn't the clouds' backup either, so PM goes on trying them. With no cloud
+    /// ticked there is nobody to try, and to a cloud it counts for all of them.
+    #[test]
+    fn a_backup_by_hand_to_the_folder_alone_leaves_the_clouds_due() {
+        use crate::backup::schedule::LAST_BACKUP_AT_KEY;
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        let vault_id = state.active_vault_id().unwrap();
+        let by_hand = |kind: &str, day: &str| {
+            let stamp = format!("2026-12-{day}T00:00:00Z");
+            let clock = clock_by_hand(&state, kind).unwrap();
+            note_last_backup(&state, &vault_id, &stamp, &[kind], clock);
+            let shared = crate::db::get_setting(&state.conn().unwrap(), LAST_BACKUP_AT_KEY);
+            shared.unwrap().is_some_and(|at| at == stamp)
+        };
+        let tick = |proton, gdrive| {
+            apply_destinations(&state.conn().unwrap(), proton, gdrive, |_| Ok(true)).unwrap();
+        };
+        assert!(
+            !by_hand("folder", "01"),
+            "Proton Drive is ticked from the start"
+        );
+        for (proton, gdrive) in [(true, false), (false, true), (true, true)] {
+            tick(proton, gdrive);
+            assert!(!by_hand("folder", "02"), "{proton} {gdrive}");
+        }
+        assert!(by_hand("gdrive", "03") && by_hand("proton", "04"));
+        tick(false, false);
+        assert!(by_hand("folder", "05"));
+
+        // The commands need the app, so this is by their text: both ways to the folder ask it.
+        let body = |source: &'static str, name: &str| {
+            let body = &source[source.find(name).unwrap()..];
+            &body[..body.find("\n}\n").unwrap()]
+        };
+        let now = body(include_str!("backups.rs"), "async fn backup_now(");
+        assert!(now.contains("clock_by_hand(&state, &destination)"));
+        let typed = body(
+            include_str!("backup_folder.rs"),
+            "async fn backup_to_folder(",
+        );
+        assert!(typed.contains("clock_by_hand(&state, dest.kind())"));
+        assert!(!now.contains("Clock::Moves") && !typed.contains("Clock::Moves"));
+    }
+
+    /// The folder can be changed while a backup is on its way to the one before.
+    #[test]
+    fn a_folders_last_backup_is_noted_only_for_the_folder_it_went_to() {
+        use crate::backup::{folder::Place, folder_choice};
+        let dir = tempfile::tempdir().unwrap();
+        let place = |name: &str, id: &str| Place {
+            folder: dir.path().join(name),
+            id: id.repeat(32),
+        };
+        let now = "2026-12-24T00:00:00Z".parse().unwrap();
+        let last = |vault: &str| {
+            let choices = folder_choice::read(dir.path());
+            choices.of(vault).unwrap().last_backup_at.map(|at| at.0)
+        };
+        let went_to = place("usb", "a");
+        // The same path with another drive in it is another folder too.
+        for since in [place("other", "a"), place("usb", "b")] {
+            folder_choice::choose(dir.path(), "one", since).unwrap();
+            note_last_in_folder(dir.path(), "one", &went_to, now);
+            assert_eq!(last("one"), None);
+        }
+        folder_choice::choose(dir.path(), "one", went_to.clone()).unwrap();
+        folder_choice::choose(dir.path(), "two", went_to.clone()).unwrap();
+        note_last_in_folder(dir.path(), "one", &went_to, now);
+        assert_eq!((last("one"), last("two")), (Some(now), None));
+        // Chosen again it is the same one, and another has had none.
+        folder_choice::choose(dir.path(), "one", went_to.clone()).unwrap();
+        assert_eq!(last("one"), Some(now));
+        folder_choice::choose(dir.path(), "one", place("other", "c")).unwrap();
+        assert_eq!(last("one"), None);
+        // Nobody's any more: nothing is written down for it.
+        folder_choice::stop(dir.path(), "one").unwrap();
+        note_last_in_folder(dir.path(), "one", &went_to, now);
+        assert!(folder_choice::read(dir.path()).of("one").is_none());
+    }
+
+    /// Nothing of Google's or of a trash is said about a folder, where what is deleted is gone.
+    #[test]
+    fn what_couldnt_be_trimmed_is_said_in_words_of_its_own_place() {
+        let folder = retention_refusal_message("folder", 2);
+        assert!(folder.contains("2 older backups") && folder.contains("Delete them yourself"));
+        assert!(!folder.contains("Google") && !folder.contains("rash"));
+        assert!(retention_refusal_message("folder", 1).contains("1 older backup."));
+        assert!(retention_refusal_message("gdrive", 1).contains("Google sign-in"));
+        assert_eq!(
+            as_sentence("your backup folder: x".into()),
+            "Your backup folder: x"
+        );
+        assert_eq!(as_sentence(String::new()), "");
     }
 
     /// A backup or an export asked for during a Rebuild is refused before it begins, in the words that end one
@@ -2128,6 +2352,15 @@ mod tests {
         }
     }
 
+    /// A folder's backup is asked for before the vault is packed for it, by "Back up now" too.
+    #[test]
+    fn a_folder_that_isnt_there_is_said_before_the_pack() {
+        let now = body_of(include_str!("backups.rs"), "backup_now(");
+        assert!(now.find("dest.ready().await?;").unwrap() < now.find("run_backup(").unwrap());
+        let typed = body_of(include_str!("backup_folder.rs"), "backup_to_folder(");
+        assert!(typed.find("dest.ready().await?;").unwrap() < typed.find("run_backup(").unwrap());
+    }
+
     #[test]
     fn a_cloud_restore_that_fails_or_is_cancelled_leaves_no_archive_behind() {
         // The commands return early (`?`) when the download fails or is cancelled; the guard drop is
@@ -2182,6 +2415,7 @@ mod tests {
             "commands/vaults.rs",
             "backup/restore.rs",
             "backup/pack.rs",
+            "backup/folder.rs",
             "backup/destination.rs",
             "backup/strip.rs",
         ] {

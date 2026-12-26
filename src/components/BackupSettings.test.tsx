@@ -35,13 +35,29 @@ const protonStatus = vi.fn();
 const scorePassphrase = vi.fn();
 const setBackupSchedule = vi.fn();
 const setBackupDestinations = vi.fn();
+const backupFolderStatus = vi.fn();
+const chooseBackupFolder = vi.fn();
+const forgetBackupFolder = vi.fn();
+const listFolderBackups = vi.fn();
+const backupNow = vi.fn();
+const backupToFolder = vi.fn();
+const pruneOwnBackups = vi.fn();
+const restoreFromFolder = vi.fn();
+const setBackupFolderEnabled = vi.fn();
 
 vi.mock("../lib/ipc", () => ({
+  backupFolderStatus: () => backupFolderStatus(),
+  chooseBackupFolder: () => chooseBackupFolder(),
+  forgetBackupFolder: () => forgetBackupFolder(),
+  listFolderBackups: () => listFolderBackups(),
+  backupToFolder: (...a: unknown[]) => backupToFolder(...a),
+  restoreFromFolder: (...a: unknown[]) => restoreFromFolder(...a),
+  setBackupFolderEnabled: (...a: unknown[]) => setBackupFolderEnabled(...a),
   backupArchivePrefix: () => backupArchivePrefix(),
   backupGdriveConnect: vi.fn(),
   backupGdriveDisconnect: () => backupGdriveDisconnect(),
   backupGdriveStatus: () => backupGdriveStatus(),
-  backupNow: vi.fn(),
+  backupNow: (...a: unknown[]) => backupNow(...a),
   backupStatus: () => backupStatus(),
   backupToGdrive: vi.fn(),
   backupToProton: vi.fn(),
@@ -59,7 +75,7 @@ vi.mock("../lib/ipc", () => ({
   protonConnect: vi.fn(),
   protonDisconnect: () => protonDisconnect(),
   protonStatus: () => protonStatus(),
-  pruneOwnBackups: vi.fn(),
+  pruneOwnBackups: (...a: unknown[]) => pruneOwnBackups(...a),
   restoreFromGdrive: vi.fn(),
   restoreFromProton: vi.fn(),
   restoreLocalBackup: vi.fn(),
@@ -115,6 +131,9 @@ function schedule(over: Partial<BackupSchedule> = {}): BackupSchedule {
     gdrive_account: BACKUP_ACCOUNT,
     proton_last_backup_at: null,
     gdrive_last_backup_at: null,
+    folder: null,
+    folder_enabled: false,
+    folder_last_backup_at: null,
     ...over,
   };
 }
@@ -141,7 +160,7 @@ function gdriveStatus(over: Partial<GdriveBackupStatus> = {}): GdriveBackupStatu
   };
 }
 
-/** Mount the panel and wait until its four independent loads have landed. */
+/** Mount the panel and wait until its five independent loads have landed. */
 async function mountPanel() {
   const view = render(<BackupSettings />);
   await waitFor(() =>
@@ -178,6 +197,8 @@ beforeEach(() => {
     error: null,
     version: null,
   });
+  backupFolderStatus.mockResolvedValue({ folder: null, here: false, not_it: false, unread: false });
+  listFolderBackups.mockResolvedValue({ backups: [], own: 0 });
   backupArchivePrefix.mockResolvedValue("pm-vault-");
   backupStatus.mockResolvedValue({
     running: false,
@@ -404,6 +425,254 @@ describe("Disconnect a backup destination", () => {
 });
 
 // Settings has no Save button: the schedule saves as it changes, and "Keep last" once it's typed.
+describe("A folder or a USB drive", () => {
+  const USB = "/media/usb/backups";
+  const HEADING = "A folder or a USB drive";
+  const OLDEST = "pm-vault-20260301T101010Z.pmbackup";
+  const NEWEST = "pm-vault-20260304T101010Z.pmbackup";
+  const card = () => within(section(HEADING));
+  const press = (name: string) => fireEvent.click(card().getByRole("button", { name }));
+
+  function chosen(here = true, not_it = false) {
+    backupFolderStatus.mockResolvedValue({ folder: USB, here, not_it, unread: false });
+    getBackupSchedule.mockResolvedValue(schedule({ folder: USB, folder_enabled: true }));
+  }
+
+  it("offers to choose one, and says what a folder does and doesn't protect", async () => {
+    await mountPanel();
+    expect(await card().findByRole("button", { name: "Choose a folder…" })).toBeTruthy();
+    const said = section(HEADING).textContent ?? "";
+    expect(said).toContain(
+      "A folder on the same disk as PM doesn’t protect you if that disk fails. A USB drive you put away does.",
+    );
+    expect(said).toContain("can’t open it without your backup passphrase");
+    expect(card().queryByRole("button", { name: "Back up now" })).toBeNull();
+    expect(listFolderBackups).not.toHaveBeenCalled();
+    expect(section(HEADING).getAttribute("data-help")).toBe("settings-backup-folder");
+  });
+
+  it("says when the choice couldn't be read, instead of looking as if there never was one", async () => {
+    backupFolderStatus.mockResolvedValue({ folder: null, here: false, unread: true });
+    await mountPanel();
+    expect(await card().findByText(/couldn.t read which folder your backups go to/)).toBeTruthy();
+  });
+
+  it("shows the folder that was chosen, and nothing when the window was closed", async () => {
+    await mountPanel();
+    await card().findByRole("button", { name: "Choose a folder…" });
+    chooseBackupFolder.mockResolvedValue(null);
+    press("Choose a folder…");
+    await waitFor(() => expect(chooseBackupFolder).toHaveBeenCalledTimes(1));
+    await card().findByRole("button", { name: "Choose a folder…" });
+    expect(screen.queryByText(/from now on/)).toBeNull();
+
+    chooseBackupFolder.mockResolvedValue({
+      folder: USB,
+      here: true,
+      not_it: false,
+      unread: false,
+    });
+    chosen();
+    press("Choose a folder…");
+    expect(await card().findByText(USB)).toBeTruthy();
+    expect(screen.getByText(`Your backups go to ${USB} from now on.`)).toBeTruthy();
+  });
+
+  it("says in its own words why a folder was refused", async () => {
+    await mountPanel();
+    await card().findByRole("button", { name: "Choose a folder…" });
+    chooseBackupFolder.mockRejectedValue("That's inside your vault.");
+    press("Choose a folder…");
+    expect(await screen.findByText("That's inside your vault.")).toBeTruthy();
+  });
+
+  it("lists what is in it, backs up there and restores from there", async () => {
+    chosen();
+    listFolderBackups.mockResolvedValue({ backups: [{ name: NEWEST, size: 2048 }], own: 1 });
+    backupNow.mockResolvedValue(undefined);
+    restoreFromFolder.mockResolvedValue(null);
+    await mountPanel();
+    expect(await card().findByTitle(NEWEST)).toBeTruthy();
+    expect(card().getByText("In your backup folder")).toBeTruthy();
+    press("Back up now");
+    expect(await screen.findByText("Backed up to your backup folder.")).toBeTruthy();
+    expect(backupNow).toHaveBeenCalledWith("folder");
+
+    press("Restore");
+    fireEvent.change(card().getByPlaceholderText("Backup passphrase"), {
+      target: { value: "long enough words" },
+    });
+    press("Restore…");
+    await waitFor(() =>
+      expect(restoreFromFolder).toHaveBeenCalledWith(NEWEST, "long enough words"),
+    );
+  });
+
+  it("shows a drive that is put away as that, never as an error, and finds it again", async () => {
+    chosen(false);
+    await mountPanel();
+    expect(
+      await card().findByText(`PM can’t find ${USB} now. If it’s on a drive, connect the drive.`),
+    ).toBeTruthy();
+    const backUp = card().getByRole("button", { name: "Back up now" }) as HTMLButtonElement;
+    expect(backUp.disabled).toBe(true);
+    expect(listFolderBackups).not.toHaveBeenCalled();
+    expect(card().queryByText(/Couldn.t load/)).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Being away is how it is meant to be used, so nobody is told that their backups won't run.
+    expect(screen.getByText(/your backup folder \(not there now\)/)).toBeTruthy();
+    expect(screen.queryByText(/scheduled backups won.t run/)).toBeNull();
+
+    chosen();
+    press("Check again");
+    expect(await card().findByText("Your backups go here")).toBeTruthy();
+  });
+
+  it("says when PM couldn't look or list, and tries again", async () => {
+    chosen();
+    listFolderBackups.mockRejectedValueOnce("it broke");
+    await mountPanel();
+    expect(await card().findByText(/Couldn.t load your backups/)).toBeTruthy();
+    press("Retry");
+    expect(await card().findByText("No backups yet.")).toBeTruthy();
+    cleanup();
+    backupFolderStatus.mockRejectedValueOnce("it broke");
+    await mountPanel();
+    expect(await card().findByText(/Couldn.t look for your backup folder/)).toBeTruthy();
+    press("Check again");
+    expect(await card().findByText(USB)).toBeTruthy();
+  });
+
+  it("shows when its last backup was, beside the others", async () => {
+    chosen();
+    getBackupSchedule.mockResolvedValue(
+      schedule({
+        folder: USB,
+        folder_enabled: true,
+        folder_last_backup_at: "2026-03-04T12:00:00Z",
+      }),
+    );
+    await mountPanel();
+    const last = await screen.findByText("to your backup folder");
+    expect(last.nextSibling?.textContent).toMatch(/^04-03/);
+  });
+
+  it("has its own tick, which only a chosen folder can have", async () => {
+    await mountPanel();
+    const tick = () =>
+      screen.getByRole("checkbox", { name: /Back up to your backup folder/ }) as HTMLInputElement;
+    expect(tick().disabled).toBe(true);
+    cleanup();
+    chosen();
+    setBackupFolderEnabled.mockResolvedValue(undefined);
+    await mountPanel();
+    expect(tick().checked).toBe(true);
+    fireEvent.click(tick());
+    await waitFor(() => expect(setBackupFolderEnabled).toHaveBeenCalledWith(false));
+    // What this computer does with its folder is not written into the vault.
+    expect(setBackupDestinations).not.toHaveBeenCalled();
+  });
+
+  it("says that trimming a folder is for good, where a cloud has a trash", async () => {
+    chosen();
+    getBackupSchedule.mockResolvedValue(
+      schedule({ folder: USB, folder_enabled: true, retention_n: 1 }),
+    );
+    const two = [NEWEST, OLDEST].map((name) => ({ name, size: 2048 }));
+    listFolderBackups.mockResolvedValue({ backups: two, own: 2 });
+    listGdriveBackups.mockResolvedValue(two);
+    pruneOwnBackups.mockResolvedValue({ trashed: 1, skipped: 0 });
+    await mountPanel();
+    expect(await card().findByText(/deletes the oldest ones for good/)).toBeTruthy();
+    const drive = within(section("Google Drive"));
+    expect((await drive.findByText(/more than your keep-last-/)).textContent).not.toContain(
+      "for good",
+    );
+    press("Delete oldest, keep 1");
+    expect(await card().findByText("Deleted 1 older backup.")).toBeTruthy();
+    expect(pruneOwnBackups).toHaveBeenCalledWith("folder");
+    fireEvent.click(drive.getByRole("button", { name: "Delete oldest, keep 1" }));
+    expect(await drive.findByText("Moved 1 older backup to the trash.")).toBeTruthy();
+  });
+
+  // A copy somebody made is listed, since it can be restored, but Rust knows it isn't one to trim.
+  it("offers to delete no more than the backups Rust counts", async () => {
+    chosen();
+    getBackupSchedule.mockResolvedValue(
+      schedule({ folder: USB, folder_enabled: true, retention_n: 1 }),
+    );
+    const names = [NEWEST, "pm-vault-20260301T101010Z (1).pmbackup"];
+    listFolderBackups.mockResolvedValue({
+      backups: names.map((name) => ({ name, size: 2048 })),
+      own: 1,
+    });
+    await mountPanel();
+    expect(await card().findByTitle(NEWEST)).toBeTruthy();
+    expect(card().queryByRole("button", { name: /Delete oldest/ })).toBeNull();
+  });
+
+  it("says when another folder is at that path, and lets the right one be chosen again", async () => {
+    chosen(false, true);
+    await mountPanel();
+    expect(
+      await card().findByText(
+        "This isn’t the folder you chose, or its drive isn’t connected. If it is the right one, choose it again.",
+      ),
+    ).toBeTruthy();
+    expect(card().queryByText(/PM can.t find/)).toBeNull();
+    expect(card().queryByText("You’ll see them here once it’s back.")).toBeNull();
+    expect(
+      card().getByText("You’ll see them here once PM finds the folder you chose."),
+    ).toBeTruthy();
+    expect(listFolderBackups).not.toHaveBeenCalled();
+    chooseBackupFolder.mockResolvedValue(null);
+    press("Choose a folder…");
+    await waitFor(() => expect(chooseBackupFolder).toHaveBeenCalledTimes(1));
+  });
+
+  it("asks before it stops using the folder, and says that the backups stay", async () => {
+    chosen();
+    forgetBackupFolder.mockResolvedValue(undefined);
+    await mountPanel();
+    await card().findByText(USB);
+    press("Stop using this folder");
+    expect(forgetBackupFolder).not.toHaveBeenCalled();
+    expect(dialog().textContent).toContain("The backups in it stay: nothing is deleted.");
+    expect(dialog().textContent).toMatch(
+      /small file, \.pm-backup-folder, stays there too: .*can delete it\./,
+    );
+
+    backupFolderStatus.mockResolvedValue({
+      folder: null,
+      here: false,
+      not_it: false,
+      unread: false,
+    });
+    getBackupSchedule.mockResolvedValue(schedule());
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Stop using it" }));
+    expect(await card().findByRole("button", { name: "Choose a folder…" })).toBeTruthy();
+    expect(forgetBackupFolder).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByText(`PM stopped using ${USB}. The backups in it are still there.`),
+    ).toBeTruthy();
+    expect(protonDisconnect).not.toHaveBeenCalled();
+    expect(backupGdriveDisconnect).not.toHaveBeenCalled();
+  });
+
+  it("takes a backup with the passphrase typed at the top", async () => {
+    chosen();
+    backupToFolder.mockResolvedValue(undefined);
+    await mountPanel();
+    await card().findByText(USB);
+    const passphrase = { target: { value: "correct horse battery staple" } };
+    fireEvent.change(screen.getByPlaceholderText("Backup passphrase"), passphrase);
+    fireEvent.change(screen.getByPlaceholderText("Confirm passphrase"), passphrase);
+    fireEvent.click(screen.getByRole("button", { name: "Save to your backup folder…" }));
+    expect(await screen.findByText(/Backup saved to your backup folder\./)).toBeTruthy();
+    expect(backupToFolder).toHaveBeenCalledWith("correct horse battery staple");
+  });
+});
+
 describe("the automatic schedule saves as it changes", () => {
   it("saves a frequency the moment it's chosen, with no Save schedule to press", async () => {
     await mountPanel();

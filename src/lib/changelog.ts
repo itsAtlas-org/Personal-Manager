@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.255.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "PM can now back up to a folder you choose, on a USB drive for example: automatically, or when you press Back up now. Choose one in Settings, under Backup. If the drive isn't connected when a backup is due, PM catches up once it's back.",
+      "A backup in a folder is the same encrypted file as anywhere else, and only your passphrase opens it. PM keeps the last few and deletes this vault's older ones there for good; it never touches anything else in the folder.",
+    ],
+  },
+  {
     version: "3.254.0-alpha",
     date: "2026-12-26",
     highlights: [

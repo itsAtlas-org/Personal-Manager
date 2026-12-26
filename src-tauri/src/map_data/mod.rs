@@ -11,7 +11,7 @@
 //!   ([`grid`]); [`download`] gets them, a part for each press of a button, and [`folders`] says where
 //!   they may be kept.
 //! - [`choices`]: the small file with the switch and the list of areas, and [`shelf`] the one lock around
-//!   all of the files. [`looks`] asks a folder the person chose without waiting for it for ever.
+//!   all of the files. `crate::looks` asks a folder the person chose without waiting for it for ever.
 //!
 //! **Nothing is asked of the network until the person says so**, the site's description of itself
 //! included. They say it in one of two ways, both in PM's own window: by turning streaming on, for what
@@ -33,7 +33,6 @@ mod choices;
 mod download;
 pub mod folders;
 pub mod grid;
-mod looks;
 mod mbtiles;
 mod shelf;
 pub mod source;
@@ -49,14 +48,15 @@ use std::time::Duration;
 use futures_util::future::{BoxFuture, FutureExt, Shared, WeakShared};
 use tauri::{AppHandle, Manager};
 
+pub(crate) use self::areas::patiently;
 pub use self::areas::{plain_name, Place};
 use self::cache::CacheFile;
 use self::download::Slot;
 pub use self::download::{parts, Part, Refusal};
-pub use self::looks::{GLANCE, PATIENT};
 pub use self::shelf::{AreaView, Deleted, Left};
 use self::shelf::{Files, Shelf};
 use self::source::{Arrived, Source, Square};
+pub use crate::looks::{GLANCE, PATIENT};
 use crate::mods::netfetch::{FetchError, HopFetcher, PooledHops};
 use crate::{paths, AppState};
 

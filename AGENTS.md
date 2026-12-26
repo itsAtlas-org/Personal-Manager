@@ -64,7 +64,7 @@ fetched live — never imported); a **multi-provider calendar** (Google events e
 duplicates and merging, a timeline, and "who did you meet?" after a meeting) that can copy
 from, or sync both ways with, **Google Contacts**; **project
 milestones** and a **structured flag layer**; **encrypted
-portable backups** (Proton Drive / Google Drive); the **Document Map** and the **Pinboard**, two mods
+portable backups** (Proton Drive / Google Drive / a folder or USB drive); the **Document Map** and the **Pinboard**, two mods
 PM downloads once for people who used them; **spreadsheet**
 and **photo/OCR** ingestion; a **document reader** and a **document editor**; runtime **developer
 mode**; and the **V2 design system** (below). The deliberate cuts still stand (Google Tasks;
@@ -192,7 +192,9 @@ release remain the open post-v1 work.
     untrusted DATA (rule #6).
   - **Backup** — `backup/`: portable passphrase-encrypted zstd `.pmbackup`; a
     `destination.rs` enum fans out to the Proton Drive CLI (`proton.rs`) + Google Drive REST
-    (`gdrive.rs`); `schedule.rs`. `strip.rs` is the one way a copy of the store leaves (every
+    (`gdrive.rs`) + a folder of the person's own or a USB drive (`folder.rs`, chosen per computer and
+    kept outside the DB in `folder_choice.rs`; what PM may write and delete there is INVARIANTS.md I-45,
+    and every look at it is time-limited through `looks.rs`); `schedule.rs`. `strip.rs` is the one way a copy of the store leaves (every
     backup and the export: the vault's files and its store are copied into
     `data_dir/copies-in-progress/` as they are at one moment while PM goes on working
     (`vault/copy.rs`, I-43), until the archive is made of them, and that store is stripped of mod secrets, connected apps and

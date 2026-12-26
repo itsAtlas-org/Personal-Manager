@@ -136,6 +136,8 @@ mod location;
 // while any of them does.
 mod locations;
 mod lock_session;
+// Asking a folder the person chose (map areas, backups) without waiting for it for ever.
+mod looks;
 mod made_by;
 // The map PM can show (World Map, #1269): streamed a square at a time once the person turns it on.
 mod map_data;
@@ -616,6 +618,10 @@ pub struct BackupState {
     pub started_at_ms: Option<i64>,
     /// The current phase (snapshot/strip/pack/upload/download/restore/validate), or `None` when idle.
     pub phase: Option<backup::BackupPhase>,
+    /// The upload that is going on is the copy to the person's own folder. For PM's exit, which waits for that
+    /// one to stop (`lock_session`); the windows aren't told.
+    #[serde(skip)]
+    pub into_folder: bool,
     /// Monotonic `0.0..=1.0` progress within the current phase.
     pub fraction: f32,
     /// The most recent finished op's report, so a user returning to Settings still sees the outcome.
@@ -3064,9 +3070,9 @@ pub fn run() {
             wipe::old_vaults::delete_old_vault,
             wipe::launch_uninstaller,
             wipe::reveal_app_in_finder,
-            // Encrypted portable backup: local `.pmbackup` archive/restore, plus two off-machine
-            // destinations that share the compress→encrypt core and the one schedule — Proton Drive
-            // (via its CLI) and Google Drive (via the Drive v3 REST API).
+            // Encrypted portable backup: local `.pmbackup` archive/restore, plus three places
+            // that share the compress→encrypt core and the one schedule — Proton Drive (via its CLI),
+            // Google Drive (via the Drive v3 REST API) and a folder or a USB drive the person chose.
             commands::create_local_backup,
             commands::restore_local_backup,
             commands::switch_to_vault,
@@ -3096,6 +3102,13 @@ pub fn run() {
             commands::list_gdrive_backups,
             commands::backup_to_gdrive,
             commands::restore_from_gdrive,
+            commands::backup_folder_status,
+            commands::choose_backup_folder,
+            commands::set_backup_folder_enabled,
+            commands::forget_backup_folder,
+            commands::list_folder_backups,
+            commands::backup_to_folder,
+            commands::restore_from_folder,
             commands::backup_now,
             commands::backup_archive_prefix,
             commands::prune_own_backups,

@@ -9,7 +9,7 @@
 //! folder can be on a drive that takes its time or on a network that doesn't answer any more, and that is
 //! nothing to whoever only wants a square, or the switch off. What was seen or done there is carried in
 //! after, and matters only to an area that is still on the list. Whoever wants an answer from such a folder
-//! asks it through [`Shelf::ask`] or [`Shelf::ask_patiently`], which don't wait for ever either (`looks`).
+//! asks it through [`Shelf::ask`] or [`Shelf::ask_patiently`], which don't wait for ever either (`crate::looks`).
 //!
 //! **The list says what there may be.** A download looks its area up in it, under the lock, each time it
 //! writes ([`Shelf::with_area`]) and once more when it has put the file in its place, so once the person
@@ -32,9 +32,9 @@ use super::areas::{self, Area, End, Erased, Place};
 use super::choices::{self, Choices};
 use super::download::Running;
 use super::grid::Bounds;
-use super::looks::{Looks, GLANCE, PATIENT};
 use super::mbtiles;
 use super::source::{self, Square};
+use crate::looks::{Looks, GLANCE, PATIENT};
 
 pub struct Shelf {
     /// PM's data folder on this computer.

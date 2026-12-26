@@ -6,9 +6,9 @@
 //
 // Instantiated by `BackupSettings`, NOT by `AutomaticBackupsSection`, because the schedule is the
 // most-shared object on this tab — `passphrase_stored` gates the passphrase section,
-// `retention_n` feeds both destination panels, `savingSchedule` is read as a `disabled` on the
+// `retention_n` feeds every destination panel, `savingSchedule` is read as a `disabled` on the
 // passphrase section's Forget button, and `scheduleSaveError` is written by the Forget dialog and
-// by both destinations' reconciliation banners while rendering only inside the schedule section.
+// by the destinations' reconciliation banners while rendering only inside the schedule section.
 // Keeping the load effect and `useRegisterPending` here (above the section's own
 // `scheduleError ? … : schedule === null ? …` branch) is also what stops the unsaved-draft guard
 // clearing itself whenever the schedule is null or failed to load.
@@ -19,9 +19,10 @@ import {
   forgetBackupPassphrase,
   getBackupSchedule,
   setBackupDestinations,
+  setBackupFolderEnabled,
   setBackupSchedule,
 } from "../../lib/ipc";
-import type { BackupSchedule } from "../../lib/types";
+import type { BackupPlace, BackupSchedule } from "../../lib/types";
 import { useRegisterPending } from "../../lib/settingsPending";
 
 /** The panel-wide outcome sink this hook writes into. It lives in `BackupSettings` because the tab
@@ -114,16 +115,20 @@ export function useBackupSchedule({ setMessage }: BackupScheduleDeps) {
   // Toggle a destination on/off for scheduled runs (saved immediately). Enabling Google requires a
   // granted account; the backend rejects otherwise, so the box can't be ticked until it's granted.
   // A box that arrives ticked with no grant (a restore, a vault copied over) stays enabled, so it
-  // can be cleared.
-  async function doToggleDestination(which: "proton" | "gdrive", next: boolean) {
+  // can be cleared. The folder is this computer's own choice, so its tick is saved by itself.
+  async function doToggleDestination(which: BackupPlace, next: boolean) {
     if (!schedule) return;
     setMessage(null);
     setScheduleSaveError(null);
     setSavingSchedule(true);
     try {
-      const protonEnabled = which === "proton" ? next : schedule.proton_enabled;
-      const gdriveEnabled = which === "gdrive" ? next : schedule.gdrive_enabled;
-      await setBackupDestinations(protonEnabled, gdriveEnabled);
+      if (which === "folder") {
+        await setBackupFolderEnabled(next);
+      } else {
+        const protonEnabled = which === "proton" ? next : schedule.proton_enabled;
+        const gdriveEnabled = which === "gdrive" ? next : schedule.gdrive_enabled;
+        await setBackupDestinations(protonEnabled, gdriveEnabled);
+      }
       await refreshSchedule();
     } catch (e) {
       setScheduleSaveError(String(e));

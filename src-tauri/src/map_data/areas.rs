@@ -487,8 +487,8 @@ fn remove(path: &Path) -> io::Result<bool> {
 }
 
 /// Windows neither deletes nor moves a file while somebody looks at it, and PM's own looks (`Area::place`)
-/// don't hold the lock. They take a moment.
-fn patiently<T>(work: impl Fn() -> io::Result<T>) -> io::Result<T> {
+/// don't hold the lock. They take a moment. Also for a backup in a folder (`backup::folder`).
+pub(crate) fn patiently<T>(work: impl Fn() -> io::Result<T>) -> io::Result<T> {
     const IN_USE: i32 = 32;
     for _ in 0..5 {
         match work() {

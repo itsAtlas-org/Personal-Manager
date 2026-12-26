@@ -33,8 +33,9 @@
 //! Trash — PM only offers to reveal it), and Linux leaves the binary to the package manager. See
 //! [`FinishStep`].
 //!
-//! Backups are intentionally NOT touched here: local `.pmbackup` files and any Proton/Google Drive
-//! destination are separate, and the UI directs the user to remove those at the source.
+//! Backups are intentionally NOT touched here: local `.pmbackup` files, the ones in a backup folder and any
+//! Proton/Google Drive destination are separate, and the UI directs the user to remove those at the source.
+//! Which folder they went to is forgotten, and the report names it.
 //!
 //! Steps are best-effort — this runs when the user is deliberately erasing PM, so "remove as much as
 //! possible, report honestly" beats "abort on the first locked file". The one deliberate exception is
@@ -538,6 +539,32 @@ fn name_the_map_left(data_dir: &Path, left: &crate::map_data::Left, report: &mut
             "Map areas in folders you chose",
             "PM couldn't read all of its list of the areas you downloaded, so files that end in \".mbtiles\" may \
              still be in folders you chose. They aren't encrypted",
+        );
+    }
+}
+
+/// The folders backups went to. The backups in them are the person's, and stay; nothing of PM's remembers
+/// where they are after this.
+fn name_the_backup_folders(left: &crate::backup::folder_choice::Left, report: &mut WipeReport) {
+    for folder in &left.folders {
+        report.leave_behind(
+            folder.display(),
+            "the backups PM saved in this folder are still there, or on its drive when that is connected, and so \
+             is the small file PM knew the folder by (.pm-backup-folder). The backups are encrypted, and open \
+             with your backup passphrase. Delete them yourself if you don't want them",
+        );
+    }
+    if left.unread {
+        report.leave_behind(
+            "Backups in a folder you chose",
+            "PM couldn't read all of its list of the folders you chose for backups, so files that end in \
+             \".pmbackup\" may still be in one. They are encrypted, and open with your backup passphrase",
+        );
+    }
+    for file in &left.stay {
+        report.leave_behind(
+            file.display(),
+            "PM could not delete this small file. It says which folder your backups went to",
         );
     }
 }
@@ -1550,6 +1577,10 @@ pub async fn wipe_pm_data(
                  The areas aren't encrypted",
             ),
         }
+
+        // Which folders the backups went to. The backups stay, and no folder is looked at.
+        let left = crate::backup::folder_choice::forget(&data_dir);
+        name_the_backup_folders(&left, &mut report);
 
         // Now the rest of the vault artifacts. No mod is served and
         // no install or sweep runs while their folders go (an install caught mid-way fails its
@@ -2751,6 +2782,38 @@ mod tests {
             said,
             [("drive/a.mbtiles", true), ("maps/b.mbtiles", true), unread]
         );
+    }
+
+    /// The backups stay in their folder, so the report says which that was: PM's own word of it goes, and only
+    /// once the store has.
+    #[test]
+    fn the_erase_names_the_backup_folder_and_leaves_what_is_in_it() {
+        use crate::backup::{folder::Place, folder_choice};
+        let dir = tempfile::tempdir().unwrap();
+        let (data, folder) = (dir.path().join("pm"), dir.path().join("backups"));
+        std::fs::create_dir(&data).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("mine.pmbackup"), "x").unwrap();
+        let place = Place {
+            folder: folder.clone(),
+            id: "0".repeat(32),
+        };
+        folder_choice::choose(&data, "a vault", place).unwrap();
+        let mut report = WipeReport::default();
+        name_the_backup_folders(&folder_choice::forget(&data), &mut report);
+        let [left] = &report.could_not_remove[..] else {
+            panic!("one folder, one line");
+        };
+        assert_eq!(left.path, folder.display().to_string());
+        assert!(left.reason.contains("still there") && left.reason.contains("passphrase"));
+        assert!(folder.join("mine.pmbackup").exists());
+        assert!(std::fs::read_dir(&data).unwrap().next().is_none());
+
+        let source = include_str!("wipe.rs");
+        let body = &source[source.find("pub async fn wipe_pm_data(").unwrap()..];
+        let forgotten = body.find("folder_choice::forget(").unwrap();
+        assert!(body.find("remove_db_files_retrying(").unwrap() < forgotten);
+        assert!(forgotten < body.find("--- 3. Keychain secrets").unwrap());
     }
 
     /// An export that finished after the erase would leave a copy of what was removed.

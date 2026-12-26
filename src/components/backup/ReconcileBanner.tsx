@@ -4,7 +4,7 @@
 // The banner shown at the top of a connected panel when the destination holds more of THIS vault's
 // archives than keep-last-N — offering to keep them all (raise N) or trim to N now.
 //
-// One component for both destinations: the three actions it fires are already keyed by destination
+// One component for every destination: the three actions it fires are already keyed by destination
 // at the panel root, which is where they have to live (raising N is a SCHEDULE write, and trimming
 // touches whichever destination's busy flag feeds the shared `busy` gate).
 
@@ -19,6 +19,8 @@ export interface ReconcileBannerProps {
   note: string | null;
   keepN: number | null;
   busy: boolean;
+  /** It is a folder: there is no trash, so what is trimmed is gone. */
+  forGood?: boolean;
   /** This destination's own busy flag, so its Trimming… label is not lit by the other one. */
   destBusy: boolean;
   onRaiseKeepN: () => void;
@@ -33,6 +35,7 @@ export function ReconcileBanner({
   note,
   keepN,
   busy,
+  forGood = false,
   destBusy,
   onRaiseKeepN,
   onPruneOldest,
@@ -51,11 +54,19 @@ export function ReconcileBanner({
         background: "color-mix(in oklab, var(--st-due) 12%, transparent)",
       }}
     >
-      <p>
-        This destination holds <span className="font-medium">{present}</span> backups of this vault
-        — more than your keep-last-{keepN} limit. Older backups aren&rsquo;t trimmed automatically
-        until you reconcile this.
-      </p>
+      {forGood ? (
+        <p>
+          This folder holds <span className="font-medium">{present}</span> backups of this vault,
+          and you keep the last {keepN}. The next automatic backup or &ldquo;Back up now&rdquo;
+          deletes the oldest ones for good: a folder has no trash.
+        </p>
+      ) : (
+        <p>
+          This destination holds <span className="font-medium">{present}</span> backups of this
+          vault — more than your keep-last-{keepN} limit. Older backups aren&rsquo;t trimmed
+          automatically until you reconcile this.
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" onClick={onRaiseKeepN} disabled={busy}>
           Keep all {present}

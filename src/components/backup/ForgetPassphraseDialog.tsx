@@ -39,8 +39,9 @@ export function ForgetPassphraseDialog({
     >
       <p>
         PM keeps no other copy of this passphrase and can&rsquo;t show it to you. If it isn&rsquo;t
-        written down somewhere else, every backup you&rsquo;ve already made — on this computer,
-        Proton Drive and Google Drive — becomes permanently unreadable.
+        written down somewhere else, every backup you&rsquo;ve already made becomes permanently
+        unreadable, wherever it is: on this computer, on a USB drive, on Proton Drive or on Google
+        Drive.
       </p>
       {forgetConsequence && <p className="mt-2">{forgetConsequence}</p>}
       <p className="mt-2">

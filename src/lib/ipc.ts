@@ -54,7 +54,10 @@ import type {
   AppLockStatus,
   BackupEntry,
   BackupEvent,
+  BackupFolderStatus,
   BackupMissedNote,
+  BackupPlace,
+  FolderBackups,
   AgendaEvent,
   BackupSchedule,
   BackupState,
@@ -2955,19 +2958,18 @@ export const backupToProton = (passphrase: string) =>
 export const restoreFromProton = (name: string, passphrase: string) =>
   invoke<RestoreSummary>("restore_from_proton", { name, passphrase });
 
-/** Back up now to ONE connected destination ("proton" | "gdrive") using the stored passphrase,
- *  pruning to keep-last-N like a scheduled run. Only usable once a passphrase is remembered. */
-export const backupNow = (destination: "proton" | "gdrive") =>
-  invoke<void>("backup_now", { destination });
+/** Back up now to ONE connected destination using the stored passphrase, pruning to keep-last-N like a
+ *  scheduled run. Only usable once a passphrase is remembered. */
+export const backupNow = (destination: BackupPlace) => invoke<void>("backup_now", { destination });
 
 /** This vault's archive-name prefix, so the UI can count THIS vault's archives (vs. any other vault
  *  sharing the account/folder) for the reconciliation banner. */
 export const backupArchivePrefix = () => invoke<string>("backup_archive_prefix");
 
 /** Trim this vault's backups at a destination to keep-last-N now (the banner's "delete oldest").
- *  Recoverable (Proton/Drive trash). Returns what was trimmed and what the destination refused —
- *  see {@link RetentionOutcome}. */
-export const pruneOwnBackups = (destination: "proton" | "gdrive") =>
+ *  Recoverable in the clouds (Proton/Drive trash), for good in a folder. Returns what was trimmed and what
+ *  the destination refused — see {@link RetentionOutcome}. */
+export const pruneOwnBackups = (destination: BackupPlace) =>
   invoke<RetentionOutcome>("prune_own_backups", { destination });
 
 /** The current automatic-backup schedule (cadence + retention + keychain opt-in + last run). */
@@ -3027,6 +3029,35 @@ export const backupToGdrive = (passphrase: string) =>
  *  with a summary. The live vault is untouched until you {@link switchToVault} to it. */
 export const restoreFromGdrive = (name: string, passphrase: string) =>
   invoke<RestoreSummary>("restore_from_gdrive", { name, passphrase });
+
+/** The folder or USB drive backups go to on this computer, and whether it is there now. A drive that
+ *  sleeps can take some seconds to answer. */
+export const backupFolderStatus = () => invoke<BackupFolderStatus>("backup_folder_status");
+
+/** Ask for the folder in the system's own window (opened by Rust: the page never names a path) and use it
+ *  from now on. Null when none was chosen; rejects with why a folder can't be used. */
+export const chooseBackupFolder = () => invoke<BackupFolderStatus | null>("choose_backup_folder");
+
+/** Tick or untick the folder for scheduled runs. Not in {@link setBackupDestinations}: it is this
+ *  computer's choice and not the vault's. */
+export const setBackupFolderEnabled = (enabled: boolean) =>
+  invoke<void>("set_backup_folder_enabled", { enabled });
+
+/** Stop using the folder. The backups in it stay. Can take some seconds, as PM clears up there first. */
+export const forgetBackupFolder = () => invoke<void>("forget_backup_folder");
+
+/** List the encrypted archives in the folder (newest first), and how many of them are surely this vault's. */
+export const listFolderBackups = () => invoke<FolderBackups>("list_folder_backups");
+
+/** Pack an encrypted archive and save it in the folder. Detached; progress on
+ *  `backup://progress` ({@link onBackupProgress}). */
+export const backupToFolder = (passphrase: string) =>
+  invoke<void>("backup_to_folder", { passphrase });
+
+/** Restore an archive from the folder (by name), read where it is; resolves with a summary. The live vault
+ *  is untouched until you {@link switchToVault} to it. */
+export const restoreFromFolder = (name: string, passphrase: string) =>
+  invoke<RestoreSummary>("restore_from_folder", { name, passphrase });
 
 // --- Local AI: Workbench (#296) + the user-configured local endpoint (#297) -------------------
 // Thin wrappers over commands that already exist in the backend (src-tauri/src/local_ai.rs). The

@@ -215,7 +215,7 @@ fn no_log_line_can_name_a_square_an_area_or_the_key() {
         ("download.rs", include_str!("download.rs"), 0),
         ("folders.rs", include_str!("folders.rs"), 0),
         ("grid.rs", include_str!("grid.rs"), 0),
-        ("looks.rs", include_str!("looks.rs"), 0),
+        ("looks.rs", include_str!("../looks.rs"), 0),
         ("mbtiles.rs", include_str!("mbtiles.rs"), 0),
         ("shelf.rs", include_str!("shelf.rs"), 0),
         // The two `format!`s are the cache's file name and the square's own address.

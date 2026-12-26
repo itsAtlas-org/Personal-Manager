@@ -4,17 +4,17 @@
 // Settings → Backup. This surface owns the whole encrypted-backup feature (deliberately NOT in
 // Connectors — a backup is a push-out snapshot, not an index-only source). The tab reads as a
 // guided flow: (1) choose the passphrase that locks every backup, optionally remembering it on the
-// device for unattended runs; (2) save a backup now — to this computer, Proton Drive, or Google
-// Drive; restore from a file or either cloud; and (3) schedule automatic backups on one cadence
-// that fans out to every destination you turn on. A status summary up top shows where things stand
-// on every launch.
+// device for unattended runs; (2) save a backup now — to this computer, Proton Drive, Google
+// Drive, or a backup folder (a USB drive, say); restore from a file or any of them; and (3) schedule
+// automatic backups on one cadence that fans out to every destination you turn on. A status summary up
+// top shows where things stand on every launch.
 //
 // The sections themselves live in `./backup/`. What stays HERE is what more than one of them
 // shares, and three of those are load-bearing rather than tidy:
-//   * `busy = running || protonBusy || gdriveBusy` — ONE global mutual-exclusion gate (the app-side
-//     mirror of the backend's BusyGuard, which is what makes "Disconnect is disabled during an
-//     upload it would kill" true), read across six sections. It is computed from state owned by two
-//     different destinations, so both destination hooks are instantiated here rather than inside
+//   * `busy = running || protonBusy || gdriveBusy || folderBusy` — ONE global mutual-exclusion gate
+//     (the app-side mirror of the backend's BusyGuard, which is what makes "Disconnect is disabled
+//     during an upload it would kill" true), read across seven sections. It is computed from state owned
+//     by three different destinations, so their hooks are instantiated here rather than inside
 //     their own components: per-component busy flags would drop the CROSS-destination half of the
 //     exclusion silently, and nothing in this repo tests it.
 //   * the outcome sinks (`error` / `message` / `warning`) and the restored-vault card — many
@@ -22,7 +22,7 @@
 //   * one instance each of the mount snapshot + `backup://progress` subscription, the archive-prefix
 //     fetch, and the reconcile-dismissal read. Two of the first would mean two live progress
 //     subscriptions handling every phase event twice; two of the others, a doubled IPC round-trip
-//     per mount for a value both destinations share.
+//     per mount for a value the destinations share.
 // The typed passphrase stays in this closure too, and is handed to a destination only at the call
 // site that spends it — it is plaintext, and widening its lifetime is the one thing this split
 // could have made worse.
@@ -42,18 +42,23 @@ import {
   setBackupSchedule,
 } from "../lib/ipc";
 import type {
+  BackupEntry,
   BackupKind,
   BackupPhase,
+  BackupPlace,
   PassphraseScore,
   RestoreSummary,
   RetentionNote,
 } from "../lib/types";
 import {
+  BACKUP_PLACE_NAME,
   describeFailures,
   describeForgetConsequences,
+  folderReach,
   gdriveReach,
   localSaveStamp,
   protonReach,
+  prunedNote,
   scheduledDestinations,
   visibleRetentionNotes,
 } from "../lib/backup";
@@ -66,6 +71,7 @@ import { BackupPassphraseSection } from "./backup/BackupPassphraseSection";
 import { BackupRunProgress } from "./backup/BackupRunProgress";
 import { BackupStatusSummary } from "./backup/BackupStatusSummary";
 import { DisconnectDestinationDialog } from "./backup/DisconnectDestinationDialog";
+import { FolderSection } from "./backup/FolderSection";
 import { ForgetPassphraseDialog } from "./backup/ForgetPassphraseDialog";
 import { GoogleDriveSection } from "./backup/GoogleDriveSection";
 import { ProtonDriveSection } from "./backup/ProtonDriveSection";
@@ -74,6 +80,7 @@ import { RestoreFromFileSection } from "./backup/RestoreFromFileSection";
 import { RestoredVaultCard } from "./backup/RestoredVaultCard";
 import { SaveBackupNowSection } from "./backup/SaveBackupNowSection";
 import { useBackupSchedule } from "./backup/useBackupSchedule";
+import { useFolderBackup } from "./backup/useFolderBackup";
 import { useGdriveBackup } from "./backup/useGdriveBackup";
 import { useProtonBackup } from "./backup/useProtonBackup";
 
@@ -91,9 +98,9 @@ export function BackupSettings() {
   const [stopping, setStopping] = useState(false);
   // WHICH destination the running backup is for. `BackupEvent` names no cloud destination (types.ts),
   // and running/phase/fraction are global — so a per-section progress bar needs this or a
-  // Proton-only run paints "Uploading" under Google Drive's button too. Set by the call site that
+  // Proton-only run paints its progress under Google Drive's button too. Set by the call site that
   // started the run, which is the only place that knows.
-  const [activeDest, setActiveDest] = useState<"proton" | "gdrive" | "local" | null>(null);
+  const [activeDest, setActiveDest] = useState<BackupPlace | "local" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   // Non-blocking "backed up, but some destinations failed" banner (F-22): distinct from `error`
@@ -109,7 +116,7 @@ export function BackupSettings() {
   const [confirm, setConfirm] = useState("");
   const [passScore, setPassScore] = useState<PassphraseScore | null>(null);
 
-  // The result of a restore, wherever it came from: the file flow and both cloud flows all land
+  // The result of a restore, wherever it came from: the file flow and every destination's all land
   // here, and the card renders once at the top of the panel rather than under whichever section
   // started it.
   const [restored, setRestored] = useState<RestoreSummary | null>(null);
@@ -119,28 +126,31 @@ export function BackupSettings() {
   // which renders hundreds of lines above this inside a different panel — scrolled off-screen on any
   // normal window. Success said nothing and failure said nothing visible, so the click read as
   // "it did nothing" either way.
-  const [pruneNote, setPruneNote] = useState<{ proton: string | null; gdrive: string | null }>({
+  const [pruneNote, setPruneNote] = useState<Record<BackupPlace, string | null>>({
     proton: null,
     gdrive: null,
+    folder: null,
   });
 
-  // The three one-way doors on this panel, each behind its own confirmation. Disconnect shares one
-  // piece of state across both destinations because only one of the two dialogs can ever be open;
+  // The one-way doors on this panel, each behind its own confirmation. Disconnect shares one
+  // piece of state across the destinations because only one of the dialogs can ever be open;
   // if that ever stops being true, split it rather than widening the union.
   const [confirmForget, setConfirmForget] = useState(false);
-  const [confirmDisconnect, setConfirmDisconnect] = useState<"proton" | "gdrive" | null>(null);
+  const [confirmDisconnect, setConfirmDisconnect] = useState<BackupPlace | null>(null);
 
   // This vault's archive-name prefix, so we can count only THIS vault's archives at a shared
   // destination for the "you have more backups than keep-last-N" reconciliation banner. Loaded once.
   const [archivePrefix, setArchivePrefix] = useState<string | null>(null);
-  // Per-destination dismissal of that banner (persisted, keyed by destination + account).
-  const [reconcileDismissed, setReconcileDismissed] = useState<{
-    proton: boolean;
-    gdrive: boolean;
-  }>({ proton: false, gdrive: false });
+  // Per-destination dismissal of that banner (persisted, keyed by destination + account). The folder's is
+  // for as long as this tab is open: what is persisted goes with the vault, and its path is this computer's.
+  const [reconcileDismissed, setReconcileDismissed] = useState<Record<BackupPlace, boolean>>({
+    proton: false,
+    gdrive: false,
+    folder: false,
+  });
 
-  // The schedule loads first because both destination hooks owe it a reload after a manual backup
-  // (it stamps "last backup" too). All four mount loads are independent async IPC calls that write
+  // The schedule loads first because the destination hooks owe it a reload after a manual backup
+  // (it stamps "last backup" too). All the mount loads are independent async IPC calls that write
   // disjoint state, so the order they are issued in is not observable.
   const sched = useBackupSchedule({ setMessage });
   const protonDest = useProtonBackup({
@@ -151,6 +161,13 @@ export function BackupSettings() {
     refreshSchedule: sched.refreshSchedule,
   });
   const gdriveDest = useGdriveBackup({
+    setError,
+    setMessage,
+    setRunning,
+    setRestored,
+    refreshSchedule: sched.refreshSchedule,
+  });
+  const folderDest = useFolderBackup({
     setError,
     setMessage,
     setRunning,
@@ -168,9 +185,16 @@ export function BackupSettings() {
   const { conn, protonBackups, protonBusy, setProtonBusy, refreshProton, protonConnected } =
     protonDest;
   const { gdriveBackups, gdriveBusy, setGdriveBusy, refreshGdrive, gdriveGranted } = gdriveDest;
+  const { folder, folderOwn, folderBusy, setFolderBusy, refreshFolder, folderHere } = folderDest;
+  // What the panel-level actions below need of each destination.
+  const dest = {
+    proton: { busy: protonBusy, setBusy: setProtonBusy, refresh: refreshProton },
+    gdrive: { busy: gdriveBusy, setBusy: setGdriveBusy, refresh: refreshGdrive },
+    folder: { busy: folderBusy, setBusy: setFolderBusy, refresh: refreshFolder },
+  } satisfies Record<BackupPlace, unknown>;
 
-  // The vault's archive prefix is stable for the session — fetch it once. It feeds BOTH
-  // destinations' own-archive counts, so it is fetched here rather than inside either of them.
+  // The vault's archive prefix is stable for the session — fetch it once. It feeds every
+  // destination's own-archive count, so it is fetched here rather than inside any of them.
   useEffect(() => {
     backupArchivePrefix()
       .then(setArchivePrefix)
@@ -178,14 +202,21 @@ export function BackupSettings() {
   }, []);
   // Re-read the banner's dismissal whenever the connected account changes (a different account is a
   // different backup location, so a prior dismissal shouldn't carry over). One effect reading both
-  // destinations' accounts and writing one record: splitting it per destination is provably
+  // clouds' accounts and writing one record: splitting it per destination is provably
   // equivalent (the read is a synchronous cache hit) but not identical, so it stays whole.
   useEffect(() => {
-    setReconcileDismissed({
+    setReconcileDismissed((prev) => ({
+      ...prev,
       proton: readReconcileDismissed("proton", conn?.account ?? null),
       gdrive: readReconcileDismissed("gdrive", schedule?.gdrive_account ?? null),
-    });
+    }));
   }, [conn?.account, schedule?.gdrive_account]);
+  // Another folder is another place. What was said of the last one goes too.
+  const folderPath = folder?.folder ?? null;
+  useEffect(() => {
+    setReconcileDismissed((prev) => ({ ...prev, folder: false }));
+    setPruneNote((prev) => ({ ...prev, folder: null }));
+  }, [folderPath]);
 
   // How far a run is and how it ended is said at the top of the tab, a screen or two above the buttons that
   // start one with the passphrase typed here.
@@ -263,7 +294,7 @@ export function BackupSettings() {
     pass.length > 0 && pass === confirm && !running && passScore?.acceptable !== false;
   // A single "any op in flight" gate so connect/disconnect and backup/restore are mutually
   // exclusive in the UI — e.g. Disconnect must be disabled during an upload it would kill.
-  const busy = running || protonBusy || gdriveBusy;
+  const busy = running || protonBusy || gdriveBusy || folderBusy;
   // The cadence half of what "Forget" costs — null when there is no schedule to lose, so the
   // confirmation never warns about losing something the user hasn't got.
   const forgetConsequence = describeForgetConsequences(schedule?.frequency ?? "off");
@@ -272,28 +303,31 @@ export function BackupSettings() {
   const destinations = scheduledDestinations(schedule, {
     proton: protonReach(protonDest.proton, conn),
     gdrive: gdriveReach(gdriveDest.gdrive),
+    folder: folderReach(folder),
   });
 
   // This vault's own archive count at each destination (the listing includes every vault's archives
   // sharing the account/folder, so filter by our prefix). `null` until both the prefix and the
   // listing have loaded. The reconciliation banner fires when a destination holds more than keep-N.
-  const protonOwnCount =
-    archivePrefix && protonBackups
-      ? protonBackups.filter((b) => b.name.startsWith(archivePrefix)).length
+  // The folder's is counted in Rust, by the rule that trimming goes by: what is deleted there is gone, and a
+  // copy somebody made has nearly the same name.
+  const countOwn = (backups: readonly BackupEntry[] | null) =>
+    archivePrefix && backups
+      ? backups.filter((b) => b.name.startsWith(archivePrefix)).length
       : null;
-  const gdriveOwnCount =
-    archivePrefix && gdriveBackups
-      ? gdriveBackups.filter((b) => b.name.startsWith(archivePrefix)).length
-      : null;
-  const protonOverLimit = protonOwnCount !== null && keepN !== null && protonOwnCount > keepN;
-  const gdriveOverLimit = gdriveOwnCount !== null && keepN !== null && gdriveOwnCount > keepN;
+  const ownCount: Record<BackupPlace, number | null> = {
+    proton: countOwn(protonBackups),
+    gdrive: countOwn(gdriveBackups),
+    folder: folderOwn,
+  };
 
   // Is this destination STILL over its limit? Three answers, and `null` (unknown) is the important
-  // one: a count is null while the listing is loading, when the request threw, and when the write
-  // scope is missing. Collapsing any of those to "not over the limit" would suppress a true warning
-  // exactly when PM can least see the destination, so they stay null and the note stays up.
+  // one: a count is null while the listing is loading, when the request threw, when the write
+  // scope is missing, and while a folder's drive isn't connected. Collapsing any of those to "not over
+  // the limit" would suppress a true warning exactly when PM can least see the destination, so they stay
+  // null and the note stays up.
   function stillOverLimit(kind: string): boolean | null {
-    const own = kind === "proton" ? protonOwnCount : kind === "gdrive" ? gdriveOwnCount : null;
+    const own = kind in ownCount ? ownCount[kind as BackupPlace] : null;
     if (own === null || keepN === null) return null;
     return own > keepN;
   }
@@ -364,19 +398,20 @@ export function BackupSettings() {
   // "Back up now" from a connected panel: uses the STORED passphrase and prunes to keep-last-N (a
   // scheduled-style run), so it only appears once a passphrase is remembered. Distinct from the
   // typed-passphrase "Save to …" buttons in the section above, which never prune.
-  async function doBackupNow(kind: "proton" | "gdrive") {
+  async function doBackupNow(kind: BackupPlace) {
     setError(null);
     setMessage(null);
     try {
       setRunning(true);
       setActiveDest(kind);
       await backupNow(kind);
-      setMessage(kind === "proton" ? "Backed up to Proton Drive." : "Backed up to Google Drive.");
-      if (kind === "proton") await refreshProton();
-      else await refreshGdrive();
+      setMessage(`Backed up to ${BACKUP_PLACE_NAME[kind]}.`);
+      await dest[kind].refresh();
       await refreshSchedule();
     } catch (e) {
       setError(String(e));
+      // A drive that was pulled out shows as that, beside the button that was pressed.
+      if (kind === "folder") await refreshFolder();
     } finally {
       setRunning(false);
       setActiveDest(null);
@@ -385,8 +420,8 @@ export function BackupSettings() {
 
   // Reconciliation banner action: raise keep-last-N to the number already at the destination, so the
   // next backup rolls the oldest off instead of the setting quietly capping below what's stored.
-  async function doRaiseKeepN(kind: "proton" | "gdrive") {
-    const present = kind === "proton" ? protonOwnCount : gdriveOwnCount;
+  async function doRaiseKeepN(kind: BackupPlace) {
+    const present = ownCount[kind];
     if (present == null) return;
     setScheduleSaveError(null);
     try {
@@ -400,52 +435,29 @@ export function BackupSettings() {
   }
 
   // Reconciliation banner action: trim this vault's archives at the destination to keep-last-N now
-  // (recoverable — Proton/Drive trash).
-  //
-  // `skipped` is not a failure: Google Drive only lets PM modify files its own sign-in created, so
-  // archives uploaded under an earlier grant stay listed but refuse to be trashed. Saying so beats
-  // "Moved 0" over a banner that still shows ten.
-  //
-  // CARRIED VERBATIM, INCLUDING THE TRAP: this copy is Google-specific but `doPruneOldest` calls it
-  // for BOTH destinations. It is unreachable for Proton today only because `proton::apply_retention`
-  // hard-codes `skipped: 0`. Inventing Proton wording — even for a branch that cannot run — would be
-  // a behaviour change, so it stays wrong-on-purpose and flagged rather than quietly fixed here.
-  function prunedNote(trashed: number, skipped: number): string {
-    const moved =
-      trashed > 0 ? `Moved ${trashed} older backup${trashed === 1 ? "" : "s"} to the trash. ` : "";
-    if (skipped === 0) {
-      return trashed > 0
-        ? moved.trim()
-        : "Nothing to trim — none of this vault's archives were over the limit.";
-    }
-    return `${moved}PM can only remove backups it uploaded with the current Google sign-in, so ${skipped} older archive${
-      skipped === 1 ? "" : "s"
-    } stayed put. Delete ${skipped === 1 ? "it" : "them"} in Google Drive to free the space.`;
-  }
-
-  async function doPruneOldest(kind: "proton" | "gdrive") {
+  // (recoverable in the clouds — Proton/Drive trash; for good in a folder, which the banner says).
+  async function doPruneOldest(kind: BackupPlace) {
     setPruneNote((prev) => ({ ...prev, [kind]: null }));
     try {
-      if (kind === "proton") setProtonBusy(true);
-      else setGdriveBusy(true);
+      dest[kind].setBusy(true);
       const { trashed, skipped } = await pruneOwnBackups(kind);
-      setPruneNote((prev) => ({ ...prev, [kind]: prunedNote(trashed, skipped) }));
+      setPruneNote((prev) => ({ ...prev, [kind]: prunedNote(kind, trashed, skipped) }));
     } catch (e) {
       setPruneNote((prev) => ({ ...prev, [kind]: String(e) }));
     } finally {
       // Refresh even when the trim threw or was refused: a partial pass still moved archives, and
       // leaving the banner showing a stale count reads as "the button did nothing".
-      if (kind === "proton") await refreshProton().catch(() => {});
-      else await refreshGdrive().catch(() => {});
-      if (kind === "proton") setProtonBusy(false);
-      else setGdriveBusy(false);
+      await dest[kind].refresh().catch(() => {});
+      dest[kind].setBusy(false);
     }
   }
 
-  function doDismissReconcile(kind: "proton" | "gdrive") {
-    const account =
-      kind === "proton" ? (conn?.account ?? null) : (schedule?.gdrive_account ?? null);
-    writeReconcileDismissed(kind, account);
+  function doDismissReconcile(kind: BackupPlace) {
+    if (kind !== "folder") {
+      const account =
+        kind === "proton" ? (conn?.account ?? null) : (schedule?.gdrive_account ?? null);
+      writeReconcileDismissed(kind, account);
+    }
     setReconcileDismissed((prev) => ({ ...prev, [kind]: true }));
   }
 
@@ -453,17 +465,17 @@ export function BackupSettings() {
   // archives than keep-last-N. All three of its actions are panel-level (raising N is a SCHEDULE
   // write; trimming moves a destination's busy flag into the shared `busy` gate), so it is built
   // here and handed to the destination section as a node.
-  function reconcileBanner(kind: "proton" | "gdrive") {
-    const present = kind === "proton" ? protonOwnCount : gdriveOwnCount;
+  function reconcileBanner(kind: BackupPlace) {
     return (
       <ReconcileBanner
-        present={present}
-        over={kind === "proton" ? protonOverLimit : gdriveOverLimit}
+        present={ownCount[kind]}
+        over={stillOverLimit(kind) === true}
         dismissed={reconcileDismissed[kind]}
         note={pruneNote[kind]}
         keepN={keepN}
         busy={busy}
-        destBusy={kind === "proton" ? protonBusy : gdriveBusy}
+        forGood={kind === "folder"}
+        destBusy={dest[kind].busy}
         onRaiseKeepN={() => void doRaiseKeepN(kind)}
         onPruneOldest={() => void doPruneOldest(kind)}
         onDismiss={() => doDismissReconcile(kind)}
@@ -556,6 +568,7 @@ export function BackupSettings() {
         busy={busy}
         protonConnected={protonConnected}
         gdriveGranted={gdriveGranted}
+        folderHere={folderHere}
         onSaveLocal={() => void doBackup()}
         onSaveProton={() => {
           showTop();
@@ -564,6 +577,10 @@ export function BackupSettings() {
         onSaveGdrive={() => {
           showTop();
           void gdriveDest.doGdriveBackup(pass);
+        }}
+        onSaveFolder={() => {
+          showTop();
+          void folderDest.doFolderBackup(pass);
         }}
       />
 
@@ -602,6 +619,20 @@ export function BackupSettings() {
         onDisconnect={() => setConfirmDisconnect("gdrive")}
         progress={activeDest === "gdrive" ? { phase, fraction, startedAt } : null}
         onBackupNow={() => void doBackupNow("gdrive")}
+        onClearRestored={() => setRestored(null)}
+      />
+
+      {/* --- A folder or a USB drive (chosen in the system's own window; this computer's choice) --- */}
+      <FolderSection
+        state={folderDest}
+        busy={busy}
+        running={running}
+        passphraseStored={passphraseStored}
+        keepN={keepN}
+        banner={reconcileBanner("folder")}
+        onForget={() => setConfirmDisconnect("folder")}
+        progress={activeDest === "folder" ? { phase, fraction, startedAt } : null}
+        onBackupNow={() => void doBackupNow("folder")}
         onClearRestored={() => setRestored(null)}
       />
 
@@ -656,6 +687,7 @@ export function BackupSettings() {
           setConfirmDisconnect(null);
           if (which === "proton") void protonDest.doProtonDisconnect();
           else if (which === "gdrive") void gdriveDest.doGdriveDisconnect();
+          else if (which === "folder") void folderDest.doForgetFolder();
         }}
         onClose={() => setConfirmDisconnect(null)}
       />

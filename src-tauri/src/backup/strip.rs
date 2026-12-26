@@ -5,7 +5,7 @@
 //!
 //! A copy is made of one moment of the live store, page by page, with the vault's files beside it
 //! ([`Copying::copy_into`]), and it leaves in three kinds of file: a `.pmbackup` (typed, scheduled, or
-//! pushed to Proton or Google Drive: `backup::pack`), and the same-machine export zip
+//! pushed to Proton, Google Drive or a folder: `backup::pack`), and the same-machine export zip
 //! (`commands::export`). Each of them goes through [`copy_for_leaving`] and nothing else, so what can't
 //! leave is decided in one place:
 //!
@@ -490,24 +490,29 @@ fn check_space(
     let Some(free) = volume.map(|it| it.free).filter(|free| *free < needed) else {
         return Ok(());
     };
-    // Rounded so that what is needed never reads as what there is.
-    const TENTH: u64 = 100_000_000;
-    let needed = needed.div_ceil(TENTH) as f64 / 10.0;
-    let free = match free / TENTH {
-        0 => "less than 0.1 GB".to_string(),
-        tenths => format!("{:.1} GB", tenths as f64 / 10.0),
-    };
+    let (needed, free) = figures(needed, free);
     let (lead, folder) = (job.lead(), as_told(folder));
     Err(Error::Other(match what {
         Writes::Copy => format!(
             "{lead}: there isn't enough free disk space for the copy of your data. PM works in its own \
-             folder ({folder}), and needs {needed:.1} GB free on that disk while it does. There is {free}"
+             folder ({folder}), and needs {needed} free on that disk while it does. There is {free}"
         ),
         Writes::Archive => format!(
             "{lead}: there isn't enough free disk space where you want the file ({folder}). It can take up \
-             to {needed:.1} GB, and there is {free}"
+             to {needed}, and there is {free}"
         ),
     }))
+}
+
+/// What is needed and what is free, in words, rounded so that the one never reads as the other.
+pub(crate) fn figures(needed: u64, free: u64) -> (String, String) {
+    const TENTH: u64 = 100_000_000;
+    let needed = format!("{:.1} GB", needed.div_ceil(TENTH) as f64 / 10.0);
+    let free = match free / TENTH {
+        0 => "less than 0.1 GB".to_string(),
+        tenths => format!("{:.1} GB", tenths as f64 / 10.0),
+    };
+    (needed, free)
 }
 
 /// Remove a copy and any sidecar SQLite may have made beside it.

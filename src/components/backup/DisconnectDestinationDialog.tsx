@@ -6,16 +6,17 @@
 // stops second, and the per-destination caveat last. This panel was the only one in the app
 // holding a Disconnect with no confirmation at all.
 //
-// One dialog covers both destinations because only one of the two can ever be open; if that ever
+// One dialog covers every destination because only one of them can ever be open; if that ever
 // stops being true, split it rather than widening the union. Rendered by `BackupSettings` as the
 // last child of its root div — `Modal` does not portal, and inside a destination section this
 // would put a second button called "Disconnect" in that section while open.
 
+import type { BackupPlace } from "../../lib/types";
 import { ConfirmDialog } from "../ui";
 
 export interface DisconnectDestinationDialogProps {
   /** Which destination's confirmation is open, or null for none. */
-  which: "proton" | "gdrive" | null;
+  which: BackupPlace | null;
   /** Whether the BACKUP account is also connected as a read-only Drive source — it decides what
    *  disconnecting Google costs. */
   gdriveAlsoConnector: boolean;
@@ -32,13 +33,33 @@ export function DisconnectDestinationDialog({
   return (
     <ConfirmDialog
       open={which !== null}
-      title={which === "gdrive" ? "Disconnect Google Drive backups?" : "Disconnect Proton Drive?"}
+      title={
+        which === "folder"
+          ? "Stop using your backup folder?"
+          : which === "gdrive"
+            ? "Disconnect Google Drive backups?"
+            : "Disconnect Proton Drive?"
+      }
       danger
-      confirmLabel="Disconnect"
+      confirmLabel={which === "folder" ? "Stop using it" : "Disconnect"}
       onConfirm={onConfirm}
       onClose={onClose}
     >
-      {which === "gdrive" ? (
+      {which === "folder" ? (
+        <>
+          <p>
+            The backups in it stay: nothing is deleted. PM forgets the folder and stops backing up
+            there, and from then on keeping or deleting those backups is up to you. You can still
+            restore one with &ldquo;Choose backup file&rdquo;, or choose the folder again.
+          </p>
+          {/* PM can't know who else goes by it, so it never deletes it. */}
+          <p className="mt-2">
+            PM&rsquo;s own small file, .pm-backup-folder, stays there too: PM on another computer,
+            or another vault, may know the folder by it. Once no PM backs up there any more, you can
+            delete it.
+          </p>
+        </>
+      ) : which === "gdrive" ? (
         <>
           <p>
             The backups already on your Google Drive are kept — nothing is deleted. PM stops backing

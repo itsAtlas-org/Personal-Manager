@@ -16,7 +16,7 @@ import type { UseBackupSchedule } from "./useBackupSchedule";
 
 export interface AutomaticBackupsSectionProps {
   state: UseBackupSchedule;
-  /** The panel-wide "any op in flight" gate — `running || protonBusy || gdriveBusy`. */
+  /** The panel-wide "any op in flight" gate — `running`, or a destination's own busy flag. */
   busy: boolean;
   protonConnected: boolean;
   gdriveGranted: boolean;
@@ -83,6 +83,17 @@ export function AutomaticBackupsSection({
               />
               <span>Back up to Google Drive</span>
               {!gdriveGranted && <span className="text-ink4">(grant access above to use)</span>}
+            </label>
+            <label className="flex items-center gap-2 text-xs text-ink3">
+              {/* A drive that isn't connected now can be ticked all the same: PM catches up. */}
+              <input
+                type="checkbox"
+                checked={schedule.folder_enabled}
+                onChange={(e) => void doToggleDestination("folder", e.currentTarget.checked)}
+                disabled={savingSchedule || busy || !schedule.folder}
+              />
+              <span>Back up to your backup folder</span>
+              {!schedule.folder && <span className="text-ink4">(choose one above to use)</span>}
             </label>
           </div>
 
@@ -158,6 +169,10 @@ export function AutomaticBackupsSection({
         <p>
           PM backs up your current vault on a schedule, using the passphrase you remembered above,
           to whichever destinations you turn on here.
+        </p>
+        <p>
+          If your backup folder is on a drive that isn&rsquo;t connected then, PM backs up to it
+          once the drive is back.
         </p>
       </SectionInfo>
     </div>
