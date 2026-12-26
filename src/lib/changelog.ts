@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.261.1-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "PM has retired its one-off offer to clear out files that older versions left behind after a delete. If yours were already cleared, nothing changes for you.",
+    ],
+  },
+  {
     version: "3.261.0-alpha",
     date: "2026-12-26",
     highlights: [

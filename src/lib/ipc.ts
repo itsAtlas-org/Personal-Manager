@@ -260,7 +260,6 @@ import type {
   VaultOpOutcome,
   VaultStatus,
   SmartAppControlState,
-  SweepPlan,
   TagSummary,
   MilestoneMention,
   WebSearchState,
@@ -3267,21 +3266,6 @@ export const cancelLocalPull = () => invoke<boolean>("cancel_local_pull");
 export function acceptLocalModelTerms(licenceId: string): Promise<string[]> {
   return invoke<string[]>("accept_local_model_terms", { licenceId });
 }
-
-// --- ONE-TIME orphan sweep (card #651) -------------------------------------
-// Delete these three with the `sweep` module in the release after this one.
-
-/** What the one-time sweep would delete, or why it will not say. Read-only; returns an empty,
- *  unrefused plan once the user has answered, or while onboarding is unfinished. */
-export const scanOrphanFiles = () => invoke<SweepPlan>("scan_orphan_files");
-
-/** Delete approved leftovers, returning how many went. The backend re-plans and only acts on paths
- *  that are STILL orphans, so this list filters rather than authorises. */
-export const deleteOrphanFiles = (paths: string[]) =>
-  invoke<number>("delete_orphan_files", { paths });
-
-/** "Not now" — the banner does not come back. */
-export const dismissOrphanSweep = () => invoke<void>("dismiss_orphan_sweep");
 
 // --- Mods: the sealed frame (Mods spec §1.4) --------------------------------
 // Main window only: the backend refuses these from any other window.

@@ -1187,10 +1187,9 @@ Nothing reads it: not a carry-over, not a migration, not the Dev tab (its value 
 An archive never pairs one vault's settings and notes with another's database: all of a copy is made
 under one hold, a switch takes the slot a backup has (I-43), and the settings that were copied are
 refused if they are another vault's or, in a shared vault, ask for another key than the store in the
-copy is under. In a restored vault PM never offers to delete the files that no row of its store names
-(`orphan_sweep_dismissed`, set by the same reset): a backup from before I-43 held one of anything that was
-added while it was made. The switch says how many documents of PM's there are like that, and that a Rebuild adds
-them (`commands::backups::documents_not_shown`).
+copy is under. A backup from before I-43 can hold a file that no row of its store names, of anything that was
+added while it was made. The switch says how many documents of PM's there are like that, and that a Rebuild
+adds them (`commands::backups::documents_not_shown`).
 
 **Held to the limit of what the store records.** What names a mod outside the `mods` cascade is
 blanked for every folder mod AND for every unsigned mod whose row is already gone (an uninstalled
