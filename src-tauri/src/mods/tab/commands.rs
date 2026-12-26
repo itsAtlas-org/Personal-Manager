@@ -40,8 +40,9 @@ use super::install::{self, ConsentScreen, Env, InstallResult};
 use super::listing::{self, ModDto};
 use super::stage::{Stage, Staged, Trust};
 use super::status::{self, SafetyStatus};
-use super::uninstall::{self, UninstallPreview, Uninstalled};
+use super::uninstall::{self, MapKept, UninstallPreview, Uninstalled};
 use super::uninstall_notes;
+use crate::map_data::Map;
 use crate::mods::ai as money;
 use crate::mods::api::events::{self as mod_events, SuspendReason};
 use crate::mods::api::grants;
@@ -529,9 +530,17 @@ pub async fn uninstall_preview(webview: Webview, mod_id: String) -> Result<Unins
         // the store's guard for its own).
         preview.notes =
             uninstall_notes::plan(&app.state::<AppState>(), &id).map_err(ModsError::internal)?;
+        if with_existing(app, |ledger| draws_the_map_alone(ledger, &id))? {
+            let map = app.state::<Map>();
+            preview.map = MapKept::of(map.kept_bytes(), map.streaming());
+        }
         Ok(preview)
     })
     .await
+}
+
+fn draws_the_map_alone(ledger: &Ledger<'_, AppState>, id: &ModId) -> Result<bool> {
+    Ok(ledger.with_conn(|c| Ok(uninstall::draws_the_map_alone(c, id)?))?)
 }
 
 /// The Pinboard's notes as the uninstall dialog would keep them: what still needs saving, what is
@@ -625,20 +634,29 @@ pub async fn uninstall_export_files(
 }
 
 /// Uninstall through the ledger and the runtime, deleting what the mod made only when
-/// `also_delete_gifts` says so. Show `uninstall_preview` first: this removes the mod's private
-/// storage with it. The answer says what the page prunes from `localStorage`.
+/// `also_delete_gifts` says so. `also_delete_map` lets go of what PM kept of the map and turns streaming
+/// it off, when this was the last mod that draws it, and means nothing for any other. Show
+/// `uninstall_preview` first: this removes the mod's private storage with it. The answer says what the
+/// page prunes from `localStorage`.
 #[tauri::command]
 pub async fn uninstall_mod(
     webview: Webview,
     mod_id: String,
     also_delete_gifts: bool,
+    also_delete_map: bool,
 ) -> Result<Uninstalled> {
     let id = parse_id(&mod_id)?;
     // The frame saves what it holds before the mod's storage goes with it (K5).
     check_window(webview.label())?;
     suspend::before_change(webview.app_handle(), &id, SuspendReason::Uninstalled).await;
     blocking(&webview, move |app| {
-        let done = with_existing(app, |ledger| uninstall::run(ledger, &id, also_delete_gifts))?;
+        // Asked before, since the mod's row goes; done after, since only the uninstall is why.
+        let map_too =
+            also_delete_map && with_existing(app, |ledger| draws_the_map_alone(ledger, &id))?;
+        let mut done = with_existing(app, |ledger| uninstall::run(ledger, &id, also_delete_gifts))?;
+        if map_too {
+            done.map_deleted = Some(app.state::<Map>().forget().is_ok());
+        }
         // A loaded test folder's session went with the row; its file watches (a hard inotify
         // budget, `folder_watch`) are dropped here, since only a resync drops one.
         folder_watch::resync(app);
@@ -1130,6 +1148,12 @@ mod tests {
         assert!(body.contains("folder_watch::resync(app)"));
         // After the ledger's uninstall, not before: the session is what the resync reads.
         assert!(body.find("uninstall::run").unwrap() < body.find("folder_watch::resync").unwrap());
+        // What PM kept of the map: whose it was is asked while the row is there, and nothing of it goes
+        // before the uninstall has worked.
+        let at = |what: &str| body.find(what).unwrap();
+        assert!(at("draws_the_map_alone") < at("uninstall::run"));
+        assert!(at("uninstall::run") < at(".forget()"));
+        assert!(body.contains("also_delete_map && "));
     }
 
     #[test]

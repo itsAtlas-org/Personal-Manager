@@ -3,8 +3,9 @@
 
 // The map contract (#1269) held to its examples: tests/map-data-fixtures.json says what each call takes,
 // answers and refuses, and the mod kit's readers (src/kit/mapData.ts) and its stand-in for PM
-// (src/kit/fakeMapData.ts) must both agree with it. PM's Rust side reads the same file from the pull
-// request that serves each call, which is what keeps the stand-in and PM from drifting apart.
+// (src/kit/fakeMapData.ts) must both agree with it. PM's Rust side reads the same file for the calls it
+// serves (src-tauri/src/mods/api/map_tests.rs), which is what keeps the stand-in and PM from drifting
+// apart.
 //
 // It lives here and not in src/kit because the kit's import fence gives no kit file a way to the
 // repository's tests/ or to the bridge, and this needs both.
@@ -164,10 +165,11 @@ describe("the map contract and the PM there is today", () => {
     });
   });
 
-  // The pull request that serves an event adds it to the bridge and takes it out of here.
-  it("knows neither event yet, so the bridge passes none on", () => {
-    for (const name of Object.values(MAP_EVENT)) {
-      expect((MOD_EVENTS as readonly string[]).includes(name), name).toBe(false);
-    }
+  // The pull request that serves an event adds it to the bridge, and to this list.
+  it("passes on the events it serves, and not the people's yet", () => {
+    const served = Object.values(MAP_EVENT).filter((name) =>
+      (MOD_EVENTS as readonly string[]).includes(name),
+    );
+    expect(served).toEqual([MAP_EVENT.mapChanged]);
   });
 });

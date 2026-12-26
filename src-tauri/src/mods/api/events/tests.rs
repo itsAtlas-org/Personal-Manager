@@ -1738,6 +1738,34 @@ fn announce_synced_raises_calendar_synced() {
     }
 }
 
+// ---- map.changed (API 1.2, experimental) -----------------------------------------------------------
+
+#[test]
+fn map_changed_reaches_only_a_mod_that_may_see_the_map_and_a_burst_is_one() {
+    let host = TestHost::with_interval(Duration::from_millis(100));
+    let first = |m, permissions: &[&'static str]| ModRow::signed(m, "first", permissions);
+    let map = open(
+        &host,
+        first("atlas.world-map", &["map.tiles"]),
+        &["map.tiles"],
+    );
+    let other = open(&host, first("atlas.other", &["storage"]), &["storage"]);
+    // Whatever its row says, a mod that isn't first party has no such permission to hold.
+    let second_party = holder(&host, "acme.map", &["map.tiles"]);
+    // Nothing is waiting, and nothing is said.
+    assert_eq!(flush_map_changed(&host).sent, 0);
+    for _ in 0..50 {
+        map_changed(&host);
+    }
+    wait_for(|| !map.rec.payloads(MAP_CHANGED).is_empty());
+    std::thread::sleep(Duration::from_millis(250));
+    let heard = map.rec.payloads(MAP_CHANGED);
+    assert!((1..=3).contains(&heard.len()), "{}", heard.len());
+    assert!(heard.iter().all(|p| *p == json!({})));
+    assert!(other.rec.all().is_empty());
+    assert!(second_party.rec.all().is_empty());
+}
+
 /// The app's entry point may be reached before the mods' state is managed (the calendar's own tests
 /// have no app state at all): every piece of state it reads is looked up with `try_state`, before it
 /// signals anything. (An `AppHandle` can't be built here: tauri's mock runtime isn't compiled in.)
@@ -1905,6 +1933,7 @@ fn the_events_the_page_lets_through_are_exactly_the_events_there_are() {
     assert_eq!(permission(LIFECYCLE_SUSPEND), None);
     // PR C3's experimental one: the calendar read the agenda call needs.
     assert_eq!(permission(CALENDAR_SYNCED), Some("calendar.read"));
+    assert_eq!(permission(MAP_CHANGED), Some("map.tiles"));
     assert!(
         table::event_row(table::ROWS, CALENDAR_SYNCED, MOD_API_VERSION)
             .unwrap()

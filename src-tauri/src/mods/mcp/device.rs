@@ -290,8 +290,9 @@ pub fn all_off(dir: &Path, vault_id: &str) -> io::Result<()> {
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// `bytes` to `path`, atomically (temp file, fsync, rename) and, on Unix, readable by this user only:
-/// the temp file is CREATED 0600, so the bytes are never visible under a looser mode.
-fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+/// the temp file is CREATED 0600, so the bytes are never visible under a looser mode. Also how
+/// `map_data::choices` writes its own file of this computer's.
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".{}.{seq}.tmp", std::process::id()));

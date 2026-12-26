@@ -11,8 +11,9 @@
 //! older API gets [`super::Code::RemovedMethod`] rather than "unknown".
 //!
 //! `experimental` rows (D13) are outside the API freeze and may change in a minor: the four calls no
-//! pilot uses yet (`ai.complete`, `net.fetch`, `secrets.set`, `notify`, PR B) land marked so, and PR C3
-//! adds three (`documents.search`, `calendar.agenda`, and the event `calendar.synced`).
+//! pilot uses yet (`ai.complete`, `net.fetch`, `secrets.set`, `notify`, PR B) land marked so, PR C3
+//! adds three (`documents.search`, `calendar.agenda`, and the event `calendar.synced`), and API 1.2 the
+//! map's four (`map.status`, `map.tile`, `ui.openMapData`, and the event `map.changed`).
 
 use super::limits::Family;
 use super::permissions::Class;
@@ -120,8 +121,13 @@ const fn experimental_event(
     }
 }
 
+/// A row that came with a later API than the first (additive, so a minor of the same major).
+const fn since(added: (u16, u16), row: Row) -> Row {
+    Row { added, ..row }
+}
+
 /// Every row. PR B adds the experimental calls; PR C the Pinboard's calls and events, and PR C3 two
-/// more experimental calls and an experimental event.
+/// more experimental calls and an experimental event; API 1.2 the map's four, experimental too.
 pub const ROWS: &[Row] = &[
     // The spec's table gives `theme.get` to `storage` and `ui.tab` alike, and its events table
     // gives `theme.changed` to `storage`; the call takes the event's permission, so a mod that may
@@ -213,6 +219,25 @@ pub const ROWS: &[Row] = &[
         Class::Read,
         Family::General,
     ),
+    // The map (#1269): what there is to draw from, one square of it, and PM's own "Map data" window.
+    // `map.tile` names a square by three numbers and waits for a website, so it has limits of its own.
+    since(
+        (1, 2),
+        experimental_call("map.status", "map.tiles", Class::Egress, Family::General),
+    ),
+    since(
+        (1, 2),
+        experimental_call("map.tile", "map.tiles", Class::Egress, Family::Map),
+    ),
+    since(
+        (1, 2),
+        experimental_call(
+            "ui.openMapData",
+            "map.tiles",
+            Class::Egress,
+            Family::General,
+        ),
+    ),
     // Events. Each carries the same narrow shape as the call it matches, or ids only (events.rs).
     // A document that landed, as `documents.list`'s DTO with every field.
     event("documents.added", Some("documents.meta"), Class::Read),
@@ -234,6 +259,11 @@ pub const ROWS: &[Row] = &[
     // PR C3's experimental event: events were written by a sync or a change check, or a calendar was
     // ticked or unticked. A bare signal, no ids: the frame asks `calendar.agenda` again (events.rs).
     experimental_event("calendar.synced", Some("calendar.read"), Class::Read),
+    // The person turned streaming the map on or off. A bare signal: the frame asks `map.status` again.
+    since(
+        (1, 2),
+        experimental_event("map.changed", Some("map.tiles"), Class::Egress),
+    ),
     // PM's word to one frame before it takes it down: no permission, `{reason}`, answered `{flushed}`.
     event("lifecycle.suspend", None, Class::Local),
 ];
@@ -342,7 +372,9 @@ mod tests {
     /// what it is given. Before a call is added here, ask where that is. `storage.*` keeps it in the
     /// mod's own rows on this computer; `calendar.overlay.set` would put it in PM's Calendar, and is
     /// answered only to a mod with a `calendar.overlay`, which such a mod may not have
-    /// (`package::CONTRIBUTIONS_BESIDE_PEOPLE_PLACES`).
+    /// (`package::CONTRIBUTIONS_BESIDE_PEOPLE_PLACES`). `map.tile` takes three whole numbers inside the
+    /// world and asks one website for that square, so what it can carry is where on Earth, and no words;
+    /// `ui.openMapData` opens PM's own window and what it is given goes no further.
     #[test]
     fn the_calls_beside_people_places_are_these() {
         let mut reachable: Vec<&str> = ROWS
@@ -359,9 +391,12 @@ mod tests {
             reachable,
             [
                 "calendar.overlay.set",
+                "map.status",
+                "map.tile",
                 "storage.get",
                 "storage.set",
                 "theme.get",
+                "ui.openMapData",
             ]
         );
         assert_eq!(BESIDE_PEOPLE_PLACES, ["storage", "ui.tab", "map.tiles"]);
@@ -460,8 +495,9 @@ mod tests {
         ));
     }
 
-    /// The only experimental rows the live table may ever carry are PR B's four calls and PR C3's two
-    /// calls and one event, each under the family its limits are written for; every other row is
+    /// The only experimental rows the live table may ever carry are PR B's four calls, PR C3's two
+    /// calls and one event, and the map's three calls and one event, each under the family its limits
+    /// are written for; every other row is
     /// general, or (a call only) under one of PR C's families, the ones a call that writes the lists
     /// or waits on the outside uses.
     #[test]
@@ -477,20 +513,30 @@ mod tests {
                     "documents.search" => (Family::Embed, Kind::Call),
                     "calendar.agenda" => (Family::General, Kind::Call),
                     "calendar.synced" => (Family::General, Kind::Event),
-                    other => panic!("{other} is experimental but isn't one of the seven"),
+                    "map.status" | "ui.openMapData" => (Family::General, Kind::Call),
+                    "map.tile" => (Family::Map, Kind::Call),
+                    "map.changed" => (Family::General, Kind::Event),
+                    other => panic!("{other} is experimental but isn't one of the eleven"),
                 };
+                // The map came with API 1.2; the others were there from the first.
+                let came = if row.name.starts_with("map.") || row.name == "ui.openMapData" {
+                    (1, 2)
+                } else {
+                    (1, 0)
+                };
+                assert_eq!(row.added, came, "{}", row.name);
                 assert_eq!(row.family, want, "{}", row.name);
                 assert_eq!(row.kind, kind, "{}", row.name);
             } else {
-                // Never one of the experimental families (`ai`, `net`): those are PR B's two's.
+                // Never one of the experimental families (`ai`, `net`, `map`): each is its one call's.
                 assert!(
-                    !matches!(row.family, Family::Ai | Family::Net),
-                    "{}: only an experimental call is under the AI or network family",
+                    !matches!(row.family, Family::Ai | Family::Net | Family::Map),
+                    "{}: only an experimental call is under the AI, network or map family",
                     row.name
                 );
             }
         }
-        // Exactly these seven, in table order (the Developer tab lists them so).
+        // Exactly these eleven, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -500,7 +546,11 @@ mod tests {
                 "notify",
                 "documents.search",
                 "calendar.agenda",
-                "calendar.synced"
+                "map.status",
+                "map.tile",
+                "ui.openMapData",
+                "calendar.synced",
+                "map.changed"
             ]
         );
     }

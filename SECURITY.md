@@ -27,7 +27,10 @@ calendars of an Apple (iCloud) account you link (PM talks only to Apple's own iC
 `contacts.icloud.com`, `caldav.icloud.com` and the `*.icloud.com` servers they send PM on to, with an
 app-specific password you made for PM, and, only if you turn on sending changes for that account's
 contacts, also writes the contact changes you make in PM there; its calendars are only ever read),
-a read-only sync of the
+the parts of a map you look at, if you turn on streaming it for one of PM's own mods (each fetched by its
+place in the map's grid from OpenFreeMap, `tiles.openfreemap.org`, with a fixed `PM-map/1` user agent and
+nothing about you; the site and its network provider, Cloudflare, see your internet address, as any website
+does), a read-only sync of the
 cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
 own cloud. PM itself has no
 telemetry, analytics, or crash reporting, and switches off the usage reporting of the libraries in

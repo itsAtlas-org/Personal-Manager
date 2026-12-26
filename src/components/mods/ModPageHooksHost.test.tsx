@@ -10,12 +10,20 @@ import { useContext } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ModPageHooksContext, type ModPageHooks, type ModSource } from "./modPageHooks";
-import { ModPageHooksHost } from "./ModPageHooksHost";
+import { ModPageHooksHost, REOPEN_AFTER_MS } from "./ModPageHooksHost";
 import type { Task, TaskInput } from "../../lib/types";
+import { Modal } from "../ui";
 
 const listTasks = vi.fn();
+const getMapData = vi.fn();
 vi.mock("../../lib/ipc", () => ({
   listTasks: () => listTasks(),
+  getMapData: () => getMapData(),
+}));
+// The primitives reach for `useTheme`; the real provider pulls in IPC.
+vi.mock("../../kit/theme", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
 }));
 
 interface EditorProps {
@@ -60,6 +68,66 @@ describe("ModPageHooksHost", () => {
     expect(hooks.showNotice).toBeTypeOf("function");
     expect(hooks.openTaskEditor).toBeTypeOf("function");
     expect(hooks.openEngineSetup).toBeTypeOf("function");
+  });
+
+  describe("the Map data window", () => {
+    const OTHER: ModSource = { ...SOURCE, modId: "acme.other" };
+    const windows = () => screen.queryAllByRole("dialog", { name: "Map data" });
+    async function ask(from = SOURCE) {
+      let opened: boolean | undefined;
+      await act(async () => void (opened = hooks.openMapData!(from)));
+      return opened;
+    }
+    const close = () => act(async () => screen.getByRole("button", { name: "Close" }).click());
+    beforeEach(() => {
+      vi.useFakeTimers();
+      getMapData.mockResolvedValue({
+        streaming: false,
+        keptBytes: 0,
+        keptCapBytes: 1,
+        keptDays: 30,
+        credit: "An invented town",
+      });
+    });
+    afterEach(() => void vi.useRealTimers());
+
+    it("is one, however often it is asked for", async () => {
+      expect(windows()).toHaveLength(0);
+      expect(await ask()).toBe(true);
+      expect(await ask()).toBe(true);
+      expect(await ask(OTHER)).toBe(true);
+      expect(windows()).toHaveLength(1);
+    });
+
+    it("isn't opened again by the mod whose window the person just closed, for ten seconds", async () => {
+      expect(REOPEN_AFTER_MS).toBe(10_000);
+      await ask();
+      await close();
+      expect(windows()).toHaveLength(0);
+      expect(await ask()).toBe(false);
+      act(() => void vi.advanceTimersByTime(REOPEN_AFTER_MS - 1));
+      expect(await ask()).toBe(false);
+      expect(windows()).toHaveLength(0);
+      act(() => void vi.advanceTimersByTime(1));
+      expect(await ask()).toBe(true);
+      await close();
+      // Another mod's window wasn't the one that was closed.
+      expect(await ask(OTHER)).toBe(true);
+      expect(windows()).toHaveLength(1);
+    });
+
+    it("doesn't open while another of PM's dialogs is", async () => {
+      const settings = render(
+        <Modal open onClose={vi.fn()} label="Settings">
+          <p>Settings</p>
+        </Modal>,
+      );
+      expect(await ask()).toBe(false);
+      expect(windows()).toHaveLength(0);
+      settings.unmount();
+      expect(await ask()).toBe(true);
+      expect(windows()).toHaveLength(1);
+    });
   });
 
   it("opens a new task on the text the mod prefilled, and only on what it gave", () => {

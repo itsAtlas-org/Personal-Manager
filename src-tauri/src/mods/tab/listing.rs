@@ -354,6 +354,23 @@ fn read_decisions(
     Ok(out)
 }
 
+/// The installed mods whose manifest asks for `permission`, by id, whatever the person answered.
+pub fn installed_asking_for(conn: &Connection, permission: &str) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT id, manifest FROM mods ORDER BY id")?;
+    let mut rows = stmt.query([])?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        let asks = read_manifest(&row.get::<_, String>(1)?)
+            .permissions
+            .iter()
+            .any(|(asked, _)| asked == permission);
+        if asks {
+            out.push(row.get(0)?);
+        }
+    }
+    Ok(out)
+}
+
 /// What the stored manifest says, tolerantly read.
 #[derive(Debug, Default)]
 pub struct ManifestView {

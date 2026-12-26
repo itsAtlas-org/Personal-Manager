@@ -53,6 +53,26 @@ pub struct UninstallPreview {
     /// first (D9, [`super::uninstall_notes`]). Filled by the command, which holds the app state the
     /// plan needs; `None` for every other mod.
     pub notes: Option<super::uninstall_notes::NotesPlan>,
+    /// What PM kept of the map for this mod, which can go with it. Filled by the command
+    /// ([`draws_the_map_alone`]); `None` for a mod that draws none, and when there is nothing to undo.
+    pub map: Option<MapKept>,
+}
+
+/// PM's own, on this computer (`map_data`): the mod only drew it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MapKept {
+    /// What the squares PM kept take up.
+    pub bytes: u64,
+    /// Whether PM still asks the map's site for more.
+    pub streaming: bool,
+}
+
+impl MapKept {
+    /// Nothing when nothing is kept and nothing is asked for.
+    pub fn of(bytes: u64, streaming: bool) -> Option<Self> {
+        (bytes > 0 || streaming).then_some(Self { bytes, streaming })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -214,7 +234,14 @@ pub fn preview<S: LedgerStore>(ledger: &Ledger<'_, S>, id: &ModId) -> Result<Uni
         stays: stored.stays,
         removed_by_safety_list: stored.reason.as_deref() == Some(store::REASON_BLACKLIST_REMOVED),
         notes: None,
+        map: None,
     })
+}
+
+/// Whether `id` is an installed mod that draws the map and no other installed mod does: what PM kept of
+/// the map is then no use to anyone once it goes.
+pub fn draws_the_map_alone(conn: &Connection, id: &ModId) -> rusqlite::Result<bool> {
+    Ok(listing::installed_asking_for(conn, "map.tiles")? == [id.as_str()])
 }
 
 /// What the page removes from this device's `localStorage` after an uninstall (Mods spec §1.3: the
@@ -259,6 +286,9 @@ pub struct Uninstalled {
     pub files_removed: bool,
     /// `None` unless the user asked for the gifts to go.
     pub gifts_deleted: Option<GiftsDeleted>,
+    /// Whether what PM kept of the map went too, filled by the command; `None` when it wasn't asked for
+    /// or there was none.
+    pub map_deleted: Option<bool>,
     pub prune: Prune,
 }
 
@@ -466,6 +496,7 @@ pub fn run<S: LedgerStore>(
         id: id.as_str().to_owned(),
         files_removed: done.files_removed,
         gifts_deleted,
+        map_deleted: None,
         prune: prune_of(id),
     })
 }
@@ -498,6 +529,34 @@ mod tests {
         std::os::unix::fs::symlink(outside.path().join("big"), dir.path().join("mod/file-link"))
             .unwrap();
         assert_eq!(folder_bytes(&dir.path().join("mod")), 7);
+    }
+
+    #[test]
+    fn the_map_goes_with_the_last_mod_that_draws_it_and_only_where_there_is_something_of_it() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE mods(id TEXT, manifest TEXT);")
+            .unwrap();
+        let add = |id: &str, asks: &str| {
+            let manifest = serde_json::json!({"permissions": [
+                {"id": "storage", "why": "Keeps its settings."},
+                {"id": asks, "why": "Draws the map."},
+            ]});
+            conn.execute(
+                "INSERT INTO mods VALUES (?1, ?2)",
+                params![id, manifest.to_string()],
+            )
+            .unwrap();
+        };
+        let alone = |id: &str| draws_the_map_alone(&conn, &ModId::parse(id).unwrap()).unwrap();
+        add("atlas.world-map", "map.tiles");
+        add("acme.notes", "tasks.read");
+        assert!(alone("atlas.world-map"));
+        assert!(!alone("acme.notes"), "it draws no map");
+        assert!(!alone("acme.gone"), "it isn't installed");
+        add("atlas.other-map", "map.tiles");
+        assert!(!alone("atlas.world-map"), "another still needs it");
+        assert_eq!(MapKept::of(0, false), None);
+        assert!(MapKept::of(1, false).is_some() && MapKept::of(0, true).is_some());
     }
 
     #[test]

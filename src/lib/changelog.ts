@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.249.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      'PM can now fetch a map for a mod to draw, a piece at a time from OpenFreeMap. It is off, and PM asks for nothing until you turn it on yourself in a new "Map data" window. Atlas\'s World Map, the mod that uses it, is still being made, so there is nothing to see or turn on yet.',
+    ],
+  },
+  {
     version: "3.248.0-alpha",
     date: "2026-12-26",
     highlights: [

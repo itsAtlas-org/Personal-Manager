@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // What the main window adds to the page hooks a mod's page actions use (`modPageHooks.ts`; PR C, K5): PM's
-// own task editor for `ui.openTaskEditor`, and the way to the document engine's setup for MOD-5007's
-// "Set it up". It sits in App beside the document reader, which is where every surface a frame can be on
-// already reaches PM's own views from.
+// own task editor for `ui.openTaskEditor`, the "Map data" window for `ui.openMapData`, and the way to the
+// document engine's setup for MOD-5007's "Set it up". It sits in App beside the document reader, which is
+// where every surface a frame can be on already reaches PM's own views from, so what is opened here stays
+// when the mod's tab is left.
 //
 // The editor is core's own `TaskEditor`, the one every task surface opens, mounted ONCE here and opened
 // at the mod's request: one at a time (a second request while one is open or loading is refused, and the
@@ -20,6 +21,8 @@ import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } fr
 
 import { listTasks } from "../../lib/ipc";
 import type { Task, TaskInput } from "../../lib/types";
+import { isAnyDialogOpen } from "../../lib/useDialogLayer";
+import { MapDataWindow } from "../mapData/MapDataWindow";
 import { TaskEditor } from "../tasks/TaskEditor";
 import {
   ModPageHooksContext,
@@ -30,6 +33,10 @@ import {
 
 /** What is open: an existing task, or a new one starting from what the mod prefilled. */
 type Editing = { task: Task } | { defaults: Partial<TaskInput> };
+
+/** How long a mod can't open the "Map data" window again after the person closed the one it had opened:
+ *  a mod that reopens it at once would wear them down until they turn streaming on. */
+export const REOPEN_AFTER_MS = 10_000;
 
 export function ModPageHooksHost({
   children,
@@ -77,9 +84,32 @@ export function ModPageHooksHost({
     setEditing(null);
   }, []);
 
+  // Asked for again while it is open, it stays as it is. The refs answer a second request in the same
+  // tick, as `busy` does above.
+  const [mapData, setMapData] = useState(false);
+  const mapDataFor = useRef<string | null>(null);
+  const mapDataClosedAt = useRef(new Map<string, number>());
+  const openMapData = useCallback((from: ModSource): boolean => {
+    if (mapDataFor.current !== null) return true;
+    // Beside another dialog it would open under that one, or take the keyboard from it.
+    if (isAnyDialogOpen()) return false;
+    const closedAt = mapDataClosedAt.current.get(from.modId);
+    if (closedAt !== undefined && performance.now() - closedAt < REOPEN_AFTER_MS) return false;
+    mapDataFor.current = from.modId;
+    setMapData(true);
+    return true;
+  }, []);
+  const closeMapData = useCallback(() => {
+    if (mapDataFor.current !== null) {
+      mapDataClosedAt.current.set(mapDataFor.current, performance.now());
+    }
+    mapDataFor.current = null;
+    setMapData(false);
+  }, []);
+
   const hooks = useMemo<ModPageHooks>(
-    () => ({ ...outer, openTaskEditor: open, openEngineSetup: onOpenEngineSetup }),
-    [outer, open, onOpenEngineSetup],
+    () => ({ ...outer, openTaskEditor: open, openEngineSetup: onOpenEngineSetup, openMapData }),
+    [outer, open, onOpenEngineSetup, openMapData],
   );
 
   return (
@@ -91,6 +121,7 @@ export function ModPageHooksHost({
         defaults={editing && "defaults" in editing ? editing.defaults : undefined}
         onClose={close}
       />
+      {mapData && <MapDataWindow onClose={closeMapData} />}
     </ModPageHooksContext.Provider>
   );
 }

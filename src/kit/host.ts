@@ -3,10 +3,10 @@
 
 // The frame side of the bridge (Mods spec §1.4, §1.5): what a mod's page imports to talk to PM.
 // `connectHost()` asks PM for the page's MessagePort and returns a `ModHost`: `call` (a promise per
-// call), `onEvent`, `documentVectors` (the binary answer, checked), `resize`. The protocol is written
-// down once, in the header of src/components/mods/modBridge.ts, which PM's page implements; this is
-// the other half of it, and it imports that file's constants and readers instead of copying them, so
-// the two halves can't drift (no npm dependency: the module is plain TypeScript).
+// call), `onEvent`, `documentVectors` and `mapTile` (the binary answers, checked), `resize`. The
+// protocol is written down once, in the header of src/components/mods/modBridge.ts, which PM's page
+// implements; this is the other half of it, and it imports that file's constants and readers instead
+// of copying them, so the two halves can't drift (no npm dependency: the module is plain TypeScript).
 //
 // WHERE IT LIVES (Mods PR B, decision D-5). `src/kit/host.ts`, decided once, so PR C does not move it:
 // the lint fence lets a mod import from `src/kit/**` and nothing else in PM's `src/`, so a second
@@ -58,6 +58,7 @@ import {
   type ModError,
   type ModEventName,
 } from "../components/mods/modBridge";
+import { MAP_CALL, readMapTile, type MapTile, type TileAddress } from "./mapData";
 
 export type { DocumentVectors, ModError, ModEventName };
 
@@ -125,6 +126,10 @@ export interface ModHost {
   /** `embeddings.documentVectors`, with its binary answer checked: `ids` and `vectors` are views over
    *  one buffer PM moved to this frame, `count` and `dimension` agree with their lengths. */
   documentVectors(options?: { ids?: readonly number[]; cap?: number }): Promise<DocumentVectors>;
+  /** `map.tile`, with its answer checked: a square's bytes in a buffer PM moved to this frame, the
+   *  frame's own to keep or pass on, or a word for why there are none. Rejects with a `MapAnswerError`
+   *  when PM's answer is not the shape src/kit/mapData.ts writes down. */
+  mapTile(tile: TileAddress): Promise<MapTile>;
   /** Hear PM's events, in order. Returns the way to stop. A handler that throws is reported and
    *  does not stop the others or the acknowledgement. */
   onEvent(handler: (event: HostEvent) => void): () => void;
@@ -324,6 +329,10 @@ class Connection implements ModHost {
     options: { ids?: readonly number[]; cap?: number } = {},
   ): Promise<DocumentVectors> {
     return readDocumentVectors(await this.call("embeddings.documentVectors", options));
+  }
+
+  async mapTile({ z, x, y }: TileAddress): Promise<MapTile> {
+    return readMapTile(await this.call(MAP_CALL.tile, { z, x, y }));
   }
 
   onEvent(handler: (event: HostEvent) => void): () => void {

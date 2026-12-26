@@ -86,6 +86,9 @@ pub mod limits;
 mod link_calls;
 #[cfg(test)]
 mod link_tests;
+mod map_calls;
+#[cfg(test)]
+mod map_tests;
 pub(crate) mod milestone_calls;
 #[cfg(test)]
 mod milestone_tests;
@@ -140,10 +143,11 @@ pub(crate) use ai::{prompt_info, PromptInfo};
 
 use self::grants::ModFacts;
 use self::table::{Lookup, Row};
-use super::netfetch::{HopFetcher, SystemHops};
+use super::netfetch::{HopFetcher, PooledHops, SystemHops};
 use super::policy::MOD_API_VERSION;
 use super::runtime::{CallTicket, ModRuntime};
 use super::{EngineState, MAIN_LABEL};
+use crate::map_data::MapData;
 use crate::milestones::ops::Aftermath;
 use crate::notes::Namespace;
 use crate::AppState;
@@ -186,6 +190,11 @@ pub trait Host: Clone + Send + Sync + 'static {
     /// scripts it (`netfetch::fake`), so the fetch's rules run with no network.
     type Hops: HopFetcher + 'static;
     fn hops(&self) -> &Self::Hops;
+
+    /// The map PM shows (`map.status`, `map.tile`): the person's switch, what is kept of it here, and
+    /// its own network edge, which a test scripts apart from `net.fetch`'s.
+    type MapNet: HopFetcher + 'static;
+    fn map(&self) -> &MapData<Self::MapNet>;
 
     /// The model side `ai.complete` goes through: the real one routes, prices and calls PM's AI; a
     /// test scripts it, so the call's money rules run with no model.
@@ -338,6 +347,12 @@ impl Host for AppHandle {
         &HOPS
     }
 
+    type MapNet = PooledHops;
+
+    fn map(&self) -> &MapData<PooledHops> {
+        self.state::<MapData<PooledHops>>().inner()
+    }
+
     type Model = AppHandle;
 
     /// The app handle is the model edge itself (`ai::ModelEdge for AppHandle`).
@@ -367,16 +382,21 @@ pub enum PageAction {
     /// fields, `ui.openTaskEditor`). The page answers at once; the editor stays open on its own.
     #[serde(rename = "ui.openTaskEditor")]
     UiOpenTaskEditor,
+    /// PM's own "Map data" window, where the person turns streaming on or off (`ui.openMapData`). The
+    /// page answers at once; the window stays open on its own.
+    #[serde(rename = "ui.openMapData")]
+    UiOpenMapData,
 }
 
 impl PageAction {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [PageAction; 5] = [
+    pub const ALL: [PageAction; 6] = [
         Self::ThemeGet,
         Self::UiOpenDocument,
         Self::SecretsSet,
         Self::Notify,
         Self::UiOpenTaskEditor,
+        Self::UiOpenMapData,
     ];
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -387,6 +407,7 @@ impl PageAction {
             Self::SecretsSet => "secrets.set",
             Self::Notify => "notify",
             Self::UiOpenTaskEditor => "ui.openTaskEditor",
+            Self::UiOpenMapData => "ui.openMapData",
         }
     }
 }
@@ -401,7 +422,8 @@ pub enum Reply {
     Page { action: PageAction, args: Value },
     /// Refused, or failed: `{code, message}` for the frame.
     Error { error: ModError },
-    /// A binary answer (`embeddings.documentVectors`, layout in `embeddings.rs`). It never goes
+    /// A binary answer (`embeddings.documentVectors`, layout in `embeddings.rs`, and a square of the
+    /// map, layout in `map_calls.rs`; the first word tells them apart). It never goes
     /// through JSON: [`Reply::into_body`] hands it to the webview as a raw IPC body, which the page
     /// receives as an `ArrayBuffer` and transfers to the frame.
     #[serde(skip)]

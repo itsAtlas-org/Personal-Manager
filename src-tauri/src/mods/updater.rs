@@ -355,14 +355,14 @@ mod tests {
 
     #[test]
     fn a_newer_api_than_this_pm_has_is_update_pm_not_a_download() {
-        let index = index_at("1.2.0", |e| e["api"] = json!("1.2-1.2"));
+        let index = index_at("1.2.0", |e| e["api"] = json!("1.9-1.9"));
         match step_for(&row("1.0.0"), &index) {
             Step::NeedsNewerPm {
                 version,
                 needs_api,
                 sha256,
             } => {
-                assert_eq!((version.as_str(), needs_api.as_str()), ("1.2.0", "1.2"));
+                assert_eq!((version.as_str(), needs_api.as_str()), ("1.2.0", "1.9"));
                 assert_eq!(sha256, good_entry()["sha256"].as_str().unwrap());
             }
             other => panic!("{other:?}"),
@@ -383,7 +383,7 @@ mod tests {
             index
         };
         let sha = good_entry()["sha256"].as_str().unwrap().to_owned();
-        for (api, needs_api) in [("1.2-1.2", "1.2"), ("1.0-1.0", "1.0")] {
+        for (api, needs_api) in [("1.9-1.9", "1.9"), ("1.0-1.0", "1.0")] {
             assert_eq!(
                 step_for(&row("1.0.0"), &later(&|e| e["api"] = json!(api))),
                 Step::NeedsNewerPm {

@@ -3066,7 +3066,7 @@ dependencies = [
 
 [[package]]
 name = "pm"
-version = "3.248.0-alpha"
+version = "3.249.0-alpha"
 dependencies = [
  "argon2",
  "async-io",
@@ -3078,6 +3078,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "file-id",
+ "flate2",
  "futures-util",
  "getrandom 0.4.4",
  "global-hotkey",

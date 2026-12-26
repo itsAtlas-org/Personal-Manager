@@ -1589,6 +1589,34 @@ body quoted in an error "to help", a command that echoes its argument back, a se
 owner, in the tier table. Anything that wants the password for another purpose is a deliberate design
 of its own that changes this entry on purpose.
 
+### I-44 · The map asks nobody anything until the person turns streaming on, and where they looked stays on the computer — **Enforced**
+
+`map_data/source.rs` is the only file that knows the map's site (`tiles.openfreemap.org`) and the only
+way out to it. It asks for nothing, the site's description of itself included, until the person has
+turned "Stream the map" on in PM's own window, and turning it off ends what is on its way
+(`MapData::fetch`). The switch is this computer's (`data_dir/map.json`), never the store's, so a backup, a
+restored vault or a shared one can't arrive with it on; a file PM can't read is the switch being off.
+
+A mod gives three whole numbers and gets a square back, or a word for why not. It can't name a site, a
+path or a header. PM takes no address from the site's description but one under its own path, follows no
+redirect, and dials no address that isn't on the public internet.
+
+**Which square was asked for is where somebody looked**, a friend's street as easily as a country. So its
+numbers are in no log line, no error and no panic, `Square` has no `Debug`, the kept squares are encrypted
+with a key in the store (`map_cache_key`, never in a backup), and clearing, "Remove PM data" and
+uninstalling the last mod that draws the map take them away.
+
+**Why.** A map tells the site it comes from what is looked at. That is the person's to agree to once, in
+words that say who hears it, and not something a mod, a restore or a helpful default may agree to for
+them. And a private address book beside a map is a good reason to keep the list of what was looked at
+from lying about in a log.
+
+**Co-signers.** Whatever PM fetches or keeps of the map next (areas, postcode lists) goes out through
+`source.rs`, or through a door of its own that is held to the same: nothing before the person asked for it.
+Tests that count at the network edge (`map_data/tests.rs`, `mods/api/map_tests.rs`), one that reads the
+sources for anything that prints, and one in `backup/pack.rs` keep this true. When a mod may read people's
+places beside the map, how near PM streams is lowered in PM, not left to the mod.
+
 ---
 
 ## 6. Build tooling and dependencies

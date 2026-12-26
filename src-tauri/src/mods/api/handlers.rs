@@ -13,9 +13,9 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::{
-    ai, calendar_calls, doc_storage, documents, embeddings, limits, link_calls, milestone_calls,
-    net_fetch, note_calls, overlay_calls, project_calls, search_calls, storage, surface,
-    task_calls, Authorised, Host, ModError, PageAction, Reply,
+    ai, calendar_calls, doc_storage, documents, embeddings, limits, link_calls, map_calls,
+    milestone_calls, net_fetch, note_calls, overlay_calls, project_calls, search_calls, storage,
+    surface, task_calls, Authorised, Host, ModError, PageAction, Reply,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +54,10 @@ pub enum Method {
     // The two experimental calls PR C3 adds.
     DocumentsSearch,
     CalendarAgenda,
+    // The map's three, API 1.2.
+    MapStatus,
+    MapTile,
+    UiOpenMapData,
     /// The second-READ table test's own write call (`second_read::probe`): in no `ALL`, no dispatch
     /// table of PM's, and no build but a test's.
     #[cfg(test)]
@@ -61,7 +65,7 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 33] = [
+    pub const ALL: [Method; 36] = [
         Self::ThemeGet,
         Self::StorageGet,
         Self::StorageSet,
@@ -95,6 +99,9 @@ impl Method {
         Self::CalendarOverlaySet,
         Self::DocumentsSearch,
         Self::CalendarAgenda,
+        Self::MapStatus,
+        Self::MapTile,
+        Self::UiOpenMapData,
     ];
 
     pub fn name(self) -> &'static str {
@@ -132,6 +139,9 @@ impl Method {
             Self::CalendarOverlaySet => "calendar.overlay.set",
             Self::DocumentsSearch => "documents.search",
             Self::CalendarAgenda => "calendar.agenda",
+            Self::MapStatus => "map.status",
+            Self::MapTile => "map.tile",
+            Self::UiOpenMapData => "ui.openMapData",
             #[cfg(test)]
             Self::SecondReadProbe => super::second_read::PROBE_CALL,
         }
@@ -193,6 +203,9 @@ pub(super) async fn run<H: Host>(
         Method::CalendarOverlaySet => overlay_calls::set(host, auth, args).await,
         Method::DocumentsSearch => search_calls::search(host, auth, args).await,
         Method::CalendarAgenda => calendar_calls::agenda_call(host, auth, args).await,
+        Method::MapStatus => map_calls::status(host, args),
+        Method::MapTile => map_calls::tile(host, auth, args).await,
+        Method::UiOpenMapData => map_calls::open_map_data(args),
         #[cfg(test)]
         Method::SecondReadProbe => super::second_read::probe(host, auth, args).await,
     }

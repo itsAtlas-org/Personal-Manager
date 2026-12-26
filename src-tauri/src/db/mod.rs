@@ -739,6 +739,15 @@ pub(crate) fn open_to_look(path: &Path, key: &str) -> Result<Connection> {
     Ok(conn)
 }
 
+/// Open an encrypted file of PM's own that isn't the store (the map's cache, `map_data::cache`): the same
+/// cipher as the store, and none of its migrations, functions or journal. Don't log what it fails with:
+/// SQLite's words can repeat the statement that holds the key.
+pub(crate) fn open_beside(path: &Path, key: &str) -> Result<Connection> {
+    let conn = Connection::open(path)?;
+    unlock(&conn, key)?;
+    Ok(conn)
+}
+
 fn open_keyed_as(path: &Path, key: &str, wal: bool) -> Result<Connection> {
     register_sqlite_vec();
     let conn = Connection::open(path)?;

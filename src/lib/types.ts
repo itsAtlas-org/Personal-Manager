@@ -2521,11 +2521,34 @@ export interface StorageMod {
   /** Approximate: the bytes of the values it stored in the database, not the file's growth. */
   data_bytes: number;
 }
+/** What PM keeps of the map on this computer, for the Storage tab's row. */
+export interface StorageMap {
+  size_bytes: number;
+  streaming: boolean;
+  /** Whether an installed mod draws a map. */
+  drawn: boolean;
+}
 export interface StorageReport {
-  /** The on-device components' total; the mods' footprint is in `mods`, not added to it. */
+  /** The on-device components' total, the map's included; the mods' footprint is in `mods`, not added
+   *  to it. */
   total_bytes: number;
   components: StorageComponent[];
   mods: StorageMod[];
+  /** Null when there is nothing to say: nothing kept, nothing streamed, no mod that draws a map. */
+  map: StorageMap | null;
+}
+
+/** What the "Map data" window shows (#1269). */
+export interface MapDataInfo {
+  /** Whether PM asks for the parts of the map someone looks at. Off until the person turns it on, and
+   *  this computer's own. */
+  streaming: boolean;
+  /** What the parts PM kept take up on this computer, the most they may, and for how many days. */
+  keptBytes: number;
+  keptCapBytes: number;
+  keptDays: number;
+  /** The credit that goes with the map, as plain text. */
+  credit: string;
 }
 
 /** One attendee on an event, as surfaced in the detail popup. */

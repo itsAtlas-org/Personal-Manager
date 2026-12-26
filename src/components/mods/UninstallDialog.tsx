@@ -42,6 +42,8 @@ export function UninstallDialog({
   const [preview, setPreview] = useState<UninstallPreview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [alsoDelete, setAlsoDelete] = useState(false);
+  // What PM kept of the map for it is of no use without it, and nobody's own work: this one starts on.
+  const [alsoMap, setAlsoMap] = useState(true);
   // The Pinboard's notes (D9): both start on, and only the Pinboard has them to offer.
   const [saveNotes, setSaveNotes] = useState(true);
   const [saveBoard, setSaveBoard] = useState(true);
@@ -108,7 +110,8 @@ export function UninstallDialog({
   if (leaves.calendarOverlay) goes.push("Its calendar overlay");
 
   function uninstall(name: string, kept: string | null) {
-    void uninstallAction(modId, name, made > 0 && alsoDelete, false, kept).then((r) => {
+    const map = preview?.map != null && alsoMap;
+    void uninstallAction(modId, name, made > 0 && alsoDelete, false, kept, map).then((r) => {
       void refresh();
       if (r.ok) {
         onDone?.(uninstallNote(name, r.value, kept));
@@ -202,6 +205,18 @@ export function UninstallDialog({
             </ul>
           )}
           <p className="pt-1 text-ink3">What it saved can&apos;t be brought back.</p>
+          {preview.map && (
+            <label className="mt-2 flex items-start gap-2 text-ink">
+              <input
+                type="checkbox"
+                className="mt-1 accent-[var(--accent)]"
+                checked={alsoMap}
+                disabled={working}
+                onChange={(e) => setAlsoMap(e.target.checked)}
+              />
+              <span>{mapChoice(preview.map)}</span>
+            </label>
+          )}
         </div>
         <div>
           <p className="font-medium text-ink">What stays</p>
@@ -266,6 +281,15 @@ export function UninstallDialog({
       </div>
     </Dialog>
   );
+}
+
+/** What ends for a mod that drew a map, as far as there is anything to end. The map is the computer's, so
+ *  a mod in another vault loses it as well, and that is said. */
+function mapChoice({ bytes, streaming }: { bytes: number; streaming: boolean }): string {
+  const everywhere = "for every vault on this computer";
+  if (bytes === 0) return `Also stop streaming the map, ${everywhere}`;
+  const kept = `Also delete the parts of the map PM kept (${formatBytes(bytes)})`;
+  return `${kept}${streaming ? " and stop streaming" : ""}, ${everywhere}`;
 }
 
 /** Where keeping the Pinboard's notes stands. `total` is null until the plan is read. */

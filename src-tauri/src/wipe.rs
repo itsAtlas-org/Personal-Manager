@@ -1479,6 +1479,15 @@ pub async fn wipe_pm_data(
         let _mods = crate::mods::ledger::quiesce(&app);
         report.freed_bytes += remove_vault_artifacts(&resolved, &data_dir);
         report.freed_bytes += remove_restore_staging(&data_dir);
+        // The parts of the map PM kept, which say where somebody looked. The switch goes back to off.
+        let map = app.state::<crate::map_data::Map>();
+        report.freed_bytes += map.kept_bytes();
+        if map.forget().is_err() {
+            report.leave_behind(
+                data_dir.join(crate::map_data::cache::FOLDER).display(),
+                "PM could not delete all the parts of the map it kept here. They are encrypted",
+            );
+        }
         let stays = matches!(&pointed_verdict, Some((PointedVaultVerdict::Leave(_), _)));
         erase_the_copy(&data_dir, !stays, selection.keychain, &mut report);
         // `delete_vault_artifacts` spares `vault.lock` for its boot-recovery callers, and the wipe
@@ -2630,6 +2639,19 @@ mod tests {
         let asked = body.find("may_erase(").unwrap();
         assert!(asked < body.find("plan_keychain_wipe(").unwrap());
         assert!(asked < body.find("take_conn()").unwrap());
+    }
+
+    /// Where somebody looked on the map is theirs like the notes are, so it goes in the same class, once
+    /// the store is gone. By its text; what `forget` leaves is `map_data`'s test.
+    #[test]
+    fn the_erase_forgets_the_map_with_the_vault() {
+        let source = include_str!("wipe.rs");
+        let body = &source[source.find("pub async fn wipe_pm_data(").unwrap()..];
+        let class = &body[body
+            .find("if selection.vault_and_db || selection.keychain {")
+            .unwrap()..body.find("--- 3. Keychain secrets").unwrap()];
+        let forgotten = class.find("map.forget()").unwrap();
+        assert!(class.find("remove_db_files_retrying(").unwrap() < forgotten);
     }
 
     #[test]

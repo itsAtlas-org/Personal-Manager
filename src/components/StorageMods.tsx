@@ -30,9 +30,12 @@ import { plural } from "./mods/uninstallNote";
 
 export function StorageMods({
   mods,
+  mapKept,
   reload,
 }: {
   mods: readonly StorageMod[];
+  /** One of them draws the map, and PM keeps some of it or streams it: that ends with the mod. */
+  mapKept: boolean;
   /** Read the report again, so the list shows what is really left. */
   reload: () => void;
 }) {
@@ -190,6 +193,12 @@ export function StorageMods({
             milestones and notes they made stay in PM. Mods from the catalogue can be installed
             again; a mod from a file or a folder needs its file or folder again.
           </p>
+          {mapKept && (
+            <p>
+              PM also stops streaming the map and deletes what it kept of it, for every vault on
+              this computer.
+            </p>
+          )}
           {removeAllError && <Callout size="md">{removeAllError}</Callout>}
         </div>
       </ConfirmDialog>

@@ -30,11 +30,11 @@
 // - The backend answers each call with a value, a refusal (`MOD-####`), or a page action it has
 //   authorised, which PM performs here from what only the page holds (`theme.get`: PM's live theme;
 //   `ui.openDocument`: PM's own document reader, on a document the backend found readable;
-//   `secrets.set`: PM's key field, `notify`: a notice strip and `ui.openTaskEditor`: PM's task
-//   editor, all drawn by whatever provides `ModPageHooksContext`, and an answer of PM's own failure
-//   when nothing does). The
-//   action and its arguments come from the backend, never from the frame. The vectors come back as
-//   bytes, which are transferred to the frame, not copied.
+//   `secrets.set`: PM's key field, `notify`: a notice strip, `ui.openTaskEditor`: PM's task editor and
+//   `ui.openMapData`: PM's "Map data" window, all drawn by whatever provides `ModPageHooksContext`,
+//   and an answer of PM's own failure when nothing does). The
+//   action and its arguments come from the backend, never from the frame. The vectors and the map's
+//   squares come back as bytes, which are transferred to the frame, not copied.
 // - Events (spec §1.5): `mod_frame_open` is given a channel, and Rust keeps it with the session and
 //   sends only what the mod's grants allow, so this page forwards every event it receives and
 //   decides nothing. They wait in an `EventPump` until the frame's port exists, then go over it in
@@ -220,8 +220,8 @@ function endSession(live: Live) {
   closeQuietly(live.session);
 }
 
-/** Post `message` to the frame's port, moving each of `transfer` (the vectors' buffer) rather than
- *  copying it. */
+/** Post `message` to the frame's port, moving each of `transfer` (the vectors' buffer, a square's)
+ *  rather than copying it. */
 function reply(live: Live, message: unknown, transfer: Transferable[] = []) {
   if (live.ended || !live.port) return;
   try {
@@ -284,6 +284,19 @@ function performPageAction(action: PageAction, args: unknown, ctx: PageContext):
       }
       return { opened: true };
     }
+    case "ui.openMapData": {
+      // PM's own window, which lives on when this tab closes. One already open simply stays open. Only
+      // the page knows what else is open, and when the person last closed it.
+      if (!ctx.hooks.openMapData)
+        throw new Error("ui.openMapData: nothing to open the window with");
+      if (!ctx.hooks.openMapData(ctx.source)) {
+        throw new PageRefusal(
+          "rateLimited",
+          "PM can't open the Map data window now: it was just closed, or something else is open.",
+        );
+      }
+      return { opened: true };
+    }
   }
 }
 
@@ -305,6 +318,9 @@ function answerCall(live: Live, id: number, backend: BackendReply, ctx: PageCont
     case "binary":
       // The views share one buffer, which moves to the frame: PM keeps no copy of the vectors.
       reply(live, callResult(id, backend.vectors), [backend.buffer]);
+      return;
+    case "square":
+      reply(live, callResult(id, { status: "ok", data: backend.data }), [backend.data]);
       return;
     case "page": {
       let result: unknown;

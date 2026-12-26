@@ -72,6 +72,7 @@ const report = (...mods: StorageMod[]): StorageReport => ({
     },
   ],
   mods,
+  map: null,
 });
 
 const sw = (on: boolean): LocalAiSwitch => ({
@@ -95,6 +96,7 @@ const preview = (extra: Partial<UninstallPreview> = {}): UninstallPreview => ({
   stays: { tasks: 0, milestones: 0, documents: 0, keptDocuments: 0 },
   removedBySafetyList: false,
   notes: null,
+  map: null,
   ...extra,
 });
 
@@ -102,6 +104,7 @@ const gone = (id: string, extra: Partial<ModUninstalled> = {}): ModUninstalled =
   id,
   filesRemoved: true,
   giftsDeleted: null,
+  mapDeleted: null,
   prune: { tab: `mod:${id}`, foldPrefix: `mods.mod.${id}` },
   ...extra,
 });
@@ -353,6 +356,24 @@ describe("Remove all mods", () => {
     const cancel = within(dialog).getByRole("button", { name: "Cancel" });
     expect(cancel.hasAttribute("data-autofocus")).toBe(true);
     expect(document.activeElement).toBe(cancel);
+  });
+
+  it("says that the map ends with them, only when one of them draws it and there is something to end", async () => {
+    const kept = { size_bytes: MB, streaming: false, drawn: true };
+    for (const [map, said] of [
+      [kept, true],
+      [{ ...kept, drawn: false }, false],
+      [{ ...kept, size_bytes: 0 }, false],
+      [null, false],
+    ] as const) {
+      listStorageComponents.mockResolvedValue({ ...report(tool, beta), map });
+      render(view());
+      const dialog = await openConfirm();
+      const ends = /stops streaming the map .* for every vault on\s+this computer/;
+      expect(within(dialog).queryByText(ends) !== null).toBe(said);
+      expect(dialog.textContent!.includes("streaming the map")).toBe(said);
+      cleanup();
+    }
   });
 
   it("leaves everything alone when it is cancelled", async () => {
