@@ -17,7 +17,8 @@ list (two small files from the project's public `PM-Mods` GitHub release, at lau
 hours, sending nothing but a generic `PM-mods/1` user agent, accepted only with the project's
 signature; plus, for a mod you install from the catalogue, its package and its updates from the same place, checked against that list's hash before PM reads them). PM also installs the Document Map once from that same catalogue, for a vault that already had documents when the Map stopped being built in, and says so on the screen where you turn it on; the websites each installed mod declares it will fetch from and you allow (a mod reaches only those exact hostnames, over HTTPS on the standard port, to the public internet only and never to an address on this machine or your network, with no proxy, and a fixed `PM-mod/1` user agent), and, if a mod uses AI, the requests it makes through your own Background AI route (see below); a one-time first-run download
 of PM's on-device models and Python dependencies (your local model runner, if you use one, fetches
-model weights itself — PM does not); and, only if you configure them, a calendar fetch
+model weights itself — PM does not); and, only if you configure them, a web search for each chat
+message you switch it on for (see below), a calendar fetch
 (read-only unless you turn on editing for a Google account, after which PM also sends the
 event changes you make to Google), a read of the contacts of a Google account you link for People
 (PM talks to Google's People API, people.googleapis.com, and, only if you turn on sending changes
@@ -108,6 +109,25 @@ monthly limit in US dollars before it first can cost money. Cloud calls ask for 
 and a local model stays on your own endpoint. The limit and the spend are kept in PM's database
 with the mod's record, so two edges are accepted: uninstalling and reinstalling a mod starts its month's spend at
 zero again, and restoring an older backup puts the spend back to what it was then.
+
+**Web search.** With a key for Brave's Search API saved, a chat message can be searched for on the
+web, one message at a time: you switch it on beside the message box, and it is off again once the
+message is sent. PM then makes one request to `api.search.brave.com` holding what you typed in that
+message (its first 400 characters or 50 words, if it is longer) and fixed settings, and nothing else:
+no file, no summary, no earlier message, no learned preference, no place and no language. It is sent
+also when chat runs on a local model. Brave says it keeps a record of queries for at most 90 days for
+billing and troubleshooting, subject to its legal obligations. A mod, a connected app and PM's own
+background work have no way to search. The key is in the OS keychain, goes only to that host (no
+redirect is followed), and is never handed back to the window. Web pages are the most hostile text PM
+reads: it takes at most six results of a title, an address and a short excerpt, never opens a page
+itself, and gives them to the model (the site's name in place of the whole address) in the user message
+inside the same fences as your documents, as data. An address is shown as a link only if it is http(s)
+and has no user name or password in it. The answer keeps the title and address of the pages it was
+given; the excerpts are never written to disk. PM holds what the search found in memory while the reply is
+being written and for about five minutes after one that failed, so that sending the message again doesn't
+search, and charge you, twice; it lets go of it sooner when the message is answered, its chat is deleted or
+the vault closes, and always within about half an hour. An error
+says what went wrong in PM's words and never quotes Brave's reply.
 
 **Google Contacts.** Linking an account for People asks Google for `contacts.readonly`, to read its
 contacts, and two non-sensitive sign-in scopes, `userinfo.email` and `openid`, with which PM asks

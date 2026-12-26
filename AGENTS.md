@@ -172,7 +172,10 @@ release remain the open post-v1 work.
     code, by provider. A dev build changes only people in the iCloud list `PM_CONTACTS_WRITE_ALLOW` names.
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only
     indexing), `chat_summary.rs` (rolling summary), `chat_title.rs`, `chat_prefs.rs`,
-    `context_budget.rs`.
+    `context_budget.rs`, and `websearch.rs`, the one Brave client: a message sent with the composer's
+    Web toggle on searches for exactly the text the person typed, and the pages found join the answer's
+    sources after their own files, behind the same fences (`send_message` is its only caller, and a test
+    in `websearch_tests.rs` reads the tree for another).
   - **Connectors & calendar** — `google.rs` / `microsoft.rs` (OAuth loopback-PKCE, BYO creds
     in the keychain), `drive.rs`, `onedrive.rs`, `outlook_calendar.rs`, `localfolder.rs`,
     `calendar.rs` + `ics.rs` (the multi-provider mirror + RFC 5545 parsing);

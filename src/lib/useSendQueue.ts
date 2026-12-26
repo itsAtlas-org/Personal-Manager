@@ -40,6 +40,9 @@ export interface QueuedMessage {
    *  messages are perfectly legal). */
   id: number;
   text: string;
+  /** The Web toggle was on for this message. It stays with the message it was pressed for, through a
+   *  wait, an edit and a retry, whatever the toggle says by then. */
+  web: boolean;
 }
 
 export interface SendQueue {
@@ -60,9 +63,10 @@ export interface SendQueue {
   failedId: number | null;
   /** Whether another message would exceed [`QUEUE_LIMIT`]. */
   full: boolean;
-  /** Queue `text` and start (or continue) draining. Returns false when the queue is full, so the
-   *  caller can keep the user's draft in the box rather than swallowing it. */
-  enqueue: (text: string) => boolean;
+  /** Queue `text` and start (or continue) draining; `web` is the composer's Web toggle, for this
+   *  message alone. Returns false when the queue is full, so the caller can keep the user's draft in
+   *  the box rather than swallowing it. */
+  enqueue: (text: string, web?: boolean) => boolean;
   /** Drop one waiting message. */
   remove: (id: number) => void;
   /** Replace a waiting message's text. A no-op once it has gone out — a sent message cannot be
@@ -92,7 +96,7 @@ export interface SendQueue {
  * queue didn't send itself counts too, and nothing is sent into that chat before it is over.
  */
 export function useSendQueue(
-  send: (text: string) => Promise<boolean>,
+  send: (text: string, web: boolean) => Promise<boolean>,
   answering: () => Promise<boolean> | undefined = () => undefined,
 ): SendQueue {
   const [queued, setQueued] = useState<QueuedMessage[]>([]);
@@ -157,7 +161,7 @@ export function useSendQueue(
         pending.current = rest;
         publish();
         const gen = generation.current;
-        const ok = await sendRef.current(head.text);
+        const ok = await sendRef.current(head.text, head.web);
         if (!ok) {
           // The user left that conversation mid-send. Dropping this message is the call `clear`
           // already made for everything behind it; re-queueing would deliver it into the chat that
@@ -182,9 +186,9 @@ export function useSendQueue(
   }, [publish, setStalled]);
 
   const enqueue = useCallback(
-    (text: string) => {
+    (text: string, web = false) => {
       if (pending.current.length >= QUEUE_LIMIT) return false;
-      pending.current = [...pending.current, { id: nextId.current++, text }];
+      pending.current = [...pending.current, { id: nextId.current++, text, web }];
       publish();
       setStalled(false);
       void drain();

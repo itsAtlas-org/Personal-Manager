@@ -584,7 +584,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "chat-sources": {
     title: "Sources",
-    body: "What this answer cites, each with the number it has in the text. Open one to check it. If the answer cites nothing, PM says how many files it looked through instead. Copy, Save as note and the thumbs sit under an answer; right-click it (Shift+F10 on one of them) for the same in a menu.",
+    body: "What this answer cites, each with the number it has in the text. Open one to check it. A web page shows the site it is from and the day PM found it, and opens in your browser: its title is the site's own words, not PM's. If the answer cites nothing, PM says how many files it looked through instead. Copy, Save as note and the thumbs sit under an answer; right-click it (Shift+F10 on one of them) for the same in a menu.",
   },
   // The thumbs named this id since #566; the entry never existed, so hovering them showed nothing.
   "chat-answer-rating": {
@@ -626,6 +626,15 @@ export const HELP: Record<string, HelpEntry> = {
   "chat-thinking": {
     title: "The model's thinking",
     body: "What the model worked through before it answered, and how long it took. It's the model's own working, not checked facts, and it can be wrong even when the answer is right. PM stops a model that thinks for more than five minutes without answering, or whose thinking gets stuck repeating itself. On Ollama, if a conversation is too long to leave room to think, PM answers without thinking and says so. None of it is kept: it's gone when you restart PM.",
+  },
+
+  "chat-web-toggle": {
+    title: "Web",
+    body: "Searches the web for the message you are writing, and answers from what it finds along with your own files. What you type in that message goes to Brave with your key, and nothing else does: not your files, not the earlier messages and not your profile. It goes there even when your chat runs on a model on this computer. The model that answers gets the results the way it gets your files. Brave gets the first 400 characters or 50 words of a long message, and PM says so when it was cut. The button turns itself off once the message is sent, or put in the queue. PM doesn't notice by itself when a question needs the web. If the search fails, you still get an answer from your files, and a line under it says why. Mods and PM's own background work can't search the web. The button is here only while there is a Brave key in Settings, under Search.",
+  },
+  "chat-web-note": {
+    title: "About the web search",
+    body: "You asked for a web search, and this answer had to do without one or searched for only the start of your message. The line says why. The answer is from your files and what the model knows, unless it cites web pages. The line isn't kept: it's gone when you open the chat again.",
   },
 
   // Calendar (unified view, card 8; editing #884). Each part of the calendar explains itself on its
@@ -706,6 +715,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "OpenRouter API key",
     body: "Powers chat. Stored only in your operating system's keychain — never on disk or in the code. Get one at openrouter.ai/keys. Your own provider keys are under Your own keys.",
   },
+  "settings-web-search": {
+    title: "Web search",
+    body: "Save a key for Brave's Search API here and a Web button appears beside the message box in chat. You press it for each message that should be searched for. What you type in that message then goes to Brave with your key, and nothing else does, also when your chat runs on a model on this computer. Brave says it keeps a record of searches for at most 90 days, for billing and troubleshooting, unless the law asks for something else. It charges per search, and PM doesn't count these in its spending. The key is kept in your operating system's keychain, and PM never shows it again. The switch hides the button without removing the key.",
+  },
   "settings-direct-keys": {
     title: "Your own keys",
     body: "Use your own key from OpenAI, Google Gemini or Anthropic instead of going through OpenRouter. It's off until you turn it on. Requests to your own key are not zero data retention. OpenAI keeps them in abuse logs for up to 30 days and doesn't train on them unless your project shares data. Anthropic can keep them for up to 30 days, or up to 2 years if it flags a request for breaking its usage policy (Claude Fable always keeps them 30 days), and doesn't train on them without your permission. A free Google Gemini key lets Google train on them and people at Google read them; a paid one doesn't, but Google still logs them for a limited time. Keys are stored in your keychain and never leave PM's engine.",
@@ -784,7 +797,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-localai-endpoint": {
     title: "Model server",
-    body: "The program that runs models on your computer — Ollama, LM Studio or llama-server, or any server that speaks the OpenAI API. PM connects to one you run; it never installs or starts one. A server on this machine keeps everything on your device. A remote or LAN server receives the chats you route to it, and PM refuses to send a token and chats in the clear to a public address. Disconnecting forgets the address, the token and both models your jobs use, and PM asks first. “Settings PM's numbers assume” has the context and cache settings PM sized its picks for.",
+    body: "The program that runs models on your computer — Ollama, LM Studio or llama-server, or any server that speaks the OpenAI API. PM connects to one you run; it never installs or starts one. A server on this machine keeps everything on your device, except that what you type in a message you switch Web on for also goes to Brave. A remote or LAN server receives the chats you route to it, and PM refuses to send a token and chats in the clear to a public address. Disconnecting forgets the address, the token and both models your jobs use, and PM asks first. “Settings PM's numbers assume” has the context and cache settings PM sized its picks for.",
   },
   "settings-localai-roles": {
     title: "Assign roles",

@@ -11,14 +11,16 @@
 // a unit test of the grammar — it only exists once both handlers are on one element — so the fix is
 // pinned here, at the level the bug actually lived at.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const listTags = vi.fn();
 const listMilestoneMentions = vi.fn();
+const webSearchState = vi.fn();
 vi.mock("../lib/ipc", () => ({
   listTags: () => listTags(),
   listMilestoneMentions: () => listMilestoneMentions(),
+  webSearchState: () => webSearchState(),
 }));
 // The same stub the other component tests use: <Textarea>/<Button> reach for `useTheme`, and the
 // real ThemeProvider pulls in IPC.
@@ -42,7 +44,9 @@ vi.mock("../kit/theme", async (importOriginal) => ({
   }),
 }));
 
+import { announceWebSearchChanged } from "../lib/webSearch";
 import { Composer } from "./Composer";
+import { WEB_TITLE_OFF, WEB_TITLE_ON } from "./WebToggle";
 
 afterEach(cleanup);
 
@@ -58,6 +62,7 @@ beforeEach(() => {
 });
 
 beforeEach(() => {
+  webSearchState.mockResolvedValue({ enabled: true, key: "absent" });
   listMilestoneMentions.mockResolvedValue([]);
   listTags.mockResolvedValue([
     { name: "marketing", kind: "group", documents: 9 },
@@ -163,7 +168,113 @@ describe("the @ suggestion list", () => {
     const input = screen.getByPlaceholderText(/Ask anything/) as HTMLTextAreaElement;
     type(input, "just a question");
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(onSend).toHaveBeenCalledWith("just a question");
+    expect(onSend).toHaveBeenCalledWith("just a question", false);
+  });
+});
+
+// Web sends the typed message to a search engine, so what these pin is when it is on: only after a press,
+// only for one message, and not at all where it can't be kept.
+describe("the Web toggle", () => {
+  const web = () => screen.queryByRole("button", { name: "Web" });
+  const pressed = () => web()?.getAttribute("aria-pressed");
+  async function compose(props: Partial<Parameters<typeof Composer>[0]> = {}) {
+    const onSend = vi.fn();
+    render(<Composer disabled={false} onSend={onSend} {...props} />);
+    await act(async () => {});
+    const input = screen.getByRole("combobox") as HTMLTextAreaElement;
+    const send = (text: string) => {
+      type(input, text);
+      fireEvent.keyDown(input, { key: "Enter" });
+    };
+    return { onSend, input, send };
+  }
+  beforeEach(() => void webSearchState.mockResolvedValue({ enabled: true, key: "present" }));
+
+  it.each([
+    { enabled: true, key: "absent" },
+    { enabled: false, key: "present" },
+    { enabled: true, key: "unreadable" },
+  ])("isn't there for %j", async (state) => {
+    webSearchState.mockResolvedValue(state);
+    const { onSend, send } = await compose();
+    expect(web()).toBeNull();
+    send("a question");
+    expect(onSend).toHaveBeenCalledWith("a question", false);
+  });
+
+  it("starts off, goes with one message, and is off again for the next", async () => {
+    const { onSend, send } = await compose();
+    expect(pressed()).toBe("false");
+    send("one");
+    fireEvent.click(web()!);
+    expect(pressed()).toBe("true");
+    send("two");
+    expect(pressed()).toBe("false");
+    send("three");
+    expect(onSend.mock.calls).toEqual([
+      ["one", false],
+      ["two", true],
+      ["three", false],
+    ]);
+  });
+
+  it("stays on while there is nothing to send yet, and goes off with a second press", async () => {
+    const { onSend, send } = await compose();
+    fireEvent.click(web()!);
+    send("   ");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(pressed()).toBe("true");
+    fireEvent.click(web()!);
+    send("a question");
+    expect(onSend).toHaveBeenCalledWith("a question", false);
+  });
+
+  it("goes the moment the key does, and comes back off", async () => {
+    const { onSend, send } = await compose();
+    fireEvent.click(web()!);
+    webSearchState.mockResolvedValue({ enabled: true, key: "absent" });
+    await act(async () => announceWebSearchChanged());
+    expect(web()).toBeNull();
+    send("typed with it on");
+    expect(onSend).toHaveBeenLastCalledWith("typed with it on", false);
+    webSearchState.mockResolvedValue({ enabled: true, key: "present" });
+    await act(async () => announceWebSearchChanged());
+    expect(pressed()).toBe("false");
+  });
+
+  it("is a named button with its help, after the message box and before Send", async () => {
+    const { input } = await compose({ leftTools: <button type="button">Thinking</button> });
+    const named = (name: string) => screen.getByRole("button", { name });
+    const order = [...document.querySelectorAll("button, textarea")];
+    expect(order).toEqual([named("Thinking"), input, web(), named("Send")]);
+    expect(web()!.dataset.help).toBe("chat-web-toggle");
+    expect(web()!.title).toBe(WEB_TITLE_OFF);
+    fireEvent.click(web()!);
+    expect(web()!.title).toBe(WEB_TITLE_ON);
+  });
+
+  // What can be checked without a layout: the button stands beside Send, where there is room for it at
+  // every width, and the other tools each count as one for how wide the pane has to be to hold them
+  // beside the message box (`tools-beside`). In one unbreakable line they were pushed out of the pane.
+  it("stands beside Send, and leaves the other tools their own row when they need one", async () => {
+    await compose({
+      leftTools: (
+        <>
+          <button type="button">Context</button>
+          <button type="button">Thinking</button>
+        </>
+      ),
+    });
+    const cluster = screen.getByRole("combobox").parentElement!;
+    expect([...cluster.querySelectorAll("button")].map((c) => c.textContent)).toEqual([
+      "Web",
+      "Send",
+    ]);
+    const tools = document.querySelector("[data-composer] > [data-composer-tools]")!;
+    expect([...tools.children].map((c) => c.textContent)).toEqual(["Context", "Thinking"]);
+    expect(tools.closest(".\\@container")).toBeTruthy();
+    expect(cluster.classList).toContain("row-start-2");
+    expect(cluster.classList).toContain("tools-beside:row-start-1");
   });
 });
 

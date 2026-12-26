@@ -322,7 +322,7 @@ export default function App() {
   // Type-ahead (#152). Wraps `handleSend` (hoisted below) so messages typed while a reply streams
   // queue up and go one at a time — the backend's strict alternation is non-negotiable.
   const queue = useSendQueue(
-    (text) => handleSend(text),
+    (text, web) => handleSend(text, web),
     () => answering(activeIdRef.current),
   );
 
@@ -1066,7 +1066,7 @@ export default function App() {
   }
 
   // Returns whether the exchange completed, so the type-ahead queue (#152) knows to continue or stop.
-  async function handleSend(text: string): Promise<boolean> {
+  async function handleSend(text: string, web: boolean): Promise<boolean> {
     // Power-user parity with "+ New": /new · /done starts a fresh chat instead of sending, so the
     // trigger never reaches the model or the vault (board card 7E). Not a failure — a queue behind it
     // should carry on into the fresh chat, which is what "/new then my question" plainly means.
@@ -1087,14 +1087,15 @@ export default function App() {
       }
     }
 
-    return exchange(convId, text);
+    return exchange(convId, text, web);
   }
 
   /** Send `text` in a chat and read it again once it is answered. The send queue sends nothing else
-   *  there before that is over (lib/chatAnswering), whoever asked. */
-  function exchange(convId: number, text: string): Promise<boolean> {
+   *  there before that is over (lib/chatAnswering), whoever asked. `web` is the composer's toggle, so a
+   *  question that didn't come from the composer has none. */
+  function exchange(convId: number, text: string, web = false): Promise<boolean> {
     return whileAnswering(convId, async () => {
-      const ok = await chat.send(convId, text);
+      const ok = await chat.send(convId, text, { web });
 
       // Reload persisted state. The conversation list (titles/order) always
       // refreshes; the messages are adopted only if the user is still here.
@@ -1566,6 +1567,7 @@ export default function App() {
                       prompts={chat.prompts}
                       confidences={chat.confidences}
                       providers={chat.providers}
+                      webNotes={chat.webNotes}
                       showProvenance={!!localAi?.configured}
                       streaming={chat.streaming}
                       unsavedReply={chat.unsavedIn(activeId)}
@@ -1607,9 +1609,9 @@ export default function App() {
                       disabled={queue.full}
                       busy={chat.sending}
                       stalled={queue.stalled}
-                      onSend={(text) => queue.enqueue(text)}
+                      onSend={(text, web) => queue.enqueue(text, web)}
                       leftTools={
-                        <div className="flex items-center gap-2">
+                        <>
                           <ContextMeter
                             conversationId={activeId}
                             refreshKey={chat.messages.length}
@@ -1622,7 +1624,7 @@ export default function App() {
                             busy={chat.sending}
                           />
                           <ThinkingToggle status={localAi} />
-                        </div>
+                        </>
                       }
                       rightTools={
                         <RetrievalExplainPanel

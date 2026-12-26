@@ -13,7 +13,9 @@ import {
 import { listMilestoneMentions, listTags } from "../lib/ipc";
 import { completeMention, matchMilestones, matchTags, mentionAtCaret } from "../lib/mentions";
 import type { MilestoneMention, TagSummary } from "../lib/types";
+import { useWebSearchOffered } from "../lib/webSearch";
 import { MentionSuggest } from "./MentionSuggest";
+import { WebToggle } from "./WebToggle";
 import { Button, Textarea } from "./ui";
 
 interface Props {
@@ -33,10 +35,12 @@ interface Props {
    * a full queue won't clear by itself, so the box doesn't tell anyone to wait for it.
    */
   stalled?: boolean;
-  onSend: (text: string) => void;
-  /** Compact chat tool anchored at the FAR LEFT of the row (the context meter) — it and the
+  /** `web`: the Web toggle was on, so PM searches the web for this message (and no other). */
+  onSend: (text: string, web: boolean) => void;
+  /** Compact chat tools anchored at the FAR LEFT of the row (the context meter first) — they and the
    *  matching {@link rightTools} bracket the input·send cluster so the input stays visually
-   *  centered. Renders its own popover; absent tools simply render nothing. */
+   *  centered. A fragment, not a wrapper: how many there are decides from which width there is room
+   *  beside the input (`tools-beside`, index.css). Absent tools simply render nothing. */
   leftTools?: ReactNode;
   /** Compact chat tool anchored at the FAR RIGHT of the row (retrieval-explain). See {@link leftTools}. */
   rightTools?: ReactNode;
@@ -44,6 +48,14 @@ interface Props {
 
 export function Composer({ disabled, busy, stalled, onSend, leftTools, rightTools }: Props) {
   const [text, setText] = useState("");
+  // The Web toggle. Its state is this draft's: held here, never stored, off again once the message is
+  // sent. There is no toggle without a key, or with web search switched off in Settings.
+  const webOffered = useWebSearchOffered();
+  const [web, setWeb] = useState(false);
+  useEffect(() => {
+    // Taken away and given back, it comes back off: pressing it is the only thing that turns it on.
+    if (!webOffered) setWeb(false);
+  }, [webOffered]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   // The tallest the input may grow before it scrolls internally: 40% of the chat pane, so a long
@@ -180,28 +192,42 @@ export function Composer({ disabled, busy, stalled, onSend, leftTools, rightTool
   function submit() {
     const trimmed = text.trim();
     if (!trimmed || disabled) return;
-    onSend(trimmed);
+    onSend(trimmed, webOffered && web);
     setText("");
+    setWeb(false);
     setMentionQuery(null);
   }
 
   return (
-    <div ref={rootRef} className="border-t border-border p-4">
+    // `relative z-20`: on some web engines a container is a stacking context, on others it isn't. With a
+    // level of its own the context meter's panel is above the project's side panel on all of them.
+    <div ref={rootRef} className="@container relative z-20 border-t border-border p-4">
       {/* The input·send cluster is capped to exactly the conversation column width (ChatView's
           max-w-3xl = 48rem) and centered by the 1fr gutters, so it sits directly under the message
-          column; the Context/Explain tools live in those gutters, hugging the cluster from outside. */}
+          column; the Context/Explain tools live in those gutters, hugging the cluster from outside.
+          Where the gutters are too narrow for them they get a row of their own above the input, in the
+          same column.
+          `tools-beside` (index.css) knows from which width, by the pane and not the window, because a
+          project's side panel narrows the pane too. */}
       <div
-        className="grid grid-cols-[1fr_minmax(0,48rem)_1fr] items-end gap-2"
+        className="group/composer mx-auto grid max-w-[48rem] grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 tools-beside:max-w-none tools-beside:grid-cols-[1fr_minmax(0,48rem)_1fr]"
         data-help="chat-composer"
+        data-composer
       >
         {/* Left gutter — Context meter hangs just outside the conversation width, hugging the cluster.
-            min-w-0 lets both gutters take an equal fr share (a tool overflows outward rather than
-            flooring its track wider than the empty side), so the cluster stays centered under the column. */}
-        <div className="flex min-w-0 items-center justify-end">{leftTools}</div>
+            min-w-0 lets both gutters take an equal fr share, so the cluster stays centered under the
+            column. Should they still not fit, one goes on a line ABOVE the first (wrap-reverse) rather
+            than out of the pane. */}
+        <div
+          data-composer-tools
+          className="flex min-w-0 flex-wrap items-center gap-2 not-empty:pb-2 tools-beside:flex-wrap-reverse tools-beside:justify-end tools-beside:pb-0"
+        >
+          {leftTools}
+        </div>
 
         {/* Center — input·send, exactly the conversation column width and centered under it.
             `relative` anchors the `@` suggestion panel to this cluster. */}
-        <div className="relative flex items-end gap-2">
+        <div className="relative col-span-2 row-start-2 flex items-end gap-2 tools-beside:col-span-1 tools-beside:col-start-2 tools-beside:row-start-1">
           <MentionSuggest
             items={shownTags}
             milestones={shownMilestones}
@@ -280,13 +306,22 @@ export function Composer({ disabled, busy, stalled, onSend, leftTools, rightTool
             }
             className="flex-1 px-4 py-2"
           />
+          {/* Beside Send and not with the other tools: it is about this one message, and here there is
+              room for it at every width. */}
+          {webOffered && (
+            <div className="flex h-9 shrink-0 items-center">
+              <WebToggle on={web} onChange={setWeb} />
+            </div>
+          )}
           <Button variant="primary" size="lg" onClick={submit} disabled={disabled || !text.trim()}>
             {busy || stalled ? "Queue" : "Send"}
           </Button>
         </div>
 
         {/* Right gutter — Explain tool, hugging the cluster's right edge (see left gutter re min-w-0). */}
-        <div className="flex min-w-0 items-center justify-start">{rightTools}</div>
+        <div className="col-start-2 row-start-1 flex min-w-0 items-center justify-start not-empty:pb-2 tools-beside:col-start-3 tools-beside:pb-0">
+          {rightTools}
+        </div>
       </div>
     </div>
   );

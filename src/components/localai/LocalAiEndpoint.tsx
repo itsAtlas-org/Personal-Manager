@@ -433,7 +433,8 @@ export function LocalAiEndpoint({
         <p>
           A server on <span className="text-ink2">this machine</span> (localhost / 127.0.0.1) keeps
           everything on your device — nothing leaves it, which is even stronger than the
-          zero-retention promise PM makes to cloud providers.
+          zero-retention promise PM makes to cloud providers. The one exception is a message you
+          switch Web on for: what you type in it also goes to Brave.
         </p>
         <p>
           A <span className="text-ink2">remote</span> endpoint (another computer, your LAN, or a

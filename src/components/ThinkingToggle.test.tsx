@@ -38,6 +38,7 @@ const st = (over: Partial<LocalLlmStatus>): LocalLlmStatus => ({
   ...over,
 });
 
+const dot = (c: HTMLElement) => c.querySelector<HTMLElement>("span[aria-hidden]")!;
 const button = (c: HTMLElement) => c.querySelector("button")!;
 
 beforeEach(() => localStorage.clear());
@@ -89,7 +90,7 @@ describe("ThinkingToggle", () => {
       fireEvent.click(button(container));
       expect(readShowThinking()).toBe(false);
       expect(button(container).getAttribute("aria-pressed")).toBe("false");
-      expect(container.querySelector("span[aria-hidden]")).toBeNull();
+      expect(dot(container).style.background).toBe("");
     } finally {
       setItem.mockRestore();
     }
@@ -117,11 +118,13 @@ describe("ThinkingToggle", () => {
     expect(on.split(" ")).toEqual(expect.arrayContaining(["bg-accent", "text-accent-ink"]));
   });
 
-  it("marks the on state with a dot as well as the fill", () => {
+  // It is there in both states, so that a press doesn't make the button wider and move its neighbours.
+  it("marks the on state with a full dot as well as the fill, and the off state with a hollow one", () => {
     const { container } = render(<ThinkingToggle status={st({})} />);
-    expect(container.querySelector("span[aria-hidden]")).toBeNull();
+    expect(dot(container).className).toContain("border-current");
+    expect(dot(container).style.background).toBe("");
     fireEvent.click(button(container));
-    expect(container.querySelector("span[aria-hidden]")).not.toBeNull();
+    expect(dot(container).style.background).toBe("currentcolor");
     expect(button(container).textContent).toBe("Thinking");
   });
 

@@ -108,7 +108,7 @@ describe("contrast axis — WCAG targets across every system × mode", () => {
         }
       });
 
-      // The chat Thinking toggle (ThinkingToggle.tsx) is a bordered text button that fills with the
+      // The chat Thinking and Web toggles (ComposerToggle.tsx) are bordered text buttons that fill with the
       // accent when on. Same choice as the switch above, for the same reason: its edge is `--ink4` in
       // BOTH states, because an accent edge is drawn in the colour of a pale-accent light theme's
       // row (1.36:1). The edge sits on the composer (`--bg` in the global chat, `--panel` beside a

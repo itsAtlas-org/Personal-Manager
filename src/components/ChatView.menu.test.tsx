@@ -59,7 +59,15 @@ const answer = {
   role: "assistant" as const,
   content: "Ship on Friday.",
   model: "m",
-  citations: [{ document_id: 5, title: "Plan", source_path: null, vault_path: "plan.md" }],
+  citations: [
+    {
+      kind: "document" as const,
+      document_id: 5,
+      title: "Plan",
+      source_path: null,
+      vault_path: "plan.md",
+    },
+  ],
 };
 const bare = { ...answer, id: 3, citations: [] };
 

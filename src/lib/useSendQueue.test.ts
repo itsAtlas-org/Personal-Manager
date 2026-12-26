@@ -25,7 +25,7 @@ function controllableSend() {
   const resolvers: Array<(ok: boolean) => void> = [];
   let inFlight = 0;
   let maxInFlight = 0;
-  const send = vi.fn(async (text: string) => {
+  const send = vi.fn<(text: string, web: boolean) => Promise<boolean>>(async (text) => {
     calls.push(text);
     inFlight += 1;
     maxInFlight = Math.max(maxInFlight, inFlight);
@@ -315,6 +315,34 @@ describe("editing a waiting message", () => {
     });
     expect(c.calls).toEqual(["in flight", "new chat"]);
     await c.settle();
+  });
+});
+
+// What a message's Web toggle allows is sending THAT message's words to a search engine, so the yes has
+// to stay on the message it was given for: neither lost on the way nor picked up by a neighbour.
+describe("the Web toggle's yes", () => {
+  it("goes out with its own message, through a wait, an edit and a retry", async () => {
+    const c = controllableSend();
+    const { result } = renderHook(() => useSendQueue(c.send));
+    act(() => {
+      result.current.enqueue("in flight");
+      result.current.enqueue("teh question", true);
+      result.current.enqueue("after");
+    });
+    expect(result.current.queued.map((m) => m.web)).toEqual([true, false]);
+    act(() => result.current.edit(result.current.queued[0].id, "the question"));
+    await c.settle();
+    await c.settle(false);
+    expect(result.current.queued.map((m) => m.web)).toEqual([true, false]);
+    act(() => result.current.resume());
+    await c.settle();
+    await c.settle();
+    expect(c.send.mock.calls).toEqual([
+      ["in flight", false],
+      ["the question", true],
+      ["the question", true],
+      ["after", false],
+    ]);
   });
 });
 

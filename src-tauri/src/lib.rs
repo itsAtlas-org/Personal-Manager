@@ -227,6 +227,7 @@ mod unsaved;
 mod update_delivery;
 mod usage_keys;
 mod vault;
+mod websearch;
 mod wipe;
 mod wire_mark;
 
@@ -689,6 +690,9 @@ pub struct AppState {
     /// ten minutes, bound to the store epoch it was read under. Locked while holding (or after) the
     /// DB guard, never the other way round.
     pub people_import: Mutex<people::import::ImportHold>,
+    /// The web searches of chat messages that have no reply yet, so that sending one again doesn't pay
+    /// for its search twice. In memory only, for minutes, bound to the store epoch.
+    pub web_unanswered: websearch::Unanswered,
     /// What the Google Contacts sync remembers between passes (backoff, which pass is running, a
     /// vCard import committing). In memory only, bound to the store epoch it was learned in.
     pub contacts_sync: contacts_sync::Runtime,
@@ -1040,6 +1044,7 @@ impl AppState {
             people_undo: Mutex::new(people::merge::UndoShelf::default()),
             label_undo: Mutex::new(contacts_sync::label_undo::LabelShelf::default()),
             people_import: Mutex::new(people::import::ImportHold::default()),
+            web_unanswered: websearch::Unanswered::default(),
             contacts_sync: contacts_sync::Runtime::default(),
             ingest_job: Mutex::new(IngestJobState::default()),
             retag_job: Mutex::new(RetagJobState::default()),
@@ -1473,8 +1478,9 @@ impl AppState {
         }
     }
 
-    /// Forget every merge's before-image: they hold contact values of a store that is now closed.
-    /// Called under `db`'s guard, the same order every People command takes the two locks in.
+    /// Forget every merge's before-image: they hold contact values of a store that is now closed. And
+    /// what else in memory is that store's (below). Called once the epoch has moved, under `db`'s guard,
+    /// the same order every People command takes the two locks in.
     fn clear_people_undo(&self) {
         if let Ok(mut shelf) = self.people_undo.lock() {
             shelf.clear();
@@ -1486,6 +1492,8 @@ impl AppState {
         if let Ok(mut held) = self.people_import.lock() {
             held.clear();
         }
+        // So is a search kept for a message in one of its chats.
+        self.web_unanswered.vault_changed(self.store_epoch());
     }
 
     /// Which store is open: changes with every [`AppState::open_session`] and
@@ -2298,6 +2306,7 @@ pub fn run() {
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(60)).await;
                     let app = wiper.clone();
+                    app.state::<AppState>().web_unanswered.drop_old();
                     // Disk work and pauses between its steps: not for an async worker.
                     let turn = tauri::async_runtime::spawn_blocking(move || {
                         app.state::<AppState>().wipe_leftovers(false)
@@ -2471,6 +2480,11 @@ pub fn run() {
             commands::recheck_direct_key,
             commands::clear_direct_key,
             commands::set_direct_data_sharing,
+            // Web search from chat (#593): the Brave key and the switch. The search is `send_message`'s.
+            commands::web_search_state,
+            commands::set_web_search_enabled,
+            commands::save_web_search_key,
+            commands::clear_web_search_key,
             // A role's ordered list of models: read it, edit it, put a row first. Not `set_*`: a
             // refused edit must never show the Settings "Saved" tick.
             commands::route_status,

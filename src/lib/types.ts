@@ -301,6 +301,13 @@ export interface DirectProvidersState {
   roles: { chat: RoleProviderView; background: RoleProviderView };
 }
 
+/** Web search from chat (Rust `WebSearchState`). The composer offers its Web toggle when `key` is
+ *  "present" and `enabled` is true. The key itself is never sent here. */
+export interface WebSearchState {
+  key: KeyPresence;
+  enabled: boolean;
+}
+
 /** One search-language / embedder choice offered at vault creation. */
 export interface LanguageOption {
   id: string;
@@ -700,19 +707,40 @@ export interface ListWalks {
   first_at: string;
 }
 
-/** A document an answer cited — the provenance shown under it. */
-export interface Citation {
+/** A source of an answer — the provenance shown under it. Mirrors `retrieval::Citation`. The backend
+ *  reads the rows saved before there were kinds and always sends a `kind`. */
+export type Citation = DocumentCitation | ChatCitation | WebCitation;
+
+/** One of the person's own documents. */
+export interface DocumentCitation {
+  kind: "document";
   document_id: number;
   title: string;
   source_path: string | null;
   vault_path: string;
-  /** Chat-source provenance (board card 7E PR3): when the citation is a past chat, these point back
-   *  to the exact turn so clicking it reopens that conversation there. Absent/false for a document
-   *  (and for citations persisted before this shipped). */
-  is_chat?: boolean;
-  conversation_id?: number | null;
-  turn_id?: number | null;
-  dated?: string | null;
+}
+
+/** A past chat (board card 7E PR3): the last three point back to the exact turn, so clicking it
+ *  reopens that conversation there. */
+export interface ChatCitation {
+  kind: "chat";
+  document_id: number;
+  title: string;
+  source_path: string | null;
+  vault_path: string;
+  conversation_id: number | null;
+  turn_id: number | null;
+  dated: string | null;
+}
+
+/** A web page found for this answer (#593). Title and address are the page's own words: shown as text,
+ *  and linked to only through `webSourceLink`. */
+export interface WebCitation {
+  kind: "web";
+  title: string;
+  url: string;
+  /** When PM searched (RFC 3339). */
+  fetched_at: string | null;
 }
 
 /** One assembled request message shown in the Developer-mode "prompt sent to the API" dropdown —
@@ -724,7 +752,8 @@ export interface PromptMessage {
 
 /** Developer-mode grounding-confidence readout for a turn (card #402): the top rerank score of the
  *  retrieved grounding, the active gate threshold, and whether the gate fired (swapping in the
- *  low-confidence instruction). A null top score means the turn was ungrounded or reranking was off. */
+ *  low-confidence instruction). A null top score means the turn was ungrounded or reranking was off.
+ *  All of it is about the person's own files: web results have no score. */
 export interface GroundingConfidence {
   top_score: number | null;
   threshold: number | null;
@@ -816,7 +845,11 @@ export type ChatEvent =
   | { type: "thinking"; text: string }
   // `fell_back`: drop the live thinking, the cloud is answering instead. `no_room`: this turn was
   // answered without thinking because the conversation leaves no room for it.
-  | { type: "thinking_note"; note: ThinkingNote };
+  | { type: "thinking_note"; note: ThinkingNote }
+  // Only for a message sent with Web on, before the reply: the web couldn't be searched and why, or was
+  // searched for the beginning of the message only. A whole sentence of PM's. NOT an error: the reply
+  // follows.
+  | { type: "web_note"; note: string };
 
 /** Frontend-only: where the user left the live thinking fold. The live fold and the settled one are
  *  separate mounts with a gap between them, so this is how a fold opened to read mid-answer stays

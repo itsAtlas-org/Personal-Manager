@@ -662,6 +662,7 @@ export function ProjectView({
             prompts={chat.prompts}
             confidences={chat.confidences}
             providers={chat.providers}
+            webNotes={chat.webNotes}
             showProvenance={!!localAi?.configured}
             streaming={chat.streaming}
             unsavedReply={chat.unsavedReply}
@@ -709,9 +710,9 @@ export function ProjectView({
             disabled={chat.queue.full}
             busy={chat.sending}
             stalled={chat.queue.stalled}
-            onSend={(text) => chat.queue.enqueue(text)}
+            onSend={(text, web) => chat.queue.enqueue(text, web)}
             leftTools={
-              <div className="flex items-center gap-2">
+              <>
                 <ContextMeter
                   conversationId={chat.convId}
                   refreshKey={chat.messages.length}
@@ -719,7 +720,7 @@ export function ProjectView({
                 />
                 <ProviderChip status={localAi} />
                 <ThinkingToggle status={localAi} />
-              </div>
+              </>
             }
             rightTools={
               <RetrievalExplainPanel

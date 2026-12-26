@@ -12,6 +12,7 @@
 // Thresholds live in Rust (`context_budget`) — this component only renders what the status reports.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { chatContextStatus, compressChat, revertCompress } from "../lib/ipc";
 import { providerName } from "../lib/directProviders";
 import type { CompressResult, ContextStatus } from "../lib/types";
@@ -204,7 +205,9 @@ export function ContextMeter({ conversationId, refreshKey, onUpgrade }: Props) {
                   known &&
                   status.used_tokens != null &&
                   status.context_window != null && (
-                    <span className="font-mono">
+                    // Not where the gutter beside the message box has no room for them: the panel has
+                    // the figures. More tools there, less room.
+                    <span className="font-mono tools-beside:@max-[68rem]:hidden group-has-[[data-composer-tools]>:nth-child(2)]/composer:tools-beside:@max-[95rem]:hidden">
                       {formatTokens(status.used_tokens)}/{formatTokens(status.context_window)}
                     </span>
                   )}
@@ -267,38 +270,43 @@ export function ContextMeter({ conversationId, refreshKey, onUpgrade }: Props) {
         </div>
       </Popover>
 
-      {/* HITL verify: compression is already applied; show what was condensed so the user can Undo. */}
-      <Dialog
-        open={preview != null}
-        onClose={() => setPreview(null)}
-        widthClassName="max-w-md"
-        title="Compressed — here’s what was condensed"
-        subtitle={
-          <>
-            The older turns were folded into the running summary
-            {preview && preview.reclaimed_est > 0
-              ? `, reclaiming about ${formatTokens(preview.reclaimed_est)} tokens`
-              : ""}
-            . Your full conversation is still kept word-for-word in your vault.
-          </>
-        }
-        footer={
-          <>
-            <Button variant="tertiary" onClick={handleUndo} disabled={reverting}>
-              {reverting ? "Undoing…" : "Undo"}
-            </Button>
-            <Button variant="primary" onClick={() => setPreview(null)} disabled={reverting}>
-              Keep
-            </Button>
-          </>
-        }
-      >
-        {preview?.condensed_bullets && (
-          <div className="pm-inline-md mt-3 max-h-60 overflow-y-auto rounded-[var(--radius-sm)] border border-border bg-panel p-3 text-sm text-ink2">
-            <Markdown>{preview.condensed_bullets}</Markdown>
-          </div>
-        )}
-      </Dialog>
+      {/* HITL verify: compression is already applied; show what was condensed so the user can Undo.
+          In the page's body: the composer is a container, and on some web engines a `fixed` dialog
+          inside one is placed in it, not in the window. */}
+      {createPortal(
+        <Dialog
+          open={preview != null}
+          onClose={() => setPreview(null)}
+          widthClassName="max-w-md"
+          title="Compressed — here’s what was condensed"
+          subtitle={
+            <>
+              The older turns were folded into the running summary
+              {preview && preview.reclaimed_est > 0
+                ? `, reclaiming about ${formatTokens(preview.reclaimed_est)} tokens`
+                : ""}
+              . Your full conversation is still kept word-for-word in your vault.
+            </>
+          }
+          footer={
+            <>
+              <Button variant="tertiary" onClick={handleUndo} disabled={reverting}>
+                {reverting ? "Undoing…" : "Undo"}
+              </Button>
+              <Button variant="primary" onClick={() => setPreview(null)} disabled={reverting}>
+                Keep
+              </Button>
+            </>
+          }
+        >
+          {preview?.condensed_bullets && (
+            <div className="pm-inline-md mt-3 max-h-60 overflow-y-auto rounded-[var(--radius-sm)] border border-border bg-panel p-3 text-sm text-ink2">
+              <Markdown>{preview.condensed_bullets}</Markdown>
+            </div>
+          )}
+        </Dialog>,
+        document.body,
+      )}
     </>
   );
 }

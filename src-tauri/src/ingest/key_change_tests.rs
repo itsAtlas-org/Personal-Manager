@@ -911,17 +911,25 @@ fn nothing_is_written_after_a_change_that_stopped_half_way() {
 }
 
 /// Sending a message needs a model and a window, so no test here runs it: this holds the two rows it
-/// writes to a hold taken before each, the second one shared with the vault file.
+/// writes to a hold taken before each, the second one shared with the vault file. The message's row is
+/// written in `gather_turn`, so sending has to be the only thing that calls it.
 #[test]
 fn a_message_and_its_reply_are_each_saved_under_a_hold() {
     let source = include_str!("../commands/conversations.rs");
+    let source = source.split("#[cfg(test)]\nmod tests").next().unwrap();
+    let gather = &source[source.find("fn gather_turn(").unwrap()..];
+    let gather = &gather[..gather.find("\n}\n").unwrap()];
+    let message = "VALUES (?1, 'user', ?2)";
+    assert!(gather.contains(message));
+    assert_eq!(source.matches(message).count(), 1);
+    assert_eq!(source.matches("gather_turn(&").count(), 1);
     let body = &source[source.find("pub async fn send_message(").unwrap()..];
     let body = &body[..body.find("\n}\n").unwrap()];
     let at = |text: &str| body.find(text).unwrap_or_else(|| panic!("{text}"));
     let asking = at("state.hold_vault_async().await");
     let answering = at("state.hold_same_vault_async(epoch).await");
     assert!(asking < at("let epoch = state.store_epoch();"));
-    assert!(asking < at("VALUES (?1, 'user', ?2)"));
+    assert!(asking < at("gather_turn(&conn,"));
     assert!(at("llm_gateway::stream_chat(") < answering);
     assert!(answering < at("VALUES (?1, 'assistant', ?2, ?3, ?4)"));
     assert!(at("PM couldn't keep this reply.") < at("chat::record_turn_pair("));

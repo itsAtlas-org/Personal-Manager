@@ -4,21 +4,12 @@
 import { useEffect, useState } from "react";
 import type { LocalLlmStatus } from "../lib/types";
 import { readShowThinking, writeShowThinking } from "../lib/chatPrefs";
+import { ComposerToggle } from "./ComposerToggle";
 
 export const THINKING_TITLE_OFF =
   "Show your model's thinking above each reply. On Ollama this also lets the model think before it answers, so replies take longer — often tens of seconds.";
 export const THINKING_TITLE_ON =
   "Thinking is on: your model's thinking appears above each reply. Click to turn it off — on Ollama, replies come back quicker without it.";
-
-// Each state carries its WHOLE class string: `cn` is a plain joiner, not tailwind-merge, so an
-// "override" class appended for the on state would sit beside the off one and the stylesheet's order
-// would pick the winner. The edge is `--ink4` in BOTH states — measured across every System × Mode ×
-// Accent at both Contrast levels it clears 4.89:1 against `--bg`/`--panel`, while an accent-coloured
-// edge falls to 1.36:1 on a pale accent. The dot marks the on state by shape, not by fill contrast.
-const OFF_CLASS =
-  "inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border border-ink4 px-2 py-1 text-xs text-ink3 transition-colors hover:text-ink";
-const ON_CLASS =
-  "inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border border-ink4 bg-accent px-2 py-1 text-xs text-accent-ink transition-colors";
 
 /**
  * The chat composer's Thinking button: when on, the next send asks the local model to think and
@@ -40,27 +31,17 @@ export function ThinkingToggle({ status }: { status: LocalLlmStatus | null }) {
   if (!status?.chat_local_model) return null;
 
   return (
-    <button
-      type="button"
-      aria-pressed={on}
-      data-help="chat-thinking-toggle"
+    <ComposerToggle
+      on={on}
+      label="Thinking"
       title={on ? THINKING_TITLE_ON : THINKING_TITLE_OFF}
+      helpId="chat-thinking-toggle"
       onClick={() => {
         writeShowThinking(!on);
         // Show what was stored, not what was asked for: the next send reads the stored pref, and
         // a write that failed (storage full or blocked) leaves it off.
         setOn(readShowThinking());
       }}
-      className={on ? ON_CLASS : OFF_CLASS}
-    >
-      {on && (
-        <span
-          aria-hidden
-          className="h-1.5 w-1.5 shrink-0 rounded-full"
-          style={{ background: "currentColor" }}
-        />
-      )}
-      Thinking
-    </button>
+    />
   );
 }
