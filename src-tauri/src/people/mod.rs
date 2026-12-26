@@ -30,7 +30,8 @@
 //!   holding ids (spec 2.2).
 //!
 //! Not model-path code: nothing here may be named from `chat`, `briefing`, `mods` or the MCP tools
-//! (E13; the fence that fails the build on it is `scripts/check-contacts-write-fence.mjs`, I-40).
+//! (E13; the fence that fails the build on it is `scripts/check-contacts-write-fence.mjs`, I-40), but for
+//! the one read a map of Atlas's own has ([`for_mods`], named by `mods/api/place_calls.rs` alone).
 
 pub mod address_format;
 pub mod card;
@@ -38,6 +39,7 @@ pub mod deletes;
 pub mod dupes;
 pub mod export;
 pub mod fold;
+pub mod for_mods;
 pub mod guest_matches;
 pub mod import;
 pub mod labels;
@@ -218,11 +220,16 @@ pub const PEOPLE_CHANGED: &str = "people://changed";
 
 /// Tell every open view the address book changed. **The one place [`PEOPLE_CHANGED`] is emitted**
 /// (`just people-emit` fails the build on any other emit of it). Call it once the DB guard is
-/// dropped. Nothing is told to mods: people never reach them (E13).
+/// dropped. A mod that may read where people are hears that something changed, and not what or whose
+/// (`people.changed`); no other mod hears anything (E13).
 pub fn announce_changed(app: &tauri::AppHandle) {
     use tauri::Emitter;
     let _ = app.emit(PEOPLE_CHANGED, ());
+    crate::mods::api::events::app_people_changed(app);
 }
+
+/// The countries whose postcode lists would place somebody, for PM's own "Map data" window.
+pub use for_mods::{countries, InCountry};
 
 // --- the merge Undo shelf (AppState holds the mutex; the rules live in `merge`) -----------------------
 
@@ -662,6 +669,29 @@ fn compose_display_name(name: &NameParts, details: &[(String, String)]) -> Strin
         }
     }
     String::new()
+}
+
+/// Whether `name`, a person's display name, is one of their own email addresses or phone numbers, however
+/// each is spaced: what [`compose_display_name`] falls back to for somebody PM knows no name of. A mod isn't
+/// told those (`for_mods`), so it isn't told such a name either.
+fn named_by_a_way_to_reach_them(conn: &Connection, uid: &str, name: &str) -> Result<bool> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT d.kind, d.value FROM person_details d JOIN people p ON p.id = d.person_id \
+          WHERE p.uid = ?1 AND d.kind IN (?2, ?3)",
+    )?;
+    let mut rows = stmt.query(params![uid, KIND_EMAIL, KIND_PHONE])?;
+    while let Some(row) = rows.next()? {
+        let (kind, value): (String, String) = (row.get(0)?, row.get(1)?);
+        // A name with letters in it is no number, whatever digits it has.
+        if kind == KIND_PHONE && name.chars().any(char::is_alphabetic) && name.trim() != value {
+            continue;
+        }
+        let key = value_key(&kind, &value, None);
+        if !key.is_empty() && key == value_key(&kind, name, None) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 // --- a draft, cleaned and checked -------------------------------------------------------------------------

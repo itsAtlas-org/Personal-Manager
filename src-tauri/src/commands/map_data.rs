@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The "Map data" window (#1269): whether PM streams the map, the areas the person downloaded, and what
-//! else is kept of it on this computer. Only PM's own window turns streaming on or downloads anything; a
-//! mod can ask for the window, on an area, and no more. Clear takes every vault's kept squares on this
+//! The "Map data" window (#1269): whether PM streams the map and how near while people are shown on it, the
+//! areas the person downloaded, the lists that place an address, and what else is kept of it on this
+//! computer. Only PM's own window turns streaming on or downloads anything; a mod can ask for the window, on
+//! an area or a country, and no more. Which countries the person knows somebody in isn't said here: that is
+//! the address book's (`commands/people.rs`), and the page puts the two beside each other. Clear takes every vault's kept squares on this
 //! computer, since the size beside it counts them all, and leaves the areas.
 //!
 //! Where an area is kept is chosen in the system's own folder window, opened here, and stays here: the
@@ -18,6 +20,7 @@ use tauri_plugin_dialog::DialogExt;
 use crate::error::{Error, Result};
 use crate::map_data::folders::{self, Fences};
 use crate::map_data::grid::{Bounds, DETAILS, MOST_SQUARES};
+use crate::map_data::lists::ListView;
 use crate::map_data::{
     cache, parts, AreaView, Deleted, Map, Part, Place, Refusal, GLANCE, PATIENT,
 };
@@ -38,6 +41,11 @@ pub struct MapDataInfo {
     /// PM couldn't read all of a list of areas, so files of ones it doesn't show may be in folders the person
     /// chose.
     list_unread: bool,
+    /// Whether squares nearer than town level are kept back from a page that shows people.
+    town_level: bool,
+    /// The lists of postcodes and towns that are here, and the one that is being downloaded.
+    lists: Vec<ListView>,
+    list_coming: Option<String>,
 }
 
 /// How big an area would be, as near as `max_zoom`.
@@ -61,6 +69,9 @@ fn info(map: &Map, areas: Vec<AreaView>) -> MapDataInfo {
         credit: map.credit(),
         areas,
         list_unread: map.list_unread(),
+        town_level: !*map.streets().borrow(),
+        lists: map.lists(),
+        list_coming: map.list_on_its_way(),
     }
 }
 
@@ -108,6 +119,48 @@ pub async fn set_map_streaming(app: AppHandle, on: bool) -> Result<MapDataInfo> 
             } else {
                 "Streaming is off, but PM couldn't save that, so it will be on again the next time PM starts. Check that the disk isn't full and try again.".into()
             })
+        })
+    })
+    .await
+}
+
+/// Stream to town level only for a page that shows people, or as near as it goes. Town level holds at once,
+/// also when that couldn't be saved.
+#[tauri::command]
+pub async fn set_map_town_level(app: AppHandle, on: bool) -> Result<MapDataInfo> {
+    on_map(app, Map::areas_as_last_seen, move |app, map| {
+        let saved = map.set_streets(!on);
+        events::map_changed(app);
+        saved.map_err(|_| {
+            Error::Other(if on {
+                "This is on, but PM couldn't save that, so it will be off again the next time PM starts. Check that the disk isn't full and try again.".into()
+            } else {
+                "PM couldn't save that, so this stays on. Check that the disk isn't full and try again.".into()
+            })
+        })
+    })
+    .await
+}
+
+/// Download the list that says where a country's postcodes are, or the one of towns: the person pressed the
+/// button. Answers once it is here, whatever became of the window meanwhile.
+#[tauri::command]
+pub async fn download_place_list(app: AppHandle, name: String) -> Result<MapDataInfo> {
+    let came = app.state::<Map>().fetch_list(&name).await;
+    came.map_err(|why| Error::Other(why.words().into()))?;
+    // Somebody may have a place on the map now who had none.
+    events::people_changed(&app);
+    get_map_data(app).await
+}
+
+/// Delete one of the lists.
+#[tauri::command]
+pub async fn delete_place_list(app: AppHandle, name: String) -> Result<MapDataInfo> {
+    on_map(app, Map::areas_as_last_seen, move |app, map| {
+        let gone = map.delete_list(&name);
+        events::people_changed(app);
+        gone.map_err(|_| {
+            Error::Other("PM couldn't delete that list. Try again in a moment.".into())
         })
     })
     .await
@@ -352,7 +405,7 @@ mod tests {
     /// callers, and nothing PM does at launch, on a timer or after a failure is one. By the text of every
     /// source file, so that a caller somewhere else is found too.
     #[test]
-    fn only_the_two_buttons_start_a_part() {
+    fn only_the_buttons_start_a_part_or_fetch_a_list() {
         fn sources(dir: &Path, into: &mut Vec<(String, String)>) {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();
@@ -385,7 +438,12 @@ mod tests {
                 tests || !source.contains(concat!("Map", ">().run(")),
                 "{name} runs a part"
             );
+            assert!(
+                tests || name == "lists.rs" || !source.contains(concat!("fetch", "_list(")),
+                "{name} downloads a list"
+            );
         }
+        assert_eq!(mine.matches(concat!("fetch", "_list(")).count(), 1);
     }
 
     /// The frames that draw areas hear of one when it begins, when it ends, when it goes and when it is

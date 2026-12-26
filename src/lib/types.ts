@@ -2619,6 +2619,8 @@ export interface StorageMap {
    *  take up, in folders of the person's own too. */
   areas: number;
   area_bytes: number;
+  /** What the lists of postcodes and towns take up. */
+  list_bytes: number;
   streaming: boolean;
   /** Whether an installed mod draws a map. */
   drawn: boolean;
@@ -2650,6 +2652,27 @@ export interface MapDataInfo {
   /** PM couldn't read all of a list of areas, so files of ones it doesn't show may be in folders the person
    *  chose. */
   listUnread: boolean;
+  /** Whether PM streams no nearer than a town for a page that shows people. On until the person turns it
+   *  off. */
+  townLevel: boolean;
+  /** The lists that say where a postcode or a town is, and the one that is on its way, by name. */
+  lists: PlaceListInfo[];
+  listComing: string | null;
+}
+
+/** A list of GeoNames' on this computer. PM places an address by it, and asks nobody. */
+export interface PlaceListInfo {
+  /** A country by its two capitals (ISO 3166-1), or "towns". */
+  name: string;
+  bytes: number;
+  /** When it was downloaded, in milliseconds since 1970. */
+  at: number;
+}
+
+/** A country whose list would put somebody on the map, and how many people. */
+export interface PeopleCountry {
+  code: string;
+  people: number;
 }
 
 /** West, south, east, north, in degrees. `west` is the larger where the area crosses the 180th

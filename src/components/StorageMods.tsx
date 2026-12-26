@@ -196,6 +196,8 @@ export function StorageMods({
           {map !== null && (map.size_bytes > 0 || map.areas > 0 || map.streaming) && (
             <p>
               PM also stops streaming the map and deletes what it kept of it
+              {map.list_bytes > 0 &&
+                `${map.areas > 0 ? "," : " and"} the lists of postcodes and towns`}
               {map.areas > 0 &&
                 ` and ${plural(map.areas, "area", "areas")} you downloaded, wherever you keep ${map.areas === 1 ? "it" : "them"}`}
               , for every vault on this computer.

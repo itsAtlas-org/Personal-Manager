@@ -16,6 +16,7 @@ const ipc = vi.hoisted(() => ({
   getMapData: vi.fn(),
   setMapStreaming: vi.fn(),
   clearMapData: vi.fn(),
+  peopleCountries: vi.fn(),
   sizeMapArea: vi.fn(),
   chooseMapFolder: vi.fn(),
   downloadMapArea: vi.fn(),
@@ -89,7 +90,11 @@ beforeEach(() => {
     credit: "An invented town, not a real map",
     areas: [],
     listUnread: false,
+    townLevel: true,
+    lists: [],
+    listComing: null,
   };
+  ipc.peopleCountries.mockResolvedValue([]);
   ipc.getMapData.mockImplementation(async () => now);
   ipc.sizeMapArea.mockImplementation(async () => sizes);
   ipc.downloadMapArea.mockImplementation(async () => stands(going));
@@ -122,6 +127,20 @@ describe("Download an area", () => {
     await wait(60_000);
     expect(ipc.downloadMapArea).not.toHaveBeenCalled();
     expect(ipc.setMapStreaming).not.toHaveBeenCalled();
+    expect(text).not.toContain("somebody's home tells");
+  });
+
+  it("says what an area round a home gives away, to whom PM holds streets back for people", async () => {
+    const ofPeople: AreaRequest = { ...asked, name: null, showsPeople: true };
+    const words =
+      "An area drawn closely round somebody's home tells OpenFreeMap roughly where that is. A whole town doesn't.";
+    await open([], ofPeople);
+    expect(said()).toContain(words);
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("");
+    cleanup();
+    now = { ...now, townLevel: false };
+    await open([], ofPeople);
+    expect(said()).not.toContain(words);
   });
 
   it("takes no press until the button has been there for a moment", async () => {

@@ -121,6 +121,8 @@ pub struct MapStorage {
     /// take up here, in folders of their own too.
     areas: usize,
     area_bytes: u64,
+    /// What the lists of postcodes and towns take up.
+    list_bytes: u64,
     streaming: bool,
     /// Whether an installed mod draws it.
     drawn: bool,
@@ -130,15 +132,17 @@ impl MapStorage {
     fn of(
         kept_bytes: u64,
         (areas, area_bytes): (usize, u64),
+        list_bytes: u64,
         streaming: bool,
         drawn: bool,
         list_unread: bool,
     ) -> Option<Self> {
-        let size_bytes = kept_bytes + area_bytes;
+        let size_bytes = kept_bytes + area_bytes + list_bytes;
         (size_bytes > 0 || areas > 0 || streaming || drawn || list_unread).then_some(Self {
             size_bytes,
             areas,
             area_bytes,
+            list_bytes,
             streaming,
             drawn,
         })
@@ -625,6 +629,7 @@ pub async fn list_storage_components(app: AppHandle) -> Result<StorageReport> {
         report.map = MapStorage::of(
             map.kept_bytes(),
             (map.area_count(), map.area_bytes()),
+            map.list_bytes(),
             map.streaming(),
             draws_map,
             map.list_unread(),
@@ -938,26 +943,28 @@ mod tests {
 
     #[test]
     fn the_map_has_a_row_only_for_whoever_has_to_do_with_it() {
-        assert_eq!(MapStorage::of(0, (0, 0), false, false, false), None);
-        assert!(MapStorage::of(0, (0, 0), false, false, true).is_some());
-        for (kept, areas, streaming, drawn) in [
-            (1, (0, 0), false, false),
-            (2, (3, 40), false, false),
+        assert_eq!(MapStorage::of(0, (0, 0), 0, false, false, false), None);
+        assert!(MapStorage::of(0, (0, 0), 0, false, false, true).is_some());
+        for (kept, areas, lists, streaming, drawn) in [
+            (1, (0, 0), 0, false, false),
+            (2, (3, 40), 500, false, false),
+            (0, (0, 0), 500, false, false),
             // An area on a drive that isn't there: it takes up nothing, and there is something to say.
-            (0, (1, 0), false, false),
+            (0, (1, 0), 0, false, false),
             // What is left of areas that no list has any more.
-            (0, (0, 40), false, false),
-            (0, (0, 0), true, false),
-            (0, (0, 0), false, true),
+            (0, (0, 40), 0, false, false),
+            (0, (0, 0), 0, true, false),
+            (0, (0, 0), 0, false, true),
         ] {
-            let row = MapStorage::of(kept, areas, streaming, drawn, false).unwrap();
+            let row = MapStorage::of(kept, areas, lists, streaming, drawn, false).unwrap();
             // The wire shape the TS type mirrors.
             assert_eq!(
                 serde_json::to_value(row).unwrap(),
                 serde_json::json!({
-                    "size_bytes": kept + areas.1,
+                    "size_bytes": kept + areas.1 + lists,
                     "areas": areas.0,
                     "area_bytes": areas.1,
+                    "list_bytes": lists,
                     "streaming": streaming,
                     "drawn": drawn,
                 })

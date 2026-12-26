@@ -287,6 +287,8 @@ describe("the real mods/atlas.map", () => {
     // app.js and style.css: its own theme reader and stylesheet now follow PM's Reduced motion. Mod API
     // 1.2 (#1269) moved app.js: `map.changed` in MOD_EVENTS, `ui.openMapData` in PAGE_ACTIONS, the reading of
     // a square in `readReply`, and `mapTile()` in the SDK with the reader it checks an answer with.
+    // 1.3 moved it again: `people.changed` in MOD_EVENTS, `ui.openPerson` in PAGE_ACTIONS, and `people.done`
+    // among the map's calls, whose names come with the reader of a square.
     const sha = (f) =>
       createHash("sha256")
         .update(readFileSync(join(MAP, "dist", "app", f)))
@@ -297,11 +299,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "25423efb62edd37060275ad872353833577e53da283f228f57cbd156da8d67bc",
+      "assets/app.js": "cab912e66dc9fecf879ea3121d696431a25e6eeac01dd9cfa89c23dbb6fa2e60",
       "assets/style.css": "6ced0635ddce0956038955ba48cf573c0d237d2908eec163d662387eab1c844f",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "99b36ddc89d4fb2d5c09df1a257d57fe1e898db58a1ba50ac8bed267eea023e7",
+      "6d1e6f1a87ecb217e73a796125fbcb8dbcbf72890d8452da391cc2d6e8664979",
     );
   }, 60_000);
 

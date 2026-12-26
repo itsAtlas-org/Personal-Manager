@@ -360,7 +360,8 @@ describe("Remove all mods", () => {
   });
 
   it("says that the map ends with them, only when one of them draws it and there is something to end", async () => {
-    const kept = { size_bytes: MB, areas: 0, area_bytes: 0, streaming: false, drawn: true };
+    const none = { size_bytes: MB, areas: 0, area_bytes: 0, list_bytes: 0 };
+    const kept = { ...none, streaming: false, drawn: true };
     const ends = "PM also stops streaming the map and deletes what it kept of it";
     const everywhere = ", for every vault on this computer.";
     for (const [map, said] of [
@@ -376,6 +377,11 @@ describe("Remove all mods", () => {
       [
         { ...kept, areas: 2, area_bytes: MB },
         `${ends} and 2 areas you downloaded, wherever you keep them${everywhere}`,
+      ],
+      [{ ...kept, list_bytes: MB }, `${ends} and the lists of postcodes and towns${everywhere}`],
+      [
+        { ...kept, list_bytes: MB, areas: 1 },
+        `${ends}, the lists of postcodes and towns and 1 area you downloaded, wherever you keep it${everywhere}`,
       ],
     ] as const) {
       listStorageComponents.mockResolvedValue({ ...report(tool, beta), map });

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // A stand-in for PM's half of the map contract (src/kit/mapData.ts), so a map mod can be built and
-// tested before PM serves all of it, and without the desktop app after (#1269). It answers the five
+// tested before PM serves all of it, and without the desktop app after (#1269). It answers the six
 // calls and sends the two events by the rules PM will hold them to, and a test turns the switches a
 // person or the network would: streaming on or off, the town-level rule, an area that is ready, half
 // here or gone, a square that fails or is slow, a person who changed or went. Its map is an invented
@@ -60,6 +60,9 @@ export interface FakeMapOptions {
   streaming?: boolean;
   /** Whether PM streams only to town level while people are shown. On, as in PM. */
   townRule?: boolean;
+  /** Whether this mod showed people when it was last open and never said that it stopped: PM then holds
+   *  streets back from the start. */
+  showedPeople?: boolean;
   areas?: MapArea[];
   /** The address book's places. `FAKE_PLACES` unless given. */
   places?: Place[];
@@ -176,7 +179,7 @@ export class FakeMapData {
   private readonly off = new Set<string>();
   /** Squares fetched once: PM keeps them, so they need no second fetch. */
   private readonly kept = new Set<string>();
-  private askedForPeople = false;
+  private showsPeople: boolean;
   private fault: TileFault | null = null;
   private delay = 0;
 
@@ -194,6 +197,7 @@ export class FakeMapData {
     this.townRule = options.townRule ?? true;
     this.areas = structuredClone(options.areas ?? []);
     this.places = structuredClone([...(options.places ?? FAKE_PLACES)]);
+    this.showsPeople = options.showedPeople ?? false;
     this.other = options.other;
     this.host = {
       call: (method, args) => this.call(method, args),
@@ -318,6 +322,11 @@ export class FakeMapData {
       case MAP_CALL.places:
         this.allowed(PLACES_PERMISSION);
         return this.page(given);
+      case MAP_CALL.placesDone:
+        this.allowed(PLACES_PERMISSION);
+        this.fields(given, []);
+        this.setShowsPeople(false);
+        return { done: true };
       case MAP_CALL.openPerson: {
         this.allowed(PLACES_PERMISSION);
         const { person } = this.fields(given, ["person"]);
@@ -347,7 +356,7 @@ export class FakeMapData {
   }
 
   private get streamMaxZoom(): MapStatus["streamMaxZoom"] {
-    return this.askedForPeople && this.townRule ? TOWN_ZOOM : MAX_ZOOM;
+    return this.showsPeople && this.townRule ? TOWN_ZOOM : MAX_ZOOM;
   }
 
   private status(): MapStatus {
@@ -358,6 +367,7 @@ export class FakeMapData {
       maxZoom: MAX_ZOOM,
       schema: "openmaptiles",
       attribution: "An invented town, not a real map",
+      placesAttribution: "Places: an invented list",
       areas: structuredClone(this.areas),
     };
   }
@@ -412,6 +422,13 @@ export class FakeMapData {
     if (!isMapBounds(bounds) || (name !== undefined && typeof name !== "string")) throw badArgs();
   }
 
+  /** When this changes how close PM streams, the status the mod read before is out of date, and it is told. */
+  private setShowsPeople(on: boolean) {
+    const before = this.streamMaxZoom;
+    this.showsPeople = on;
+    if (this.streamMaxZoom !== before) this.mapChanged();
+  }
+
   private page(args: unknown): PlacesPage {
     const { cursor } = this.fields(args, ["cursor"]);
     this.places.sort(inOrder);
@@ -423,11 +440,8 @@ export class FakeMapData {
       // went meanwhile neither shifts the page nor comes back on it.
       from = this.places.findIndex((p) => inOrder(last, p) < 0);
     }
-    // From here on this page has people, so the town-level rule holds until its tab is opened again. When
-    // that lowers how close PM streams, the status the mod read before is out of date, and it is told.
-    const before = this.streamMaxZoom;
-    this.askedForPeople = true;
-    if (this.streamMaxZoom !== before) this.mapChanged();
+    // From here on this mod shows people, so the town-level rule holds until it says it doesn't.
+    this.setShowsPeople(true);
     const rest = from < 0 ? [] : this.places.slice(from);
     const places = structuredClone(rest.slice(0, PLACES_PER_PAGE));
     if (rest.length <= PLACES_PER_PAGE) return { places, next: null };

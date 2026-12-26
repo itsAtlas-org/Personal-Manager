@@ -1,17 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// PM's own "Map data" window (#1269): whether PM streams the map, the areas the person downloaded, and what
-// else it keeps of it here. A map mod can ask for it, on an area or not (`ui.openMapData`, through
+// PM's own "Map data" window (#1269): whether PM streams the map and how near while people are on it, the
+// areas the person downloaded, the lists that place an address (`PlaceLists.tsx`), and what else it keeps of
+// the map here. A map mod can ask for it, on an area, on a country or on neither (`ui.openMapData`, through
 // ModPageHooksHost), and Settings → Storage opens it. It is the only place that turns streaming on or
 // downloads anything: a mod can't, and nothing else does it for the person.
 //
 // Both tell a website which part of the map someone looks at, so who hears that is said beside each and
 // never folded away. What the window says of the kept parts holds with the switch on or off.
 //
-// A mod chooses when this window appears, so a press that would ask the network does nothing until its
-// button has been on screen for a moment (`useHold`). Turning streaming off and stopping a download never
-// wait.
+// A mod chooses when this window appears, so a press that would ask the network, or let a map of people go
+// nearer, does nothing until its button has been on screen for a moment (`useHold`). Turning streaming off
+// and stopping a download never wait.
 
 import { useEffect, useRef, useState } from "react";
 
@@ -23,26 +24,40 @@ import {
   downloadNextMapPart,
   getMapData,
   keepMapAreaHere,
+  peopleCountries,
   setMapStreaming,
+  setMapTownLevel,
   sizeMapArea,
   stopMapDownload,
 } from "../../lib/ipc";
-import type { MapAreaSize, MapDataInfo } from "../../lib/types";
+import type { MapAreaSize, MapDataInfo, PeopleCountry } from "../../lib/types";
 import type { AreaRequest } from "../mods/modPageHooks";
 import { Button, Callout, Dialog, SectionLabel, SettingRow, Toggle, VisuallyHidden } from "../ui";
 import { AreaList } from "./AreaList";
 import { isBeingPlaced, LIST_UNREAD } from "./areaWords";
 import { DownloadArea } from "./DownloadArea";
+import { PlaceLists } from "./PlaceLists";
 import { useHold } from "./useHold";
 
-/** How often the window looks again while an area comes in. */
+/** How often the window looks again while an area or a list comes in. */
 export const LOOK_EVERY_MS = 1000;
 
 /** Which part of the window something went wrong in, for the words to stand there. */
-type Part = "window" | "stream" | "download" | "areas" | "kept";
+type Part = "window" | "stream" | "town" | "download" | "areas" | "kept";
 
-export function MapDataWindow({ area, onClose }: { area?: AreaRequest; onClose: () => void }) {
+export function MapDataWindow({
+  area,
+  country,
+  onClose,
+}: {
+  area?: AreaRequest;
+  /** The country whose list was asked for, by its two capitals. */
+  country?: string;
+  onClose: () => void;
+}) {
   const [info, setInfo] = useState<MapDataInfo | null>(null);
+  // How many people are in each country, or null when they couldn't be counted.
+  const [counts, setCounts] = useState<PeopleCountry[] | null>(null);
   // What the area asked for would come to. The form is there while there are sizes to choose from.
   const [sizes, setSizes] = useState<MapAreaSize[] | null>(null);
   const [begun, setBegun] = useState<string | null>(null);
@@ -57,11 +72,17 @@ export function MapDataWindow({ area, onClose }: { area?: AreaRequest; onClose: 
   useEffect(() => {
     alive.current = true;
     // Together, so that everything there is to press comes at once and nothing moves under the pointer.
-    Promise.all([getMapData(), asked ? sizeMapArea(asked.bounds) : null])
-      .then(([now, comesTo]) => {
+    Promise.all([
+      getMapData(),
+      asked ? sizeMapArea(asked.bounds) : null,
+      // The rest of the window works without them.
+      peopleCountries().catch(() => null),
+    ])
+      .then(([now, comesTo, people]) => {
         if (!alive.current) return;
         setInfo(now);
         setSizes(comesTo);
+        setCounts(people);
       })
       .catch((e: unknown) => {
         if (alive.current) setWrong({ part: "window", words: String(e) });
@@ -76,7 +97,8 @@ export function MapDataWindow({ area, onClose }: { area?: AreaRequest; onClose: 
   const running = info?.areas.find((a) => a.state === "downloading");
   const downloading = running !== undefined;
   // PM gives a folder two seconds, and a drive that slept needs more: what the row says then isn't so for long.
-  const following = downloading || (info?.areas.some((a) => a.place === "unreadable") ?? false);
+  const unanswered = info?.areas.some((a) => a.place === "unreadable") ?? false;
+  const following = downloading || unanswered || (info !== null && info.listComing !== null);
   useEffect(() => {
     if (!following) return;
     let over = false;
@@ -169,7 +191,7 @@ export function MapDataWindow({ area, onClose }: { area?: AreaRequest; onClose: 
       <p className="mt-2 text-xs text-ink3">
         {info.streaming
           ? "On, on this computer only. Turn it off and PM stops asking for what you look at, at once."
-          : "While this is off, PM asks nobody for the map you look at. It asks only for an area you choose to download."}
+          : "While this is off, PM asks nobody for the map you look at. It asks only for an area or a list you choose to download."}
         {/* Whichever way the switch stands: it has no say over a download. One that only has to be put in its
             place asks nobody. */}
         {running &&
@@ -177,12 +199,43 @@ export function MapDataWindow({ area, onClose }: { area?: AreaRequest; onClose: 
           " An area is being downloaded now, and that goes on until it's done or you stop it."}
       </p>
       {wentWrong("stream")}
+      <div className="mt-4">
+        <SettingRow
+          label="Show people at town level only while streaming"
+          spacing="none"
+          description="Going close to somebody's home on the map would tell OpenFreeMap roughly where that is. While a map shows your people, PM fetches nothing closer than a town for it, also when you open it again. An area you downloaded still shows its streets."
+        >
+          {(a11y) => (
+            <Toggle
+              {...a11y}
+              checked={info.townLevel}
+              busy={busy || (info.townLevel && held)}
+              onChange={(on) => void change("town", () => setMapTownLevel(on))}
+            />
+          )}
+        </SettingRow>
+        {wentWrong("town")}
+      </div>
     </section>
+  );
+
+  const lists = info && (
+    <PlaceLists
+      info={info}
+      counts={counts}
+      asked={country}
+      onLists={(now) => {
+        turn.current += 1;
+        // The lists and nothing else: the download may have been asked for before a switch was turned.
+        setInfo((was) => was && { ...was, lists: now.lists, listComing: now.listComing });
+      }}
+    />
   );
 
   const form = info && asked && sizes && (
     <DownloadArea
       area={asked}
+      nearPeople={asked.showsPeople === true && info.townLevel}
       sizes={sizes}
       busy={busy}
       downloading={downloading}
@@ -199,9 +252,7 @@ export function MapDataWindow({ area, onClose }: { area?: AreaRequest; onClose: 
     />
   );
 
-  const unread = info?.listUnread && <p className="text-xs text-ink3">{LIST_UNREAD}</p>;
-
-  const areas =
+  const listed =
     info &&
     (info.areas.length > 0 ? (
       <AreaList
@@ -228,6 +279,13 @@ export function MapDataWindow({ area, onClose }: { area?: AreaRequest; onClose: 
       )
     ));
 
+  const areas = info && (
+    <>
+      {listed}
+      {info.listUnread && <p className="text-xs text-ink3">{LIST_UNREAD}</p>}
+    </>
+  );
+
   return (
     <Dialog
       open
@@ -252,14 +310,20 @@ export function MapDataWindow({ area, onClose }: { area?: AreaRequest; onClose: 
               <>
                 {form}
                 {areas}
-                {unread}
                 {stream}
+                {lists}
+              </>
+            ) : country !== undefined ? (
+              <>
+                {lists}
+                {stream}
+                {areas}
               </>
             ) : (
               <>
                 {stream}
                 {areas}
-                {unread}
+                {lists}
               </>
             )}
 

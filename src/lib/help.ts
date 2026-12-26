@@ -250,7 +250,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mods-uninstall": {
     title: "Uninstall a mod",
-    body: "Shows what goes (what the mod saved, its files, its tab) and what stays (the tasks, milestones and notes it made, which are yours). 'Also delete what it made' is off unless you turn it on, and can't be undone. What the mod saved is removed either way and can't be brought back. If it draws the map and no other mod does, the parts of it PM fetched and the areas you downloaded go too and streaming stops, for every vault on this computer, unless you untick it.",
+    body: "Shows what goes (what the mod saved, its files, its tab) and what stays (the tasks, milestones and notes it made, which are yours). 'Also delete what it made' is off unless you turn it on, and can't be undone. What the mod saved is removed either way and can't be brought back. If it draws the map and no other mod does, the parts of it PM fetched, the areas and the lists you downloaded go too and streaming stops, for every vault on this computer, unless you untick it.",
   },
   "conversations-list": {
     title: "Projects & Global chats",
@@ -837,11 +837,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-storage-map": {
     title: "Map in Storage",
-    body: "The parts of the map PM fetched while you looked at it, and still keeps, and the areas you downloaded. The parts are encrypted and go by themselves 30 days after PM fetched them; the areas stay until you delete them. 'Map data…' opens the window where you can do that, and turn streaming the map on or off.",
+    body: "The parts of the map PM fetched while you looked at it, and still keeps, the areas you downloaded, and the lists of postcodes and towns that place people on it. The parts are encrypted and go by themselves 30 days after PM fetched them; the areas and the lists stay until you delete them. 'Map data…' opens the window where you can do that, and turn streaming the map on or off.",
   },
   "map-data": {
     title: "Map data",
-    body: "What PM may fetch of the map, and what it keeps. 'Stream the map' is off until you turn it on. While it is on, PM asks OpenFreeMap for each part of the map you look at. OpenFreeMap, and Cloudflare, which carries its traffic, can see your internet address and which parts you ask for. OpenFreeMap says its access logs keep neither, but its error log may. It's for this computer only: a backup or a shared vault never turns it on. PM keeps what it fetched for 30 days, encrypted, and 'Clear' deletes it. You can also download an area, which then works with streaming off and without the internet; with streaming on, PM still asks for what the area doesn't have. A mod that shows the map sees which areas you have and what they are called. PM asks the same two for every square of it, and stops at OpenFreeMap's limit for one download; the rest is another press. An area isn't encrypted, so in a folder you choose anyone who can open that folder can read it. A mod can open this window and fill in an area, but only you can turn streaming on or start a download.",
+    body: "What PM may fetch of the map, and what it keeps. 'Stream the map' is off until you turn it on. While it is on, PM asks OpenFreeMap for each part of the map you look at. OpenFreeMap, and Cloudflare, which carries its traffic, can see your internet address and which parts you ask for. OpenFreeMap says its access logs keep neither, but its error log may. It's for this computer only: a backup or a shared vault never turns it on. PM keeps what it fetched for 30 days, encrypted, and 'Clear' deletes it. You can also download an area, which then works with streaming off and without the internet; with streaming on, PM still asks for what the area doesn't have. A mod that shows the map sees which areas you have and what they are called. PM asks the same two for every square of it, and stops at OpenFreeMap's limit for one download; the rest is another press. An area isn't encrypted, so in a folder you choose anyone who can open that folder can read it. 'Show people at town level only while streaming' is on until you turn it off: while a map shows your people, PM fetches nothing closer than a town for it, also when you open it again, so that OpenFreeMap can't tell where they live. An area you download is fetched as closely as you choose, so take a whole town rather than the streets round somebody's home. 'Place people on the map' has the lists of postcodes and towns PM needs to know where an address is. It works that out on this computer and sends the address to nobody. The lists come from GeoNames, one for each press, and GeoNames can see your internet address and which country's list you ask for. A list places someone by postcode or town, not at the door. A mod can open this window and fill in an area or a country, but only you can turn streaming on or start a download.",
   },
   "settings-storage-mods": {
     title: "Mods in Storage",
@@ -849,7 +849,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-storage-mods-remove-all": {
     title: "Remove all mods",
-    body: "Uninstalls every mod in the list, one after another, the way 'Uninstall' does for one. Everything they saved goes and can't be brought back. The tasks, milestones and notes they made stay in PM; to delete those too, uninstall the mod on its own and choose 'Also delete what it made'. If one mod can't be removed, it says why and the rest still go. If one of them draws the map, streaming it stops too, and the parts PM kept and the areas you downloaded go, for every vault on this computer.",
+    body: "Uninstalls every mod in the list, one after another, the way 'Uninstall' does for one. Everything they saved goes and can't be brought back. The tasks, milestones and notes they made stay in PM; to delete those too, uninstall the mod on its own and choose 'Also delete what it made'. If one mod can't be removed, it says why and the rest still go. If one of them draws the map, streaming it stops too, and the parts PM kept and the areas and lists you downloaded go, for every vault on this computer.",
   },
   "settings-timezone": {
     title: "Time zone",

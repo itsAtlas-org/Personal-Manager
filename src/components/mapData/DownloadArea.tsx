@@ -24,6 +24,7 @@ const DETAIL: Record<MapAreaZoom, string> = { 14: "Streets and buildings", 13: "
 
 export function DownloadArea({
   area,
+  nearPeople,
   sizes,
   busy,
   downloading,
@@ -31,6 +32,8 @@ export function DownloadArea({
   onDownload,
 }: {
   area: AreaRequest;
+  /** The mod that asked shows people, and PM holds streets back from it for that. */
+  nearPeople: boolean;
   /** What it would come to, for each way to do it, the nearest first. */
   sizes: MapAreaSize[];
   /** Something the window asked for is on its way. */
@@ -155,6 +158,12 @@ export function DownloadArea({
               streaming off, looking at it afterwards asks nobody, and it works without the
               internet. With streaming on, PM still asks for what the area doesn&apos;t have.
             </p>
+            {nearPeople && (
+              <p className="mt-2 text-xs text-ink3">
+                An area drawn closely round somebody&apos;s home tells OpenFreeMap roughly where
+                that is. A whole town doesn&apos;t.
+              </p>
+            )}
             <div className="mt-2 flex items-center gap-3">
               <Button
                 variant="primary"

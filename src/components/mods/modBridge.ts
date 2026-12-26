@@ -109,6 +109,7 @@ export const PAGE_ACTIONS = [
   "notify",
   "ui.openTaskEditor",
   "ui.openMapData",
+  "ui.openPerson",
 ] as const;
 
 export type PageAction = (typeof PAGE_ACTIONS)[number];
@@ -128,6 +129,7 @@ export const MOD_EVENTS = [
   "projects.deleted",
   "calendar.synced",
   "map.changed",
+  "people.changed",
   "lifecycle.suspend",
 ] as const;
 

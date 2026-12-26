@@ -17,6 +17,9 @@
 //! refused. The squares of an area ([`Source::square_of`]) don't share those turns: the download counts
 //! its own (`download`).
 //!
+//! **A second site**, GeoNames ([`LISTS_HOST`]), has the lists that say where a postcode or a town is
+//! ([`Source::list`], for `lists`). It goes by the same rules, and learns which country's file is asked for.
+//!
 //! **Nothing here is logged**, and a failure is one of [`FetchError`]'s bare words: which square failed
 //! is where someone looked.
 
@@ -33,6 +36,15 @@ use tokio::time::Instant;
 use crate::mods::netfetch::{self, Failure, FetchError, FetchRequest, HopFetcher, Method, Policy};
 
 const HOST: &str = "tiles.openfreemap.org";
+/// Where the lists of postcodes and towns come from (`lists`).
+const LISTS_HOST: &str = "download.geonames.org";
+/// The countries whose own file has only the first half of each code: the whole ones are in another.
+const WHOLE_ELSEWHERE: [&str; 3] = ["CA", "GB", "NL"];
+/// A list as it arrives, zipped. The largest is the UK's, 15 MB.
+pub const MAX_LIST: usize = 32 << 20;
+/// How long one may take in all, on a slow line, and how long without another byte of it.
+const LIST_TOTAL: Duration = Duration::from_secs(20 * 60);
+const LIST_IDLE: Duration = Duration::from_secs(60);
 /// The site's description of its map, a TileJSON.
 const SHEET: &str = "/planet";
 /// Who is asking, as the site's terms want it: the program and where to find its makers. No version and
@@ -45,6 +57,9 @@ pub const CREDIT: &str = "OpenFreeMap © OpenMapTiles Data from OpenStreetMap";
 
 /// The closest squares the site has.
 pub const MAX_ZOOM: u32 = 14;
+/// Town level: the closest PM streams for a page that shows people, unless the person said otherwise. A
+/// square is about 24 km wide in the UK.
+pub const TOWN_ZOOM: u32 = 10;
 
 /// Requests on the wire at one time, over every mod and frame.
 pub const AT_ONCE: usize = 6;
@@ -81,6 +96,11 @@ impl Square {
 
     pub fn numbers(self) -> (u32, u32, u32) {
         (self.z, self.x, self.y)
+    }
+
+    /// Whether it is nearer than town level.
+    pub fn is_near(self) -> bool {
+        self.z > TOWN_ZOOM
     }
 }
 
@@ -187,6 +207,7 @@ const fn policy(max_body: usize) -> Policy {
         max_redirects: 0,
         total: TOTAL,
         connect: CONNECT,
+        idle: None,
         max_body,
         user_agent: Some(USER_AGENT),
         system_proxy: false,
@@ -195,10 +216,10 @@ const fn policy(max_body: usize) -> Policy {
 
 /// The rule for an address PM will dial for the map: https on its usual port, that exact host, and
 /// nothing before it. The addresses are all made here, so this only says no when this file is wrong.
-fn allowed(url: &Url) -> Result<(), ()> {
+fn allowed(url: &Url, host: &str) -> Result<(), ()> {
     let ours = url.scheme() == "https"
         && url.port().is_none()
-        && url.host_str() == Some(HOST)
+        && url.host_str() == Some(host)
         && url.username().is_empty()
         && url.password().is_none()
         && url.query().is_none();
@@ -290,17 +311,51 @@ impl<F: HopFetcher> Source<F> {
         }
     }
 
-    /// One request to the site: its status and body.
+    /// Fetch the list by that name (`lists::is_name`), zipped as it comes. `None` when GeoNames has none.
+    /// Dropping this stops the request.
+    pub async fn list(&self, name: &str) -> Result<Option<Vec<u8>>, Fault> {
+        let path = if name == super::lists::TOWNS {
+            "/export/dump/cities500.zip".to_owned()
+        } else if WHOLE_ELSEWHERE.contains(&name) {
+            ["/export/zip/", name, "_full.csv.zip"].concat()
+        } else {
+            ["/export/zip/", name, ".zip"].concat()
+        };
+        let policy = Policy {
+            total: LIST_TOTAL,
+            idle: Some(LIST_IDLE),
+            ..policy(MAX_LIST)
+        };
+        let got = self.ask(LISTS_HOST, &path, &policy, Vec::new()).await;
+        match got.map_err(Fault::of)? {
+            (200, zipped) => Ok(Some(zipped)),
+            (404 | 410, _) => Ok(None),
+            _ => Err(Fault::NO_USE),
+        }
+    }
+
+    /// One request to the map's site: its status and body.
     async fn get(&self, path: &str, max_body: usize) -> Result<(u16, Vec<u8>), FetchError> {
-        let url = Url::parse(&format!("https://{HOST}{path}")).map_err(|_| FetchError::BadUrl)?;
+        let gzip = vec![("accept-encoding".into(), "gzip".into())];
+        self.ask(HOST, path, &policy(max_body), gzip).await
+    }
+
+    async fn ask(
+        &self,
+        host: &str,
+        path: &str,
+        policy: &Policy,
+        headers: Vec<(String, String)>,
+    ) -> Result<(u16, Vec<u8>), FetchError> {
+        let url = Url::parse(&format!("https://{host}{path}")).map_err(|_| FetchError::BadUrl)?;
         let request = FetchRequest {
             method: Method::Get,
             url,
-            headers: vec![("accept-encoding".into(), "gzip".into())],
+            headers,
             first_hop_headers: Vec::new(),
             body: None,
         };
-        match netfetch::fetch(&self.net, request, &policy(max_body), allowed).await {
+        match netfetch::fetch(&self.net, request, policy, |url| allowed(url, host)).await {
             Ok(reply) => Ok((reply.status, reply.body)),
             Err(Failure::Refused(())) => Err(FetchError::BadUrl),
             Err(Failure::Fetch(e)) => Err(e),

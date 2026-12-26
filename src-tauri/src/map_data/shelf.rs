@@ -29,7 +29,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 use super::areas::{self, Area, End, Erased, Place};
-use super::choices::{self, Choices};
+use super::choices::{self, Choices, Switches};
 use super::download::Running;
 use super::grid::Bounds;
 use super::mbtiles;
@@ -41,6 +41,8 @@ pub struct Shelf {
     pub dir: PathBuf,
     /// Whether PM may stream.
     pub switch: watch::Sender<bool>,
+    /// Whether it may stream as near as streets for a page that shows people.
+    pub streets: watch::Sender<bool>,
     files: Mutex<Files>,
     pub looks: Looks,
     /// The list couldn't be read whole when PM started, and the file it is in still has to be put aside before
@@ -139,6 +141,7 @@ impl Shelf {
     pub fn new(dir: PathBuf) -> Self {
         let Choices {
             streaming,
+            streets,
             areas,
             unread,
         } = choices::read(&dir);
@@ -148,6 +151,7 @@ impl Shelf {
         Self {
             dir,
             switch: watch::Sender::new(streaming),
+            streets: watch::Sender::new(streets),
             files: Mutex::new(Files {
                 era: 0,
                 areas,
@@ -206,12 +210,19 @@ impl Shelf {
         Ok(())
     }
 
-    /// Write down what there is, the switch as it stands.
+    /// Write down what there is, the switches as they stand.
     pub fn save(&self, files: &mut Files) -> io::Result<()> {
         self.make_way(files)?;
         // Read first: an "off" must not wait for the disk.
-        let streaming = *self.switch.borrow();
-        choices::write(&self.dir, streaming, &files.areas)
+        let switches = self.switches();
+        choices::write(&self.dir, switches, &files.areas)
+    }
+
+    pub fn switches(&self) -> Switches {
+        Switches {
+            streaming: *self.switch.borrow(),
+            streets: *self.streets.borrow(),
+        }
     }
 
     /// Do `work` on an area, unless the person deleted it meanwhile.

@@ -30,9 +30,9 @@
 // - The backend answers each call with a value, a refusal (`MOD-####`), or a page action it has
 //   authorised, which PM performs here from what only the page holds (`theme.get`: PM's live theme;
 //   `ui.openDocument`: PM's own document reader, on a document the backend found readable;
-//   `secrets.set`: PM's key field, `notify`: a notice strip, `ui.openTaskEditor`: PM's task editor and
-//   `ui.openMapData`: PM's "Map data" window, all drawn by whatever provides `ModPageHooksContext`,
-//   and an answer of PM's own failure when nothing does). The
+//   `secrets.set`: PM's key field, `notify`: a notice strip, `ui.openTaskEditor`: PM's task editor,
+//   `ui.openMapData`: PM's "Map data" window and `ui.openPerson`: PM's People tab on somebody, all drawn
+//   by whatever provides `ModPageHooksContext`, and an answer of PM's own failure when nothing does). The
 //   action and its arguments come from the backend, never from the frame. The vectors and the map's
 //   squares come back as bytes, which are transferred to the frame, not copied.
 // - Events (spec §1.5): `mod_frame_open` is given a channel, and Rust keeps it with the session and
@@ -100,7 +100,9 @@ import { ModConfirmDialog } from "./ModConfirmDialog";
 import {
   ModPageHooksContext,
   readMapArea,
+  readMapCountry,
   readNotice,
+  readPerson,
   readSecretAsk,
   readTaskEditorRequest,
   type ModPageHooks,
@@ -288,15 +290,27 @@ function performPageAction(action: PageAction, args: unknown, ctx: PageContext):
     case "ui.openMapData": {
       // PM's own window, which lives on when this tab closes. One already open simply stays open. Only
       // the page knows what else is open, and when the person last closed it.
-      const area = readMapArea(args);
+      const country = readMapCountry(args);
+      const area = country === undefined ? readMapArea(args) : undefined;
       if (!ctx.hooks.openMapData)
         throw new Error("ui.openMapData: nothing to open the window with");
-      if (!ctx.hooks.openMapData(ctx.source, area)) {
+      const opened =
+        country === undefined
+          ? ctx.hooks.openMapData(ctx.source, area)
+          : ctx.hooks.openMapData(ctx.source, undefined, country);
+      if (!opened) {
         throw new PageRefusal(
           "rateLimited",
           "PM can't open the Map data window now: it was just closed, or something else is open.",
         );
       }
+      return { opened: true };
+    }
+    case "ui.openPerson": {
+      // PM's own People tab. A pin can outlive its person, and the mod isn't told whether this one did.
+      const person = readPerson(args);
+      if (!ctx.hooks.openPerson) throw new Error("ui.openPerson: nothing to open People with");
+      ctx.hooks.openPerson(person);
       return { opened: true };
     }
   }

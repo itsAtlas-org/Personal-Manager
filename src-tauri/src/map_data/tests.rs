@@ -218,6 +218,15 @@ fn no_log_line_can_name_a_square_an_area_or_the_key() {
         ("looks.rs", include_str!("../looks.rs"), 0),
         ("mbtiles.rs", include_str!("mbtiles.rs"), 0),
         ("shelf.rs", include_str!("shelf.rs"), 0),
+        // Given somebody's address to place, or knowing which countries they know people in.
+        ("address.rs", include_str!("address.rs"), 0),
+        ("geo.rs", include_str!("geo.rs"), 0),
+        ("lists.rs", include_str!("lists.rs"), 0),
+        (
+            "place_calls.rs",
+            include_str!("../mods/api/place_calls.rs"),
+            0,
+        ),
         // The two `format!`s are the cache's file name and the square's own address.
         ("cache.rs", include_str!("cache.rs"), 1),
         ("source.rs", include_str!("source.rs"), 2),

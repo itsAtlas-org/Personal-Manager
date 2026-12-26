@@ -529,6 +529,9 @@ fn only_the_writers_and_the_records_read_name_the_column() {
         [
             "contacts_sync/apply.rs",
             "db/migrations.rs",
+            // What a map of Atlas's own may read (`people.places`): the pin is the most exact answer to
+            // where an address is, and it goes to that sealed frame, never into a card or a request.
+            "people/for_mods.rs",
             "people/merge.rs",
             "people/mod.rs",
             // The time difference: a pin becomes a zone name, and no position leaves it.

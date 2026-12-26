@@ -534,7 +534,10 @@ pub async fn uninstall_preview(webview: Webview, mod_id: String) -> Result<Unins
             let map = app.state::<Map>();
             let areas = (map.area_count(), map.area_bytes());
             let unread = map.list_unread();
-            preview.map = MapKept::of(map.kept_bytes(), areas, map.streaming(), unread);
+            // In this order, so that one that arrives just now is in one of the two.
+            let list_coming = map.list_on_its_way().is_some();
+            let lists = (map.list_bytes(), list_coming);
+            preview.map = MapKept::of(map.kept_bytes(), areas, lists, map.streaming(), unread);
         }
         Ok(preview)
     })
@@ -636,8 +639,8 @@ pub async fn uninstall_export_files(
 }
 
 /// Uninstall through the ledger and the runtime, deleting what the mod made only when
-/// `also_delete_gifts` says so. `also_delete_map` lets go of what PM kept of the map and of the areas the
-/// person downloaded (stopping one that is on its way), and turns streaming it off, when this was the last
+/// `also_delete_gifts` says so. `also_delete_map` lets go of what PM kept of the map and of the areas and
+/// the lists the person downloaded (stopping one that is on its way), and turns streaming it off, when this was the last
 /// mod that draws it; it means nothing for any other. Show
 /// `uninstall_preview` first: this removes the mod's private storage with it. The answer says what the
 /// page prunes from `localStorage`.

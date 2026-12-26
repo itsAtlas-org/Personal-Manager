@@ -102,7 +102,11 @@ mod note_tests;
 mod overlay_calls;
 #[cfg(test)]
 mod overlay_tests;
+pub mod people_mark;
 pub mod permissions;
+mod place_calls;
+#[cfg(test)]
+mod place_tests;
 pub(crate) mod project_calls;
 #[cfg(test)]
 mod project_tests;
@@ -386,17 +390,22 @@ pub enum PageAction {
     /// page answers at once; the window stays open on its own.
     #[serde(rename = "ui.openMapData")]
     UiOpenMapData,
+    /// PM's own People tab, on somebody a mod was told of (`ui.openPerson`). The page looks them up; the
+    /// mod isn't told whether they are still there.
+    #[serde(rename = "ui.openPerson")]
+    UiOpenPerson,
 }
 
 impl PageAction {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [PageAction; 6] = [
+    pub const ALL: [PageAction; 7] = [
         Self::ThemeGet,
         Self::UiOpenDocument,
         Self::SecretsSet,
         Self::Notify,
         Self::UiOpenTaskEditor,
         Self::UiOpenMapData,
+        Self::UiOpenPerson,
     ];
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -408,6 +417,7 @@ impl PageAction {
             Self::Notify => "notify",
             Self::UiOpenTaskEditor => "ui.openTaskEditor",
             Self::UiOpenMapData => "ui.openMapData",
+            Self::UiOpenPerson => "ui.openPerson",
         }
     }
 }

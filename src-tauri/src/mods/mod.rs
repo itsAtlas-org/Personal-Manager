@@ -616,20 +616,24 @@ fn main_only_label(label: &str) -> Result<()> {
 /// store open now: its calls reach that store or none (`runtime`, "A call is current"). `events` is
 /// the channel the frame's events come back on: Rust keeps it with the session (`outbox`), filters
 /// every event by the mod's grants before sending it (`api::events`), and drops it when the session
-/// ends.
+/// ends. Async and off the runtime: whether the mod shows people is read from the store.
 #[tauri::command]
-pub fn mod_frame_open(
+pub async fn mod_frame_open(
     webview: Webview,
-    runtime: State<'_, ModRuntime>,
-    state: State<'_, crate::AppState>,
     mod_id: String,
     events: tauri::ipc::Channel<outbox::EventMessage>,
 ) -> Result<FrameOpened> {
     main_only(&webview)?;
     let id = ModId::parse(&mod_id).map_err(|e| Error::Other(e.to_string()))?;
-    runtime
-        .open_frame_in(&id, state.store_epoch(), outbox::Outbox::new(events))
-        .map_err(|e| Error::Other(e.to_string()))
+    let app = webview.app_handle().clone();
+    let events = outbox::Outbox::new(events);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (state, runtime) = (app.state::<crate::AppState>(), app.state::<ModRuntime>());
+        api::people_mark::open_frame(&state, &runtime, &id, events)
+    })
+    .await
+    .map_err(|e| Error::Other(e.to_string()))?
+    .map_err(|e| Error::Other(e.to_string()))
 }
 
 /// The frame of `session` has taken events up to `seq` (its port's `{ ack }`, relayed by PM's page):

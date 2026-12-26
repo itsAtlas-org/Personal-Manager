@@ -22,7 +22,9 @@ import { Modal } from "../ui";
 const listTasks = vi.fn();
 const getMapData = vi.fn();
 const sizeMapArea = vi.fn();
+const onOpenPerson = vi.fn();
 vi.mock("../../lib/ipc", () => ({
+  peopleCountries: async () => [],
   listTasks: () => listTasks(),
   getMapData: () => getMapData(),
   sizeMapArea: (bounds: unknown) => sizeMapArea(bounds),
@@ -60,7 +62,7 @@ beforeEach(() => {
   listTasks.mockReset();
   render(
     <ModPageHooksContext.Provider value={{ showNotice: vi.fn() }}>
-      <ModPageHooksHost onOpenEngineSetup={vi.fn()}>
+      <ModPageHooksHost onOpenEngineSetup={vi.fn()} onOpenPerson={onOpenPerson}>
         <Probe />
       </ModPageHooksHost>
     </ModPageHooksContext.Provider>,
@@ -77,12 +79,17 @@ describe("ModPageHooksHost", () => {
     expect(hooks.openEngineSetup).toBeTypeOf("function");
   });
 
+  it("shows a person in the app's own People tab", () => {
+    hooks.openPerson!("0123456789abcdef0123456789abcdef");
+    expect(onOpenPerson).toHaveBeenLastCalledWith("0123456789abcdef0123456789abcdef");
+  });
+
   describe("the Map data window", () => {
     const OTHER: ModSource = { ...SOURCE, modId: "acme.other" };
     const windows = () => screen.queryAllByRole("dialog", { name: "Map data" });
-    async function ask(from = SOURCE, area?: AreaRequest) {
+    async function ask(from = SOURCE, area?: AreaRequest, country?: string) {
       let opened: boolean | undefined;
-      await act(async () => void (opened = hooks.openMapData!(from, area)));
+      await act(async () => void (opened = hooks.openMapData!(from, area, country)));
       return opened;
     }
     const close = () => act(async () => screen.getByRole("button", { name: "Close" }).click());
@@ -95,6 +102,9 @@ describe("ModPageHooksHost", () => {
         keptDays: 30,
         credit: "An invented town",
         areas: [],
+        townLevel: true,
+        lists: [],
+        listComing: null,
       });
       sizeMapArea.mockResolvedValue([
         { maxZoom: 14, squares: 666, bytes: 40_000_000, parts: 1, tooLarge: false },
@@ -112,6 +122,12 @@ describe("ModPageHooksHost", () => {
       expect(await ask(SOURCE, { bounds: [0, 0, 1, 1], name: "Elsewhere" })).toBe(true);
       expect(name()).toBe("Amsterdam");
       expect(sizeMapArea).toHaveBeenCalledTimes(1);
+    });
+
+    it("opens on the country whose list was asked for", async () => {
+      expect(await ask(SOURCE, undefined, "NL")).toBe(true);
+      const downloads = screen.getAllByRole("button", { name: /^Download: / });
+      expect(downloads[0].getAttribute("aria-label")).toBe("Download: Netherlands");
     });
 
     it("is one, however often it is asked for", async () => {

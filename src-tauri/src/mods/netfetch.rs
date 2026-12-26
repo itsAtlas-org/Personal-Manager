@@ -90,6 +90,8 @@ pub struct Policy {
     pub total: Duration,
     /// Per hop, how long a connection may take (never more than what is left of `total`).
     pub connect: Duration,
+    /// How long an answer may go without another byte, for a fetch whose `total` is long.
+    pub idle: Option<Duration>,
     /// The final body, in bytes: read to this and no further.
     pub max_body: usize,
     pub user_agent: Option<&'static str>,
@@ -104,6 +106,7 @@ impl Policy {
             max_redirects: limits::MAX_FETCH_REDIRECTS,
             total: limits::FETCH_TOTAL_TIMEOUT,
             connect: limits::FETCH_CONNECT_TIMEOUT,
+            idle: None,
             max_body: limits::MAX_FETCH_RESPONSE_BYTES,
             user_agent: Some(MOD_USER_AGENT),
             system_proxy: NET_FETCH_SYSTEM_PROXY,
@@ -507,7 +510,9 @@ impl Outgoing {
             request = request.body(body);
         }
 
-        let mut response = request.send().await.map_err(classify)?;
+        let idle = self.policy.idle.unwrap_or(self.left);
+        let answer = timeout(idle, request.send()).await;
+        let mut response = answer.map_err(|_| FetchError::Timeout)?.map_err(classify)?;
         let status = response.status().as_u16();
         let headers: Headers = response
             .headers()
@@ -528,7 +533,11 @@ impl Outgoing {
             return Err(FetchError::TooLarge);
         }
         let mut body: Vec<u8> = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(classify)? {
+        loop {
+            let more = timeout(idle, response.chunk()).await;
+            let Some(chunk) = more.map_err(|_| FetchError::Timeout)?.map_err(classify)? else {
+                break;
+            };
             if body.len() + chunk.len() > cap {
                 return Err(FetchError::TooLarge);
             }
@@ -885,6 +894,7 @@ mod tests {
             max_redirects: 5,
             total: Duration::from_secs(10),
             connect: Duration::from_secs(5),
+            idle: None,
             max_body: 100,
             user_agent: Some("PM-test/1"),
             system_proxy: false,
@@ -1589,6 +1599,25 @@ mod tests {
             .await
             .unwrap();
         assert!(!server.join().unwrap().to_lowercase().contains("user-agent"));
+    }
+
+    /// A long fetch that has stopped coming is over well before its whole time is.
+    #[tokio::test]
+    async fn an_answer_that_stops_coming_ends_after_the_idle_time() {
+        for (idle, ends) in [(Some(Duration::from_millis(100)), true), (None, false)] {
+            let (port, server) = serve(
+                http("200 OK", &["Content-Length: 4"], b"ha"),
+                Duration::from_millis(600),
+                b"lf".to_vec(),
+            );
+            let p = Policy { idle, ..policy() };
+            let got = hop(port, Method::Get, vec![], None, &p, Duration::from_secs(5)).await;
+            match ends {
+                true => assert_eq!(got.unwrap_err(), FetchError::Timeout),
+                false => assert_eq!(got.unwrap().body, b"half"),
+            }
+            server.join().unwrap();
+        }
     }
 
     #[tokio::test]

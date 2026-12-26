@@ -15,7 +15,8 @@
 //! | `projects.merged` | `projects.read` | `{from, into}` | a merge, after its commit |
 //! | `projects.deleted` | `projects.read` | `{name}` | a project delete, after its commit |
 //! | `calendar.synced` | `calendar.read` | `{}` | [`crate::commands::calendars`]' `announce_synced`, events written by a sync or a change check, or a calendar ticked or unticked, coalesced (experimental) |
-//! | `map.changed` | `map.tiles` | `{}` | [`map_changed`]: the person turned streaming the map on or off, an area of theirs began, ended, went missing, came back or was deleted, or the map's credit changed, coalesced (experimental, API 1.2) |
+//! | `map.changed` | `map.tiles` | `{}` | [`map_changed`]: the person turned streaming the map on or off, an area of theirs began, ended, went missing, came back or was deleted, how near PM streams while people are shown changed, or the map's credit did, coalesced (experimental, API 1.2) |
+//! | `people.changed` | `people.places` | `{}` | [`app_people_changed`]: the address book's one announcement of a change (`people/mod.rs`), and a list of postcodes or towns that came or went, coalesced (experimental, API 1.3) |
 //! | `lifecycle.suspend` | none | `{reason}` | PM, to one frame, before it takes the frame down ([`lifecycle_suspend`]); PM waits for the answer only from a mod whose manifest says `answersSuspend: true` |
 //!
 //! **Rust filters before anything is sent.** [`emit_with`] is the one way an event reaches a frame. For
@@ -104,6 +105,8 @@ pub const PROJECTS_MERGED: &str = "projects.merged";
 pub const PROJECTS_DELETED: &str = "projects.deleted";
 pub const CALENDAR_SYNCED: &str = "calendar.synced";
 pub const MAP_CHANGED: &str = "map.changed";
+/// Named so because `PEOPLE_CHANGED` is PM's own event, which one file may name (`just people-emit`).
+pub const MOD_PEOPLE_CHANGED: &str = "people.changed";
 pub const LIFECYCLE_SUSPEND: &str = "lifecycle.suspend";
 
 /// Every event this PM sends: a table row each (a test holds the two together), and the names the
@@ -122,6 +125,7 @@ pub const EVENTS: &[&str] = &[
     PROJECTS_DELETED,
     CALENDAR_SYNCED,
     MAP_CHANGED,
+    MOD_PEOPLE_CHANGED,
     LIFECYCLE_SUSPEND,
 ];
 
@@ -286,7 +290,7 @@ struct Raised {
 }
 
 /// What is waiting for its interval to end: the documents that landed, the ids that may have gone,
-/// the task views' bare "something changed", a calendar sync's, and the map's. Managed state (`lib.rs`);
+/// the task views' bare "something changed", a calendar sync's, the map's and the people's. Managed state (`lib.rs`);
 /// a test makes its own, with a short interval.
 #[derive(Default)]
 pub struct Hub {
@@ -295,6 +299,7 @@ pub struct Hub {
     tasks: Mutex<Raised>,
     calendar: Mutex<Raised>,
     map: Mutex<Raised>,
+    people: Mutex<Raised>,
     /// A test's interval, in place of [`limits::EVENT_COALESCE_MS`].
     delay: Option<Duration>,
 }
@@ -397,6 +402,7 @@ enum Which {
     Tasks,
     Calendar,
     Map,
+    People,
 }
 
 /// Start the timer for one set: when it ends the set is flushed on the blocking pool. The host is
@@ -412,6 +418,7 @@ fn schedule<H: Host>(host: &H, which: Which) {
             Which::Tasks => drop(flush_tasks_changed(&host)),
             Which::Calendar => drop(flush_calendar_synced(&host)),
             Which::Map => drop(flush_map_changed(&host)),
+            Which::People => drop(flush_people_changed(&host)),
         })
         .await;
     });
@@ -823,6 +830,44 @@ pub(super) fn flush_map_changed<H: Host>(host: &H) -> Emitted {
         return Emitted::default();
     }
     emit_with(host, MAP_CHANGED, &Audience::Everyone, |_| {
+        stays_over(host, epoch)?;
+        Ok(vec![json!({})])
+    })
+}
+
+// ---- people.changed -----------------------------------------------------------------------------
+
+/// Something in the address book changed, or a list that says where people are: tell the frames that hold
+/// `people.places`, after the interval. Cheap when no frame is live. The payload is `{}`, and it stays so:
+/// not whose record it was, nor that somebody was deleted. The frame asks `people.places` again.
+pub fn people_changed<H: Host>(host: &H) {
+    if !host.runtime().any_live() {
+        return;
+    }
+    let epoch = host.store().store_epoch();
+    if Hub::raise(&host.hub().people, epoch) {
+        schedule(host, Which::People);
+    }
+}
+
+/// [`people_changed`] for the app (`announce_changed` in `people/mod.rs`, the one place it says so), which may call it before the mods' state is managed: then there is nobody to tell.
+pub fn app_people_changed(app: &AppHandle) {
+    if app.try_state::<Hub>().is_some()
+        && app.try_state::<ModRuntime>().is_some()
+        && app.try_state::<AppState>().is_some()
+    {
+        people_changed(app);
+    }
+}
+
+/// The end of the interval: one `people.changed` if the signal is still up and the store is the one it was
+/// raised over.
+pub(super) fn flush_people_changed<H: Host>(host: &H) -> Emitted {
+    let (epoch, raised) = Hub::lower(&host.hub().people);
+    if !raised {
+        return Emitted::default();
+    }
+    emit_with(host, MOD_PEOPLE_CHANGED, &Audience::Everyone, |_| {
         stays_over(host, epoch)?;
         Ok(vec![json!({})])
     })

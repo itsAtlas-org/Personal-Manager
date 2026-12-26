@@ -1554,14 +1554,16 @@ pub async fn wipe_pm_data(
 
         // The DB file is confirmed gone. The parts of the map PM kept and the areas the person downloaded say
         // where somebody looked, so they go too, the areas in folders of their own as well. The switch goes
-        // back to off, and a download that is going on stops first. On a thread of its own, since such a
+        // back to off, and a download that is going on stops first. The lists that place an address go too:
+        // which countries' are here says where somebody is known. On a thread of its own, since such a
         // folder can take its time, and so before the guard below, which no `.await` may meet.
         let on_map = app.clone();
         let forgotten = tauri::async_runtime::spawn_blocking(move || {
             let map = on_map.state::<crate::map_data::Map>();
-            let on_disk = map.kept_bytes() + map.area_bytes();
+            let on_disk = || map.kept_bytes() + map.area_bytes() + map.list_bytes();
+            let before = on_disk();
             let left = map.forget();
-            let freed = on_disk.saturating_sub(map.kept_bytes() + map.area_bytes());
+            let freed = before.saturating_sub(on_disk());
             (left, freed)
         });
         match forgotten.await {

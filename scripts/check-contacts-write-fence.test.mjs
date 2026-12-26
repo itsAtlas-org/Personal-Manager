@@ -30,6 +30,10 @@ const DAV_CLIENT = `const M: &[&str] = &["PROPFIND", "REPORT", "GET", "PUT", "DE
 /** The sync, which takes Google's wire and keeps iCloud's sender to itself. */
 const SYNC_MOD = `mod icloud_io;\nfn wire() { crate::commands::contacts_wire(); }`;
 
+/** The one read a mod has, and the call that hands it over. */
+const FOR_MODS = `// never an email, and it doesn't UPDATE\nuse crate::map_data::address::Wanted; use crate::map_data::geo::Position;\npub fn places() { "SELECT p.uid FROM people p"; }\n`;
+const PLACE_CALLS = `use crate::people::for_mods::Cursor;\nuse crate::map_data::geo::Found;\nfn f() { crate::people::for_mods::places(&conn, after); lists.place(&wanted); }\n`;
+
 /** A tree that passes: the write module, its registration, the wrappers, the hook, and enough
  *  model-path modules for the floor. `extra` adds or replaces files (`null` removes one). */
 function fixture(extra = {}) {
@@ -68,6 +72,9 @@ function fixture(extra = {}) {
     "src-tauri/src/commands/mod.rs": `pub mod people;\npub use contacts_google::*;`,
     "src-tauri/src/db/migrations.rs": `// people::PROVIDERS`,
     "src-tauri/src/mods/host.rs": `fn host() {}`,
+    "src-tauri/src/people/mod.rs": `pub mod for_mods;`,
+    "src-tauri/src/people/for_mods.rs": FOR_MODS,
+    "src-tauri/src/mods/api/place_calls.rs": PLACE_CALLS,
     "src-tauri/src/mcp_shim.rs": `fn shim() {}`,
     "src/lib/ipc.ts": `export const syncContactsNow = () => invoke<number>("sync_contacts_now");\n${wrappers.join("")}export const last = 1;\n`,
     "src/components/people/useContactsWrites.ts": `import { answerContactsConflict } from "../../lib/ipc";`,
@@ -171,6 +178,102 @@ describe("contacts write fence", () => {
     expect(
       problems({ "src-tauri/src/mcp_shim/tools.rs": `use crate::people::search_people;` }),
     ).toMatch(/tools\.rs:1 is a mod's or the MCP server's Rust and names the address book/);
+  });
+
+  describe("the one read a mod has", () => {
+    const READ = "src-tauri/src/people/for_mods.rs";
+    const CALL = "src-tauri/src/mods/api/place_calls.rs";
+
+    it("lets the call take that read and nothing else of people::", () => {
+      for (const more of [
+        "crate::people::get_person(&conn, 1);",
+        "crate::people::for_mods::countries(&conn);",
+        "crate::people::for_mods::places_on(&conn);",
+        "crate::people::list_people(&conn);",
+        "crate::commands::people::list_people();",
+      ]) {
+        expect(problems({ [CALL]: `${PLACE_CALLS}fn g() { ${more} }` }), more).toMatch(
+          /place_calls\.rs:4 is a mod's or the MCP server's Rust and names the address book/,
+        );
+      }
+    });
+
+    it("refuses any other file of a mod's, a model path or the MCP server that names it", () => {
+      const names = `fn f() { crate::people::for_mods::places(&conn, None); }`;
+      for (const path of [
+        "src-tauri/src/mods/api/map_calls.rs",
+        "src-tauri/src/mods/mcp/tools.rs",
+        "src-tauri/src/mcp_shim.rs",
+      ]) {
+        expect(problems({ [path]: names }), path).toMatch(/:1 is a mod's or the MCP server's Rust/);
+      }
+      expect(
+        problems({ "src-tauri/src/briefing.rs": `use crate::openrouter::complete;\n${names}` }),
+      ).toMatch(/briefing\.rs:2 is on a model path .* names the address book/);
+      // Off every list, and by a file that may name the rest of the address book.
+      expect(problems({ "src-tauri/src/context.rs": names })).toMatch(/context\.rs:1/);
+      for (const names of [
+        "use crate::people::for_mods;",
+        "use crate::people::{card, for_mods};",
+        "fn f() { people::for_mods::places(); }",
+      ]) {
+        expect(problems({ "src-tauri/src/commands/people.rs": names }), names).toMatch(
+          /commands\/people\.rs:1 names `people::for_mods`/,
+        );
+      }
+      // A function that is only called the same is none of it.
+      expect(problems({ "src-tauri/src/mods/netfetch.rs": `fn g() { Policy::for_mods(); }` })).toBe(
+        "",
+      );
+    });
+
+    it("refuses a write in the read, and any other word PM has of a person", () => {
+      for (const [planted, what] of [
+        [`"UPDATE people SET starred = 1"`, "a statement that writes"],
+        [`"insert into people(uid)"`, "a statement that writes"],
+        [`"DELETE FROM person_details"`, "a statement that writes"],
+        [`"REPLACE INTO people"`, "a statement that writes"],
+        [`"SELECT p.notes FROM people p"`, "something else of a person"],
+        [`KIND_EMAIL`, "something else of a person"],
+        [`d.kind == "phone"`, "something else of a person"],
+        [`p.birthday`, "something else of a person"],
+        [`p.born_on`, "something else of a person"],
+      ]) {
+        const said = problems({ [READ]: `${FOR_MODS}fn g() { ${planted}; }` });
+        expect(said, planted).toContain(`for_mods.rs:4 is what a mod may read of the address book`);
+        expect(said, planted).toContain(what);
+      }
+    });
+
+    it("refuses a way out to the network in either of the two", () => {
+      for (const [path, text] of [
+        [READ, FOR_MODS],
+        [CALL, PLACE_CALLS],
+      ]) {
+        for (const planted of [
+          "reqwest::get(url)",
+          "crate::mods::netfetch::fetch(net)",
+          "super::net_fetch::run(host)",
+          "crate::map_data::source::HOST",
+          "crate::map_data::Fetched::Off",
+          "crate::map_data::lists::TOWNS",
+          "host.map().fetch(at)",
+          "host.map().fetch_list(name)",
+          "host.hops()",
+        ]) {
+          expect(problems({ [path]: `${text}fn g() { ${planted}; }` }), planted).toMatch(
+            /rs:4 is what a mod may read of the address book, and names/,
+          );
+        }
+      }
+    });
+
+    it("fails when either file is gone, or the call reads people some other way", () => {
+      for (const path of [READ, CALL]) {
+        expect(problems({ [path]: null }), path).toContain(`${path} is missing`);
+      }
+      expect(problems({ [CALL]: `fn f() {}` })).toMatch(/no longer reads people through/);
+    });
   });
 
   it("denies by default: a module off the allow-list can't name the address book, gateway or not", () => {

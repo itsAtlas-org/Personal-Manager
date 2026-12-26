@@ -266,7 +266,8 @@ async fn a_mod_that_names_an_area_opens_the_window_on_it_and_starts_nothing() {
     let (_, args) = page(call(&host, &session, "ui.openMapData", unnamed).await);
     assert_eq!(args, named(Value::Null));
     let (_, args) = page(call(&host, &session, "ui.openMapData", json!({"country": "GB"})).await);
-    assert_eq!(args, Value::Null, "not used yet");
+    assert_eq!(args, json!({"country": "GB"}));
+    assert!(host.map().lists().is_empty() && host.map().list_on_its_way().is_none());
     assert_eq!(host.map().area_count(), 0);
     assert_eq!((sent(&host), looked_up(&host)), ((0, 0), 0));
 }
@@ -523,7 +524,7 @@ fn the_contracts_limits_are_pms() {
         json!({
             "minZoom": 0,
             "maxZoom": crate::map_data::source::MAX_ZOOM,
-            "townZoom": 10,
+            "townZoom": crate::map_data::source::TOWN_ZOOM,
             "tilesAtOnce": limits::MAP_MAX_IN_FLIGHT,
             "tilesPerSecond": limits::MAP_TILES_PER_SECOND,
             "tileBurst": limits::MAP_TILE_BURST,
@@ -592,11 +593,19 @@ async fn pms_answers_have_the_shapes_the_contract_shows() {
             "maxZoom": 14,
             "schema": "openmaptiles",
             "attribution": "OpenFreeMap © OpenMapTiles Data from OpenStreetMap",
+            "placesAttribution": null,
             "areas": [],
         })
     );
-    for example in accepted("map.status") {
-        assert_eq!(shape(&off), shape(&example));
+    // With a list here the one that is null is a text.
+    crate::map_data::testing::serve_lists(host.map().net());
+    host.map().fetch_list("GB").await.unwrap();
+    let placed = value(call(&host, &session, "map.status", Value::Null).await);
+    let credit = placed["placesAttribution"].as_str().unwrap();
+    assert!(credit.contains("GeoNames") && credit.contains("Royal Mail"));
+    serve(host.map().net(), gz(&square_of(100)));
+    for (answer, example) in [&off, &placed].into_iter().zip(accepted("map.status")) {
+        assert_eq!(shape(answer), shape(&example));
         assert_eq!(off["schema"], example["schema"]);
     }
     let tiles = accepted("map.tile");

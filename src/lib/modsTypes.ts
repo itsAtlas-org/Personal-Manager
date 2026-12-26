@@ -576,6 +576,10 @@ export interface MapToEnd {
    *  of ones that PM doesn't list any more. */
   areas: number;
   areaBytes: number;
+  /** What the lists of postcodes and towns take up. */
+  listBytes: number;
+  /** Whether one of those is on its way, which deleting them stops. */
+  listComing: boolean;
   streaming: boolean;
   /** There is a list of areas PM couldn't read, which goes as well. */
   listUnread: boolean;

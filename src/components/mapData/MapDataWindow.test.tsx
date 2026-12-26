@@ -14,7 +14,9 @@ import type { MapDataInfo } from "../../lib/types";
 const ipc = vi.hoisted(() => ({
   getMapData: vi.fn(),
   setMapStreaming: vi.fn(),
+  setMapTownLevel: vi.fn(),
   clearMapData: vi.fn(),
+  peopleCountries: vi.fn(),
 }));
 vi.mock("../../lib/ipc", () => ipc);
 // The primitives reach for `useTheme`; the real provider pulls in IPC.
@@ -35,6 +37,9 @@ const base: MapDataInfo = {
   credit: "An invented town, not a real map",
   areas: [],
   listUnread: false,
+  townLevel: true,
+  lists: [],
+  listComing: null,
 };
 let now: MapDataInfo;
 const onClose = vi.fn();
@@ -53,6 +58,8 @@ const press = (what: HTMLElement) => act(async () => void fireEvent.click(what))
 
 beforeEach(() => {
   vi.useFakeTimers();
+  ipc.peopleCountries.mockResolvedValue([]);
+  ipc.setMapTownLevel.mockImplementation(async (on: boolean) => (now = { ...now, townLevel: on }));
   ipc.getMapData.mockImplementation(async () => now);
   ipc.setMapStreaming.mockImplementation(async (on: boolean) => (now = { ...now, streaming: on }));
   ipc.clearMapData.mockImplementation(async () => (now = { ...now, keptBytes: 0 }));
@@ -91,7 +98,39 @@ describe("MapDataWindow", () => {
     expect(screen.getByRole("dialog").textContent).toContain(
       "To download one, look at the place in a mod that shows the map, and ask for it there.",
     );
-    expect(screen.queryByRole("button", { name: /Download/ })).toBeNull();
+    // Only the list of towns, which is for the people.
+    const downloads = screen.getAllByRole("button", { name: /Download/ });
+    expect(downloads.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Download: Towns of the world",
+    ]);
+  });
+
+  it("shows people at town level until the person says otherwise, on a switch that was there a moment", async () => {
+    now = { ...base, streaming: true };
+    render(<MapDataWindow onClose={onClose} />);
+    await wait(0);
+    const town = screen.getByRole("switch", {
+      name: "Show people at town level only while streaming",
+    });
+    expect(town.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "While a map shows your people, PM fetches nothing closer than a town for it, also when you open it again.",
+    );
+    // Turning it off is what lets a map of people go nearer, so that one waits.
+    await press(town);
+    expect(ipc.setMapTownLevel).not.toHaveBeenCalled();
+    await wait(PROMPT_GUARD_MS);
+    await press(town);
+    expect(ipc.setMapTownLevel).toHaveBeenLastCalledWith(false);
+    expect(town.getAttribute("aria-checked")).toBe("false");
+    cleanup();
+    // And turning it on again doesn't.
+    render(<MapDataWindow onClose={onClose} />);
+    await wait(0);
+    await press(
+      screen.getByRole("switch", { name: "Show people at town level only while streaming" }),
+    );
+    expect(ipc.setMapTownLevel).toHaveBeenLastCalledWith(true);
   });
 
   it("takes no press to turn it on until the switch has been there for a moment, focus kept", async () => {
@@ -174,12 +213,13 @@ describe("MapDataWindow", () => {
     expect(said).toContain("Turning streaming off doesn't delete it");
     // The size is in a status that was there before it changed, so the change is announced, and the
     // button pressed keeps its focus though there is nothing left for it to do.
-    const status = screen.getByRole("status");
+    const kept = () => screen.getByTestId("map-kept").closest('[role="status"]')!;
+    const status = kept();
     expect(status.textContent).toBe("Kept: 12 MB");
     clear().focus();
     await press(clear());
     expect(ipc.clearMapData).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("status")).toBe(status);
+    expect(kept()).toBe(status);
     expect(status.textContent).toBe("Kept: Nothing");
     expect(clear().disabled).toBe(false);
     expect(clear().getAttribute("aria-disabled")).toBe("true");

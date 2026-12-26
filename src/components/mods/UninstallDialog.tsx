@@ -285,10 +285,16 @@ export function UninstallDialog({
 
 /** What ends for a mod that drew a map, as far as there is anything to end. The map is the computer's, so
  *  a mod in another vault loses it as well, and that is said. */
-function mapChoice({ bytes, areas, areaBytes, streaming, listUnread }: MapToEnd): string {
+function mapChoice(map: MapToEnd): string {
+  const { bytes, areas, areaBytes, listBytes, listComing, streaming, listUnread } = map;
   const everywhere = "for every vault on this computer";
   const goes = [];
   if (bytes > 0) goes.push(`the parts of the map PM kept (${formatBytes(bytes)})`);
+  const lists = [
+    ...(listBytes > 0 ? [formatBytes(listBytes)] : []),
+    ...(listComing ? ["one is on its way"] : []),
+  ];
+  if (lists.length > 0) goes.push(`the lists of postcodes and towns (${lists.join(", ")})`);
   if (areas > 0) {
     // One on a drive that isn't there now takes up nothing PM can see.
     const size = areaBytes > 0 ? ` (${formatBytes(areaBytes)})` : "";
@@ -302,8 +308,10 @@ function mapChoice({ bytes, areas, areaBytes, streaming, listUnread }: MapToEnd)
   }
   if (listUnread) goes.push("a list of map areas PM couldn't read");
   if (goes.length === 0) return `Also stop streaming the map, ${everywhere}`;
-  const stop = streaming ? `${areas > 0 ? "," : ""} and stop streaming` : "";
-  return `Also delete ${goes.join(goes.length > 2 ? ", and " : " and ")}${stop}, ${everywhere}`;
+  const last = goes.pop();
+  const all = goes.length > 0 ? `${goes.join(", ")} and ${last}` : last;
+  const stop = streaming ? `${areas > 0 || goes.length > 0 ? "," : ""} and stop streaming` : "";
+  return `Also delete ${all}${stop}, ${everywhere}`;
 }
 
 /** Where keeping the Pinboard's notes stands. `total` is null until the plan is read. */

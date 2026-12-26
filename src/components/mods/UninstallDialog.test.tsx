@@ -253,7 +253,15 @@ describe("uninstalling", () => {
     expect(refresh).toHaveBeenCalled();
   });
 
-  const NO_MAP = { bytes: 0, areas: 0, areaBytes: 0, streaming: false, listUnread: false };
+  const NO_MAP = {
+    bytes: 0,
+    areas: 0,
+    areaBytes: 0,
+    listBytes: 0,
+    listComing: false,
+    streaming: false,
+    listUnread: false,
+  };
 
   it("ends the map with the last mod that drew it, unless the person unticks that", async () => {
     uninstallMod.mockResolvedValue(done({ mapDeleted: true }));
@@ -308,6 +316,29 @@ describe("uninstalling", () => {
       [
         { ...NO_MAP, bytes: 2048, areas: 2, areaBytes: 96 * 1024 ** 2, streaming: true },
         "Also delete the parts of the map PM kept (2 KB) and the 2 map areas you downloaded (96 MB), wherever you keep them, and stop streaming, for every vault on this computer",
+      ],
+      [
+        { ...NO_MAP, listBytes: 3 * 1024 ** 2 },
+        "Also delete the lists of postcodes and towns (3 MB), for every vault on this computer",
+      ],
+      [
+        { ...NO_MAP, listComing: true },
+        "Also delete the lists of postcodes and towns (one is on its way), for every vault on this computer",
+      ],
+      [
+        { ...NO_MAP, listBytes: 3 * 1024 ** 2, listComing: true },
+        "Also delete the lists of postcodes and towns (3 MB, one is on its way), for every vault on this computer",
+      ],
+      [
+        {
+          ...NO_MAP,
+          bytes: 2048,
+          areas: 1,
+          areaBytes: 2048,
+          listBytes: 3 * 1024 ** 2,
+          streaming: true,
+        },
+        "Also delete the parts of the map PM kept (2 KB), the lists of postcodes and towns (3 MB) and the map area you downloaded (2 KB), wherever you keep it, and stop streaming, for every vault on this computer",
       ],
     ] as const) {
       cleanup();

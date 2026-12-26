@@ -982,6 +982,7 @@ const FEED_POLICY: Policy = Policy {
     max_redirects: 5,
     total: std::time::Duration::from_secs(30),
     connect: std::time::Duration::from_secs(30),
+    idle: None,
     max_body: MAX_FEED_BYTES,
     user_agent: None,
     system_proxy: true,

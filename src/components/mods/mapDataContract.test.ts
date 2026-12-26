@@ -58,6 +58,10 @@ const READERS: Record<string, (value: unknown) => unknown> = {
   [MAP_CALL.status]: readMapStatus,
   [MAP_CALL.tile]: readMapTile,
   [MAP_CALL.places]: readPlacesPage,
+  [MAP_CALL.placesDone]: (value) => {
+    expect(value).toEqual({ done: true });
+    return value;
+  },
   [MAP_CALL.openMapData]: opened,
   [MAP_CALL.openPerson]: opened,
 };
@@ -104,6 +108,13 @@ describe("the map contract's examples", () => {
     const [first] = fixtures.calls["people.places"].replies.accepted[1].places;
     const page = { places: [{ ...first, phone: "a later field" }], next: null, total: 1 };
     expect(readPlacesPage(page)).toEqual({ places: [first], next: null });
+  });
+
+  it("are read from the PM before the credit for the lists as if no list were there", () => {
+    const { placesAttribution, ...before } = fixtures.calls["map.status"].replies.accepted[1];
+    expect(placesAttribution).toBeTruthy();
+    expect(readMapStatus(before).placesAttribution).toBeNull();
+    expect(() => readMapStatus({ ...before, placesAttribution: "" })).toThrow(MapAnswerError);
   });
 
   it("are answered alike by the stand-in, from the permission each call needs", async () => {
@@ -165,11 +176,7 @@ describe("the map contract and the PM there is today", () => {
     });
   });
 
-  // The pull request that serves an event adds it to the bridge, and to this list.
-  it("passes on the events it serves, and not the people's yet", () => {
-    const served = Object.values(MAP_EVENT).filter((name) =>
-      (MOD_EVENTS as readonly string[]).includes(name),
-    );
-    expect(served).toEqual([MAP_EVENT.mapChanged]);
+  it("passes on every event of it", () => {
+    for (const name of Object.values(MAP_EVENT)) expect(MOD_EVENTS).toContain(name);
   });
 });
