@@ -185,7 +185,7 @@ body {
 }
 
 /* A scroller without a scrollbar, for Month and Year: years long, they are scrolled by wheel, touchpad
- * and keys, and a press on the bar would jump years. (The second rule is for a macOS that doesn't know
+ * and keys, and a press on the bar would jump years. In the Terminal's Month it covered the last day. (The second rule is for a macOS that doesn't know
  * the first.) */
 .pm-no-scrollbar {
   scrollbar-width: none;
