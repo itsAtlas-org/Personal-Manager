@@ -154,6 +154,10 @@ pub struct MigrationJournal {
     /// from before the first change until after the backup is deleted.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub about: Option<JournalAbout>,
+    /// Whether the person has heard that the old place of this move, which is done, is still to be cleared.
+    /// They are told once, not at every launch until its drive is back.
+    #[serde(skip_serializing_if = "std::ops::Not::not", default)]
+    pub told_of_old_place: bool,
 }
 
 /// See [`MigrationJournal::about`].
@@ -397,6 +401,12 @@ fn marker_for(vault_id: &str) -> String {
     format!("pm-vault\n{vault_id}\n")
 }
 
+/// Whether the [`VAULT_MARKER`] at `target` says that PM was copying the vault there, or, without an id, any.
+fn is_a_copy_on_its_way(target: &Path, vault_id: Option<&str>) -> bool {
+    std::fs::read(target.join(VAULT_MARKER))
+        .is_ok_and(|said| vault_id.is_none_or(|id| said == marker_for(id).as_bytes()))
+}
+
 /// Whether two paths name the same directory, for the one comparison in [`recover`] that decides
 /// whether to DELETE the source vault. Canonicalises both sides — `wipe::sweep_restore_staging`
 /// already does this deliberately, and on macOS `/var` vs `/private/var` and case-insensitive
@@ -427,9 +437,7 @@ pub(super) fn same_dir(a: &Path, b: &Path) -> bool {
 /// `None` is a journal from before the marker said whose it was.
 pub(super) fn discard_partial_target(target: &Path, vault_id: Option<&str>) {
     let marker = target.join(VAULT_MARKER);
-    let ours = std::fs::read(&marker)
-        .is_ok_and(|said| vault_id.is_none_or(|id| said == marker_for(id).as_bytes()));
-    if !ours {
+    if !is_a_copy_on_its_way(target, vault_id) {
         return; // no marker ⇒ can't prove this is ours ⇒ leave it entirely (may be another vault)
     }
     // Never follow a symlink/reparse point out of the intended location before deleting.
@@ -501,8 +509,8 @@ pub(crate) fn vacuum_into(conn: &rusqlite::Connection, dest: &Path) -> Result<()
 pub enum TargetState {
     /// Nothing there (or no metadata) — safe to move in.
     Vacant,
-    /// The target holds THIS vault (a wizard re-run or a crash-leftover partial copy) —
-    /// safe to overwrite; Phase B and the `VAULT_MARKER` recovery already handle partials.
+    /// The target holds THIS vault, or a copy of it that can be whole: never written over
+    /// ([`check_the_way_in`]). One that a crash left goes at the next launch ([`recover`]).
     SameVault,
     /// The target holds a DIFFERENT vault — moving in would silently overwrite it.
     ForeignVault,
@@ -830,11 +838,68 @@ fn refuse_while_owed(data_dir: &Path) -> Result<()> {
 /// This profile leaves its vault for another. If a move of it was still to be tidied up, nobody will: the
 /// next launch would find a pointer that leads to neither place, and take the one it moved to for a copy
 /// that was never finished.
-pub(crate) fn forget_a_move(data_dir: &Path) -> Result<()> {
+///
+/// Before the pointer changes: it says whether the move was done. What comes back is what the person should
+/// be told: where there is more of the vault, that nothing here speaks of any more.
+pub(crate) fn forget_a_move(data_dir: &Path) -> Result<Option<String>> {
     match read_journal(data_dir) {
-        Ok(Some(journal)) if journal.stage == MigrationStage::Relocating => clear_journal(data_dir),
-        _ => Ok(()),
+        Ok(Some(journal)) if journal.stage == MigrationStage::Relocating => {
+            let aside = clear_a_copy_at_home(data_dir, &journal)?.map(|aside| {
+                format!(
+                    "Moving your vault into PM's own folder had stopped half-way, so PM has put the part of \
+                     it that was there aside, in {}, and won't delete it by itself: you can see it in \
+                     Settings → Storage.",
+                    aside.display()
+                )
+            });
+            let told = aside.or_else(|| an_old_place_that_stays(data_dir, &journal));
+            clear_journal(data_dir)?;
+            Ok(told)
+        }
+        _ => Ok(None),
     }
+}
+
+/// Of a move that was done: a journal of one is only still there if its old place can't be reached, or if the
+/// vault that is in use since has lost its store. The old one may be whole.
+fn an_old_place_that_stays(data_dir: &Path, journal: &MigrationJournal) -> Option<String> {
+    let uses = pointer::load(data_dir).ok().flatten()?;
+    let done = journal.target_location.as_ref() == Some(&uses.vault_root);
+    done.then(|| {
+        format!(
+            "The folder your vault was in before you moved it, {}, may still have the whole vault, so PM \
+             won't clear it any more.",
+            journal.from_root.display()
+        )
+    })
+}
+
+/// A move into PM's own folder that wasn't done left a part of the vault there: the store came first and the
+/// settings last. It would be opened as this account's own vault, with notes missing. So it goes, if the
+/// vault is surely still where it was. If that can't be told, it may be all there is, and is put aside: where
+/// to is what comes back.
+fn clear_a_copy_at_home(data_dir: &Path, journal: &MigrationJournal) -> Result<Option<PathBuf>> {
+    let id = journal.about.as_ref().map(|about| about.vault_id.as_str());
+    let Some(target) = &journal.target_location else {
+        return Ok(None);
+    };
+    let uses = pointer::load(data_dir).ok().flatten();
+    let not_done = uses.is_some_and(|uses| uses.vault_root == journal.from_root);
+    if !not_done || !target.starts_with(data_dir) || !is_a_copy_on_its_way(target, id) {
+        return Ok(None);
+    }
+    let mut aside = None;
+    if id.is_some_and(|id| super::answers::surely_has(&journal.from_root, id)) {
+        discard_partial_target(target, id);
+    } else {
+        aside = kept::make_room(target)?;
+        let _ = std::fs::remove_file(target.join(VAULT_MARKER));
+    }
+    // The one the move had taken there.
+    if let Some(us) = &journal.instance {
+        let _ = lock::release(target, us);
+    }
+    Ok(aside)
 }
 
 /// Whether the vault is waiting for [`recover`] to put its pre-change backup back, or to find that it
@@ -957,6 +1022,7 @@ fn convert_in_place(
             vault_id: old_meta.vault_id.clone(),
             shared: crate::lock_session::has_a_lock(state, root),
         }),
+        told_of_old_place: false,
     };
     // What an earlier change left makes way first. It is not this one's to delete.
     if let Some(told) = kept::settle(data_dir, root, conn)? {
@@ -1356,6 +1422,7 @@ fn relocate_and_reopen(
                     vault_id: new_meta.vault_id.clone(),
                     shared: crate::lock_session::has_a_lock(state, from_root),
                 }),
+                told_of_old_place: false,
             },
         )?;
         // From here until the old place is empty, or the move has failed, the vault there can't be opened by
@@ -1618,15 +1685,14 @@ fn somebody_is_there() -> Error {
 
 /// Three more things that keep a vault from being moved to `target`, which is empty or has a copy of it.
 ///
-/// There are files there that the move would write over, and delete if it fails. Only what an earlier move
-/// left half-done is known to be nobody's, by its marker: in another copy of this vault somebody can have
-/// worked since.
+/// There are files there that the move would write over, and delete if it fails. That goes for what an earlier
+/// move left half-done as well, whatever its marker says: somebody can have worked in it since, or it has the
+/// only store there is by now. Otherwise it goes at the next launch ([`recover`]), and then the move works.
 ///
 /// It is the folder it is in, by another name (a link, another case): copying a file onto itself empties
 /// it. Or there is a lock file, which could keep everybody out of the vault for good once it is there. In
-/// a folder without a vault that speaks of nothing, unless somebody is there now; over another copy of this
-/// vault it may still be right. Hands back the lock of a holder that has gone, for the move to take. Can
-/// take half a minute, to be certain of that.
+/// a folder without a vault that speaks of nothing, unless somebody is there now. Hands back the lock of a
+/// holder that has gone, for the move to take. Can take half a minute, to be certain of that.
 fn check_the_way_in(
     from: &Path,
     target: &Path,
@@ -1637,10 +1703,9 @@ fn check_the_way_in(
             "that is the folder the vault is in already".into(),
         ));
     }
-    let has_files = state == TargetState::SameVault
-        || store_files(target).iter().any(|file| file.exists())
+    let has_files = store_files(target).iter().any(|file| file.exists())
         || kept::may_hold_a_file(&target.join(MARKDOWN_DIRNAME));
-    if has_files && !target.join(VAULT_MARKER).exists() {
+    if state == TargetState::SameVault || has_files {
         return Err(Error::Other(format!(
             "{} has the files of a vault in it already, or a folder called \"{MARKDOWN_DIRNAME}\" with \
              something in it, and moving this vault there would replace them. Pick another folder, or move \
@@ -1652,9 +1717,7 @@ fn check_the_way_in(
         lock::Standing::Free => Ok(None),
         lock::Standing::HeldByStale(lock) => Ok(Some(lock)),
         lock::Standing::HeldByLive(lock)
-            if state == TargetState::Vacant
-                && lock.half_changed
-                && !lock::is_being_written(target)? =>
+            if lock.half_changed && !lock::is_being_written(target)? =>
         {
             Ok(Some(lock))
         }
@@ -1776,6 +1839,7 @@ mod tests {
             target_location: None,
             instance: None,
             about: None,
+            told_of_old_place: false,
         };
         write_journal(&data_dir, &journal).unwrap();
         // An older build's. Its backup already gone: that change was done.
@@ -1799,6 +1863,7 @@ mod tests {
             let swaps = [
                 "take_conn()",
                 "open_own_vault(&",
+                "open_own_vault(app,",
                 "open_with_kept_key(",
                 "open_here(",
             ];
@@ -2208,6 +2273,7 @@ mod tests {
                 vault_id: "a-vault".into(),
                 shared: true,
             }),
+            told_of_old_place: true,
         };
         write_journal(dir.path(), &j).unwrap();
         assert_eq!(read_journal(dir.path()).unwrap().as_ref(), Some(&j));
@@ -2219,6 +2285,7 @@ mod tests {
         .unwrap();
         let older = read_journal(dir.path()).unwrap().unwrap();
         assert_eq!((older.stage, older.about), (MigrationStage::Markdown, None));
+        assert!(!older.told_of_old_place);
         clear_journal(dir.path()).unwrap();
         assert!(read_journal(dir.path()).unwrap().is_none());
         // Clearing again is a no-op, not an error.
@@ -2241,6 +2308,7 @@ mod tests {
             target_location: None,
             instance: None,
             about: None,
+            told_of_old_place: false,
         };
         write_journal(data_dir.path(), &j).unwrap();
 
@@ -2397,6 +2465,7 @@ mod tests {
                 target_location: Some(dst.clone()),
                 instance: None,
                 about: None,
+                told_of_old_place: false,
             },
         )
         .unwrap();
@@ -2471,6 +2540,7 @@ mod tests {
                 target_location: Some(dst.clone()),
                 instance: None,
                 about: None,
+                told_of_old_place: false,
             },
         )
         .unwrap();
@@ -2544,7 +2614,8 @@ mod tests {
             (true, 60, TargetState::SameVault, false),
             (true, 5, TargetState::Vacant, false),
             (false, 5, TargetState::Vacant, false),
-            (false, 60, TargetState::SameVault, true),
+            (false, 60, TargetState::Vacant, true),
+            (false, 60, TargetState::SameVault, false),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let (from, to) = (dir.path().join("from"), dir.path().join("to"));
@@ -2597,9 +2668,9 @@ mod tests {
             std::fs::write(to.join(there), "theirs").unwrap();
             let why = check_the_way_in(&from, &to, state).unwrap_err().to_string();
             assert!(why.contains(&*to.to_string_lossy()), "{why}");
-            // What a move that was cut short left is nobody's.
+            // Nor over what a move that was cut short left: it can be all there is by now.
             std::fs::write(to.join(VAULT_MARKER), "").unwrap();
-            assert_eq!(check_the_way_in(&from, &to, state).unwrap(), None);
+            assert!(check_the_way_in(&from, &to, state).is_err(), "{there}");
             std::fs::remove_file(to.join(VAULT_MARKER)).unwrap();
             std::fs::remove_file(to.join(there)).unwrap();
         }

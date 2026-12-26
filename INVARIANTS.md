@@ -93,8 +93,8 @@ A move says it too, at the old place and for the whole of the move, and holds a 
 place from before anything is written there (`vault::migrate::LocksOfAMove`). It asks for both once more
 right before the pointer changes, and for the old one right before the vault there is deleted. A place that
 somebody else has by then is left as it is, with their lock on it. A move is refused where there are files of
-a vault already, another copy of this one included, unless its marker says that an earlier move left them
-half-done; and while the store's last writes are still in the file beside it.
+a vault already, another copy of this one and what an earlier move left half-done included
+(`vault::migrate::check_the_way_in`); and while the store's last writes are still in the file beside it.
 
 PM is not closed over a change that is running: a close, a Quit, a log-out that asks (macOS, Windows) waits
 until it is over, the page says so, and PM closes then, also when the log-out was called off meanwhile
@@ -116,8 +116,20 @@ that was cut short had put there itself is written over. Nobody else opens a sha
 says "half-changed", and if that has gone from it, the lock is taken like any other and says it again
 (`recover::keep_the_others_out`). When it can't be told, PM changes nothing of the vault or the backup, opens
 no vault, and says why in its window, with one way out that deletes nothing either
-(`commands::leave_vault_keep_copy`). Nothing about a vault ends a launch. What can take minutes waits until
-there is a window to say so in, and deleting a backup that is done with keeps nobody waiting at all.
+(`commands::leave_vault_keep_copy`). Nothing about a vault ends a launch, or keeps it from its window: before
+all of this, the folder of a vault outside PM's own is asked once whether it answers, for fifteen seconds at
+most, and nothing touches the vault while it doesn't until Try again has asked (`vault::answers`). Only the
+vault this profile uses has to answer. The other place of a move that stopped, or of a change to another
+vault, is asked in the same way before `vault::recover` looks there. While that one is silent, nothing is
+deleted at either place of a move, its journal is kept, and the vault opens where the pointer leads. The same
+goes for the old place of a move that is done when its folder isn't there: a drive that isn't connected. The
+person is told once that it is still to be cleared, and, if this account goes to another vault or begins an
+empty store meanwhile, that the whole vault may be there (`vault::migrate::forget_a_move`). Where no lock file
+could tell whether somebody has worked in that old vault since, because it was never shared, PM clears it only
+within a week of the move. Later it stays, and PM says so. What a launch and Try again then open is one
+decision (`vault::settings_to_open`), and neither puts anything into a folder a pointer leads to that has no
+vault in it: that can be the empty place of a drive. What can take minutes waits until there is a window to say
+so in, and deleting a backup that is done with keeps nobody waiting at all.
 
 **No backup is deleted until the vault has been opened with its key and holds every file its store names that
 the backup has** (`vault::kept::settle`). An empty file doesn't count as there if the backup has one with

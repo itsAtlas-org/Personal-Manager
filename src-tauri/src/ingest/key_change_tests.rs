@@ -2190,6 +2190,11 @@ fn a_change_flushes_what_its_journal_speaks_of_first() {
 /// What the next launch does: before it opens a store, then in its window if there is more to do, and once
 /// the vault is open.
 fn next_launch(world: &World) -> Result<Option<String>> {
+    next_launch_if(world, &|_| true)
+}
+
+/// The same with only the places that this says answering.
+fn next_launch_if(world: &World, answers: &dyn Fn(&Path) -> bool) -> Result<Option<String>> {
     let ask = |patient| {
         let ask = crate::vault::recover::Asking {
             now_at: &|| Ok(world.place()),
@@ -2197,6 +2202,7 @@ fn next_launch(world: &World) -> Result<Option<String>> {
                 vault::whole::check(root, &[key_for(root).into()], look, other)
             },
             may_look: &|_| false,
+            answers,
             patient,
         };
         crate::vault::recover::recover_in(&world.data_dir(), &ask)
@@ -2661,6 +2667,7 @@ fn a_rollback_that_is_owed_is_not_forgotten_for_another_change() {
             target_location: None,
             instance: None,
             about: None,
+            told_of_old_place: false,
         };
         std::fs::create_dir_all(migrate::backup_dir(&data_dir)).unwrap();
         migrate::write_journal(&data_dir, &journal).unwrap();
@@ -2671,6 +2678,128 @@ fn a_rollback_that_is_owed_is_not_forgotten_for_another_change() {
         assert_eq!(std::fs::read(&file).unwrap(), before);
         assert!(migrate::backup_dir(&data_dir).exists());
     });
+}
+
+/// `world`'s vault, moved to `to`.
+fn move_to(world: &World, to: &Path) -> Result<()> {
+    let (root, key) = (world.place(), KEY.into());
+    let meta = vault::load_meta(&root)?.unwrap();
+    let data_dir = world.data_dir();
+    migrate::relocate(
+        &world.state,
+        &data_dir,
+        &root,
+        to,
+        &meta,
+        &key,
+        false,
+        &|| {},
+    )
+}
+
+/// The next run of PM opens the vault at its first place.
+fn open_again(world: &mut World) {
+    let state = AppState::for_tests(world.dir.path(), KEY);
+    let store = world.place().join(vault::DB_FILENAME);
+    *state.db.lock().unwrap() = Some(crate::db::open(&store, KEY).unwrap());
+    world.state = Arc::new(state);
+}
+
+/// PM stopped in a move of `world`'s vault to `to`, when everything was there, the settings too, and the pointer
+/// didn't lead there yet.
+fn stop_a_move(world: &World, to: &Path) {
+    let moment = tempfile::tempdir().unwrap();
+    let (from, at) = (world.dir.path().to_path_buf(), moment.path().join("all"));
+    let (there, pointer) = (vault::meta_path(to), world.data_dir());
+    let copy = at.clone();
+    vault::EACH_MOMENT.set(Some(Box::new(move || {
+        let moved = vault::pointer::load(&pointer).unwrap().is_some();
+        if there.exists() && !moved && !copy.exists() {
+            migrate::copy_tree_verified(&from, &copy).unwrap();
+        }
+    })));
+    move_to(world, to).unwrap();
+    vault::EACH_MOMENT.set(None);
+    drop(world.state.take_conn().unwrap());
+    for part in std::fs::read_dir(world.dir.path()).unwrap() {
+        let part = part.unwrap().path();
+        if part.is_dir() {
+            std::fs::remove_dir_all(part).unwrap();
+        } else {
+            std::fs::remove_file(part).unwrap();
+        }
+    }
+    migrate::copy_tree_verified(&at, world.dir.path()).unwrap();
+    assert!(migrate::read_journal(&world.data_dir()).unwrap().is_some());
+}
+
+/// The settings come almost last, so what a move that stopped there left is the whole vault, and somebody can
+/// find it, join it by hand and work in it. The same move is asked for again, before the next launch and after
+/// it: what they wrote stays. If nobody has been there the copy goes at that launch, and the move works.
+#[test]
+fn a_move_that_is_tried_again_never_writes_over_a_vault_somebody_works_in() {
+    for (joined, launched) in [(true, false), (true, true), (false, true)] {
+        let what = format!("joined {joined}, launched {launched}");
+        let mut world = World::new();
+        let root = world.place();
+        let mut meta = vault::load_meta(&root).unwrap().unwrap();
+        meta.key_mode = vault::KeyMode::Passphrase;
+        vault::store_meta(&root, &meta).unwrap();
+        crate::lock_session::take_the_lock_for_tests(&world.state, &root);
+        let to = world.dir.path().join("drive");
+        stop_a_move(&world, &to);
+        // The drive is silent, and the vault opens where it was.
+        assert_eq!(next_launch_if(&world, &|at| at != to).unwrap(), None);
+        vault::lock::refuse_half_changed(&root).unwrap();
+        if joined {
+            a_visit(&to, Visit::Wrote);
+        }
+        if launched {
+            assert_eq!(next_launch(&world).unwrap(), None);
+        }
+        open_again(&mut world);
+        let moved = move_to(&world, &to);
+        assert_eq!(moved.is_err(), joined, "{what}");
+        drop(world.state.take_conn());
+        let sql = "SELECT count(*) FROM conversations WHERE title = 'Ramit was here'";
+        let conn = crate::db::open(&to.join(vault::DB_FILENAME), KEY).unwrap();
+        let theirs: i64 = conn.query_row(sql, [], |r| r.get(0)).unwrap();
+        assert_eq!(theirs, i64::from(joined), "{what}");
+        assert_eq!(root.join(vault::DB_FILENAME).exists(), joined, "{what}");
+    }
+}
+
+/// The same stop, and then the store at the old place is lost and a new empty one begun there. The copy is the
+/// only whole vault, and moving the empty one doesn't take its place.
+#[test]
+fn an_empty_store_never_takes_the_place_of_the_whole_one() {
+    for silent in [false, true] {
+        let mut world = World::new();
+        let root = world.place();
+        let texts = texts_at(&root).unwrap();
+        assert!(!texts.is_empty());
+        let to = world.dir.path().join("drive");
+        stop_a_move(&world, &to);
+        std::fs::remove_file(root.join(vault::DB_FILENAME)).unwrap();
+        // The launch, which then finds no store and says so. Here opening it begins the empty one, after the
+        // two steps that "Start a new empty store" has before that.
+        let data_dir = world.data_dir();
+        let ask = crate::vault::recover::Asking {
+            now_at: &|| Ok(root.clone()),
+            look: &|_, _, _| panic!("there is nothing to look at"),
+            may_look: &|_| false,
+            answers: &|at| !silent || at != to,
+            patient: false,
+        };
+        crate::vault::recover::recover_in(&data_dir, &ask).unwrap();
+        migrate::forget_a_move(&data_dir).unwrap();
+        assert_eq!(vault::kept::set_aside(&data_dir).unwrap(), None);
+        open_again(&mut world);
+        assert!(move_to(&world, &to).is_err(), "silent {silent}");
+        drop(world.state.take_conn());
+        next_launch(&world).unwrap();
+        assert_eq!(texts_at(&to).unwrap(), texts, "silent {silent}");
+    }
 }
 
 /// The mark of a rollback can outlive it: an older build finishes one and doesn't know the mark. A change

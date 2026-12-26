@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use super::answers::meta_at_a_glance;
 use super::kept::{self, KEPT, PUT_ASIDE};
-use super::{load_meta, lock, pointer, whole, KeyMode};
+use super::{load_meta, lock, pointer, whole, KeyMode, VaultMeta};
 use crate::error::{Error, Result};
 
 /// One of them, for the page.
@@ -118,21 +119,24 @@ fn last_of(data_dir: &Path, folder: &Path) -> Option<String> {
     let id = load_meta(folder).ok()??.vault_id;
     let mut others = kept::all_kept(data_dir);
     others.retain(|other| other != folder);
-    others.extend(
-        pointer::load_retired(data_dir)
-            .ok()?
-            .map(|left| left.vault_root),
-    );
     // This account's own, while it uses another.
     if pointer::load(data_dir).ok()?.is_some() {
         others.push(data_dir.to_path_buf());
     }
     // One that can't be read may be it.
-    let may_be_it = |other: &PathBuf| match load_meta(other) {
+    let may_be_it = |read: Result<Option<VaultMeta>>| match read {
         Ok(meta) => meta.is_some_and(|meta| meta.vault_id == id),
         Err(_) => true,
     };
-    (!others.iter().any(may_be_it)).then_some(id)
+    if others.iter().any(|other| may_be_it(load_meta(other))) {
+        return None;
+    }
+    // Nor does the one this profile left have to answer: its drive can be why.
+    let left = pointer::load_retired(data_dir).ok()?;
+    if left.is_some_and(|left| meta_at_a_glance(&left.vault_root).is_none_or(may_be_it)) {
+        return None;
+    }
+    Some(id)
 }
 
 /// Hand the vault id and the folder's name of each to `keep`, which keeps the vault's key for it as well.
@@ -160,7 +164,7 @@ mod tests {
     use super::*;
     use crate::vault::migrate::backup_dir;
     use crate::vault::pointer::VaultPointer;
-    use crate::vault::{store_meta, VaultMeta, DB_FILENAME};
+    use crate::vault::{store_meta, DB_FILENAME};
 
     const OLD: &str = "vault-put-aside-2026-12-24-1";
     const COPY: &str = "vault-copy-kept-2026-12-23-2";
@@ -351,6 +355,21 @@ mod tests {
         assert_eq!(last_of(OLD), None, "this account's own, set aside");
         std::fs::create_dir_all(data.join(OLD)).unwrap();
         assert_eq!(last_of(OLD), None, "nobody can say which it was");
+    }
+
+    /// Its drive may be why this profile left it. It isn't waited for, and it may be the same vault.
+    #[cfg(unix)]
+    #[test]
+    fn a_left_vault_that_is_silent_may_be_the_same_one() {
+        use crate::vault::answers::dead_drive;
+        let dir = tempfile::tempdir().unwrap();
+        let (data, left) = (dir.path().join("data"), dir.path().join("left"));
+        vault_at(&data.join(OLD));
+        dead_drive::at(&left);
+        pointer::store(&data, &VaultPointer::new(left)).unwrap();
+        pointer::retire(&data).unwrap();
+        let last_of = dead_drive::in_time(move || take_out(&data, OLD).unwrap().last_of);
+        assert_eq!(last_of, None);
     }
 
     #[test]

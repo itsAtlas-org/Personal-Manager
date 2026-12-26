@@ -8,6 +8,9 @@
 //                 The data is intact; Repair access is the primary action, never deletion.
 //  - "no-vault"/"not-found" — the pointed folder no longer holds a vault (moved, deleted,
 //                 or an unplugged drive). Try again / step back to a vault on this account.
+//  - "not-answering" — the pointed folder gave no answer at all (a network drive that has gone, a disk
+//                 that sleeps). Nobody knows what is there: the same two ways on as for one that is gone,
+//                 and nothing that starts anew in its place (the backend refuses it too).
 //  - "store-missing" — the vault is here but pm.sqlite is gone. Its exit leaves the vault where
 //                 it is: "Start a new empty store" keeps the Markdown, the metadata and the keys
 //                 in place, so a recovered store still opens and a Rebuild can restore the library
@@ -43,6 +46,7 @@ import {
   resetAfterOpenError,
   retryOpenVault,
   vaultFaultOf,
+  vaultStatus,
 } from "../lib/ipc";
 import type { VaultStatus } from "../lib/types";
 import { UnsavedKept } from "./docEditor/UnsavedQuestion";
@@ -126,16 +130,21 @@ function CheckVault({
 }
 
 export function VaultOpenError({
-  status,
+  status: given,
   onResolved,
 }: {
   status: VaultStatus;
   onResolved: () => void;
 }) {
+  // What PM can say about the vault can change with a try as well: of a silent one it knew nothing.
+  const [since, setSince] = useState<{ given: VaultStatus; now: VaultStatus } | null>(null);
+  const status = since?.given === given ? since.now : given;
   // The latest try can fail for another reason than the launch did, and has other ways out then.
   const [fault, setFault] = useState(status.fault);
   const denied = fault?.code === "denied";
   const gone = fault?.code === "no-vault" || fault?.code === "not-found";
+  // The folder never answered, so nothing is known of the vault, not even that it is still there.
+  const silent = fault?.code === "not-answering";
   // The store file itself is gone while the vault around it survives. Its recovery is the
   // opposite of every other fault here: nothing may be deleted, and the way forward creates
   // rather than removes — so it gets its own copy and its own action.
@@ -166,6 +175,13 @@ export function VaultOpenError({
       if (now) setFault(now);
       setError(String(e));
       setBusy(false);
+      // Nobody waits for this: without it the page is as it was.
+      if (now) {
+        vaultStatus().then(
+          (read) => setSince({ given, now: read }),
+          () => {},
+        );
+      }
     }
   }
 
@@ -270,7 +286,9 @@ export function VaultOpenError({
                   ? "Putting your vault back…"
                   : half
                     ? "This vault is part-way through a change"
-                    : "Couldn't open your vault"}
+                    : silent
+                      ? "Your vault's folder isn't answering"
+                      : "Couldn't open your vault"}
         </h1>
         <p className="mt-1 max-w-xs text-sm text-ink4">
           {denied
@@ -291,8 +309,11 @@ export function VaultOpenError({
                       "big vault it can take a few minutes. Leave PM open until it is done."
                     : half
                       ? "Your documents are safe, and nothing needs deleting."
-                      : "Your documents are safe — the vault file was momentarily unavailable, often " +
-                        "because antivirus or Windows Search was scanning it. Try again in a moment."}
+                      : silent
+                        ? "PM can't open your vault without it. Make sure its drive is on and " +
+                          "connected, then try again."
+                        : "Your documents are safe — the vault file was momentarily unavailable, often " +
+                          "because antivirus or Windows Search was scanning it. Try again in a moment."}
         </p>
       </div>
 
@@ -361,8 +382,11 @@ export function VaultOpenError({
             Leave this vault and keep the copy
           </Button>
           <p className="mt-1 text-xs text-ink4">
-            For when this can&apos;t be put right: its drive won&apos;t come back, or PM can&apos;t
-            tell what state it is in. Nothing is deleted.
+            {silent
+              ? "Only for when its drive won't come back: PM then stops trying to put this vault " +
+                "right. Nothing is deleted."
+              : "For when this can't be put right: its drive won't come back, or PM can't tell what " +
+                "state it is in. Nothing is deleted."}
           </p>
         </div>
       )}
@@ -389,7 +413,8 @@ export function VaultOpenError({
           place. A MISSING store is the third: this path would move the Markdown vault away, the
           one copy of the notes that could still rebuild the library. "Start a new empty store" is
           its exit. A NEWER store is the fourth: it is whole, and the only exit is updating PM. A
-          HALF-CHANGED one is the fifth: what puts it back is still there. */}
+          HALF-CHANGED one is the fifth: what puts it back is still there. A SILENT one is always
+          pointed at. */}
       {status.pointed_root || denied || storeMissing || newer || half ? null : !showReset ? (
         <button
           className="text-xs text-ink4 underline underline-offset-2 hover:text-ink3"

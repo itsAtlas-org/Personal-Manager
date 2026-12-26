@@ -428,7 +428,8 @@ export type SmartAppControlState = "off" | "enforced" | "evaluation" | "unknown"
  *  damaged-store guidance, `newer-store` "update PM" and never a destructive recovery (a newer
  *  PM wrote this healthy store; INVARIANTS.md I-28), `half-changed` which account's PM has to be opened
  *  or closed first (again never a destructive one), `putting-right` a change that stopped and that the
- *  page has only to ask to be put right, `other` the generic Retry surface. */
+ *  page has only to ask to be put right, `not-answering` a folder on a drive that gives no answer at all
+ *  (try again, or another vault; never a destructive one), `other` the generic Retry surface. */
 export type VaultFaultCode =
   | "denied"
   | "not-found"
@@ -439,6 +440,7 @@ export type VaultFaultCode =
   | "newer-store"
   | "half-changed"
   | "putting-right"
+  | "not-answering"
   | "other";
 
 /** A vault failure the UI can branch on AND display verbatim — mirrors Rust `VaultFault`.
