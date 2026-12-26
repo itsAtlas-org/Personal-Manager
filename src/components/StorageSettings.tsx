@@ -39,6 +39,7 @@ import { prefersReducedMotion, scrollBehavior } from "../theme";
 import { Button, Callout, Collapsible, ConfirmDialog, SectionInfo, SectionLabel } from "./ui";
 import { IngestProgress } from "./IngestProgress";
 import { MapDataWindow } from "./mapData/MapDataWindow";
+import { plural } from "./mods/uninstallNote";
 import { OldVaults } from "./OldVaults";
 import { StorageMods } from "./StorageMods";
 
@@ -163,7 +164,8 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
     "rounded-full border border-ink4 px-2 py-0.5 text-xs text-ink3 transition hover:text-ink hover:border-ink2";
 
   const map =
-    report?.map ?? (report && mapOpened ? { size_bytes: 0, streaming: false, drawn: false } : null);
+    report?.map ??
+    (report && mapOpened ? { size_bytes: 0, areas: 0, streaming: false, drawn: false } : null);
 
   return (
     <div data-help="settings-storage">
@@ -204,8 +206,9 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-ink4">
-                    The parts of the map PM fetched and still keeps. Streaming is{" "}
-                    {map.streaming ? "on" : "off"}.
+                    The parts of the map PM fetched and still keeps
+                    {map.areas > 0 && `, and ${plural(map.areas, "area", "areas")} you downloaded`}.
+                    Streaming is {map.streaming ? "on" : "off"}.
                   </p>
                 </div>
                 <Button
@@ -262,11 +265,7 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
           {report ? (
             <StorageMods
               mods={report.mods}
-              mapKept={
-                report.map !== null &&
-                report.map.drawn &&
-                (report.map.size_bytes > 0 || report.map.streaming)
-              }
+              map={report.map?.drawn ? report.map : null}
               reload={load}
             />
           ) : (

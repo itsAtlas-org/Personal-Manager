@@ -17,7 +17,9 @@ use super::call_fixtures::{
 };
 use super::test_support::{live_session, TestHost};
 use super::*;
-use crate::map_data::testing::{gz, serve, sheet, square_of, SHEET_URL};
+use crate::map_data::grid::Bounds;
+use crate::map_data::testing::{gz, serve, sheet, square_of, SHEET_URL, TOWN};
+use crate::map_data::Place;
 use crate::mods::netfetch::fake::reply as hop_reply;
 use crate::mods::netfetch::FetchError;
 use crate::mods::outbox::testing::discarding;
@@ -153,6 +155,138 @@ async fn bare_land_is_empty_and_is_kept_as_that() {
         assert_eq!(said, json!({"status": "empty"}));
     }
     assert_eq!(sent(&host), (1, 1));
+}
+
+// ---- the areas the person downloaded ------------------------------------------------------------------
+
+/// A square of the invented town, and one that isn't.
+const IN_TOWN: (u32, u32, u32) = (14, 7645, 5694);
+
+/// Download the invented town, as the person's press does, into `folder` or PM's own.
+async fn download_the_town(host: &TestHost, folder: Option<std::path::PathBuf>) {
+    let town = Bounds::new(TOWN).unwrap();
+    let part = host.map().begin("Exampleton", town, 14, folder);
+    host.map().run(part.ok().unwrap()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_area_answers_first_streaming_or_not_then_what_was_kept_then_the_site() {
+    let (host, session) = world();
+    download_the_town(&host, None).await;
+    let before = sent(&host);
+    // The site has another map since, so that who answered can be told from the square.
+    serve(host.map().net(), gz(&square_of(7)));
+    assert_eq!(bytes(ask(&host, &session, IN_TOWN).await), square_of(100));
+    let elsewhere = value(ask(&host, &session, SOMEWHERE).await);
+    assert_eq!(elsewhere, json!({"status": "unavailable"}));
+    host.map().set_streaming(true).unwrap();
+    assert_eq!(bytes(ask(&host, &session, IN_TOWN).await), square_of(100));
+    assert_eq!(sent(&host), before, "an area asks nobody");
+    assert_eq!(bytes(ask(&host, &session, SOMEWHERE).await), square_of(7));
+    let once = sent(&host);
+    assert_eq!(bytes(ask(&host, &session, SOMEWHERE).await), square_of(7));
+    assert_eq!(sent(&host), once, "kept since");
+    // Without the area, the square is the site's again.
+    let id = host.map().areas().remove(0).id;
+    host.map().delete_area(&id, Place::Here);
+    assert_eq!(bytes(ask(&host, &session, IN_TOWN).await), square_of(7));
+}
+
+/// A part of an area answers for the squares it has, and the rest is as it is without one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_partial_area_answers_for_what_is_here() {
+    let (host, session) = world();
+    let squares = Arc::new(AtomicUsize::new(0));
+    host.map().net().answer(move |seen| {
+        if seen.url == SHEET_URL {
+            return Ok(hop_reply(200, &[], &sheet()));
+        }
+        // The far zooms come first; the nearest never do.
+        match squares.fetch_add(1, Ordering::SeqCst) {
+            0..15 => Ok(hop_reply(200, &[], &gz(&square_of(100)))),
+            _ => Err(FetchError::Unavailable),
+        }
+    });
+    download_the_town(&host, None).await;
+    let status = value(call(&host, &session, "map.status", json!({})).await);
+    assert_eq!(status["areas"][0]["state"], json!("partial"));
+    assert_eq!(bytes(ask(&host, &session, (0, 0, 0)).await), square_of(100));
+    let near = value(ask(&host, &session, IN_TOWN).await);
+    assert_eq!(near, json!({"status": "unavailable"}));
+}
+
+/// The status is all a mod learns of an area, and the folder isn't in it: not by that name, and not in any
+/// other field.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mod_is_told_of_an_area_as_the_contract_shows_and_never_where_it_is() {
+    let (host, session) = world();
+    let drive = tempfile::tempdir().unwrap();
+    let folder = drive.path().join("where nobody looks");
+    std::fs::create_dir(&folder).unwrap();
+    download_the_town(&host, Some(folder.clone())).await;
+    let shown = host.map().areas().remove(0);
+    assert_eq!(shown.folder.as_deref(), folder.to_str(), "PM's window is");
+    let status = value(call(&host, &session, "map.status", json!({})).await);
+    assert_eq!(
+        status["areas"],
+        json!([{
+            "id": shown.id,
+            "name": "Exampleton",
+            "bounds": TOWN,
+            "maxZoom": 14,
+            "state": "ready",
+            "bytes": shown.bytes,
+        }])
+    );
+    let text = status.to_string();
+    for word in ["where nobody looks", "mbtiles", "folder"] {
+        assert!(!text.contains(word), "{word}");
+    }
+    let example = &fixtures()["calls"]["map.status"]["replies"]["accepted"][1]["areas"][0];
+    assert_eq!(shape(&status["areas"][0]), shape(example));
+}
+
+/// The one way a mod names an area: PM's window opens on it, and that is all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mod_that_names_an_area_opens_the_window_on_it_and_starts_nothing() {
+    let (host, session) = streaming();
+    let named = |name: Value| json!({"area": {"bounds": TOWN, "name": name}});
+    let long = "x".repeat(200);
+    for (name, shown) in [
+        (json!("Exampleton"), json!("Exampleton")),
+        (json!("  Ex\u{202e}ample\nton "), json!("Example ton")),
+        (json!(long), json!("x".repeat(60))),
+        (json!(" "), json!("Map area")),
+        (Value::Null, Value::Null),
+    ] {
+        let (action, args) = page(call(&host, &session, "ui.openMapData", named(name)).await);
+        assert_eq!((action, args), (PageAction::UiOpenMapData, named(shown)));
+    }
+    let unnamed = json!({"area": {"bounds": TOWN}});
+    let (_, args) = page(call(&host, &session, "ui.openMapData", unnamed).await);
+    assert_eq!(args, named(Value::Null));
+    let (_, args) = page(call(&host, &session, "ui.openMapData", json!({"country": "GB"})).await);
+    assert_eq!(args, Value::Null, "not used yet");
+    assert_eq!(host.map().area_count(), 0);
+    assert_eq!((sent(&host), looked_up(&host)), ((0, 0), 0));
+}
+
+/// Drawing is how a frame finds an area's drive gone, and `map.changed` how the others hear of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_area_that_goes_missing_is_told_once() {
+    let (host, session) = world();
+    let drive = tempfile::tempdir().unwrap();
+    download_the_town(&host, Some(drive.path().to_path_buf())).await;
+    assert_eq!(bytes(ask(&host, &session, IN_TOWN).await), square_of(100));
+    assert_eq!(events::flush_map_changed(&host).sent, 0);
+    let file = std::fs::read_dir(drive.path()).unwrap().next().unwrap();
+    std::fs::remove_file(file.unwrap().path()).unwrap();
+    let gone = value(ask(&host, &session, IN_TOWN).await);
+    assert_eq!(gone, json!({"status": "unavailable"}));
+    assert_eq!(events::flush_map_changed(&host).sent, 1);
+    let status = value(call(&host, &session, "map.status", json!({})).await);
+    assert_eq!(status["areas"][0]["state"], json!("missing"));
+    assert_eq!(events::flush_map_changed(&host).sent, 0, "known already");
 }
 
 // ---- a call that is over while its square is on its way ----------------------------------------------

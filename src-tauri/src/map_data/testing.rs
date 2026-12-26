@@ -10,8 +10,11 @@ use flate2::write::GzEncoder;
 use flate2::Compression;
 use rusqlite::Connection;
 
+use super::areas::{Area, End, Place};
 use super::cache;
-use super::choices::{self, Choices};
+use super::choices;
+use super::grid::Bounds;
+use super::mbtiles;
 use super::source::Square;
 use crate::mods::netfetch::fake::{reply, ScriptedHops};
 
@@ -71,15 +74,81 @@ pub fn site(square: Vec<u8>) -> ScriptedHops {
     net
 }
 
-/// Leave in `dir` what looking at the map leaves in PM's data folder: the choice to stream it and a kept
-/// square. Returns the files.
+/// Exampleton, an invented town in the sea west of France (`src/kit/fakeTown.ts`): 40 squares to zoom 14,
+/// 24 of them to zoom 13.
+pub const TOWN: [f64; 4] = [-12.03, 47.98, -11.97, 48.02];
+
+/// An area on the list, whole, whose id is one letter over and over.
+pub fn an_area(letter: char, folder: Option<&str>) -> Area {
+    Area {
+        id: letter.to_string().repeat(32),
+        name: "Exampleton".into(),
+        bounds: Bounds::new(TOWN).unwrap(),
+        max_zoom: 14,
+        folder: folder.map(str::to_owned),
+        at: "2026-12-26T10:00:00Z".into(),
+        bytes: 480_000,
+        end: End::Ready,
+        placing: false,
+        found: Place::Here,
+    }
+}
+
+/// A file that says it is `area`'s, with one square in it.
+pub fn write_area(file: &Path, area: &Area) {
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let square = (Square::new(0, 0, 0).unwrap(), gz(&square_of(7)));
+    mbtiles::add(file, &area.about("An invented town"), &[square]).unwrap();
+}
+
+/// Leave `file` as a PM that is killed in the middle of a write leaves it: some of the write in it, and
+/// SQLite's journal beside it that says how to take that back. Both are copies made while a real write was
+/// going on, so nobody holds them.
+pub fn cut_off(file: &Path) {
+    let beside = |suffix: &str| {
+        let mut path = file.as_os_str().to_owned();
+        path.push(suffix);
+        PathBuf::from(path)
+    };
+    let (journal, half) = (beside("-journal"), beside("-half"));
+    let conn = Connection::open(file).unwrap();
+    // Far more than SQLite may hold in memory, so that it writes before it is told to end.
+    conn.execute_batch(
+        "PRAGMA cache_size = 1; BEGIN; \
+         WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 200) \
+         INSERT INTO tiles SELECT 14, i, 0, randomblob(9000) FROM n;",
+    )
+    .unwrap();
+    std::fs::copy(file, &half).unwrap();
+    let to_take_back = std::fs::read(&journal).unwrap();
+    assert!(!to_take_back.is_empty());
+    conn.execute_batch("ROLLBACK").unwrap();
+    drop(conn);
+    std::fs::rename(half, file).unwrap();
+    std::fs::write(journal, to_take_back).unwrap();
+}
+
+/// Leave in `dir` what the map leaves in PM's data folder: the choice to stream it, a kept square, an area
+/// and one that is on its way. Returns the files.
 pub fn kept_square_beside(dir: &Path) -> Vec<PathBuf> {
     let store = store();
-    choices::write(dir, &Choices { streaming: true }).unwrap();
+    let (whole, coming) = (an_area('a', None), an_area('b', None));
+    let areas = [whole.kept_at(dir), coming.incoming_at(dir)];
+    for (file, area) in areas.iter().zip([&whole, &coming]) {
+        write_area(file, area);
+    }
+    choices::write(dir, true, &[whole, coming]).unwrap();
     let file = cache::for_store(&store, dir).unwrap();
     file.put(Square::new(14, 8001, 5002).unwrap(), &square_of(50), 1_000);
     let cache = file.path().to_path_buf();
-    vec![dir.join(choices::FILE), cache.with_extension("kept"), cache]
+    let [whole, coming] = areas;
+    vec![
+        dir.join(choices::FILE),
+        cache.with_extension("kept"),
+        cache,
+        whole,
+        coming,
+    ]
 }
 
 /// A store with the one table the cache's names and key are kept in.

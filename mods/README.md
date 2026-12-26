@@ -94,7 +94,7 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `ai` | Ask an AI model to do things, which can cost money. |
 | `internet` | Send and fetch things from named sites. |
 | `links` | Open web links in the person's browser. |
-| `map.tiles` | PM's own mods only. Show map data that PM downloads or streams once the person chooses it. |
+| `map.tiles` | PM's own mods only. Show map data that PM downloads or streams once the person chooses it, and see which areas they downloaded and what those are called. |
 | `people.places` | PM's own mods only. Read the names, addresses and current places of the people in the address book. No call in API 1.2 uses it. |
 
 The last two are for a mod Atlas made and signed: PM refuses anyone else's mod that asks for either,
@@ -184,10 +184,10 @@ lasting on them yet:
 | `documents.search` | `documents.text` | Search the person's documents by meaning. |
 | `calendar.agenda` | `calendar.read` | What is coming up on the calendar. |
 | `calendar.synced` (event) | `calendar.read` | The calendar changed; ask `calendar.agenda` again. |
-| `map.status` | `map.tiles` | What there is to draw a map from: whether streaming is on, the zooms, the credit to show. |
+| `map.status` | `map.tiles` | What there is to draw a map from: whether streaming is on, the zooms, the areas the person downloaded, the credit to show. |
 | `map.tile` | `map.tiles` | One square of the map, by its numbers. |
-| `ui.openMapData` | `map.tiles` | Open PM's own "Map data" window. |
-| `map.changed` (event) | `map.tiles` | Streaming was turned on or off, or the credit changed; ask `map.status` again. |
+| `ui.openMapData` | `map.tiles` | Open PM's own "Map data" window, on an area to download or not. |
+| `map.changed` (event) | `map.tiles` | Streaming was turned on or off, an area changed, or the credit did; ask `map.status` again. |
 
 A key a mod needs is never typed into the mod, and the mod never sees it. The manifest names the slot,
 the one site it goes to and the one header it goes in, and the person types the key into PM's own field (the Mods tab for an installed mod; Settings >
@@ -246,19 +246,30 @@ raise it, so also ask again when your tab is shown.
 For PM's own mods. The shapes, the limits and readers that check every answer are in
 `src/kit/mapData.ts`, and `src/kit/fakeMapData.ts` stands in for PM in a mod's tests. In short:
 
-- `map.status()` says whether the person has turned streaming on, the closest zoom, and the credit
-  (`attribution`), which must be on screen whenever the map is.
+- `map.status()` says whether the person has turned streaming on, the closest zoom, the credit
+  (`attribution`), which must be on screen whenever the map is, and `areas`, the ones the person
+  downloaded: `{ id, name, bounds, maxZoom, state, bytes }` each. Every state but `"missing"` has squares
+  to draw or may have: `"ready"` all of them, `"partial"` and `"downloading"` the ones that are here,
+  the far zooms first. `"missing"` is an area whose file isn't there now, on a drive that is unplugged,
+  say, or can't be used. A mod is never told which folder an area is in.
 - `host.mapTile({ z, x, y })` answers `{ status: "ok", data }` with one vector square in a buffer the
-  frame owns, `"empty"` where there is only bare land, or `"unavailable"` for a square that PM hasn't
-  kept while streaming is off. One it has kept is still answered then, until it is cleared or 30 days
-  old, so ask for squares whatever `map.status()` says of streaming. A square that couldn't be fetched
-  is an error (`MAP_ERROR` there names the codes). The numbers are all a mod gives: PM knows the site,
-  and asks it for nothing until the person has turned streaming on.
+  frame owns, `"empty"` where there is only bare land, or `"unavailable"` for a square that isn't on this
+  computer while streaming is off. PM looks in the areas first, then in what it kept, and only then asks
+  the site. What it has is still answered with streaming off (an area until the person deletes it, a kept
+  square until it is cleared or 30 days old), so ask for squares whatever `map.status()` says of
+  streaming. A square that couldn't be fetched is an error (`MAP_ERROR` there names the codes). The
+  numbers are all a mod gives: PM knows the site, and asks it for nothing until the person has turned
+  streaming on.
 - At most 12 squares at once and 40 a second (a burst of 80), inside the limits every call shares.
-- `ui.openMapData()` opens PM's "Map data" window, where the person turns streaming on or off. Ask for
-  it on a click, and go on: it doesn't wait for the window to close. For 10 seconds after the person
-  closed the one your mod opened, and while another of PM's dialogs is open, it is refused with
-  `MOD-3001`. `map.changed` says when to ask `map.status` again.
+- `ui.openMapData()` opens PM's "Map data" window, where the person turns streaming on or off and sees
+  their areas. `ui.openMapData({ area: { bounds, name? } })` opens it on an area: PM fills in its form with
+  what the map shows, says what it comes to, and the person presses Download or doesn't. PM shows `name`
+  as plain text of at most 60 characters, and the person can change it. That is the only way to an area,
+  and it works with streaming off, so offer it wherever your map can show a place. Ask for the window on a
+  click, and go on: it doesn't wait for the window to close. For 10 seconds after the person closed the one
+  your mod opened, and while another of PM's dialogs is open, it is refused with `MOD-3001`; one that is
+  open stays as it is. `map.changed` says when to ask `map.status` again: also when an area begins, ends,
+  goes missing or is deleted, and not for each square that comes.
 
 ## Connected apps are not mods
 

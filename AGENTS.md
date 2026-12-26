@@ -252,10 +252,12 @@ release remain the open post-v1 work.
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
     (`api/grants.rs`), and an update can't get round the second (`policy::may_pass_on_places`).
     What `map.tiles` reaches is `src-tauri/src/map_data/` (INVARIANTS.md I-44): `source.rs` is the one
-    way out to the map's site, off until the person turns streaming on in the "Map data" window
-    (`src/components/mapData/`), `cache.rs` the month of squares PM keeps, encrypted, on this computer,
-    and `api/map_calls.rs` the calls. Nothing there may print, or put in an error, which square was
-    asked for: it is where somebody looked.
+    way out to the map's site, shut until the person turns streaming on or presses Download on an area
+    in the "Map data" window (`src/components/mapData/`), `cache.rs` the month of squares PM keeps,
+    encrypted, on this computer, `download.rs` and `areas.rs` the areas (one press is one part, within
+    the site's terms; each area a plain MBTiles file, in PM's folder or one the person chose, which
+    `folders.rs` checks), and `api/map_calls.rs` the calls. Nothing there may print, or put in an error,
+    which square or area was asked for: it is where somebody looked.
     `keys.rs` embeds the two Atlas mod keys and builds the trusted set (less the revoked ids) every mod
     signature is checked against; `index.rs` is the signed index's format, verification and acceptance rules, and
     `index_state.rs` its per-machine record, `data_dir/mods-index.json` (INVARIANTS.md I-31).

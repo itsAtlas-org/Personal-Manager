@@ -64,14 +64,31 @@ pub struct UninstallPreview {
 pub struct MapKept {
     /// What the squares PM kept take up.
     pub bytes: u64,
+    /// How many areas the person downloaded, and what those take up, wherever they are kept, with what is
+    /// left of ones that PM doesn't list any more.
+    pub areas: usize,
+    pub area_bytes: u64,
     /// Whether PM still asks the map's site for more.
     pub streaming: bool,
+    /// There is a list of areas PM couldn't read, which goes as well.
+    pub list_unread: bool,
 }
 
 impl MapKept {
-    /// Nothing when nothing is kept and nothing is asked for.
-    pub fn of(bytes: u64, streaming: bool) -> Option<Self> {
-        (bytes > 0 || streaming).then_some(Self { bytes, streaming })
+    /// Nothing when there is nothing here and nothing is asked for.
+    pub fn of(
+        bytes: u64,
+        (areas, area_bytes): (usize, u64),
+        streaming: bool,
+        list_unread: bool,
+    ) -> Option<Self> {
+        (bytes > 0 || areas > 0 || area_bytes > 0 || streaming || list_unread).then_some(Self {
+            bytes,
+            areas,
+            area_bytes,
+            streaming,
+            list_unread,
+        })
     }
 }
 
@@ -289,7 +306,42 @@ pub struct Uninstalled {
     /// Whether what PM kept of the map went too, filled by the command; `None` when it wasn't asked for
     /// or there was none.
     pub map_deleted: Option<bool>,
+    /// What of the map had to stay, when anything did. Filled by the command too.
+    pub map_left: Option<MapLeft>,
     pub prune: Prune,
+}
+
+/// What PM had to leave of the map, by name: an area's file isn't encrypted, and can be on a drive of the
+/// person's own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MapLeft {
+    /// Something of what PM keeps by itself, in its own folder.
+    pub kept: bool,
+    /// Areas whose file couldn't be reached or deleted. PM still lists them.
+    pub areas: Vec<String>,
+    /// Files in an area's place that aren't PM's.
+    pub strangers: Vec<String>,
+    /// PM couldn't read all of a list of areas, so files of theirs may be in folders the person chose.
+    pub list_unread: bool,
+}
+
+impl MapLeft {
+    /// Nothing when nothing stayed.
+    pub fn of(left: &crate::map_data::Left) -> Option<Self> {
+        let names = |files: &[std::path::PathBuf]| {
+            files
+                .iter()
+                .map(|file| file.display().to_string())
+                .collect()
+        };
+        (!left.is_nothing()).then(|| Self {
+            kept: left.kept,
+            areas: names(&left.areas),
+            strangers: names(&left.strangers),
+            list_unread: left.list_unread,
+        })
+    }
 }
 
 /// The ids of what the installed `id` made, from the ledger that outlives its row.
@@ -497,6 +549,7 @@ pub fn run<S: LedgerStore>(
         files_removed: done.files_removed,
         gifts_deleted,
         map_deleted: None,
+        map_left: None,
         prune: prune_of(id),
     })
 }
@@ -555,8 +608,44 @@ mod tests {
         assert!(!alone("acme.gone"), "it isn't installed");
         add("atlas.other-map", "map.tiles");
         assert!(!alone("atlas.world-map"), "another still needs it");
-        assert_eq!(MapKept::of(0, false), None);
-        assert!(MapKept::of(1, false).is_some() && MapKept::of(0, true).is_some());
+        assert_eq!(MapKept::of(0, (0, 0), false, false), None);
+        assert!(MapKept::of(0, (0, 0), false, true).unwrap().list_unread);
+        for (bytes, areas, streaming) in [
+            (1, (0, 0), false),
+            (0, (0, 0), true),
+            // On a drive that isn't there now.
+            (0, (1, 0), false),
+            // What is left of one that no list has any more.
+            (0, (0, 1), false),
+        ] {
+            assert!(MapKept::of(bytes, areas, streaming, false).is_some());
+        }
+    }
+
+    #[test]
+    fn what_stays_of_the_map_is_named_a_file_that_isnt_pms_too() {
+        use crate::map_data::Left;
+        assert_eq!(MapLeft::of(&Left::default()), None);
+        let stranger = Left {
+            strangers: vec!["maps/b.mbtiles".into()],
+            ..Left::default()
+        };
+        assert_eq!(
+            serde_json::to_value(MapLeft::of(&stranger)).unwrap(),
+            serde_json::json!({
+                "kept": false, "areas": [], "strangers": ["maps/b.mbtiles"], "listUnread": false,
+            })
+        );
+        let unread = Left {
+            list_unread: true,
+            ..Left::default()
+        };
+        assert!(MapLeft::of(&unread).unwrap().list_unread);
+        let area = Left {
+            areas: vec!["drive/a.mbtiles".into()],
+            ..Left::default()
+        };
+        assert_eq!(MapLeft::of(&area).unwrap().areas, ["drive/a.mbtiles"]);
     }
 
     #[test]

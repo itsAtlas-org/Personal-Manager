@@ -21,6 +21,7 @@ import { ModFrame, type ModTier } from "./ModFrame";
 import {
   ModPageHooksContext,
   NOTICE_MAX_CHARS,
+  readMapArea,
   readNotice,
   type ModPageHooks,
 } from "./modPageHooks";
@@ -683,7 +684,7 @@ describe("ModFrame", () => {
     });
 
     it("opens PM's Map data window, and answers at once with opened", async () => {
-      const openMapData = vi.fn(() => true);
+      const openMapData = vi.fn<NonNullable<ModPageHooks["openMapData"]>>(() => true);
       render(
         <ModPageHooksContext.Provider value={{ openMapData }}>
           <ModFrame modId="acme.tool" name="Acme Tool" tier="second" />
@@ -695,12 +696,17 @@ describe("ModFrame", () => {
         ok: true,
         result: { opened: true },
       });
-      expect(openMapData).toHaveBeenCalledTimes(1);
-      expect(openMapData).toHaveBeenCalledWith(expect.objectContaining({ modId: "acme.tool" }));
+      const from = expect.objectContaining({ modId: "acme.tool" });
+      expect(openMapData.mock.calls).toEqual([[from, undefined]]);
+      // On an area, as the backend passed it on and not as the frame said it.
+      const area = { bounds: [4.5, 52.2, 5.1, 52.4], name: "Amsterdam" };
+      modCall.mockResolvedValue({ kind: "page", action: "ui.openMapData", args: { area } });
+      await ask(port, { id: 2, method: "ui.openMapData", args: { area: { name: "<b>" } } });
+      expect(openMapData).toHaveBeenLastCalledWith(from, area);
       // One PM won't open now is refused as asking too fast, and never said to be open.
       openMapData.mockReturnValue(false);
-      expect(await ask(port, { id: 2, method: "ui.openMapData", args: {} })).toEqual({
-        id: 2,
+      expect(await ask(port, { id: 3, method: "ui.openMapData", args: {} })).toEqual({
+        id: 3,
         ok: false,
         error: {
           code: MOD_ERRORS.rateLimited,
@@ -708,6 +714,25 @@ describe("ModFrame", () => {
             "PM can't open the Map data window now: it was just closed, or something else is open.",
         },
       });
+    });
+
+    it("takes for an area only what is one", () => {
+      const bounds = [179.5, -17, -179.5, -16];
+      expect(readMapArea(null)).toBeUndefined();
+      expect(readMapArea({ area: { bounds, name: null } })).toEqual({ bounds, name: null });
+      const long = "\u{1F5FA}".repeat(60);
+      expect(readMapArea({ area: { bounds, name: long } })!.name).toBe(long);
+      for (const bad of [
+        {},
+        { area: null },
+        { area: { bounds: [0, 0, 1], name: null } },
+        { area: { bounds: [0, 0, 1, 91], name: null } },
+        { area: { bounds: [0, 0, 1, "1"], name: null } },
+        { area: { bounds, name: long + "x" } },
+        { area: { bounds, name: 7 } },
+      ]) {
+        expect(() => readMapArea(bad), JSON.stringify(bad)).toThrow("not an area");
+      }
     });
 
     it("never says it opened where there is no window to open", async () => {

@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentModActions, resetModActions, runModAction } from "../../lib/modActions";
-import type { ModUninstalled, NotesPlan } from "../../lib/modsTypes";
+import type { MapLeft, ModUninstalled, NotesPlan } from "../../lib/modsTypes";
 import {
   REMOVE_ALL_KEY,
   removeAllMods,
@@ -30,6 +30,7 @@ const gone = (id: string, extra: Partial<ModUninstalled> = {}): ModUninstalled =
   filesRemoved: true,
   giftsDeleted: null,
   mapDeleted: null,
+  mapLeft: null,
   prune: { tab: `mod:${id}`, foldPrefix: `mods.mod.${id}` },
   ...extra,
 });
@@ -95,7 +96,7 @@ describe("uninstalling one mod", () => {
 });
 
 describe("the sentence after Remove all", () => {
-  const none: RemoveAllResult = { removed: [], filesLeft: [], mapLeft: false, failed: [] };
+  const none: RemoveAllResult = { removed: [], filesLeft: [], mapLeft: null, failed: [] };
 
   it("counts the mods, and is not a warning when all went cleanly", () => {
     expect(removeAllNote({ ...none, removed: ["A"] })).toEqual({
@@ -126,10 +127,29 @@ describe("the sentence after Remove all", () => {
     });
   });
 
-  it("warns when some of the map is still here", () => {
-    const note = removeAllNote({ ...none, removed: ["A"], mapLeft: true });
-    expect(note.warning).toBe(true);
-    expect(note.text).toContain("couldn't delete all it kept of it");
+  it("warns when some of the map is still here, and names each file that isn't encrypted", () => {
+    const left = (some: Partial<MapLeft>) => {
+      const nothing: MapLeft = { kept: false, areas: [], strangers: [], listUnread: false };
+      const note = removeAllNote({ ...none, removed: ["A"], mapLeft: { ...nothing, ...some } });
+      expect(note.warning).toBe(true);
+      return note.text;
+    };
+    expect(left({ kept: true })).toBe(
+      "Removed 1 mod. PM stopped streaming the map, but couldn't delete all it kept of it. Settings, under Storage, has the rest.",
+    );
+    const drive = left({ areas: ["/media/a.mbtiles", "/media/b.mbtiles"] });
+    expect(drive).toContain("Settings, under Storage, has the rest.");
+    expect(drive).toContain("aren't encrypted: /media/a.mbtiles, /media/b.mbtiles.");
+    // A file that isn't PM's is on no list any more, so nothing is said to have it.
+    const stranger = left({ strangers: ["/maps/c.mbtiles"] });
+    expect(stranger).not.toContain("Storage");
+    expect(stranger).toContain("PM left what isn't the file it made: /maps/c.mbtiles.");
+    expect(stranger).toContain("A map area isn't encrypted");
+    // Nor is anything of a list PM couldn't read, and that goes with this.
+    expect(left({ listUnread: true })).toBe(
+      "Removed 1 mod. PM couldn't read all of its list of the areas you downloaded, so files that end in " +
+        '".mbtiles" may still be in folders you chose. They aren\'t encrypted.',
+    );
   });
 });
 
@@ -144,15 +164,17 @@ describe("Remove all", () => {
   });
 
   it("ends the map with them, and says so when some of it couldn't go", async () => {
+    const mapLeft = { kept: false, areas: ["/media/a.mbtiles"], strangers: [], listUnread: false };
     uninstallMod.mockImplementation(async (id) =>
-      gone(id, id === "atlas.world-map" ? { mapDeleted: false } : {}),
+      gone(id, id === "atlas.world-map" ? { mapDeleted: false, mapLeft } : {}),
     );
     const r = await removeAllMods([
-      { id: "acme.a", name: "A" },
       { id: "atlas.world-map", name: "World Map" },
+      { id: "acme.a", name: "A" },
     ]);
     expect(uninstallMod.mock.calls.map((c) => c[2])).toEqual([true, true]);
-    expect(r.ok && r.value.mapLeft).toBe(true);
+    expect(r.ok && r.value.mapLeft).toEqual(mapLeft);
+    expect(notes()[0]).toContain("/media/a.mbtiles");
     expect(notes()[0]).toMatch(/^warning: .*couldn't delete all it kept of it/);
   });
 
@@ -172,7 +194,7 @@ describe("Remove all", () => {
     expect(r.ok && r.value).toEqual({
       removed: ["B"],
       filesLeft: [],
-      mapLeft: false,
+      mapLeft: null,
       failed: [{ name: "A", error: "It was busy with something else. Try again in a moment." }],
     });
     expect(uninstallMod).toHaveBeenCalledTimes(1);

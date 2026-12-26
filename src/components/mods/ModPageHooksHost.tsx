@@ -26,6 +26,7 @@ import { MapDataWindow } from "../mapData/MapDataWindow";
 import { TaskEditor } from "../tasks/TaskEditor";
 import {
   ModPageHooksContext,
+  type AreaRequest,
   type ModPageHooks,
   type ModSource,
   type TaskEditorRequest,
@@ -35,7 +36,7 @@ import {
 type Editing = { task: Task } | { defaults: Partial<TaskInput> };
 
 /** How long a mod can't open the "Map data" window again after the person closed the one it had opened:
- *  a mod that reopens it at once would wear them down until they turn streaming on. */
+ *  a mod that reopens it at once would wear them down until they turn streaming on, or download. */
 export const REOPEN_AFTER_MS = 10_000;
 
 export function ModPageHooksHost({
@@ -84,19 +85,19 @@ export function ModPageHooksHost({
     setEditing(null);
   }, []);
 
-  // Asked for again while it is open, it stays as it is. The refs answer a second request in the same
-  // tick, as `busy` does above.
-  const [mapData, setMapData] = useState(false);
+  // Asked for again while it is open, it stays as it is, on another area too: a form must not change under
+  // the person's hand. The refs answer a second request in the same tick, as `busy` does above.
+  const [mapData, setMapData] = useState<{ area: AreaRequest | undefined } | null>(null);
   const mapDataFor = useRef<string | null>(null);
   const mapDataClosedAt = useRef(new Map<string, number>());
-  const openMapData = useCallback((from: ModSource): boolean => {
+  const openMapData = useCallback((from: ModSource, area: AreaRequest | undefined): boolean => {
     if (mapDataFor.current !== null) return true;
     // Beside another dialog it would open under that one, or take the keyboard from it.
     if (isAnyDialogOpen()) return false;
     const closedAt = mapDataClosedAt.current.get(from.modId);
     if (closedAt !== undefined && performance.now() - closedAt < REOPEN_AFTER_MS) return false;
     mapDataFor.current = from.modId;
-    setMapData(true);
+    setMapData({ area });
     return true;
   }, []);
   const closeMapData = useCallback(() => {
@@ -104,7 +105,7 @@ export function ModPageHooksHost({
       mapDataClosedAt.current.set(mapDataFor.current, performance.now());
     }
     mapDataFor.current = null;
-    setMapData(false);
+    setMapData(null);
   }, []);
 
   const hooks = useMemo<ModPageHooks>(
@@ -121,7 +122,7 @@ export function ModPageHooksHost({
         defaults={editing && "defaults" in editing ? editing.defaults : undefined}
         onClose={close}
       />
-      {mapData && <MapDataWindow onClose={closeMapData} />}
+      {mapData && <MapDataWindow area={mapData.area} onClose={closeMapData} />}
     </ModPageHooksContext.Provider>
   );
 }

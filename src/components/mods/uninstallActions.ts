@@ -15,9 +15,9 @@
 import { uninstallMod, uninstallNotesPlan } from "../../lib/ipc";
 import { addModNote, runModAction, type ModActionResult } from "../../lib/modActions";
 import { pruneAfterUninstall } from "../../lib/modFolds";
-import { failureText, type ModUninstalled } from "../../lib/modsTypes";
+import { failureText, type MapLeft, type ModUninstalled } from "../../lib/modsTypes";
 import { modText, quoteName } from "./modText";
-import { MAP_LEFT, plural, uninstallNote } from "./uninstallNote";
+import { mapLeftWords, plural, uninstallNote } from "./uninstallNote";
 
 /** The busy/error key of "Remove all mods". */
 export const REMOVE_ALL_KEY = "mods:remove-all";
@@ -57,8 +57,8 @@ export interface RemoveAllResult {
   removed: string[];
   /** Mods whose files PM couldn't all delete: they are gone, and PM clears the rest out later. */
   filesLeft: string[];
-  /** PM couldn't delete all it kept of the map. */
-  mapLeft: boolean;
+  /** What had to stay of the map; null when nothing did. */
+  mapLeft: MapLeft | null;
   /** A mod that stayed, and why. */
   failed: { name: string; error: string }[];
 }
@@ -88,10 +88,10 @@ export function removeAllNote(r: RemoveAllResult): { warning: boolean; text: str
       `PM couldn't delete all the files of ${r.filesLeft.map(quoteName).join(", ")}, and will clear them out itself later.`,
     );
   }
-  if (r.mapLeft) parts.push(MAP_LEFT);
+  if (r.mapLeft) parts.push(mapLeftWords(r.mapLeft));
   if (parts.length === 0) parts.push("There were no mods to remove.");
   return {
-    warning: r.failed.length > 0 || r.filesLeft.length > 0 || r.mapLeft,
+    warning: r.failed.length > 0 || r.filesLeft.length > 0 || r.mapLeft !== null,
     text: parts.join(" "),
   };
 }
@@ -108,7 +108,7 @@ export function removeAllMods(
     "Removing all mods",
     "PM couldn't remove the mods.",
     async () => {
-      const result: RemoveAllResult = { removed: [], filesLeft: [], mapLeft: false, failed: [] };
+      const result: RemoveAllResult = { removed: [], filesLeft: [], mapLeft: null, failed: [] };
       for (const m of mods) {
         const name = modText(m.name) || m.id;
         // The Pinboard's board and notes are the person's own words: "Remove all" does not make the
@@ -123,7 +123,8 @@ export function removeAllMods(
         if (r.ok) {
           result.removed.push(name);
           if (!r.value.filesRemoved) result.filesLeft.push(name);
-          if (r.value.mapDeleted === false) result.mapLeft = true;
+          // Only the last mod that draws the map ends it, so there is one answer at most.
+          result.mapLeft = r.value.mapLeft ?? result.mapLeft;
         } else {
           result.failed.push({
             name,

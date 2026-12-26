@@ -13,7 +13,9 @@
 //!
 //! **A request** goes through the fetch core a mod's `net.fetch` uses (`mods::netfetch`): https to this
 //! exact host, looked up and screened each time, pinned, no proxy, and here no redirect at all. At most
-//! [`AT_ONCE`] are on the wire; the rest wait their turn, they are not refused.
+//! [`AT_ONCE`] squares that someone looks at are on the wire; the rest wait their turn, they are not
+//! refused. The squares of an area ([`Source::square_of`]) don't share those turns: the download counts
+//! its own (`download`).
 //!
 //! **Nothing here is logged**, and a failure is one of [`FetchError`]'s bare words: which square failed
 //! is where someone looked.
@@ -90,6 +92,62 @@ pub struct Arrived {
     pub data: Vec<u8>,
 }
 
+/// Why nothing came: the site couldn't be reached, or it answered with something that is no use. A person
+/// who waits for an area is told which; a mod that asks for a square is told the error in it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    NoAnswer(FetchError),
+    BadAnswer(FetchError),
+}
+
+impl Fault {
+    /// The site has no such thing any more, or what it sent isn't one.
+    const NO_USE: Self = Self::BadAnswer(FetchError::Unavailable);
+
+    fn of(e: FetchError) -> Self {
+        match e {
+            FetchError::NotPublic
+            | FetchError::Unresolved
+            | FetchError::Unavailable
+            | FetchError::Timeout => Self::NoAnswer(e),
+            FetchError::BadUrl
+            | FetchError::BadRequest
+            | FetchError::TooManyRedirects
+            | FetchError::BadRedirect
+            | FetchError::TooLarge => Self::BadAnswer(e),
+        }
+    }
+
+    fn error(self) -> FetchError {
+        match self {
+            Self::NoAnswer(e) | Self::BadAnswer(e) => e,
+        }
+    }
+}
+
+/// A square that didn't come.
+#[derive(Clone, Copy)]
+pub struct Missed {
+    pub fault: Fault,
+    /// How many bytes the try brought all the same: the site's terms count those too. The most a square may
+    /// be, where that isn't known.
+    pub brought: u64,
+}
+
+impl Missed {
+    fn of(e: FetchError) -> Self {
+        let brought = match e {
+            // Nobody was asked.
+            FetchError::NotPublic | FetchError::Unresolved | FetchError::BadUrl => 0,
+            _ => MAX_PACKED as u64,
+        };
+        Self {
+            fault: Fault::of(e),
+            brought,
+        }
+    }
+}
+
 /// The site as this run knows it.
 pub struct Source<F> {
     net: F,
@@ -101,7 +159,7 @@ pub struct Source<F> {
 
 /// The current build's name, or why there is none.
 struct Sheet {
-    build: Result<String, FetchError>,
+    build: Result<String, Fault>,
     /// When the description was last asked for, whatever came of it.
     asked_at: Option<Instant>,
     /// When to ask again; `None` for now.
@@ -153,7 +211,7 @@ impl<F: HopFetcher> Source<F> {
             net,
             wire: Semaphore::new(AT_ONCE),
             sheet: tokio::sync::Mutex::new(Sheet {
-                build: Err(FetchError::Unavailable),
+                build: Err(Fault::NoAnswer(FetchError::Unavailable)),
                 asked_at: None,
                 next: None,
             }),
@@ -192,25 +250,43 @@ impl<F: HopFetcher> Source<F> {
             .acquire()
             .await
             .map_err(|_| FetchError::Unavailable)?;
-        let build = self.build().await?;
+        let build = self.build().await.map_err(Fault::error)?;
+        let got = self.square_of(&build, at).await;
+        got.map_err(|missed| missed.fault.error())
+    }
+
+    /// The build to download an area from, one for all the squares of a part so that they fit together. The
+    /// site is asked for its word each time: a person pressed a button for this, and the last build may be
+    /// gone.
+    pub async fn build_for_a_part(&self) -> Result<String, Fault> {
+        self.sheet.lock().await.next = None;
+        self.build().await
+    }
+
+    /// Fetch one square of `build`, now. What comes back unpacks and looks like map data, or is empty.
+    /// Dropping this stops the request.
+    pub async fn square_of(&self, build: &str, at: Square) -> Result<Arrived, Missed> {
         let (z, x, y) = at.numbers();
         let path = format!("/planet/{build}/{z}/{x}/{y}.pbf");
-        match self.get(&path, MAX_PACKED).await? {
-            (200 | 204, mut packed) => {
-                let data = unpack(&packed)?;
+        let (status, mut packed) = self.get(&path, MAX_PACKED).await.map_err(Missed::of)?;
+        let brought = packed.len() as u64;
+        let missed = |fault| Missed { fault, brought };
+        match status {
+            200 | 204 => {
+                let data = unpack(&packed).map_err(|e| missed(Fault::BadAnswer(e)))?;
                 if !is_map_data(&data) {
-                    return Err(FetchError::Unavailable);
+                    return Err(missed(Fault::NO_USE));
                 }
                 if data.is_empty() {
                     packed.clear();
                 }
                 Ok(Arrived { packed, data })
             }
-            (404 | 410, _) => {
-                self.doubt(&build).await;
-                Err(FetchError::Unavailable)
+            404 | 410 => {
+                self.doubt(build).await;
+                Err(missed(Fault::NO_USE))
             }
-            _ => Err(FetchError::Unavailable),
+            _ => Err(missed(Fault::NO_USE)),
         }
     }
 
@@ -232,7 +308,7 @@ impl<F: HopFetcher> Source<F> {
     }
 
     /// The build the site serves now: the one known, or the site's word for it when that is due.
-    async fn build(&self) -> Result<String, FetchError> {
+    async fn build(&self) -> Result<String, Fault> {
         let mut sheet = self.sheet.lock().await;
         if sheet.next.is_none_or(|next| next <= Instant::now()) {
             let read = self.read_sheet().await;
@@ -255,22 +331,21 @@ impl<F: HopFetcher> Source<F> {
         sheet.build.clone()
     }
 
-    async fn read_sheet(&self) -> Result<String, FetchError> {
-        let (status, body) = self.get(SHEET, MAX_SHEET).await?;
+    async fn read_sheet(&self) -> Result<String, Fault> {
+        let (status, body) = self.get(SHEET, MAX_SHEET).await.map_err(Fault::of)?;
         if status != 200 {
-            return Err(FetchError::Unavailable);
+            return Err(Fault::NO_USE);
         }
-        let text = unpack(&body)?;
-        let sheet: SheetJson =
-            serde_json::from_slice(&text).map_err(|_| FetchError::Unavailable)?;
+        let text = unpack(&body).map_err(Fault::BadAnswer)?;
+        let sheet: SheetJson = serde_json::from_slice(&text).map_err(|_| Fault::NO_USE)?;
         if sheet.scheme.is_some_and(|s| s != "xyz") {
-            return Err(FetchError::Unavailable);
+            return Err(Fault::NO_USE);
         }
         let build = sheet
             .tiles
             .iter()
             .find_map(|address| build_in(address))
-            .ok_or(FetchError::Unavailable)?
+            .ok_or(Fault::NO_USE)?
             .to_owned();
         let said = sheet.attribution.as_deref().and_then(credit_text);
         let text = said.unwrap_or_else(|| CREDIT.to_owned());

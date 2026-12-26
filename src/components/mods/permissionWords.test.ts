@@ -8,6 +8,7 @@
 // say something nothing can do. The list is read from the backend's table.
 
 import { describe, expect, it } from "vitest";
+import mapCallsRs from "../../../src-tauri/src/mods/api/map_calls.rs?raw";
 import permissionsRs from "../../../src-tauri/src/mods/api/permissions.rs?raw";
 import packageRs from "../../../src-tauri/src/mods/package.rs?raw";
 import { LRI, RLO } from "./modFixtures";
@@ -64,8 +65,18 @@ describe("permissionWords", () => {
     expect(may).toEqual(["storage", "ui.tab", "map.tiles"]);
     // Everything else is one line, an id that is a property of every object included.
     const noted = PERMISSION_IDS.filter((id) => permissionNote(id) !== null);
-    expect(noted).toEqual(["people.places"]);
+    expect(noted).toEqual(["map.tiles", "people.places"]);
     expect(permissionNote("constructor")).toBeNull();
+  });
+
+  it("says under map.tiles what a mod is told of the person's areas, and what it never is", () => {
+    expect(permissionNote("map.tiles")).toBe(
+      "It also sees which areas of the map you downloaded and what they are called, but not where you keep them.",
+    );
+    // What `map.status` says of an area: its name, and no folder.
+    const told = /fn area\(area: &AreaView\) -> Value \{([\s\S]*?)\n\}/.exec(mapCallsRs)?.[1] ?? "";
+    const fields = [...told.matchAll(/"(\w+)":/g)].map((m) => m[1]);
+    expect(fields).toEqual(["id", "name", "bounds", "maxZoom", "state", "bytes"]);
   });
 
   it("names each class, and says nothing for one it doesn't know", () => {

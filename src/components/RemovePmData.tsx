@@ -107,7 +107,7 @@ const ITEMS: Item[] = [
     key: "vaultAndDb",
     label: "Vault & database",
     detail:
-      "Every document, note, chat and project — plus everything stored in the database: which cloud accounts and folders you've connected, your model choices, and your preferences. This is your Markdown vault and its encrypted store.",
+      "Every document, note, chat and project — plus everything stored in the database: which cloud accounts and folders you've connected, your model choices, and your preferences. This is your Markdown vault and its encrypted store. Any map areas you downloaded go too, wherever you keep them.",
     consequence:
       "Permanent. Everything you've put into PM — and every connection and setting — is gone unless you have a backup.",
     danger: true,

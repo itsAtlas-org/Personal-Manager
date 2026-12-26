@@ -146,6 +146,10 @@ import type {
   LocalRecommendations,
   LocalRescanCadence,
   LocalServedModel,
+  MapAreaBounds,
+  MapAreaPlace,
+  MapAreaSize,
+  MapAreaZoom,
   MapDataInfo,
   LocalTestResult,
   LocalTestSnapshot,
@@ -2698,15 +2702,50 @@ export const changeOpenAnywhereKey = () => invoke<void>("change_open_anywhere_ke
  *  lock screen: what is taken is gone. */
 export const takeOpenRequest = () => invoke<string | null>("take_open_request");
 
-/** The map PM can show (#1269): whether it streams, and what is kept of it on this computer. */
+/** The map PM can show (#1269): whether it streams, the areas the person downloaded, and what else is kept
+ *  of it on this computer. */
 export const getMapData = () => invoke<MapDataInfo>("get_map_data");
 
 /** Turn streaming the map on or off. A refusal to turn it off means only that it couldn't be saved: it is
  *  off, so ask `getMapData` again. */
 export const setMapStreaming = (on: boolean) => invoke<MapDataInfo>("set_map_streaming", { on });
 
-/** Delete the parts of the map PM kept on this computer. */
+/** Delete the parts of the map PM kept on this computer. The areas stay. */
 export const clearMapData = () => invoke<MapDataInfo>("clear_map_data");
+
+/** What downloading an area would come to, for each way to do it, the nearest first. Asks nobody. */
+export const sizeMapArea = (bounds: MapAreaBounds) =>
+  invoke<MapAreaSize[]>("size_map_area", { bounds });
+
+/** Have the person choose a folder for map areas in the system's own window. Resolves the folder, to be
+ *  shown, or null when they chose none; PM keeps it itself for {@link downloadMapArea}. */
+export const chooseMapFolder = () => invoke<string | null>("choose_map_folder");
+
+/** Download the first part of an area. Only ever from the person's own press on Download. `elsewhere` keeps
+ *  it in the folder they chose last, and PM's own otherwise. Resolves once it has begun. */
+export const downloadMapArea = (
+  name: string,
+  bounds: MapAreaBounds,
+  maxZoom: MapAreaZoom,
+  elsewhere: boolean,
+) => invoke<MapDataInfo>("download_map_area", { name, bounds, maxZoom, elsewhere });
+
+/** Download the next part of an area that isn't whole: another press. */
+export const downloadNextMapPart = (id: string) =>
+  invoke<MapDataInfo>("download_next_map_part", { id });
+
+/** Stop the download that is going on. What came of it stays. */
+export const stopMapDownload = () => invoke<MapDataInfo>("stop_map_download");
+
+/** Keep an area in PM's own folder after all, not in the one the person chose for it. `shown` as for
+ *  {@link deleteMapArea}. Asks nobody. */
+export const keepMapAreaHere = (id: string, shown: MapAreaPlace) =>
+  invoke<MapDataInfo>("keep_map_area_here", { id, shown });
+
+/** Delete an area and its file. `shown` is the `place` the person was told of: when it stands otherwise by
+ *  then, nothing is deleted, and the refusal says how it does. */
+export const deleteMapArea = (id: string, shown: MapAreaPlace) =>
+  invoke<MapDataInfo>("delete_map_area", { id, shown });
 
 /** Subscribe to `open-anywhere://pending`: something is waiting for {@link takeOpenRequest}. */
 export const onOpenRequested = (handler: () => void): Promise<UnlistenFn> =>

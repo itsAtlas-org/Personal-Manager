@@ -509,6 +509,39 @@ fn erase_the_copy(data_dir: &Path, vault_goes: bool, keys_go: bool, report: &mut
     name_what_is_kept(data_dir, keys_go, report);
 }
 
+/// What there still is of the map: each area by its own path, since it can be on a drive that isn't there now
+/// and its file is no secret to whoever opens it.
+fn name_the_map_left(data_dir: &Path, left: &crate::map_data::Left, report: &mut WipeReport) {
+    if left.kept {
+        report.leave_behind(
+            data_dir.join(crate::map_data::cache::FOLDER).display(),
+            "PM could not delete all the parts of the map it kept here. They are encrypted",
+        );
+    }
+    for area in &left.areas {
+        report.leave_behind(
+            area.display(),
+            "a map area you downloaded, or the beginning of one, which PM could not reach or delete. It isn't \
+             encrypted, so delete it yourself when you can",
+        );
+    }
+    for stranger in &left.strangers {
+        report.leave_behind(
+            stranger.display(),
+            "this is where PM kept a map area you downloaded, but the file there now isn't the one PM made, \
+             so PM left it. A map area isn't encrypted, so if you moved yours, delete it yourself",
+        );
+    }
+    if left.list_unread {
+        // As the window and the uninstall say it (`areaWords.ts`).
+        report.leave_behind(
+            "Map areas in folders you chose",
+            "PM couldn't read all of its list of the areas you downloaded, so files that end in \".mbtiles\" may \
+             still be in folders you chose. They aren't encrypted",
+        );
+    }
+}
+
 /// The old vaults and copies of one that PM keeps in `folder`, and what is lost for them if PM's saved
 /// keys go too.
 fn name_what_is_kept(folder: &Path, keys_go: bool, report: &mut WipeReport) {
@@ -1492,22 +1525,39 @@ pub async fn wipe_pm_data(
             ));
         }
 
-        // The DB file is confirmed gone; now the rest of the vault artifacts. No mod is served and
+        // The DB file is confirmed gone. The parts of the map PM kept and the areas the person downloaded say
+        // where somebody looked, so they go too, the areas in folders of their own as well. The switch goes
+        // back to off, and a download that is going on stops first. On a thread of its own, since such a
+        // folder can take its time, and so before the guard below, which no `.await` may meet.
+        let on_map = app.clone();
+        let forgotten = tauri::async_runtime::spawn_blocking(move || {
+            let map = on_map.state::<crate::map_data::Map>();
+            let on_disk = map.kept_bytes() + map.area_bytes();
+            let left = map.forget();
+            let freed = on_disk.saturating_sub(map.kept_bytes() + map.area_bytes());
+            (left, freed)
+        });
+        match forgotten.await {
+            Ok((left, freed)) => {
+                report.freed_bytes += freed;
+                name_the_map_left(&data_dir, &left, &mut report);
+                // Nothing here remembers them after this, so they were named first.
+                let _ = app.state::<crate::map_data::Map>().forget_the_list();
+            }
+            Err(_) => report.leave_behind(
+                data_dir.join(crate::map_data::cache::FOLDER).display(),
+                "PM could not delete the map it kept here, or the areas you downloaded, wherever you keep them. \
+                 The areas aren't encrypted",
+            ),
+        }
+
+        // Now the rest of the vault artifacts. No mod is served and
         // no install or sweep runs while their folders go (an install caught mid-way fails its
         // commit on the closed store and rolls itself back first). Dropped at the end of this
         // block, before the keychain step's first `.await`.
         let _mods = crate::mods::ledger::quiesce(&app);
         report.freed_bytes += remove_vault_artifacts(&resolved, &data_dir);
         report.freed_bytes += remove_restore_staging(&data_dir);
-        // The parts of the map PM kept, which say where somebody looked. The switch goes back to off.
-        let map = app.state::<crate::map_data::Map>();
-        report.freed_bytes += map.kept_bytes();
-        if map.forget().is_err() {
-            report.leave_behind(
-                data_dir.join(crate::map_data::cache::FOLDER).display(),
-                "PM could not delete all the parts of the map it kept here. They are encrypted",
-            );
-        }
         let stays = matches!(&pointed_verdict, Some((PointedVaultVerdict::Leave(_), _)));
         erase_the_copy(&data_dir, !stays, selection.keychain, &mut report);
         // `delete_vault_artifacts` spares `vault.lock` for its boot-recovery callers, and the wipe
@@ -2673,6 +2723,34 @@ mod tests {
             .unwrap()..body.find("--- 3. Keychain secrets").unwrap()];
         let forgotten = class.find("map.forget()").unwrap();
         assert!(class.find("remove_db_files_retrying(").unwrap() < forgotten);
+        // What stays is named before the list that says where it is goes.
+        let named = class.find("name_the_map_left(").unwrap();
+        assert!(forgotten < named && named < class.find(".forget_the_list()").unwrap());
+        // It can wait for a drive, so on none of the runtime's own threads.
+        let begun = class.find("spawn_blocking(").unwrap();
+        assert!(begun < forgotten && forgotten < class.find("forgotten.await").unwrap());
+    }
+
+    #[test]
+    fn a_map_area_that_stays_is_named_by_its_own_path() {
+        let mut report = WipeReport::default();
+        let left = crate::map_data::Left {
+            kept: false,
+            areas: vec!["drive/a.mbtiles".into()],
+            strangers: vec!["maps/b.mbtiles".into()],
+            list_unread: true,
+        };
+        name_the_map_left(Path::new("pm"), &left, &mut report);
+        let said: Vec<_> = report
+            .could_not_remove
+            .iter()
+            .map(|left| (left.path.as_str(), left.reason.contains("n't encrypted")))
+            .collect();
+        let unread = ("Map areas in folders you chose", true);
+        assert_eq!(
+            said,
+            [("drive/a.mbtiles", true), ("maps/b.mbtiles", true), unread]
+        );
     }
 
     /// An export that finished after the erase would leave a copy of what was removed.

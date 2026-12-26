@@ -11,6 +11,16 @@
 
 import { createContext } from "react";
 
+import { isMapBounds } from "../../kit/mapData";
+import type { MapAreaBounds } from "../../lib/types";
+
+/** An area of the map as a mod showed it, to fill in the "Map data" window's form with. */
+export interface AreaRequest {
+  bounds: MapAreaBounds;
+  /** What the mod called it, made plain and short by the backend. */
+  name: string | null;
+}
+
 /** The mod a call came from, as PM's own record has it (never anything the frame said). */
 export interface ModSource {
   modId: string;
@@ -53,11 +63,11 @@ export interface ModPageHooks {
    *  open (one at a time): the frame is then told it is asking too fast. The provider (the app's
    *  root, beside the reader) draws it; the call does not wait for the editor to close. */
   openTaskEditor?: (from: ModSource, request: TaskEditorRequest) => boolean;
-  /** Open PM's own "Map data" window for `from`, or leave it open. Returns false while another of PM's
-   *  dialogs is open, and for a while after the person closed the window this mod had opened: the frame
-   *  is then told it is asking too fast. What `ui.openMapData` was asked to open it on is not passed
-   *  yet: there is one section, and it is the same wherever the map is. */
-  openMapData?: (from: ModSource) => boolean;
+  /** Open PM's own "Map data" window for `from`, on `area` if the mod gave one, or leave it open as it is.
+   *  Returns false while another of PM's dialogs is open, and for a while after the person closed the
+   *  window this mod had opened: the frame is then told it is asking too fast. An area only fills in the
+   *  window's form: downloading it is the person's own press there. */
+  openMapData?: (from: ModSource, area: AreaRequest | undefined) => boolean;
   /** Take the person to where the document engine is set up (the Documents tab). The frame offers it
    *  as "Set it up" after a call answered `MOD-5007`; PM provisions nothing for a mod. */
   openEngineSetup?: () => void;
@@ -96,6 +106,26 @@ export function readNotice(args: unknown): Notice {
 
 const isNullableText = (v: unknown, max: number): v is string | null =>
   v === null || (typeof v === "string" && v.length > 0 && v.length <= max);
+
+/** The most characters an area's name carries (the backend's `areas::NAME_MAX_CHARS`). */
+const AREA_NAME_MAX_CHARS = 60;
+
+/** The backend's `ui.openMapData` arguments, read as untrusted: the area to open the window on, or
+ *  undefined for the window as it is. */
+export function readMapArea(args: unknown): AreaRequest | undefined {
+  if (args === null || args === undefined) return undefined;
+  const area = ((args as Record<string, unknown>).area ?? {}) as Record<string, unknown>;
+  const name = area.name ?? null;
+  if (
+    !isMapBounds(area.bounds) ||
+    // In code points, as the backend counts them.
+    !isNullableText(name, AREA_NAME_MAX_CHARS * 2) ||
+    (name !== null && [...name].length > AREA_NAME_MAX_CHARS)
+  ) {
+    throw new Error("ui.openMapData: not an area");
+  }
+  return { bounds: area.bounds, name };
+}
 
 /** The backend's `ui.openTaskEditor` arguments, read as untrusted. */
 export function readTaskEditorRequest(args: unknown): TaskEditorRequest {

@@ -415,6 +415,7 @@ describe("uninstalling from a row", () => {
     filesRemoved: true,
     giftsDeleted: null,
     mapDeleted: null,
+    mapLeft: null,
     prune: { tab: "mod:acme.tool", foldPrefix: "mods.mod.acme.tool" },
   };
 
