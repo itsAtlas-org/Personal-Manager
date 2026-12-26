@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.249.1-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Under-the-hood tidying: routine updates to two of the building blocks underneath PM. The part that reads and writes zip files, used for your exports and for mods, turns away a mod file with a broken name in it a step earlier, and the part that talks to the desktop on Linux moves to its current version. Nothing changes in how you use PM.",
+    ],
+  },
+  {
     version: "3.249.0-alpha",
     date: "2026-12-26",
     highlights: [
