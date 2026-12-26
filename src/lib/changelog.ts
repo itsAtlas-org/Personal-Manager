@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.257.1-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "On a Pinboard timeline linked to a project, renaming a milestone no longer puts its old date back if you have since moved it on the Calendar, and changing the date no longer brings back an old name. The card also catches up as soon as a milestone changes elsewhere. That is Pinboard 1.0.7.",
+    ],
+  },
+  {
     version: "3.257.0-alpha",
     date: "2026-12-26",
     highlights: [
