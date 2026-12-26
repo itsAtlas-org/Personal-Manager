@@ -642,3 +642,38 @@ describe("who made the task (PR C, K5)", () => {
     expect(screen.queryByText(/^Made by/)).toBeNull();
   });
 });
+
+describe("a title brought from the palette", () => {
+  const enter = (more: object = {}) =>
+    fireEvent.keyDown(screen.getByDisplayValue("Buy milk"), { key: "Enter", ...more });
+
+  it("isn't saved by an Enter pressed at once, nor by a repeated one", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    render(<TaskEditor open defaults={{ title: "Buy milk" }} guardEnter onClose={() => {}} />);
+    enter();
+    now.mockReturnValue(1400);
+    enter({ repeat: true });
+    expect(mocked.addTask).not.toHaveBeenCalled();
+    enter();
+    await waitFor(() => expect(mocked.addTask).toHaveBeenCalledTimes(1));
+    now.mockRestore();
+  });
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "isn't saved by the Enter that ends composed text (%o)",
+    async (composing) => {
+      render(<TaskEditor open defaults={{ title: "Buy milk" }} onClose={() => {}} />);
+      enter(composing);
+      await new Promise((done) => setTimeout(done, 20));
+      expect(mocked.addTask).not.toHaveBeenCalled();
+      enter();
+      await waitFor(() => expect(mocked.addTask).toHaveBeenCalledTimes(1));
+    },
+  );
+
+  it("saves at once when opened any other way", async () => {
+    render(<TaskEditor open defaults={{ title: "Buy milk" }} onClose={() => {}} />);
+    enter();
+    await waitFor(() => expect(mocked.addTask).toHaveBeenCalledTimes(1));
+  });
+});

@@ -33,6 +33,7 @@ import {
   updateTask,
 } from "../../lib/ipc";
 import { madeByText } from "../../kit/lib/madeBy";
+import { useEarlyEnter } from "../../lib/earlyEnter";
 import { useRememberedFold } from "../../lib/foldPrefs";
 import { formatDateOnly } from "../../lib/format";
 import { runMutation } from "../../lib/runMutation";
@@ -98,6 +99,8 @@ export interface TaskEditorProps {
   onSaved?: (id: number) => void;
   /** After the task was deleted. */
   onDeleted?: () => void;
+  /** The title came from the palette: an Enter at once doesn't save it (`useEarlyEnter`). */
+  guardEnter?: boolean;
 }
 
 export function TaskEditor(props: TaskEditorProps) {
@@ -131,7 +134,9 @@ function TaskEditorBody({
   onClose,
   onSaved,
   onDeleted,
+  guardEnter = false,
 }: TaskEditorProps) {
+  const tooSoon = useEarlyEnter(guardEnter);
   // Seeded once per mount: the body is keyed by task id and remounted on every opening.
   const [initial] = useState(() =>
     task
@@ -472,7 +477,12 @@ function TaskEditorBody({
               onChange={(e) => setTitle(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
+                  // The Enter that ends composed text (Chinese, Japanese) saves nothing; WebKit sends it
+                  // after the composition, as key code 229.
+                  if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
                   e.preventDefault();
+                  // Nor again on a held key's repeats.
+                  if (e.repeat || tooSoon()) return;
                   void save();
                 }
               }}

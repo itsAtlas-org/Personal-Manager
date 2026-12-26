@@ -9,6 +9,13 @@ import {
   searchCalendarEvents,
   searchPeople,
 } from "../lib/ipc";
+import {
+  loadCalendarWritable,
+  matchActions,
+  NOTHING_KNOWN,
+  type ActionHost,
+  type ActionState,
+} from "../lib/actions";
 import { readHidden } from "../lib/calendarPrefs";
 import { formatEventWhen } from "../lib/format";
 import { secondaryLine } from "../lib/people";
@@ -40,9 +47,11 @@ interface Props {
   onOpenAnywhereSettings?: () => void;
   /** Open the document editor on a new document. */
   onNewDocument?: () => void;
+  /** What the "Do" rows can do (`lib/actions`), beside New document above. */
+  actions?: Omit<ActionHost, "newDocument">;
 }
 
-type ItemKind = "project" | "person" | "file" | "conversation" | "event" | "goto";
+type ItemKind = "project" | "person" | "file" | "conversation" | "event" | "goto" | "do";
 
 interface PaletteItem {
   id: string;
@@ -63,6 +72,7 @@ const KIND_HEADING: Record<ItemKind, string> = {
   conversation: "Conversations",
   event: "Events",
   goto: "Go to",
+  do: "Do",
 };
 
 const KIND_BADGE: Record<ItemKind, string> = {
@@ -72,9 +82,11 @@ const KIND_BADGE: Record<ItemKind, string> = {
   conversation: "Chat",
   event: "Event",
   goto: "Go to",
+  do: "Do",
 };
 
-/** Display/grouping order — entities first (spec §4), navigation last. */
+/** Display/grouping order — entities first (spec §4), then navigation. The "Do" group is not in it:
+ *  it goes before them all or after them all, by how it was asked for. */
 const KIND_ORDER: ItemKind[] = ["project", "person", "file", "conversation", "event", "goto"];
 
 /** The shortest query that searches the calendar: one letter would match most of it. */
@@ -125,6 +137,7 @@ export function CommandPalette({
   onOpenAppleAccounts,
   onOpenAnywhereSettings,
   onNewDocument,
+  actions,
 }: Props) {
   const { showPower } = useDepth();
   // The tabs to offer under "Go to": the sidebar's, in its order, then any the user hid there —
@@ -150,6 +163,8 @@ export function CommandPalette({
     q: "",
     rows: [],
   });
+  // What the actions' availability depends on, as it is learned.
+  const [actionState, setActionState] = useState<ActionState>(NOTHING_KNOWN);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   // Keep the latest navigation callbacks in a ref so the searchable index isn't
@@ -179,12 +194,26 @@ export function CommandPalette({
     onOpenAnywhereSettings,
     onNewDocument,
   };
+  const actionHost: ActionHost = { ...actions, newDocument: onNewDocument };
   const q = normalizeQuery(query);
   // People are searched by the user's own words: `normalizeQuery` drops every "@" (the chat's pin
   // syntax, meaningless here), which would turn "ada@example.com" into a string no address holds.
   // One character is enough (a one-character CJK family name is a whole word); the backend caps
   // the answer at six.
   const pq = query.trim().toLowerCase();
+
+  // Whether an event can be added, read once on open.
+  const canAddEvent = !!actions?.addEvent;
+  useEffect(() => {
+    if (!canAddEvent) return;
+    let cancelled = false;
+    void loadCalendarWritable().then((calendarWritable) => {
+      if (!cancelled) setActionState((s) => ({ ...s, calendarWritable }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [canAddEvent]);
 
   // Search the calendar once typing pauses. Only the latest query's answer lands (an older one is
   // cancelled), and a failed search just shows no events: the rest of the palette still works. A
@@ -336,18 +365,6 @@ export function CommandPalette({
           cbRef.current.onClose();
         },
       },
-      {
-        id: "goto:new-document",
-        kind: "goto",
-        label: "New document",
-        sublabel: "Write in PM",
-        searchOnly: true,
-        search: "new document write create note text editor",
-        activate: () => {
-          cbRef.current.onClose();
-          cbRef.current.onNewDocument?.();
-        },
-      },
     ];
 
     return [...projectItems, ...fileItems, ...convItems, ...gotoItems];
@@ -406,17 +423,32 @@ export function CommandPalette({
     }));
   }, [peopleHits, pq]);
 
+  // The things to do that the query asks for. Matched on what was typed, not on `q`: what follows
+  // an action's name goes into its form, capitals, "@" and all. Cheap enough for every render.
+  const asked = matchActions(query, actionState, actionHost);
+  const actionItems: PaletteItem[] = asked.matches.map(({ action, text }) => ({
+    id: `do:${action.id}`,
+    kind: "do",
+    label: text ? `${action.name}: "${text}"` : action.name,
+    search: "",
+    activate: () => {
+      // Closed first: the action may open a dialog of its own.
+      onClose();
+      action.run(actionHost, text);
+    },
+  }));
+
   // Filter + rank against the query, then regroup in display order. With a query,
   // each group is ordered by match score (best first); empty query keeps the
   // natural order so the palette doubles as a browse-everything list.
-  const { groups, flat } = useMemo(() => {
+  const named = useMemo(() => {
     const scored = items
       .filter((item) => q !== "" || !item.searchOnly)
       .map((item) => ({ item, score: q ? fuzzyScore(q, item.search) : 0 }))
       .filter((s): s is { item: PaletteItem; score: number } => s.score !== null);
     if (q) scored.sort((a, b) => b.score - a.score);
 
-    const groups = KIND_ORDER.map((kind) => ({
+    return KIND_ORDER.map((kind) => ({
       kind,
       items:
         kind === "event"
@@ -425,9 +457,13 @@ export function CommandPalette({
             ? personItems
             : scored.filter((s) => s.item.kind === kind).map((s) => s.item),
     })).filter((g) => g.items.length > 0);
-
-    return { groups, flat: groups.flatMap((g) => g.items) };
   }, [items, eventItems, personItems, q]);
+
+  const doGroup = { kind: "do" as const, items: actionItems };
+  const groups = (asked.leading ? [doGroup, ...named] : [...named, doGroup]).filter(
+    (g) => g.items.length > 0,
+  );
+  const flat = groups.flatMap((g) => g.items);
 
   // The highlight follows the row it's on, not a position: when the lists or the calendar's hits land
   // and rows move, the arrowed row stays highlighted (an index used to snap back to the top, under a
@@ -450,6 +486,9 @@ export function CommandPalette({
       e.preventDefault();
       setActiveId(flat[Math.max(active - 1, 0)]?.id ?? null);
     } else if (e.key === "Enter") {
+      // The Enter that ends composed text (Chinese, Japanese) picks no row; WebKit sends it after
+      // the composition, as key code 229.
+      if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
       e.preventDefault();
       flat[active]?.activate();
     }
@@ -460,6 +499,7 @@ export function CommandPalette({
   }
 
   let flatIndex = -1;
+  const showHint = query.trim() === "" && !!actions?.addTask;
 
   return (
     // The dialog SHELL is `Modal` — scrim, `role="dialog"`, `aria-modal`, Escape from any focus
@@ -494,6 +534,7 @@ export function CommandPalette({
         aria-expanded={flat.length > 0}
         aria-controls="pm-cmdk-listbox"
         aria-autocomplete="list"
+        aria-describedby={showHint ? "pm-cmdk-hint" : undefined}
         aria-activedescendant={flat.length > 0 ? `pm-cmdk-opt-${active}` : undefined}
         placeholder="Jump to a project, file, conversation, event, person…"
         className="w-full border-b border-border bg-transparent px-4 py-3 text-sm text-ink placeholder:text-ink4 focus:outline-none"
@@ -551,6 +592,14 @@ export function CommandPalette({
           ))
         )}
       </div>
+
+      {/* Nothing typed offers no "Do" rows, only the word that there are some. Outside the list,
+          which holds options alone. */}
+      {showHint && (
+        <p id="pm-cmdk-hint" className="px-4 pb-2 pt-1 text-xs text-ink4">
+          Type “add a task” to do things from here
+        </p>
+      )}
 
       {showPower && (
         <div className="flex items-center gap-3 border-t border-border px-3 py-1.5 text-[0.6875rem] text-ink4">

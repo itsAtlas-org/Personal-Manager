@@ -26,6 +26,8 @@ import { SignInStrip } from "./components/SignInStrip";
 import { VaultChangeFailedStrip } from "./components/VaultChange";
 import { ConversationTitle } from "./components/ConversationTitle";
 import { CommandPalette } from "./components/CommandPalette";
+import { TaskEditor } from "./components/tasks/TaskEditor";
+import { newTaskDefaults } from "./components/calendar/views/runwayLogic";
 import { PeopleView } from "./components/people/PeopleView";
 import { MeetingDialog } from "./components/people/MeetingDialog";
 import { peopleBadgeCount, useContactsAttention } from "./components/people/useContactsAttention";
@@ -258,6 +260,16 @@ export default function App() {
    *  once; cleared as it's taken, like the Calendar's. A uid that names nobody opens the tab with
    *  nothing selected. */
   const [peopleReveal, setPeopleReveal] = useState<{ uid: string; nonce: number } | null>(null);
+  // What the palette's "Do" rows asked for, each taken once by what draws it: a new task's title,
+  // and a new event's and a new person's for their tabs.
+  const [newTask, setNewTask] = useState<string | null>(null);
+  const [eventAdd, setEventAdd] = useState<{ title: string; nonce: number } | null>(null);
+  const [personAdd, setPersonAdd] = useState<{ name: string; nonce: number } | null>(null);
+  // An event not yet opened (the calendars were still being read) goes with the Calendar: it must
+  // not open on a later visit, when nobody asked.
+  useEffect(() => {
+    if (view !== "calendar") setEventAdd(null);
+  }, [view]);
   // The meetings owed a "who did you meet?" answer: one read for the Focus tab's panel, the People row's
   // badge and the top of the People tab. Only once the store is open past every gate; re-read whenever
   // the open tab changes (PM works it out when it looks), on a calendar sync and on a people change.
@@ -1037,6 +1049,12 @@ export default function App() {
     chat.setMessages([]);
   }
 
+  // The Chats row's New, and the palette's New chat: always a global conversation, on its own tab.
+  function startGlobalChat() {
+    setView("chat");
+    newConversation();
+  }
+
   // Delete a global conversation for good (card 7G). If it's the one on screen, drop back to a blank
   // new chat; then refresh the sidebar list. The sidebar confirms before calling this.
   async function handleDeleteConversation(id: number) {
@@ -1415,10 +1433,7 @@ export default function App() {
                   // `projectChat.newChat` whenever one was, so the same button quietly made a
                   // project chat with nothing on screen to say so. `onNewProjectChat` sits over the
                   // project's own conversation list, where the scope is not in question.
-                  onNew={() => {
-                    setView("chat");
-                    newConversation();
-                  }}
+                  onNew={startGlobalChat}
                   onNewProjectChat={projectChat.newChat}
                   onOpenSettings={() => openSettings()}
                   onOpenWhatsNew={() => setShowWhatsNew(true)}
@@ -1485,6 +1500,8 @@ export default function App() {
                       onPopOut={() => void openCalendarWindow().catch(() => {})}
                       reveal={calendarReveal}
                       onRevealTaken={() => setCalendarReveal(null)}
+                      add={eventAdd}
+                      onAddTaken={() => setEventAdd(null)}
                       onOpenPerson={openPerson}
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
                     />
@@ -1495,6 +1512,8 @@ export default function App() {
                     <PeopleView
                       reveal={peopleReveal}
                       onRevealTaken={() => setPeopleReveal(null)}
+                      add={personAdd}
+                      onAddTaken={() => setPersonAdd(null)}
                       onOpenProject={openProject}
                       owed={owedMeetings.meetings}
                       onReviewMeetings={setMeetingDialog}
@@ -1732,8 +1751,34 @@ export default function App() {
                   }}
                   onOpenAnywhereSettings={() => openSettings("general", "sec-general-open")}
                   onNewDocument={() => void newDocument(inProject ? selectedProject : "")}
+                  actions={{
+                    addTask: setNewTask,
+                    addEvent: (title) => {
+                      setEventAdd({ title, nonce: Date.now() });
+                      setView("calendar");
+                    },
+                    addPerson: (name) => {
+                      setPersonAdd({ name, nonce: Date.now() });
+                      setView("people");
+                    },
+                    newChat: startGlobalChat,
+                    openBackup: () => openSettings("backup"),
+                    showWhatsNew: () => setShowWhatsNew(true),
+                  }}
                 />
               )}
+
+              {/* The editor every task surface opens, for the palette's Add a task: planned for
+                  today, as Focus's + New task is. */}
+              <TaskEditor
+                open={newTask !== null}
+                task={null}
+                defaults={
+                  newTask === null ? undefined : { ...newTaskDefaults(new Date()), title: newTask }
+                }
+                guardEnter={!!newTask}
+                onClose={() => setNewTask(null)}
+              />
             </div>
             {/* The floating briefing, mounted beside the help overlay so it outlives every tab switch and
 

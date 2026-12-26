@@ -128,6 +128,8 @@ interface Props {
   person: Person | null;
   /** The section to open at (from "Add details"). */
   section?: SectionId;
+  /** A new person's name, already typed elsewhere. It counts as unsaved, so closing asks. */
+  initialName?: string;
   onClose: () => void;
   /** Saved: their id, whether they are new, and a notice when something beside the save needs
    *  saying. The dialog is closed by the owner. */
@@ -169,6 +171,7 @@ async function withSavedPhones(model: EditorModel): Promise<EditorModel> {
 export function PersonEditor({
   person,
   section,
+  initialName,
   onClose,
   onSaved,
   googleAccounts = [],
@@ -196,8 +199,14 @@ export function PersonEditor({
   const into = person
     ? person.sources.filter((s) => s.state === "linked" || s.state === "pending_create")
     : offers.filter((offer) => offer.on);
-  const [model, setModel] = useState<EditorModel>(() => modelFromPerson(person));
-  const [initial, setInitial] = useState<EditorModel>(model);
+  const [model, setModel] = useState<EditorModel>(() => {
+    const stored = modelFromPerson(person);
+    return initialName ? { ...stored, display: initialName } : stored;
+  });
+  // A name brought in is a change from the empty form.
+  const [initial, setInitial] = useState<EditorModel>(() =>
+    initialName ? { ...model, display: "" } : model,
+  );
   // The `updated_at` this edit is based on; replaced when the person loads the latest.
   const [base, setBase] = useState(person?.updated_at ?? "");
   const [attempted, setAttempted] = useState(false);

@@ -4403,3 +4403,69 @@ describe("CalendarView: this computer's time zone", () => {
     });
   });
 });
+
+describe("Add an event, asked for from the palette", () => {
+  it("opens New event's editor under the title typed, once", async () => {
+    const taken = vi.fn();
+    const { CalendarView } = await import("./CalendarView");
+    render(<CalendarView add={{ title: "Dentist", nonce: 1 }} onAddTaken={taken} />);
+    const editor = await screen.findByRole("dialog", { name: "New event" });
+    expect(within(editor).getByDisplayValue("Dentist")).toBeTruthy();
+    expect(taken).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Add an event, asked for from the palette: when it opens", () => {
+  const editingOff = () => ({ ...overview, editing: { [ME]: "off" } as const });
+  const ask = { title: "Dentist", nonce: 1 };
+
+  /** A visit with editing off, so the overview kept for the next one says nothing takes an event. */
+  async function visitWithEditingOff() {
+    ipc.calendarOverview.mockResolvedValue(editingOff());
+    const { CalendarView } = await import("./CalendarView");
+    render(<CalendarView />);
+    await screen.findByRole("group", { name: "Calendar view" });
+    await act(async () => {});
+    await act(async () => {});
+    cleanup();
+    return CalendarView;
+  }
+
+  it("waits for its own read when the overview kept from before takes no event", async () => {
+    const CalendarView = await visitWithEditingOff();
+    let read: (o: typeof overview) => void = () => {};
+    ipc.calendarOverview.mockReturnValue(new Promise((r) => (read = r)));
+    const taken = vi.fn();
+    render(<CalendarView add={ask} onAddTaken={taken} />);
+    await act(async () => {});
+    expect(taken).not.toHaveBeenCalled();
+    await act(async () => read(overview));
+    const editor = await screen.findByRole("dialog", { name: "New event" });
+    expect(within(editor).getByDisplayValue("Dentist")).toBeTruthy();
+    expect(taken).toHaveBeenCalledTimes(1);
+  });
+
+  it("says why, and drops the request, when the read still takes none", async () => {
+    ipc.calendarOverview.mockResolvedValue(editingOff());
+    const taken = vi.fn();
+    const { CalendarView } = await import("./CalendarView");
+    render(<CalendarView add={ask} onAddTaken={taken} />);
+    expect(await screen.findByText(/^Turn on editing for a Google account/)).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "New event" })).toBeNull();
+    expect(taken).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't let an Enter pressed at once, on the title it filled, make the event", async () => {
+    ipc.createCalendarEvent.mockResolvedValue({ outcome: "saved", warnings: [] });
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    const { CalendarView } = await import("./CalendarView");
+    render(<CalendarView add={ask} />);
+    const title = await screen.findByDisplayValue("Dentist");
+    await act(async () => fireEvent.keyDown(title, { key: "Enter" }));
+    expect(ipc.createCalendarEvent).not.toHaveBeenCalled();
+    now.mockReturnValue(1400);
+    await act(async () => fireEvent.keyDown(title, { key: "Enter" }));
+    await waitFor(() => expect(ipc.createCalendarEvent).toHaveBeenCalledTimes(1));
+    now.mockRestore();
+  });
+});
