@@ -26,7 +26,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-calendar": {
     title: "Calendar",
-    body: "One place to see everything from the calendars you've connected (Google, Outlook, iCloud and iCal subscriptions), laid over each other. PM keeps every event they've ever had: the first sync downloads each calendar's whole history, events that ended over a year ago are stored compressed, and months more than a year ahead load as you scroll to them. Switch between Day, Week, Month, Year and Agenda (your tasks on the Runway board, or a dated list of events), jump to today, and choose which calendars show. On a Google account with editing turned on you can do most of what Google Calendar does from here: create events, change, move and delete the ones you can edit, and answer invitations, and every change goes straight to Google. PM also reads these events to answer schedule questions in chat and to flag a project 'Due soon' when an event names it.",
+    body: "One place to see everything from the calendars you've connected (Google, Outlook, iCloud and iCal subscriptions), laid over each other. PM keeps every event they've ever had: the first sync downloads each calendar's whole history, events that ended over a year ago are stored compressed, and months more than a year ahead load as you scroll to them. Switch between Day, Week, Month, Year and Agenda (your tasks on the Runway board, or a dated list of events), jump to today, and choose which calendars show. On a Google account with editing turned on you can do most of what Google Calendar does from here: create events, change, move and delete the ones you can edit, and answer invitations, and every change goes straight to Google. PM also reads these events to answer schedule questions in chat and to flag a project 'Due soon' when an event that doesn't repeat is linked to it or names it.",
   },
   "nav-people": {
     title: "People",
@@ -655,7 +655,7 @@ export const HELP: Record<string, HelpEntry> = {
   // In the calendar view only: Focus › Upcoming's details pop-up keeps `focus-agenda`'s help.
   "calendar-event": {
     title: "Event details",
-    body: "An event's details, with its description's formatting from Google (an email link opens your mail app). Edit opens what you can change; Duplicate opens a copy to change before it's created, on any calendar you can create events on; Delete waits a few seconds for Undo (Ctrl+Z, ⌘Z on a Mac). Right-click an event, or press Shift+F10 on it, for these same actions in a menu. On an invitation, choose Yes, No or Maybe (for a repeating one, this occurrence or all of them) and Google tells the organiser; events you've declined are struck through. Remove takes an invitation off your calendar (a repeating one, all of it), and Google tells the organiser you declined. A line at the bottom says what can't be changed and why: on a birthday or an event Gmail added, only what Google allows changes. On a calendar shared with you to view only, it offers to ask the owner for edit access when PM knows who owns it: PM opens an email in your mail app for you to send.",
+    body: "An event's details, with its description's formatting from Google (an email link opens your mail app). Project links it to a project, kept only in PM. Edit opens what you can change; Duplicate opens a copy to change first, on any calendar you can create events on; Delete waits a few seconds for Undo (Ctrl+Z, ⌘Z on a Mac). Right-click an event, or press Shift+F10 on it, for these same actions in a menu. On an invitation, choose Yes, No or Maybe (for a repeating one, this occurrence or all of them) and Google tells the organiser; events you've declined are struck through. Remove takes an invitation off your calendar (a repeating one, all of it), and Google tells the organiser you declined. A line at the bottom says what can't be changed and why: on a birthday or an event Gmail added, only what Google allows changes. On a calendar shared with you to view only, it offers to ask the owner for edit access when PM knows who owns it: PM opens an email in your mail app for you to send.",
   },
   // The description's buttons have their own entry (`calendar-description-format`).
   "calendar-editor": {
@@ -884,7 +884,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "connectors-ics": {
     title: "Calendar subscription (iCal)",
-    body: "Paste a calendar's private 'secret address in iCal format' — no sign-in, no Google Cloud project, and it works even with Advanced Protection. Read-only: it powers your agenda, schedule questions in chat, and the 'Due soon' status when an event names a project. The feed URL is a secret link and lives only in your keychain.",
+    body: "Paste a calendar's private 'secret address in iCal format' — no sign-in, no Google Cloud project, and it works even with Advanced Protection. Read-only: it powers your agenda, schedule questions in chat, and the 'Due soon' status when a one-off event is linked to a project or names it. The feed URL is a secret link and lives only in your keychain.",
   },
   // Apple's iCal group scopes its id (`connectors-ics-apple`); the generic block above keeps the
   // bare key. Without this, subscribing an Apple calendar highlighted in help mode and said nothing.
@@ -897,7 +897,7 @@ export const HELP: Record<string, HelpEntry> = {
   // never be shown. Both providers now have their own entry.
   "settings-calendar-google": {
     title: "Google Calendar",
-    body: "Google sign-in with your own OAuth client. Once connected, pick which calendars to mirror so PM can show your agenda, answer schedule questions in chat, and flip a project to 'Due soon' when an event names it. PM only reads your calendars unless you turn on editing for an account. For a no-sign-in option, use a calendar subscription (iCal) instead; subscriptions are always read-only. Tokens live only in your keychain.",
+    body: "Google sign-in with your own OAuth client. Once connected, pick which calendars to mirror so PM can show your agenda, answer schedule questions in chat, and flip a project to 'Due soon' when a one-off event is linked to it or names it. PM only reads your calendars unless you turn on editing for an account. For a no-sign-in option, use a calendar subscription (iCal) instead; subscriptions are always read-only. Tokens live only in your keychain.",
   },
   "settings-calendar-editing": {
     title: "Calendar editing",
@@ -905,7 +905,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-calendar-microsoft": {
     title: "Outlook Calendar",
-    body: "Read-only Microsoft sign-in with your own app registration — the same one OneDrive uses, so there's nothing extra to set up if you've connected that. Once connected, pick which calendars to mirror so PM can show your agenda, answer schedule questions in chat, and flip a project to 'Due soon' when an event names it. Tokens live only in your keychain.",
+    body: "Read-only Microsoft sign-in with your own app registration — the same one OneDrive uses, so there's nothing extra to set up if you've connected that. Once connected, pick which calendars to mirror so PM can show your agenda, answer schedule questions in chat, and flip a project to 'Due soon' when a one-off event is linked to it or names it. Tokens live only in your keychain.",
   },
   "settings-drive": {
     title: "Google Drive",
@@ -1067,7 +1067,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-sort": {
     title: "Sort your projects",
-    body: "Reorder the list. Smart (the default) keeps the most pressing first — due-soon, then blocked, quick wins, gone-quiet, and so on. Or sort by Deadline (the nearest milestone), Priority (the level you set in Triage), Size, or Recent active (when you last touched the project — including chatting in it or editing its milestones). The ↑/↓ button flips between ascending and descending; your choice is remembered on this device.",
+    body: "Reorder the list. Smart (the default) puts projects that are due soon first, soonest date first. Otherwise it goes by priority. Between two of the same priority, one with a linked meeting today or tomorrow comes first, then the one you worked on last. Or sort by Deadline (the nearest milestone), Priority (the level you set in Triage), Size, or Recent active (when you last touched the project — including chatting in it or editing its milestones). The ↑/↓ button flips between ascending and descending; your choice is remembered on this device.",
   },
   "focus-briefing": {
     title: "Today's briefing",
@@ -1091,11 +1091,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-agenda": {
     title: "Upcoming",
-    body: "Your next events from the calendars you connected, read-only. PM also uses these to answer schedule questions in chat and to flag a project 'Due soon' when an event's title names it. Connect or sync in Settings → Connectors.",
+    body: "Your next events from the calendars you connected, read-only. PM also uses these to answer schedule questions in chat. A project with no milestones is 'Due soon' when a one-off event in the next week is linked to it, or names it in its title; open an event to say which project it's for. Connect or sync in Settings → Connectors.",
   },
   "focus-card": {
     title: "Project",
-    body: "One project and its current status. The line beneath shows what drives that status — document count, priority, size, the nearest milestone, blocker, last activity. Click the name to open it; click Triage to set its attributes. Right-click a card (Shift+F10) for Open, Triage, Archive, Merge into… and Delete…, which still ask you to type the name.",
+    body: "One project and its current status. The line beneath shows what drives that status — document count, priority, size, the nearest milestone, blocker, last activity. A 📅 line names its next linked meeting, or the event its status goes by. Click the name to open it; click Triage to set its attributes. Right-click a card (Shift+F10) for Open, Triage, Archive, Merge into… and Delete…, which still ask you to type the name.",
   },
   "focus-status-badge": {
     title: "Status",
@@ -1109,13 +1109,17 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Milestones",
     body: "A project's deadlines — a pitch, a presentation, an internal due date — each with a name and a date. Set how far along each one is with its progress menu; at Done it gets a line through it. The nearest one that isn't done drives the 'Due soon' status; finish it and the next takes over. Reorder with the arrows, remove with ×, which asks first. A milestone linked to a calendar event (📅) takes its date from that event; Unlink, which asks too, makes the date yours to edit. Right-click a milestone (Shift+F10 on its buttons) for the same.",
   },
+  "project-meetings": {
+    title: "Meetings",
+    body: "Upcoming events linked to this project, soonest first; a repeating one shows its next date. Open one for its details, where you can change its project or take it off. Under Might belong here are events in the next three weeks whose title names this project: Link keeps one, and Not this project stops PM suggesting a project for it. PM alone keeps these links, so nothing changes in your calendar.",
+  },
   "project-resize": {
     title: "Resize the panel",
     body: "Drag this edge to make the side panel wider or narrower. The width is a share of the window, so it stays in proportion as you resize the app, and it's remembered on this device.",
   },
   "project-sidebar": {
     title: "Project panel",
-    body: "Everything about the open project, on the right: its milestones and tasks on top and its filed documents below, over a chat that draws on just this project. Drag the left edge to widen it, and the divider between the top and the files to change their split.",
+    body: "Everything about the open project, on the right: its milestones, tasks and meetings on top and its filed documents below, over a chat that draws on just this project. Drag the left edge to widen it, and the divider between the top and the files to change their split.",
   },
   "project-milestones-panel": {
     title: "This project's milestones",

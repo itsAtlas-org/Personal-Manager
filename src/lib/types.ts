@@ -1450,9 +1450,11 @@ export interface ProjectOverview {
   /** Computed structural auto-importance — the value "Auto" resolves to (independent of
    *  the manual `importance` override). `null` when nothing depends on this project. */
   auto_importance: Importance;
-  /** The upcoming calendar event whose title names this project (Step 6) — the
-   *  zero-milestone fallback that drives "Due soon" only when the project has none. */
+  /** The upcoming one-off event linked to this project, or whose title names it (Step 6, #1333):
+   *  the zero-milestone fallback that drives "Due soon" only when the project has none. */
   calendar_event: CalendarMatch | null;
+  /** The soonest upcoming meeting linked to this project, repeating or not; never a guess. */
+  next_meeting: NextMeeting | null;
   /** All milestones, resolved (calendar-linked dates synced) and date-ordered. */
   milestones: Milestone[];
   /** The governing milestone (nearest unmet) driving the status + card line, if any. */
@@ -3094,7 +3096,8 @@ export type SeriesScope = "this" | "following" | "all";
  *  before, kept their own answer (C14). `call_pending`: saved, and Google is still making the video
  *  call asked for; `call_failed`: saved, but Google didn't make it (C18). `links_left_behind`: on
  *  the other calendar it became a new event in Google, so a milestone or reminder to prepare linked
- *  to it stays with the old one (C18d). */
+ *  to it stays with the old one (C18d). `project_link_not_carried`: a "this and following" change
+ *  landed on an event in a project, and its new part couldn't be linked to that project (#1333). */
 export type WriteWarning =
   | "mirror_refresh_pending"
   | "left_on_old_series"
@@ -3103,7 +3106,8 @@ export type WriteWarning =
   | "kept_own_reply"
   | "call_pending"
   | "call_failed"
-  | "links_left_behind";
+  | "links_left_behind"
+  | "project_link_not_carried";
 
 /** A milestone PM may move to the new part of a repeating event: its date (YYYY-MM-DD) before the
  *  change. */
@@ -3279,6 +3283,19 @@ export interface AgendaEvent extends CalendarEvent {
   declined: boolean;
 }
 
+/** One row of a project page's meetings (#1333). Mirrors `ProjectMeeting` in
+ *  src-tauri/src/event_projects.rs. */
+export interface ProjectMeeting extends AgendaEvent {
+  repeats: boolean;
+}
+
+/** What a project's page shows of the calendar. `upcoming`: linked to it and not over, a series once
+ *  at its next date. `suggested`: coming soon, nothing said of them, their titles naming it. */
+export interface ProjectMeetings {
+  upcoming: ProjectMeeting[];
+  suggested: ProjectMeeting[];
+}
+
 /** Which rule made a flight leg (`calendar_flights.rs`): `gmail`, an event Gmail made whose title
  *  has the English word "flight"; `gmail_zones`, an event Gmail made whose two zones keep different
  *  clocks, whatever its title says (other languages, trains); `keyword`, an event the user typed
@@ -3308,7 +3325,45 @@ export interface FlightEvidence {
   hint: boolean;
 }
 
-/** The upcoming event that named a project (shown on its focus card). */
+/** Which project an event belongs to, for its panel (#1333). Kept in PM only. Mirrors `EventProject` in
+ *  src-tauri/src/event_projects.rs. */
+export interface EventProject {
+  /** Its calendar gives it a permanent ID. Without one it can't be linked, and the rest is empty. */
+  linkable: boolean;
+  repeats: boolean;
+  project: string | null;
+  /** The answer (a project, or none) is for this occurrence alone, not every time it repeats. */
+  only_this: boolean;
+  /** The user said it belongs to no project, so PM doesn't guess. */
+  dismissed: boolean;
+  /** The project its title names, when nothing was said and PM may guess. */
+  suggestion: string | null;
+  /** The projects to choose from: no inbox, no archived one but the one it's in. */
+  projects: string[];
+  /** The milestone that uses this event, whatever was said of its project. */
+  milestone: EventMilestone | null;
+}
+
+/** The milestone linked to an event, as the event's details name it. */
+export interface EventMilestone {
+  project_name: string;
+  label: string;
+}
+
+/** Which occurrences a choice of project is for; on an event that doesn't repeat they mean the same. */
+export type EventProjectReach = "every" | "only_this";
+
+/** A project's next linked meeting. Mirrors `NextMeeting` in src-tauri/src/projects.rs. */
+export interface NextMeeting {
+  summary: string;
+  start: string;
+  /** Today or tomorrow, by the user's days (or under way): the backend says, so the page never
+   *  counts days itself. */
+  soon: boolean;
+}
+
+/** The upcoming event a project with no milestones takes for its deadline (shown on its focus
+ *  card). */
 export interface CalendarMatch {
   summary: string;
   start: string;

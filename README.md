@@ -79,9 +79,9 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   and you switch it on the first time you open it; anyone else finds it in the Mods tab.
 - **One calendar, changed where it lives.** Gather Google, Outlook and iCal calendars into one
   agenda — Month, Week, Day, Year and Agenda views, extra timezones down the side, and your
-  own working hours — with schedule-aware chat answers and an automatic "Due soon" when an
-  event names a project. Your milestones and pinboard timelines show alongside as markers you
-  can toggle off. PM only reads your calendars unless you turn on editing for a Google account;
+  own working hours — with schedule-aware chat answers and an automatic "Due soon" when a
+  one-off event is linked to a project or names it. Your milestones and pinboard timelines show
+  alongside as markers you can toggle off. PM only reads your calendars unless you turn on editing for a Google account;
   then you can create events on its calendars (+ New event, or press c; Shift+C or a click on the
   calendar opens a quick box, and the new event shows as you type), change, drag and delete the
   events you can edit (repeating ones and ones with guests included, asking before Google emails

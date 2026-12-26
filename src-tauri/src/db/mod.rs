@@ -1583,7 +1583,9 @@ mod tests {
             // `project_milestones`, and every other one at `mods`, which drops after its children.
             // v63: the eleven people tables go before everything, children first: `person_projects`
             // points at `projects` and every other one at `people` or `contact_labels`.
-            "DROP TABLE person_distinct_pairs; \
+            // v70: `event_projects` points at `projects` too.
+            "DROP TABLE event_projects; \
+             DROP TABLE person_distinct_pairs; \
              DROP TABLE person_projects; \
              DROP TABLE meet_prompt_answers; \
              DROP TABLE interaction_people; \
@@ -1819,7 +1821,9 @@ mod tests {
             // `project_milestones`, and every other one at `mods`, which drops after its children.
             // v63: the eleven people tables go before everything, children first: `person_projects`
             // points at `projects` and every other one at `people` or `contact_labels`.
-            "DROP TABLE person_distinct_pairs; \
+            // v70: `event_projects` points at `projects` too.
+            "DROP TABLE event_projects; \
+             DROP TABLE person_distinct_pairs; \
              DROP TABLE person_projects; \
              DROP TABLE meet_prompt_answers; \
              DROP TABLE interaction_people; \

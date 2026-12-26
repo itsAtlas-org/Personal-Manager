@@ -862,6 +862,9 @@ pub enum WriteWarning {
     /// On its new calendar Google gave the event a new identity, so PM's links to it (a milestone, a
     /// reminder to prepare) stayed with the old one (C18d). Raised only when one does.
     LinksLeftBehind,
+    /// A "this and following" change landed on an event the user put in a project, and PM couldn't
+    /// link the new part to it: the earlier part keeps the link (#1333).
+    ProjectLinkNotCarried,
 }
 
 /// What moving milestones to the new part of a "this and following" change needs (C9b-2). Dates
@@ -1204,12 +1207,17 @@ mod tests {
             r#"{"outcome":"saved","warnings":[],"calendar":"cal-b"}"#
         );
         // The webview's `WriteWarning` names it so (C13 review round 1), the video call's two
-        // (C18), and links left with the old identity (C18d).
+        // (C18), links left with the old identity (C18d), and a project's link not carried to a new
+        // part (#1333).
         for (warning, json) in [
             (WriteWarning::PartlyApplied, r#""partly_applied""#),
             (WriteWarning::CallPending, r#""call_pending""#),
             (WriteWarning::CallFailed, r#""call_failed""#),
             (WriteWarning::LinksLeftBehind, r#""links_left_behind""#),
+            (
+                WriteWarning::ProjectLinkNotCarried,
+                r#""project_link_not_carried""#,
+            ),
         ] {
             assert_eq!(serde_json::to_string(&warning).unwrap(), json);
         }

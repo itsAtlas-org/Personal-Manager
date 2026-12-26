@@ -880,7 +880,9 @@ pub fn detect(
 /// - Anything else is keyed by its start. When a one-off moves, [`detect_and_store`] finds its old
 ///   start gone from its calendar and moves its flags' key along with it.
 /// - An Outlook occurrence, or a whole series moved, gets new keys, so its prep can come back.
-fn occurrence_of(e: &CalendarEvent) -> (&str, bool) {
+///
+/// An event's project keys one occurrence by the same slot ([`crate::event_projects`]).
+pub(crate) fn occurrence_of(e: &CalendarEvent) -> (&str, bool) {
     if let Some(original) = e.original_start.as_deref() {
         return (original, true);
     }
@@ -1506,6 +1508,7 @@ mod tests {
             importance: None,
             auto_importance: None,
             calendar_event: None,
+            next_meeting: None,
             milestones,
             governing_milestone: None,
             archived: false,

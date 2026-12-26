@@ -27,6 +27,7 @@ use crate::calendar_write::reconcile::Stamp;
 use crate::contacts_accounts;
 use crate::dav::DavError;
 use crate::error::{Error, Result};
+use crate::event_projects::{self, EventProject, ProjectMeetings, Reach};
 use crate::google;
 use crate::{briefing, drive, flags, microsoft, outlook_calendar, secrets, AppState};
 
@@ -2372,6 +2373,39 @@ pub fn event_flags(state: State<'_, AppState>, uid: String) -> Result<Vec<flags:
         .into_iter()
         .filter(|f| f.anchor == uid)
         .collect())
+}
+
+/// Which project the event in the open panel belongs to, or the one PM guesses. Kept in PM, never on
+/// the calendar, so any event has it: a read-only one, an iCloud one, with editing on or off.
+#[tauri::command]
+pub fn event_project(state: State<'_, AppState>, event_id: String) -> Result<EventProject> {
+    let conn = state.conn()?;
+    event_projects::describe(&conn, &event_id)
+}
+
+/// Say which project an event belongs to (`None`: none), for every time it repeats or this one only.
+/// Not a calendar write: nothing leaves PM. Resolves to how the panel reads now.
+#[tauri::command]
+pub fn set_event_project(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    event_id: String,
+    project: Option<String>,
+    reach: Reach,
+) -> Result<EventProject> {
+    let conn = state.conn()?;
+    let now = event_projects::choose(&conn, &event_id, project.as_deref(), reach)?;
+    drop(conn);
+    event_projects::announce_changed(&app);
+    Ok(now)
+}
+
+/// A project page's meetings: the ones linked to it, and the ones PM thinks may be its own.
+#[tauri::command]
+pub fn project_meetings(state: State<'_, AppState>, project: String) -> Result<ProjectMeetings> {
+    let conn = state.conn()?;
+    let today = crate::clock::today_sql_in(resolve_zone(&conn));
+    event_projects::meetings(&conn, &project, &today)
 }
 
 /// The upcoming events in the mirror, for the focus-view agenda. Each row carries `ended` — the agenda

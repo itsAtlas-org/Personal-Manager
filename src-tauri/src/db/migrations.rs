@@ -2176,6 +2176,31 @@ const MIGRATIONS: &[&str] = &[
     // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
     // test finds it by the words "document-editor barrier".
     "-- document-editor barrier: no schema change",
+    // v70: which project a calendar event belongs to (`event_projects`, where the rules are). Off the
+    // mirror on purpose: a `calendar_events` row goes when its calendar is unticked or its account is
+    // unlinked, and the link has to be there when the event comes back.
+    //
+    // Keyed by the event's iCal UID, never the row id or the calendar (I-04), so one meeting seen through
+    // two accounts is one link. `event_start` is '' for the whole event or series, else one occurrence's
+    // slot in it (`flags::occurrence_of`). A NULL project is an answer too: the user said it belongs to
+    // none, and PM stops guessing. One project per event, by the index and not the primary key, so
+    // allowing several later needs no rebuild of the table. The FK has no ON UPDATE: a rename re-keys the
+    // rows (`projects::rename_project_satellites`). A new table only, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // tests find it by the table's name.
+    r#"
+    CREATE TABLE event_projects (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_uid    TEXT NOT NULL,             -- soft link (I-04): the iCal UID, no FK
+        event_start  TEXT NOT NULL DEFAULT '',  -- '' = the whole event or series; else one occurrence's slot
+        project_name TEXT REFERENCES projects(name) ON DELETE CASCADE,  -- NULL = the user said "no project"
+        created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        updated_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE UNIQUE INDEX idx_event_projects_event ON event_projects(event_uid, event_start);
+    CREATE INDEX idx_event_projects_project ON event_projects(project_name);
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2271,7 +2296,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
         conn.execute_batch(
-            "DROP TABLE person_distinct_pairs;
+            "DROP TABLE event_projects;
+             DROP TABLE person_distinct_pairs;
              DROP TABLE person_projects;
              DROP TABLE meet_prompt_answers;
              DROP TABLE interaction_people;
@@ -2579,7 +2605,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 69,
+            version, 70,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2619,7 +2645,8 @@ mod tests {
              each mirrored event's own start and end zones are v65; \
              PM's copy of iCloud calendars' event files is v66; \
              an address's pin on the map is v67; labels under labels is v68; \
-             the document editor's barrier to older builds is v69)"
+             the document editor's barrier to older builds is v69; \
+             which project a calendar event belongs to is v70)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -5553,5 +5580,104 @@ mod tests {
         assert_eq!(sql.matches("ALTER TABLE CONTACT_LABELS").count(), 2);
         assert_eq!(sql.matches("CREATE INDEX").count(), 1);
         assert!(!sql.contains("CREATE TABLE"));
+    }
+
+    /// Where the step that makes `event_projects` sits, found by the table's name so a renumbering
+    /// moves nothing here.
+    fn event_projects_step() -> usize {
+        super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("CREATE TABLE event_projects"))
+            .expect("the step is there")
+    }
+
+    /// The store a user before event links has takes the one step: their projects and mirrored events are
+    /// untouched and nothing is linked by it. In the reopened file one event has one answer per slot, a
+    /// "no project" stands on its own, a project that isn't there is refused, and a link goes with its project.
+    #[test]
+    fn event_projects_climbs_an_older_store_empty_and_its_links_go_with_their_project() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        {
+            let conn = crate::db::open_keyed(&path, DB_KEY).unwrap();
+            apply_through(&conn, event_projects_step());
+            assert!(!has_table(&conn, "event_projects"));
+            conn.execute_batch(
+                "INSERT INTO projects(name) VALUES ('Atlas'); \
+                 INSERT INTO connector_sources(id, provider, service, label, account_email) \
+                     VALUES ('s', 'google', 'calendar', 'a', 'ramit@example.org'); \
+                 INSERT INTO calendars(id, source_id, provider, name) VALUES ('c', 's', 'google', 'Home'); \
+                 INSERT INTO calendar_events(id, calendar_id, summary, start, all_day, uid) \
+                     VALUES ('c:e1', 'c', 'Atlas sync', '2026-11-20T09:00:00Z', 0, 'e1@example.org');",
+            )
+            .unwrap();
+            super::run(&conn).unwrap();
+            assert_eq!(user_version(&conn), super::MIGRATIONS.len() as i64);
+        }
+        let conn = crate::db::open(&path, DB_KEY).unwrap();
+        for (table, rows) in [
+            ("projects", 1),
+            ("calendar_events", 1),
+            ("event_projects", 0),
+        ] {
+            let sql = format!("SELECT COUNT(*) FROM {table}");
+            assert_eq!(count(&conn, &sql), rows, "{table} after the step");
+        }
+
+        conn.execute_batch(
+            "INSERT INTO event_projects(event_uid, project_name) VALUES ('e1@example.org', 'Atlas'); \
+             INSERT INTO event_projects(event_uid, event_start, project_name) \
+                 VALUES ('e1@example.org', '2026-11-20T09:00:00Z', 'Atlas'); \
+             INSERT INTO event_projects(event_uid) VALUES ('e2@example.org');",
+        )
+        .expect("the whole event, one occurrence of it, and another that belongs to none");
+        assert!(
+            conn.execute(
+                "INSERT INTO event_projects(event_uid, project_name) VALUES ('e1@example.org', NULL)",
+                [],
+            )
+            .is_err(),
+            "one answer per event and slot"
+        );
+        assert!(
+            conn.execute(
+                "INSERT INTO event_projects(event_uid, project_name) VALUES ('e3@example.org', 'Nowhere')",
+                [],
+            )
+            .is_err(),
+            "a project that isn't there"
+        );
+        conn.execute("DELETE FROM projects WHERE name = 'Atlas'", [])
+            .unwrap();
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT COUNT(*) FROM event_projects WHERE event_uid = 'e1@example.org'"
+            ),
+            0,
+            "its links go with it, none left behind as a \"no project\""
+        );
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM event_projects"), 1);
+    }
+
+    /// The step only creates its table and its two indexes: nothing existing is changed.
+    #[test]
+    fn the_event_projects_step_is_additive_only() {
+        let sql = super::MIGRATIONS[event_projects_step()].to_uppercase();
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        assert_eq!(sql.matches("CREATE TABLE").count(), 1);
+        assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+        assert_eq!(sql.matches("CREATE UNIQUE INDEX").count(), 1);
     }
 }

@@ -87,7 +87,7 @@ release remain the open post-v1 work.
     and the user's pin and hide live in `src/lib/nav.ts`, which the sidebar, the command palette
     and App's fallback all read): `FocusView` (status
     cards + triage + milestones + the calendar agenda + the daily briefing), `ProjectView`
-    (per-project files + scoped chat), `ChatView` / `Composer` (+ `ContextMeter`,
+    (per-project files + scoped chat, with its milestones, linked meetings and tasks), `ChatView` / `Composer` (+ `ContextMeter`,
     `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
     `calendar/` (the unified calendar view, incl. a Terminal fork), `people/` (the People tab: list,
     record, editor, duplicates and merge, import and export, the timeline and the meeting prompt),
@@ -181,6 +181,8 @@ release remain the open post-v1 work.
     paths share it, and it never lets the `rrule` crate parse or print a rule);
     `calendar_ask.rs` (whom to ask for edit access to a Google calendar shared to view only, and the
     email PM opens for the user to send, pure: Google has no API for it);
+    `event_projects.rs` (which project an event belongs to: the user's own links, kept in PM by iCal
+    UID and never written to a calendar, the guess from a title, and the one order between them);
     `calendar_write/` + `commands/calendar_edit.rs` (Google event writes, fenced off from every
     model path: INVARIANTS.md I-22); Google Contacts has its own entry above. Everything fetched is
     untrusted DATA (rule #6).

@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.246.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Link a calendar event to a project: open it and choose, or accept PM's suggestion from its title. The link stays when the event is renamed or moved, can cover every time it repeats, and is kept only in PM, so nothing changes in your calendar.",
+      "A project's page now lists its upcoming meetings, and in Focus a linked meeting today or tomorrow lifts its project above others of the same priority.",
+      "A repeating meeting no longer holds a project at Due soon. A one-off event linked to it, or naming it, still does when the project has no milestones.",
+      "Renaming a project just to change its capital letters now keeps its meetings, milestones and priority under the new spelling.",
+    ],
+  },
+  {
     version: "3.245.3-alpha",
     date: "2026-12-26",
     highlights: [

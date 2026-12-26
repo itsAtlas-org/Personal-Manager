@@ -345,9 +345,6 @@ export function FocusUpcoming({ listEvents, calendars, onOpenProject }: Props) {
           anchor={eventPopup.anchor}
           calendar={calendars.find((c) => c.id === eventPopup.ev.calendar_id) ?? null}
           color={colorOf(eventPopup.ev.calendar_id)}
-          // No milestone lookup here: this card shows synced events only, and loading every
-          // milestone to resolve a link would be a read the Focus tab has no other use for.
-          milestone={null}
           onClose={() => setEventPopup(null)}
           onOpenProject={
             onOpenProject

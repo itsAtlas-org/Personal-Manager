@@ -1003,6 +1003,7 @@ mod tests {
             importance: None,
             auto_importance: None,
             calendar_event: None,
+            next_meeting: None,
             milestones,
             governing_milestone: None,
             archived: false,

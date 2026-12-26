@@ -53,6 +53,8 @@ export interface EventMenuDeps {
   /** Open "Log who you met" on a synced event. Offered only for one that is over, as the popover's
    *  button is; absent where the calendar can't log (nothing then draws the item). */
   logMeeting?: (ev: CalendarEvent) => void;
+  /** Open a synced event's details by `anchor` with the choice of its project showing. */
+  pickProject?: (ev: CalendarEvent, anchor: DOMRect) => void;
   onOpenProject?: (project: string) => void;
   onOpenPinboard?: () => void;
   /** Quick create is open: a click on any event goes back to its box, so the menu offers only that. */
@@ -121,6 +123,7 @@ export function eventMenu(
   const project = milestone?.project_name;
   const openProject = deps.onOpenProject;
   const logMeeting = deps.logMeeting;
+  const pickProject = deps.pickProject;
   const link = ev.html_link;
   const call = ev.conference_url;
   return {
@@ -132,6 +135,10 @@ export function eventMenu(
       ...(ed.canDuplicate ? [{ label: "Duplicate", onSelect: ed.onDuplicate }] : []),
       ...(logMeeting && eventIsPast(ev, new Date())
         ? [{ label: "Log who you met", onSelect: () => logMeeting(ev) }]
+        : []),
+      // Without an iCal ID an event can't be linked, and its details say so.
+      ...(pickProject && ev.uid?.trim()
+        ? [{ label: "Project…", onSelect: () => pickProject(ev, anchor()) }]
         : []),
       { kind: "separator" },
       ...(link

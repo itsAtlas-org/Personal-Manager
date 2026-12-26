@@ -505,6 +505,9 @@ export function writeWarningText(
     // Raised only when something was linked to the old event (critique C2-L15).
     case "links_left_behind":
       return `On ${calendar || "its new calendar"} it became a new event in Google, so the milestone or reminder to prepare linked to it stays with the old one.`;
+    // Raised only when the event was in a project (#1333); the earlier part still is.
+    case "project_link_not_carried":
+      return "PM couldn't link the new part to its project. Open it to link it.";
     default:
       return unreachable(warning);
   }
@@ -1243,7 +1246,8 @@ export function saveBackText(outcome: WriteOutcome, title: string): { tone: Tone
  *  the video call asked for last (C18). A milestone that stayed has a notice of its own, naming it.
  *  `warn`: the user should look, and nothing says to edit it again here; a call still being made
  *  isn't one, since the next refresh shows it. Links left with the old event (C18d) close it,
- *  `calendar` naming where the event went. */
+ *  `calendar` naming where the event went, or a new part PM couldn't put in the event's project
+ *  (#1333): one is a change of calendar's, the other a "this and following" change's, never both. */
 function savedWarnings(
   outcome: Extract<WriteOutcome, { outcome: "saved" }>,
   calendar: string | null = null,
@@ -1269,6 +1273,7 @@ function warningWords(
   const callPending = warnings.includes("call_pending");
   const callFailed = warnings.includes("call_failed");
   const links = warnings.includes("links_left_behind");
+  const project = warnings.includes("project_link_not_carried");
   const words: string[] = [];
   if (partly) words.push(writeWarningText("partly_applied", "save"));
   if (pending) words.push(writeWarningText("mirror_refresh_pending", "save"));
@@ -1276,7 +1281,8 @@ function warningWords(
   if (callPending) words.push(writeWarningText("call_pending", "save"));
   if (callFailed) words.push(writeWarningText("call_failed", "save"));
   if (links) words.push(writeWarningText("links_left_behind", "save", undefined, calendar));
-  return { words, warn: partly || left || callFailed || links };
+  if (project) words.push(writeWarningText("project_link_not_carried", "save"));
+  return { words, warn: partly || left || callFailed || links || project };
 }
 
 // --- moving an event (C16a) ---

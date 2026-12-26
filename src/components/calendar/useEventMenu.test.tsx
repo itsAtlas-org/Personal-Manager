@@ -224,6 +224,48 @@ describe("a synced event's menu", () => {
   });
 });
 
+// Which project an event belongs to is PM's own, so no right on the event gates it (#1333).
+describe("Project…", () => {
+  const readOnly = editing({ canEdit: false, canDelete: false, canDuplicate: false });
+
+  it("is offered on an event PM can't change, after Log who you met, and opens its choice", () => {
+    const pickProject = vi.fn();
+    const logMeeting = vi.fn();
+    const past = ev({ start: "2020-01-01T09:00:00", end: "2020-01-01T09:30:00" });
+    const built = menu(past, deps({ editing: () => readOnly, logMeeting, pickProject }));
+    const names = built.items.map((i) => ("label" in i ? i.label : "—"));
+    expect(names.indexOf("Project…")).toBe(names.indexOf("Log who you met") + 1);
+    const item = built.items.find((i) => "label" in i && i.label === "Project…");
+    (item as { onSelect: () => void }).onSelect();
+    expect(pickProject).toHaveBeenCalledWith(past, rect);
+  });
+
+  it("is left out for an event with no ID, and for what isn't a synced event", () => {
+    const pickProject = vi.fn();
+    const has = (e: CalendarEvent, over: Partial<EventMenuDeps> = {}) =>
+      (eventMenu(e, deps({ pickProject, ...over }), () => rect)?.items ?? []).some(
+        (i) => "label" in i && i.label === "Project…",
+      );
+    expect(has(ev())).toBe(true);
+    for (const uid of [null, "", "  "]) expect(has(ev({ uid }))).toBe(false);
+    expect(has(ev(), { quickOpen: true })).toBe(false);
+    const tasks = [task()];
+    expect(has(ev({ id: "task:9", calendar_id: TASK_CALENDAR_ID }), { tasks })).toBe(false);
+    const milestones = [milestone];
+    expect(
+      has(ev({ id: "milestone:4", calendar_id: MILESTONE_CALENDAR_ID }), {
+        milestones,
+        onOpenProject: vi.fn(),
+      }),
+    ).toBe(false);
+    expect(
+      has(ev({ id: "pin:1", calendar_id: PINBOARD_CALENDAR_ID }), { onOpenPinboard: vi.fn() }),
+    ).toBe(false);
+    // Nowhere to open the choice: no item.
+    expect(has(ev(), { pickProject: undefined })).toBe(false);
+  });
+});
+
 describe("the overlays' menus", () => {
   const taskEv = ev({ id: "task:9", calendar_id: TASK_CALENDAR_ID, uid: null });
 

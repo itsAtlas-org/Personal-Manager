@@ -17,6 +17,9 @@ const ipc = vi.hoisted(() => ({
   onCalendarSynced: vi.fn(),
   eventFlags: vi.fn(),
   openUrl: vi.fn(),
+  // The pop-up's Project line never answers here; it has its own tests.
+  eventProject: () => new Promise(() => {}),
+  onEventProjectsChanged: async () => () => {},
 }));
 vi.mock("../lib/ipc", () => ipc);
 

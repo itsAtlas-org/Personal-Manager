@@ -32,6 +32,11 @@ vi.mock("../../../lib/ipc", () => ({
   owedMeetings: (...a: unknown[]) => owedMeetings(...a),
   answerMeeting: (...a: unknown[]) => answerMeeting(...a),
   searchPeople: async () => [],
+  // The Project line, which has its own tests (EventProject.test.tsx): here PM never answers, so it
+  // shows what the pop-up was given.
+  eventProject: () => new Promise(() => {}),
+  setEventProject: () => new Promise(() => {}),
+  onEventProjectsChanged: async () => () => {},
 }));
 
 // The description is untrusted provider text and renders through the real sanitising boundary in the
@@ -158,7 +163,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
       />,
     );
@@ -178,7 +182,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={onClose}
       />,
     );
@@ -199,7 +202,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={onClose}
       />,
     );
@@ -221,7 +223,6 @@ describe("CalendarEventPopover", () => {
       anchor: rect(100),
       calendar: null,
       color: "#000",
-      milestone: null,
       onClose,
       closeRef,
     };
@@ -256,7 +257,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
       />,
     );
@@ -268,7 +268,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(300)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
       />,
     );
@@ -288,7 +287,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
       />,
     );
@@ -309,7 +307,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
       />,
     );
@@ -329,7 +326,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
       />,
     );
@@ -347,7 +343,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
       />,
     );
@@ -369,7 +364,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
       />,
     );
@@ -406,7 +400,6 @@ describe("CalendarEventPopover", () => {
           anchor={anchor}
           calendar={null}
           color="#000"
-          milestone={null}
           onClose={() => {}}
           describeSeries={ask}
         />
@@ -503,6 +496,39 @@ describe("CalendarEventPopover", () => {
     });
   });
 
+  it("draws no strip of actions when there are none", () => {
+    const strip = (view: ReturnType<typeof render>) =>
+      view.container.querySelector('[data-part="event-actions"]');
+    const popover = (event: CalendarEvent) => (
+      <CalendarEventPopover
+        event={event}
+        anchor={rect(100)}
+        calendar={null}
+        color="#000"
+        onClose={() => {}}
+      />
+    );
+    const view = render(popover(calendarEvent({ html_link: null })));
+    expect(strip(view)).toBeNull();
+    view.rerender(popover(calendarEvent({ html_link: "https://example.org/e" })));
+    expect(strip(view)).not.toBeNull();
+  });
+
+  it("may take all of a short window's height but a margin", () => {
+    const view = render(
+      <CalendarEventPopover
+        event={calendarEvent()}
+        anchor={rect(100)}
+        calendar={null}
+        color="#000"
+        onClose={() => {}}
+      />,
+    );
+    const classes = view.getByRole("dialog").className.split(" ");
+    expect(classes).toContain("max-h-[75vh]");
+    expect(classes).toContain("[@media(max-height:700px)]:max-h-[calc(100vh-16px)]");
+  });
+
   // #884: CalendarView passes `editing`; FocusUpcoming doesn't, and must stay as it was.
   it("offers no editing at all without the editing prop", () => {
     const { queryByRole, getByRole } = render(
@@ -511,7 +537,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
       />,
     );
@@ -529,7 +554,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
         editing={{
           canEdit: true,
@@ -554,7 +578,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
         editing={{
           canEdit: true,
@@ -576,7 +599,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
         editing={{
           canEdit: false,
@@ -603,7 +625,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
         editing={{
           canEdit: true,
@@ -640,7 +661,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
         editing={edit}
       />
@@ -675,7 +695,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
       />,
     );
@@ -699,7 +718,6 @@ describe("CalendarEventPopover", () => {
           anchor={rect(100)}
           calendar={provider === null ? null : calendarOf(provider)}
           color="#000"
-          milestone={null}
           onClose={() => {}}
         />,
       );
@@ -810,7 +828,6 @@ describe("CalendarEventPopover", () => {
         anchor: rect(100),
         calendar: calendarOf("google"),
         color: "#000",
-        milestone: null,
         onClose: () => {},
       };
       const description = '<a href="mailto:ann@example.com">Email us</a>';
@@ -945,7 +962,6 @@ describe("CalendarEventPopover", () => {
           anchor={rect(100)}
           calendar={null}
           color="#000"
-          milestone={null}
           onClose={() => {}}
         />,
       );
@@ -974,7 +990,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
       />
     );
@@ -997,7 +1012,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={calendarOf("google")}
         color="#000"
-        milestone={null}
         onClose={() => {}}
       />
     );
@@ -1018,7 +1032,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
       />,
     );
@@ -1034,7 +1047,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
       />,
     );
@@ -1046,7 +1058,6 @@ describe("CalendarEventPopover", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
       />,
     );
@@ -1082,7 +1093,6 @@ describe("CalendarEventPopover", () => {
           anchor={rect(100)}
           calendar={null}
           color="#000"
-          milestone={null}
           onClose={onClose}
           editing={edit}
         />
@@ -1102,12 +1112,12 @@ describe("CalendarEventPopover", () => {
         const view = render(popover(edit));
         expect(view.queryByText(/^Going\?/)).toBeNull();
         expect(view.queryByRole("button", { name: "Yes" })).toBeNull();
-        // Not even an empty section: the header, the body and the actions only.
-        expect(view.getByRole("dialog").children).toHaveLength(3);
+        // Not even an empty section: the header and the body only, this event having no actions.
+        expect(view.getByRole("dialog").children).toHaveLength(2);
         view.unmount();
       }
       const view = render(popover(editing([copy()])));
-      expect(view.getByRole("dialog").children).toHaveLength(4);
+      expect(view.getByRole("dialog").children).toHaveLength(3);
     });
 
     it("one copy: Going? with no name; two: each names its calendar", () => {
@@ -1205,7 +1215,6 @@ describe("CalendarEventPopover", () => {
             anchor={rect(window.innerHeight - 60)}
             calendar={null}
             color="#000"
-            milestone={null}
             onClose={() => {}}
             editing={editing([copy({ repeating: true })])}
           />,
@@ -1254,7 +1263,6 @@ describe("CalendarEventPopover: asking for edit access", () => {
       anchor={rect(100)}
       calendar={null}
       color="#000"
-      milestone={null}
       onClose={() => {}}
       editing={editingWith(ask)}
     />
@@ -1394,7 +1402,6 @@ describe("CalendarEventPopover: asking for edit access", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
       />,
     );
@@ -1412,7 +1419,6 @@ describe("Log who you met", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
         onLogMeeting={onLogMeeting}
       />,
@@ -1470,7 +1476,6 @@ describe("Who did you meet? in the popover (#1224)", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
         onLogMeeting={onLogMeeting ?? undefined}
       />,
@@ -1589,7 +1594,6 @@ describe("Who did you meet? in the popover (#1224)", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
         onLogMeeting={() => {}}
       />,
@@ -1625,7 +1629,6 @@ describe("Guests who are people", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
         onOpenPerson={onOpenPerson ?? undefined}
       />,
@@ -1673,7 +1676,6 @@ describe("Guests who are people", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
         onOpenPerson={vi.fn()}
       />,
@@ -1713,7 +1715,6 @@ describe("Guests who are people", () => {
         anchor={rect(100)}
         calendar={null}
         color="#000"
-        milestone={null}
         onClose={() => {}}
         onOpenPerson={vi.fn()}
       />,
