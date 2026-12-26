@@ -273,6 +273,7 @@ mod tests {
     use super::*;
     use crate::mods::api::handlers::Method;
     use crate::mods::api::permissions;
+    use crate::mods::package::BESIDE_PEOPLE_PLACES;
     use crate::mods::policy::MOD_API_VERSION;
     use std::collections::BTreeSet;
 
@@ -334,6 +335,36 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Every live call a mod that knows where people live can reach: what `people.places` may stand beside
+    /// opens these and nothing more, so an address the mod has read can go wherever one of them takes
+    /// what it is given. Before a call is added here, ask where that is. `storage.*` keeps it in the
+    /// mod's own rows on this computer; `calendar.overlay.set` would put it in PM's Calendar, and is
+    /// answered only to a mod with a `calendar.overlay`, which such a mod may not have
+    /// (`package::CONTRIBUTIONS_BESIDE_PEOPLE_PLACES`).
+    #[test]
+    fn the_calls_beside_people_places_are_these() {
+        let mut reachable: Vec<&str> = ROWS
+            .iter()
+            .filter(|r| r.kind == Kind::Call && r.removed.is_none())
+            .filter(|r| {
+                r.permission
+                    .is_none_or(|p| BESIDE_PEOPLE_PLACES.contains(&p))
+            })
+            .map(|r| r.name)
+            .collect();
+        reachable.sort_unstable();
+        assert_eq!(
+            reachable,
+            [
+                "calendar.overlay.set",
+                "storage.get",
+                "storage.set",
+                "theme.get",
+            ]
+        );
+        assert_eq!(BESIDE_PEOPLE_PLACES, ["storage", "ui.tab", "map.tiles"]);
     }
 
     /// The coverage gate (spec §1.5): every handler has a call row, every call row a handler (but a

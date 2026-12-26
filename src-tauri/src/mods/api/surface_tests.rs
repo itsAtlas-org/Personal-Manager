@@ -35,25 +35,27 @@ fn manifest(permissions: &[&str]) -> String {
 
 /// A mod of `tier` declaring `internet` and `notify`, both granted, with a live session.
 fn setup_tier(tier: &'static str) -> (TestHost, String) {
+    // Only an id of Atlas's own is ever read as first party.
+    let id = if tier == "first" { "atlas.rates" } else { MOD };
     let host = TestHost::new();
     host.sql(|c| {
-        insert_mod(c, &ModRow::signed(MOD, tier, &["internet", "notify"]));
+        insert_mod(c, &ModRow::signed(id, tier, &["internet", "notify"]));
         c.execute(
             "UPDATE mods SET manifest = ?2 WHERE id = ?1",
-            params![MOD, manifest(&["internet", "notify"])],
+            params![id, manifest(&["internet", "notify"])],
         )
         .unwrap();
         for permission in ["internet", "notify"] {
             c.execute(
                 "INSERT INTO mod_grants(mod_id, permission, decision) \
                  VALUES (?1, ?2, 'granted')",
-                params![MOD, permission],
+                params![id, permission],
             )
             .unwrap();
         }
     });
-    serve(&host, MOD);
-    let session = live_session(&host, MOD, crate::mods::outbox::testing::discarding());
+    serve(&host, id);
+    let session = live_session(&host, id, crate::mods::outbox::testing::discarding());
     (host, session)
 }
 

@@ -14,6 +14,10 @@
 //! out of date; the entry is on the blacklist (by id and version, or by its sha256); it needs a newer
 //! PM than this one (the entry's own `api` range, known without downloading anything); it was built
 //! for a mod API PM no longer serves.
+//!
+//! **What only a later PM can offer.** A mod that asks for a permission this PM doesn't know has no
+//! entry here (`index.rs`, "Set aside"), because PM couldn't say what it asks for. The tab says how many
+//! there are that aren't installed, and nothing else about them.
 
 use std::collections::BTreeMap;
 
@@ -106,9 +110,16 @@ pub fn find<'a>(index: Option<&'a Index>, id: &str) -> Result<&'a CatalogueEntry
             "PM hasn't downloaded the catalogue yet. It needs a connection once.",
         )
     })?;
-    index
-        .entry(id)
-        .ok_or_else(|| ModsError::new(Code::NotInCatalogue, "The catalogue doesn't list that mod."))
+    index.entry(id).ok_or_else(|| {
+        if index.set_aside_for(id).is_some() {
+            ModsError::new(
+                Code::NeedsNewerPm,
+                "It needs a newer PM than this one. Update PM to get it.",
+            )
+        } else {
+            ModsError::new(Code::NotInCatalogue, "The catalogue doesn't list that mod.")
+        }
+    })
 }
 
 /// Whether `entry` is newer than the installed `version` (pure). A version that doesn't compare
@@ -124,6 +135,10 @@ pub fn is_newer(entry: &CatalogueEntry, installed: &str) -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct Catalogue {
     pub entries: Vec<EntryDto>,
+    /// How many more it lists that only a later PM can offer ([`Index::set_aside`]). One installed from
+    /// the catalogue isn't counted: its own row says that its update needs a newer PM (`updater.rs`). One
+    /// installed from a file has no such line, so it counts when the listed version is newer.
+    pub set_aside: usize,
     /// Whether the catalogue can install anything now (an index inside its life).
     pub usable: bool,
     /// When it can't, why, as a sentence.
@@ -177,15 +192,23 @@ fn class_word(id: &str) -> &'static str {
     }
 }
 
-/// The catalogue as the tab lists it (pure). `installed`: installed mods' versions by id.
+/// An installed mod, as the catalogue compares it with what is listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Have {
+    pub version: String,
+    pub from_catalogue: bool,
+}
+
+/// The catalogue as the tab lists it (pure). `installed`: the installed mods by id.
 pub fn list(
     index: Option<&Index>,
-    installed: &BTreeMap<String, String>,
+    installed: &BTreeMap<String, Have>,
     now: DateTime<Utc>,
 ) -> Catalogue {
     let Some(index) = index else {
         return Catalogue {
             entries: Vec::new(),
+            set_aside: 0,
             usable: false,
             unavailable: Some(
                 "PM hasn't downloaded the catalogue yet. It needs a connection once.".to_owned(),
@@ -221,8 +244,8 @@ pub fn list(
                     })
                     .collect(),
                 installed: have.is_some(),
-                installed_version: have.cloned(),
-                update_available: have.is_some_and(|v| is_newer(e, v)),
+                installed_version: have.map(|h| h.version.clone()),
+                update_available: have.is_some_and(|h| is_newer(e, &h.version)),
                 needs_newer_pm: matches!(a, Availability::NeedsNewerPm(_)),
                 api_retired: a == Availability::Retired,
                 blocked,
@@ -233,6 +256,14 @@ pub fn list(
         .collect();
     Catalogue {
         entries,
+        set_aside: index
+            .set_aside
+            .iter()
+            .filter(|s| match installed.get(s.id.as_str()) {
+                Some(have) => !have.from_catalogue && is_newer(s, &have.version),
+                None => true,
+            })
+            .count(),
         usable,
         unavailable: (!usable).then(|| {
             "PM's safety list is out of date. The catalogue is shown, but nothing installs from it \
@@ -245,7 +276,7 @@ pub fn list(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mods::index::tests::good_entry;
+    use crate::mods::index::tests::{entry_of, good_entry, LATER};
     use crate::mods::safety::tests::{index_with, now};
     use serde_json::{json, Value};
 
@@ -328,6 +359,16 @@ mod tests {
         assert_eq!(refusal(&a).unwrap().code, Code::ApiRetired);
     }
 
+    /// One installed mod.
+    fn have(id: &str, version: &str, from_catalogue: bool) -> BTreeMap<String, Have> {
+        let version = version.to_owned();
+        let have = Have {
+            version,
+            from_catalogue,
+        };
+        BTreeMap::from([(id.to_owned(), have)])
+    }
+
     #[test]
     fn the_listing_marks_what_is_installed_and_what_has_a_newer_version() {
         let i = index(|_| {});
@@ -336,15 +377,15 @@ mod tests {
         assert!(!none.entries[0].installed && !none.entries[0].update_available);
         assert!(none.usable && none.unavailable.is_none());
         assert!(none.entries[0].installable);
-        let same = BTreeMap::from([("atlas.map".to_owned(), listed_version.clone())]);
+        let same = have("atlas.map", &listed_version, true);
         let c = list(Some(&i), &same, now());
         assert!(c.entries[0].installed && !c.entries[0].update_available);
-        let older = BTreeMap::from([("atlas.map".to_owned(), "0.0.1".to_owned())]);
+        let older = have("atlas.map", "0.0.1", true);
         let c = list(Some(&i), &older, now());
         assert!(c.entries[0].update_available);
         assert_eq!(c.entries[0].installed_version.as_deref(), Some("0.0.1"));
         // An installed version that isn't a semver is never called outdated.
-        let odd = BTreeMap::from([("atlas.map".to_owned(), "weird".to_owned())]);
+        let odd = have("atlas.map", "weird", true);
         assert!(!list(Some(&i), &odd, now()).entries[0].update_available);
         // The entry shows each permission with its class.
         assert!(c.entries[0]
@@ -368,6 +409,39 @@ mod tests {
             find(Some(&i), "acme.other").unwrap_err().code,
             Code::NotInCatalogue
         );
+    }
+
+    #[test]
+    fn a_mod_for_a_later_pm_is_counted_not_listed_and_never_offered() {
+        let i = index(|v| {
+            v["mods"] = json!([
+                entry_of("acme.early", &[LATER]),
+                entry_of("acme.notes", &["storage"]),
+                entry_of("atlas.world", &[LATER]),
+            ]);
+        });
+        let c = list(Some(&i), &BTreeMap::new(), now());
+        let listed: Vec<&str> = c.entries.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!((listed, c.set_aside), (vec!["acme.notes"], 2));
+        assert_eq!(serde_json::to_value(&c).unwrap()["setAside"], 2);
+        // One from the catalogue has a row that says so itself. One from a file doesn't, so it is counted
+        // while the listed version is newer.
+        let count = |version, from_catalogue| {
+            let installed = have("atlas.world", version, from_catalogue);
+            list(Some(&i), &installed, now()).set_aside
+        };
+        assert_eq!(count("0.1.0", true), 1);
+        assert_eq!(count("0.1.0", false), 2);
+        assert_eq!(count("99.0.0", false), 1);
+        // Nothing set aside, and no catalogue at all.
+        let installed = have("atlas.world", "0.1.0", false);
+        assert_eq!(list(Some(&index(|_| {})), &installed, now()).set_aside, 0);
+        assert_eq!(list(None, &installed, now()).set_aside, 0);
+        // Asked for by id, it is refused, and not as a mod the catalogue doesn't list.
+        let e = find(Some(&i), "atlas.world").unwrap_err();
+        assert_eq!(e.code, Code::NeedsNewerPm);
+        assert!(e.message.contains("Update PM"), "{}", e.message);
+        assert!(find(Some(&i), "acme.notes").is_ok());
     }
 
     #[test]

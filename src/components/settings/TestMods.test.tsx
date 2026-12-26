@@ -71,6 +71,7 @@ const folderScreen = (extra: Partial<ConsentScreen> = {}): ConsentScreen =>
       engineSealed: true,
       readOrInternet: null,
       testFolder: FOLDER,
+      judgedFirstParty: false,
     },
     ...extra,
   });

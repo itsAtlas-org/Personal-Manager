@@ -585,7 +585,7 @@ fn accept_with_minimum(
 mod tests {
     use super::*;
     use crate::mods::disk::fail_at;
-    use crate::mods::index::tests::{good_index, signed, t, verified_by, Keys};
+    use crate::mods::index::tests::{good_index, signed, t, verified_by, Keys, LATER};
     use crate::mods::index::{self, Stale};
     use serde_json::{json, Value};
 
@@ -929,6 +929,45 @@ mod tests {
         assert_eq!(
             fs::read(state_path(dir.path())).unwrap(),
             fs::read(backup_path(dir.path())).unwrap()
+        );
+    }
+
+    /// An index that lists a mod for a later PM is recorded like any other: its seq is seen, its own
+    /// bytes are kept (so a later PM finds the mod in them without a fetch), and an older one is a
+    /// replay.
+    #[test]
+    fn an_index_with_a_mod_for_a_later_pm_is_recorded_whole_and_raises_the_seq() {
+        let dir = scratch();
+        let keys = Keys::new();
+        let ring = keys.ring();
+        let mut index = good_index(6);
+        index["mods"][0]["permissions"] = json!([LATER]);
+        let (bytes, sig) = signed(&index, &keys.main);
+        let take = |bytes: &[u8], sig: &[u8]| {
+            accept(dir.path(), &ring, bytes, sig, t(NOW), Origin::Fetched)
+        };
+        let out = take(&bytes, &sig);
+        assert_eq!(
+            out.verdict,
+            Ok(Verdict::Newer {
+                good: true,
+                rotation: false
+            })
+        );
+        assert_eq!(out.state.last_good_fetch, Some(t(NOW)));
+        let loaded = load(dir.path(), &ring);
+        assert_eq!((loaded.problem, loaded.state.seq), (None, 6));
+        assert_eq!(loaded.state.cached.unwrap().index, bytes);
+        let held = loaded.index.unwrap().index;
+        assert!(held.mods.is_empty());
+        assert_eq!(held.set_aside[0].id.as_str(), "atlas.map");
+        assert_eq!(held.blacklist.len(), 2);
+
+        assert_eq!(take(&bytes, &sig).verdict, Ok(Verdict::Same { good: true }));
+        let (older, older_sig) = signed(&good_index(5), &keys.main);
+        assert_eq!(
+            take(&older, &older_sig).verdict,
+            Ok(Verdict::Refused(Stale::Older { seq: 5, seen: 6 }))
         );
     }
 

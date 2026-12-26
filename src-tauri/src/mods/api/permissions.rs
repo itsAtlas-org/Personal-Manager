@@ -5,8 +5,12 @@
 //! trust tier when PM asks for it. Plus D3's exclusion and the sealed-engine rule, also as data, so
 //! opening either up later is an edit to a table, never to the code that reads it.
 //!
-//! The ids here are API 1.0's whole set; `package::PERMISSIONS` (what a manifest may declare) is
-//! pinned to them by a test in both directions.
+//! `package::PERMISSIONS` (what a manifest may declare) is pinned to the ids here by a test in both
+//! directions. The first sixteen are API 1.0's. The last two, `map.tiles` and `people.places`, are
+//! first party's alone ([`When::Never`] for everyone else); no call or event uses them yet.
+
+use crate::mods::ids::{self, ModId, Tier};
+use crate::mods::{keys, store};
 
 /// What a permission reaches, which decides how PM treats it (spec §1.5's class column).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -24,8 +28,8 @@ pub enum Class {
 }
 
 /// Who a mod is, for the policy: its tier when an Atlas signature vouched for it, and unsigned
-/// otherwise, whatever tier its own manifest claims (a dev build's unsigned `atlas.` folder mod
-/// included).
+/// otherwise, whatever tier its own manifest claims. One exception, in a developer's build only:
+/// [`PolicyTier::of_row`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PolicyTier {
     First,
@@ -33,9 +37,19 @@ pub enum PolicyTier {
     Unsigned,
 }
 
+/// What a `mods` row says about where its mod came from: all [`PolicyTier::of_row`] reads.
+#[derive(Debug, Clone, Copy)]
+pub struct Origin<'a> {
+    pub id: &'a str,
+    pub signed: bool,
+    pub tier: &'a str,
+    pub installed_from: &'a str,
+}
+
 impl PolicyTier {
-    /// From a `mods` row's `signed` and `tier`. A signed row whose tier PM doesn't know (a hand
-    /// edit) is treated as unsigned, the least trusted.
+    /// From a signature and the tier it vouched for. A signed row whose tier PM doesn't know (a hand
+    /// edit) is treated as unsigned, the least trusted. For a mod that is installed, or a folder about
+    /// to be, ask [`Self::of_row`] or [`Self::of_folder`].
     pub fn of(signed: bool, tier: &str) -> Self {
         match (signed, tier) {
             (true, "first") => Self::First,
@@ -43,6 +57,81 @@ impl PolicyTier {
             _ => Self::Unsigned,
         }
     }
+
+    /// An installed mod's tier, from its row: [`Self::of`], but for one case. An Atlas mod's own source,
+    /// loaded as a test folder, is unsigned, so a permission only first party may hold could never be
+    /// tried before the mod is signed. Where the dev test key's guard holds
+    /// (`keys::dev_overrides_here`: a debug build on another `PM_DATA_DIR`) an `atlas.` test folder is
+    /// read as first party. That gives away nothing: whoever has such a build can already sign with a
+    /// key of their own there. Nowhere else, and never in a release build.
+    ///
+    /// Either way, first party is an `atlas.` id's alone, as `ids::check_tier` holds every install to. A
+    /// row that says otherwise was written by something else, and is read as unsigned.
+    ///
+    /// Only the policy reads it so. The row stays unsigned and third party, which is what every screen
+    /// and badge says of it.
+    pub fn of_row(row: &Origin<'_>) -> Self {
+        Self::of_row_where(row, atlas_folders_are_first_party())
+    }
+
+    /// [`Self::of_row`] for a test folder that has no row yet: what its consent screen and the plan of
+    /// its answers are judged as, so neither can disagree with the row it becomes.
+    pub fn of_folder(id: &ModId) -> Self {
+        Self::of_row(&Origin {
+            id: id.as_str(),
+            signed: false,
+            tier: Tier::Third.as_str(),
+            installed_from: store::FROM_FOLDER,
+        })
+    }
+
+    fn of_row_where(row: &Origin<'_>, atlas_folders_are_first_party: bool) -> Self {
+        let folder = !row.signed && row.installed_from == store::FROM_FOLDER;
+        let tier = if folder && atlas_folders_are_first_party {
+            Self::First
+        } else {
+            Self::of(row.signed, row.tier)
+        };
+        if tier == Self::First && !ids::is_reserved(row.id) {
+            return Self::Unsigned;
+        }
+        tier
+    }
+}
+
+/// Whether [`PolicyTier::of_row`]'s exception holds in this run.
+fn atlas_folders_are_first_party() -> bool {
+    #[cfg(test)]
+    if let Some(answer) = TEST_ATLAS_FOLDERS.with(std::cell::Cell::get) {
+        return answer;
+    }
+    keys::dev_overrides_here()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's answer for [`atlas_folders_are_first_party`], on its own thread: a test process can't
+    /// set `PM_DATA_DIR` without every other test seeing it.
+    static TEST_ATLAS_FOLDERS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Clears the test's answer when it drops.
+#[cfg(test)]
+pub(crate) struct AtlasFoldersGuard;
+
+#[cfg(test)]
+impl Drop for AtlasFoldersGuard {
+    fn drop(&mut self) {
+        TEST_ATLAS_FOLDERS.with(|a| a.set(None));
+    }
+}
+
+/// Makes this thread read `atlas.` test folders as a developer's build on another data folder would
+/// (`true`) or as every other build does (`false`), until the guard drops.
+#[cfg(test)]
+pub(crate) fn test_atlas_folders(first_party: bool) -> AtlasFoldersGuard {
+    TEST_ATLAS_FOLDERS.with(|a| a.set(Some(first_party)));
+    AtlasFoldersGuard
 }
 
 /// When PM asks before a permission is usable.
@@ -61,6 +150,9 @@ pub enum When {
     /// Asked one by one (unsigned mods): on the stark install screen or at first use, never in a
     /// batch.
     Ask,
+    /// Not this tier's to hold, whatever its manifest asks and whatever a stored row says: PM never
+    /// asks, and `grants::decide` refuses it before it looks at an answer.
+    Never,
 }
 
 /// One permission's row of the table.
@@ -95,7 +187,7 @@ const fn row(id: &'static str, class: Class, first: When, second: When, unsigned
 }
 
 use Class::{Egress, Local, Money, Read, Write};
-use When::{Ask as AskEach, Auto, FirstUse, Install, InstallThenFirstUse};
+use When::{Ask as AskEach, Auto, FirstUse, Install, InstallThenFirstUse, Never};
 
 /// Spec §1.5's table. Where a cell says more than when to ask, the rest belongs to the call that
 /// uses it: `links`' PM-drawn confirmation on every `shell.openLink` (PR C), which the second-party
@@ -108,6 +200,11 @@ use When::{Ask as AskEach, Auto, FirstUse, Install, InstallThenFirstUse};
 /// paid one and no limit is set (`mods::ai::Gate::NeedsCap`), so a first-party mod cannot spend a
 /// cent before the person has named a ceiling. Second-party and unsigned mods keep `FirstUse`:
 /// they are asked once whatever the route, and the same state rule asks again for the limit.
+///
+/// **`map.tiles` and `people.places` are first party's alone** (#1269). `map.tiles` is egress because
+/// PM fetches what the mod looks at, though the mod never names a site. `people.places` is where the
+/// people in the address book live, so a manifest that asks for it may ask for little else
+/// (`package::BESIDE_PEOPLE_PLACES`).
 pub const POLICIES: &[Policy] = &[
     row("storage", Local, Auto, Auto, Auto),
     row("ui.tab", Local, Auto, Auto, Auto),
@@ -131,6 +228,8 @@ pub const POLICIES: &[Policy] = &[
     row("ai", Money, Auto, FirstUse, FirstUse),
     row("internet", Egress, Install, Install, AskEach),
     row("links", Egress, Install, Install, AskEach),
+    row("map.tiles", Egress, Install, Never, Never),
+    row("people.places", Read, Install, Never, Never),
 ];
 
 pub fn policy(id: &str) -> Option<&'static Policy> {
@@ -242,7 +341,7 @@ pub fn allowed_by_engine(tier: PolicyTier, class: Class, engine_sealed: bool) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mods::package::PERMISSIONS;
+    use crate::mods::package::{FIRST_PARTY_PERMISSIONS, PERMISSIONS};
     use std::collections::BTreeSet;
 
     #[test]
@@ -295,14 +394,36 @@ mod tests {
         assert_eq!(cell("ai"), (Money, Auto, FirstUse, FirstUse));
         assert_eq!(cell("internet"), (Egress, Install, Install, AskEach));
         assert_eq!(cell("links"), (Egress, Install, Install, AskEach));
+        assert_eq!(cell("map.tiles"), (Egress, Install, Never, Never));
+        assert_eq!(cell("people.places"), (Read, Install, Never, Never));
         assert_eq!(policy("nope"), None);
-        // Every unsigned cell asks, but for what is only the mod's own.
+        // Every unsigned cell asks, but for what is only the mod's own and what is first party's alone.
         for p in POLICIES {
             match p.class {
                 Local => {}
                 Money => assert_eq!(p.unsigned, FirstUse, "{}", p.id),
+                _ if FIRST_PARTY_PERMISSIONS.contains(&p.id) => {
+                    assert_eq!(p.unsigned, Never, "{}", p.id)
+                }
                 _ => assert_eq!(p.unsigned, AskEach, "{}", p.id),
             }
+        }
+    }
+
+    /// The table's `Never` cells and the list the manifest check refuses by are the same permissions:
+    /// one never comes without the other, first party is never the one refused, and what is kept from
+    /// second party is kept from an unsigned mod too.
+    #[test]
+    fn the_never_cells_are_the_manifests_first_party_permissions() {
+        let never: Vec<&str> = POLICIES
+            .iter()
+            .filter(|p| p.second == Never || p.unsigned == Never)
+            .map(|p| p.id)
+            .collect();
+        assert_eq!(never, FIRST_PARTY_PERMISSIONS);
+        for p in POLICIES {
+            assert_ne!(p.first, Never, "{}", p.id);
+            assert_eq!(p.second == Never, p.unsigned == Never, "{}", p.id);
         }
     }
 
@@ -354,6 +475,108 @@ mod tests {
                 "{signed} {tier}"
             );
         }
+    }
+
+    /// The one row an Atlas signature isn't needed for, and everything beside it that still isn't first
+    /// party. `dev_overrides_allowed` is asked for each kind of build, so this holds for a release build
+    /// though a test run is a debug one.
+    #[test]
+    fn an_atlas_test_folder_is_first_party_only_where_the_dev_test_keys_guard_holds() {
+        use PolicyTier::{First, Second, Unsigned};
+        let row = |id, signed, tier, installed_from| Origin {
+            id,
+            signed,
+            tier,
+            installed_from,
+        };
+        let folder = row("atlas.world-map", false, "third", store::FROM_FOLDER);
+        for (debug_build, other_data_dir, want) in [
+            (true, true, First),
+            // A debug build on the real data folder.
+            (true, false, Unsigned),
+            // A release build, with the variable set or not.
+            (false, true, Unsigned),
+            (false, false, Unsigned),
+        ] {
+            let holds = keys::dev_overrides_allowed(debug_build, other_data_dir);
+            assert_eq!(
+                PolicyTier::of_row_where(&folder, holds),
+                want,
+                "debug {debug_build}, PM_DATA_DIR {other_data_dir}"
+            );
+        }
+        // Where the guard holds, still only an `atlas.` id, and only a folder.
+        for (what, r, want) in [
+            (
+                "somebody else's folder",
+                row("acme.tool", false, "first", store::FROM_FOLDER),
+                Unsigned,
+            ),
+            (
+                "an id that only looks like it",
+                row("atlasx.tool", false, "first", store::FROM_FOLDER),
+                Unsigned,
+            ),
+            (
+                "an unsigned file",
+                row("atlas.map", false, "first", store::FROM_FILE),
+                Unsigned,
+            ),
+            (
+                "an unsigned row that says it came from the catalogue",
+                row("atlas.map", false, "first", store::FROM_CATALOGUE),
+                Unsigned,
+            ),
+            (
+                "a signed second-party mod",
+                row("acme.tool", true, "second", store::FROM_FILE),
+                Second,
+            ),
+            (
+                "a signed first-party mod",
+                row("atlas.map", true, "first", store::FROM_CATALOGUE),
+                First,
+            ),
+            // Nothing Atlas signs as first party has another id (`ids::check_tier`), so a row that
+            // says both is no row an install wrote.
+            (
+                "a signed first-party row in somebody else's id",
+                row("acme.tool", true, "first", store::FROM_CATALOGUE),
+                Unsigned,
+            ),
+            (
+                "one in an id that only looks like Atlas's",
+                row("atlasx.tool", true, "first", store::FROM_FILE),
+                Unsigned,
+            ),
+        ] {
+            assert_eq!(PolicyTier::of_row_where(&r, true), want, "{what}");
+        }
+        // A folder's screen and the row it becomes ask the same question.
+        let id = ModId::parse("atlas.world-map").unwrap();
+        for on in [true, false] {
+            let _dev = test_atlas_folders(on);
+            assert_eq!(PolicyTier::of_folder(&id), PolicyTier::of_row(&folder));
+            assert_eq!(PolicyTier::of_folder(&id) == First, on);
+        }
+    }
+
+    /// The exception is asked of the dev test key's own guard and of nothing else, which this build's
+    /// answer alone could not show.
+    #[test]
+    fn the_exception_reads_the_dev_test_keys_guard() {
+        assert_eq!(
+            atlas_folders_are_first_party(),
+            keys::dev_overrides_here(),
+            "with no test answer"
+        );
+        let src = include_str!("permissions.rs").replace("\r\n", "\n");
+        let body = src
+            .split("fn atlas_folders_are_first_party() -> bool {")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .expect("the function is there");
+        assert!(body.trim_end().ends_with("keys::dev_overrides_here()"));
     }
 
     /// D3 across the unsigned set: read refuses egress and the reverse, whichever mod holds which;

@@ -228,6 +228,19 @@ describe("constants agree with package.rs", () => {
     expect([...body.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(pack.PERMISSIONS);
   });
 
+  it("who may ask for first party's own permissions, and what may stand beside people.places", () => {
+    const list = (name) => {
+      const body = rust(new RegExp(`pub const ${name}: &\\[&str\\] = &\\[([^\\]]*)\\]`));
+      return [...body.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    };
+    expect(list("FIRST_PARTY_PERMISSIONS")).toEqual(pack.FIRST_PARTY_PERMISSIONS);
+    expect(list("BESIDE_PEOPLE_PLACES")).toEqual(pack.BESIDE_PEOPLE_PLACES);
+    expect(list("CONTRIBUTIONS_BESIDE_PEOPLE_PLACES")).toEqual(
+      pack.CONTRIBUTIONS_BESIDE_PEOPLE_PLACES,
+    );
+    expect(rust(/pub const PEOPLE_PLACES: &str = "([^"]+)";/)).toBe(pack.PEOPLE_PLACES);
+  });
+
   it("the most combining marks one letter may carry", () => {
     expect(Number(rust(/const MAX_STACKED_MARKS: usize = (\d+);/))).toBe(pack.MAX_STACKED_MARKS);
   });
@@ -454,6 +467,82 @@ describe("checkManifest mirrors package.rs's parse_manifest", () => {
     for (const { path, why } of VECTORS.invalid) {
       refused(() => withPath(path), "projectRef path");
       expect(pack.projectRefPathProblem(path), `${path} (${why})`).not.toBeNull();
+    }
+  });
+
+  // The shared table of who may ask for which permissions, and for which together
+  // (tests/mod-permission-rules.json), read by package.rs's own test and by check-mods.test.mjs too.
+  const RULES = JSON.parse(readFileSync(join(repoRoot, "tests/mod-permission-rules.json"), "utf8"));
+  const CONTRIBUTIONS = {
+    "nav.tab": { label: "Dates" },
+    "calendar.overlay": { label: "Dates" },
+    help: [{ id: "dates", title: "Dates", body: "What it shows." }],
+  };
+  const askingFor = ({ tier, permissions, contributions = [] }) => {
+    const base = tier === "first" ? baseManifest : thirdParty;
+    const manifest = base({
+      permissions: permissions.map((id) => ({ id, why: "Needs it." })),
+      contributions: Object.fromEntries(contributions.map((c) => [c, CONTRIBUTIONS[c]])),
+      ...(permissions.includes("internet") ? { internetHosts: ["tiles.example.com"] } : {}),
+    });
+    manifest.publisher.tier = tier;
+    return manifest;
+  };
+
+  it("takes every accepted case of the shared permission table and refuses every refused one", () => {
+    expect(RULES.firstPartyOnly).toEqual(pack.FIRST_PARTY_PERMISSIONS);
+    expect(RULES.besidePeoplePlaces).toEqual(pack.BESIDE_PEOPLE_PLACES);
+    expect(RULES.contributionsBesidePeoplePlaces).toEqual(pack.CONTRIBUTIONS_BESIDE_PEOPLE_PLACES);
+    expect(RULES.accepted.length).toBeGreaterThanOrEqual(8);
+    expect(RULES.refused.length).toBeGreaterThanOrEqual(8);
+    for (const c of RULES.accepted) {
+      expect(() => pack.checkManifest(askingFor(c), files), JSON.stringify(c)).not.toThrow();
+    }
+    for (const c of RULES.refused) refused(() => pack.checkManifest(askingFor(c), files), c.says);
+  });
+
+  it("lets people.places stand beside its three and beside no other permission, a later one included", () => {
+    const beside = pack.PERMISSIONS.filter((p) => p !== pack.PEOPLE_PLACES).filter((p) => {
+      const c = { tier: "first", permissions: [pack.PEOPLE_PLACES, p] };
+      try {
+        pack.checkManifest(askingFor(c), files);
+        return true;
+      } catch (e) {
+        expect(e.message).toContain(`may not ask for ${JSON.stringify(p)} too`);
+        return false;
+      }
+    });
+    expect(beside.sort()).toEqual([...pack.BESIDE_PEOPLE_PLACES].sort());
+    // One PM doesn't have yet is unknown to checkManifest, so it is asked of the rule itself.
+    const later = RULES.aLaterPermission;
+    expect(pack.PERMISSIONS).not.toContain(later);
+    const asked = new Set([pack.PEOPLE_PLACES, later]);
+    expect(pack.permissionFault("first", asked, [])).toContain(later);
+    expect(pack.permissionFault("first", new Set([later]), ["calendar.overlay"])).toBeNull();
+    // And so is a contribution it doesn't have yet.
+    const places = new Set([pack.PEOPLE_PLACES]);
+    expect(pack.permissionFault("first", places, ["nav.tab", "nav.badge"])).toContain("nav.badge");
+  });
+
+  it("neither packs, stages nor verifies a package whose permissions PM refuses", () => {
+    for (const [what, manifest, unsigned] of [
+      ["third party", askingFor({ tier: "third", permissions: ["people.places"] }), true],
+      ["second party", askingFor({ tier: "second", permissions: ["map.tiles"] }), false],
+      [
+        "with internet",
+        askingFor({ tier: "first", permissions: ["people.places", "links"] }),
+        false,
+      ],
+    ]) {
+      const mod = makeMod({ manifest });
+      const flags = unsigned ? ["--unsigned"] : ["--commit", COMMIT];
+      refused(() => pack.run([mod.modDir, ...flags], mod.root), "may");
+      refused(() => pack.run([mod.modDir, "--stage"], mod.root), "may");
+      expect(existsSync(join(mod.modDir, "dist", "manifest.json")), what).toBe(false);
+      // An archive made some other way: well formed, and still refused.
+      const entries = pack.assemble({ modDir: mod.modDir, root: mod.root, commit: COMMIT });
+      entries.set("pmmod/checksums.json", pack.checksumsFor(entries));
+      refused(() => pack.verifyArchive(pack.writeZip(entries)), "may");
     }
   });
 
@@ -1221,6 +1310,60 @@ describe("bundledPackages and the NOTICE", () => {
   it("refuses a package that ships no licence text", () => {
     const mod = makeMod({ packages: [pkg("silent", "MIT", { text: null })] });
     refused(() => pack.bundledPackages(mod.modDir, mod.root), "no licence text");
+    // A README that only names its licence gives nobody the notice the licence asks for.
+    const readme = join(mod.root, "node_modules/silent/README.md");
+    writeFileSync(readme, "# silent\n\nCopyright (c) 2011 S. Ilent\n\n## License\n\nMIT\n");
+    refused(() => pack.bundledPackages(mod.modDir, mod.root), "no licence text");
+    // One that writes it out does: that section, and not the rest of the README.
+    const words =
+      "## License (MIT)\n\nCopyright (c) 2011 S. Ilent\n\nPermission is hereby granted, …";
+    writeFileSync(readme, `# silent\n\nHow to use it.\n\n${words}\n`);
+    expect(pack.bundledPackages(mod.modDir, mod.root)[0].text).toBe(words);
+  });
+
+  // maplibre-gl's case (#1269): one published file with its dependencies already in it, so the build
+  // record names one package where the bundle holds nineteen.
+  it("credits what a package's own built file already had inside it, by its source map", () => {
+    const sources = [
+      "../src/own.ts",
+      "../../webpack/runtime",
+      null,
+      "../node_modules/inside/index.js",
+      "../node_modules/@scope/inside/esm/a.js",
+      "../node_modules/@scope/inside/esm/b.js",
+      "../node_modules/twice/index.js",
+    ];
+    const packages = [
+      pkg("prebuilt", "BSD-3-Clause"),
+      pkg("inside"),
+      pkg("@scope/inside", "MIT"),
+      // The holder's own copy is the one it was built with.
+      pkg("twice"),
+      pkg("twice", "ISC", { dir: "node_modules/prebuilt/node_modules/twice", version: "2.0.0" }),
+    ];
+    const mod = makeMod({ packages, record: { modules: ["node_modules/prebuilt/dist/all.mjs"] } });
+    const list = () =>
+      pack.bundledPackages(mod.modDir, mod.root).map((p) => `${p.name} ${p.version}`);
+    expect(list()).toEqual(["prebuilt 1.0.0"]);
+    mkdirSync(join(mod.root, "node_modules/prebuilt/dist"));
+    const map = join(mod.root, "node_modules/prebuilt/dist/all.mjs.map");
+    writeFileSync(map, JSON.stringify({ version: 3, sources }));
+    expect([...list()].sort()).toEqual([
+      "@scope/inside 1.0.0",
+      "inside 1.0.0",
+      "prebuilt 1.0.0",
+      "twice 2.0.0",
+    ]);
+    // The same rules hold for them as for a package PM's build took in itself.
+    writeFileSync(
+      join(mod.root, "node_modules/inside/package.json"),
+      JSON.stringify({ name: "inside", version: "1.0.0", license: "GPL-3.0-only" }),
+    );
+    refused(list, "not in the accepted set");
+    rmSync(join(mod.root, "node_modules/inside"), { recursive: true });
+    refused(list, "isn't installed");
+    writeFileSync(map, "not a map");
+    refused(list, "isn't a source map");
   });
 
   it("refuses a package that isn't installed, or isn't the one its folder says", () => {

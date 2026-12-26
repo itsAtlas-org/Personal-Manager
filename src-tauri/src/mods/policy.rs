@@ -12,7 +12,7 @@ use std::fmt;
 use serde_json::Value;
 
 use super::disk::PathRefusal;
-use super::package::{ApiRange, Manifest, Publisher};
+use super::package::{self, ApiRange, Manifest, Publisher};
 use super::store;
 
 /// The mod API this PM serves, `(major, minor)` (spec §1.5, "API versioning"). Separate from PM's
@@ -150,6 +150,10 @@ pub enum Refusal {
     SameVersionDifferentFile,
     /// The installed row can't be read back (a hand-edited store).
     UnreadableRecord,
+    /// An update that could pass on what the installed mod wrote down of where people live
+    /// ([`may_pass_on_places`]). No approval makes it right: the person uninstalls the mod, and what it
+    /// kept with it, and starts again.
+    MayPassOnPlaces,
     /// A background update that asks for more; it waits for the user.
     NeedsApproval(Vec<Widening>),
     /// The row changed between the checks and the commit (another install, or a vault switch).
@@ -208,6 +212,11 @@ impl fmt::Display for Refusal {
             Self::UnreadableRecord => {
                 f.write_str("PM's record of the installed mod can't be read: uninstall it first")
             }
+            Self::MayPassOnPlaces => f.write_str(
+                "the installed mod may have kept where the people in your address book live, and this \
+                 version could pass that on: uninstall the installed one first, which deletes what \
+                 it kept",
+            ),
             Self::NeedsApproval(_) => f.write_str("this update asks for more and waits for you"),
             Self::Changed => f.write_str("the installed mods changed while it was installing"),
             Self::RemovedPending => f.write_str(
@@ -460,11 +469,9 @@ pub fn widening(old: &str, new: &Manifest, granted: &BTreeSet<String>) -> Vec<Wi
         }
     }
     let c = &new.contributions;
-    for (name, has) in [
-        ("nav.tab", c.nav_tab.is_some()),
-        ("calendar.overlay", c.calendar_overlay.is_some()),
-    ] {
-        if has && contributions.get(name).is_none() {
+    // Help is widened page by page, below.
+    for name in c.names().into_iter().filter(|n| *n != "help") {
+        if contributions.get(name).is_none() {
             out.insert(Widening::Contribution(name.to_owned()));
         }
     }
@@ -474,6 +481,29 @@ pub fn widening(old: &str, new: &Manifest, granted: &BTreeSet<String>) -> Vec<Wi
         }
     }
     out.into_iter().collect()
+}
+
+/// Whether `new`, an update, could pass on what the installed mod wrote down of where people live. A
+/// mod's storage outlives its versions, so one that no longer asks for `people.places` can still read
+/// what an earlier one kept, and the manifest check, which sees one version at a time, has nothing
+/// against it asking for the internet. So a mod that has had the permission is held to its short list
+/// ([`package::not_beside_people_places`]) for as long as it stays installed.
+///
+/// `old` is the installed manifest as stored. `answered`: the person has answered about the permission
+/// for this install. That row stays when a version stops asking, so going by way of a version that asks
+/// for nothing is no way round.
+pub fn may_pass_on_places(old: &str, answered: bool, new: &Manifest) -> bool {
+    let had = || {
+        let old: Value = serde_json::from_str(old).unwrap_or(Value::Null);
+        old["permissions"]
+            .as_array()
+            .is_some_and(|p| p.iter().any(|p| p["id"] == package::PEOPLE_PLACES))
+    };
+    let beside = package::not_beside_people_places(
+        new.permissions.iter().map(|p| p.id.as_str()),
+        new.contributions.names(),
+    );
+    beside.is_some() && (answered || had())
 }
 
 /// The state and reason a row takes when an install commits, from what it was (`None`: a fresh

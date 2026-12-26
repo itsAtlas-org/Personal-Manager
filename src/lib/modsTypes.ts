@@ -144,7 +144,9 @@ export function pausedForDevMode(mod: { state: Pick<ModStanding, "kind"> }): boo
 }
 
 export type PermissionClass = "local" | "read" | "write" | "money" | "egress";
-export type PermissionWhen = "auto" | "install" | "install-then-first-use" | "first-use" | "ask";
+/** `never`: only a first-party mod may hold it, and this one isn't, so nothing asks for it. */
+export type PermissionWhen =
+  "auto" | "install" | "install-then-first-use" | "first-use" | "ask" | "never";
 
 export interface ModPermission {
   id: string;
@@ -349,6 +351,9 @@ export interface UnsignedScreen {
    *  screen then says the mod, and what it stores, last until PM restarts, and that the folder is
    *  read in place and never copied or changed. */
   testFolder: string | null;
+  /** PM judges its permissions as those of Atlas's own mods: an `atlas.` test folder in a developer's
+   *  build of PM, and nothing else. */
+  judgedFirstParty: boolean;
 }
 
 /** What `devModeState` answers: developer mode for THIS device in this vault. */
@@ -527,6 +532,8 @@ export interface CatalogueEntry {
 
 export interface Catalogue {
   entries: CatalogueEntry[];
+  /** How many more it lists, not installed here, that only a later PM can offer. */
+  setAside: number;
   /** The catalogue can install now (an index inside its life). */
   usable: boolean;
   unavailable: string | null;

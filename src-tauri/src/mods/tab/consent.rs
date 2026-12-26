@@ -12,7 +12,8 @@
 //!   covers what it names, and a screen that left one out is a bug, not a "no";
 //! - a yes writes a row only for a permission asked at install. A permission asked at first use
 //!   (`ai`, a sensitive read) is left for its prompt, even when the screen listed it, as
-//!   `grants::record_install_consent` already says; an automatic one needs no row;
+//!   `grants::record_install_consent` already says; an automatic one needs no row; and one this tier
+//!   may never hold (`When::Never`) is refused, whole;
 //! - a no is always written, whatever the policy: taking a permission away is always allowed, and
 //!   a recorded denial is what stops a later prompt from asking again.
 //!
@@ -31,7 +32,7 @@ use rusqlite::Connection;
 
 use crate::mods::ai as money;
 use crate::mods::api::grants::{self, Decision, GrantError};
-use crate::mods::api::permissions::{self, Class, PolicyTier, When};
+use crate::mods::api::permissions::{self, Class, Origin, PolicyTier, When};
 use crate::mods::ids::ModId;
 use crate::mods::store;
 
@@ -49,6 +50,9 @@ pub enum PlanError {
     Undeclared(String),
     /// A permission asked at install, with no answer.
     Missing(String),
+    /// Yes to a permission only a first-party mod may ever hold ([`When::Never`] for this one). No
+    /// screen asks it, so the page has a bug, and no row is written for it either way.
+    FirstPartyOnly(String),
     /// An unsigned mod: yes to reading the user's data and to reaching outside PM (D3: one or the
     /// other, never both).
     BothSides,
@@ -64,6 +68,9 @@ impl std::fmt::Display for PlanError {
             Self::Unknown(p) => write!(f, "{p:?} isn't a permission PM has."),
             Self::Undeclared(p) => write!(f, "This mod didn't ask for {p:?}."),
             Self::Missing(p) => write!(f, "The screen left out an answer for {p:?}."),
+            Self::FirstPartyOnly(p) => {
+                write!(f, "Only a mod Atlas made and signed can have {p:?}.")
+            }
             Self::BothSides => f.write_str(
                 "An unsigned mod may read your data or reach the internet, never both. Choose one.",
             ),
@@ -130,27 +137,35 @@ pub fn plan(
         };
         if !yes {
             out.deny.push(id.clone());
-        } else if policy.when(tier) == When::Install {
-            out.grant.push(id.clone());
+            continue;
+        }
+        match policy.when(tier) {
+            When::Install => out.grant.push(id.clone()),
+            When::Never => return Err(PlanError::FirstPartyOnly(id.clone())),
+            _ => {}
         }
     }
     Ok(out)
 }
 
-/// The plan for an unsigned mod's answers (pure), judged BEFORE anything is installed: the stark
-/// screen asks every permission that is asked one by one ([`When::Ask`]), strictly as [`plan`] does
-/// (no answer for what the mod didn't declare, one for each that is asked), and then D3's rules are
-/// applied to the yes answers: never a read and an egress together, never one against what the other
-/// unsigned mods hold (`held_others`: every grant of the other unsigned mods), and no read while the
-/// engine isn't sealed. A forbidden pair is refused here, so it is never installed; the grant
-/// writers check again when the rows are written.
+/// The plan for the answers of a mod no signature vouches for (pure), judged BEFORE anything is
+/// installed: the stark screen asks every permission that is asked one by one ([`When::Ask`]),
+/// strictly as [`plan`] does (no answer for what the mod didn't declare, one for each that is asked),
+/// and then D3's rules are applied to the yes answers: never a read and an egress together, never one
+/// against what the other unsigned mods hold (`held_others`: every grant of the other unsigned mods),
+/// and no read while the engine isn't sealed. A forbidden pair is refused here, so it is never
+/// installed; the grant writers check again when the rows are written.
+///
+/// `tier` is `Unsigned`, but for an Atlas mod's own test folder in a developer's build
+/// ([`PolicyTier::of_folder`]): that one is asked what first party is asked, still one by one on the
+/// stark screen, and D3 isn't its rule.
 pub fn plan_unsigned(
     declared: &BTreeSet<String>,
+    tier: PolicyTier,
     answers: &Answers,
     held_others: &[(PolicyTier, Class)],
     engine_sealed: bool,
 ) -> Result<GrantPlan, PlanError> {
-    let tier = PolicyTier::Unsigned;
     for asked in answers.keys() {
         if permissions::policy(asked).is_none() {
             return Err(PlanError::Unknown(asked.clone()));
@@ -178,6 +193,9 @@ pub fn plan_unsigned(
             out.deny.push(id.clone());
             continue;
         }
+        if policy.when(tier) == When::Never {
+            return Err(PlanError::FirstPartyOnly(id.clone()));
+        }
         if !asked_here(policy.when(tier)) {
             continue; // first use: waits for its prompt
         }
@@ -187,8 +205,9 @@ pub fn plan_unsigned(
         if permissions::excluded(tier, policy.class, held_others.iter().copied()) {
             return Err(PlanError::Exclusion(id.clone()));
         }
-        reads |= policy.class == Class::Read;
-        egress |= policy.class == Class::Egress;
+        let judged = permissions::exclusion_applies(tier, policy.class);
+        reads |= judged && policy.class == Class::Read;
+        egress |= judged && policy.class == Class::Egress;
         out.grant_asked.push(id.clone());
     }
     if reads && egress {
@@ -265,13 +284,16 @@ fn announce_with(
     if !judged_together {
         return Ok(out);
     }
-    let mut stmt = conn.prepare("SELECT id, signed, tier FROM mods")?;
+    let mut stmt = conn.prepare("SELECT id, signed, tier, installed_from FROM mods")?;
     let rows = stmt.query_map([], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, bool>(1)?,
-            r.get::<_, String>(2)?,
-        ))
+        let m: String = r.get(0)?;
+        let tier = PolicyTier::of_row(&Origin {
+            id: &m,
+            signed: r.get(1)?,
+            tier: &r.get::<_, String>(2)?,
+            installed_from: &r.get::<_, String>(3)?,
+        });
+        Ok((m, tier))
     })?;
     let mut mods = Vec::new();
     for row in rows {
@@ -279,11 +301,10 @@ fn announce_with(
     }
     let this_unsigned = mods
         .iter()
-        .find(|(m, _, _)| m == id.as_str())
-        .is_some_and(|(_, signed, tier)| PolicyTier::of(*signed, tier) == PolicyTier::Unsigned);
+        .any(|(m, tier)| m == id.as_str() && *tier == PolicyTier::Unsigned);
     if this_unsigned {
-        for (m, signed, tier) in mods {
-            if PolicyTier::of(signed, &tier) == PolicyTier::Unsigned {
+        for (m, tier) in mods {
+            if tier == PolicyTier::Unsigned {
                 if let Ok(m) = ModId::parse(&m) {
                     if &m != id {
                         out.push(m);
@@ -882,7 +903,53 @@ mod tests {
         held: &[(PolicyTier, Class)],
         sealed: bool,
     ) -> Result<GrantPlan, PlanError> {
-        plan_unsigned(&set(declared), &answers(said), held, sealed)
+        plan_unsigned(&set(declared), Unsigned, &answers(said), held, sealed)
+    }
+
+    /// A yes to what only first party may hold is refused whole, on both kinds of plan, and never
+    /// quietly dropped; a no is a no. Nothing asks for an answer to it.
+    #[test]
+    fn a_yes_to_a_first_party_permission_is_refused_for_everyone_else() {
+        let declared = ["storage", "map.tiles", "people.places"];
+        for p in ["map.tiles", "people.places"] {
+            let refused = Err(PlanError::FirstPartyOnly(p.into()));
+            assert_eq!(unsigned_plan(&declared, &[(p, true)], &[], true), refused);
+            assert_eq!(
+                plan(&set(&declared), Second, &answers(&[(p, true)])),
+                refused
+            );
+            assert_eq!(
+                plan(&set(&declared), Second, &answers(&[(p, false)]))
+                    .unwrap()
+                    .deny,
+                [p]
+            );
+        }
+        assert_eq!(
+            unsigned_plan(&declared, &[], &[], true),
+            Ok(GrantPlan::default())
+        );
+        assert_eq!(
+            plan(&set(&declared), Second, &answers(&[])),
+            Ok(GrantPlan::default())
+        );
+        // First party is asked for each, whether it is signed or an Atlas folder in a developer's build,
+        // where D3's rule (both of these at once) isn't its rule.
+        let yes = answers(&[("map.tiles", true), ("people.places", true)]);
+        assert_eq!(
+            plan(&set(&declared), First, &yes).unwrap().grant,
+            ["map.tiles", "people.places"]
+        );
+        assert_eq!(
+            plan_unsigned(&set(&declared), First, &yes, &[READ, NET], true)
+                .unwrap()
+                .grant_asked,
+            ["map.tiles", "people.places"]
+        );
+        assert_eq!(
+            plan_unsigned(&set(&declared), First, &answers(&[]), &[], true),
+            Err(PlanError::Missing("map.tiles".into()))
+        );
     }
 
     #[test]

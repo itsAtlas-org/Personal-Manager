@@ -10,7 +10,8 @@
 // that reach `lib/linkFailure`, which imports `openUrl` from `ipc` (CopyLinkButton, NavItem, TitleBar),
 // and the context-menu host core mounts. The kit's `ContextMenuHost` takes its link opener as a prop.
 //
-// The bridge side of the kit (host.ts, fakePm.ts) is not re-exported: a mod imports it by path.
+// The bridge side of the kit (host.ts, mapData.ts, and the stand-ins fakePm.ts and fakeMapData.ts) is
+// not re-exported: a mod imports it by path.
 
 // --- components (src/kit/ui) ---
 export { cn } from "./ui/cn";

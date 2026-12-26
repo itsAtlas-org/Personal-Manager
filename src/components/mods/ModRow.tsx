@@ -40,6 +40,7 @@ import { ModAiLimit } from "./ModAiLimit";
 import { ModIconView } from "./ModIconView";
 import { ModSecretFields } from "./ModSecretFields";
 import { madeByLine, modText } from "./modText";
+import { PermissionNote } from "./PermissionNote";
 import { classWords, permissionWords, standingLine } from "./permissionWords";
 import { TierBadge } from "./TierBadge";
 
@@ -314,6 +315,7 @@ export function ModRow({
                                   <span className="pl-2 text-xs font-normal text-ink3">{cls}</span>
                                 )}
                               </p>
+                              <PermissionNote id={p.id} />
                               {p.why && (
                                 <p className="break-words text-xs text-ink3">
                                   The maker says: &ldquo;{modText(p.why)}&rdquo;
@@ -321,7 +323,8 @@ export function ModRow({
                               )}
                               <p className="text-xs text-ink2">{permissionStanding(p)}</p>
                             </div>
-                            {canDecide && (
+                            {/* One this mod may never hold has no button: a yes would be refused. */}
+                            {canDecide && p.when !== "never" && (
                               <div className="flex flex-none flex-wrap justify-end gap-2">
                                 {/* "Asks" counts as on (a "Turn off" records the no), but it is
                                     not yet a yes: "Allow now" answers the prompt ahead of time. */}

@@ -92,7 +92,12 @@ beforeEach(() => {
   noticeHandlers.clear();
   modsDisclaimerState.mockResolvedValue({ accepted: true, problem: null });
   modsSafetyStatus.mockResolvedValue(safety());
-  listCatalogue.mockResolvedValue({ entries: [], usable: true, unavailable: null });
+  listCatalogue.mockResolvedValue({
+    entries: [],
+    setAside: 0,
+    usable: true,
+    unavailable: null,
+  });
 });
 afterEach(cleanup);
 

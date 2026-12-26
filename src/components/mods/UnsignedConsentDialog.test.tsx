@@ -73,6 +73,7 @@ const stark = (extra: Partial<UnsignedScreen> = {}): UnsignedScreen => ({
   engineSealed: true,
   readOrInternet: null,
   testFolder: null,
+  judgedFirstParty: false,
   ...extra,
 });
 
@@ -210,6 +211,20 @@ describe("what it says", () => {
     expect(screen.getByRole("button", { name: "Load test mod" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
   });
+
+  // The callout says of every unchecked mod that it may read or use the internet, never both. PM holds
+  // an Atlas mod's own folder to other rules in a developer's build, and the screen must not say less.
+  it("says when PM will judge a test folder as one of Atlas's own mods", () => {
+    const line = /This folder is the exception/;
+    open(unsigned({ from: "folder" }, { testFolder: "/x" }));
+    expect(screen.queryByText(line)).toBeNull();
+    cleanup();
+    open(unsigned({ from: "folder" }, { testFolder: "/x", judgedFirstParty: true }));
+    expect(screen.getByText(/never both/)).toBeTruthy();
+    expect(screen.getByText(line).textContent).toBe(
+      "This folder is the exception: its id is one of Atlas's, so this development build of PM judges it as one of Atlas's own mods.",
+    );
+  });
 });
 
 describe("permissions, one by one, defaulting to no", () => {
@@ -265,6 +280,50 @@ describe("permissions, one by one, defaulting to no", () => {
         "acme.tool",
       ),
     );
+  });
+
+  // The World Map's own folder, before it is signed (#1269). The backend decides which of these two a
+  // build gets; the page draws either, and sends an answer only where it was asked for one.
+  it("asks an Atlas test folder's two permissions one by one, with what the second can't do", async () => {
+    installModConsented.mockResolvedValue(result);
+    open(
+      unsigned(
+        {
+          from: "folder",
+          permissions: [
+            ask("map.tiles", { when: "install", class: "egress" }),
+            ask("people.places", { when: "install", class: "read" }),
+          ],
+        },
+        { testFolder: "/home/dev/world-map" },
+      ),
+    );
+    const [tiles, people] = screen.getAllByRole("checkbox");
+    expect(tiles.closest("li")?.textContent).toContain("Show map data that PM downloads");
+    expect(people.closest("li")?.textContent).toContain("no internet access of its own");
+    expect(screen.queryByText("Reading your data or the internet")).toBeNull();
+    fireEvent.click(people);
+    typeId("acme.tool");
+    fireEvent.click(screen.getByRole("button", { name: "Load test mod" }));
+    await waitFor(() =>
+      expect(installModConsented).toHaveBeenCalledWith(
+        "tok-u",
+        { "map.tiles": false, "people.places": true },
+        "acme.tool",
+      ),
+    );
+  });
+
+  it("offers no box for a permission only Atlas's signed mods may have, and sends nothing for it", async () => {
+    installModConsented.mockResolvedValue(result);
+    const why = "Only a mod Atlas made and signed can have this.";
+    const off = { when: "never", access: "off", answerRequired: false, offBecause: why };
+    open(unsigned({ permissions: [ask("map.tiles", off), ask("people.places", off)] }));
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getAllByText(`Off. ${why}`)).toHaveLength(2);
+    typeId("acme.tool");
+    fireEvent.click(install());
+    await waitFor(() => expect(installModConsented).toHaveBeenCalledWith("tok-u", {}, "acme.tool"));
   });
 
   it("an off permission with no reason from the backend still says it is off", () => {

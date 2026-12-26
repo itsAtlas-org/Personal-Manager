@@ -11,7 +11,9 @@
 //!   offered, exactly as the unsigned file's does, and returns the screen *without loading
 //!   anything*. The screen says the folder, that the mod comes from nobody (the manifest's author and
 //!   repository are the file's own claim), and that a test mod and what it stores last until PM
-//!   restarts. Its tier reads third party whatever the manifest says.
+//!   restarts. Its tier reads third party whatever the manifest says; in a developer's build an
+//!   `atlas.` folder is asked for permissions as first party (`PolicyTier::of_folder`), so a
+//!   permission only first party may hold can be tried before the mod is signed.
 //! - the second step is `install_mod_consented` with the screen's token, the user's answers and the
 //!   id they typed. It reads the folder again and loads it only if its `manifest.json` is still the
 //!   one the screen was made from (the staged "bytes" are that manifest, so the token's integrity
@@ -35,6 +37,7 @@ use super::error::{ModsError, Result};
 use super::install::{ConsentScreen, Finished, InstallResult};
 use super::stage::{self, Staged, Trust};
 use super::unsigned::{self, UnsignedEnv};
+use crate::mods::api::permissions::{Class, PolicyTier};
 use crate::mods::api::Host;
 use crate::mods::folder::{self, Scan};
 use crate::mods::folder_watch;
@@ -47,20 +50,19 @@ use crate::mods::refresh;
 use crate::pathguard;
 
 /// The stark screen for a scanned folder (pure over the manifest and what the checks found).
-/// `held_others`: every grant the other unsigned mods hold, which D3 judges this one against.
+/// `held_others`: every grant the other unsigned mods hold, which D3 judges this one against. What each
+/// permission comes to is read as the loaded row will be ([`PolicyTier::of_folder`]).
 pub fn screen(
     scan: &Scan,
     reload: bool,
     installed_version: Option<String>,
-    held_others: &[(
-        crate::mods::api::permissions::PolicyTier,
-        crate::mods::api::permissions::Class,
-    )],
+    held_others: &[(PolicyTier, Class)],
     manifest_sha: &str,
     engine_sealed: bool,
 ) -> ConsentScreen {
     let mut s = unsigned::screen(
         &scan.pkg.manifest,
+        PolicyTier::of_folder(&scan.pkg.manifest.id),
         reload,
         installed_version,
         held_others,
@@ -68,7 +70,8 @@ pub fn screen(
         engine_sealed,
     );
     // A test folder is third party and unsigned whatever its manifest claims (an `atlas.` one in a
-    // development build says first party): no band, badge or screen may read it as anything else.
+    // development build says first party, and the policy may read it so): no band, badge or screen may
+    // call it anything else.
     s.tier = crate::mods::ids::Tier::Third.as_str().to_owned();
     s.from = "folder";
     if let Some(u) = s.unsigned.as_mut() {
@@ -158,8 +161,14 @@ pub fn finish<S: LedgerStore>(
         return Err(ModsError::consent_expired());
     }
     let held = unsigned::held_by_others(ledger, &m.id)?;
-    let plan = consent::plan_unsigned(&unsigned::declared_of(m), answers, &held, env.engine_sealed)
-        .map_err(unsigned::plan_error)?;
+    let plan = consent::plan_unsigned(
+        &unsigned::declared_of(m),
+        PolicyTier::of_folder(&m.id),
+        answers,
+        &held,
+        env.engine_sealed,
+    )
+    .map_err(unsigned::plan_error)?;
     let FolderLoad { installed, reload } = ledger.load_folder(&scan, &env.options(), env.now)?;
     let id = m.id.clone();
     let wrote = ledger.with_conn(|c| {
@@ -325,7 +334,15 @@ mod tests {
         // Every answer starts at no, as the unsigned file's does.
         assert!(s.permissions.iter().all(|p| !p.default_answer && !p.is_new));
         // A file's screen carries no folder.
-        let file = unsigned::screen(&scan.pkg.manifest, false, None, &[], &sha, true);
+        let file = unsigned::screen(
+            &scan.pkg.manifest,
+            PolicyTier::Unsigned,
+            false,
+            None,
+            &[],
+            &sha,
+            true,
+        );
         assert!(file.unsigned.unwrap().test_folder.is_none());
     }
 
@@ -352,9 +369,18 @@ mod tests {
         crate::mods::folder::tests::write_files(dir.path(), &pkg.files);
         let scan = folder::scan(dir.path(), true).unwrap();
         assert_eq!(scan.pkg.manifest.publisher.tier.as_str(), "first");
-        let s = screen(&scan, false, None, &[], &"a".repeat(64), true);
-        assert_eq!(s.tier, "third");
-        assert_eq!(s.from, "folder");
+        // Where its permissions are judged as an Atlas mod's, the screen says so as well.
+        for judged in [false, true] {
+            let _dev = crate::mods::api::permissions::test_atlas_folders(judged);
+            let s = screen(&scan, false, None, &[], &"a".repeat(64), true);
+            assert_eq!(s.tier, "third");
+            assert_eq!(s.from, "folder");
+            assert_eq!(s.unsigned.unwrap().judged_first_party, judged);
+        }
+        let _dev = crate::mods::api::permissions::test_atlas_folders(true);
+        let (_other, other) = scanned(|_, _| {});
+        let s = screen(&other, false, None, &[], &"a".repeat(64), true);
+        assert!(!s.unsigned.unwrap().judged_first_party, "somebody else's");
     }
 
     #[test]

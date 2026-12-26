@@ -485,6 +485,28 @@ describe("what the mod can do", () => {
     expect(items[3].textContent).toContain("Allowed.");
   });
 
+  it("offers no answer to a permission this mod may never hold, and says why it is off", () => {
+    const why = "Only a mod Atlas made and signed can have this.";
+    draw(
+      mod({
+        permissions: [
+          perm("people.places", { access: "off", when: "never", decision: null, offBecause: why }),
+          perm("internet", { access: "off", class: "egress", offBecause: "You turned this off." }),
+        ],
+        state: standing("paused-by-you", { fix: "resume" }),
+      }),
+    );
+    const [people] = screen.getAllByRole("listitem").slice(1);
+    expect(people.textContent).toContain(why);
+    expect(people.textContent).toContain("It can't read phone numbers, emails or notes");
+    const names = screen
+      .getAllByRole("button", { name: /^(Allow|Allow now|Turn off):/ })
+      .map((b) => b.getAttribute("aria-label"));
+    expect(names).toEqual([
+      "Allow: Send and fetch things from sites on the internet for Acme Tool",
+    ]);
+  });
+
   it("Allow and Turn off send the other answer, for that permission, and read the rows again", async () => {
     modPermissionDecide.mockResolvedValue(undefined);
     draw(mod({ permissions: rows, state: standing("paused-by-you", { fix: "resume" }) }));

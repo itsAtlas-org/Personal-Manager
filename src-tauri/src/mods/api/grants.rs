@@ -11,12 +11,18 @@
 //!   whose answer is recorded by [`set_decision`]. A denied row refuses whatever the policy.
 //! - **Declared first.** A mod can only ever use what its manifest declares: a row for a permission
 //!   the installed manifest doesn't list (an update dropped it) grants nothing.
+//! - **First party's alone.** A permission whose cell for the mod's tier is `Never` is refused before
+//!   anything the user said is looked at, and no grant for it is written: the manifest check already
+//!   keeps such a mod out (`package.rs`), and this holds for a row that got in some other way.
+//! - **`people.places` beside little else.** The same twice over: a manifest that has anything
+//!   `package::not_beside_people_places` names gets no such grant and no use of one ([`check`],
+//!   [`grantable`]), however the row got in.
 //! - **D3 and the engine.** Unsigned mods are judged together ([`permissions::EXCLUSIONS`]), on every
 //!   call and on every grant change; and none gets a read-class grant while the engine is unsealed
 //!   ([`permissions::NEEDS_SEALED_ENGINE`]). Both refuse a stored grant too, so a store restored
 //!   from elsewhere, or edited by hand, can't carry a forbidden pair into use.
 //!
-//! [`decide`] is the whole decision, pure; the rest reads its facts and writes rows.
+//! [`decide`] is the whole decision about one permission, pure; the rest reads its facts and writes rows.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,9 +31,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
 use super::error::{Code, ModError};
-use super::permissions::{self, Class, Policy, PolicyTier, When};
+use super::permissions::{self, Class, Origin, Policy, PolicyTier, When};
 use crate::mods::ids::ModId;
-use crate::mods::package::DataClass;
+use crate::mods::package::{not_beside_people_places, DataClass, PEOPLE_PLACES};
 use crate::mods::store;
 
 /// A stored decision.
@@ -59,6 +65,10 @@ impl Decision {
 pub enum Refused {
     /// The installed manifest doesn't declare it.
     Undeclared,
+    /// Only a first-party mod may ever hold it ([`When::Never`] for this one's tier).
+    FirstPartyOnly,
+    /// `people.places`, for a mod whose manifest has something that may not stand beside it.
+    NotBeside,
     /// The user said no.
     Denied,
     /// An install-time permission the user never consented to.
@@ -88,11 +98,16 @@ pub struct Facts<'a> {
     pub engine_sealed: bool,
 }
 
-/// The grant decision. Order: what the mod declared, what the user said no to, the rules that hold
-/// whatever the user said (the sealed engine, D3), then a yes on record, then the policy.
+/// The grant decision. Order: what the mod declared, what its tier may never hold, what the user said
+/// no to, the rules that hold whatever the user said (the sealed engine, D3), then a yes on record,
+/// then the policy.
 pub fn decide(policy: &Policy, f: &Facts<'_>) -> Outcome {
     if !f.declared {
         return Outcome::Refused(Refused::Undeclared);
+    }
+    // Before any stored answer: a yes written by hand, or carried in from another store, is no yes.
+    if policy.when(f.tier) == When::Never {
+        return Outcome::Refused(Refused::FirstPartyOnly);
     }
     if f.decision == Some(Decision::Denied) {
         return Outcome::Refused(Refused::Denied);
@@ -110,6 +125,8 @@ pub fn decide(policy: &Policy, f: &Facts<'_>) -> Outcome {
         When::Auto => Outcome::Granted,
         When::Install => Outcome::Refused(Refused::NotConsented),
         When::InstallThenFirstUse | When::FirstUse | When::Ask => Outcome::NeedsPrompt,
+        // Refused above.
+        When::Never => Outcome::Refused(Refused::FirstPartyOnly),
     }
 }
 
@@ -119,6 +136,9 @@ pub struct ModFacts {
     pub id: ModId,
     pub state: String,
     pub consented: bool,
+    /// An Atlas signature vouched for it. `tier` alone doesn't say so: a developer's build may read an
+    /// unsigned `atlas.` test folder as first party ([`PolicyTier::of_row`]).
+    pub signed: bool,
     pub tier: PolicyTier,
     /// The permission ids its installed manifest declares.
     pub declared: BTreeSet<String>,
@@ -189,17 +209,25 @@ pub fn manifest_contributions(manifest: &str) -> BTreeSet<String> {
 /// The installed mod `id`, or `None` when it has no row (uninstalled).
 pub fn read_mod(conn: &Connection, id: &ModId) -> rusqlite::Result<Option<ModFacts>> {
     conn.query_row(
-        "SELECT state, consented_at IS NOT NULL, signed, tier, manifest FROM mods WHERE id = ?1",
+        "SELECT state, consented_at IS NOT NULL, signed, tier, manifest, installed_from \
+         FROM mods WHERE id = ?1",
         [id.as_str()],
         |r| {
             let manifest: String = r.get(4)?;
             let (declared, data_classes) = manifest_declarations(&manifest);
             let contributions = manifest_contributions(&manifest);
+            let signed: bool = r.get(2)?;
             Ok(ModFacts {
                 id: id.clone(),
                 state: r.get(0)?,
                 consented: r.get(1)?,
-                tier: PolicyTier::of(r.get(2)?, &r.get::<_, String>(3)?),
+                signed,
+                tier: PolicyTier::of_row(&Origin {
+                    id: id.as_str(),
+                    signed,
+                    tier: &r.get::<_, String>(3)?,
+                    installed_from: &r.get::<_, String>(5)?,
+                }),
                 declared,
                 data_classes,
                 contributions,
@@ -226,8 +254,8 @@ fn read_decision(
 }
 
 /// Every permission installed mods of `tier` hold now, as `(tier, class)`: a declared permission
-/// with a granted row, or with no row and an `Auto` policy. What D3 judges, across the tier's
-/// whole set, paused and parked mods included (a pause keeps its grants).
+/// with a granted row, or with no row and an `Auto` policy, and never one the tier may not hold. What
+/// D3 judges, across the tier's whole set, paused and parked mods included (a pause keeps its grants).
 pub fn holdings(conn: &Connection, tier: PolicyTier) -> rusqlite::Result<Vec<(PolicyTier, Class)>> {
     holdings_except(conn, tier, None)
 }
@@ -240,13 +268,14 @@ pub fn holdings_except(
     tier: PolicyTier,
     except: Option<&ModId>,
 ) -> rusqlite::Result<Vec<(PolicyTier, Class)>> {
-    let mut mods = conn.prepare("SELECT id, signed, tier, manifest FROM mods")?;
+    let mut mods = conn.prepare("SELECT id, signed, tier, manifest, installed_from FROM mods")?;
     let rows = mods.query_map([], |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, bool>(1)?,
             r.get::<_, String>(2)?,
             r.get::<_, String>(3)?,
+            r.get::<_, String>(4)?,
         ))
     })?;
     let mut decisions: BTreeMap<(String, String), Option<Decision>> = BTreeMap::new();
@@ -263,8 +292,13 @@ pub fn holdings_except(
     }
     let mut held = Vec::new();
     for row in rows {
-        let (id, signed, stored_tier, manifest) = row?;
-        let this_tier = PolicyTier::of(signed, &stored_tier);
+        let (id, signed, stored_tier, manifest, installed_from) = row?;
+        let this_tier = PolicyTier::of_row(&Origin {
+            id: &id,
+            signed,
+            tier: &stored_tier,
+            installed_from: &installed_from,
+        });
         if this_tier != tier || except.is_some_and(|e| e.as_str() == id) {
             continue;
         }
@@ -273,10 +307,11 @@ pub fn holdings_except(
             let Some(policy) = permissions::policy(&permission) else {
                 continue;
             };
+            let when = policy.when(tier);
             let holds = match decisions.get(&(id.clone(), permission.clone())) {
-                Some(Some(Decision::Granted)) => true,
+                Some(Some(Decision::Granted)) => when != When::Never,
                 Some(_) => false,
-                None => policy.when(tier) == When::Auto,
+                None => when == When::Auto,
             };
             if holds {
                 held.push((tier, policy.class));
@@ -284,6 +319,20 @@ pub fn holdings_except(
         }
     }
     Ok(held)
+}
+
+/// Whether `permission` is `people.places` in a manifest with something that may not stand beside it.
+pub fn crowded(
+    permission: &str,
+    declared: &BTreeSet<String>,
+    contributions: &BTreeSet<String>,
+) -> bool {
+    permission == PEOPLE_PLACES
+        && not_beside_people_places(
+            declared.iter().map(String::as_str),
+            contributions.iter().map(String::as_str),
+        )
+        .is_some()
 }
 
 /// May `facts`' mod use `permission` now? Reads the decision, and the tier's holdings only when an
@@ -315,6 +364,9 @@ pub fn check(
         },
     );
     match outcome {
+        Outcome::Granted if crowded(policy.id, &facts.declared, &facts.contributions) => {
+            Err(refusal(policy.id, Refused::NotBeside))
+        }
         Outcome::Granted => Ok(()),
         Outcome::NeedsPrompt => Err(ModError::new(
             Code::NeedsPrompt,
@@ -332,6 +384,8 @@ pub fn check(
 fn refusal(permission: &'static str, why: Refused) -> ModError {
     let message = match why {
         Refused::Undeclared => "This mod didn't ask for that permission.",
+        Refused::FirstPartyOnly => "Only a mod Atlas made and signed can have that permission.",
+        Refused::NotBeside => "That permission can't go with something else this mod asks for.",
         Refused::Denied => "That permission is off for this mod.",
         Refused::NotConsented => "That permission wasn't granted when this mod was installed.",
         Refused::UnsealedEngine => {
@@ -353,7 +407,8 @@ pub enum GrantError {
     Unknown(String),
     /// Not one the installed manifest declares.
     Undeclared(String),
-    /// A rule refuses this grant whatever the user says (D3, the sealed engine).
+    /// A rule refuses this grant whatever the user says (first party's alone, what may stand beside
+    /// `people.places`, D3, the sealed engine).
     Refused(String, Refused),
     Db(String),
 }
@@ -435,6 +490,18 @@ fn grantable(
     policy: &Policy,
     engine_sealed: bool,
 ) -> Result<(), GrantError> {
+    if policy.when(facts.tier) == When::Never {
+        return Err(GrantError::Refused(
+            policy.id.to_owned(),
+            Refused::FirstPartyOnly,
+        ));
+    }
+    if crowded(policy.id, &facts.declared, &facts.contributions) {
+        return Err(GrantError::Refused(
+            policy.id.to_owned(),
+            Refused::NotBeside,
+        ));
+    }
     if !permissions::allowed_by_engine(facts.tier, policy.class, engine_sealed) {
         return Err(GrantError::Refused(
             policy.id.to_owned(),
@@ -456,8 +523,9 @@ fn grantable(
 /// Record the user's consent on the install screen: a granted row for every permission in
 /// `permissions` whose policy for this mod's tier is `Install` (plan decision 2: explicit,
 /// auditable, revocable one by one). `Auto` ones need no row, and those asked at first use are left
-/// for their prompt, even when the install screen listed them. Every id must be one the installed
-/// manifest declares. All or nothing. Returns the permissions recorded.
+/// for their prompt, even when the install screen listed them; one the mod's tier may never hold is
+/// refused. Every id must be one the installed manifest declares. All or nothing. Returns the
+/// permissions recorded.
 ///
 /// The Mods tab's install (`tab::install::finish`) calls it right after the ledger's commit, and the
 /// first-open "Turn on" (`consent_mod`) inside its transaction, both through `tab::consent::apply`.
@@ -471,7 +539,8 @@ pub fn record_install_consent(
         let mut recorded = Vec::new();
         for permission in permissions {
             let (facts, policy) = declared_policy(conn, id, permission)?;
-            if policy.when(facts.tier) != When::Install {
+            // One this tier may never hold goes on to `grantable`, which refuses it aloud.
+            if !matches!(policy.when(facts.tier), When::Install | When::Never) {
                 continue;
             }
             grantable(conn, &facts, policy, engine_sealed)?;
@@ -507,6 +576,9 @@ mod tests {
     use super::*;
     use crate::mods::api::permissions::POLICIES;
     use crate::mods::api::test_support::{insert_mod, manifest, store, ModRow};
+    use crate::mods::package::{
+        BESIDE_PEOPLE_PLACES, CONTRIBUTIONS_BESIDE_PEOPLE_PLACES, FIRST_PARTY_PERMISSIONS,
+    };
     use PolicyTier::{First, Second, Unsigned};
 
     fn facts(tier: PolicyTier) -> Facts<'static> {
@@ -527,6 +599,7 @@ mod tests {
                 let want = match p.when(tier) {
                     When::Auto => Outcome::Granted,
                     When::Install => Outcome::Refused(Refused::NotConsented),
+                    When::Never => Outcome::Refused(Refused::FirstPartyOnly),
                     _ => Outcome::NeedsPrompt,
                 };
                 assert_eq!(decide(p, &facts(tier)), want, "{} {tier:?}", p.id);
@@ -624,6 +697,208 @@ mod tests {
         assert_eq!(decide(storage, &unsealed(Unsigned, None)), Outcome::Granted);
     }
 
+    /// What only first party may hold is refused to everyone else whatever is on record: no answer, a
+    /// no, and above all a granted row (a hand-edited store, a shared vault, a mod that was once signed
+    /// first party). A prompt would be a promise PM can't keep, so there is none.
+    #[test]
+    fn a_first_party_permission_is_refused_to_every_other_tier_whatever_is_stored() {
+        for id in FIRST_PARTY_PERMISSIONS {
+            let p = permissions::policy(id).unwrap();
+            let with = |tier, decision| {
+                decide(
+                    p,
+                    &Facts {
+                        decision,
+                        ..facts(tier)
+                    },
+                )
+            };
+            for tier in [Second, Unsigned] {
+                for decision in [None, Some(Decision::Granted), Some(Decision::Denied)] {
+                    assert_eq!(
+                        with(tier, decision),
+                        Outcome::Refused(Refused::FirstPartyOnly),
+                        "{id} {tier:?} {decision:?}"
+                    );
+                }
+            }
+            // First party: consent decides, and a no is still a no.
+            assert_eq!(with(First, Some(Decision::Granted)), Outcome::Granted);
+            assert_eq!(
+                with(First, Some(Decision::Denied)),
+                Outcome::Refused(Refused::Denied)
+            );
+            assert_eq!(
+                with(First, None),
+                Outcome::Refused(Refused::NotConsented),
+                "{id}"
+            );
+        }
+    }
+
+    /// The same through the store: no writer records a grant, a no is recorded as for any other, and a
+    /// row forced in counts for nothing, in the call's own check and in what D3 judges.
+    #[test]
+    fn no_grant_of_a_first_party_permission_is_written_or_honoured_for_anyone_else() {
+        let (_dir, conn) = store();
+        let both = ["storage", "map.tiles", "people.places"];
+        insert_mod(&conn, &ModRow::signed("acme.second", "second", &both));
+        insert_mod(&conn, &ModRow::unsigned("acme.free", &both));
+        insert_mod(&conn, &ModRow::signed("atlas.world-map", "first", &both));
+        for (m, tier) in [("acme.second", Second), ("acme.free", Unsigned)] {
+            let m = id(m);
+            for p in FIRST_PARTY_PERMISSIONS.iter().copied() {
+                let refused = GrantError::Refused(p.to_owned(), Refused::FirstPartyOnly);
+                assert_eq!(
+                    set_decision(&conn, &m, p, Decision::Granted, true),
+                    Err(refused.clone())
+                );
+                assert_eq!(
+                    record_install_consent(&conn, &m, &["storage", p], true),
+                    Err(refused)
+                );
+                assert_eq!(decision_of(&conn, m.as_str(), p), None, "{m} {p}");
+                conn.execute(
+                    "INSERT INTO mod_grants(mod_id, permission, decision) \
+                     VALUES (?1, ?2, 'granted')",
+                    params![m.as_str(), p],
+                )
+                .unwrap();
+                let facts = read_mod(&conn, &m).unwrap().unwrap();
+                let e = check(&conn, &facts, p, true).unwrap_err();
+                assert_eq!(e.code, Code::NotGranted, "{m} {p}");
+                assert!(e.message.contains("Atlas"), "{}", e.message);
+            }
+            // `storage` is all it holds, so its forced rows can't shut another mod out of anything.
+            assert_eq!(holdings(&conn, tier).unwrap(), [(tier, Class::Local)]);
+            set_decision(&conn, &m, "people.places", Decision::Denied, true).unwrap();
+            assert_eq!(
+                decision_of(&conn, m.as_str(), "people.places").as_deref(),
+                Some("denied")
+            );
+        }
+        // The first-party mod: asked at install, held once consented to.
+        let map = id("atlas.world-map");
+        let facts = read_mod(&conn, &map).unwrap().unwrap();
+        assert!(check(&conn, &facts, "people.places", true).is_err());
+        assert_eq!(
+            record_install_consent(&conn, &map, &both, true).unwrap(),
+            ["map.tiles", "people.places"]
+        );
+        for p in FIRST_PARTY_PERMISSIONS.iter().copied() {
+            assert!(check(&conn, &facts, p, true).is_ok(), "{p}");
+        }
+    }
+
+    /// `people.places` beside anything but its short list, in a row that got in some other way than an
+    /// install (the manifest check refuses such a package): no writer records a yes for it, and a yes
+    /// that is there already opens nothing. The mod's other permissions are its own business.
+    #[test]
+    fn people_places_is_refused_beside_anything_its_short_list_does_not_name() {
+        let (_dir, conn) = store();
+        let m = id("atlas.world-map");
+        insert_mod(&conn, &ModRow::signed("atlas.world-map", "first", &[]));
+        let becomes = |permissions: &[&str], contributions: &[&str]| {
+            let mut stored: Value = serde_json::from_str(&manifest(permissions, &[])).unwrap();
+            for c in contributions {
+                stored["contributions"][*c] = serde_json::json!({"label": "x"});
+            }
+            conn.execute("UPDATE mods SET manifest = ?1", [stored.to_string()])
+                .unwrap();
+            conn.execute("DELETE FROM mod_grants", []).unwrap();
+            read_mod(&conn, &m).unwrap().unwrap()
+        };
+        let force = |permission: &str| {
+            conn.execute(
+                "INSERT INTO mod_grants(mod_id, permission, decision) VALUES (?1, ?2, 'granted')",
+                params![m.as_str(), permission],
+            )
+            .unwrap();
+        };
+        let short: Vec<&str> = [PEOPLE_PLACES]
+            .into_iter()
+            .chain(BESIDE_PEOPLE_PLACES.iter().copied())
+            .collect();
+
+        // The short list, whole: granted, and usable.
+        let facts = becomes(&short, CONTRIBUTIONS_BESIDE_PEOPLE_PLACES);
+        set_decision(&conn, &m, PEOPLE_PLACES, Decision::Granted, true).unwrap();
+        assert!(check(&conn, &facts, PEOPLE_PLACES, true).is_ok());
+
+        let others = POLICIES
+            .iter()
+            .map(|p| p.id)
+            .filter(|p| !short.contains(p))
+            .map(|p| ([&short[..], &[p][..]].concat(), vec![]));
+        let drawn = [(short.clone(), vec!["nav.tab", "calendar.overlay"])];
+        let mut cases = 0;
+        for (permissions, contributions) in others.chain(drawn) {
+            let what = format!("{permissions:?} {contributions:?}");
+            let facts = becomes(&permissions, &contributions);
+            let refused = GrantError::Refused(PEOPLE_PLACES.to_owned(), Refused::NotBeside);
+            assert_eq!(
+                set_decision(&conn, &m, PEOPLE_PLACES, Decision::Granted, true),
+                Err(refused.clone()),
+                "{what}"
+            );
+            assert_eq!(
+                record_install_consent(&conn, &m, &["map.tiles", PEOPLE_PLACES], true),
+                Err(refused),
+                "{what}"
+            );
+            assert_eq!(decision_of(&conn, m.as_str(), "map.tiles"), None, "{what}");
+            set_decision(&conn, &m, "map.tiles", Decision::Granted, true).unwrap();
+            force(PEOPLE_PLACES);
+            let e = check(&conn, &facts, PEOPLE_PLACES, true).expect_err(&what);
+            assert_eq!(e.code, Code::NotGranted, "{what}");
+            assert!(check(&conn, &facts, "map.tiles", true).is_ok(), "{what}");
+            // A no is always taken.
+            set_decision(&conn, &m, PEOPLE_PLACES, Decision::Denied, true).unwrap();
+            cases += 1;
+        }
+        assert_eq!(cases, POLICIES.len() - short.len() + 1);
+    }
+
+    /// An Atlas mod's own test folder: its row says unsigned and third party, and it is judged as first
+    /// party only where the dev test key's guard holds. Everywhere else the two permissions stay shut
+    /// to it even with a granted row, and D3 goes on counting it with the other unsigned mods.
+    #[test]
+    fn an_atlas_test_folder_is_judged_as_first_party_only_in_a_developers_build() {
+        let (_dir, conn) = store();
+        let asks = ["map.tiles", "people.places", "storage"];
+        for m in ["atlas.world-map", "acme.folder"] {
+            insert_mod(&conn, &ModRow::unsigned(m, &asks));
+            for p in asks {
+                conn.execute(
+                    "INSERT INTO mod_grants(mod_id, permission, decision) \
+                     VALUES (?1, ?2, 'granted')",
+                    params![m, p],
+                )
+                .unwrap();
+            }
+        }
+        conn.execute("UPDATE mods SET installed_from = 'folder'", [])
+            .unwrap();
+        let read = |m: &str| read_mod(&conn, &id(m)).unwrap().unwrap();
+        let may = |m: &str, p: &'static str| check(&conn, &read(m), p, true).is_ok();
+        for on in [false, true] {
+            let _dev = permissions::test_atlas_folders(on);
+            assert!(!read("atlas.world-map").signed, "never read as signed");
+            assert_eq!(read("atlas.world-map").tier == First, on);
+            assert_eq!(read("acme.folder").tier, Unsigned);
+            for p in FIRST_PARTY_PERMISSIONS.iter().copied() {
+                assert_eq!(may("atlas.world-map", p), on, "{p}, {on}");
+                assert!(!may("acme.folder", p), "{p}, {on}");
+            }
+            assert_eq!(
+                holdings(&conn, First).unwrap().len(),
+                if on { 3 } else { 0 }
+            );
+            let unsigned = holdings(&conn, Unsigned).unwrap();
+            assert_eq!(unsigned.len(), if on { 1 } else { 2 }, "{on}");
+        }
+    }
+
     #[test]
     fn a_stored_manifest_declares_its_permissions_and_storage_classes() {
         let (declared, classes) = manifest_declarations(&manifest(
@@ -660,6 +935,7 @@ mod tests {
             id: ModId::parse("acme.tool").unwrap(),
             state: store::STATE_ACTIVE.into(),
             consented: true,
+            signed: true,
             tier: First,
             declared: BTreeSet::new(),
             data_classes: BTreeMap::new(),
