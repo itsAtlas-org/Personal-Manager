@@ -47,6 +47,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::connector_sync::StartedBy;
 use crate::error::{Error, Result};
 use crate::vault::hold::spawn_blocking;
 use crate::{connector_sync, db, index_only, ingest, AppState};
@@ -2458,9 +2459,24 @@ pub enum LocalSyncEvent {
         total: usize,
         name: String,
     },
-    Finished {
-        report: LocalSyncReport,
-    },
+    /// `None` = nothing to say, so what is on screen stays ([`connector_sync::settle_report`]).
+    Finished { report: Option<LocalSyncReport> },
+}
+
+impl connector_sync::RunReport for LocalSyncReport {
+    fn adds_nothing_to(&self, shown: Option<&Self>) -> bool {
+        let listed = |i: &LocalSyncIssue| {
+            shown.is_some_and(|s| {
+                s.issues
+                    .iter()
+                    .any(|o| o.name == i.name && o.reason == i.reason)
+            })
+        };
+        self.indexed + self.updated + self.removed == 0
+            && !self.cancelled
+            && self.issues.iter().all(listed)
+            && (!self.issues_truncated || shown.is_some_and(|s| s.issues_truncated))
+    }
 }
 
 // ===== Local-folder indexing (board card 6) =====
@@ -2501,9 +2517,7 @@ fn emit_local_progress(app: &AppHandle, ev: LocalSyncEvent) {
             snap.processed = *processed;
             snap.total = Some(*total);
         }
-        LocalSyncEvent::Finished { report } => {
-            snap.last_report = Some(report.clone());
-        }
+        LocalSyncEvent::Finished { .. } => {}
     });
     let _ = app.emit("local://sync", ev);
 }
@@ -2512,8 +2526,8 @@ fn emit_local_progress(app: &AppHandle, ev: LocalSyncEvent) {
 /// [`crate::cloud_sync`]'s accumulator, and for the same reason: a run is one or more passes, and
 /// reporting only the last would end a run that indexed 50 files by announcing "0 indexed".
 fn accumulate_local_pass(app: &AppHandle, report: LocalSyncReport) {
-    with_local_snap(app, |snap| match snap.last_report.as_mut() {
-        None => snap.last_report = Some(report),
+    with_local_snap(app, |snap| match snap.run_report.as_mut() {
+        None => snap.run_report = Some(report),
         Some(run) => merge_local_pass_into_run(run, report),
     });
 }
@@ -2543,14 +2557,9 @@ fn emit_local_run_finished(app: &AppHandle) {
         // (the E0716 trap the Drive snapshot helper documents).
         let state = app.state::<AppState>();
         let guard = state.local_sync.lock();
-        guard.ok().and_then(|snap| snap.last_report.clone())
+        guard.ok().and_then(|snap| snap.announce.clone())
     };
-    let _ = app.emit(
-        "local://sync",
-        LocalSyncEvent::Finished {
-            report: report.unwrap_or_default(),
-        },
-    );
+    let _ = app.emit("local://sync", LocalSyncEvent::Finished { report });
     crate::duplicates::sweep_arrivals(app);
 }
 
@@ -2586,7 +2595,11 @@ fn record_local_issue(
 /// request arriving mid-sync folds into one follow-up all-folders pass), detached (progress via the
 /// global `local://sync` event + [`crate::LocalFolderSyncState`]), and crash-resumable (a marker
 /// persisted while running, cleared on the clean exit). Returns the number of items touched.
-pub(crate) async fn local_sync_core(app: &AppHandle, folder: Option<String>) -> Result<usize> {
+pub(crate) async fn local_sync_core(
+    app: &AppHandle,
+    folder: Option<String>,
+    by: StartedBy,
+) -> Result<usize> {
     let st: &AppState = app.state::<AppState>().inner();
     connector_sync::run_detached_sync(
         st,
@@ -2594,6 +2607,7 @@ pub(crate) async fn local_sync_core(app: &AppHandle, folder: Option<String>) -> 
         &st.local_sync_cancel,
         LOCAL_SYNC_PENDING_KEY,
         folder,
+        by,
         // The local connector covers the same ground whichever request a pass is answering, so
         // `req.rerun` is unused here (Drive's Shared-with-me widening is the only reader).
         |req: connector_sync::PassRequest| run_local_sync(app, req.target),
@@ -2987,7 +3001,7 @@ fn walk_after_the_rebuild(app: &AppHandle, keys: Vec<String>) {
             tokio::time::sleep(Duration::from_secs(ARRIVAL_QUIET_SECS)).await;
         }
         for key in keys {
-            let _ = local_sync_core(&app, Some(key)).await;
+            let _ = local_sync_core(&app, Some(key), StartedBy::Pm).await;
         }
     });
 }
@@ -3556,7 +3570,7 @@ fn heal_if_due(app: &AppHandle) {
     if due {
         let app2 = app.clone();
         tauri::async_runtime::spawn(async move {
-            let _ = local_sync_core(&app2, None).await;
+            let _ = local_sync_core(&app2, None, StartedBy::Pm).await;
         });
     }
 }
@@ -3642,7 +3656,7 @@ pub fn spawn_local_watcher(app: AppHandle) {
                 // loser of the insert stands down (see `indexed_meanwhile`).
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = local_sync_core(&app, Some(key)).await;
+                    let _ = local_sync_core(&app, Some(key), StartedBy::Pm).await;
                 });
             }
             // While something is owed, wait for the next batch only until the soonest walk is due.
@@ -3756,14 +3770,14 @@ fn manage_local_watches(
     for key in &diff.gone_absent {
         let (app2, key2) = (app.clone(), key.clone());
         tauri::async_runtime::spawn(async move {
-            let _ = local_sync_core(&app2, Some(key2)).await;
+            let _ = local_sync_core(&app2, Some(key2), StartedBy::Pm).await;
         });
     }
     // A fresh unlock, or any newly-watched folder → catch up on changes made while closed/locked/away.
     if !*was_ready || started > 0 {
         let app2 = app.clone();
         tauri::async_runtime::spawn(async move {
-            let _ = local_sync_core(&app2, None).await;
+            let _ = local_sync_core(&app2, None, StartedBy::Pm).await;
         });
     }
     *was_ready = true;
@@ -4263,6 +4277,37 @@ mod tests {
         // The item id is namespaced under its folder's source id, so a SourceFailure fan-out
         // (`source_id LIKE 'local:abc123:%'`) catches it.
         assert!(sid.starts_with(&format!("{}:", folder_source_id("abc123"))));
+    }
+
+    /// A scan with no text in it is met again by every walk. PM's own walk must not answer "Indexed 3"
+    /// with "Indexed 0" because of it, and still says so when an issue is new.
+    #[test]
+    fn pms_own_walk_speaks_up_only_for_a_change_or_a_new_issue() {
+        use connector_sync::RunReport;
+        let report = |indexed: usize, issues: &[&str]| LocalSyncReport {
+            indexed,
+            skipped: issues.len(),
+            issues: issues
+                .iter()
+                .map(|name| LocalSyncIssue {
+                    name: name.to_string(),
+                    reason: "no text".into(),
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let shown = report(3, &["scan.pdf"]);
+        assert!(report(0, &[]).adds_nothing_to(Some(&shown)));
+        assert!(report(0, &[]).adds_nothing_to(None));
+        assert!(report(0, &["scan.pdf"]).adds_nothing_to(Some(&shown)));
+        assert!(!report(0, &["scan.pdf"]).adds_nothing_to(None));
+        assert!(!report(0, &["scan.pdf", "new.pdf"]).adds_nothing_to(Some(&shown)));
+        assert!(!report(1, &["scan.pdf"]).adds_nothing_to(Some(&shown)));
+        let stopped = LocalSyncReport {
+            cancelled: true,
+            ..Default::default()
+        };
+        assert!(!stopped.adds_nothing_to(Some(&shown)));
     }
 
     #[test]

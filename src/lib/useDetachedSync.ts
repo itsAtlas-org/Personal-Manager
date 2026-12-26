@@ -166,7 +166,7 @@ export function useDetachedSync<S extends DetachedSyncSnapshot>(
         // this it would stay latent (the dialog now lives in SyncProgress, which unmounts on finish)
         // and pop spuriously over the NEXT sync. (The old always-mounted dialog self-healed on dismiss.)
         setConfirmStop(false);
-        setReport(ev.report);
+        if (ev.report) setReport(ev.report);
         optsRef.current.onSettled();
       }
     });
@@ -179,6 +179,9 @@ export function useDetachedSync<S extends DetachedSyncSnapshot>(
       .fetchStatus()
       .then((s) => {
         if (!mounted) return;
+        // Restored whether or not a run is going: one PM started by itself may end with nothing to
+        // say, and then this is still the report. A live event's report is newer, so it stays.
+        if (s.last_report) setReport((r) => r ?? s.last_report);
         // A live event beat this read — it describes a later moment of the same run, so applying the
         // snapshot now would rewind the pass indicator (and the queue) to a pass already over.
         if (sawEventRef.current) return;
@@ -198,8 +201,6 @@ export function useDetachedSync<S extends DetachedSyncSnapshot>(
           // reading "Sync now" beside a sweep the backend was still going to run (#725).
           setQueued(new Set(s.queued));
           setQueuedAll(s.queued_all);
-        } else if (s.last_report) {
-          setReport(s.last_report);
         }
       })
       .catch(() => {});

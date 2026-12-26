@@ -498,7 +498,8 @@ export function CloudDriveConnection({
             )}
           </div>
 
-          {!syncing && report && (
+          {/* The report goes with the last account, as a local folder's does with the last folder. */}
+          {!syncing && report && status?.accounts.length !== 0 && (
             <SyncReport
               report={report}
               helpId={`${meta.help}-report`}

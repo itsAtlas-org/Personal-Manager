@@ -2002,7 +2002,9 @@ export type SyncEvent =
    *  every target). One run can emit several — each request folded in mid-run gets its own pass. */
   | { type: "counted"; total: number; target: string | null }
   | { type: "item"; processed: number; total: number; name: string }
-  | { type: "finished"; report: SyncReport };
+  /** `report: null`: PM's own run changed nothing and has nothing to tell, so the report already
+   *  on screen stays. */
+  | { type: "finished"; report: SyncReport | null };
 
 /** A connected Google Drive account (Connectors → Drive). Each is independent — its own token,
  *  sync cursor, and indexed items. */

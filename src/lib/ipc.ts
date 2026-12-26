@@ -2290,8 +2290,11 @@ export const disconnectDrive = (email: string) =>
 /** Sync Drive. `includeSharedWithMe` defaults to true on the backend when omitted — only the
  *  background poller's frequent passes set it false, because that corpus has no delta cursor and has
  *  to be re-walked in full (see lib/connectorPoll.ts). */
-export const syncDrive = (email: string | null, includeSharedWithMe?: boolean) =>
-  invoke<number>("sync_drive", { account: email, includeSharedWithMe });
+export const syncDrive = (
+  email: string | null,
+  includeSharedWithMe?: boolean,
+  scheduled?: boolean,
+) => invoke<number>("sync_drive", { account: email, includeSharedWithMe, scheduled });
 
 /** Re-index ONE Drive account from scratch: forget its delta cursor, then sync — so the pass
  *  re-enumerates everything in scope instead of asking the provider what changed.
@@ -2416,8 +2419,8 @@ export const disconnectOneDrive = (email: string) => invoke<void>("disconnect_on
 
 /** Start syncing one account (or all when `email` is null). Detached in the backend — progress
  *  arrives via the global `onedrive://sync` event (subscribe with {@link onOneDriveSync}). */
-export const syncOneDrive = (email: string | null) =>
-  invoke<number>("sync_onedrive", { account: email });
+export const syncOneDrive = (email: string | null, scheduled?: boolean) =>
+  invoke<number>("sync_onedrive", { account: email, scheduled });
 
 /** Re-index ONE OneDrive account from scratch: forget its delta cursor, then sync — so the pass
  *  re-enumerates everything in scope instead of asking the provider what changed.
@@ -2484,8 +2487,8 @@ export const setLocalExcludes = (key: string, exclude: string[]) =>
 
 /** Start syncing one folder (or all when `folder` is null). Detached in the backend — progress arrives
  *  via the global `local://sync` event (subscribe with {@link onLocalSync}). */
-export const syncLocalFolder = (folder: string | null) =>
-  invoke<number>("sync_local_folder", { folder });
+export const syncLocalFolder = (folder: string | null, scheduled?: boolean) =>
+  invoke<number>("sync_local_folder", { folder, scheduled });
 
 /** The current background local-sync snapshot — used to restore the progress UI on returning to Settings. */
 export const localFolderSyncStatus = () => invoke<LocalFolderSyncState>("local_folder_sync_status");

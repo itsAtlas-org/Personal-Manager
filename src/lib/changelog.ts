@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.246.1-alpha",
+    date: "2026-12-26",
+    highlights: [
+      'A sync you asked for keeps its summary. PM\'s own checks no longer replace it with "nothing new" when they find nothing.',
+      "In a small window with large text, the sidebar keeps its tabs on screen, and a project's milestone dates and buttons fit.",
+      "The line under a folder's subfolders now says so when you have left some of them out.",
+    ],
+  },
+  {
     version: "3.246.0-alpha",
     date: "2026-12-26",
     highlights: [

@@ -835,9 +835,10 @@ export default function App() {
       try {
         // Sequential, not Promise.all: these share one DB and one sidecar, and three concurrent
         // index passes would contend for both to no benefit — nobody is waiting on this.
-        await syncDrive(null, withSwm).catch(() => {});
-        await syncOneDrive(null).catch(() => {});
-        await syncLocalFolder(null).catch(() => {});
+        // `true` = scheduled: a pass that finds nothing leaves the last report as it was.
+        await syncDrive(null, withSwm, true).catch(() => {});
+        await syncOneDrive(null, true).catch(() => {});
+        await syncLocalFolder(null, true).catch(() => {});
         // Stamped only after the pass that actually asked for it, so a failed or skipped run doesn't
         // start the hour over and delay the next real re-walk.
         if (withSwm) lastSwmAt = Date.now();
@@ -988,7 +989,8 @@ export default function App() {
       // A stopped run is skipped outright: stopping is the user saying "that's enough for now", and
       // the terminal event fires on the cancel path too, so acting on it would answer Stop with the
       // largest unattended batch of paid model calls the queue can produce.
-      if (e.type === "finished" && !e.report.cancelled) void runProposalsAfterSync();
+      // A run with nothing to report (`null`) was not stopped either.
+      if (e.type === "finished" && !e.report?.cancelled) void runProposalsAfterSync();
     };
     for (const subscribe of [onDriveSync, onOneDriveSync, onLocalSync]) {
       void subscribe(onSync).then((un) => {

@@ -15,6 +15,7 @@ const data = vi.hoisted(() => ({ docs: [] as unknown[] }));
 const ipc = vi.hoisted(() => ({
   setProjectArchived: vi.fn(async () => {}),
   deleteDocument: vi.fn(async () => {}),
+  listMilestones: vi.fn(async () => [] as unknown[]),
 }));
 vi.mock("../lib/ipc", () => {
   const known: Record<string, unknown> = {
@@ -218,5 +219,17 @@ describe("the project page's Archive", () => {
     });
     expect(ipc.setProjectArchived).toHaveBeenCalledWith("Atlas", true);
     expect(refresh).toHaveBeenCalledOnce();
+  });
+});
+
+// Layout can't be measured in jsdom: the wrap is what keeps the sort buttons inside a narrow panel.
+describe("the Milestones heading in a narrow panel", () => {
+  it("lets the sort buttons drop below it", async () => {
+    const milestone = (id: number) => ({ id, label: `m${id}`, due_date: null, state: "unmet" });
+    vi.mocked(ipc.listMilestones).mockResolvedValue([milestone(1), milestone(2)] as never);
+    await view();
+    const buttons = screen.getByRole("button", { name: "Manual" }).parentElement!;
+    expect(buttons.className).toContain("flex-wrap");
+    expect(buttons.parentElement!.className).toContain("flex-wrap");
   });
 });

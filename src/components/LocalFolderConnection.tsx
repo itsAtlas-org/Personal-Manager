@@ -256,7 +256,8 @@ export function LocalFolderConnection() {
         </Button>
       </div>
 
-      {!syncing && report && (
+      {/* The report goes with the last folder: it is about files PM no longer watches. */}
+      {!syncing && report && listed?.length !== 0 && (
         <SyncReport report={report} helpId="settings-local-report" onDismiss={ds.dismissReport} />
       )}
 

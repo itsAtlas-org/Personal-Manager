@@ -768,7 +768,7 @@ fn what_was_begun_in_one_vault_does_not_end_in_another() {
 /// nobody is told. One that was asked for since is of the vault that is open now.
 #[test]
 fn a_pass_does_not_go_on_in_another_vault() {
-    use crate::connector_sync::{run_detached_sync, PassRequest};
+    use crate::connector_sync::{run_detached_sync, PassRequest, StartedBy};
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
     const MARKER: &str = "a_sync_pending";
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -802,6 +802,7 @@ fn a_pass_does_not_go_on_in_another_vault() {
                     slot.1,
                     MARKER,
                     Some("since".into()),
+                    StartedBy::Person,
                     |_| async { panic!("one at a time") },
                     || panic!("one at a time"),
                 );
@@ -828,6 +829,7 @@ fn a_pass_does_not_go_on_in_another_vault() {
             &state.local_sync_cancel,
             MARKER,
             Some("before".into()),
+            StartedBy::Person,
             pass,
             || {
                 finished.fetch_add(1, SeqCst);

@@ -60,9 +60,11 @@ export function FolderPicker({
         depth={0}
       />
       <p className="px-1 pt-1 text-[0.625rem] text-ink4">
-        {rootIncluded
-          ? "The whole folder is indexed — uncheck a subfolder to skip it."
-          : "Checking a folder indexes everything inside it; uncheck a subfolder to skip it."}
+        {!rootIncluded
+          ? "Checking a folder indexes everything inside it; uncheck a subfolder to skip it."
+          : excluded.length > 0
+            ? "Everything in this folder is indexed, except the subfolders you unchecked."
+            : "The whole folder is indexed. Uncheck a subfolder to skip it."}
       </p>
     </div>
   );

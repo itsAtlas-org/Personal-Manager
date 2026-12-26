@@ -200,3 +200,31 @@ it("shows why a folder was refused, and starts no sync for it", async () => {
   expect(ipc.addLocalFolder).toHaveBeenCalledWith("/invented/docs/work");
   expect(ipc.syncLocalFolder).not.toHaveBeenCalled();
 });
+
+it("shows the last sync's summary beside a folder, and drops it with the last folder", async () => {
+  const last_report = {
+    indexed: 3,
+    updated: 0,
+    removed: 0,
+    skipped: 0,
+    failed: 0,
+    cancelled: false,
+    issues: [],
+    issues_truncated: false,
+  };
+  ipc.localFolderSyncStatus.mockResolvedValue({
+    running: false,
+    last_report,
+    queued: [],
+    queued_all: false,
+  });
+  ipc.listLocalFolders.mockResolvedValue([folder("docs")]);
+  ipc.removeLocalFolder.mockResolvedValue(undefined);
+  render(<LocalFolderConnection />);
+  await screen.findByText("Sync complete.");
+  ipc.listLocalFolders.mockResolvedValue([]);
+  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Stop tracking" }));
+  await screen.findByText(/No folders tracked yet/);
+  expect(screen.queryByText("Sync complete.")).toBeNull();
+});

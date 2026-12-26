@@ -151,7 +151,8 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew }
           <div
             key={entry.id}
             data-nav-id={entry.id}
-            className={cn("flex items-center gap-1", rowClass)}
+            // A container, so a narrow sidebar shortens "+ New" to "+" before it cuts "Chats" short.
+            className={cn("@container flex items-center gap-1", rowClass)}
           >
             {item}
             <button
@@ -162,7 +163,7 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew }
               aria-label="New conversation"
               className="shrink-0 rounded-[var(--radius-sm)] px-1.5 py-1.5 text-xs text-ink4 transition hover:bg-surface hover:text-ink"
             >
-              + New
+              +<span className="hidden @[6.25rem]:inline"> New</span>
             </button>
           </div>
         );
