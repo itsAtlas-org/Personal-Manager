@@ -147,6 +147,14 @@ describe("the offer", () => {
     expect(dialog.textContent).toContain("PM also still keeps your board in its own storage.");
   });
 
+  it("doesn't speak of an old copy where there never was one", async () => {
+    open(plan(3, { source: "onlyMod" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("PM keeps no other copy of your board.");
+    expect(dialog.textContent).not.toContain("still keeps your board");
+    expect(dialog.textContent).not.toContain("as it was when the Pinboard moved");
+  });
+
   it("offers .md files in a folder instead when the document engine is not set up", async () => {
     open(plan(3, { engineReady: false }));
     const dialog = await screen.findByRole("dialog");

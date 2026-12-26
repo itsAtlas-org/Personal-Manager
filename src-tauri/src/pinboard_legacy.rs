@@ -221,12 +221,11 @@ pub fn legacy_text(conn: &Connection) -> Result<Option<String>> {
 
 /// The Pinboard's dated entries for the Calendar (its group in `mods::overlay::overlays`).
 ///
-/// Once the move is recorded (`pinboard_moved_sha`), the mod's own `mod_overlay` rows, read as every
-/// mod's are, and an empty
-/// table means no dots: the legacy row is a frozen snapshot by then and is never read as a fallback.
-/// Before the move, derived from the stored board.
+/// Once the board is the mod's ([`live_board`]), the mod's own `mod_overlay` rows, read as every mod's
+/// are, and an empty table means no dots: a legacy row is a frozen snapshot by then and is never read as
+/// a fallback. Before the move, derived from the stored board.
 pub fn calendar_entries(conn: &Connection) -> Result<Vec<Entry>> {
-    if crate::projects::pinboard_move_recorded(conn)? {
+    if live_board(conn)? != BoardSource::Legacy {
         return crate::mods::overlay::rows_of(conn, PINBOARD_MOD_ID);
     }
     Ok(legacy_text(conn)?
@@ -328,10 +327,41 @@ fn visit_notes(w: &Value, out: &mut Vec<LegacyNote>) {
 /// Which copy of the board is the live one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BoardSource {
-    /// The mod's own `mod_kv` row, once the board has moved.
+    /// The mod's own `mod_kv` row, once the board has moved. The row it came from is still there.
     Mod,
-    /// `settings['pinboard']`, before it has.
+    /// The mod's own row in a store that never had another: one begun since the Pinboard is a mod. No move
+    /// is ever recorded there, because none was owed.
+    OnlyMod,
+    /// `settings['pinboard']`, before it has moved.
     Legacy,
+}
+
+/// Where the live board is. It waits in the old row only while there is one with something in it: that is
+/// what migration v62 owes a move for.
+fn live_board(conn: &Connection) -> Result<BoardSource> {
+    if crate::projects::pinboard_move_recorded(conn)? {
+        return Ok(BoardSource::Mod);
+    }
+    Ok(match legacy_bytes(conn)? {
+        Some(board) if !is_blank(&board) => BoardSource::Legacy,
+        _ => BoardSource::OnlyMod,
+    })
+}
+
+/// The old row's exact bytes, whatever type it holds.
+fn legacy_bytes(conn: &Connection) -> Result<Option<Vec<u8>>> {
+    Ok(conn
+        .query_row(
+            "SELECT CAST(value AS BLOB) FROM settings WHERE key = ?1",
+            [BOARD_KEY],
+            |r| r.get::<_, Option<Vec<u8>>>(0),
+        )
+        .optional()?
+        .flatten())
+}
+
+fn is_blank(board: &[u8]) -> bool {
+    board.iter().all(u8::is_ascii_whitespace)
 }
 
 /// The stored board's exact bytes and where they came from.
@@ -349,34 +379,24 @@ impl StoredBoard {
     }
 }
 
-/// The board as the Pinboard would load it now: the mod's `board` row once the move is recorded (and
-/// then ONLY that: a moved store whose mod never wrote a board has none, and the frozen legacy row is
-/// not read as a fallback, as for the Calendar), else `settings['pinboard']`. `None` when there is no
-/// row, or it is blank.
+/// The board as the Pinboard would load it now: the mod's `board` row once the board is the mod's
+/// ([`live_board`]; and then ONLY that: a moved store whose mod never wrote a board has none, and the
+/// frozen legacy row is not read as a fallback, as for the Calendar), else `settings['pinboard']`. `None`
+/// when there is no row, or it is blank.
 pub fn stored_board(conn: &Connection) -> Result<Option<StoredBoard>> {
-    let moved = crate::projects::pinboard_move_recorded(conn)?;
-    let bytes: Option<Vec<u8>> = if moved {
+    let source = live_board(conn)?;
+    let bytes: Option<Vec<u8>> = if source == BoardSource::Legacy {
+        legacy_bytes(conn)?
+    } else {
         conn.query_row(
             "SELECT CAST(value AS BLOB) FROM mod_kv WHERE mod_id = ?1 AND key = 'board'",
             [PINBOARD_MOD_ID],
             |r| r.get(0),
         )
         .optional()?
-    } else {
-        conn.query_row(
-            "SELECT CAST(value AS BLOB) FROM settings WHERE key = ?1",
-            [BOARD_KEY],
-            |r| r.get(0),
-        )
-        .optional()?
-    };
-    let source = if moved {
-        BoardSource::Mod
-    } else {
-        BoardSource::Legacy
     };
     Ok(bytes
-        .filter(|b| !b.iter().all(u8::is_ascii_whitespace))
+        .filter(|b| !is_blank(b))
         .map(|bytes| StoredBoard { source, bytes }))
 }
 

@@ -90,9 +90,8 @@ export function CloudDestinationPanel({
             <>
               <p className="text-sm text-st-quick">{words.connected}</p>
               {account && (
-                <p className="truncate text-xs text-ink4" title={account}>
-                  {account}
-                </p>
+                // Whole: what tells one folder from another is the end of its path.
+                <p className="text-xs text-ink4 [overflow-wrap:anywhere]">{account}</p>
               )}
             </>
           )}
