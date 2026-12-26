@@ -5,95 +5,23 @@
 // The page a person sees, over a stand-in PM and a drawing that draws nothing: what is offered when, what
 // each button does, and that the credit is always there.
 
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fakeMapData, type FakeMapData } from "../../../../src/kit/fakeMapData";
+import { fakeMapData } from "../../../../src/kit/fakeMapData";
 import { TOWN_BOUNDS } from "../../../../src/kit/fakeTown";
-import type { ModEventName } from "../../../../src/kit/host";
-import { boot, type Running } from "../frame/boot";
-import { connectPm, type TileId } from "../lib/pm";
+import type { TileId } from "../lib/pm";
+import { FIRST_SHOWN } from "../lib/store";
 import { squaresIn } from "../map/view";
-import {
-  area,
-  fakeDrawing,
-  memoryPm,
-  refuse,
-  status,
-  type Answers,
-  type FakeDrawing,
-  type MemoryPm,
-} from "../testing";
+import { area, refuse, status, type Answers } from "../testing";
+import { closePage, openPage as open, type Page } from "../testingPage";
 
-let running: Running | null = null;
 /** The person is in this page, and not in one of PM's own windows over it. */
 let isHere = true;
 beforeEach(() => {
   isHere = true;
   vi.spyOn(document, "hasFocus").mockImplementation(() => isHere);
 });
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  act(() => running?.root.unmount());
-  running = null;
-  cleanup();
-  connectPm(null);
-  // As in PM's frame, which has no storage: with a theme kept from an earlier test, the kit starts another way.
-  localStorage.clear();
-  delete document.documentElement.dataset.reducedMotion;
-});
-
-interface Page {
-  pm: MemoryPm;
-  drawing: FakeDrawing;
-  press(name: string): Promise<void>;
-  /** PM tells the page something. */
-  tell(name: ModEventName, payload?: unknown): Promise<void>;
-}
-
-async function open(
-  answers: Answers = {},
-  {
-    seed,
-    broken = false,
-    furthest = false,
-    map,
-  }: {
-    seed?: Record<string, unknown>;
-    broken?: boolean;
-    furthest?: boolean;
-    map?: FakeMapData;
-  } = {},
-): Promise<Page> {
-  document.body.innerHTML = '<div id="root"></div>';
-  const pm = await memoryPm({ answers, seed, map });
-  const drawing = fakeDrawing();
-  drawing.isBroken = broken;
-  drawing.isFurthest = furthest;
-  await act(async () => {
-    const started = boot({
-      doc: document,
-      win: window,
-      connect: async () => pm.host,
-      startEngine: drawing.start,
-    });
-    await pm.quiet();
-    running = await started;
-  });
-  const doing = (what: () => void) =>
-    act(async () => {
-      what();
-      // Storage is written a moment later, on the page's own clock.
-      await new Promise((done) => setTimeout(done, 5));
-      await pm.quiet();
-    });
-  return {
-    pm,
-    drawing,
-    press: (name) => doing(() => fireEvent.click(screen.getByRole("button", { name }))),
-    tell: (name, payload) => doing(() => pm.tell(name, { payload })),
-  };
-}
+afterEach(closePage);
 
 const buttons = () =>
   screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
@@ -282,18 +210,17 @@ describe("the map", () => {
     expect(page.drawing.now()?.areas).toEqual(there);
     const toggle = screen.getByRole("switch", { name: "Show downloaded areas" });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
-    await act(async () => {
-      fireEvent.click(toggle);
-      await new Promise((done) => setTimeout(done, 5));
-      await page.pm.quiet();
-    });
+    await page.press("Show downloaded areas", "switch");
     expect(page.drawing.now()?.areas).toEqual([]);
-    expect(page.pm.storage.get("settings")?.value).toEqual({ showAreas: false });
+    expect(page.pm.storage.get("settings")?.value).toEqual({
+      ...FIRST_SHOWN,
+      showAreas: false,
+    });
   });
 
   it("has no such switch while nothing is downloaded", async () => {
     await open(STREAMING);
-    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Show downloaded areas" })).toBeNull();
   });
 
   it("asks for everything in view again when what it is drawn from changes", async () => {
@@ -349,9 +276,12 @@ describe("the one line", () => {
   });
 
   it("opens PM's window where streets are held back", async () => {
-    const page = await open({ ...STREAMING, "map.tile": { status: "held" } });
+    const page = await open(
+      { ...STREAMING, "map.tile": { status: "held" }, "people.places": { places: [], next: null } },
+      { seed: { settings: { showPeople: true } } },
+    );
     await rest(page, IN_VIEW);
-    expect(notice()).toMatch(/^Streets aren't streamed while people are shown/);
+    expect(notice()).toMatch(/^Streets aren't streamed/);
     fireEvent.click(screen.getByRole("status").querySelector("button") as HTMLElement);
     await act(() => page.pm.quiet());
     expect(page.pm.of("ui.openMapData")).toEqual([{}]);
@@ -425,7 +355,9 @@ describe("the credit", () => {
     // The page is as high as the window, and the map lies under everything else.
     const page = screen.getByRole("main");
     expect(page.className).toMatch(/\bh-full\b/);
-    expect(page.firstElementChild).toBe(holder());
+    const ground = page.firstElementChild as HTMLElement;
+    expect(ground.className).toMatch(/\brelative\b/);
+    expect([...ground.children]).toEqual([holder(), column]);
     expect(holder().className).toBe("absolute inset-0");
     // Nothing from the credit up to the page hides it, or does so at some size only.
     for (let part = credit(); part !== page; part = part.parentElement as HTMLElement) {

@@ -307,6 +307,56 @@ describe("a call that fails", () => {
   });
 });
 
+describe("when the map leaves the streets", () => {
+  it("what it hasn't got of them yet isn't asked for any more, and nothing is taken for held", async () => {
+    const d = desk();
+    const streets = Array.from({ length: MOST_OUT + 2 }, (_, x) =>
+      ended(d.desk.want(id(14, x), forever())),
+    );
+    const towns = [ended(d.desk.want(id(10, 1), forever())), ended(d.desk.want(id(4), forever()))];
+    expect(d.asked).toHaveLength(MOST_OUT);
+    d.desk.limit(10);
+    expect(await Promise.all(streets)).toEqual(streets.map(() => ({ kind: "miss", why: "held" })));
+    expect(d.desk.outcome(id(14, MOST_OUT + 1))).toBeUndefined();
+    // Told that it asks too fast, or that something went wrong, it doesn't ask for one of them again.
+    await d.fail("14/0/0", CODE.tooFast);
+    await d.fail("14/1/0");
+    await d.answer("14/2/0", { status: "held" });
+    d.advance(PAUSE_MS);
+    d.advance(RETRY_MS);
+    await d.settle();
+    expect(d.asked.slice(MOST_OUT)).toEqual(["10/1/0", "4/0/0"]);
+    await d.answer("10/1/0", { status: "empty" });
+    await d.answer("4/0/0", { status: "empty" });
+    expect(await Promise.all(towns)).toEqual([{ kind: "empty" }, { kind: "empty" }]);
+    // The library still wants one, until it draws the next time.
+    const LAST = id(14, MOST_OUT + 1);
+    expect(await d.desk.want(LAST, forever())).toEqual({ kind: "miss", why: "held" });
+    expect(d.asked).toHaveLength(MOST_OUT + 2);
+    // The map goes there again.
+    d.desk.limit(Infinity);
+    void d.desk.want(LAST, forever());
+    expect(d.asked).toHaveLength(MOST_OUT + 3);
+  });
+
+  it("says when none of them is on its way any more, also one that nothing waits for", async () => {
+    const d = desk();
+    let isDone = false;
+    const gone = new AbortController();
+    void ended(d.desk.want(id(14), gone.signal));
+    void d.desk.want(id(11), forever());
+    void d.desk.want(id(10), forever());
+    gone.abort();
+    d.desk.forget();
+    void d.desk.noneCloser(10).then(() => (isDone = true));
+    await d.answer("11/0/0", { status: "empty" });
+    expect(isDone).toBe(false);
+    await d.answer("14/0/0", { status: "held" });
+    expect(isDone).toBe(true);
+    await d.desk.noneCloser(10);
+  });
+});
+
 describe("when what there is to draw from changes", () => {
   it("an answer asked for before that isn't kept, nor given to whoever asks after it", async () => {
     const d = desk();

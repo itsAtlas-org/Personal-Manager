@@ -2,27 +2,32 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { area, status } from "../testing";
+import { area, spot, status } from "../testing";
 import { FIRST_VIEW } from "../map/view";
 import { noticeFor } from "./notice";
 import { CODE, PmError, type Area } from "./pm";
-import { NOTHING_MISSING, type MapState } from "./store";
+import { FIRST_SHOWN, NOTHING_MISSING, type MapState } from "./store";
 
-const say = (over: Partial<MapState>) =>
-  noticeFor({
-    isReady: true,
-    status: status({ streaming: true }),
-    statusProblem: null,
-    windowProblem: null,
-    drawProblem: null,
-    view: FIRST_VIEW,
-    showAreas: true,
-    missing: NOTHING_MISSING,
-    hasPieces: true,
-    wantsArea: false,
-    round: 0,
-    ...over,
-  });
+const say = (over: Partial<MapState>, isListOpen = false) =>
+  noticeFor(
+    {
+      isReady: true,
+      status: status({ streaming: true }),
+      statusProblem: null,
+      windowProblem: null,
+      drawProblem: null,
+      view: FIRST_VIEW,
+      ...FIRST_SHOWN,
+      missing: NOTHING_MISSING,
+      spots: null,
+      peopleProblem: null,
+      hasPieces: true,
+      wantsArea: false,
+      round: 0,
+      ...over,
+    },
+    isListOpen,
+  );
 const missing = (over: Partial<MapState["missing"]>) => ({ ...NOTHING_MISSING, ...over });
 const areas = (...states: Area["state"][]) =>
   status({ areas: states.map((state) => area({ state })) });
@@ -45,7 +50,7 @@ describe("the one line under the map", () => {
   });
 
   it("says what isn't on this computer, with a way to get it", () => {
-    expect(say({ missing: missing({ unavailable: "all" }) })).toEqual({
+    expect(say({ missing: missing({ unavailable: "all" }) })).toMatchObject({
       text: "This part isn't on your computer.",
       action: { does: "area", label: "Get this part" },
     });
@@ -79,9 +84,15 @@ describe("the one line under the map", () => {
   });
 
   it("says why streets are held back", () => {
-    expect(say({ missing: missing({ held: true }) })).toEqual({
+    const held = { missing: missing({ held: true }) };
+    expect(say({ ...held, showPeople: true })).toEqual({
       text: "Streets aren't streamed while people are shown, so no one learns whose street you're looking at.",
       action: { does: "window", label: "Map data" },
+    });
+    // PM couldn't be told that nobody is shown any more.
+    expect(say(held)).toEqual({
+      text: "PM still holds streets back, because people were shown. If trying again is no use, open this tab again.",
+      action: { does: "retry", label: "Try again" },
     });
   });
 
@@ -99,7 +110,7 @@ describe("the one line under the map", () => {
   ])("says what %s means, whichever call met it", (code, text) => {
     const problem = new PmError("No.", code);
     expect(say({ statusProblem: problem })?.text).toMatch(text);
-    expect(say({ windowProblem: problem })?.text).toMatch(text);
+    expect(say({ windowProblem: { window: "data", error: problem } })?.text).toMatch(text);
     expect(say({ missing: missing({ failed: true }), drawProblem: problem })?.text).toMatch(text);
   });
 
@@ -111,13 +122,71 @@ describe("the one line under the map", () => {
       text: "PM couldn't say what map data you have.",
       action: { does: "retry" },
     });
-    expect(say({ windowProblem: new PmError("No.", "MOD-9001") })?.text).toMatch(
+    const error = new PmError("No.", "MOD-9001");
+    expect(say({ windowProblem: { window: "data", error } })?.text).toMatch(
       /couldn't open its Map data window/,
     );
     // PM keeps a window that was just closed shut for ten seconds.
-    expect(say({ windowProblem: new PmError("No.", CODE.tooFast) })?.text).toMatch(
+    const soon = new PmError("No.", CODE.tooFast);
+    expect(say({ windowProblem: { window: "data", error: soon } })?.text).toMatch(
       /so soon after it was closed. Try once more in a few seconds/,
     );
+    expect(say({ windowProblem: { window: "person", error } })?.text).toMatch(
+      /couldn't open its People tab/,
+    );
+  });
+
+  it("says why there is nobody on the map, before anything about the map itself", () => {
+    const all = missing({ unavailable: "some", held: true, failed: true });
+    const about = (problem: PmError) => say({ peopleProblem: problem, missing: all });
+    expect(about(new PmError("No.", "MOD-9001"))).toEqual({
+      text: "PM couldn't say where people are.",
+      action: { does: "retry", label: "Try again" },
+    });
+    expect(about(new PmError("No.", CODE.permissionOff))).toMatchObject({
+      text: "World Map isn't allowed to see where people live. You can allow it in PM's Mods tab.",
+      action: { does: "retry" },
+    });
+    expect(about(new PmError("No.", CODE.unknownCall))).toEqual({
+      text: "This version of PM can't show people on the map. Update PM, then open this tab again.",
+    });
+  });
+
+  it("says why nobody is on the map while people are shown, when there is nothing else to say", () => {
+    const home = spot();
+    const lost = spot({ n: 2, group: "work", position: null });
+    const why = (over: Partial<MapState>) => say({ showPeople: true, ...over })?.text;
+    expect(say({ showPeople: true })).toEqual({
+      text: "Looking up where people are…",
+      isInList: true,
+    });
+    expect(why({ spots: [] })).toBe("Nobody in PM's People tab has an address yet.");
+    expect(why({ spots: [home, lost], hidden: ["home", "work"] })).toBe(
+      "Nobody has a place of the kinds you chose.",
+    );
+    expect(why({ spots: [home, lost], hidden: ["home"] })).toBe(
+      "PM couldn't put any of the addresses on the map yet.",
+    );
+    expect(why({ spots: [home, lost] })).toBeUndefined();
+    expect(say({ spots: [] })).toBeNull();
+    // Over the outline too, and before PM has said what there is to draw.
+    expect(why({ spots: [], status: status() })).toMatch(/^Nobody/);
+    expect(why({ spots: [], status: null })).toMatch(/^Nobody/);
+    expect(why({ spots: [], missing: missing({ held: true }) })).toMatch(/^Streets/);
+    // A part that isn't here goes first only where the list says the rest.
+    const view = { ...FIRST_VIEW, lng: -30, lat: 35, zoom: 14 };
+    const gone = { showPeople: true, spots: [], missing: missing({ unavailable: "all" }), view };
+    for (const [status, text] of [
+      [areas("partial"), "This part isn't on your computer."],
+      [areas("downloading"), "This part is still being downloaded."],
+      [areas("missing"), "PM can't find the map data you downloaded."],
+    ] as const) {
+      expect(say({ ...gone, status })?.text).toMatch(/^Nobody/);
+      expect(say({ ...gone, status }, true)?.text).toContain(text);
+    }
+    // What to do on the outline does go first: nobody else says it.
+    const outline = { ...gone, status: status(), hasPieces: false, wantsArea: true };
+    expect(say(outline)?.text).toMatch(/^Go to the place/);
   });
 
   it("says that a part is still on its way where an area is being downloaded", () => {
@@ -128,7 +197,7 @@ describe("the one line under the map", () => {
         missing: missing({ unavailable: "some" }),
         ...over,
       });
-    expect(at(-30)).toEqual({
+    expect(at(-30)).toMatchObject({
       text: "This part is still being downloaded.",
       action: { does: "window", label: "Map data" },
     });

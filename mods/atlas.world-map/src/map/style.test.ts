@@ -4,14 +4,18 @@
 import { describe, expect, it } from "vitest";
 import { area } from "../testing";
 import { palette } from "./colors";
+import { readPinImage } from "./pinImage";
+import type { Pin } from "./pins";
 import { GROUND_LAYER } from "./ground";
-import { areaLabel, buildStyle, dataAddress, type Scene } from "./style";
+import { PIN_LAYERS, areaLabel, buildStyle, dataAddress, type Scene } from "./style";
 
 const scene = (over: Partial<Scene> = {}): Scene => ({
   colors: palette({}),
   textScale: 1,
   hasData: true,
   areas: [],
+  pins: [],
+  chosen: null,
   ...over,
 });
 const layerIds = (over?: Partial<Scene>) => buildStyle(scene(over)).layers.map(({ id }) => id);
@@ -22,7 +26,7 @@ const HOSTILE = `<img src=x onerror=alert(1)>\u202egnp.\u2066{name}["get","id"]\
 describe("the map before anything is chosen", () => {
   it("is the outline alone, and has nowhere to ask for more", () => {
     const { sources, layers } = buildStyle(scene({ hasData: false }));
-    expect(Object.keys(sources)).toEqual(["outline", "shores", "areas"]);
+    expect(Object.keys(sources)).toEqual(["outline", "shores", "areas", "pins"]);
     expect(JSON.stringify(sources)).not.toMatch(/:\/\//);
     expect(layers.filter((layer) => "source" in layer && layer.source === "map")).toEqual([]);
   });
@@ -40,7 +44,7 @@ describe("the map with data", () => {
     expect(style).not.toHaveProperty("glyphs");
     expect(style).not.toHaveProperty("sprite");
     expect(JSON.stringify(style).match(/[a-z]+:\/\//g)).toEqual(["pmtile://"]);
-    expect(JSON.stringify(style)).not.toMatch(/"(?:icon|fill|line|background)-(?:image|pattern)"/);
+    expect(JSON.stringify(style)).not.toMatch(/"(?:fill|line|background)-pattern"/);
   });
 
   it("asks for its data under a new address each round, and changes nothing else", () => {
@@ -55,8 +59,12 @@ describe("the map with data", () => {
     const { layers } = buildStyle(scene());
     expect(ids.slice(0, 4)).toEqual(["sea", "outline", "shores", "ground"]);
     expect(layers[3]).toMatchObject({ "source-layer": GROUND_LAYER });
-    const firstName = layers.findIndex((layer) => layer.type === "symbol");
-    expect(layers.slice(firstName).every((layer) => layer.type === "symbol")).toBe(true);
+    const names = layers.slice(
+      layers.findIndex((layer) => layer.type === "symbol"),
+      ids.indexOf("pin-group"),
+    );
+    expect(names.length).toBeGreaterThan(5);
+    expect(names.every((layer) => layer.type === "symbol")).toBe(true);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -112,7 +120,9 @@ describe("the map with data", () => {
     const sizes = (textScale: number) =>
       buildStyle(scene({ textScale }))
         .layers.flatMap((layer) =>
-          layer.type === "symbol" ? [layer.layout?.["text-size"] as unknown[] | number] : [],
+          layer.type === "symbol" && layer.layout?.["text-field"]
+            ? [layer.layout["text-size"] as unknown[] | number]
+            : [],
         )
         .map((size) => (typeof size === "number" ? size : Number(size[4])));
     expect(sizes(1.3)).toEqual(sizes(1).map((px) => px * 1.3));
@@ -162,5 +172,70 @@ describe("the areas", () => {
     expect(hostile.layers).toEqual(plain.layers);
     const found = JSON.stringify(hostile.sources).split("onerror").length - 1;
     expect(found).toBe(1);
+  });
+});
+
+describe("the people's pins", () => {
+  const pin = (over: Partial<Pin> = {}): Pin => ({
+    ...{ n: 1, members: [1], shape: "address", lng: -30, lat: 35 },
+    ...over,
+  });
+  const PINS = [
+    pin(),
+    pin({ n: 2, members: [2], shape: "now", lng: -29 }),
+    pin({ n: 3, members: [3, 4, 5], shape: "group", lng: -28 }),
+  ];
+  const shapes = (over: Partial<Scene>) =>
+    (
+      buildStyle(scene(over)).sources.pins as unknown as {
+        data: { features: { properties: Record<string, unknown>; geometry: unknown }[] };
+      }
+    ).data.features;
+
+  it("stand over everything else on the map, with data and without", () => {
+    for (const hasData of [true, false]) {
+      expect(layerIds({ hasData, pins: PINS }).slice(-3)).toEqual([
+        "pin-group",
+        "pin-count",
+        "pin",
+      ]);
+    }
+    expect(layerIds()).toEqual(expect.arrayContaining(PIN_LAYERS));
+  });
+
+  it("are given to the library as where they stand, a shape and numbers, and nothing else", () => {
+    expect(shapes({ pins: PINS, chosen: 1 }).map(({ properties }) => properties)).toEqual([
+      { n: 2, shape: "now", count: 1, chosen: false },
+      { n: 3, shape: "group", count: 3, chosen: false },
+      // The one whose card is open comes last, which draws it over the others.
+      { n: 1, shape: "address", count: 1, chosen: true },
+    ]);
+    expect(shapes({ pins: PINS })[0].geometry).toEqual({ type: "Point", coordinates: [-30, 35] });
+  });
+
+  it("mark the group that the chosen one is in", () => {
+    const marked = shapes({ pins: PINS, chosen: 5 }).filter(({ properties }) => properties.chosen);
+    expect(marked.map(({ properties }) => properties.n)).toEqual([3]);
+  });
+
+  it("change nothing of how the map is drawn, whoever is on it", () => {
+    expect(buildStyle(scene({ pins: PINS, chosen: 2 })).layers).toEqual(buildStyle(scene()).layers);
+  });
+
+  it("are told apart by shape as well as by colour, and grow with PM's text size", () => {
+    const looks = (textScale: number) => {
+      const layer = buildStyle(scene({ textScale })).layers.find(({ id }) => id === "pin");
+      const names = JSON.stringify(layer).match(/pin\|[^"]*/g) ?? [];
+      return names.map((name) => readPinImage(name));
+    };
+    const [chosenNow, chosenAddress, now, address] = looks(1);
+    expect([chosenNow, now].map((look) => look?.shape)).toEqual(["now", "now"]);
+    expect([chosenAddress, address].map((look) => look?.shape)).toEqual(["address", "address"]);
+    expect(now?.fill).not.toBe(address?.fill);
+    expect([chosenNow, chosenAddress, now, address].map((look) => look?.isChosen)).toEqual([
+      ...[true, true],
+      ...[false, false],
+    ]);
+    expect(looks(1.3).map((look) => look?.scale)).toEqual([1.3, 1.3, 1.3, 1.3]);
   });
 });

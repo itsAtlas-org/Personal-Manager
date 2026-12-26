@@ -16,11 +16,11 @@ const RAW = import.meta.glob("./**/*.{ts,tsx,html}", {
   eager: true,
 }) as Record<string, string>;
 
-/** Source path (relative to the mod's src/) and contents, tests excluded: a test may quote what is
- *  forbidden. */
+/** Source path (relative to the mod's src/) and contents, tests and their stand-ins excluded: a test may
+ *  quote what is forbidden. */
 const SOURCES = Object.entries(RAW)
   .map(([path, text]) => [path.replace(/^\.\//, ""), text] as const)
-  .filter(([path]) => !/\.test\.tsx?$/.test(path));
+  .filter(([path]) => !/\.test\.tsx?$|^testing/.test(path));
 
 const filesWith = (pattern: RegExp): string[] =>
   SOURCES.filter(([, text]) => pattern.test(text)).map(([path]) => path);
@@ -63,17 +63,21 @@ describe("the design system's rules", () => {
 
 describe("the words", () => {
   /** What a person reads: the text between tags and in plain strings of the page, and the manifest. */
-  const page = SOURCES.filter(([path]) => /^(?:components|frame)\/|^lib\/notice/.test(path))
+  const page = SOURCES.filter(([path]) =>
+    /^(?:components|frame)\/|^lib\/(?:notice|people)/.test(path),
+  )
     .map(([, text]) => text.replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, "").replace(/^import .*$/gm, ""))
     .join("\n");
-  const strings = [...page.matchAll(/"([^"\n]*[a-z] [^"\n]*)"|>\s*([^<>{}]+?)\s*</g)]
-    .map((m) => m[1] ?? m[2])
+  const strings = [/"([^"\n]*[a-z] [^"\n]*)"/g, /`([^`\n]*[a-z] [^`\n]*)`/g, />\s*([^<>{}]+?)\s*</g]
+    .flatMap((written) => [...page.matchAll(written)].map((m) => m[1]))
     .filter((text) => !/\b(?:flex|rounded|text-|border)\b/.test(text));
   const help = JSON.stringify(manifest);
 
   it("have been found", () => {
     expect(strings).toContain("Choose a map");
     expect(strings).toContain("Part of the map didn't load.");
+    expect(strings).toContain("Pinned to the building.");
+    expect(strings).toContain("Get the list for ${countryName(country)}");
     expect(strings.length).toBeGreaterThan(20);
   });
 

@@ -15,6 +15,10 @@ export interface EngineEvents {
   /** Everything in view is drawn, or a part of it has just failed: time to see what the desk says about it.
    *  `zoom` is the map's own, not rounded as a `View` is. */
   settled(zoom: number): void;
+  /** The map is this many whole steps in: told at the start, and at each change, on the way too. */
+  stepped(step: number): void;
+  /** The person pressed on a pin, given by the number of a place in it, or on the map beside them all. */
+  picked(n: number | null): void;
   /** The computer took its graphics away and didn't give them back. */
   lost(): void;
   /** They came back after all. */
@@ -38,9 +42,15 @@ export interface MapEngine {
   isFurthest(): boolean;
   /** What is in view, a little more than that when the map is turned. */
   bounds(): Bounds;
-  /** One step closer (1) or further away (-1). */
+  /** One step closer (1) or further away (-1): from the chosen pin while it is in view, else from the middle. */
   zoom(step: 1 | -1): void;
   faceNorth(): void;
+  /** Go to a place, and stop that close to it, with room for its card under it. */
+  goTo(place: { lng: number; lat: number; zoom: number }): void;
+  /** Stay where the map is now, if it is on its way somewhere. */
+  stop(): void;
+  /** Go this far away over the same place, at once: nothing closer is asked for on the way. */
+  backTo(zoom: number): void;
   /** Put the keyboard on the map. */
   focus(): void;
   /** Ask the desk for everything in view again, once nothing is on its way any more. */

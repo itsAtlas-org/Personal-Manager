@@ -6,10 +6,12 @@
 // schema (https://openmaptiles.org/schema/, CC-BY 4.0).
 //
 // From the bottom up: the sea, the outline of the world's land, then for each square that has data a sheet
-// of land and the data on it, then the edges of the downloaded areas, then the names.
+// of land and the data on it, then the edges of the downloaded areas, then the names, then the people's
+// pins.
 //
 // Names come from the data and from PM. They reach the drawing only as the text of a label: nothing here
-// builds a layer, a filter or an expression from one.
+// builds a layer, a filter or an expression from one. Of the people nothing reaches it at all but where a
+// pin stands, its shape, and a number (pins.ts).
 
 import type {
   ExpressionSpecification,
@@ -25,6 +27,8 @@ import type { Palette } from "./colors";
 import { decodeLand, shores } from "./decodeLand";
 import { GROUND_LAYER } from "./ground";
 import { LAND } from "./land";
+import { pinImage } from "./pinImage";
+import type { Pin } from "./pins";
 
 /** The name PM's data goes by in the drawing library, and the scheme its squares are asked for under. */
 export const DATA = "map";
@@ -39,6 +43,10 @@ export interface Scene {
   hasData: boolean;
   /** The areas to draw the edges of. */
   areas: readonly Area[];
+  /** The people's pins, as they are grouped at this distance. */
+  pins: readonly Pin[];
+  /** The number of the place whose card is open. */
+  chosen: number | null;
 }
 
 type Shapes = Extract<SourceSpecification, { type: "geojson" }>;
@@ -515,9 +523,95 @@ function areaLayers(c: Palette, textScale: number): LayerSpecification[] {
   ];
 }
 
+/** The layers a press on the map is held against. */
+export const PIN_LAYERS = ["pin", "pin-group"];
+
+function pinShapes(pins: readonly Pin[], chosen: number | null): Shapes {
+  const isChosen = ({ members }: Pin) => chosen !== null && members.includes(chosen);
+  // The chosen one is drawn last, so over all others.
+  const inOrder = [...pins.filter((pin) => !isChosen(pin)), ...pins.filter(isChosen)];
+  return {
+    type: "geojson",
+    data: {
+      type: "FeatureCollection",
+      features: inOrder.map((pin) => ({
+        type: "Feature" as const,
+        properties: {
+          n: pin.n,
+          shape: pin.shape,
+          count: pin.members.length,
+          chosen: isChosen(pin),
+        },
+        geometry: { type: "Point" as const, coordinates: [pin.lng, pin.lat] },
+      })),
+    },
+  };
+}
+
+/** The people's pins, told apart by shape as well as by colour, and a ring with a number for a group. */
+function pinLayers(c: Palette, textScale: number): LayerSpecification[] {
+  const isGroup: FilterSpecification = ["==", get("shape"), "group"];
+  const image = (shape: "address" | "now", isChosen: boolean) =>
+    pinImage({
+      shape,
+      isChosen,
+      scale: textScale,
+      fill: shape === "now" ? c.now : c.pin,
+      edge: c.pinEdge,
+      mark: c.label,
+    });
+  return [
+    {
+      id: "pin-group",
+      type: "circle",
+      source: "pins",
+      filter: isGroup,
+      paint: {
+        "circle-radius": ["*", textScale, ["step", get("count"), 13, 10, 15, 100, 18, 1000, 21]],
+        "circle-color": c.pinEdge,
+        "circle-stroke-color": ["case", get("chosen"), c.label, c.pin],
+        "circle-stroke-width": ["case", get("chosen"), 4.5, 3],
+      },
+    },
+    {
+      id: "pin-count",
+      type: "symbol",
+      source: "pins",
+      filter: isGroup,
+      layout: {
+        "text-field": ["to-string", get("count")],
+        "text-font": BOLD,
+        "text-size": 12 * textScale,
+        "text-allow-overlap": true,
+        "text-ignore-placement": true,
+      },
+      paint: { "text-color": c.label },
+    },
+    {
+      id: "pin",
+      type: "symbol",
+      source: "pins",
+      filter: ["!=", get("shape"), "group"],
+      layout: {
+        "icon-image": [
+          "case",
+          get("chosen"),
+          ["match", get("shape"), "now", image("now", true), image("address", true)],
+          ["match", get("shape"), "now", image("now", false), image("address", false)],
+        ],
+        "icon-anchor": "bottom",
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
+        // As they come: the chosen one last.
+        "symbol-z-order": "source",
+      },
+    },
+  ];
+}
+
 /** The whole map for a scene. */
 export function buildStyle(
-  { colors, textScale, hasData, areas }: Scene,
+  { colors, textScale, hasData, areas, pins, chosen }: Scene,
   round = 0,
 ): StyleSpecification {
   return {
@@ -528,6 +622,7 @@ export function buildStyle(
       outline: OUTLINE,
       shores: SHORES,
       areas: areaShapes(areas),
+      pins: pinShapes(pins, chosen),
       ...(hasData ? { [DATA]: dataSource(round) } : {}),
     },
     layers: [
@@ -549,6 +644,7 @@ export function buildStyle(
       ...areaLayers(colors, textScale).slice(0, 1),
       ...(hasData ? nameLayers(colors, textScale) : []),
       ...areaLayers(colors, textScale).slice(1),
+      ...pinLayers(colors, textScale),
     ],
   };
 }

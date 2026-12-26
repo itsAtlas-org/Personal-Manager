@@ -16,6 +16,7 @@ import {
   mapTile,
   openMapData,
   PmAnswerError,
+  peopleDone,
   PmError,
   setStored,
 } from "./pm";
@@ -110,16 +111,30 @@ describe("map.tile", () => {
 });
 
 describe("ui.openMapData", () => {
-  it("opens plainly, or on an area", async () => {
+  it("opens plainly, on an area, or on a country's postcode list", async () => {
     const pm = await memoryPm();
     await answerTo(pm, openMapData());
-    await answerTo(pm, openMapData([1, 2, 3, 4]));
-    expect(pm.of("ui.openMapData")).toEqual([{}, { area: { bounds: [1, 2, 3, 4] } }]);
+    await answerTo(pm, openMapData({ bounds: [1, 2, 3, 4] }));
+    await answerTo(pm, openMapData({ country: "GB" }));
+    expect(pm.of("ui.openMapData")).toEqual([
+      {},
+      { area: { bounds: [1, 2, 3, 4] } },
+      { country: "GB" },
+    ]);
   });
 
   it("says so when PM opened nothing", async () => {
     const pm = await memoryPm({ answers: { "ui.openMapData": {} } });
     expect(await errorOf(pm, openMapData())).toBeInstanceOf(PmAnswerError);
+  });
+});
+
+describe("people.done", () => {
+  it("counts only once PM has said that it knows", async () => {
+    const pm = await memoryPm({ answers: { "people.done": { done: true } } });
+    await answerTo(pm, peopleDone());
+    pm.answer("people.done", {});
+    expect(await errorOf(pm, peopleDone())).toBeInstanceOf(PmAnswerError);
   });
 });
 

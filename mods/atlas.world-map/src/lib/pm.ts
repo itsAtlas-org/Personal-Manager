@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The World Map page's door to PM: the five calls it makes, each over the bridge (src/kit/host.ts). The
+// The World Map page's door to PM: the calls it makes, each over the bridge (src/kit/host.ts). The
 // frame has no network and no `localStorage` of its own; this file and the page's start-up (frame/) are
 // the only places that know that.
 //
@@ -15,12 +15,16 @@
 import { HostError, ModCallError, type ModHost } from "../../../../src/kit/host";
 import {
   MAX_ZOOM,
+  TOWN_ZOOM,
   MapAnswerError,
   readMapStatus,
+  readPlacesPage,
   type MapArea,
   type MapBounds,
   type MapStatus,
   type MapTile,
+  type Place,
+  type PlacesPage,
   type TileAddress,
 } from "../../../../src/kit/mapData";
 
@@ -112,7 +116,8 @@ export async function setStored(key: string, value: unknown): Promise<void> {
 
 // --- the map --------------------------------------------------------------------------------------
 
-export type { MapStatus };
+export { TOWN_ZOOM };
+export type { MapStatus, Place };
 export type Bounds = MapBounds;
 export type Area = MapArea;
 export type TileId = TileAddress;
@@ -121,15 +126,20 @@ export type TileAnswer = MapTile;
 /** The closest zoom PM has map data for; closer than that, the same data is drawn larger. */
 export const DEEPEST_ZOOM = MAX_ZOOM;
 
+/** An answer, read by the kit's reader for it. */
+function read<T>(call: string, reader: (value: unknown) => T, reply: unknown): T {
+  try {
+    return reader(reply);
+  } catch (error) {
+    if (error instanceof MapAnswerError) throw new PmAnswerError(call);
+    throw error;
+  }
+}
+
 /** What there is to draw from, now. */
 export async function mapStatus(): Promise<MapStatus> {
   const reply = await ask((host) => host.call("map.status"));
-  try {
-    return readMapStatus(reply);
-  } catch (error) {
-    if (error instanceof MapAnswerError) throw new PmAnswerError("map.status");
-    throw error;
-  }
+  return read("map.status", readMapStatus, reply);
 }
 
 /** Whether the bytes look like map data from the outside: pieces one after the other, each with its length
@@ -162,10 +172,36 @@ export async function mapTile({ z, x, y }: TileId): Promise<TileAnswer> {
   return answer;
 }
 
-/** Open PM's own "Map data" window, on `bounds` when given. PM answers at once and the window is its own:
- *  what the person does there arrives as a `map.changed` event. */
-export async function openMapData(bounds?: Bounds): Promise<void> {
-  const args = bounds ? { area: { bounds } } : {};
+/** What PM's own "Map data" window opens on: an area to download, the postcode list of a country, or
+ *  nothing in particular. */
+export type WindowOn = { bounds?: Bounds; country?: string };
+
+/** Open PM's own "Map data" window. PM answers at once and the window is its own: what the person does there
+ *  arrives as a `map.changed` or `people.changed` event. */
+export async function openMapData({ bounds, country }: WindowOn = {}): Promise<void> {
+  const args = bounds ? { area: { bounds } } : country ? { country } : {};
   const reply = await ask((host) => host.call("ui.openMapData", args));
   if (!isRecord(reply) || reply.opened !== true) throw new PmAnswerError("ui.openMapData");
+}
+
+// --- people ---------------------------------------------------------------------------------------
+
+/** One page of the address book's places. From the first of these calls until this tab is opened again, PM
+ *  streams the map only down to town level (unless the person turned that rule off). */
+export async function peoplePlaces(cursor: string | null): Promise<PlacesPage> {
+  const args = cursor === null ? {} : { cursor };
+  const reply = await ask((host) => host.call("people.places", args));
+  return read("people.places", readPlacesPage, reply);
+}
+
+/** Tell PM that this page shows nobody any more, so that it may stream streets again. */
+export async function peopleDone(): Promise<void> {
+  const reply = await ask((host) => host.call("people.done"));
+  if (!isRecord(reply) || reply.done !== true) throw new PmAnswerError("people.done");
+}
+
+/** Open PM's People tab, on that person. */
+export async function openPerson(person: string): Promise<void> {
+  const reply = await ask((host) => host.call("ui.openPerson", { person }));
+  if (!isRecord(reply) || reply.opened !== true) throw new PmAnswerError("ui.openPerson");
 }

@@ -82,7 +82,10 @@ export class TileDesk {
   private isOpen = false;
   private isComingIn = false;
   private gave = false;
-  private out = 0;
+  private readonly sent = new Set<Job>();
+  /** Whoever waits for a call to end. */
+  private readonly watching: (() => void)[] = [];
+  private closest = Infinity;
   /** Set while the desk waits because PM said "too fast". */
   private pause: unknown = null;
   /** Counts how often what is known was thrown away: an answer asked for before that is not kept. */
@@ -110,10 +113,16 @@ export class TileDesk {
     return this.gave;
   }
 
+  /** Whether PM held back any square, of those that are known. */
+  get hasHeld(): boolean {
+    return [...this.outcomes.values()].includes("held");
+  }
+
   /** The square, from PM or from memory. Rejects only when `signal` takes the request back. */
   want(id: TileId, signal: AbortSignal): Promise<Square> {
     if (signal.aborted) return Promise.reject(dropped());
     if (!this.isOpen) return Promise.resolve({ kind: "miss", why: "unavailable" });
+    if (id.z > this.closest) return Promise.resolve({ kind: "miss", why: "held" });
     const key = keyOf(id);
     const known = this.remembered(key);
     if (known) return Promise.resolve(known);
@@ -155,6 +164,25 @@ export class TileDesk {
     this.gave = false;
   }
 
+  /** Nothing closer than this is asked for from now on, whoever still wants it. */
+  limit(zoom: number): void {
+    this.closest = zoom;
+    for (const job of [...this.jobs.values()]) {
+      if (job.id.z <= zoom) continue;
+      for (const take of [...job.wanted]) take({ kind: "miss", why: "held" });
+      job.wanted.clear();
+      // One that is out is done with when its answer comes, whatever that is.
+      if (job.state !== "out") this.drop(job);
+    }
+  }
+
+  /** Waits until nothing closer than this is on its way. */
+  async noneCloser(zoom: number): Promise<void> {
+    while ([...this.sent].some(({ id }) => id.z > zoom)) {
+      await new Promise<void>((done) => this.watching.push(done));
+    }
+  }
+
   /** What failed is asked for anew: whether that is still so, only a new answer can say. */
   forgetFailures(): void {
     for (const [key, outcome] of [...this.outcomes]) {
@@ -192,7 +220,7 @@ export class TileDesk {
 
   /** Send what may go, first come first served. */
   private pump(): void {
-    while (this.pause === null && this.out < MOST_OUT) {
+    while (this.pause === null && this.sent.size < MOST_OUT) {
       const job = this.queue.shift();
       if (!job) return;
       void this.send(job);
@@ -201,7 +229,7 @@ export class TileDesk {
 
   private async send(job: Job): Promise<void> {
     job.state = "out";
-    this.out += 1;
+    this.sent.add(job);
     const age = this.age;
     let square: Square | null = null;
     let isTooFast = false;
@@ -221,7 +249,7 @@ export class TileDesk {
         if (age === this.age) this.failure = error;
       }
     }
-    this.out -= 1;
+    this.sent.delete(job);
     if (square) {
       if (age === this.age) this.keep(keyOf(job.id), square);
       this.finish(job, square);
@@ -233,6 +261,7 @@ export class TileDesk {
       this.rest(job);
     }
     this.pump();
+    for (const done of this.watching.splice(0)) done();
   }
 
   /** Put the call back where it was, and send nothing for a moment. */

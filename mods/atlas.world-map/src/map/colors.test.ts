@@ -75,6 +75,16 @@ describe.each(THEMES)("in $system, $mode, $accent, contrast $contrast", (theme) 
     }
   });
 
+  it("pins stand out from land and sea, by themselves and by their edge", () => {
+    for (const pin of [c.pin, c.now]) {
+      expect(contrast(pin, c.pinEdge)).toBeGreaterThanOrEqual(3);
+      expect(contrast(pin, c.land)).toBeGreaterThanOrEqual(3);
+      expect(contrast(pin, c.sea)).toBeGreaterThanOrEqual(3);
+    }
+    // The number on a group.
+    expect(contrast(c.label, c.pinEdge)).toBeGreaterThanOrEqual(4.5);
+  });
+
   it("land and sea are told apart, and roads from the land", () => {
     const L = (rgb: string) => (parseColor(rgb) as Lab).L;
     expect(Math.abs(L(c.land) - L(c.sea))).toBeGreaterThan(0.05);
