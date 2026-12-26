@@ -51,15 +51,17 @@ export function readView(raw: unknown): View | null {
   return { lng, lat, zoom, bearing };
 }
 
-/** The part of the world in view as PM takes it: inside the world's edges, and never across the line
- *  where 180 degrees east meets 180 west. A view across that line keeps the side its middle is on. */
+/** The part of the world in view as PM takes it: inside the world's edges, with a west side that is east
+ *  of its east side where it lies across the line where 180 degrees east meets 180 west. */
 export function clipBounds([w, s, e, n]: Bounds): Bounds {
   const south = round(Math.max(s, -EDGE), 5);
   const north = round(Math.min(n, EDGE), 5);
-  if (e - w >= 360) return [-180, south, 180, north];
-  const middle = (w + e) / 2;
-  const shift = wrap(middle) - middle;
-  return [round(Math.max(w + shift, -180), 5), south, round(Math.min(e + shift, 180), 5), north];
+  const west = round(wrap(w), 5);
+  const east = round(wrap(e), 5);
+  // Once round or more, or so close to it that both sides are the same line.
+  if (e - w >= 360 || west === east) return [-180, south, 180, north];
+  // That line is the world's own edge for an area that only reaches it, from either side.
+  return [west === 180 ? -180 : west, south, east === -180 ? 180 : east, north];
 }
 
 /** The squares of map data that cover `bounds` at `zoom`, each once. */

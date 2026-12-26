@@ -18,9 +18,6 @@ import { MinusIcon, NorthIcon, PlusIcon } from "./icons";
 import { Passing } from "./keyboard";
 import { useMapEngine, useMapState } from "./useMapEngine";
 
-/** What the map is credited to when PM's own words for it are missing. */
-export const PLAIN_CREDIT = "OpenFreeMap © OpenMapTiles Data from OpenStreetMap";
-
 /** A button at the end of its range says so, and keeps the keyboard where it is, as `disabled` wouldn't. */
 const AT_END = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
@@ -64,7 +61,7 @@ function Credit({ text }: { text: string | null }) {
       className="pointer-events-auto ml-auto max-w-full break-words rounded-[var(--radius-sm)] bg-panel px-2 py-0.5 text-right text-xs text-ink2"
     >
       {/* Someone else's words: kept in their own direction, apart from ours. */}
-      {text !== null && <bdi>{text.trim() || PLAIN_CREDIT}</bdi>}
+      {text !== null && <bdi>{text}</bdi>}
       {text !== null && " · "}
       Outline: Natural Earth
     </p>

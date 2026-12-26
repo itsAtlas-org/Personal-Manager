@@ -2,23 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { area } from "../testing";
+import { area, status } from "../testing";
 import { FIRST_VIEW } from "../map/view";
 import { noticeFor } from "./notice";
-import { CODE, PmError, type Area, type MapStatus } from "./pm";
+import { CODE, PmError, type Area } from "./pm";
 import { NOTHING_MISSING, type MapState } from "./store";
 
-const from = (over: Partial<MapStatus> = {}): MapStatus => ({
-  streaming: false,
-  streamMaxZoom: 14,
-  attribution: "",
-  areas: [],
-  ...over,
-});
 const say = (over: Partial<MapState>) =>
   noticeFor({
     isReady: true,
-    status: from({ streaming: true }),
+    status: status({ streaming: true }),
     statusProblem: null,
     windowProblem: null,
     drawProblem: null,
@@ -30,14 +23,14 @@ const say = (over: Partial<MapState>) =>
   });
 const missing = (over: Partial<MapState["missing"]>) => ({ ...NOTHING_MISSING, ...over });
 const areas = (...states: Area["state"][]) =>
-  from({ areas: states.map((state) => area({ state })) });
+  status({ areas: states.map((state) => area({ state })) });
 
 describe("the one line under the map", () => {
   it("is not there when nothing is wrong, nor before PM has said anything", () => {
     expect(say({})).toBeNull();
     expect(say({ status: null })).toBeNull();
     // The first choice says it all.
-    expect(say({ status: from() })).toBeNull();
+    expect(say({ status: status() })).toBeNull();
   });
 
   it("says what isn't on this computer, with a way to get it", () => {
@@ -53,7 +46,7 @@ describe("the one line under the map", () => {
   it("says that only closer detail is missing where a whole area is here", () => {
     const near = (zoom: number, lng: number, there: Area) =>
       say({
-        status: from({ areas: [there] }),
+        status: status({ areas: [there] }),
         view: { ...FIRST_VIEW, lng, lat: 35, zoom },
         missing: missing({ unavailable: "all" }),
       })?.text;

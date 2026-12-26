@@ -6,14 +6,17 @@
 // - PM, over the real bridge (the kit's `fakePm`: the page's own reading rules, the backend's own limits).
 //   It keeps what PM keeps for this mod (storage keys with their revisions, as `storage.rs` does: a write
 //   over a stale revision is MOD-4001 and changes nothing) and answers every other call from a table the
-//   test fills in. Every call that reached PM is recorded, in order.
+//   test fills in, or the map's calls from the kit's own stand-in for them (`fakeMapData`), which holds
+//   the page to PM's rules for them. Every call that reached PM is recorded, in order.
 // - The drawing: an engine that draws nothing and remembers what it was told.
 //
 // Every name and place here is invented.
 
 import { connectWith, type HostEvent, type ModHost } from "../../../src/kit/host";
+import type { FakeMapData } from "../../../src/kit/fakeMapData";
 import { FakeClock, fakePm, type FakePm, type Handler } from "../../../src/kit/fakePm";
-import { connectPm, type Area } from "./lib/pm";
+import { MAP_CALL, type MapHost } from "../../../src/kit/mapData";
+import { connectPm, type Area, type MapStatus } from "./lib/pm";
 import type { EngineOptions, MapEngine, StartEngine } from "./map/engine";
 import type { Scene } from "./map/style";
 import type { Clock } from "./map/tiles";
@@ -66,7 +69,7 @@ const isRefusal = (v: unknown): v is Refusal =>
   typeof v === "object" && v !== null && "refuse" in v;
 
 /** What `map.status` answers, with nothing chosen unless said otherwise. */
-export const status = (over: Record<string, unknown> = {}) => ({
+export const status = (over: Partial<MapStatus> = {}): MapStatus => ({
   streaming: false,
   streamMaxZoom: 14,
   minZoom: 0,
@@ -88,11 +91,14 @@ export const area = (over: Partial<Area> = {}): Area => ({
   ...over,
 });
 
+const MAP_CALLS: readonly string[] = Object.values(MAP_CALL);
+
 /** A fake PM already connected to a host, with this mod's `lib/pm` pointed at it. `seed` fills storage
- *  (key to value, revision 1); `answers` fills the other calls. */
+ *  (key to value, revision 1); `answers` fills the other calls; `map` answers the map's calls instead. */
 export async function memoryPm(
-  options: { seed?: Record<string, unknown>; answers?: Answers } = {},
+  options: { seed?: Record<string, unknown>; answers?: Answers; map?: FakeMapData } = {},
 ): Promise<MemoryPm> {
+  const { map } = options;
   const storage = new Map<string, { value: unknown; revision: number }>();
   for (const [key, value] of Object.entries(options.seed ?? {})) {
     storage.set(key, { value, revision: 1 });
@@ -138,8 +144,18 @@ export async function memoryPm(
   // Today's kit drops an event it has no name for, and `map.changed` comes with PM's side of #1269: until
   // then the events a test tells go straight to the page's handlers.
   const handlers = new Set<(event: HostEvent) => void>();
-  const host: ModHost = {
-    call: (method, args) => real.call(method, args),
+  const host: ModHost & Partial<Pick<MapHost, "mapTile">> = {
+    call(method, args) {
+      if (!map || !MAP_CALLS.includes(method)) return real.call(method, args);
+      calls.push({ method, args });
+      return map.host.call(method, args);
+    },
+    ...(map && {
+      mapTile(id) {
+        calls.push({ method: MAP_CALL.tile, args: id });
+        return map.host.mapTile(id);
+      },
+    }),
     documentVectors: (given) => real.documentVectors(given),
     onEvent(handler) {
       handlers.add(handler);
@@ -157,6 +173,11 @@ export async function memoryPm(
   };
   connectPm(host);
   let seq = 0;
+  const tell: MemoryPm["tell"] = (name, { payload = {}, missed } = {}) => {
+    const event = { name, seq: ++seq, payload, ...(missed === undefined ? {} : { missed }) };
+    for (const handler of [...handlers]) handler(event as HostEvent);
+  };
+  map?.host.onEvent(({ name, payload }) => tell(name, { payload }));
   return {
     host,
     pm,
@@ -167,10 +188,7 @@ export async function memoryPm(
     answer: (method, answer) => {
       table[method] = answer as Answer;
     },
-    tell: (name, { payload = {}, missed } = {}) => {
-      const event = { name, seq: ++seq, payload, ...(missed === undefined ? {} : { missed }) };
-      for (const handler of [...handlers]) handler(event as HostEvent);
-    },
+    tell,
     quiet: async () => {
       let before: number;
       do {

@@ -37,28 +37,16 @@ async function answerTo<T>(pm: MemoryPm, asking: Promise<T>): Promise<T> {
 
 describe("map.status", () => {
   it("is read as PM gives it", async () => {
-    const pm = await memoryPm({
-      answers: { "map.status": status({ streaming: true, streamMaxZoom: 10, areas: [area()] }) },
-    });
-    expect(await answerTo(pm, mapStatus())).toEqual({
-      streaming: true,
-      streamMaxZoom: 10,
-      attribution: "OpenFreeMap © OpenMapTiles Data from OpenStreetMap",
-      areas: [area()],
-    });
+    const answer = status({ streaming: true, streamMaxZoom: 10, areas: [area()] });
+    const pm = await memoryPm({ answers: { "map.status": answer } });
+    expect(await answerTo(pm, mapStatus())).toEqual(answer);
   });
 
   it.each<[string, unknown]>([
     ["nothing", null],
-    ["another schema", status({ schema: "other" })],
-    ["streaming as text", status({ streaming: "no" })],
-    ["no credit", status({ attribution: undefined })],
-    ["no list", status({ areas: {} })],
-    ["an area without a name", status({ areas: [{ ...area(), name: undefined }] })],
-    ["an unknown state", status({ areas: [{ ...area(), state: "asleep" }] })],
-    ["bounds off the globe", status({ areas: [area({ bounds: [0, 0, 400, 1] })] })],
-    ["bounds upside down", status({ areas: [area({ bounds: [0, 9, 1, 1] })] })],
-    ["bounds that aren't numbers", status({ areas: [{ ...area(), bounds: ["0", 0, 1, 1] }] })],
+    ["another schema", { ...status(), schema: "other" }],
+    ["no credit", status({ attribution: " " })],
+    ["an area off the globe", status({ areas: [area({ bounds: [0, 0, 400, 1] })] })],
   ])("is refused when it is %s", async (_, answer) => {
     const pm = await memoryPm({ answers: { "map.status": answer } });
     expect(await errorOf(pm, mapStatus())).toBeInstanceOf(PmAnswerError);
@@ -96,7 +84,7 @@ describe("map.tile", () => {
   };
 
   it.each([
-    ["no pieces at all", []],
+    ["one piece", [26, 1, 0]],
     ["two pieces", [26, 1, 0, 26, 2, 0, 0]],
     ["a piece longer than one byte can say", [26, 128, 1, ...Array<number>(128).fill(0)]],
   ])("takes data of %s", async (_, bytes) => {
@@ -104,6 +92,7 @@ describe("map.tile", () => {
   });
 
   it.each([
+    ["nothing at all", []],
     ["still packed", [31, 139, 8, 0, 0, 0]],
     ["cut short", [26, 1, 0, 26, 9, 0, 0]],
     ["cut short inside a length", [26, 128]],
