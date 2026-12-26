@@ -605,8 +605,9 @@ export interface NotesPlan {
   engineReady: boolean;
   /** The stored board's size in bytes, 0 when there is none. */
   boardBytes: number;
-  /** `mod`: the board has moved into the mod. `legacy`: it has not, PM's own copy is the board. */
-  source: "mod" | "legacy";
+  /** `mod`: the board has moved into the mod, and PM keeps the old one. `onlyMod`: there never was
+   *  another. `legacy`: it has not moved, PM's own copy is the board. */
+  source: "mod" | "onlyMod" | "legacy";
 }
 
 /** One note saved as a document. `unchanged`: it was a document already and nothing was embedded. */

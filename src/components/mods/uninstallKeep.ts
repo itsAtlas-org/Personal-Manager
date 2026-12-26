@@ -181,9 +181,11 @@ export function keptSentence(done: Extract<KeepResult, { kind: "ready" }>): stri
 }
 
 /** The sentence about PM's own copy of the board, said whenever the board file is on offer. */
-export const OLD_COPY_MOVED =
-  "PM keeps the board as it was when the Pinboard moved, until a later update clears it.";
-export const OLD_COPY_NOT_MOVED = "PM also still keeps your board in its own storage.";
+export const OLD_COPY: Record<NotesPlan["source"], string> = {
+  mod: "PM keeps the board as it was when the Pinboard moved, until a later update clears it.",
+  onlyMod: "PM keeps no other copy of your board.",
+  legacy: "PM also still keeps your board in its own storage.",
+};
 export const BOARD_FILE_NOTE = "A plain-text safety copy. PM can't open it yet.";
 
 const TITLE_CLAMP = 60;

@@ -158,9 +158,10 @@ export function AutomaticBackupsSection({
             <p className="break-words text-xs text-st-due">{scheduleSaveError}</p>
           )}
 
+          {/* One by hand counts as well: the schedule goes on from it. */}
           {schedule.last_backup_at && (
             <p className="text-xs text-ink4">
-              Last automatic backup: {formatDateTime(schedule.last_backup_at)}
+              Last backup: {formatDateTime(schedule.last_backup_at)}
             </p>
           )}
         </div>

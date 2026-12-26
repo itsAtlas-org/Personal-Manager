@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.258.1-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "If you started fresh with PM, without an older Pinboard, two things were wrong and are now right. Uninstalling the Pinboard now offers to keep your notes first, as it does for everybody else, and the Pinboard's dates now show on your Calendar.",
+    ],
+  },
+  {
     version: "3.258.0-alpha",
     date: "2026-12-26",
     highlights: [
@@ -48,7 +55,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "3.256.0-alpha",
     date: "2026-12-26",
     highlights: [
-      "Mods can now put their dates on your Calendar. Until now only the Pinboard's showed up; from here on, any mod you install that keeps dates gets its own row in the calendar list, under Mods, to show or hide. Each date ends with the mod's name and comes after your own events, and a day shows at most five of them, with one line for the rest. Click a date to open the mod's tab, if it has one. Pause a mod and its dates step away until you turn it back on.",
+      "Mods can now put their dates on your Calendar. Until now only the Pinboard's showed up; from here on, any mod you install that keeps dates gets its own row in the calendar list, under Mods, to show or hide. Each of these dates says which mod it is from and comes after your own events, and a day shows at most five of them, with one line for the rest. The Pinboard's look as they always did. Click a date to open the mod's tab, if it has one. Pause a mod and its dates step away until you turn it back on.",
     ],
   },
   {

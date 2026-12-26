@@ -1373,7 +1373,9 @@ the legacy row's SHA-256, and "Use my old board" first copies the mod's board to
 Until `pinboard_moved_sha` is written a project rename or delete keeps rewriting the legacy row's
 bindings (`rekey_pinboard_project`, as before the mod existed); from then on that row is a frozen
 snapshot, the mod's own `projectRefs` take over, and the Calendar reads the mod's `mod_overlay`
-rows with no fallback to the legacy row (SYNC-SET.md, `settings`).
+rows with no fallback to the legacy row (SYNC-SET.md, `settings`). A store with no legacy board (no row,
+or a blank one) owes no move and never records one: there the mod's rows are the board from the start, for
+the Calendar and for the notes an uninstall offers to keep (`pinboard_legacy::live_board`).
 
 Core no longer has a Pinboard (v62 and the swap), so the mod is the only place the board is edited; the
 row stays as a frozen snapshot. **Two writers set the pending key, and only these two:** migration v62 (two

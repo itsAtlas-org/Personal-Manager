@@ -209,6 +209,31 @@ fn the_plan_is_for_the_first_party_pinboard_and_nothing_else() {
     assert!(plan(&w.state, &id()).unwrap().is_none());
 }
 
+/// A vault begun since the Pinboard is a mod has no old row and never records a move. Its notes are in the
+/// mod alone, so the uninstall has to offer to keep them.
+#[test]
+fn on_a_new_vault_the_plan_offers_the_mods_notes() {
+    let w = world();
+    let empty = plan(&w.state, &id()).unwrap().unwrap();
+    assert_eq!((empty.total, empty.board_bytes), (0, 0));
+    w.sql(|c| {
+        c.execute(
+            "INSERT INTO mod_kv(mod_id, key, class, value) VALUES (?1, 'board', 'content', ?2)",
+            params![
+                PINBOARD_MOD_ID,
+                json!({"version": 1, "widgets": [note_card("new-1", "written in the mod")]})
+                    .to_string()
+            ],
+        )
+        .unwrap();
+    });
+    let plan = plan(&w.state, &id()).unwrap().unwrap();
+    assert_eq!(plan.source, Source::OnlyMod);
+    assert_eq!(plan.to_save.len(), 1);
+    assert_eq!(plan.to_save[0].key, "new-1");
+    assert!(plan.board_bytes > 0);
+}
+
 #[test]
 fn after_the_move_the_plan_reads_the_mods_board_not_the_old_row() {
     let w = world();
