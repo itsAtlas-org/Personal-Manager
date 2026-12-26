@@ -42,6 +42,10 @@ pub enum VaultFaultCode {
     /// The same, found by a launch, and about to be put right. That can take minutes, so the launch leaves
     /// it to its window, which asks for it (`commands::retry_open_vault`) and says so meanwhile.
     PuttingRight,
+    /// The vault's folder gave no answer at all, not even an error: a network drive that has gone, or a disk
+    /// that sleeps too deep (`vault::answers`). Nobody knows what is there, so PM leaves it alone until Try
+    /// again has asked once more, and nothing may be deleted or started anew in its place.
+    NotAnswering,
     /// Everything else (transient file locks, disk I/O, parse errors).
     Other,
 }

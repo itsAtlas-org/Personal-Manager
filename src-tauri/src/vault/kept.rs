@@ -372,11 +372,7 @@ fn settle_whatever_is_open(state: &AppState, data_dir: &Path) {
     };
     let done = state.conn().and_then(|conn| settle(data_dir, &root, &conn));
     match done {
-        Ok(Some(told)) => state.set_vault_notice(Some(match state.vault_notice() {
-            Some(before) => format!("{before} {told}"),
-            None => told,
-        })),
-        Ok(None) => {}
+        Ok(told) => state.add_to_vault_notice(told),
         Err(e) => eprintln!("vault: the copy a change left stays for now: {e}"),
     }
 }

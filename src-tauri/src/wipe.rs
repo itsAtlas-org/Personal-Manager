@@ -50,6 +50,7 @@ use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
+use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
 use crate::{google, paths, secrets, vault, AppState, BusyGuard, IndexClaim};
 
@@ -651,6 +652,55 @@ fn cached_vault_ids_to_wipe(
     out
 }
 
+/// The vault this profile has left ([`left_vault`]).
+#[derive(Debug, PartialEq, Eq)]
+enum LeftVault {
+    /// None, or its folder can't be read or has no vault in it any more.
+    Unknown,
+    /// Its id, which names its key.
+    Is(String),
+    /// Its folder, which gave no answer. A key that only its id could name stays.
+    Silent(PathBuf),
+}
+
+/// Waits for its drive to wake up: what isn't named now is never deleted. So not on one of the runtime's
+/// threads.
+fn left_vault(data_dir: &Path) -> LeftVault {
+    let Ok(Some(left)) = vault::pointer::load_retired(data_dir) else {
+        return LeftVault::Unknown;
+    };
+    match vault::answers::meta_in_time(&left.vault_root) {
+        None => LeftVault::Silent(left.vault_root),
+        Some(Ok(Some(meta))) => LeftVault::Is(meta.vault_id),
+        Some(_) => LeftVault::Unknown,
+    }
+}
+
+/// Its id, for the wipe to name. Of a silent one the person hears that its key may still be here, unless an
+/// advertisement of it says its id and that is among the `known` ones, whose keys all go.
+fn note_the_left_vault(
+    left: LeftVault,
+    known: &[String],
+    ads: &[vault::advert::SharedVaultAd],
+    report: &mut WipeReport,
+) -> Option<String> {
+    let root = match left {
+        LeftVault::Unknown => return None,
+        LeftVault::Is(id) => return Some(id),
+        LeftVault::Silent(root) => root,
+    };
+    let is_known =
+        |ad: &vault::advert::SharedVaultAd| ad.vault_root == root && known.contains(&ad.vault_id);
+    if !ads.iter().any(is_known) {
+        report.leave_behind(
+            root.display(),
+            "its drive didn't answer, so if the vault there had a key of its own on this computer, PM \
+             couldn't tell and left that key",
+        );
+    }
+    None
+}
+
 /// Whether the erase may delete the vault a pointer names, and if not, why not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PointedVaultVerdict {
@@ -801,6 +851,7 @@ fn recorded_apple_ids(conn: &rusqlite::Connection) -> Vec<String> {
 fn plan_keychain_wipe(
     app: &AppHandle,
     state: &AppState,
+    left: LeftVault,
     report: &mut WipeReport,
 ) -> KeychainWipePlan {
     // An unreadable backup setting stays an error here (`Err`), never "no backups": it decides which
@@ -826,19 +877,20 @@ fn plan_keychain_wipe(
     //  3. the retired pointer's root, which covers a profile that detached BEFORE the registry
     //     shipped and whose folder still answers.
     //
-    // All best-effort: an unreachable root just contributes nothing. Read here, in step 1, while
-    // the retired pointer still exists — step 2 deletes it.
+    // All best-effort: an unreachable root just contributes nothing, and one that doesn't answer is named.
+    // Read in step 1, while the retired pointer still exists — step 2 deletes it.
+    let known = secrets::known_cached_vault_ids();
+    let ads = vault::advert::ads_dir()
+        .map(|d| vault::advert::list(&d))
+        .unwrap_or_default();
+    let left = note_the_left_vault(left, &known, &ads, report);
     let vault_ids = cached_vault_ids_to_wipe(
-        secrets::known_cached_vault_ids(),
+        known,
         vault::resolve(app)
             .ok()
             .and_then(|r| vault::load_meta(&r.vault_root).ok().flatten())
             .map(|m| m.vault_id),
-        paths::data_dir(app)
-            .ok()
-            .and_then(|d| vault::pointer::load_retired(&d).ok().flatten())
-            .and_then(|p| vault::load_meta(&p.vault_root).ok().flatten())
-            .map(|m| m.vault_id),
+        left,
     );
 
     let SplitAccounts {
@@ -1386,6 +1438,17 @@ const ROLLBACK_OWED_REFUSAL: &str =
      PM first: it puts the vault right, or offers you to leave the vault and keep the copy. Then run \
      Remove again. Nothing was deleted: your vault, database and keychain are untouched.";
 
+/// What the erase says when the vault's folder gives no answer: whether the vault may be deleted is written in
+/// there, and its key can't go without it.
+fn silent_vault_refusal(root: &Path) -> String {
+    format!(
+        "PM asked for your vault's folder, {}, and got no answer, so it can't tell what it may delete there. \
+         Connect its drive, or step back to a vault of your own first. Then run Remove again. Nothing was \
+         deleted: your vault, database and keychain are untouched.",
+        root.display()
+    )
+}
+
 /// What keeps everything else still while the erase runs: backups, restores and exports, and whoever writes the
 /// vault's files. Their work would come out after the erase, some of it in plain text.
 struct Erasing<'a> {
@@ -1400,6 +1463,20 @@ async fn may_erase<'a>(
     data_dir: &Path,
     selection: WipeSelection,
 ) -> Result<Erasing<'a>> {
+    // Before anything is held: what follows reads the vault for as long as that takes. Not with a limit of its
+    // own there, or a disk that wakes up slowly would count as one that can't be read, and the vault would
+    // stay while its key goes.
+    if let Some(root) = vault::answers::root_elsewhere(data_dir)
+        .filter(|_| selection.vault_and_db || selection.keychain)
+    {
+        spawn_blocking_result("vault folder", move || {
+            match vault::answers::gives_one(&root) {
+                true => Ok(()),
+                false => Err(Error::Other(silent_vault_refusal(&root))),
+            }
+        })
+        .await?;
+    }
     let _backup_slot = BusyGuard::acquire(&state.backup_busy)
         .ok_or_else(|| Error::Other(BACKUP_IN_FLIGHT_REFUSAL.into()))?;
     let mut _vault = None;
@@ -1497,7 +1574,9 @@ pub async fn wipe_pm_data(
 
     // --- 1. Plan the keychain teardown from the open store (revoke + delete come later, in step 3). ---
     let keychain_plan = if selection.keychain {
-        Some(plan_keychain_wipe(&app, &state, &mut report))
+        let data_dir = paths::data_dir(&app)?;
+        let left = spawn_blocking_result("vault folder", move || Ok(left_vault(&data_dir))).await?;
+        Some(plan_keychain_wipe(&app, &state, left, &mut report))
     } else {
         None
     };
@@ -1845,6 +1924,12 @@ fn reset_refusal(fault: &crate::error::VaultFault) -> Option<&'static str> {
              everything it needs to put it back. Nothing needs deleting.",
         );
     }
+    if fault.code == crate::error::VaultFaultCode::NotAnswering {
+        return Some(
+            "PM can't tell what state this vault is in, because its folder gives no answer. Choose \
+             \"Try again\" once its drive is back. Nothing needs deleting.",
+        );
+    }
     if !is_genuine_brick(&fault.message) {
         return Some(
             "The vault file looks momentarily unavailable — often antivirus or Windows Search \
@@ -2161,6 +2246,101 @@ mod tests {
         // id whose key we cached.
         let ids = cached_vault_ids_to_wipe(vec![], None, Some("old-shared".into()));
         assert_eq!(ids, vec!["old-shared".to_string()]);
+    }
+
+    /// "Remove PM data" would never be over, with the vault this profile left on a drive that has gone.
+    #[cfg(unix)]
+    #[test]
+    fn a_left_vault_that_is_silent_doesnt_hold_up_the_wipe() {
+        use crate::vault::{answers::dead_drive, pointer, store_meta, VaultMeta};
+        let dir = tempfile::tempdir().unwrap();
+        let (data, left) = (dir.path().join("data"), dir.path().join("left"));
+        let meta = VaultMeta::new_device();
+        store_meta(&left, &meta).unwrap();
+        pointer::store(&data, &pointer::VaultPointer::new(left.clone())).unwrap();
+        pointer::retire(&data).unwrap();
+        assert_eq!(left_vault(&data), LeftVault::Is(meta.vault_id));
+
+        std::fs::remove_file(crate::vault::meta_path(&left)).unwrap();
+        dead_drive::at(&left);
+        // A disk that wakes up after longer than a glance still says it.
+        let began = std::time::Instant::now();
+        let found = dead_drive::in_time(move || left_vault(&data));
+        assert_eq!(found, LeftVault::Silent(left));
+        assert!(began.elapsed() >= vault::answers::WAIT);
+    }
+
+    /// What PM can't tell about its key, the person is told, unless that key goes anyway.
+    #[test]
+    fn the_key_of_a_left_vault_that_is_silent_is_said_to_stay() {
+        use vault::advert::SharedVaultAd;
+        let root = Path::new("/drive/vault");
+        let known = ["known".to_owned()];
+        let note = |left, ads: &[SharedVaultAd]| {
+            let mut report = WipeReport::default();
+            let id = note_the_left_vault(left, &known, ads, &mut report);
+            let said: Vec<String> = report
+                .could_not_remove
+                .iter()
+                .map(|l| l.path.clone())
+                .collect();
+            (id, said)
+        };
+        let silent = || LeftVault::Silent(root.to_path_buf());
+        let named = vec![root.display().to_string()];
+        assert_eq!(note(silent(), &[]), (None, named.clone()));
+        let ad = |id: &str, at: &Path| SharedVaultAd::for_vault(id, at);
+        assert_eq!(note(silent(), &[ad("other", root)]), (None, named.clone()));
+        let elsewhere = ad("known", Path::new("/drive/other"));
+        assert_eq!(note(silent(), &[elsewhere]), (None, named));
+        assert_eq!(note(silent(), &[ad("known", root)]), (None, vec![]));
+        let is = LeftVault::Is("left".into());
+        assert_eq!(note(is, &[]), (Some("left".into()), vec![]));
+        assert_eq!(note(LeftVault::Unknown, &[]), (None, vec![]));
+    }
+
+    /// The drive died with PM open. The page asks this before it clears its preferences, and the erase would
+    /// never be over.
+    #[cfg(unix)]
+    #[test]
+    fn a_vault_that_is_silent_is_not_erased() {
+        use crate::vault::{answers::dead_drive, pointer};
+        let dir = tempfile::tempdir().unwrap();
+        let (data, root) = (dir.path().join("data"), dir.path().join("vault"));
+        dead_drive::at(&root);
+        pointer::store(&data, &pointer::VaultPointer::new(root.clone())).unwrap();
+        let place = root.display().to_string();
+        let keys_only = WipeSelection {
+            vault_and_db: false,
+            keychain: true,
+            ..VAULT_ONLY
+        };
+        let rest = WipeSelection {
+            regenerable: true,
+            vault_and_db: false,
+            ..VAULT_ONLY
+        };
+        // What the erase would hang on is only reached when a rollback is owed.
+        let store = dir.path().join("store");
+        std::fs::create_dir(&store).unwrap();
+        let state = AppState::for_tests(&store, &"00".repeat(32));
+        let (state, said) = dead_drive::in_time(move || {
+            let said = [VAULT_ONLY, keys_only, rest].map(|sel| refusal(&state, &data, sel));
+            (state, said)
+        });
+        for refused in &said[..2] {
+            let refused = refused.as_deref().unwrap();
+            assert!(refused.contains(&place), "{refused}");
+            assert!(refused.contains("Nothing was deleted"), "{refused}");
+        }
+        assert_eq!(said[2], None, "nothing of the vault goes then");
+        assert!(state.index_holder().is_none());
+        // Nothing is held while the folder is asked. By its text.
+        let source = include_str!("wipe.rs");
+        let body = &source[source.find("async fn may_erase<").unwrap()..];
+        let asks = body.find("answers::gives_one(").unwrap();
+        assert!(asks < body.find("BusyGuard::acquire(").unwrap());
+        assert!(asks < body.find("claim_vault_change_async(").unwrap());
     }
 
     #[test]
@@ -2532,6 +2712,12 @@ mod tests {
             let half = fault_with(code, crate::db::WRONG_KEY_OR_CORRUPT_MSG);
             assert!(reset_refusal(&half).unwrap().contains("part-way through"));
         }
+        // And of one whose drive doesn't answer nobody knows anything.
+        let silent = fault_with(
+            crate::error::VaultFaultCode::NotAnswering,
+            crate::db::WRONG_KEY_OR_CORRUPT_MSG,
+        );
+        assert!(reset_refusal(&silent).unwrap().contains("no answer"));
     }
 
     #[test]

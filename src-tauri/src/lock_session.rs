@@ -620,7 +620,9 @@ fn settle(app: &AppHandle) -> Result<()> {
             return Ok(());
         }
     };
-    let meta = match vault::load_meta(&resolved.vault_root) {
+    let settings = paths::data_dir(app)
+        .and_then(|data_dir| settings_to_settle(&data_dir, &resolved, state.is_unlocked()));
+    let meta = match settings {
         Ok(meta) => meta,
         Err(e) => {
             close_and_disengage(&e);
@@ -656,6 +658,23 @@ fn settle(app: &AppHandle) -> Result<()> {
         Err(e) => close_and_disengage(&e),
     }
     Ok(())
+}
+
+/// The settings of the vault that [`settle`] is about. Behind a pointer, none while the store is open is a vault
+/// that has gone from under it, with its drive for one. It isn't one that nobody shares: that would give up its
+/// lock and leave the store open. What a launch would say is the error.
+fn settings_to_settle(
+    data_dir: &Path,
+    resolved: &vault::ResolvedVault,
+    is_open: bool,
+) -> Result<Option<vault::VaultMeta>> {
+    let meta = vault::load_meta(&resolved.vault_root)?;
+    if meta.is_none() && is_open && vault::pointer::load(data_dir)?.is_some() {
+        return vault::settings_to_open(resolved, data_dir, true)
+            .map(Some)
+            .map_err(Error::Vault);
+    }
+    Ok(meta)
 }
 
 /// [`settle`] for a vault with no store open, or that nobody shares: nothing to coordinate, so let go. But
@@ -1667,6 +1686,40 @@ mod tests {
             assert_eq!(ours, matches!(done, Ok(Opened::Here)), "{done:?}");
             assert_eq!(ours, mode(&state) == Some(LockMode::Active));
         }
+    }
+
+    /// The drive went away under an open vault and left its empty folder. That isn't a private vault, whose
+    /// lock is let go of with the store open.
+    #[test]
+    fn a_vault_that_went_from_under_its_store_is_closed() {
+        use vault::pointer::{self, VaultPointer};
+        let dir = tempfile::tempdir().unwrap();
+        let (data, root) = (dir.path().join("data"), dir.path().join("vault"));
+        std::fs::create_dir(&root).unwrap();
+        let settle_on = |is_open| {
+            let resolved = vault::resolve_layout(&data, pointer::load(&data).unwrap().as_ref());
+            settings_to_settle(&data, &resolved, is_open)
+        };
+        // In PM's own folder there is none yet.
+        assert!(settle_on(true).unwrap().is_none());
+        pointer::store(&data, &VaultPointer::new(root.clone())).unwrap();
+        assert!(settle_on(false).unwrap().is_none(), "nothing to close");
+        let Err(Error::Vault(fault)) = settle_on(true) else {
+            panic!("the store would stay open");
+        };
+        assert_eq!(fault.code, VaultFaultCode::NoVault);
+        let resolved = vault::resolve_layout(&data, pointer::load(&data).unwrap().as_ref());
+        let at_launch = vault::settings_to_open(&resolved, &data, true).unwrap_err();
+        assert_eq!(fault, at_launch);
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+        vault::store_meta(&root, &vault::VaultMeta::new_device()).unwrap();
+        assert!(settle_on(true).unwrap().is_some());
+        // And `settle` closes the store for it, before it could let go of the lock. By its text.
+        let source = include_str!("lock_session.rs");
+        let body = &source[source.find("\nfn settle(app").unwrap()..];
+        let asks = body.find("settings_to_settle(").unwrap();
+        let closes = asks + body[asks..].find("close_and_disengage(&e)").unwrap();
+        assert!(closes < body.find("settle_closed(").unwrap());
     }
 
     /// From one shared vault to another: the first is given up, once the second is open.

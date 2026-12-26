@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.260.1-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "If your vault is on a drive that has stopped answering, PM now opens its window after 15 seconds at most and tells you, instead of never showing up. Try again asks the drive once more, and PM never starts a new vault in the empty folder a drive can leave behind.",
+    ],
+  },
+  {
     version: "3.260.0-alpha",
     date: "2026-12-26",
     highlights: [

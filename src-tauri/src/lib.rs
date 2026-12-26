@@ -1381,6 +1381,14 @@ impl AppState {
         }
     }
 
+    /// The same behind what there is, for something else that the person should know as well.
+    pub(crate) fn add_to_vault_notice(&self, told: Option<String>) {
+        self.set_vault_notice(told.map(|told| match self.vault_notice() {
+            Some(before) => format!("{before} {told}"),
+            None => told,
+        }));
+    }
+
     /// Which vault this run of PM has put aside to start a new one (`vault::old::OldVault::id`), for the
     /// page to say once where it is.
     pub(crate) fn fresh_start(&self) -> Option<String> {
@@ -2197,6 +2205,10 @@ pub fn run() {
             // per-service key (the move to per-service connectors). Keychain-only, no vault needed;
             // idempotent and best-effort, so a keychain hiccup never blocks startup.
             let _ = secrets::migrate_legacy_google_token();
+            // A vault on a drive that has stopped answering would hang whoever looks at it, and this
+            // launch with it, window and all. So its folder is asked first, for a limited time. If it is
+            // silent, nothing below touches it, and PM starts locked and says so.
+            let silent = vault::answers::fault_at_launch(handle);
             // If a vault migration was interrupted, repair it before anything opens the
             // store: roll the in-place phase back to its backup, or finish/discard a
             // partial move. A no-op when no migration journal is present. When it can't (another account
@@ -2204,7 +2216,11 @@ pub fn run() {
             // boots locked and says so, and Try again asks once more. What could take minutes isn't done
             // here, where the window would stay empty all that time: the page asks for it
             // (`VaultFaultCode::PuttingRight`).
-            let (vault_notice, not_put_back) = match vault::migrate::recover(handle, false) {
+            let put_right = match &silent {
+                Some(fault) => Err(error::Error::Vault(fault.clone())),
+                None => vault::migrate::recover(handle, false),
+            };
+            let (vault_notice, not_put_back) = match put_right {
                 Ok(notice) => (notice, None),
                 Err(e) => (
                     None,
@@ -2231,20 +2247,7 @@ pub fn run() {
                     (None, Some(fault))
                 }
             };
-            let pointer_present = boot_pointer.is_some() || pointer_fault.is_some();
             let resolved = vault::resolve_layout(&data_dir, boot_pointer.as_ref());
-            let root_dirs_ready = std::fs::create_dir_all(&resolved.vault_root)
-                .map_err(error::io_at(
-                    "prepare the vault folder",
-                    &resolved.vault_root,
-                ))
-                .and_then(|()| {
-                    std::fs::create_dir_all(&resolved.markdown_dir).map_err(error::io_at(
-                        "prepare the vault folder",
-                        &resolved.markdown_dir,
-                    ))
-                })
-                .map_err(|e| error::VaultFault::from_error("prepare the vault folder", &e));
 
             // GC abandoned restore staging before opening: each `restored-vaults/restore-*` is a full,
             // decryptable vault copy left by a restore-and-inspect. A copy the user didn't switch to
@@ -2252,8 +2255,9 @@ pub fn run() {
             // sweep every staged copy except the one this profile is actually pointed at. Best-effort;
             // a locked file just waits for the next boot. (F-25)
             // Not when the pointer can't be read: the vault this profile uses may be one of them.
+            // Nor when that vault is silent, since the sweep looks where it is.
             if let Ok(data_dir) = paths::data_dir(handle) {
-                if pointer_fault.is_none() {
+                if pointer_fault.is_none() && silent.is_none() {
                     wipe::sweep_restore_staging(&data_dir, &resolved.vault_root);
                 }
                 // And the copies a backup or export makes before they leave
@@ -2296,71 +2300,12 @@ pub fn run() {
             // missing or unreachable metadata boots LOCKED with the fault carried —
             // never a fresh empty vault silently minted where the shared one should be
             // (the failure that made a broken join look like "all my data vanished").
-            let meta_load = match (&pointer_fault, &root_dirs_ready) {
-                (Some(f), _) => Err(f.clone()),
-                (None, Ok(())) => vault::load_meta(&resolved.vault_root)
-                    .map_err(|e| error::VaultFault::from_error("read the vault's settings", &e)),
-                (None, Err(f)) => Err(f.clone()),
-            };
-            // Whatever it is, PM opens a window and says it there. A vault that has still to be put right
-            // is looked at no further, let alone given new metadata.
-            let boot_meta = match not_put_back {
+            // Whatever it is, PM opens a window and says it there. A vault that has still to be put right,
+            // or that is silent, is looked at no further, let alone given new metadata. An unreadable
+            // pointer FILE keeps its own message — the pointed folder isn't even known in that case.
+            let open_attempt = match not_put_back.or(pointer_fault) {
                 Some(fault) => Err(fault),
-                None => vault::boot_meta_decision(pointer_present, meta_load),
-            };
-            // Has the store been removed from under us? `db::open` would CREATE a missing
-            // pm.sqlite and migrate it, presenting an empty library as a healthy one — so
-            // this is decided BEFORE any open, and before `ensure_device_meta` writes the
-            // metadata that would itself become evidence of use. A pointed vault that has
-            // gone missing keeps its own richer fault below.
-            let store_gone = vault::inspect_store_presence(&resolved, &data_dir)
-                == vault::StorePresence::Missing;
-            let open_attempt = match boot_meta {
-                Err(fault) => Err(fault),
-                Ok(vault::BootMeta::UseExisting(_) | vault::BootMeta::CreateDeviceDefault)
-                    if store_gone =>
-                {
-                    Err(vault::store_missing_fault(&resolved.db_path))
-                }
-                Ok(vault::BootMeta::UseExisting(meta)) => Ok(*meta),
-                Ok(vault::BootMeta::CreateDeviceDefault) => {
-                    vault::ensure_device_meta(&resolved.vault_root)
-                        .map_err(|e| error::VaultFault::from_error("set up the vault", &e))
-                }
-                // Compose the user-facing story around the fault's classification, keeping
-                // code/path intact so the recovery screen can pick its actions (Repair for
-                // denied, Try again / detach for a gone folder). An unreadable pointer FILE
-                // keeps its own message — the pointed folder isn't even known in that case.
-                Ok(vault::BootMeta::PointedVaultMissing(fault)) => {
-                    let root = resolved.vault_root.display();
-                    let message = if pointer_fault.is_some() {
-                        fault.message.clone()
-                    } else {
-                        match fault.code {
-                            error::VaultFaultCode::Denied => format!(
-                                "This computer is refusing this account access to your vault at \
-                                 {root} — your documents are still there, nothing has been \
-                                 deleted. Repair access below, or the vault's owner may need \
-                                 to re-add this account"
-                            ),
-                            error::VaultFaultCode::NoVault | error::VaultFaultCode::NotFound => {
-                                format!(
-                                    "your shared vault at {root} isn't there any more: {} — \
-                                     it may have been moved or deleted, or live on a drive \
-                                     that isn't connected",
-                                    fault.message
-                                )
-                            }
-                            _ => format!(
-                                "your shared vault at {root} isn't reachable: {} — its owner \
-                                 may need to re-add this account, or you can go back to a \
-                                 vault on this account from Settings",
-                                fault.message
-                            ),
-                        }
-                    };
-                    Err(error::VaultFault { message, ..fault })
-                }
+                None => vault::settings_to_open(&resolved, &data_dir, boot_pointer.is_some()),
             };
             // The sidecar source folder is optional at boot — chat works without
             // it; ingestion surfaces a clear error if it (or Python) is missing.
@@ -3661,7 +3606,35 @@ mod tests {
         let sweep = body.find("wipe::sweep_restore_staging(").unwrap();
         assert!(body[..sweep]
             .trim_end()
-            .ends_with("if pointer_fault.is_none() {"));
+            .ends_with("if pointer_fault.is_none() && silent.is_none() {"));
+    }
+
+    /// Whatever a launch does in the vault's folder waits for the question whether it answers, and isn't done
+    /// if it doesn't: one look at a drive that has gone, and there is no window. By its text, as above. What
+    /// comes after opens the vault or resolves it, and neither is done with that fault.
+    #[test]
+    fn a_launch_leaves_a_vault_alone_that_doesnt_answer() {
+        let source = include_str!("lib.rs");
+        let from = source.find("vault::answers::fault_at_launch(").unwrap();
+        let setup = source.find(".setup(|app| {").unwrap();
+        assert!(!source[setup..from].contains("vault::"), "asked first");
+        let body = &source[from..];
+        for touches in ["vault::migrate::recover(", "wipe::sweep_restore_staging("] {
+            let before = &body[..body.find(touches).unwrap()];
+            assert!(before[before.len() - 160..].contains("silent"), "{touches}");
+        }
+        // Its fault is the one that keeps the vault from being put right, and then nothing is decided here.
+        // What is, is what Try again decides.
+        assert!(body.contains(
+            "let open_attempt = match not_put_back.or(pointer_fault) {
+                Some(fault) => Err(fault),
+                None => vault::settings_to_open("
+        ));
+        let vaults = include_str!("commands/vaults.rs");
+        assert!(vaults.contains("vault::settings_to_open("));
+        // And before that the launch makes nothing where the vault is.
+        let before = &body[..body.find("let open_attempt =").unwrap()];
+        assert!(!before.contains("create_dir_all(&resolved"));
     }
 
     #[test]

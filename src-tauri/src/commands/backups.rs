@@ -483,6 +483,9 @@ pub async fn switch_to_vault(
     // For all of it, not for each of its changes: between two of them the claim is nobody's, and a backup
     // that began there would have the next one refused. Before the key of the restored vault is used up, too.
     let _busy = state.claim_backup_slot()?;
+    // Before the check of the path, which already looks there.
+    let asked = std::path::PathBuf::from(&folder);
+    spawn_blocking_result("vault folder", move || vault::answers::ask(&asked)).await?;
     // L-5: `folder` is a webview string pointing at an existing vault folder — require a real,
     // absolute, well-formed location before we open `folder/pm.sqlite` and promote its key.
     pathguard::sanitize_source(&folder)?;
