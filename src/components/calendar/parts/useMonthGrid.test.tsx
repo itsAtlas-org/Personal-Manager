@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, it, expect } from "vitest";
-import { buildWeekRows, chipsShown, MONTH_MAX_BAND_LANES, weekStartMonday } from "./useMonthGrid";
+import {
+  buildWeekRows,
+  chipsShown,
+  dayList,
+  MONTH_MAX_BAND_LANES,
+  weekStartMonday,
+} from "./useMonthGrid";
 import { dayKey, DRAFT_EVENT_ID } from "../../../lib/calendar-layout";
 
 describe("weekStartMonday", () => {
@@ -267,5 +273,63 @@ describe("chipsShown", () => {
     // Without a ghost, the first that fit.
     expect(ids(chipsShown(day.slice(0, 4), 3))).toEqual(["a", "b", "c"]);
     expect(chipsShown(day, 0)).toEqual([]);
+  });
+});
+
+// What "+N more" lists. Times are local (no Z), so the days hold in any zone.
+describe("dayList", () => {
+  const ev = (id: string, start: string, end: string | null = null) => ({
+    id,
+    calendar_id: "home",
+    summary: id,
+    description: null,
+    location: null,
+    start,
+    end,
+    all_day: start.length === 10,
+    html_link: null,
+    uid: null,
+  });
+  const ids = (list: { id: string }[]) => list.map((e) => e.id);
+  const day = new Date(2026, 9, 13);
+
+  it("lists what runs over days first, then all-day, then timed by start", () => {
+    const events = [
+      ev("late", "2026-10-13T15:00:00", "2026-10-13T16:00:00"),
+      ev("short-run", "2026-10-12", "2026-10-14"),
+      ev("all-day", "2026-10-13", "2026-10-14"),
+      ev("overnight", "2026-10-13T23:00:00", "2026-10-14T01:00:00"),
+      ev("long-run", "2026-10-12", "2026-10-20"),
+      ev("early", "2026-10-13T08:00:00", "2026-10-13T09:00:00"),
+      ev("from-last-night", "2026-10-12T23:00:00", "2026-10-13T01:00:00"),
+    ];
+    expect(ids(dayList(events, day))).toEqual([
+      "long-run",
+      "short-run",
+      "from-last-night",
+      "overnight",
+      "all-day",
+      "early",
+      "late",
+    ]);
+  });
+
+  it("leaves out other days, an all-day end being the day after and a midnight end too", () => {
+    const events = [
+      ev("yesterday", "2026-10-12", "2026-10-13"),
+      ev("until-midnight", "2026-10-12T22:00:00", "2026-10-13T00:00:00"),
+      ev("tomorrow", "2026-10-14T08:00:00"),
+    ];
+    expect(dayList(events, day)).toEqual([]);
+  });
+
+  it("puts the new event's ghost on top of the runs, and mods' dates after the day's own", () => {
+    const events = [
+      { ...ev("mod", "2026-10-13"), calendar_id: "mod:acme.bins" },
+      ev("own", "2026-10-13T08:00:00"),
+      ev("run", "2026-10-11", "2026-10-16"),
+      ev(DRAFT_EVENT_ID, "2026-10-13", "2026-10-15"),
+    ];
+    expect(ids(dayList(events, day))).toEqual([DRAFT_EVENT_ID, "run", "own", "mod"]);
   });
 });

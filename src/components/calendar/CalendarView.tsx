@@ -2070,6 +2070,7 @@ export function CalendarView({
               colorOf={colorOf}
               now={now}
               onEventClick={onEventClick}
+              onSelectDay={onSelectYearDay}
             />
           );
         case "year":
@@ -2133,6 +2134,7 @@ export function CalendarView({
             onFocusDate={onFocusDate}
             now={now}
             onEventClick={onEventClick}
+            onSelectDay={onSelectYearDay}
             interaction={
               interactive
                 ? {

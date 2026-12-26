@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.260.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "In Month, “+8 more” is now a button: click it to see everything on that day, open any event, or jump to the day itself.",
+    ],
+  },
+  {
     version: "3.259.0-alpha",
     date: "2026-12-26",
     highlights: [

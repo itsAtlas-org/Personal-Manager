@@ -17,6 +17,7 @@
 // drag measures (the stream's weeks, each chip's and band's event), what a press must never create
 // on, the ghost over the days it would land on, and the pending look; and it stops snapping to weeks
 // while a drag scrolls it. The drag itself is the calendar's (`useCalendarGesture`).
+// A day's "+N more" is a button that lists everything on it (`parts/DayListPanel`).
 
 import {
   useCallback,
@@ -63,6 +64,7 @@ import { SnapMarkers } from "../parts/SnapMarkers";
 import { SourceDot } from "../parts/SourceDot";
 import { useProgrammaticScroll } from "../parts/useProgrammaticScroll";
 import { buildWeekRows, chipsShown, weekStartMonday, weekdayLabels } from "../parts/useMonthGrid";
+import { useDayList } from "../parts/useDayList";
 
 interface Props {
   /** The anchor day; its month is what the view scrolls to when it changes from outside. */
@@ -81,6 +83,8 @@ interface Props {
   onEventClick?: (ev: CalendarEvent, anchor: DOMRect) => void;
   /** Events can be dragged here (the calendar's Month, C16c). Absent, the DOM is as it always was. */
   interaction?: MonthInteraction;
+  /** Open a day in the Day view, from the date on its "+N more" list. */
+  onSelectDay?: (d: Date) => void;
 }
 
 /** What a dragging calendar tells Month (C16c). Month has no edges to draw: an event moves by whole
@@ -159,6 +163,7 @@ export function MonthView({
   now,
   onEventClick,
   interaction,
+  onSelectDay,
 }: Props) {
   const { minimal, showMeta, showPower } = useDepth();
   const maxChips = showPower ? 4 : 3;
@@ -184,6 +189,9 @@ export function MonthView({
     [gridStart, rows, events, slice],
   );
   const labels = useMemo(() => weekdayLabels(), []);
+
+  // A day's "+N more" and the list it opens.
+  const { openDay, close: closeList, moreButton, panel: listPanel } = useDayList(events);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const [weekH, setWeekH] = useState(0);
@@ -280,6 +288,7 @@ export function MonthView({
       setAnchor(firstOfMonth(cursor)); // rebuild around the jumped-to month; repositions next pass
       return;
     }
+    closeList(); // the month was changed from outside: its list goes with it
     const target = weekIndexOfMonth(cursor);
     const from = rowAtTop(scrollRef.current?.scrollTop ?? 0, weekH);
     const smooth =
@@ -290,7 +299,7 @@ export function MonthView({
     prevAnchorRef.current = anchor;
     focusKeyRef.current = key;
     scrollToIndex(target, smooth);
-  }, [cursor, anchor, weekH, inWindow, weekIndexOfMonth, scrollToIndex]);
+  }, [cursor, anchor, weekH, inWindow, weekIndexOfMonth, scrollToIndex, closeList]);
 
   // Tells the header which month fills the view, if it isn't the one it already has.
   const reportFocus = useCallback(() => {
@@ -319,6 +328,11 @@ export function MonthView({
       // Where the user has put the top: not PM's own write (see `ownTopRef`), nor a glide's passing
       // frames (the target is already `topRowRef`; a resize mid-glide must land there, not between).
       const top = e.currentTarget.scrollTop;
+      // A day's list goes once its week is scrolled out of sight.
+      if (openDay) {
+        const at = Math.floor(dayDiff(gridStart, openDay) / 7) * weekH;
+        if (at + weekH <= top || at >= top + e.currentTarget.clientHeight) closeList();
+      }
       if (!programmaticRef.current && top !== ownTopRef.current) {
         ownTopRef.current = null;
         topRowRef.current = rowAtTop(top, weekH);
@@ -343,7 +357,7 @@ export function MonthView({
         reportFocus();
       });
     },
-    [weekH, rows, reportFocus, programmaticRef],
+    [weekH, rows, reportFocus, programmaticRef, openDay, closeList, gridStart],
   );
 
   useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
@@ -413,6 +427,7 @@ export function MonthView({
                           tint && "bg-panel",
                         )}
                         data-day={interaction ? dayKey(cell.date) : undefined}
+                        data-month-cell=""
                       >
                         <div
                           className="flex items-start justify-between"
@@ -478,14 +493,14 @@ export function MonthView({
                                 </span>
                               );
                             })}
-                            {dotsHidden > 0 && (
-                              <span
-                                className="font-mono text-[0.5625rem] text-ink4"
-                                data-no-create={noCreate}
-                              >
-                                +{dotsHidden}
-                              </span>
-                            )}
+                            {dotsHidden > 0 &&
+                              moreButton(
+                                cell.date,
+                                dotsHidden,
+                                `+${dotsHidden}`,
+                                "font-mono text-[0.5625rem]",
+                                noCreate,
+                              )}
                           </div>
                         ) : (
                           <div className="flex min-h-0 flex-col gap-0.5 overflow-hidden">
@@ -517,14 +532,14 @@ export function MonthView({
                                 }
                               />
                             ))}
-                            {hidden > 0 && (
-                              <span
-                                className="pl-1 font-mono text-[0.625rem] text-ink4"
-                                data-no-create={noCreate}
-                              >
-                                +{hidden} more
-                              </span>
-                            )}
+                            {hidden > 0 &&
+                              moreButton(
+                                cell.date,
+                                hidden,
+                                `+${hidden} more`,
+                                "self-start pl-1 font-mono text-[0.625rem]",
+                                noCreate,
+                              )}
                           </div>
                         )}
                       </div>
@@ -646,6 +661,14 @@ export function MonthView({
             rows stay the scroller's first child. See SnapMarkers. */}
         {weekH > 0 && <SnapMarkers rows={rows} stride={weekH} height={weekH} />}
       </div>
+
+      {listPanel({
+        colorOf,
+        now: nowDate,
+        pendingIds: interaction?.pendingIds,
+        onEventClick,
+        onSelectDay,
+      })}
     </div>
   );
 }

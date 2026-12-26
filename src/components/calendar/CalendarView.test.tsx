@@ -4469,3 +4469,62 @@ describe("Add an event, asked for from the palette: when it opens", () => {
     now.mockRestore();
   });
 });
+
+// #1375: a day's "+N more" list opens that day in the Day view, from either Month.
+describe("CalendarView: Month's day list", () => {
+  const restore: (() => void)[] = [];
+  const stub = (key: string, value: PropertyDescriptor) => {
+    const was = Object.getOwnPropertyDescriptor(Element.prototype, key);
+    Object.defineProperty(Element.prototype, key, { configurable: true, ...value });
+    restore.push(() => {
+      if (was) Object.defineProperty(Element.prototype, key, was);
+      else delete (Element.prototype as unknown as Record<string, unknown>)[key];
+    });
+  };
+  // Month lays its weeks out only once it has a height.
+  beforeEach(() => {
+    stub("clientHeight", { get: () => 600 });
+    stub("scrollHeight", { get: () => 1_000_000 });
+    stub("scrollTo", {
+      value(this: Element, o?: ScrollToOptions) {
+        if (o?.top !== undefined) this.scrollTop = o.top;
+      },
+    });
+  });
+  afterEach(() => restore.splice(0).forEach((r) => r()));
+
+  it.each(["slate", "terminal"])("%s: the date on the list opens that day", async (system) => {
+    env.system = system;
+    localStorage.setItem("pm.calendar.view", "month");
+    // A day of this month that isn't today, so Day can only have got it from the list.
+    const now = new Date();
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() === 15 ? 16 : 15);
+    rows = [
+      standup,
+      ...[8, 9, 10, 11, 12].map((h) =>
+        row({
+          id: `b${h}`,
+          uid: `b${h}`,
+          summary: `Busy ${h}`,
+          start: `${dayKey(day)}T${pad2(h)}:00:00`,
+          end: `${dayKey(day)}T${pad2(h)}:30:00`,
+        }),
+      ),
+    ];
+    await mount();
+    const name = day.toLocaleDateString(undefined, {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    });
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`more on ${name}$`) }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: `Open ${name} in Day` }));
+    });
+    const weekday = day.toLocaleDateString(undefined, { weekday: "long" });
+    // The header's label: the Terminal's strip says it too.
+    expect(screen.getByTitle("Pick a date").textContent).toBe(`${weekday} ${formatDateLocal(day)}`);
+    expect(localStorage.getItem("pm.calendar.view")).toBe("day");
+    expect(screen.queryByRole("dialog", { name })).toBeNull();
+  });
+});
