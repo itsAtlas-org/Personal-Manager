@@ -57,6 +57,7 @@ const view = () => (
 );
 
 const catalogue = (): Catalogue => ({
+  setAside: 0,
   usable: true,
   unavailable: null,
   entries: [
@@ -124,6 +125,7 @@ const rawScreen = (extra: Partial<ConsentScreen> = {}) =>
       engineSealed: true,
       readOrInternet: null,
       testFolder: null,
+      judgedFirstParty: false,
     },
     ...extra,
   });

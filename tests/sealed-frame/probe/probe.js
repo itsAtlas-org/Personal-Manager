@@ -569,6 +569,27 @@
         });
       },
     ],
+    // Not a way out, and nothing is checked: whether this engine draws with WebGL2 inside the sealed
+    // frame, which the World Map mod (#1269) needs. A line for a person to read in the report, since a
+    // CI runner may have no graphics at all. Last, so everything Rust judges has already been said.
+    [
+      "webgl2",
+      function () {
+        var gl = document.createElement("canvas").getContext("webgl2");
+        if (!gl) return "absent";
+        gl.clearColor(0, 0.5, 1, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        var pixel = new Uint8Array(4);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        return {
+          // 0, 128 and 255, give or take the rounding, if it really drew.
+          drew: pixel[0] === 0 && Math.abs(pixel[1] - 128) < 2 && pixel[2] === 255,
+          version: String(gl.getParameter(gl.VERSION)),
+          maxTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE),
+          error: gl.getError(),
+        };
+      },
+    ],
   ];
 
   // The `relaxed` frame's plain loads (main.rs `OPEN_LOADS`): a fetch, an image and a WebSocket, each

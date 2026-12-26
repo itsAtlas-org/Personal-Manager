@@ -320,7 +320,10 @@ pub fn decide(
         return Step::Leave(Leave::NoCurrentIndex);
     };
     let Some(entry) = index.entry(pilot.id) else {
-        return Step::Leave(Leave::NotListed);
+        return Step::Leave(match index.set_aside_for(pilot.id) {
+            Some(_) => Leave::NeedsNewerPm,
+            None => Leave::NotListed,
+        });
     };
     // No tier check: the index format refuses an `atlas.` id that isn't first party (`index.rs`),
     // so an entry for a pilot is first party by the time it is parsed.
@@ -918,7 +921,7 @@ pub fn spawn_after_open(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mods::index::tests::good_index;
+    use crate::mods::index::tests::{good_index, LATER};
     use crate::mods::safety::tests::{index_with, now};
 
     const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
@@ -1032,6 +1035,21 @@ mod tests {
         assert_eq!(
             decide(p, None, Some(&empty), now()),
             Step::Leave(Leave::NotListed)
+        );
+        // Listed, and asking for a permission only a later PM has: that PM's pass installs it.
+        let later = index_with(|v| v["mods"][0]["permissions"] = json!([LATER]));
+        assert_eq!(
+            decide(p, None, Some(&later), now()),
+            Step::Leave(Leave::NeedsNewerPm)
+        );
+        // A pilot that is already here settles, and its own files are put back, as with any index.
+        assert_eq!(
+            decide(p, held("catalogue", true), Some(&later), now()),
+            Step::Settle
+        );
+        assert_eq!(
+            decide(p, missing("catalogue", true), Some(&later), now()),
+            Step::Repair
         );
         // The fixture really is a first-party entry; the index format keeps it so for an `atlas.` id.
         assert_eq!(good_index(1)["mods"][0]["tier"], "first");

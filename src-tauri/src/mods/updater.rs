@@ -19,7 +19,8 @@
 //! **What isn't.** A user-paused mod is updated (the pause survives, `state_after_install`), and so
 //! is a blacklist-paused one: that is how it gets its fix, and the blacklist then resumes it. A mod
 //! the list removed is not (nothing installs onto it), and neither is one installed from a file or
-//! a folder.
+//! a folder. A version only a later PM can use isn't downloaded either: it is recorded as waiting for a
+//! newer PM, in place of whatever an older version waited for ([`Step::NeedsNewerPm`]).
 //!
 //! **A repair** puts back exactly the pinned version and file ([`repair_url`]) for a row whose
 //! files are missing: the same download path, with the row's own sha256 as the one the file must
@@ -88,9 +89,11 @@ pub struct Download {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
     Skip(Skip),
-    /// Needs a newer PM ("update PM to get version N"): nothing is downloaded.
+    /// Needs a newer PM ("update PM to get version N"): nothing is downloaded. Its API range is past this
+    /// PM's, or it asks for a permission this PM doesn't know ([`Index::set_aside`]).
     NeedsNewerPm {
         version: String,
+        /// The least API it names. A set-aside version's may be one this PM has.
         needs_api: String,
         sha256: String,
     },
@@ -120,7 +123,9 @@ fn step(row: &UpdateRow, waiting: Option<&Waiting>, index: &Index, now: DateTime
     if row.installed_from != store::FROM_CATALOGUE {
         return Step::Skip(Skip::NotFromCatalogue);
     }
-    let Some(entry) = index.entry(&row.id) else {
+    // A set-aside entry goes through the same checks as any other, and comes out as "needs a newer PM".
+    let set_aside = index.set_aside_for(&row.id);
+    let Some(entry) = index.entry(&row.id).or(set_aside) else {
         return Step::Skip(Skip::NotListed);
     };
     let (Ok(have), Ok(latest)) = (
@@ -144,7 +149,12 @@ fn step(row: &UpdateRow, waiting: Option<&Waiting>, index: &Index, now: DateTime
     {
         return Step::Skip(Skip::Blacklisted);
     }
-    match policy::api_fit(entry.api, MOD_API_VERSION, MOD_API_OLDEST_MAJOR) {
+    let fit = if set_aside.is_some() {
+        ApiFit::NeedsNewerPm
+    } else {
+        policy::api_fit(entry.api, MOD_API_VERSION, MOD_API_OLDEST_MAJOR)
+    };
+    match fit {
         ApiFit::NeedsNewerPm => {
             return Step::NeedsNewerPm {
                 version: entry.version.as_str().to_owned(),
@@ -204,7 +214,8 @@ pub fn repair_url(id: &ModId, version: &str) -> Result<String, String> {
 mod tests {
     use super::*;
     use crate::mods::fetch::Hop;
-    use crate::mods::index::tests::{good_entry, good_index, verified_by, Keys};
+    use crate::mods::index::tests::{good_entry, good_index, verified_by, Keys, LATER};
+    use crate::mods::index::{BlacklistAction, BlacklistEntry, BlacklistTarget};
     use crate::mods::ledger::WaitingKind;
     use serde_json::{json, Value};
     use std::collections::VecDeque;
@@ -242,6 +253,16 @@ mod tests {
             installed_from: "catalogue".into(),
             reason: None,
         }
+    }
+
+    /// A blacklist of the one file with this sha256.
+    fn blacklisting(sha256: &str) -> Vec<BlacklistEntry> {
+        vec![BlacklistEntry {
+            target: BlacklistTarget::Sha256(sha256.into()),
+            action: BlacklistAction::Removed,
+            reason: "Bad.".into(),
+            fixed_in: None,
+        }]
     }
 
     fn step_for(row: &UpdateRow, index: &Index) -> Step {
@@ -346,6 +367,68 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    /// A version set aside because it asks for a permission only a later PM has (`index.rs`) is the same
+    /// news, whatever its API range says, once it passes what any update must: newer, the installed
+    /// mod's own publisher's, not on the blacklist.
+    #[test]
+    fn a_version_set_aside_for_a_later_pm_is_update_pm_too() {
+        let later = |change: &dyn Fn(&mut Value)| {
+            let index = index_at("1.2.0", |e| {
+                e["permissions"] = json!([LATER]);
+                change(e);
+            });
+            assert!(index.set_aside_for("atlas.map").is_some());
+            index
+        };
+        let sha = good_entry()["sha256"].as_str().unwrap().to_owned();
+        for (api, needs_api) in [("1.2-1.2", "1.2"), ("1.0-1.0", "1.0")] {
+            assert_eq!(
+                step_for(&row("1.0.0"), &later(&|e| e["api"] = json!(api))),
+                Step::NeedsNewerPm {
+                    version: "1.2.0".into(),
+                    needs_api: needs_api.into(),
+                    sha256: sha.clone(),
+                }
+            );
+        }
+        // One that already waits for approval is overtaken by it, not left asking.
+        let waiting = BTreeMap::from([(
+            "atlas.map".to_owned(),
+            Waiting {
+                version: "1.1.0".into(),
+                sha256: "0".repeat(64),
+                kind: WaitingKind::Approval,
+                widenings: vec!["permission:ai".into()],
+                needs_api: None,
+            },
+        )]);
+        let steps = plan(&[row("1.0.0")], &waiting, &later(&|_| {}), t(NOW));
+        assert!(matches!(steps[0].1, Step::NeedsNewerPm { .. }), "{steps:?}");
+
+        let skip = |r: &UpdateRow, index: &Index| match step_for(r, index) {
+            Step::Skip(why) => why,
+            other => panic!("{other:?}"),
+        };
+        for version in ["1.2.0", "1.3.0"] {
+            assert_eq!(skip(&row(version), &later(&|_| {})), Skip::UpToDate);
+        }
+        let moved = later(&|e| e["author"] = json!("Someone Else"));
+        assert_eq!(skip(&row("1.0.0"), &moved), Skip::PublisherChanged);
+        let mut listed = later(&|_| {});
+        listed.blacklist = blacklisting(&sha);
+        assert_eq!(skip(&row("1.0.0"), &listed), Skip::Blacklisted);
+        assert_eq!(
+            plan(
+                &[row("1.0.0")],
+                &BTreeMap::new(),
+                &later(&|_| {}),
+                t("2027-03-01T00:00:00Z")
+            )[0]
+            .1,
+            Step::Skip(Skip::IndexNotCurrent)
+        );
     }
 
     #[test]

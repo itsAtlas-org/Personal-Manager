@@ -46,7 +46,12 @@ import {
   testRanges,
   specifiersIn,
 } from "./check-mods.mjs";
-import { PERMISSIONS } from "./pack-mod.mjs";
+import {
+  BESIDE_PEOPLE_PLACES,
+  CONTRIBUTIONS_BESIDE_PEOPLE_PLACES,
+  FIRST_PARTY_PERMISSIONS,
+  PERMISSIONS,
+} from "./pack-mod.mjs";
 import { semverCmp } from "./semver.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -76,8 +81,17 @@ const json = (v) => `${JSON.stringify(v, null, 2)}\n`;
 /** The Map mod's version as committed: tests that need "the version the tree is at" read it. */
 const MV = MAP_MANIFEST.version;
 
-const packageRs = (perms = PERMISSIONS) =>
-  `// the list\npub const PERMISSIONS: &[&str] = &[\n${perms.map((p) => `    "${p}",`).join("\n")}\n];\n`;
+const rustList = (name, ids) =>
+  `pub const ${name}: &[&str] = &[\n${ids.map((p) => `    "${p}",`).join("\n")}\n];\n`;
+const packageRs = (perms = PERMISSIONS, over = {}) =>
+  `// the lists\n${rustList("PERMISSIONS", perms)}` +
+  rustList("FIRST_PARTY_PERMISSIONS", over.firstParty ?? FIRST_PARTY_PERMISSIONS) +
+  `pub const PEOPLE_PLACES: &str = "${over.peoplePlaces ?? "people.places"}";\n` +
+  rustList("BESIDE_PEOPLE_PLACES", over.beside ?? BESIDE_PEOPLE_PLACES) +
+  rustList(
+    "CONTRIBUTIONS_BESIDE_PEOPLE_PLACES",
+    over.contributions ?? CONTRIBUTIONS_BESIDE_PEOPLE_PLACES,
+  );
 const policyRs = (api = "1, 0", oldest = 1) =>
   `pub const MOD_API_VERSION: (u16, u16) = (${api});\npub const MOD_API_OLDEST_MAJOR: u16 = ${oldest};\n`;
 
@@ -324,6 +338,56 @@ describe("the manifest", () => {
     ).toEqual([]);
   });
 
+  it("names a copy of the first-party rules that drifted from package.rs's", () => {
+    for (const [name, over] of [
+      ["FIRST_PARTY_PERMISSIONS", { firstParty: ["map.tiles"] }],
+      ["PEOPLE_PLACES", { peoplePlaces: "people.homes" }],
+      ["BESIDE_PEOPLE_PLACES", { beside: ["storage", "ui.tab"] }],
+      ["CONTRIBUTIONS_BESIDE_PEOPLE_PLACES", { contributions: ["nav.tab"] }],
+    ]) {
+      expectRefused(
+        goodTree({ "src-tauri/src/mods/package.rs": packageRs(PERMISSIONS, over) }),
+        `pack-mod.mjs ${name} differs`,
+      );
+    }
+  });
+
+  // The shared table (tests/mod-permission-rules.json): what package.rs and pack-mod.mjs answer, asked
+  // of the whole gate. A first-party case is a folder under mods/, a third-party one a test fixture.
+  const RULES = JSON.parse(readReal("tests/mod-permission-rules.json"));
+  const CONTRIBUTIONS = {
+    "nav.tab": { label: "Dates" },
+    "calendar.overlay": { label: "Dates" },
+    help: [{ id: "dates", title: "Dates", body: "What it shows." }],
+  };
+  const treeAsking = ({ tier, permissions, contributions = [] }) => {
+    const manifest = structuredClone(tier === "first" ? MAP_MANIFEST : HELLO_MANIFEST);
+    manifest.publisher.tier = tier;
+    manifest.permissions = permissions.map((id) => ({ id, why: "Needs it." }));
+    manifest.contributions = Object.fromEntries(contributions.map((c) => [c, CONTRIBUTIONS[c]]));
+    delete manifest.data;
+    delete manifest.secrets;
+    delete manifest.internetHosts;
+    if (permissions.includes("internet")) manifest.internetHosts = ["tiles.example.com"];
+    const at =
+      tier === "first"
+        ? "mods/atlas.map/manifest.json"
+        : "tests/mod-fixtures/acme.hello/manifest.json";
+    return goodTree({ [at]: json(manifest) });
+  };
+
+  it("takes every accepted case of the shared permission table", () => {
+    expect(RULES.accepted.length).toBeGreaterThanOrEqual(8);
+    for (const c of RULES.accepted) {
+      expect(problemsOf(treeAsking(c)), JSON.stringify(c)).toEqual([]);
+    }
+  });
+
+  it("refuses every refused case of the shared permission table", () => {
+    expect(RULES.refused.length).toBeGreaterThanOrEqual(8);
+    for (const c of RULES.refused) expectRefused(treeAsking(c), c.says);
+  });
+
   it("holds the internet permission and internetHosts together", () => {
     expectRefused(
       withMap((m) => m.permissions.push({ id: "internet", why: "Reaches out." })),
@@ -513,9 +577,13 @@ describe("the manifest", () => {
 });
 
 describe("rustConstants", () => {
-  it("reads the three constants out of the real Rust source", () => {
+  it("reads the constants out of the real Rust source", () => {
     const c = rustConstants(realRoot);
     expect(c.permissions).toEqual(PERMISSIONS);
+    expect(c.firstParty).toEqual(FIRST_PARTY_PERMISSIONS);
+    expect(c.peoplePlaces).toBe("people.places");
+    expect(c.besidePeoplePlaces).toEqual(BESIDE_PEOPLE_PLACES);
+    expect(c.contributionsBesidePeoplePlaces).toEqual(CONTRIBUTIONS_BESIDE_PEOPLE_PLACES);
     expect(c.api).toEqual([1, 1]);
   });
 
@@ -531,10 +599,22 @@ describe("rustConstants", () => {
     expect(() =>
       rustConstants(build(goodTree({ "src-tauri/src/mods/package.rs": packageRs([]) }))),
     ).toThrow(/empty/);
+    // The first-party rules too: a gate that can't find them must not read them as "no rule".
+    for (const name of [
+      "FIRST_PARTY_PERMISSIONS",
+      "PEOPLE_PLACES",
+      "BESIDE_PEOPLE_PLACES",
+      "CONTRIBUTIONS_BESIDE_PEOPLE_PLACES",
+    ]) {
+      const text = packageRs().replace(`const ${name}:`, `const GONE_${name}:`);
+      expect(() =>
+        rustConstants(build(goodTree({ "src-tauri/src/mods/package.rs": text }))),
+      ).toThrow(/renamed or reshaped/);
+    }
   });
 
   it("ignores a // comment inside the list", () => {
-    const text = `pub const PERMISSIONS: &[&str] = &[\n  "storage", // "decoy"\n];\n`;
+    const text = packageRs(["storage"]).replace('"storage",', '"storage", // "decoy"');
     expect(
       rustConstants(build(goodTree({ "src-tauri/src/mods/package.rs": text }))).permissions,
     ).toEqual(["storage"]);
@@ -708,6 +788,21 @@ describe("a Worker folder", () => {
     expectRefused(
       { ...nested, "mods/atlas.map/src/worker/tsconfig.json": null },
       "no readable tsconfig.json",
+    );
+  });
+
+  // MapLibre's (#1269): built code in node_modules, so there is no folder of the mod's to check, and
+  // the mod's own worker beside it still is.
+  it("is not looked for when the worker is a package's own", () => {
+    const main = (own) =>
+      'import lib from "inline-worker:maplibre-gl/dist/maplibre-gl-worker.mjs";\n' +
+      'import scoped from "inline-worker:@some/package/worker.mjs";\n' +
+      `import own from "inline-worker:${own}";\n`;
+    const both = good({ "mods/atlas.map/src/main.ts": main("./worker/layout.worker.ts") });
+    expect(problemsOf(both)).toEqual([]);
+    expectRefused(
+      good({ "mods/atlas.map/src/main.ts": main("./other/w.ts") }),
+      "Worker folder mods/atlas.map/src/other has no readable tsconfig.json",
     );
   });
 });

@@ -87,6 +87,9 @@ export function outputDigest(dir: string): string {
 export function packageModulePath(id: string): string | null {
   // `\0` marks a virtual module and `?…` a loader suffix (`?commonjs-module`); neither is a path.
   const bare = id.replace(/^\0/, "").replace(/\?.*$/, "");
+  // The module that hands the page a worker's text names a file but is not one. When that file is a
+  // package's own worker (MapLibre's), the worker's build has already recorded it by its real path.
+  if (bare.startsWith(WORKER_PREFIX)) return null;
   const path = relative(repoRoot, bare).split(sep).join("/");
   return path.split("/").includes("node_modules") ? path : null;
 }

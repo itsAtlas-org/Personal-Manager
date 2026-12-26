@@ -63,6 +63,7 @@ const stark = consentScreen({
     engineSealed: true,
     readOrInternet: null,
     testFolder: null,
+    judgedFirstParty: false,
   },
 });
 const unsignedRefusal = { code: "unsigned", message: "That file isn't signed." };
@@ -364,6 +365,7 @@ describe("loading a test folder", () => {
       engineSealed: true,
       readOrInternet: null,
       testFolder: "/home/dev/acme",
+      judgedFirstParty: false,
     },
   });
 

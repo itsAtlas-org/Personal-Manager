@@ -101,7 +101,17 @@ export const PERMISSIONS = [
   "ai",
   "internet",
   "links",
+  "map.tiles",
+  "people.places",
 ];
+/** The permissions only a first-party manifest may declare. */
+export const FIRST_PARTY_PERMISSIONS = ["map.tiles", "people.places"];
+/** Where the people in the address book live, and all a manifest that asks for it may ask for beside
+ *  it: a list of what may, so a permission added later is shut out until it is added here too. */
+export const PEOPLE_PLACES = "people.places";
+export const BESIDE_PEOPLE_PLACES = ["storage", "ui.tab", "map.tiles"];
+/** The contributions it may have, by the same rule. */
+export const CONTRIBUTIONS_BESIDE_PEOPLE_PLACES = ["nav.tab", "help"];
 const FORBIDDEN_SECRET_HEADERS = [
   "connection",
   "content-length",
@@ -443,6 +453,29 @@ const parseMajorMinor = (s) => {
 const SEMVER =
   /^(0|[1-9]\d{0,17})\.(0|[1-9]\d{0,17})\.(0|[1-9]\d{0,17})(-((0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$/;
 
+/**
+ * package.rs `permission_fault`: why a `tier` manifest may not ask for `asked` (a Set of ids) together,
+ * or null. `contributions`: the names of the ones it has. Both sides read
+ * tests/mod-permission-rules.json.
+ */
+export function permissionFault(tier, asked, contributions) {
+  if (tier !== "first") {
+    const reserved = FIRST_PARTY_PERMISSIONS.find((p) => asked.has(p));
+    if (reserved !== undefined) return `only an Atlas mod may ask for ${quote(reserved)}`;
+  }
+  if (!asked.has(PEOPLE_PLACES)) return null;
+  const other = [...asked]
+    .sort(cmp)
+    .find((p) => p !== PEOPLE_PLACES && !BESIDE_PEOPLE_PLACES.includes(p));
+  if (other !== undefined) {
+    return `a mod that asks for ${quote(PEOPLE_PLACES)} may not ask for ${quote(other)} too`;
+  }
+  const drawn = contributions.find((c) => !CONTRIBUTIONS_BESIDE_PEOPLE_PLACES.includes(c));
+  return drawn === undefined
+    ? null
+    : `a mod that asks for ${quote(PEOPLE_PLACES)} may not have a ${drawn}`;
+}
+
 /** The permission a mod must declare to hold `data.projectRefs` (package.rs `refs::PERMISSION`). */
 const PROJECT_REFS_PERMISSION = "projects.read";
 
@@ -567,6 +600,12 @@ export function checkManifest(raw, files) {
     granted.add(p.id);
     plainText("a permission's why", p.why, 160, false, false);
   }
+  const fault = permissionFault(
+    publisher.tier,
+    granted,
+    isObject(raw.contributions) ? Object.keys(raw.contributions) : [],
+  );
+  if (fault !== null) manifestError(fault);
   const hosts = new Set();
   const hostList = "internetHosts" in raw ? list(raw.internetHosts, "internetHosts") : [];
   if (hostList.length > 32) manifestError("too many internet hosts");
@@ -1356,9 +1395,58 @@ export function outputDigest(dir) {
 }
 
 /**
- * The npm packages a mod's bundle contains, from `<mod>/.build/modules.json`, each with its licence
- * checked against the shipped-package allow-list and its text read from node_modules. Any gap is a
- * refusal: a NOTICE that omits a package reads as compliance.
+ * The packages that were already inside a bundled file when PM's build took it in. A package may
+ * publish one built file with its dependencies in it (maplibre-gl does, #1269), and the build record
+ * can only name that file; the source map shipped beside it names what went in, and each of those is
+ * owed its notice too. With no map there is nothing to read, and the file is its own package's alone.
+ */
+function packagesInside(root, modulePath) {
+  const mapPath = join(root, `${modulePath}.map`);
+  if (!existsSync(mapPath)) return [];
+  let map;
+  try {
+    map = JSON.parse(readFileSync(mapPath, "utf8"));
+  } catch {
+    refuse(`${modulePath}.map isn't a source map this packer reads`);
+  }
+  const sources = isObject(map) && Array.isArray(map.sources) ? map.sources : [];
+  const names = new Set();
+  for (const source of sources) {
+    const at = typeof source === "string" ? source.lastIndexOf("node_modules/") : -1;
+    if (at < 0) continue;
+    names.add(packageDirOf(source.slice(at)).slice("node_modules/".length));
+  }
+  const holder = packageDirOf(modulePath);
+  return [...names].map((name) => {
+    const dir = [`${holder}/node_modules/${name}`, `node_modules/${name}`].find((d) =>
+      existsSync(join(root, d, "package.json")),
+    );
+    return dir ?? refuse(`${modulePath} has ${quote(name)} inside it, which isn't installed`);
+  });
+}
+
+/**
+ * The licence text a package ships: its licence file or, for one that has none, the licence written
+ * out in its README (murmurhash-js). A README that only names the licence is no text: the notice and
+ * the permission itself are what has to be passed on.
+ */
+function shippedLicenceText(dir) {
+  const text = licenceTextFor(dir);
+  const readme = join(dir, "README.md");
+  if (text !== null || !existsSync(readme)) return text;
+  const words = readFileSync(readme, "utf8").replace(/\r\n/g, "\n");
+  const section = /^#+ *licen[cs]e\b[\s\S]*/im.exec(words)?.[0].trim() ?? "";
+  const whole =
+    /copyright/i.test(section) &&
+    /permission is hereby granted|redistribution and use in source/i.test(section);
+  return whole ? section : null;
+}
+
+/**
+ * The npm packages a mod's bundle contains, from `<mod>/.build/modules.json` and what those files
+ * already had inside them, each with its licence checked against the shipped-package allow-list and
+ * its text read from node_modules. Any gap is a refusal: a NOTICE that omits a package reads as
+ * compliance.
  */
 export function bundledPackages(modDir, root) {
   const recordPath = join(modDir, ".build", "modules.json");
@@ -1387,7 +1475,9 @@ export function bundledPackages(modDir, root) {
         "interrupted or the output changed since. Build again.",
     );
   }
-  const dirs = [...new Set(record.modules.map(packageDirOf))].sort(cmp);
+  const own = record.modules.map(packageDirOf);
+  const inside = record.modules.flatMap((m) => packagesInside(root, m));
+  const dirs = [...new Set([...own, ...inside])].sort(cmp);
   for (const dir of dirs) {
     const name = dir.slice(dir.lastIndexOf("node_modules/") + "node_modules/".length);
     if (name.startsWith(TAURI_SCOPE)) {
@@ -1410,7 +1500,7 @@ export function bundledPackages(modDir, root) {
           `accepted set of scripts/check-npm-licenses.mjs: it can't be bundled into a mod`,
       );
     }
-    const text = licenceTextFor(join(root, dir));
+    const text = shippedLicenceText(join(root, dir));
     if (text === null) refuse(`${name}@${meta.version} ships no licence text to put in NOTICE.txt`);
     packages.push({ name, version: meta.version, license: meta.license, text });
   }

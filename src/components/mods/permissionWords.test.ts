@@ -9,10 +9,12 @@
 
 import { describe, expect, it } from "vitest";
 import permissionsRs from "../../../src-tauri/src/mods/api/permissions.rs?raw";
+import packageRs from "../../../src-tauri/src/mods/package.rs?raw";
 import { LRI, RLO } from "./modFixtures";
 import {
   classWords,
   PERMISSION_IDS,
+  permissionNote,
   permissionWords,
   standingLine,
   wideningWords,
@@ -42,6 +44,30 @@ describe("permissionWords", () => {
     expect(permissionWords("constructor")).toBe('Use "constructor"');
   });
 
+  it("says what first party's own two let a mod do", () => {
+    expect(permissionWords("map.tiles")).toBe(
+      "Show map data that PM downloads or streams when you choose it",
+    );
+    expect(permissionWords("people.places")).toBe(
+      "Read the names, addresses and current places of the people in your address book",
+    );
+  });
+
+  it("says more under people.places, and only what the package check holds to", () => {
+    // "Of its own": beside map.tiles, PM still fetches the squares the mod looks at.
+    expect(permissionNote("people.places")).toBe(
+      "It can't read phone numbers, emails or notes, and it has no internet access of its own: PM refuses that to any mod that asks for this.",
+    );
+    // The promise is package.rs's list: what may stand beside it, with nothing on it that sends.
+    const beside = /pub const BESIDE_PEOPLE_PLACES: &\[&str\] = &\[([^\]]*)\]/.exec(packageRs);
+    const may = [...(beside?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    expect(may).toEqual(["storage", "ui.tab", "map.tiles"]);
+    // Everything else is one line, an id that is a property of every object included.
+    const noted = PERMISSION_IDS.filter((id) => permissionNote(id) !== null);
+    expect(noted).toEqual(["people.places"]);
+    expect(permissionNote("constructor")).toBeNull();
+  });
+
   it("names each class, and says nothing for one it doesn't know", () => {
     expect(classWords("read")).toBe("Reads your data");
     expect(classWords("egress")).toBe("Reaches outside PM");
@@ -61,6 +87,10 @@ describe("standingLine", () => {
     );
     expect(standingLine({ when: "ask", offBecause: null })).toBe(
       "Off until you turn it on in the Mods tab.",
+    );
+    // Never this mod's: it must not send the person to the Mods tab for a switch that isn't there.
+    expect(standingLine({ when: "never", offBecause: null })).toBe(
+      "Only a mod Atlas made and signed can have this.",
     );
     // The backend's own reason wins where it gave one.
     expect(standingLine({ when: "ask", offBecause: "Nobody has checked this mod." })).toBe(

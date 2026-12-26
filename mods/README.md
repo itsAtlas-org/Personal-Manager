@@ -25,7 +25,11 @@ until PM restarts or developer mode goes off, and is left out of backups. A pack
 installed from the Mods tab instead (developer mode also allows an unsigned one).
 
 Ids starting `atlas.` belong to PM's own mods. A test folder with one loads only in a development
-build of PM, so your own id must not start with it.
+build of PM, so your own id must not start with it. In a debug build running on a data folder of its
+own (`PM_DATA_DIR`), the same guard as the test signing key's, PM judges such a folder as one of its own
+mods for every permission: it may have the two that are theirs alone (below), and the rule for unsigned
+mods, to read or to reach the internet but never both, isn't applied to it. Anywhere else it is judged
+like any unsigned mod. PM marks it "test" and third-party either way.
 
 ## The folder
 
@@ -90,6 +94,19 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `ai` | Ask an AI model to do things, which can cost money. |
 | `internet` | Send and fetch things from named sites. |
 | `links` | Open web links in the person's browser. |
+| `map.tiles` | PM's own mods only. Show map data that PM downloads or streams once the person chooses it. No call in API 1.1 uses it. |
+| `people.places` | PM's own mods only. Read the names, addresses and current places of the people in the address book. No call in API 1.1 uses it. |
+
+The last two are for a mod Atlas made and signed: PM refuses anyone else's mod that asks for either,
+as an installed package and as a test folder. And because people's addresses must not leave the
+computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab` and `map.tiles` beside
+it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
+`calendar.overlay`. Anything added later is refused beside it too, until it is put on those short lists.
+They hold for later versions as well: an update of a mod that has had `people.places` may ask for
+nothing outside them, even once it no longer asks for that, because its storage may still hold what it
+read. The person uninstalls the mod first, which deletes its storage. Only a test folder isn't held to
+that when you load it again with another manifest: it keeps its storage, in a build and a `PM_DATA_DIR`
+that are yours alone.
 
 A mod nobody has checked (an unsigned one) may read the person's data or reach the internet, never
 both, and cannot read their data while PM's web engine is not sealed. A refused call comes back with

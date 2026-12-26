@@ -967,7 +967,10 @@ The signed mod index (Mods spec §1.10) is accepted only through `mods::index::v
 files capped, the signature checked before the JSON is parsed, the JSON parsed strictly, the trusted
 comment equal to the JSON's seq, expiry and revocations, and only the rollover key revoking a key)
 and `index::judge` (no seq below the release's `MIN_INDEX_SEQ`, below the seen one, or equal to it
-with other bytes). What a machine has accepted lives in one per-machine file,
+with other bytes). A catalogue entry that asks for a permission this PM doesn't know is set aside
+(`Index::set_aside`): PM never offers, installs or updates to it, its id stays taken, and the rest of
+the index, the blacklist included, applies as signed. Every other fault refuses the index.
+What a machine has accepted lives in one per-machine file,
 `data_dir/mods-index.json` (`mods/index_state.rs`), never in the vault DB: the seen seq and its
 index's sha256, the Atlas key ids seen revoked, the last good fetch and the cached index pair. Its
 seq never goes down and a revocation is never undone (`index_state::plan`), with one exception: an
@@ -1126,8 +1129,11 @@ turned into a grant plan before anything is written (`tab::consent::plan`): one 
 permission asked at install, none for a permission the mod didn't declare, so a page can't write a
 grant for something else; a yes writes a `mod_grants` row only for what is asked at install (a
 first-use permission waits for its prompt), a no is always recorded. D3 and the sealed-engine rule
-run at grant time, so a forbidden pair can't be recorded either. A signed install or repair is
-refused outright while this machine's record of the safety list is unusable (`tab::commands`'s
+run at grant time, so a forbidden pair can't be recorded either. One update no answer allows: a mod
+that has had `people.places` keeps its storage from version to version, so a version that could pass on
+what it holds is refused until the mod is uninstalled (`policy::may_pass_on_places`; a developer's test
+folder, loaded again with another manifest, isn't held to it). A signed install
+or repair is refused outright while this machine's record of the safety list is unusable (`tab::commands`'s
 `View::for_install`): with the revoked keys unknown, a revoked key could still sign. The
 auto-installed pilot's first-open "Turn on" (D17) sets `consented_at`, writes its grants and records
 the disclaimer in one transaction.
@@ -1236,7 +1242,13 @@ grants only for the same mod from the same maker asking for nothing more than th
 (`policy::decide_reload`); anything else leaves the old one running. No package, signed or not,
 installs over a folder's id (`policy::decide` on the NULL pin), a folder never replaces a mod any
 other source installed, and the updater, the sweep, the recovery and the repair all skip a folder
-row. An `atlas.` folder loads only where `cfg!(debug_assertions)`.
+row. An `atlas.` folder loads only where `cfg!(debug_assertions)`. **Only first party may hold
+`map.tiles` or `people.places`**, and a folder is never first party in its row, so the permission
+policy alone makes one exception (`PolicyTier::of_row`): an `atlas.` folder is judged as first party
+where `keys::dev_overrides_here()` holds (a debug build on another `PM_DATA_DIR`), the guard of the dev
+test key, which could sign such a mod there anyway. A release build is compiled to answer no. The row,
+the badge and the screens go on saying third party and unsigned, and what belongs to one signed mod
+(the Pinboard's note names) still asks for the signature itself (`ModFacts::signed`).
 
 **Why.** A test mod is code nobody has checked, loaded from a path the user typed. If its row
 survived a restart, rode a backup to another machine, or could be told apart from a real install
