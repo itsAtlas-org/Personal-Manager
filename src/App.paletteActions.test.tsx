@@ -5,7 +5,7 @@
 // What App gives the command palette to do things with: Ctrl+K, the words, Enter, and the same form
 // or page as the thing's button opens. Over App itself, as it is App that does the wiring.
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calendar = vi.hoisted(() => ({ read: vi.fn(async (): Promise<unknown> => null) }));
@@ -89,7 +89,13 @@ async function ask(typed: string) {
   await act(async () => fireEvent.keyDown(window, { key: "k", ctrlKey: true }));
   const box = screen.getByRole("combobox", { name: /^Search projects/ });
   fireEvent.change(box, { target: { value: typed } });
-  await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
+  let picked = 0;
+  await act(async () => {
+    fireEvent.keyDown(box, { key: "Enter" });
+    picked = performance.now();
+  });
+  // When the row was picked: what it opens can take a while to draw here.
+  return picked;
 }
 
 describe("Ctrl+K does things", () => {
@@ -119,12 +125,12 @@ describe("Ctrl+K does things", () => {
   it.each(["add task Buy milk", "add person Ada Example", "back up", "what's new", "focus"])(
     "ignores the second press of the Enter that asked for “%s”",
     async (typed) => {
-      await ask(typed);
+      const picked = await ask(typed);
       expect(screen.queryByRole("dialog", { name: "Command palette" })).toBeNull();
       // Not cancelled, an Enter presses the button that has focus.
-      const left = await act(async () =>
-        fireEvent.keyDown(document.activeElement!, { key: "Enter" }),
-      );
+      const again = createEvent.keyDown(document.activeElement!, { key: "Enter" });
+      Object.defineProperty(again, "timeStamp", { value: picked });
+      const left = await act(async () => fireEvent(document.activeElement!, again));
       expect(left).toBe(false);
     },
   );

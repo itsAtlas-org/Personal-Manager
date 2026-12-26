@@ -157,6 +157,19 @@ describe("the palette's Do rows", () => {
     expect(screen.queryByText("No matches.")).toBeNull();
     type("zzz");
     expect(screen.getByText("No matches.")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("says why beside what the same words found", async () => {
+    ipc.calendarOverview.mockResolvedValue({ ...writable, editing: { g: "off" } });
+    ipc.listDocuments.mockResolvedValue([
+      { id: 1, title: "New events guide", project: "Atlas", linked_projects: [], tags: [] },
+    ]);
+    open();
+    await screen.findByRole("option", { name: /New events guide/ });
+    type("new event");
+    expect(screen.getByRole("option", { name: /New events guide/ })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toMatch(/^Turn on editing/);
   });
 
   it("has one row for backups, which opens the page", () => {
