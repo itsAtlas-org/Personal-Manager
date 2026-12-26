@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.245.2-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "PM no longer lets you add a folder that sits inside one it already watches, or that contains one, because its files would come in twice. If you already have a pair like that, Settings → Connectors says so on the inner folder and tells you how to keep one set of copies.",
+      "A USB stick or network drive that comes back under a new number keeps its documents, with their projects and tags: always for files you haven't changed, and usually for the ones you have. If you changed most of them while it was away, those can come back as new documents to sort. And if a different drive turns up in the same place, PM can usually tell, and leaves your first drive's documents alone.",
+    ],
+  },
+  {
     version: "3.245.1-alpha",
     date: "2026-12-26",
     highlights: [

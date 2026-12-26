@@ -603,9 +603,9 @@ pub fn carry_rekeys(conn: &Connection, vault_root: &Path, cipher: &ManifestCiphe
 /// content hash of the change pointer is cleared on the location and on the row's mirror of it
 /// ([`crate::locations::sync_document`] only COALESCEs, so it can never clear it), so the next pass
 /// that reads the source re-embeds it, and the re-embed re-derives the `content_hash` the old id
-/// salted. The modified time stays: it is what the Documents list shows as the file's last change,
-/// and Drive's change gate is the hash. A local adoption clears it too ([`crate::localfolder::adopt_file_id`]):
-/// the walk's gate is the modified time. The row, and so its filing, chunks and citations, stays.
+/// salted. The modified time stays: it is what the Documents list shows as the file's last change, and
+/// neither Drive's change gate nor the local walk's ([`crate::localfolder::plan_file`]) trusts it
+/// without the hash. The row, and so its filing, chunks and citations, stays.
 /// Shared by Drive's namespace moves and local path continuity.
 ///
 /// `UPDATE OR IGNORE`: when another row already holds `new` (or its `idx://` path), nothing moves and

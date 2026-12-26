@@ -5102,11 +5102,22 @@ pub(crate) fn iso_now(conn: &Connection) -> Result<String> {
 }
 
 pub(crate) fn iso_from_mtime(conn: &Connection, path: &Path) -> Result<String> {
-    let secs = std::fs::metadata(path)
+    iso_from_secs(conn, mtime_secs(path))
+}
+
+/// When the file at `path` was last modified, in whole seconds, or `None` when the disk doesn't say. The
+/// half of [`iso_from_mtime`] that asks the disk, for a caller whose disk may answer late (a network
+/// share that has gone): it asks before it takes the store.
+pub(crate) fn mtime_secs(path: &Path) -> Option<i64> {
+    std::fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64);
+        .map(|d| d.as_secs() as i64)
+}
+
+/// [`mtime_secs`]'s answer as PM stores a time, or the time now without one.
+pub(crate) fn iso_from_secs(conn: &Connection, secs: Option<i64>) -> Result<String> {
     match secs {
         Some(s) => Ok(conn.query_row(
             "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', ?1, 'unixepoch')",
