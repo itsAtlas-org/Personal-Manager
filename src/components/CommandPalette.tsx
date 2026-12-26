@@ -551,8 +551,8 @@ export function CommandPalette({
         aria-label="Results"
         className="flex-1 overflow-y-auto py-1"
       >
-        {flat.length === 0 ? (
-          <p className="px-4 py-6 text-center text-sm text-ink4">{asked.why ?? "No matches."}</p>
+        {flat.length === 0 && asked.why === undefined ? (
+          <p className="px-4 py-6 text-center text-sm text-ink4">No matches.</p>
         ) : (
           groups.map((group) => (
             <div key={group.kind} role="group" aria-label={KIND_HEADING[group.kind]}>
@@ -596,6 +596,12 @@ export function CommandPalette({
           ))
         )}
       </div>
+
+      {/* Why what was asked for can't be done, also when the words found something else. Always there,
+          so a screen reader says it as it appears: focus stays in the box. */}
+      <p role="status" className={asked.why ? "px-4 py-3 text-sm text-ink3" : "sr-only"}>
+        {asked.why}
+      </p>
 
       {/* Nothing typed offers no "Do" rows, only the word that there are some. Outside the list,
           which holds options alone. */}

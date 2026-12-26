@@ -9,13 +9,21 @@
 
 export const EARLY_ENTER_MS = 400;
 
+/** When a key was pressed. What the first Enter opened can take longer to draw than that moment is, and
+ *  the second one waits for it, so the event's own time counts. The engine takes that from the system, so
+ *  it is only believed where it can be right. */
+function pressedAt(e: KeyboardEvent, opened: number): number {
+  const now = performance.now();
+  return e.timeStamp >= opened && e.timeStamp <= now ? e.timeStamp : now;
+}
+
 /** Call it as an Enter opens something. The Enters of the next moment do nothing, nor do the repeats
  *  of a held one, however long it is held. Any other key ends it: whoever types on has seen what
  *  opened. */
 export function ignoreEnterForAMoment(): void {
   const opened = performance.now();
   const ignore = (e: KeyboardEvent) => {
-    if (e.key === "Enter" && (e.repeat || performance.now() - opened < EARLY_ENTER_MS)) {
+    if (e.key === "Enter" && (e.repeat || pressedAt(e, opened) - opened < EARLY_ENTER_MS)) {
       e.preventDefault();
       e.stopImmediatePropagation();
     } else {
