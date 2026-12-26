@@ -12,10 +12,16 @@
 //
 // Every name and place here is invented.
 
-import { connectWith, type HostEvent, type ModHost } from "../../../src/kit/host";
+import {
+  connectWith,
+  ModCallError,
+  type ModError,
+  type ModEventName,
+  type ModHost,
+} from "../../../src/kit/host";
 import type { FakeMapData } from "../../../src/kit/fakeMapData";
 import { FakeClock, fakePm, type FakePm, type Handler } from "../../../src/kit/fakePm";
-import { MAP_CALL, type MapHost } from "../../../src/kit/mapData";
+import { MAP_CALL } from "../../../src/kit/mapData";
 import { connectPm, type Area, type MapStatus } from "./lib/pm";
 import type { EngineOptions, MapEngine, StartEngine } from "./map/engine";
 import type { Scene } from "./map/style";
@@ -56,8 +62,8 @@ export interface MemoryPm {
   of(method: string): unknown[];
   /** PM's answer to a method from now on. */
   answer(method: string, answer: Answer | ((args: never) => Answer | Promise<Answer>)): void;
-  /** PM tells the frame something, `map.changed` included. */
-  tell(name: string, extra?: { payload?: unknown; missed?: number }): void;
+  /** PM tells the frame something, after dropping `missed` events when that is given. */
+  tell(name: ModEventName, extra?: { payload?: unknown; missed?: number }): void;
   /** Wait until nothing more is asked of PM. */
   quiet(): Promise<void>;
 }
@@ -76,6 +82,7 @@ export const status = (over: Partial<MapStatus> = {}): MapStatus => ({
   maxZoom: 14,
   schema: "openmaptiles",
   attribution: "OpenFreeMap © OpenMapTiles Data from OpenStreetMap",
+  placesAttribution: null,
   areas: [],
   ...over,
 });
@@ -93,6 +100,25 @@ export const area = (over: Partial<Area> = {}): Area => ({
 
 const MAP_CALLS: readonly string[] = Object.values(MAP_CALL);
 
+/** What `map` answers, as the bridge carries it: a square goes over as bytes. */
+async function fromMap(map: FakeMapData, method: string, args: unknown): Promise<BackendReply> {
+  try {
+    const value = await map.host.call(method, args as Record<string, unknown>);
+    const data = method === MAP_CALL.tile && (value as { data?: ArrayBuffer }).data;
+    return data ? { kind: "square", data } : { kind: "value", value };
+  } catch (error) {
+    if (!(error instanceof ModCallError)) throw error;
+    const { code, message, permission } = error;
+    return { kind: "error", error: { code, message, permission } as ModError };
+  }
+}
+
+/** Whether what `map.status` answers in a test has anything to draw from. */
+const hasAny = (answer: unknown): boolean => {
+  const { streaming, areas } = answer as Partial<MapStatus>;
+  return streaming === true || (areas?.length ?? 0) > 0;
+};
+
 /** A fake PM already connected to a host, with this mod's `lib/pm` pointed at it. `seed` fills storage
  *  (key to value, revision 1); `answers` fills the other calls; `map` answers the map's calls instead. */
 export async function memoryPm(
@@ -107,13 +133,15 @@ export async function memoryPm(
   const table: Answers = {
     "theme.get": { vars: {}, mode: "dark" },
     "map.status": status(),
-    "map.tile": { status: "empty" },
+    // Bare land, once there is anything to draw from.
+    "map.tile": () => ({ status: hasAny(table["map.status"]) ? "empty" : "unavailable" }),
     "ui.openMapData": { opened: true },
     ...options.answers,
   };
 
   const handle = async (method: string, args: unknown): Promise<BackendReply> => {
     calls.push({ method, args });
+    if (map && MAP_CALLS.includes(method)) return fromMap(map, method, args);
     let result: unknown;
     if (method === "storage.get" && !(method in table)) {
       const row = storage.get((args as { key: string }).key);
@@ -140,44 +168,15 @@ export async function memoryPm(
   const pm = fakePm(handle);
   const pending = connectWith(pm.env);
   await pm.settle();
-  const real = await pending;
-  // Today's kit drops an event it has no name for, and `map.changed` comes with PM's side of #1269: until
-  // then the events a test tells go straight to the page's handlers.
-  const handlers = new Set<(event: HostEvent) => void>();
-  const host: ModHost & Partial<Pick<MapHost, "mapTile">> = {
-    call(method, args) {
-      if (!map || !MAP_CALLS.includes(method)) return real.call(method, args);
-      calls.push({ method, args });
-      return map.host.call(method, args);
-    },
-    ...(map && {
-      mapTile(id) {
-        calls.push({ method: MAP_CALL.tile, args: id });
-        return map.host.mapTile(id);
-      },
-    }),
-    documentVectors: (given) => real.documentVectors(given),
-    onEvent(handler) {
-      handlers.add(handler);
-      const stop = real.onEvent(handler);
-      return () => {
-        handlers.delete(handler);
-        stop();
-      };
-    },
-    resize: (height) => real.resize(height),
-    flushed: () => real.flushed(),
-    get closed() {
-      return real.closed;
-    },
-  };
+  const host = await pending;
   connectPm(host);
-  let seq = 0;
+  let told = 0;
   const tell: MemoryPm["tell"] = (name, { payload = {}, missed } = {}) => {
-    const event = { name, seq: ++seq, payload, ...(missed === undefined ? {} : { missed }) };
-    for (const handler of [...handlers]) handler(event as HostEvent);
+    // By hand, as the fake only says that it dropped any when it really had to.
+    told += 1;
+    pm.forge({ event: name, seq: told, payload, ...(missed === undefined ? {} : { missed }) });
   };
-  map?.host.onEvent(({ name, payload }) => tell(name, { payload }));
+  map?.host.onEvent(({ name, payload }) => tell(name as ModEventName, { payload }));
   return {
     host,
     pm,

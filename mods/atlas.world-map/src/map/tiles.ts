@@ -5,14 +5,16 @@
 // asks for a screenful at a time and changes its mind as the map moves, and PM, which takes a few calls at
 // once.
 //
-// - Closed until there is something to draw from: nothing is asked of PM before the person has turned
-//   streaming on or has an area.
+// - Closed until PM has said what there is to draw from, and with it whose map it is. From then on it asks
+//   whether PM streams or not: what is on this computer PM gives either way, and without the person's yes it
+//   asks nobody else (src/kit/mapData.ts).
 // - At most `MOST_OUT` calls are out at a time (PM allows 12). The rest wait in order, and a square nobody
 //   wants any more is dropped before it is asked for.
 // - A square is asked for once however many want it, and the last few answers are kept: closer than the
 //   deepest data, up to sixteen parts of the screen are cut from the same square.
 // - A square that isn't on this computer, or that PM won't stream, stays so until PM says that something
-//   changed, so it isn't asked for again before that.
+//   changed, so it isn't asked for again before that. While an area comes in PM says nothing of each square,
+//   so then one that wasn't here is asked for whenever the map next wants it.
 // - PM also counts calls by the second. When it says "too fast", the call goes back to the front of the
 //   queue and the whole desk waits a moment: that is the desk's own haste, not a failure.
 // - A call that failed is made once more, a little later. After that the square has failed; it is asked
@@ -78,6 +80,8 @@ export class TileDesk {
   private readonly kept = new Map<string, ArrayBuffer>();
   private readonly outcomes = new Map<string, Outcome>();
   private isOpen = false;
+  private isComingIn = false;
+  private gave = false;
   private out = 0;
   /** Set while the desk waits because PM said "too fast". */
   private pause: unknown = null;
@@ -91,13 +95,19 @@ export class TileDesk {
     this.clock = clock;
   }
 
-  /** Whether there is anything to draw from. A closed desk asks PM for nothing. */
-  setOpen(open: boolean): void {
-    this.isOpen = open;
-    if (open) return;
-    for (const job of [...this.jobs.values()]) {
-      if (job.state !== "out") this.finish(job, { kind: "miss", why: "unavailable" });
-    }
+  /** PM has said what there is to draw from. Before that the desk asks it for nothing. */
+  open(): void {
+    this.isOpen = true;
+  }
+
+  /** Whether an area is being downloaded, so that what isn't here now may be a moment later. */
+  setComingIn(isComingIn: boolean): void {
+    this.isComingIn = isComingIn;
+  }
+
+  /** Whether PM gave data for any square since what there is to draw from last changed. */
+  get hasGiven(): boolean {
+    return this.gave;
   }
 
   /** The square, from PM or from memory. Rejects only when `signal` takes the request back. */
@@ -142,6 +152,7 @@ export class TileDesk {
     this.kept.clear();
     this.outcomes.clear();
     this.failure = null;
+    this.gave = false;
   }
 
   /** What failed is asked for anew: whether that is still so, only a new answer can say. */
@@ -161,8 +172,8 @@ export class TileDesk {
     }
     const outcome = this.outcomes.get(key);
     if (outcome === "empty") return { kind: "empty" };
-    if (outcome === "unavailable" || outcome === "held") return { kind: "miss", why: outcome };
-    return null;
+    if (outcome !== "unavailable" && outcome !== "held") return null;
+    return this.isComingIn ? null : { kind: "miss", why: outcome };
   }
 
   private newJob(key: string, id: TileId): Job {
@@ -214,7 +225,7 @@ export class TileDesk {
     if (square) {
       if (age === this.age) this.keep(keyOf(job.id), square);
       this.finish(job, square);
-    } else if (job.wanted.size === 0 || !this.isOpen) {
+    } else if (job.wanted.size === 0) {
       this.finish(job, { kind: "miss", why: "failed" });
     } else if (isTooFast) {
       this.waitWith(job);
@@ -250,7 +261,10 @@ export class TileDesk {
   private keep(key: string, square: Square): void {
     this.outcomes.delete(key);
     this.outcomes.set(key, square.kind === "miss" ? square.why : square.kind);
-    if (square.kind === "data") this.kept.set(key, square.data);
+    if (square.kind === "data") {
+      this.kept.set(key, square.data);
+      this.gave = true;
+    }
     for (const [map, most] of [
       [this.outcomes, MOST_KNOWN],
       [this.kept, MOST_KEPT],

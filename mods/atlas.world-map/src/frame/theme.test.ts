@@ -124,11 +124,13 @@ describe("frameThemeStore", () => {
     pm.tell("theme.changed", {
       payload: { ...SNAPSHOT, mode: "dark", vars: { "--bg": "oklch(0.1 0 0)" } },
     });
+    await pm.quiet();
     expect(heard).toHaveBeenCalledTimes(1);
     expect(JSON.parse(heard.mock.calls[0][0]).modePref).toBe("dark");
     expect(store.vars?.()?.["--bg"]).toBe("oklch(0.1 0 0)");
     stop();
     pm.tell("theme.changed", { payload: SNAPSHOT });
+    await pm.quiet();
     expect(heard).toHaveBeenCalledTimes(1);
   });
 
@@ -137,6 +139,7 @@ describe("frameThemeStore", () => {
     const store = frameThemeStore(pm.host);
     await store.ready;
     pm.tell("theme.changed", { payload: { nope: true } });
+    await pm.quiet();
     expect(store.vars?.()?.["--bg"]).toBe("oklch(0.2 0 0)");
   });
 

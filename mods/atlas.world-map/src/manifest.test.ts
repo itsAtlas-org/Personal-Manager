@@ -25,22 +25,14 @@ import { area, fakeDrawing, memoryPm, status, type MemoryPm } from "./testing";
 /** The dispatch table's rows (the part of the file before its tests), name to permission; null is an
  *  event any session hears. */
 const tableBody = tableRs.slice(0, tableRs.indexOf("#[cfg(test)]"));
-const PM_ROWS = new Map<string, string | null>([
+const ROWS = new Map<string, string | null>([
   ...Array.from(
     tableBody.matchAll(/\b(?:call|family_call|experimental_call)\(\s*"([\w.]+)",\s*"([\w.]+)"/g),
   ).map((m): [string, string] => [m[1], m[2]]),
-  ...Array.from(tableBody.matchAll(/\bevent\(\s*"([\w.]+)",\s*(?:Some\("([\w.]+)"\)|None)/g)).map(
-    (m): [string, string | null] => [m[1], m[2] ?? null],
-  ),
+  ...Array.from(
+    tableBody.matchAll(/\b(?:experimental_)?event\(\s*"([\w.]+)",\s*(?:Some\("([\w.]+)"\)|None)/g),
+  ).map((m): [string, string | null] => [m[1], m[2] ?? null]),
 ]);
-/** The rows PM's side of #1269 adds, as its contract gives them. */
-const COMING = new Map<string, string>([
-  ["map.status", "map.tiles"],
-  ["map.tile", "map.tiles"],
-  ["ui.openMapData", "map.tiles"],
-  ["map.changed", "map.tiles"],
-]);
-const ROWS = new Map<string, string | null>([...COMING, ...PM_ROWS]);
 
 // ---- what the page's source names -----------------------------------------------------------------
 
@@ -82,12 +74,20 @@ beforeAll(async () => {
     await run.quiet();
     await started;
   });
-  const doing = (what: () => void, ms = 5) =>
+  const doing = (what: () => unknown, ms = 5) =>
     act(async () => {
       what();
       await new Promise((done) => setTimeout(done, ms));
       await run.quiet();
     });
+  await act(async () => {
+    const { desk, events } = drawing.options();
+    await run.quiet();
+    // The square in the middle of the view: PM has nothing of it.
+    void desk.want({ z: 12, x: 1706, y: 1621 }, new AbortController().signal);
+    await run.quiet();
+    events.settled(12);
+  });
   await doing(() => fireEvent.click(screen.getByRole("button", { name: "Stream the map" })));
   run.answer("map.status", status({ streaming: true, areas: [area()] }));
   await doing(() => run.tell("map.changed"));
@@ -117,7 +117,9 @@ describe("what the page does is covered by what the manifest asks for", () => {
     expect(run.methods().sort()).toEqual(calls);
     // Every call as it is written, so that a name PM doesn't have, or a call nothing reaches, is seen too.
     const written = Array.from(CODE.matchAll(/\bhost\.call\(\s*"([^"]*)"/g)).map((m) => m[1]);
-    expect([...new Set(written)].sort()).toEqual(calls);
+    // The one with a method of its own, as its answer is bytes.
+    const squares = /\bhost\.mapTile\(/.test(CODE) ? ["map.tile"] : [];
+    expect([...new Set([...written, ...squares])].sort()).toEqual(calls);
     expect(written).toHaveLength(CODE.split(/\bhost\.call\(/).length - 1);
   });
 
@@ -133,12 +135,6 @@ describe("what the page does is covered by what the manifest asks for", () => {
     // No way out of PM: no sites, no keys to any.
     expect(manifest).not.toHaveProperty("internetHosts");
     expect(manifest).not.toHaveProperty("secrets");
-  });
-
-  it("the rows this mod waits for are the ones PM has, as soon as it has them", () => {
-    for (const [name, permission] of COMING) {
-      expect(PM_ROWS.has(name) ? PM_ROWS.get(name) : permission, name).toBe(permission);
-    }
   });
 
   it("PM waits for the last save, as the page answers when it is about to go", () => {

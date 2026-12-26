@@ -3,7 +3,10 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import errorRs from "../../../../src-tauri/src/mods/api/error.rs?raw";
+import { fakeMapData } from "../../../../src/kit/fakeMapData";
+import { TOWN_BOUNDS, townTile } from "../../../../src/kit/fakeTown";
 import type { ModHost } from "../../../../src/kit/host";
+import { squaresIn } from "../map/view";
 import { area, memoryPm, refuse, status, type MemoryPm } from "../testing";
 import {
   CODE,
@@ -62,21 +65,17 @@ describe("map.tile", () => {
     expect(pm.of("map.tile")).toEqual([SQUARE]);
   });
 
-  it("goes through the kit's own method once it has one, which can carry the data", async () => {
-    const data = Uint8Array.of(26, 1, 0).buffer;
-    const asked: unknown[] = [];
-    connectPm({
-      call: () => Promise.reject(new Error("not this way")),
-      mapTile: (id: unknown) => {
-        asked.push(id);
-        return Promise.resolve({ status: "ok", data });
-      },
-    } as unknown as ModHost);
-    expect(await mapTile({ ...SQUARE, extra: 1 } as typeof SQUARE)).toEqual({ status: "ok", data });
-    expect(asked).toEqual([SQUARE]);
+  it("brings the data over the bridge, for a square and nothing more", async () => {
+    const map = fakeMapData({ streaming: true });
+    const pm = await memoryPm({ map });
+    const { x, y } = squaresIn([...TOWN_BOUNDS], 14)[0];
+    const asked = { z: 14, x, y, extra: 1 };
+    const answer = await answerTo(pm, mapTile(asked));
+    expect(answer).toEqual({ status: "ok", data: townTile({ z: 14, x, y }) });
+    expect(pm.of("map.tile")).toEqual([{ z: 14, x, y }]);
   });
 
-  /** What a kit with a method of its own hands over for these bytes. */
+  /** What the kit hands over for these bytes. */
   const given = (...bytes: number[]) => {
     const data = Uint8Array.from(bytes).buffer;
     connectPm({ mapTile: async () => ({ status: "ok", data }) } as unknown as ModHost);
@@ -92,7 +91,6 @@ describe("map.tile", () => {
   });
 
   it.each([
-    ["nothing at all", []],
     ["still packed", [31, 139, 8, 0, 0, 0]],
     ["cut short", [26, 1, 0, 26, 9, 0, 0]],
     ["cut short inside a length", [26, 128]],
@@ -148,7 +146,7 @@ describe("what goes wrong", () => {
 
   it("a connection that ended is told apart from a refusal", async () => {
     const pm = await memoryPm();
-    pm.pm.emit("session.closed", { reason: "tab" });
+    pm.tell("session.closed", { payload: { reason: "tab" } });
     await pm.pm.settle();
     expect((await errorOf(pm, mapStatus())).gone).toBe(true);
     connectPm(null);

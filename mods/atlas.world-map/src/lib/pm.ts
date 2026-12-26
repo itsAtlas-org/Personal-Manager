@@ -17,10 +17,8 @@ import {
   MAX_ZOOM,
   MapAnswerError,
   readMapStatus,
-  readMapTile,
   type MapArea,
   type MapBounds,
-  type MapHost,
   type MapStatus,
   type MapTile,
   type TileAddress,
@@ -66,12 +64,14 @@ export function connectPm(host: ModHost | null): void {
   revisions.clear();
 }
 
-async function ask(send: (host: ModHost) => Promise<unknown>): Promise<unknown> {
+async function ask<T>(send: (host: ModHost) => Promise<T>): Promise<T> {
   if (!current) throw new PmError("World Map isn't connected to PM.", null, true);
   try {
     return await send(current);
   } catch (error) {
     if (error instanceof ModCallError) throw new PmError(error.message, error.code);
+    // The kit's own reader refused it. Only `mapTile` reads for the page.
+    if (error instanceof MapAnswerError) throw new PmAnswerError("map.tile");
     const gone = error instanceof HostError && error.kind !== "queue-full";
     throw new PmError(error instanceof Error ? error.message : "PM didn't answer.", null, gone);
   }
@@ -121,25 +121,16 @@ export type TileAnswer = MapTile;
 /** The closest zoom PM has map data for; closer than that, the same data is drawn larger. */
 export const DEEPEST_ZOOM = MAX_ZOOM;
 
-/** An answer, read by the kit's reader for it. */
-function read<T>(call: string, reader: (value: unknown) => T, reply: unknown): T {
-  try {
-    return reader(reply);
-  } catch (error) {
-    if (error instanceof MapAnswerError) throw new PmAnswerError(call);
-    throw error;
-  }
-}
-
 /** What there is to draw from, now. */
 export async function mapStatus(): Promise<MapStatus> {
   const reply = await ask((host) => host.call("map.status"));
-  return read("map.status", readMapStatus, reply);
+  try {
+    return readMapStatus(reply);
+  } catch (error) {
+    if (error instanceof MapAnswerError) throw new PmAnswerError("map.status");
+    throw error;
+  }
 }
-
-/** The kit's host once PM serves the map: a method of its own, as the answer is binary. The plain call
- *  carries the same answer, and is all today's host has. */
-type TileHost = ModHost & Partial<Pick<MapHost, "mapTile">>;
 
 /** Whether the bytes look like map data from the outside: pieces one after the other, each with its length
  *  in front, to the very end. Data that is cut short or still packed doesn't, and the drawing library would
@@ -166,10 +157,7 @@ function isMapData(data: ArrayBuffer): boolean {
 
 /** One square of the map. The bytes are the page's own to keep. */
 export async function mapTile({ z, x, y }: TileId): Promise<TileAnswer> {
-  const reply = await ask((host: TileHost) =>
-    host.mapTile ? host.mapTile({ z, x, y }) : host.call("map.tile", { z, x, y }),
-  );
-  const answer = read("map.tile", readMapTile, reply);
+  const answer = await ask((host) => host.mapTile({ z, x, y }));
   if (answer.status === "ok" && !isMapData(answer.data)) throw new PmAnswerError("map.tile");
   return answer;
 }

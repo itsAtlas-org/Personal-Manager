@@ -95,7 +95,7 @@ const scene = (over: Partial<Scene> = {}): Scene => ({
 function start(answer: () => Promise<TileAnswer> = async () => ({ status: "empty" }), over = {}) {
   const time = testClock();
   const desk = new TileDesk(answer, time.clock);
-  desk.setOpen(true);
+  desk.open();
   const events = { moved: vi.fn(), settled: vi.fn(), lost: vi.fn(), back: vi.fn() };
   const options: EngineOptions = {
     container: {} as HTMLElement,

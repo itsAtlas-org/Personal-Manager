@@ -10,7 +10,7 @@ import { useId, type ReactNode } from "react";
 import { Button, Toggle } from "../../../../src/kit";
 import type { FrameThemeStore } from "../frame/theme";
 import { noticeFor, type Notice } from "../lib/notice";
-import { canDraw, downloaded, type MapStore } from "../lib/store";
+import { downloaded, isUndecided, mustChoose, type MapStore } from "../lib/store";
 import type { MapEngine, StartEngine } from "../map/engine";
 import { CLOSEST_ZOOM } from "../map/view";
 import { Choices } from "./Choices";
@@ -116,7 +116,9 @@ export function WorldMap({
   const switchId = useId();
   const { status } = state;
   const notice = noticeFor(state);
-  const mustChoose = status !== null && !canDraw(status) && status.areas.length === 0;
+  const isChoosing = mustChoose(state);
+  // Whether there is a choice to make isn't known before PM has looked for what it kept.
+  const isSettled = status !== null && !(isUndecided(status) && state.hasPieces === null);
   const hasEdges = status !== null && downloaded(status).length > 0;
 
   const openHere = () => void store.openWindow(engine()?.bounds());
@@ -133,7 +135,7 @@ export function WorldMap({
       <div className="pointer-events-none absolute inset-0 flex flex-col justify-end overflow-hidden">
         <div className="pm-scrollbars flex min-h-0 items-start justify-between gap-2 overflow-y-auto p-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {status !== null && !mustChoose && (
+            {isSettled && !isChoosing && (
               <Passing engine={engine}>
                 <OnMap>
                   <Button size="sm" data-help="world-map-data" onClick={openPlain}>
@@ -211,9 +213,12 @@ export function WorldMap({
               <NoPicture wasLost={picture === "lost"} failures={failures} onRetry={drawAgain} />
             </Passing>
           ) : (
-            mustChoose && (
+            isChoosing && (
               <Passing key="choice" engine={engine}>
-                <Choices onStream={openPlain} onDownload={openPlain} />
+                <Choices
+                  onStream={openPlain}
+                  onDownload={() => store.wantArea(engine()?.bounds())}
+                />
               </Passing>
             )
           )}
