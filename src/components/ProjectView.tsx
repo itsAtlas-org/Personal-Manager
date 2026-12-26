@@ -548,7 +548,9 @@ export function ProjectView({
   );
 
   const milestonesPanel = (
-    <div className="px-4 pb-3 pt-3" data-help="project-milestones">
+    // The side padding is a share of a narrow panel (never more than the usual 1rem), so large text in
+    // a small window leaves the rows their width. The same on the tasks below.
+    <div className="px-[min(1rem,6.5%)] pb-3 pt-3" data-help="project-milestones">
       {/* Wraps, so a narrow panel puts the sort buttons under the heading, not past its edge. */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono text-xs uppercase tracking-wide text-ink4">Milestones</span>
@@ -599,7 +601,7 @@ export function ProjectView({
 
   // The project's tasks: the same live list the pinboard's Task list shows, scoped to this project.
   const tasksPanel = (
-    <div className="px-4 pb-3 pt-3" data-help="project-tasks">
+    <div className="px-[min(1rem,6.5%)] pb-3 pt-3" data-help="project-tasks">
       <span className="font-mono text-xs uppercase tracking-wide text-ink4">Tasks</span>
       <div className="mt-2">
         <CoreTaskList project={project} />

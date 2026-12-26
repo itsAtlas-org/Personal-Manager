@@ -406,7 +406,9 @@ export function Sidebar({
   return (
     <aside
       style={{ width }}
-      className="relative flex h-full flex-col overflow-hidden border-r border-border bg-panel"
+      // The width is a share of the window, but never less than the tab names need: a floor in rem, so
+      // it follows the text size, where a share of a small window did not (every name cut short).
+      className="relative flex h-full min-w-[8rem] flex-col overflow-hidden border-r border-border bg-panel"
     >
       {/* Right-edge grip: drag to resize; drag all the way to the window edge to snap it shut. */}
       <div
@@ -451,7 +453,7 @@ export function Sidebar({
           (installed once in App) covers wheel behaviour, so nothing is wired per-surface here.
           The floor is about three nav rows: without one, a tall footer (the Calendar tab's list, at
           a large text size) took the whole height and left no navigation on screen. */}
-      <div className="flex min-h-[7rem] flex-1 flex-col overflow-y-auto overflow-x-hidden">
+      <div className="pm-scroll-shade flex min-h-[7rem] flex-1 flex-col overflow-y-auto overflow-x-hidden">
         <SidebarNav
           view={view}
           onNavigate={onNavigate}
@@ -670,8 +672,10 @@ export function Sidebar({
                 setRosterOpen(o);
                 writeRosterOpen(o);
               }}
-              // Carries the block's height through to the list, which is the part that scrolls.
-              className="min-h-0 [&>div]:min-h-0 [&>div>div]:flex [&>div>div]:min-h-0 [&>div>div]:flex-col"
+              // Carries the block's height through to the list, which is the part that scrolls. The
+              // heading takes a little more width in a small window, so its count stays beside it and
+              // the list keeps its rows; where the two still don't fit, the count goes below.
+              className="min-h-0 [&>button]:flex-wrap [@media(max-width:50rem)]:[&>button]:-mx-1 [@media(max-width:50rem)]:[&>button]:w-auto [@media(max-width:50rem)]:[&>button]:gap-x-1 [&>div]:min-h-0 [&>div>div]:flex [&>div>div]:min-h-0 [&>div>div]:flex-col"
             >
               <div className="max-h-64 min-h-0 overflow-y-auto">
                 <CalendarSourceList
@@ -710,7 +714,8 @@ export function Sidebar({
             onClick={onOpenSettings}
             data-help="sidebar-models"
             title="Models in use — click to change"
-            className="mb-1 w-full shrink-0 rounded-[var(--radius-sm)] px-3 py-1.5 text-left hover:bg-surface"
+            // A container, so a row with no room for the model's name beside its label puts it below.
+            className="@container mb-1 w-full shrink-0 rounded-[var(--radius-sm)] px-3 py-1.5 text-left hover:bg-surface [@media(max-height:40rem)]:py-0.5"
           >
             {/* `id` is the OpenRouter list; `local` is what routing will really reach for. The
                 rows used to render `id` unconditionally with no access to routing at all, so a
@@ -749,14 +754,16 @@ export function Sidebar({
         <button
           onClick={onOpenWhatsNew}
           data-help="sidebar-whats-new"
-          className="w-full shrink-0 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink"
+          // A short window takes the footer's padding in, so the models' second lines don't push
+          // Settings out of sight.
+          className="w-full shrink-0 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink [@media(max-height:40rem)]:py-1"
         >
           What's New
         </button>
         <button
           onClick={onOpenSettings}
           data-help="sidebar-settings"
-          className="flex w-full shrink-0 items-center gap-2 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink"
+          className="flex w-full shrink-0 items-center gap-2 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink [@media(max-height:40rem)]:py-1"
         >
           <span className="min-w-0 flex-1 truncate">Settings</span>
           {/* A better-fitting local model is available (#437). A quiet dot, never a count or a
@@ -778,6 +785,12 @@ export function Sidebar({
 /** The footer rows' label column, one width so the model names line up: ten characters of its
  *  monospace face, which is "Background". */
 const FOOTER_LABEL = "w-[10ch] shrink-0 font-mono text-ink4";
+
+/** A footer row, and its value: beside the label, or on a line of its own where the footer is too
+ *  narrow for both (the value was cut to nothing). */
+const FOOTER_ROW =
+  "flex items-center gap-1.5 text-xs leading-5 @max-[10rem]:-mx-2 @max-[10rem]:flex-wrap @max-[10rem]:leading-4";
+const FOOTER_VALUE = "min-w-0 flex-1 truncate @max-[10rem]:basis-full";
 
 /** One line of the footer model tag: role label, active model, what it is doing, fallback count. */
 function ModelRow({
@@ -830,12 +843,12 @@ function ModelRow({
             : id
           : "Using the default model";
   return (
-    <div className="flex items-center gap-1.5 text-xs leading-5">
+    <div className={FOOTER_ROW}>
       <span className={FOOTER_LABEL}>{role}</span>
       {/* A role with nothing to answer it never shows the cloud model's name: that would read as
           the cloud answering, which is the one thing the Local AI switch promises it won't do. */}
       <span
-        className={`min-w-0 flex-1 truncate ${awaitingModel ? "text-ink4" : "text-ink3"}`}
+        className={`${FOOTER_VALUE} ${awaitingModel ? "text-ink4" : "text-ink3"}`}
         title={title}
       >
         {awaitingModel ? "pick a model" : shown ? shortModel(shown) : "default"}
@@ -900,10 +913,10 @@ function LocalRow({ status }: { status: LocalLlmStatus | null }) {
   if (state === null) return null;
   const label = LOCAL_STATE_LABEL[state];
   return (
-    <div className="flex items-center gap-1.5 text-xs leading-5">
+    <div className={FOOTER_ROW}>
       <span className={FOOTER_LABEL}>Local</span>
       <span
-        className="min-w-0 flex-1 truncate"
+        className={FOOTER_VALUE}
         style={{ color: `var(${LOCAL_STATE_TOKEN[state]})` }}
         title="Local model endpoint status — click to manage in Settings"
       >

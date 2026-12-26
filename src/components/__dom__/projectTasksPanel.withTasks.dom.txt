@@ -1,5 +1,5 @@
 <div
-  class="px-4 pb-3 pt-3"
+  class="px-[min(1rem,6.5%)] pb-3 pt-3"
   data-help="project-tasks"
 >
   <span
@@ -11,10 +11,10 @@
     class="mt-2"
   >
     <div
-      class="flex flex-col gap-1.5"
+      class="flex flex-col gap-1.5 @container"
     >
       <div
-        class="flex items-start gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1"
+        class="flex items-start gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1 @max-[14rem]:flex-wrap @max-[14rem]:gap-x-1 @max-[14rem]:gap-y-0 @max-[14rem]:px-1"
       >
         <button
           aria-label="To do: mark as doing"
@@ -39,7 +39,7 @@
             Write the pitch
           </button>
           <div
-            class="flex min-w-0 flex-wrap items-center gap-1"
+            class="flex min-w-0 flex-wrap items-center gap-1 @max-[14rem]:*:max-w-full @max-[14rem]:*:whitespace-normal"
           >
             <span
               class="shrink-0 whitespace-nowrap font-mono text-[0.6875rem] text-st-look"
@@ -50,7 +50,7 @@
           </div>
         </div>
         <div
-          class="flex shrink-0 items-center"
+          class="flex shrink-0 items-center @max-[14rem]:basis-full @max-[14rem]:flex-wrap @max-[14rem]:justify-end"
         >
           <button
             aria-label="Move Write the pitch up"
@@ -80,7 +80,7 @@
         </div>
       </div>
       <div
-        class="flex items-start gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1"
+        class="flex items-start gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1 @max-[14rem]:flex-wrap @max-[14rem]:gap-x-1 @max-[14rem]:gap-y-0 @max-[14rem]:px-1"
       >
         <button
           aria-label="Doing: mark as done"
@@ -106,7 +106,7 @@
             Call the bank
           </span>
           <div
-            class="flex min-w-0 flex-wrap items-center gap-1"
+            class="flex min-w-0 flex-wrap items-center gap-1 @max-[14rem]:*:max-w-full @max-[14rem]:*:whitespace-normal"
           >
             <span
               class="shrink-0 font-mono text-[0.6875rem] text-accent-text"
@@ -116,7 +116,7 @@
           </div>
         </div>
         <div
-          class="flex shrink-0 items-center"
+          class="flex shrink-0 items-center @max-[14rem]:basis-full @max-[14rem]:flex-wrap @max-[14rem]:justify-end"
         >
           <button
             aria-label="Move Call the bank up"
@@ -145,7 +145,7 @@
         </div>
       </div>
       <div
-        class="flex items-start gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1"
+        class="flex items-start gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1 @max-[14rem]:flex-wrap @max-[14rem]:gap-x-1 @max-[14rem]:gap-y-0 @max-[14rem]:px-1"
       >
         <button
           aria-label="To do: mark as doing"
@@ -167,7 +167,7 @@
             Book the venue
           </span>
           <div
-            class="flex min-w-0 flex-wrap items-center gap-1"
+            class="flex min-w-0 flex-wrap items-center gap-1 @max-[14rem]:*:max-w-full @max-[14rem]:*:whitespace-normal"
           >
             <span
               class="shrink-0 whitespace-nowrap font-mono text-[0.6875rem] text-st-look"
@@ -178,7 +178,7 @@
           </div>
         </div>
         <div
-          class="flex shrink-0 items-center"
+          class="flex shrink-0 items-center @max-[14rem]:basis-full @max-[14rem]:flex-wrap @max-[14rem]:justify-end"
         >
           <button
             aria-label="Move Book the venue up"
@@ -207,7 +207,7 @@
         </div>
       </div>
       <div
-        class="flex items-start gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1"
+        class="flex items-start gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1 @max-[14rem]:flex-wrap @max-[14rem]:gap-x-1 @max-[14rem]:gap-y-0 @max-[14rem]:px-1"
       >
         <button
           aria-label="To do: mark as doing"
@@ -229,7 +229,7 @@
             Passport photo
           </span>
           <div
-            class="flex min-w-0 flex-wrap items-center gap-1"
+            class="flex min-w-0 flex-wrap items-center gap-1 @max-[14rem]:*:max-w-full @max-[14rem]:*:whitespace-normal"
           >
             <span
               class="max-w-[8rem] shrink-0 truncate rounded-[var(--radius-sm)] border border-border px-1 text-[0.6875rem] text-ink3"
@@ -241,7 +241,7 @@
           </div>
         </div>
         <div
-          class="flex shrink-0 items-center"
+          class="flex shrink-0 items-center @max-[14rem]:basis-full @max-[14rem]:flex-wrap @max-[14rem]:justify-end"
         >
           <button
             aria-label="Move Passport photo up"
@@ -297,7 +297,7 @@
           />
         </div>
         <div
-          class="flex shrink-0 items-center gap-1"
+          class="flex shrink-0 items-center gap-1 @max-[14rem]:min-w-0 @max-[14rem]:shrink @max-[14rem]:flex-wrap"
         >
           <button
             class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-2 py-1 text-xs bg-transparent text-ink2 border border-ink4 enabled:hover:bg-surface disabled:border-border2 disabled:text-faint"
@@ -353,7 +353,7 @@
               class="flex flex-col pt-1 gap-1.5"
             >
               <div
-                class="flex items-start gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1"
+                class="flex items-start gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1 @max-[14rem]:flex-wrap @max-[14rem]:gap-x-1 @max-[14rem]:gap-y-0 @max-[14rem]:px-1"
               >
                 <button
                   aria-label="To do: mark as doing"
@@ -375,11 +375,11 @@
                     Shelved idea
                   </span>
                   <div
-                    class="flex min-w-0 flex-wrap items-center gap-1"
+                    class="flex min-w-0 flex-wrap items-center gap-1 @max-[14rem]:*:max-w-full @max-[14rem]:*:whitespace-normal"
                   />
                 </div>
                 <div
-                  class="flex shrink-0 items-center"
+                  class="flex shrink-0 items-center @max-[14rem]:basis-full @max-[14rem]:flex-wrap @max-[14rem]:justify-end"
                 >
                   <button
                     aria-label="Edit Shelved idea"
@@ -428,7 +428,7 @@
               class="flex flex-col pt-1 gap-1.5"
             >
               <div
-                class="flex items-start gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1"
+                class="flex items-start gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1 @max-[14rem]:flex-wrap @max-[14rem]:gap-x-1 @max-[14rem]:gap-y-0 @max-[14rem]:px-1"
               >
                 <button
                   aria-label="Done: mark as to do"
@@ -454,11 +454,11 @@
                     Send the invoice
                   </span>
                   <div
-                    class="flex min-w-0 flex-wrap items-center gap-1"
+                    class="flex min-w-0 flex-wrap items-center gap-1 @max-[14rem]:*:max-w-full @max-[14rem]:*:whitespace-normal"
                   />
                 </div>
                 <div
-                  class="flex shrink-0 items-center"
+                  class="flex shrink-0 items-center @max-[14rem]:basis-full @max-[14rem]:flex-wrap @max-[14rem]:justify-end"
                 >
                   <button
                     aria-label="Edit Send the invoice"

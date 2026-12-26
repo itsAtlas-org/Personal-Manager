@@ -344,3 +344,15 @@ describe("an empty native tick box or radio button has an --ink4 edge", () => {
     expect(CSS).not.toMatch(/^input\[type="(checkbox|radio)"\][^{]*\{[^}]*outline/m);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// A native tick box or radio button fills with the engine's own bright blue unless told otherwise,
+// and each new one had to remember the class. One rule in index.css tells them all.
+// ---------------------------------------------------------------------------------------------
+describe("every native tick box and radio button fills with the accent", () => {
+  it("is one rule in `base`, so a class can still ask for another colour", () => {
+    expect(CSS).toMatch(
+      /@layer base \{\s*:where\(input\[type="checkbox"\], input\[type="radio"\]\) \{\s*accent-color: var\(--accent\);/,
+    );
+  });
+});

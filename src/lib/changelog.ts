@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.249.2-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "In a small window with large text, a project's tasks and milestones stack to fit the panel beside the chat, so you can read them again: a task's title used to run down the side one letter at a time.",
+      "The sidebar keeps room for the names of its tabs when you make the window small or the text large, and shades its edge where there is more to scroll to. The models at its foot go below their labels when there is no room beside them.",
+      "Tick boxes and radio buttons fill with your accent colour everywhere, instead of a bright blue in some places.",
+    ],
+  },
+  {
     version: "3.249.1-alpha",
     date: "2026-12-26",
     highlights: [
@@ -61,7 +70,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-12-26",
     highlights: [
       'A sync you asked for keeps its summary. PM\'s own checks no longer replace it with "nothing new" when they find nothing.',
-      "In a small window with large text, the sidebar keeps its tabs on screen, and a project's milestone dates and buttons fit.",
+      "In a small window with large text, the sidebar no longer loses its tabs, and a project's milestones, dates and tasks can be read and used.",
       "The line under a folder's subfolders now says so when you have left some of them out.",
     ],
   },

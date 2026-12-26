@@ -1,5 +1,5 @@
 <div
-  class="px-4 pb-3 pt-3"
+  class="px-[min(1rem,6.5%)] pb-3 pt-3"
   data-help="project-tasks"
 >
   <span
@@ -11,7 +11,7 @@
     class="mt-2"
   >
     <div
-      class="flex flex-col gap-1.5"
+      class="flex flex-col gap-1.5 @container"
     >
       <p
         class="rounded-[var(--radius-sm)] border border-dashed border-border px-3 py-2 text-xs text-ink4"
@@ -45,7 +45,7 @@
           />
         </div>
         <div
-          class="flex shrink-0 items-center gap-1"
+          class="flex shrink-0 items-center gap-1 @max-[14rem]:min-w-0 @max-[14rem]:shrink @max-[14rem]:flex-wrap"
         >
           <button
             class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-2 py-1 text-xs bg-transparent text-ink2 border border-ink4 enabled:hover:bg-surface disabled:border-border2 disabled:text-faint"

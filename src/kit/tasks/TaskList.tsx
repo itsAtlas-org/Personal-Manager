@@ -180,7 +180,10 @@ export function TaskList({
   );
 
   return (
-    <div className={cn("flex flex-col", compact ? "gap-1" : "gap-1.5")}>
+    // A container, so a row in a narrow panel can stack itself (TaskRow). Not on a pinboard card,
+    // which is narrow by choice and keeps its one-line rows. It holds no dialog: the editor and the
+    // delete question are drawn beside the list, never inside it.
+    <div className={cn("flex flex-col", compact ? "gap-1" : "gap-1.5", !compact && "@container")}>
       {tasks !== null && open.length === 0 && (
         <p className="rounded-[var(--radius-sm)] border border-dashed border-border px-3 py-2 text-xs text-ink4">
           {parked.length + done.length > 0
@@ -363,6 +366,11 @@ function TaskRow({
       className={cn(
         "flex items-start gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface",
         compact ? "px-1.5 py-0.5" : "px-2 py-1",
+        // Too narrow for title and buttons side by side (the title ran a letter a line): the title
+        // keeps the line beside the tick, and the buttons go below. In rem, so large text stacks
+        // sooner.
+        !compact &&
+          "@max-[14rem]:flex-wrap @max-[14rem]:gap-x-1 @max-[14rem]:gap-y-0 @max-[14rem]:px-1",
       )}
     >
       <TaskStatusButton status={t.status} onCycle={onCycle} />
@@ -383,7 +391,12 @@ function TaskRow({
         {whyOpen && t.why && (
           <p className="whitespace-pre-wrap break-words text-xs text-ink3">{t.why}</p>
         )}
-        <div className="flex min-w-0 flex-wrap items-center gap-1">
+        <div
+          className={cn(
+            "flex min-w-0 flex-wrap items-center gap-1",
+            !compact && "@max-[14rem]:*:max-w-full @max-[14rem]:*:whitespace-normal",
+          )}
+        >
           <DeadlineChip task={t} today={today} />
           {t.status === "doing" && (
             <span className="shrink-0 font-mono text-[0.6875rem] text-accent-text">doing</span>
@@ -409,7 +422,12 @@ function TaskRow({
           )}
         </div>
       </div>
-      <div className="flex shrink-0 items-center">
+      <div
+        className={cn(
+          "flex shrink-0 items-center",
+          !compact && "@max-[14rem]:basis-full @max-[14rem]:flex-wrap @max-[14rem]:justify-end",
+        )}
+      >
         {onMove && (
           <>
             <Button
@@ -504,7 +522,12 @@ function AddTaskRow({
         wrapperClassName="min-w-0 flex-1 basis-24"
         className={cn("px-1.5 text-xs", compact ? "h-6" : "h-7")}
       />
-      <div className="flex shrink-0 items-center gap-1">
+      <div
+        className={cn(
+          "flex shrink-0 items-center gap-1",
+          !compact && "@max-[14rem]:min-w-0 @max-[14rem]:shrink @max-[14rem]:flex-wrap",
+        )}
+      >
         <Button
           variant="secondary"
           size="sm"

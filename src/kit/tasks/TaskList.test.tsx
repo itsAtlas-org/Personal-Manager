@@ -431,3 +431,25 @@ describe("TaskList right-click menu", () => {
     expect(screen.getByRole("menu", { name: "Task Write the pitch" })).toBeTruthy();
   });
 });
+
+// Layout can't be measured in jsdom, so the classes that hold it are pinned: in a narrow panel the
+// title ran one letter a line beside the buttons.
+describe("a task row in a narrow panel", () => {
+  it("measures the list, and puts the buttons below the title when it is narrow", async () => {
+    data.list.mockResolvedValue(listing([task()]));
+    const { container } = render(<List project="Atlas" />);
+    const edit = await screen.findByRole("button", { name: "Edit Write the pitch" });
+    expect((container.firstElementChild as HTMLElement).className).toContain("@container");
+    expect(edit.parentElement!.className).toContain("@max-[14rem]:basis-full");
+    expect(edit.parentElement!.parentElement!.className).toContain("@max-[14rem]:flex-wrap");
+  });
+
+  it("leaves a pinboard card's rows on one line", async () => {
+    data.list.mockResolvedValue(listing([task()]));
+    const { container } = render(<List project="Atlas" compact />);
+    const edit = await screen.findByRole("button", { name: "Edit Write the pitch" });
+    expect(container.innerHTML).not.toContain("@max-[14rem]");
+    expect((container.firstElementChild as HTMLElement).className).not.toContain("@container");
+    expect(edit.parentElement!.className).toContain("shrink-0");
+  });
+});
