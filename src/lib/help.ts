@@ -808,7 +808,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-localai-machine": {
     title: "Your machine",
-    body: "PM reads your memory, processor, and graphics card entirely on this device to work out which local models would run well, and how fast. Nothing about your hardware leaves the machine. PM's pick and every fit are worked out from this, using the memory that was free when the list was last sized.",
+    body: "PM reads your memory, processor, and graphics card entirely on this device to work out which local models would run well, and how fast. PM sends nothing about your hardware to anyone by itself. A speed measurement, with the hardware it was taken on, is kept with your PM data, so your backups and a shared vault include it. PM's pick and every fit are worked out from this, using the memory that was free when the list was last sized. Measure speed times a model your server already has: three chat-sized answers, each after a short rest, on this computer. Copy results puts a plain-text summary on your clipboard; PM sends it nowhere.",
   },
   "settings-storage": {
     title: "Storage",

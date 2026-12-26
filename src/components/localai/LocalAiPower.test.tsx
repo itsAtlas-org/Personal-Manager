@@ -163,10 +163,10 @@ describe("a server on another machine (#1202)", () => {
     expect(text).not.toMatch(/This computer/);
     for (const sentence of [
       "a job whose list starts with Your Local AI server and has a cloud model after it.",
-      "Chat's list is only Your Local AI server, which never uses the cloud.",
+      "Chat's list is only Your Local AI server, with no cloud model after it.",
       "put Your Local AI server above a cloud model in a role's list in AI & Models.",
       "Only a role whose list starts with Your Local AI server, with a cloud model after it, ever moves.",
-      "A list that is only Your Local AI server never uses the cloud, on battery or not.",
+      "A list that is only Your Local AI server never moves to a cloud model, on battery or not.",
     ]) {
       expect(text).toContain(sentence);
     }
@@ -235,7 +235,7 @@ describe("when the section can't act", () => {
     expect(screen.getByText("Switch to cloud on battery — not used with your roles")).toBeTruthy();
     const body = screen.getByText(/To let PM switch while you're on battery/);
     expect(body.textContent).toContain(
-      "Chat's list is only This computer, which never uses the cloud.",
+      "Chat's list is only This computer, with no cloud model after it.",
     );
     expect(body.textContent).toContain("Background work already uses the cloud.");
     expect(body.textContent).toContain(
@@ -298,11 +298,11 @@ describe("the controls", () => {
     // All three "Suits you if" details at once, never one revealed by picking.
     expect(screen.getAllByText(/Suits you if/)).toHaveLength(3);
     expect(both.closest("label")?.textContent).toContain(
-      "With your setup only chat would move: Background work's list is only This computer, which never uses the cloud.",
+      "With your setup only chat would move: Background work's list is only This computer, with no cloud model after it.",
     );
     expect(chat.closest("label")?.textContent).toContain("With your setup this moves chat.");
     expect(background.closest("label")?.textContent).toContain(
-      "With your setup this moves nothing: Background work's list is only This computer, which never uses the cloud.",
+      "With your setup this moves nothing: Background work's list is only This computer, with no cloud model after it.",
     );
     fireEvent.click(chat);
     expect(setLocalPowerPolicy).toHaveBeenCalledWith({ roles: "chat" });
@@ -536,6 +536,13 @@ describe("On battery, hand the memory back (#432)", () => {
   const settled = async () => {
     await waitFor(() => expect(batteryRow().disabled).toBe(false));
   };
+
+  it("shrinks to the row rather than being cut off", async () => {
+    await loaded();
+    // WebKitGTK at the largest Terminal text: the longest choice is wider than the row leaves, and
+    // the shortened words would then count as sideways overflow without paint containment.
+    expect(batteryRow().className).toContain("min-w-0 [contain:paint]");
+  });
 
   it("writes only its own field", async () => {
     await loaded();

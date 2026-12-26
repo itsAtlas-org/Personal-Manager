@@ -465,6 +465,33 @@ fn nvidia_smi_read() -> Option<(Option<String>, f64)> {
         })
 }
 
+/// The graphics driver's version, for a speed measurement's record (#1305): a driver update can move a
+/// card's speed. NVIDIA's only, since no other vendor's tool prints one the same way on every system.
+///
+/// Its own query, never a third column on [`NVIDIA_SMI_ARGS`]: [`parse_nvidia_smi_csv`] reads the last
+/// column as the memory, so one more field there would cost PM the card's name and its size. Blocking,
+/// like the scan, and asked only when a model is measured.
+pub fn gpu_driver() -> Option<String> {
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        run_capture(
+            "nvidia-smi",
+            &["--query-gpu=driver_version", "--format=csv,noheader"],
+        )
+        .and_then(|s| parse_nvidia_driver(&s))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        None
+    }
+}
+
+/// The version on the first line: nvidia-smi prints one row per card, and one driver runs them all.
+#[cfg(any(windows, target_os = "linux", test))]
+fn parse_nvidia_driver(csv: &str) -> Option<String> {
+    nvidia_smi_name(csv.lines().next()?)
+}
+
 /// Run a command and capture stdout as a string, or `None` if it can't be run or fails. On Windows a
 /// no-op-elsewhere `no_window` flag keeps a console from flashing. Only the Windows/Linux probes shell
 /// out (macOS reads memory directly), so this is gated to them.
@@ -1586,6 +1613,38 @@ mod tests {
         assert_eq!(
             parse_nvidia_smi_csv("NVIDIA GeForce RTX 3050, 8192\nNVIDIA RTX A5000, 24576\n"),
             Some((Some("NVIDIA RTX A5000".to_string()), 24576.0))
+        );
+    }
+
+    #[test]
+    fn a_driver_version_is_read_apart_from_the_name_and_the_memory() {
+        assert_eq!(
+            parse_nvidia_driver("620.85.02\n").as_deref(),
+            Some("620.85.02")
+        );
+        // One row per card, all on the one driver.
+        assert_eq!(
+            parse_nvidia_driver("595.71\r\n595.71\r\n").as_deref(),
+            Some("595.71")
+        );
+        for none in ["", "\n", "[N/A]\n", "[Unknown Error]"] {
+            assert_eq!(parse_nvidia_driver(none), None, "{none:?}");
+        }
+        // Whatever this machine has, asking is safe and never an empty answer.
+        assert!(gpu_driver().is_none_or(|v| !v.trim().is_empty()));
+    }
+
+    /// The driver is asked for on its own: a third column on the scan's query would be read as the
+    /// memory, and cost PM the card's name and its size.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn the_scan_still_asks_for_the_name_and_the_memory_and_nothing_else() {
+        assert_eq!(
+            NVIDIA_SMI_ARGS,
+            [
+                "--query-gpu=name,memory.total",
+                "--format=csv,noheader,nounits"
+            ]
         );
     }
 

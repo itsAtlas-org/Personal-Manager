@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.247.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "You can now time a model on your own computer: Local AI, Your machine, Measure speed. PM asks a model your server already has for three chat-sized answers, which takes about 3 minutes (longer on a slow computer), and shows how many tokens a second it managed.",
+      "PM's own speed figures and its pick don't use your result yet. At Power depth, Copy results puts a plain-text summary on your clipboard, and PM sends it nowhere.",
+      "Reset Local AI now forgets your speed measurements along with the rest of the tab's settings.",
+      "Local AI now says which of your Ollama models run in Ollama's own cloud, instead of on your computer.",
+    ],
+  },
+  {
     version: "3.246.1-alpha",
     date: "2026-12-26",
     highlights: [

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { formatBytes } from "../../lib/format";
 import type { LocalRole } from "../../lib/localModelState";
@@ -13,6 +13,7 @@ import { withCode } from "../withCode";
 import { CommandLine } from "./CommandLine";
 import { FitBadge, TokenChip } from "./fitDisplay";
 import { useLocate } from "./locate";
+import { MEASURING } from "./measureWords";
 import {
   alsoHaveLine,
   diskLine,
@@ -69,6 +70,8 @@ export interface StartActions {
   releasing: boolean;
   rescan: () => void;
   rescanning: boolean;
+  /** A speed measurement holds the model, so the backend would refuse a test. */
+  measuring: boolean;
 }
 
 /**
@@ -386,6 +389,10 @@ function StepRow({
   const chip = step.state === "waiting" ? null : STATE_CHIP[step.state];
   const primary = primaryOf(step);
   const buttons = [...(step.action ? [step.action] : []), ...step.secondary];
+  const whyId = useId();
+  // Said only when the measurement is what greys the test out, not a test already running.
+  const heldByMeasure =
+    actions.measuring && input.tests.running === null && buttons.some((a) => a.kind === "test");
 
   function run(a: StepAction) {
     switch (a.kind) {
@@ -425,7 +432,7 @@ function StepRow({
       case "download":
         return { label: a.label, disabled: pull.pulling !== null };
       case "test":
-        return { label: a.label, disabled: input.tests.running !== null };
+        return { label: a.label, disabled: input.tests.running !== null || actions.measuring };
       default:
         return { label: a.label, disabled: false };
     }
@@ -506,6 +513,7 @@ function StepRow({
                     variant={variantOf(a)}
                     size="sm"
                     disabled={b.disabled}
+                    aria-describedby={heldByMeasure && a.kind === "test" ? whyId : undefined}
                     onClick={() => run(a)}
                   >
                     {b.label}
@@ -513,6 +521,11 @@ function StepRow({
                 );
               })}
             </div>
+          )}
+          {heldByMeasure && (
+            <p id={whyId} className="mt-1.5 text-xs text-ink4">
+              {MEASURING}
+            </p>
           )}
         </>
       )}

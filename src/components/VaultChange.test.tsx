@@ -44,6 +44,7 @@ vi.mock("../kit/theme", async (importOriginal) => ({
 }));
 
 const {
+  activeLocalMeasure,
   activeLocalPull,
   answerQuit,
   getPref,
@@ -248,10 +249,13 @@ describe("a window while PM changes the vault", () => {
     await settle();
     await tell("changing");
     const answers = [localLlmStatus(), localLlmStatus(), activeLocalPull(), localLlmStatus()];
+    const measuring = [activeLocalMeasure(), activeLocalMeasure()];
     const others = [getPref("a"), getPref("b")];
     await tell("still");
-    expect(await Promise.all([...answers, ...others])).toEqual(Array(6).fill("answered"));
+    const all = await Promise.all([...answers, ...measuring, ...others]);
+    expect(all).toEqual(Array(8).fill("answered"));
     expect([...tauri.sent].sort()).toEqual([
+      "active_local_measure",
       "active_local_pull",
       "get_pref",
       "get_pref",

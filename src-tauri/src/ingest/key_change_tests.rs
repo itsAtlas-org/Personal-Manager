@@ -745,6 +745,10 @@ fn what_was_begun_in_one_vault_does_not_end_in_another() {
             include_str!("../commands/prefs.rs"),
             "fn spawn_preferences_migration(",
         ),
+        (
+            include_str!("../local_measure.rs"),
+            "async fn measure_local_speed(",
+        ),
     ] {
         let body = &source[source.find(function).unwrap()..];
         let body = &body[..body.find("\n}\n").unwrap()];

@@ -45,6 +45,7 @@ const localLlmStatus = vi.fn();
 const localModelRecommendations = vi.fn();
 const testLocalLlm = vi.fn();
 const activeLocalTest = vi.fn();
+const activeLocalMeasure = vi.fn();
 const probeLocalLlmPorts = vi.fn();
 const pullLocalModel = vi.fn();
 const acceptLocalModelTerms = vi.fn();
@@ -86,6 +87,9 @@ vi.mock("../../lib/ipc", () => ({
   localModelRecommendations: () => localModelRecommendations(),
   testLocalLlm: (...a: unknown[]) => testLocalLlm(...a),
   activeLocalTest: () => activeLocalTest(),
+  activeLocalMeasure: () => activeLocalMeasure(),
+  measureLocalSpeed: () => Promise.resolve(),
+  cancelLocalMeasure: () => Promise.resolve(false),
   onLocalLlmStatus: () => Promise.resolve(() => {}),
   probeLocalLlmPorts: () => probeLocalLlmPorts(),
   pullLocalModel: (...a: unknown[]) => pullLocalModel(...a),
@@ -128,6 +132,7 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
 }));
 
 import { LocalAiSettings } from "./LocalAiSettings";
+import { MEASURING } from "./measureWords";
 import {
   ACTION_MIRRORS,
   COPY_COLLISIONS,
@@ -231,6 +236,7 @@ const recs = (over: Partial<LocalRecommendations> = {}): LocalRecommendations =>
   terms_accepted: [],
   pick: PICK,
   live_available_ram_gb: 20,
+  speed_measurements: [],
   ...over,
 });
 
@@ -281,7 +287,7 @@ const status = (
 });
 
 const served = (...ids: string[]): LocalServedModel[] =>
-  ids.map((id) => ({ id, embedding: false }));
+  ids.map((id) => ({ id, embedding: false, cloud: false }));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -314,6 +320,7 @@ beforeEach(() => {
   setTrayEnabled.mockResolvedValue(undefined);
   activeLocalPull.mockResolvedValue(null);
   activeLocalTest.mockResolvedValue(null);
+  activeLocalMeasure.mockResolvedValue(null);
   cancelLocalPull.mockResolvedValue(true);
   probeLocalLlmPorts.mockResolvedValue([]);
   setLocalLlmEndpoint.mockImplementation((u: string) => Promise.resolve(u));
@@ -696,6 +703,33 @@ describe("step 4 — the test", () => {
     const roles = document.getElementById("sec-localai-roles") as HTMLElement;
     for (const b of within(roles).getAllByRole("button", { name: /^(test it|testing…)$/i }))
       expect((b as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("says why it is greyed out while a speed measurement runs, and only then", async () => {
+    working();
+    await mount();
+    const send = await within(start()).findByRole("button", { name: "Send a test message" });
+    expect(send.getAttribute("aria-describedby")).toBeNull();
+    expect(within(start()).queryByText(MEASURING)).toBeNull();
+
+    cleanup();
+    activeLocalMeasure.mockResolvedValue({
+      name: "qwen2.5:latest",
+      running: true,
+      phase: "waiting",
+      run: 0,
+      runs: 3,
+      chat_may_reload: false,
+      started_at_ms: Date.now(),
+      ending: null,
+      detail: null,
+    });
+    await mount();
+    const held = await within(start()).findByRole("button", { name: "Send a test message" });
+    await waitFor(() => expect((held as HTMLButtonElement).disabled).toBe(true));
+    const why = within(start()).getByText(MEASURING);
+    expect(held.getAttribute("aria-describedby")).toBe(why.id);
+    expect(why.className).toContain("text-xs text-ink4");
   });
 
   it("goes the other way too: Assign roles' Test it takes the step's button away", async () => {

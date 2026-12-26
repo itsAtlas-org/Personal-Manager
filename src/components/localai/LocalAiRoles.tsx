@@ -16,6 +16,7 @@ import type {
 import { formatGib } from "../../lib/format";
 import { powerOf } from "../../lib/powerRoute";
 import { TUNING_TITLE } from "./locate";
+import { CLOUD_READS, inCloudName, MEASURING } from "./measureWords";
 import { COMFORTABLE_WINDOW, whereOf } from "./readiness";
 import { SectionLink } from "./SectionLink";
 import { sectionHelp, sectionLabel } from "./sections";
@@ -41,6 +42,7 @@ export function LocalAiRoles({
   coResidency,
   anyLocalRoleWithModel,
   roleTests,
+  measuring,
   onConfigPatch,
   onError,
   error,
@@ -57,6 +59,8 @@ export function LocalAiRoles({
   anyLocalRoleWithModel: boolean;
   /** Which test is running and the last outcome per role, from the tab's `useRoleTests`. */
   roleTests: RoleTests;
+  /** A speed measurement holds the model, so the backend would refuse a test. */
+  measuring: boolean;
   /** Write a role change back into the tab's copy of the config, optimistically. */
   onConfigPatch: (patch: Partial<LocalLlmConfig>) => void;
   onError: (message: string | null) => void;
@@ -118,7 +122,8 @@ export function LocalAiRoles({
             onOpenAiModels={onOpenAiModels}
             onTest={() => void runTest("chat")}
             testing={testing === "chat"}
-            testsBlocked={testing !== null}
+            testsBlocked={testing !== null || measuring}
+            measuring={measuring}
             busy={status?.chat_answering ?? false}
             test={tests.chat}
           />
@@ -141,7 +146,8 @@ export function LocalAiRoles({
             onOpenAiModels={onOpenAiModels}
             onTest={() => void runTest("background")}
             testing={testing === "background"}
-            testsBlocked={testing !== null}
+            testsBlocked={testing !== null || measuring}
+            measuring={measuring}
             busy={status?.background_answering ?? false}
             test={tests.background}
           />
@@ -303,6 +309,7 @@ function effectiveLine(
   routing: string,
   model: string,
   where: string,
+  inCloud: boolean,
 ): string | null {
   // The three that name the model read the row's own (optimistic) choice. Just after it is cleared
   // the status can still say the old route for a moment; a sentence naming no model would be worse
@@ -315,16 +322,18 @@ function effectiveLine(
   )
     return null;
   if (!model && effective === "cloud_for_power") return null;
+  // A model in Ollama's cloud is never said to run here, nor to keep clear of the cloud.
+  const placed = inCloud ? inCloudName(model) : `${model} ${where}`;
   switch (effective) {
     case "cloud":
       return "Uses your cloud model.";
     case "local_only":
-      return `Runs on ${model} ${where}, and never uses the cloud.`;
+      return inCloud ? `Runs on ${placed}.` : `Runs on ${placed}, and never uses the cloud.`;
     case "local_then_cloud":
-      return `Runs on ${model} ${where}; your cloud model answers ${WHEN_SERVER_CANT}.`;
+      return `Runs on ${placed}; your cloud model answers ${WHEN_SERVER_CANT}.`;
     case "cloud_then_local":
       // The list asks the cloud first: this computer is behind it, never "local first".
-      return `Asks your cloud model first; ${model} ${where} answers ${WHEN_CLOUD_CANT}.`;
+      return `Asks your cloud model first; ${placed} answers ${WHEN_CLOUD_CANT}.`;
     case "cloud_for_power":
       return `On battery, so this is on your cloud model for now; ${model} is waiting.`;
     case "nothing":
@@ -353,6 +362,7 @@ function RoleRow({
   onTest,
   testing,
   testsBlocked,
+  measuring,
   busy,
   test,
 }: {
@@ -378,8 +388,9 @@ function RoleRow({
   onTest: () => void;
   /** This row's test is the one running. */
   testing: boolean;
-  /** Some test is running — this row's or the other's. */
+  /** Some test is running — this row's or the other's — or a speed measurement is. */
   testsBlocked: boolean;
+  measuring: boolean;
   /** This role's model is answering something right now. */
   busy: boolean;
   test: RoleTest | undefined;
@@ -392,9 +403,11 @@ function RoleRow({
   // to stop a NEW bad assignment. That also keeps the embedder predicate in exactly one place
   // (Rust), rather than a second copy here that could drift.
   const saved = served.some((m) => m.id === model);
-  const routeLine = effective != null ? effectiveLine(effective, routing, model, where) : null;
+  const inCloud = served.some((m) => m.id === model && m.cloud);
+  const routeLine =
+    effective != null ? effectiveLine(effective, routing, model, where, inCloud) : null;
   const options: LocalServedModel[] =
-    model && !saved ? [{ id: model, embedding: false }, ...served] : served;
+    model && !saved ? [{ id: model, embedding: false, cloud: false }, ...served] : served;
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3">
@@ -406,7 +419,8 @@ function RoleRow({
           aria-label={ROLE_NAMES[role].model}
           value={model}
           onChange={(e) => onModel(e.target.value)}
-          className="min-w-[10rem] flex-1"
+          // contain: paint — WebKitGTK counts a long selected name as overflow (see LocalAiMachine).
+          className="min-w-[10rem] flex-1 [contain:paint]"
         >
           {/* Not "use cloud": with no model the role goes wherever its routing and keys send it,
               which can be nowhere at all. The line under the row says which. */}
@@ -416,7 +430,7 @@ function RoleRow({
             // whereas one shown with its reason reads as an explanation — and it makes a
             // mis-classification visible instead of a model that silently vanished.
             <option key={m.id} value={m.id} disabled={m.embedding}>
-              {m.embedding ? `${m.id} — embedding model` : m.id}
+              {m.embedding ? `${m.id} — embedding model` : m.cloud ? inCloudName(m.id) : m.id}
             </option>
           ))}
         </Select>
@@ -429,12 +443,18 @@ function RoleRow({
             size="sm"
             onClick={onTest}
             disabled={testsBlocked}
-            title="Send one short message to this model and show you what comes back"
+            title={
+              measuring
+                ? MEASURING
+                : "Send one short message to this model and show you what comes back"
+            }
           >
             {testing ? "Testing…" : "Test it"}
           </Button>
         )}
       </div>
+      {/* Unfolded: where the text goes is never folded. */}
+      {inCloud && <p className="mt-1 text-xs text-ink4">{CLOUD_READS}</p>}
       {/* Unfolded: a status readout, from the backend's own route — the sentence that says what
           actually happens with these settings, keys and server as they are. */}
       {(routeLine != null || notServed) && (

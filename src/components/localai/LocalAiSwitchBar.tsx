@@ -64,8 +64,8 @@ export function LocalAiSwitchBar({ onSwitchedOff }: { onSwitchedOff?: () => void
       >
         <p>
           PM stops using your model server. The models you chose for chat and background work are
-          cleared, a download or test that&apos;s running stops, and PM hands back the memory it was
-          using on your graphics card.
+          cleared, a download, test or speed measurement that&apos;s running stops, and PM hands
+          back the memory it was using on your graphics card.
         </p>
         <p className="mt-2">
           Anything set to use a local model won&apos;t run until you pick a model in AI &amp;
