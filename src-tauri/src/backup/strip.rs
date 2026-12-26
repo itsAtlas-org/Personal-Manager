@@ -10,7 +10,9 @@
 //!
 //! - **Always out:** `mod_secrets` (the user's typed credentials; they re-enter them after a
 //!   restore, as they do their keychain ones), `mcp_clients` (connected apps' token hashes: a
-//!   device's, never a vault's), `mod_doc_data` and cache-class `mod_kv` (rebuildable), and every
+//!   device's, never a vault's), the key of the map squares kept on this computer
+//!   (`map_data::cache`; the squares are in no backup), `mod_doc_data` and cache-class `mod_kv`
+//!   (rebuildable), and every
 //!   mod installed from a developer's test folder (`installed_from = 'folder'`: nothing a restore
 //!   could install again, and unpublished work), with the rows that hang off it. Such a mod's
 //!   name also sits where its `mods` row can't take it along (no FK, by design): its gifts'
@@ -530,8 +532,10 @@ fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<
     let mut sql = format!(
         "SELECT (SELECT count(*) FROM mod_secrets) + (SELECT count(*) FROM mcp_clients) \
          + (SELECT count(*) FROM mod_doc_data) \
+         + (SELECT count(*) FROM settings WHERE key = '{}') \
          + (SELECT count(*) FROM mods WHERE installed_from = '{}') \
          + (SELECT count(*) FROM mod_kv WHERE class = '{}')",
+        crate::map_data::cache::KEY,
         store::FROM_FOLDER,
         store::KV_CACHE
     );
@@ -674,6 +678,11 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     for key in super::missed::LOCAL_KEYS {
         tx.execute("DELETE FROM settings WHERE key = ?1", [key])?;
     }
+    // The key of the map squares kept on this computer, which stay here.
+    tx.execute(
+        "DELETE FROM settings WHERE key = ?1",
+        [crate::map_data::cache::KEY],
+    )?;
     tx.execute("DELETE FROM mod_doc_data", [])?;
     tx.execute(
         &format!("DELETE FROM mod_kv WHERE class = '{}'", store::KV_CACHE),
@@ -999,6 +1008,7 @@ mod tests {
         mcp: String,
         content: String,
         overlay: String,
+        map_key: String,
     }
 
     const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -1036,6 +1046,7 @@ mod tests {
             mcp: fresh_marker("mcp-token"),
             content: fresh_marker("mod-content"),
             overlay: fresh_marker("overlay"),
+            map_key: fresh_marker("map-key"),
         };
         add_mod(conn, "atlas.board", "catalogue", true, "active");
         add_mod(conn, "friend.tool", "file", false, "paused");
@@ -1085,6 +1096,7 @@ mod tests {
              VALUES ('atlas.board', 'e1', '2026-12-01', ?1)",
             &[&p.overlay],
         );
+        db::set_setting(conn, crate::map_data::cache::KEY, &bulky(&p.map_key)).unwrap();
         p
     }
 
@@ -1157,6 +1169,7 @@ mod tests {
             ("folder mod content", &p.folder_content),
             ("folder mod secret", &p.folder_secret),
             ("mcp token", &p.mcp),
+            ("map key", &p.map_key),
         ] {
             assert!(contains(&bytes, v), "{what} is in an unstripped snapshot");
         }
@@ -1200,6 +1213,7 @@ mod tests {
             ("a folder mod's content", &p.folder_content),
             ("a folder mod's secret", &p.folder_secret),
             ("a connected app's token", &p.mcp),
+            ("the key of the kept map", &p.map_key),
         ] {
             assert!(!contains(&bytes, v), "{what} reached the file");
         }

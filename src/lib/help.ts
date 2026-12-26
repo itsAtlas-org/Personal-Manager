@@ -250,7 +250,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mods-uninstall": {
     title: "Uninstall a mod",
-    body: "Shows what goes (what the mod saved, its files, its tab) and what stays (the tasks, milestones and notes it made, which are yours). 'Also delete what it made' is off unless you turn it on, and can't be undone. What the mod saved is removed either way and can't be brought back.",
+    body: "Shows what goes (what the mod saved, its files, its tab) and what stays (the tasks, milestones and notes it made, which are yours). 'Also delete what it made' is off unless you turn it on, and can't be undone. What the mod saved is removed either way and can't be brought back. If PM fetched any of the map for it and no other mod draws one, that goes too and streaming stops, for every vault on this computer, unless you untick it.",
   },
   "conversations-list": {
     title: "Projects & Global chats",
@@ -821,6 +821,14 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-storage-builtin": {
     title: "Built in",
     body: "Everything PM has downloaded to this device, with sizes. The document engine and the active search model are always needed. Photo text recognition can be removed to free space. It downloads again when you need it, and it installs from here too. Some rows are shared libraries a feature above them depends on: OpenCV, shapely and pyclipper under photo text recognition. Those read 'Installed — in use' with a greyed Remove button and a pill pointing at what to remove first — they're already on your device, just still needed by something. numpy is never offered because the search model shares it. Models you run yourself with Local AI aren't counted here; the Local AI tab lists what is on this computer.",
+  },
+  "settings-storage-map": {
+    title: "Map in Storage",
+    body: "The parts of the map PM fetched while you looked at it, and still keeps. They are encrypted and go by themselves 30 days after PM fetched them. 'Map data…' opens the window where you can clear them, and turn streaming the map on or off.",
+  },
+  "map-data": {
+    title: "Map data",
+    body: "What PM may fetch of the map, and what it keeps. 'Stream the map' is off until you turn it on. While it is on, PM asks OpenFreeMap for each part of the map you look at. OpenFreeMap, and Cloudflare, which carries its traffic, can see your internet address and which parts you ask for. OpenFreeMap says its access logs keep neither, but its error log may. It's for this computer only: a backup or a shared vault never turns it on. PM keeps what it fetched for 30 days, encrypted, and 'Clear' deletes it. A mod can open this window, but only you can turn streaming on.",
   },
   "settings-storage-mods": {
     title: "Mods in Storage",

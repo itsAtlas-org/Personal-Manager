@@ -559,9 +559,12 @@ mod tests {
             mods_index: None,
             mods: None,
         };
+        // And so does the map: neither the squares someone looked at nor the choice to stream them.
+        let map = crate::map_data::testing::kept_square_beside(dir.path());
+        assert!(map.iter().all(|f| f.is_file()), "{map:?}");
         let packed = enumerate_sources(&inputs).unwrap();
         assert!(packed.iter().all(|s| match s {
-            Source::File { disk, .. } => !disk.starts_with(&old),
+            Source::File { disk, .. } => !disk.starts_with(&old) && !map.iter().any(|f| f == disk),
             Source::Bytes { .. } => true,
         }));
         let packed_besides_the_db: u64 = packed

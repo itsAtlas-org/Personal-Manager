@@ -166,6 +166,17 @@ pub const LINKS_PER_MINUTE: u64 = 6;
 /// `shell.openLink` calls a mod may make at once after a quiet spell.
 pub const LINK_BURST: u64 = 3;
 
+// The map (#1269). A view is 12 to 20 squares, so these are enough; `tests/map-data-fixtures.json` holds
+// them to what the mod kit says, and `map_data::source` lets at most six of them out to the site at once,
+// where the rest wait.
+
+/// `map.tile` calls of one mod running at once.
+pub const MAP_MAX_IN_FLIGHT: usize = 12;
+/// `map.tile` calls a mod may make per second, sustained.
+pub const MAP_TILES_PER_SECOND: u64 = 40;
+/// `map.tile` calls a mod may make at once after a quiet spell.
+pub const MAP_TILE_BURST: u64 = 80;
+
 // The caps of PR C's calls (K2), each held by its handler as a refusal, never a trim.
 
 /// Tasks (or milestones) one page of a list returns at most, and ids one `tasks.reorder` names.
@@ -221,6 +232,8 @@ pub enum Family {
     Embed,
     /// `shell.openLink`: it waits on the desktop's launcher.
     Links,
+    /// `map.tile`: it may wait on the map's website.
+    Map,
 }
 
 /// One family's concurrency cap and bucket, `rate` calls every `per_seconds` seconds.
@@ -277,6 +290,14 @@ impl Family {
                 burst: LINK_BURST,
                 busy: "This mod is already opening a link.",
                 fast: "This mod is opening links too often.",
+            }),
+            Self::Map => Some(FamilyLimit {
+                max_in_flight: MAP_MAX_IN_FLIGHT,
+                rate: MAP_TILES_PER_SECOND,
+                per_seconds: 1,
+                burst: MAP_TILE_BURST,
+                busy: "This mod is asking for too many parts of the map at once.",
+                fast: "This mod is asking for the map too fast.",
             }),
         }
     }
@@ -393,6 +414,7 @@ struct PerMod {
     gifts: FamilyState,
     embed: FamilyState,
     links: FamilyState,
+    map: FamilyState,
 }
 
 /// One family's bucket and in-flight count for one mod.
@@ -428,6 +450,7 @@ impl PerMod {
             gifts: FamilyState::new(Family::Gifts, now),
             embed: FamilyState::new(Family::Embed, now),
             links: FamilyState::new(Family::Links, now),
+            map: FamilyState::new(Family::Map, now),
         }
     }
 
@@ -440,6 +463,7 @@ impl PerMod {
             Family::Gifts => Some(&mut self.gifts),
             Family::Embed => Some(&mut self.embed),
             Family::Links => Some(&mut self.links),
+            Family::Map => Some(&mut self.map),
         }
     }
 }
@@ -998,6 +1022,43 @@ mod tests {
         assert_eq!(calls.family_in_flight(&a, Family::Embed), 0);
     }
 
+    #[test]
+    fn the_map_family_holds_twelve_at_once_a_burst_of_eighty_and_forty_a_second() {
+        let calls = Calls::default();
+        let t0 = Instant::now();
+        let (a, b) = (id("acme.a"), id("acme.b"));
+        let mut held = Vec::new();
+        for _ in 0..MAP_MAX_IN_FLIGHT {
+            held.push(calls.admit_family(&a, Family::Map, t0).unwrap());
+        }
+        let busy = calls.admit_family(&a, Family::Map, t0).unwrap_err();
+        assert_eq!(busy.code, Code::RateLimited);
+        assert!(busy.message.contains("at once"), "{busy}");
+        assert!(calls.admit_family(&b, Family::Map, t0).is_ok());
+        assert!(calls.admit_family(&a, Family::Net, t0).is_ok());
+        drop(held);
+        for i in 0..(MAP_TILE_BURST - MAP_MAX_IN_FLIGHT as u64) {
+            drop(
+                calls
+                    .admit_family(&a, Family::Map, t0)
+                    .unwrap_or_else(|e| panic!("{i}: {e}")),
+            );
+        }
+        let fast = calls.admit_family(&a, Family::Map, t0).unwrap_err();
+        assert!(fast.message.contains("too fast"), "{fast}");
+        // Forty a second: one every 25 ms.
+        assert!(calls
+            .admit_family(&a, Family::Map, t0 + Duration::from_millis(24))
+            .is_err());
+        assert!(calls
+            .admit_family(&a, Family::Map, t0 + Duration::from_millis(25))
+            .is_ok());
+        const {
+            assert!(MAP_MAX_IN_FLIGHT < MAX_IN_FLIGHT);
+            assert!(MAP_TILES_PER_SECOND < CALLS_PER_SECOND && MAP_TILE_BURST < CALL_BURST);
+        }
+    }
+
     /// The answer to a question is admitted by the cap alone: it is refused with the slot taken, and
     /// when let through it takes no token (the question paid it), however many answers there are.
     #[test]
@@ -1048,6 +1109,7 @@ mod tests {
             Family::Gifts,
             Family::Embed,
             Family::Links,
+            Family::Map,
         ] {
             let limit = family.limit().expect("a family has limits");
             assert!(limit.max_in_flight >= 1 && limit.rate >= 1 && limit.burst >= 1);

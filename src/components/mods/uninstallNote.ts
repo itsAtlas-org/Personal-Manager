@@ -10,6 +10,10 @@ import { quoteName } from "./modText";
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** Streaming is off by then, whatever became of the files. */
+export const MAP_LEFT =
+  "PM stopped streaming the map, but couldn't delete all it kept of it. Settings, under Storage, has the rest.";
+
 export function uninstallNote(
   name: string,
   done: ModUninstalled,
@@ -31,5 +35,7 @@ export function uninstallNote(
     if (gone.length > 0) parts.push(`Deleted what it made: ${gone.join(", ")}.`);
     if (g.problem) parts.push(`PM couldn't delete everything it made: ${g.problem}`);
   }
-  return { warning: !done.filesRemoved || Boolean(g?.problem), text: parts.join(" ") };
+  const mapLeft = done.mapDeleted === false;
+  if (mapLeft) parts.push(MAP_LEFT);
+  return { warning: !done.filesRemoved || Boolean(g?.problem) || mapLeft, text: parts.join(" ") };
 }

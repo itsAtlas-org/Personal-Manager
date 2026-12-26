@@ -408,11 +408,13 @@ describe("uninstalling from a row", () => {
     stays: { tasks: 0, milestones: 0, documents: 0 },
     removedBySafetyList: false,
     notes: null,
+    map: null,
   };
   const gone: ModUninstalled = {
     id: "acme.tool",
     filesRemoved: true,
     giftsDeleted: null,
+    mapDeleted: null,
     prune: { tab: "mod:acme.tool", foldPrefix: "mods.mod.acme.tool" },
   };
 

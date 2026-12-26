@@ -427,6 +427,10 @@ export interface KitLimits {
   linksPerMinute: number;
   linkBurst: number;
   confirmTimeoutMs: number;
+  // The map's squares (API 1.2).
+  mapMaxInFlight: number;
+  mapTilesPerSecond: number;
+  mapTileBurst: number;
 }
 
 /** What `devKitInfo` answers: the Developer kit's rail sections. */
@@ -560,6 +564,9 @@ export interface UninstallPreview {
   /** The Pinboard's notes, for the first-party Pinboard only (null for any other mod): what the
    *  dialog offers to keep first (D9). Read again when the person presses Uninstall. */
   notes: NotesPlan | null;
+  /** What PM kept of the map, and whether it still streams it, when this is the last installed mod that
+   *  draws one (null for any other, and when there is nothing to undo). */
+  map: { bytes: number; streaming: boolean } | null;
 }
 
 /** One note, as the uninstall dialog lists it. `title` is the person's own text: React text only. */
@@ -623,6 +630,8 @@ export interface ModUninstalled {
   id: string;
   filesRemoved: boolean;
   giftsDeleted: GiftsDeleted | null;
+  /** Whether what PM kept of the map went too; null when it wasn't asked for, or there was none. */
+  mapDeleted: boolean | null;
   prune: ModPrune;
 }
 

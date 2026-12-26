@@ -548,7 +548,7 @@ fn a_file_every_check_refuses_never_reaches_a_screen_and_installs_nothing() {
 
     // The ledger's own rules, through the same preview as the install.
     let newer_api = fixture("1.0.0", |m| {
-        m["apiVersion"] = json!({"min": "1.2", "target": "1.2"})
+        m["apiVersion"] = json!({"min": "1.9", "target": "1.9"})
     });
     assert_eq!(
         code(prepare(&w, &newer_api, Source::File, None)),

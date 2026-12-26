@@ -109,15 +109,16 @@ release remain the open post-v1 work.
     import only `src/kit/**`, packages and `import type` from `src/lib/types.ts` (ESLint, `kitFence.test.ts`),
     so `ipc` and Tauri can never ride in through it; `pack-mod --verify` is the second belt. The theme
     context is ONE object, here (`src/kit/theme.tsx`); core's `ThemeProvider` gives it the `ipc` store.
-    `mapData.ts` (the shapes and strict readers of the World Map's calls, #1269, which PM doesn't serve
-    yet) and its stand-in for PM, `fakeMapData.ts`, are held to `tests/map-data-fixtures.json`.
+    `mapData.ts` (the shapes and strict readers of the World Map's calls, #1269; PM serves `map.*` and
+    not yet `people.*`) and its stand-in for PM, `fakeMapData.ts`, are held to
+    `tests/map-data-fixtures.json`, and so are PM's own answers (`mods/api/map_tests.rs`).
   - `src/lib/help.ts` — help-mode registry (`data-help` id → explanation) + context.
 - **Backend** — `src-tauri/src/` (Rust). Grouped by area; the roadmap board + `docs/` carry
   the living detail. Pure decision functions stay DB/network-free and unit-tested.
   - **Core** — `lib.rs` (Tauri builder, app state `Mutex<Connection>` + `SidecarManager` +
     single-flight `BusyGuard` flags, background schedulers, plugins, command registry),
     `commands/` + `commands_dev.rs` (the `#[tauri::command]` surface; `commands/mod.rs` is
-    an index of sixteen per-surface submodules it glob re-exports, so every command is still
+    an index of per-surface submodules it glob re-exports, so every command is still
     named `commands::<name>`), `error.rs`, `paths.rs`, `clock.rs`.
   - **Store** — `db/` (`open()` = SQLCipher key + sqlite-vec + FTS5 + migrations;
     `migrations.rs` additive + `user_version`-based, the version pinned to the migration
@@ -245,6 +246,11 @@ release remain the open post-v1 work.
     an allow-list; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
     (`api/grants.rs`), and an update can't get round the second (`policy::may_pass_on_places`).
+    What `map.tiles` reaches is `src-tauri/src/map_data/` (INVARIANTS.md I-44): `source.rs` is the one
+    way out to the map's site, off until the person turns streaming on in the "Map data" window
+    (`src/components/mapData/`), `cache.rs` the month of squares PM keeps, encrypted, on this computer,
+    and `api/map_calls.rs` the calls. Nothing there may print, or put in an error, which square was
+    asked for: it is where somebody looked.
     `keys.rs` embeds the two Atlas mod keys and builds the trusted set (less the revoked ids) every mod
     signature is checked against; `index.rs` is the signed index's format, verification and acceptance rules, and
     `index_state.rs` its per-machine record, `data_dir/mods-index.json` (INVARIANTS.md I-31).

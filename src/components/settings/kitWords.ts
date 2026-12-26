@@ -67,6 +67,9 @@ export const LIMIT_ROWS: Record<keyof KitLimits, { label: string; say: (n: numbe
   linksPerMinute: { label: "Links opened per minute, sustained", say: count },
   linkBurst: { label: "Links opened at once after a quiet spell", say: count },
   confirmTimeoutMs: { label: "How long PM's question to you stays open", say: seconds },
+  mapMaxInFlight: { label: "Squares of the map asked for at the same time", say: count },
+  mapTilesPerSecond: { label: "Squares of the map per second, sustained", say: count },
+  mapTileBurst: { label: "Squares of the map at once after a quiet spell", say: count },
 };
 
 /** The limits in the order the page lists them. */

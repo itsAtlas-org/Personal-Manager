@@ -30,6 +30,7 @@ import {
   readEvent,
   readPortMessage,
   readReply,
+  readSquare,
   readVectors,
 } from "./modBridge";
 
@@ -342,6 +343,47 @@ describe("the vectors answer", () => {
     expect(MAX_BINARY_BYTES).toBe(20 * 1024 * 1024);
     // 5,000 documents of 1,024 dimensions, the largest the Host API sizes for, fits.
     expect(16 + 5000 * (8 + 4 * 1024)).toBeLessThanOrEqual(MAX_BINARY_BYTES);
+  });
+});
+
+describe("a square of the map", () => {
+  /** The square's layout (map_calls.rs), by hand: four u32s (2, the length, 0, 0), then the bytes. */
+  function packSquare(bytes: number[], words = [2, bytes.length, 0, 0]) {
+    const buffer = new ArrayBuffer(16 + bytes.length);
+    const view = new DataView(buffer);
+    words.forEach((word, i) => view.setUint32(4 * i, word, true));
+    new Uint8Array(buffer).set(bytes, 16);
+    return buffer;
+  }
+
+  it("is read into a buffer of its own, without the header", () => {
+    const reply = readReply(packSquare([0x1a, 0x02, 0x78, 0x02]));
+    expect(reply.kind).toBe("square");
+    if (reply.kind !== "square") return;
+    expect(isArrayBuffer(reply.data)).toBe(true);
+    expect(Array.from(new Uint8Array(reply.data))).toEqual([0x1a, 0x02, 0x78, 0x02]);
+  });
+
+  it("is never taken for the vectors, nor the vectors for a square", () => {
+    const square = packSquare([1, 2, 3, 4]);
+    expect(readVectors(square)).toBeNull();
+    expect(readSquare(pack(1, [{ id: 9, vec: [1] }]))).toBeNull();
+  });
+
+  it.each([
+    ["one shorter than it says", packSquare([1, 2, 3], [2, 4, 0, 0])],
+    ["one longer than it says", packSquare([1, 2, 3], [2, 2, 0, 0])],
+    ["one with nothing in it", packSquare([])],
+    ["a first reserved word in use", packSquare([1], [2, 1, 1, 0])],
+    ["a second reserved word in use", packSquare([1], [2, 1, 0, 1])],
+    ["a layout nobody has written down", packSquare([1], [3, 1, 0, 0])],
+    ["half a header", packSquare([1]).slice(0, 9)],
+    ["not even the first word", new ArrayBuffer(3)],
+  ])("treats %s as PM's own failure", (_name, buffer) => {
+    expect(readReply(buffer)).toEqual({
+      kind: "error",
+      error: { code: MOD_ERRORS.internal, message: INTERNAL_MESSAGE },
+    });
   });
 });
 

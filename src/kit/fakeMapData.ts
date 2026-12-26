@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // A stand-in for PM's half of the map contract (src/kit/mapData.ts), so a map mod can be built and
-// tested before PM serves any of it, and without the desktop app after (#1269). It answers the five
+// tested before PM serves all of it, and without the desktop app after (#1269). It answers the five
 // calls and sends the two events by the rules PM will hold them to, and a test turns the switches a
 // person or the network would: streaming on or off, the town-level rule, an area that is ready, half
 // here or gone, a square that fails or is slow, a person who changed or went. Its map is an invented

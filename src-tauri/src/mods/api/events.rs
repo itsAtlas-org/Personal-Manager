@@ -15,6 +15,7 @@
 //! | `projects.merged` | `projects.read` | `{from, into}` | a merge, after its commit |
 //! | `projects.deleted` | `projects.read` | `{name}` | a project delete, after its commit |
 //! | `calendar.synced` | `calendar.read` | `{}` | [`crate::commands::calendars`]' `announce_synced`, events written by a sync or a change check, or a calendar ticked or unticked, coalesced (experimental) |
+//! | `map.changed` | `map.tiles` | `{}` | [`map_changed`]: the person turned streaming the map on or off, or its credit changed, coalesced (experimental, API 1.2) |
 //! | `lifecycle.suspend` | none | `{reason}` | PM, to one frame, before it takes the frame down ([`lifecycle_suspend`]); PM waits for the answer only from a mod whose manifest says `answersSuspend: true` |
 //!
 //! **Rust filters before anything is sent.** [`emit_with`] is the one way an event reaches a frame. For
@@ -102,6 +103,7 @@ pub const PROJECTS_RENAMED: &str = "projects.renamed";
 pub const PROJECTS_MERGED: &str = "projects.merged";
 pub const PROJECTS_DELETED: &str = "projects.deleted";
 pub const CALENDAR_SYNCED: &str = "calendar.synced";
+pub const MAP_CHANGED: &str = "map.changed";
 pub const LIFECYCLE_SUSPEND: &str = "lifecycle.suspend";
 
 /// Every event this PM sends: a table row each (a test holds the two together), and the names the
@@ -119,6 +121,7 @@ pub const EVENTS: &[&str] = &[
     PROJECTS_MERGED,
     PROJECTS_DELETED,
     CALENDAR_SYNCED,
+    MAP_CHANGED,
     LIFECYCLE_SUSPEND,
 ];
 
@@ -283,14 +286,15 @@ struct Raised {
 }
 
 /// What is waiting for its interval to end: the documents that landed, the ids that may have gone,
-/// the task views' bare "something changed", and a calendar sync's. Managed state (`lib.rs`); a test
-/// makes its own, with a short interval.
+/// the task views' bare "something changed", a calendar sync's, and the map's. Managed state (`lib.rs`);
+/// a test makes its own, with a short interval.
 #[derive(Default)]
 pub struct Hub {
     landed: Mutex<Pending>,
     deleted: Mutex<Pending>,
     tasks: Mutex<Raised>,
     calendar: Mutex<Raised>,
+    map: Mutex<Raised>,
     /// A test's interval, in place of [`limits::EVENT_COALESCE_MS`].
     delay: Option<Duration>,
 }
@@ -392,6 +396,7 @@ enum Which {
     Deleted,
     Tasks,
     Calendar,
+    Map,
 }
 
 /// Start the timer for one set: when it ends the set is flushed on the blocking pool. The host is
@@ -406,6 +411,7 @@ fn schedule<H: Host>(host: &H, which: Which) {
             Which::Deleted => drop(settle_deleted(&host)),
             Which::Tasks => drop(flush_tasks_changed(&host)),
             Which::Calendar => drop(flush_calendar_synced(&host)),
+            Which::Map => drop(flush_map_changed(&host)),
         })
         .await;
     });
@@ -789,6 +795,34 @@ pub(super) fn flush_calendar_synced<H: Host>(host: &H) -> Emitted {
         return Emitted::default();
     }
     emit_with(host, CALENDAR_SYNCED, &Audience::Everyone, |_| {
+        stays_over(host, epoch)?;
+        Ok(vec![json!({})])
+    })
+}
+
+// ---- map.changed --------------------------------------------------------------------------------
+
+/// What `map.status` answers changed: tell the frames that hold `map.tiles`, after the interval. Cheap
+/// when no frame is live. The payload is `{}`: the frame asks `map.status` again.
+pub fn map_changed<H: Host>(host: &H) {
+    if !host.runtime().any_live() {
+        return;
+    }
+    let epoch = host.store().store_epoch();
+    if Hub::raise(&host.hub().map, epoch) {
+        schedule(host, Which::Map);
+    }
+}
+
+/// The end of the interval: one `map.changed` if the signal is still up. Unlike the others it is about
+/// this computer and not a store, but a frame of another store than it was raised over has read the
+/// status since.
+pub(super) fn flush_map_changed<H: Host>(host: &H) -> Emitted {
+    let (epoch, raised) = Hub::lower(&host.hub().map);
+    if !raised {
+        return Emitted::default();
+    }
+    emit_with(host, MAP_CHANGED, &Audience::Everyone, |_| {
         stays_over(host, epoch)?;
         Ok(vec![json!({})])
     })

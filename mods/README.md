@@ -94,8 +94,8 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `ai` | Ask an AI model to do things, which can cost money. |
 | `internet` | Send and fetch things from named sites. |
 | `links` | Open web links in the person's browser. |
-| `map.tiles` | PM's own mods only. Show map data that PM downloads or streams once the person chooses it. No call in API 1.1 uses it. |
-| `people.places` | PM's own mods only. Read the names, addresses and current places of the people in the address book. No call in API 1.1 uses it. |
+| `map.tiles` | PM's own mods only. Show map data that PM downloads or streams once the person chooses it. |
+| `people.places` | PM's own mods only. Read the names, addresses and current places of the people in the address book. No call in API 1.2 uses it. |
 
 The last two are for a mod Atlas made and signed: PM refuses anyone else's mod that asks for either,
 as an installed package and as a test folder. And because people's addresses must not leave the
@@ -149,10 +149,14 @@ arrived in and its limits. That table is PM's own answer, so it is not copied he
 
 ### The API version and its window
 
-This PM serves mod API 1.1. The one addition over 1.0 is `reduceMotion` in the theme (`theme.get` and
-`theme.changed`): `true` while PM's own Reduced motion setting is on. An older PM sends no such field,
-so read a missing one as `false`, and keep honouring `prefers-reduced-motion` for the system's
-setting. A mod that works without it keeps `"min": "1.0"`.
+This PM serves mod API 1.2.
+
+- **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
+  Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
+  keep honouring `prefers-reduced-motion` for the system's setting. A mod that works without it keeps
+  `"min": "1.0"`.
+- **1.2** added the map (`map.status`, `map.tile`, `ui.openMapData` and `map.changed`, below), for PM's
+  own mods. Nothing changed for any other mod.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -167,7 +171,7 @@ at once.
 
 ## Experimental surfaces
 
-Seven surfaces are outside the API's stability promise. They may change in any minor version, and
+Eleven surfaces are outside the API's stability promise. They may change in any minor version, and
 their error codes may change before PM's first release that includes them, so do not build anything
 lasting on them yet:
 
@@ -180,6 +184,10 @@ lasting on them yet:
 | `documents.search` | `documents.text` | Search the person's documents by meaning. |
 | `calendar.agenda` | `calendar.read` | What is coming up on the calendar. |
 | `calendar.synced` (event) | `calendar.read` | The calendar changed; ask `calendar.agenda` again. |
+| `map.status` | `map.tiles` | What there is to draw a map from: whether streaming is on, the zooms, the credit to show. |
+| `map.tile` | `map.tiles` | One square of the map, by its numbers. |
+| `ui.openMapData` | `map.tiles` | Open PM's own "Map data" window. |
+| `map.changed` (event) | `map.tiles` | Streaming was turned on or off, or the credit changed; ask `map.status` again. |
 
 A key a mod needs is never typed into the mod, and the mod never sees it. The manifest names the slot,
 the one site it goes to and the one header it goes in, and the person types the key into PM's own field (the Mods tab for an installed mod; Settings >
@@ -232,6 +240,25 @@ An event with an empty payload. PM raises it when a calendar sync or change chec
 when a calendar is ticked or unticked, at most about every quarter second. It says nothing about
 what changed: ask `calendar.agenda` again. A change the person makes by hand inside PM does not
 raise it, so also ask again when your tab is shown.
+
+### The map
+
+For PM's own mods. The shapes, the limits and readers that check every answer are in
+`src/kit/mapData.ts`, and `src/kit/fakeMapData.ts` stands in for PM in a mod's tests. In short:
+
+- `map.status()` says whether the person has turned streaming on, the closest zoom, and the credit
+  (`attribution`), which must be on screen whenever the map is.
+- `host.mapTile({ z, x, y })` answers `{ status: "ok", data }` with one vector square in a buffer the
+  frame owns, `"empty"` where there is only bare land, or `"unavailable"` for a square that PM hasn't
+  kept while streaming is off. One it has kept is still answered then, until it is cleared or 30 days
+  old, so ask for squares whatever `map.status()` says of streaming. A square that couldn't be fetched
+  is an error (`MAP_ERROR` there names the codes). The numbers are all a mod gives: PM knows the site,
+  and asks it for nothing until the person has turned streaming on.
+- At most 12 squares at once and 40 a second (a burst of 80), inside the limits every call shares.
+- `ui.openMapData()` opens PM's "Map data" window, where the person turns streaming on or off. Ask for
+  it on a click, and go on: it doesn't wait for the window to close. For 10 seconds after the person
+  closed the one your mod opened, and while another of PM's dialogs is open, it is refused with
+  `MOD-3001`. `map.changed` says when to ask `map.status` again.
 
 ## Connected apps are not mods
 

@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.248.0-alpha"
+version = "3.249.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -78,6 +78,10 @@ tempfile = "3"
 # Bundle the data folder (store snapshot + Markdown vault) into one .zip for the
 # "Export all data" button. default-features off keeps it to deflate (no bzip2/zstd/aes).
 zip = { version = "9", default-features = false, features = ["deflate"] }
+# Unpacks the map's squares, which arrive as gzip (`map_data/source.rs`, #1269). Already in Cargo.lock at
+# this version through zip, png and the updater, so no package is added; MIT or Apache-2.0, which both
+# deny.toml and about.toml allow.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 # Encrypted backup (Proton Drive / user cloud): the portable `.pmbackup` archive is
 # zstd-compressed at level 19 (cold storage — ratio over speed) before the passphrase
 # encryption layer. Streaming Encoder/Decoder keeps peak memory flat over a large DB.

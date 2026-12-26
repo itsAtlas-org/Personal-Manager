@@ -176,8 +176,9 @@ fn failure(f: Failure<Stop>) -> ModError {
 }
 
 /// `work` run to its end, or dropped the moment the call stops being current (asked every
-/// [`WATCH_EVERY`]): dropping an in-flight fetch closes its connection.
-async fn until_over<H: Host, T>(
+/// [`WATCH_EVERY`]): dropping an in-flight fetch closes its connection. `map.tile` waits for its square
+/// the same way.
+pub(super) async fn until_over<H: Host, T>(
     host: &H,
     auth: &Authorised,
     work: impl Future<Output = T>,

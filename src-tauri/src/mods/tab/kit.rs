@@ -128,6 +128,10 @@ pub struct Limits {
     pub links_per_minute: u64,
     pub link_burst: u64,
     pub confirm_timeout_ms: u64,
+    // The map's squares (API 1.2).
+    pub map_max_in_flight: usize,
+    pub map_tiles_per_second: u64,
+    pub map_tile_burst: u64,
 }
 
 /// A duration in whole milliseconds, held to what a `u64` says (every limit here is seconds).
@@ -237,6 +241,9 @@ pub fn limits_now() -> Limits {
         links_per_minute: limits::LINKS_PER_MINUTE,
         link_burst: limits::LINK_BURST,
         confirm_timeout_ms: millis(limits::CONFIRM_TTL),
+        map_max_in_flight: limits::MAP_MAX_IN_FLIGHT,
+        map_tiles_per_second: limits::MAP_TILES_PER_SECOND,
+        map_tile_burst: limits::MAP_TILE_BURST,
     }
 }
 
@@ -392,11 +399,11 @@ mod tests {
     #[test]
     fn the_version_the_window_and_the_limits_are_the_build_constants() {
         let info = build(table::ROWS, sealed(), Vec::new());
-        assert_eq!(info.api.version, "1.1");
+        assert_eq!(info.api.version, "1.2");
         assert_eq!(info.api.oldest_major, MOD_API_OLDEST_MAJOR);
-        assert!(info.api.window.contains("1.1") && info.api.window.contains("older"));
-        // The live table's experimental surfaces, in its order: PR B's four calls, then PR C3's two
-        // calls and one event.
+        assert!(info.api.window.contains("1.2") && info.api.window.contains("older"));
+        // The live table's experimental surfaces, in its order: PR B's four calls, PR C3's two calls,
+        // the map's three, then PR C3's event and the map's.
         assert_eq!(
             info.api.experimental,
             [
@@ -406,10 +413,22 @@ mod tests {
                 "notify",
                 "documents.search",
                 "calendar.agenda",
-                "calendar.synced"
+                "map.status",
+                "map.tile",
+                "ui.openMapData",
+                "calendar.synced",
+                "map.changed"
             ]
         );
         let l = &info.limits;
+        assert_eq!(
+            (
+                l.map_max_in_flight,
+                l.map_tiles_per_second,
+                l.map_tile_burst
+            ),
+            (12, 40, 80)
+        );
         assert_eq!(l.calls_per_second, limits::CALLS_PER_SECOND);
         assert_eq!(l.max_in_flight, limits::MAX_IN_FLIGHT);
         assert_eq!(l.max_args_bytes, limits::MAX_ARGS_BYTES);

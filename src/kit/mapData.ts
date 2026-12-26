@@ -4,11 +4,12 @@
 // Map data and people's places, as a mod's page sees them (#1269): the names, the shapes and the
 // strict readers. First-party only, and outside the mod API's stability promise.
 //
-// PM SERVES NONE OF THIS YET. The permissions exist; the calls and events come in later pull requests
-// (`map.*` and `ui.openMapData` with mod API 1.2, `people.*` and `ui.openPerson` with 1.3), and until
-// then every one of them answers MOD-1001 in a real PM. This file is what both sides are written
-// against: a mod is built and tested on `fakeMapData.ts` today, and `tests/map-data-fixtures.json`
-// holds the examples that the readers here and, once it exists, PM's Rust side must both agree with.
+// PM SERVES THE MAP, AND NOT YET THE PEOPLE. `map.*` and `ui.openMapData` came with mod API 1.2, where
+// `areas` is always empty, `streamMaxZoom` always 14, and what `ui.openMapData` is asked to open on is
+// checked and not used yet. `people.*` and `ui.openPerson` come with 1.3, and until then they answer
+// MOD-1001 in a real PM. A mod is built and tested on `fakeMapData.ts`, which stands in for all of it,
+// and `tests/map-data-fixtures.json` holds the examples that the readers here and PM's Rust side
+// (`src-tauri/src/mods/api/map_calls.rs`) must both agree with.
 //
 // PM fetches, stores and decides; the mod draws. A mod never names a website: it asks for a square of
 // the map by three whole numbers. The readers throw on anything but the shape written here, so a PM
@@ -173,8 +174,7 @@ export interface MapHostEvent {
   payload: unknown;
 }
 
-/** The part of PM a map uses. `fakeMapData.ts` is one today; the SDK's own host (src/kit/host.ts)
- *  becomes one when it gains `mapTile`, with the call it is for. */
+/** The part of PM a map uses. The SDK's own host (src/kit/host.ts) is one, and so is `fakeMapData.ts`. */
 export interface MapHost {
   call: ModHost["call"];
   /** `map.tile` has a method of its own because its answer is binary. */

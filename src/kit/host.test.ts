@@ -47,6 +47,7 @@ import {
   type ModHost,
   type WindowLike,
 } from "./host";
+import { MapAnswerError, type TileAddress } from "./mapData";
 
 const value = (v: unknown): BackendReply => ({ kind: "value", value: v });
 const echo: Handler = (method, args) => value({ method, args });
@@ -808,6 +809,53 @@ describe("the vectors answer", () => {
       vectors: new Float32Array(0),
     });
     expect(got.count).toBe(0);
+  });
+});
+
+describe("a square of the map", () => {
+  const bytes = [0x1a, 0x03, 0x78, 0x02, 0x07];
+  const answering =
+    (reply: BackendReply, seen: unknown[] = []): Handler =>
+    (method, args) => {
+      seen.push({ method, args });
+      return reply;
+    };
+
+  it("arrives as a buffer the frame owns, asked for by its three numbers and nothing else", async () => {
+    const seen: unknown[] = [];
+    const data = new Uint8Array(bytes).buffer;
+    const { pm, host } = await connected(answering({ kind: "square", data }, seen));
+    const asked = host.mapTile({ z: 3, x: 1, y: 2, person: 7 } as TileAddress);
+    await pm.settle();
+    const got = await asked;
+    expect(got.status).toBe("ok");
+    if (got.status !== "ok") return;
+    expect(Array.from(new Uint8Array(got.data))).toEqual(bytes);
+    expect(seen).toEqual([{ method: "map.tile", args: { z: 3, x: 1, y: 2 } }]);
+    // PM's page keeps no copy: the buffer it read moved here.
+    expect(data.byteLength).toBe(0);
+  });
+
+  it("is a word when there is none", async () => {
+    for (const status of ["empty", "unavailable"]) {
+      const { pm, host } = await connected(answering(value({ status })));
+      const asked = host.mapTile({ z: 0, x: 0, y: 0 });
+      await pm.settle();
+      expect(await asked).toEqual({ status });
+    }
+  });
+
+  it("is refused when it is not an answer PM would give, and PM's own refusal passes through", async () => {
+    const odd = await connected(answering(value({ status: "ok" })));
+    const unread = odd.host.mapTile({ z: 0, x: 0, y: 0 }).catch((e: unknown) => e);
+    await odd.pm.settle();
+    expect(await unread).toBeInstanceOf(MapAnswerError);
+
+    const error = { code: MOD_ERRORS.networkUnavailable, message: "PM couldn't fetch this." };
+    const off = await connected(answering({ kind: "error", error }));
+    const refused = off.host.mapTile({ z: 0, x: 0, y: 0 }).catch((e: unknown) => e);
+    await off.pm.settle();
+    expect(await refused).toMatchObject({ code: MOD_ERRORS.networkUnavailable });
   });
 });
 

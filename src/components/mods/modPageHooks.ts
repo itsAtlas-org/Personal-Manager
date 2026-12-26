@@ -53,6 +53,11 @@ export interface ModPageHooks {
    *  open (one at a time): the frame is then told it is asking too fast. The provider (the app's
    *  root, beside the reader) draws it; the call does not wait for the editor to close. */
   openTaskEditor?: (from: ModSource, request: TaskEditorRequest) => boolean;
+  /** Open PM's own "Map data" window for `from`, or leave it open. Returns false while another of PM's
+   *  dialogs is open, and for a while after the person closed the window this mod had opened: the frame
+   *  is then told it is asking too fast. What `ui.openMapData` was asked to open it on is not passed
+   *  yet: there is one section, and it is the same wherever the map is. */
+  openMapData?: (from: ModSource) => boolean;
   /** Take the person to where the document engine is set up (the Documents tab). The frame offers it
    *  as "Set it up" after a call answered `MOD-5007`; PM provisions nothing for a mod. */
   openEngineSetup?: () => void;

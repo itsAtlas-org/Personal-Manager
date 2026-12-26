@@ -645,6 +645,82 @@ describe("ModFrame", () => {
     expect(answer.result.ids.buffer.byteLength).toBe(16 + 2 * 8 + 2 * 3 * 4);
   });
 
+  it("moves a square of the map to the frame, with the word that says it is one", async () => {
+    // The layout map_calls.rs documents: 2, the length, two reserved, then the square.
+    const buffer = new ArrayBuffer(16 + 5);
+    new DataView(buffer).setUint32(0, 2, true);
+    new DataView(buffer).setUint32(4, 5, true);
+    new Uint8Array(buffer).set([0x1a, 0x03, 0x78, 0x02, 0x07], 16);
+    modCall.mockResolvedValue(buffer);
+    const transferred: unknown[] = [];
+    const post = MessagePort.prototype.postMessage;
+    const spy = vi.spyOn(MessagePort.prototype, "postMessage").mockImplementation(function (
+      this: MessagePort,
+      message: unknown,
+      transfer?: StructuredSerializeOptions,
+    ) {
+      if (Array.isArray(transfer)) transferred.push(...(transfer as unknown[]));
+      post.call(this, message, transfer);
+    });
+    mount();
+    const { port } = connect(await theFrame());
+    const answer = (await ask(port, { id: 4, method: "map.tile", args: { z: 1, x: 0, y: 1 } })) as {
+      ok: boolean;
+      result: { status: string; data: ArrayBuffer };
+    };
+    spy.mockRestore();
+    expect(answer.ok).toBe(true);
+    expect(answer.result.status).toBe("ok");
+    expect(Array.from(new Uint8Array(answer.result.data))).toEqual([0x1a, 0x03, 0x78, 0x02, 0x07]);
+    // Moved, not copied: the one buffer PM lifted the square into has left the page.
+    expect(transferred).toHaveLength(1);
+    expect((transferred[0] as ArrayBuffer).byteLength).toBe(0);
+  });
+
+  describe("ui.openMapData", () => {
+    beforeEach(() => {
+      modCall.mockResolvedValue({ kind: "page", action: "ui.openMapData", args: null });
+    });
+
+    it("opens PM's Map data window, and answers at once with opened", async () => {
+      const openMapData = vi.fn(() => true);
+      render(
+        <ModPageHooksContext.Provider value={{ openMapData }}>
+          <ModFrame modId="acme.tool" name="Acme Tool" tier="second" />
+        </ModPageHooksContext.Provider>,
+      );
+      const { port } = connect(await theFrame());
+      expect(await ask(port, { id: 1, method: "ui.openMapData", args: {} })).toEqual({
+        id: 1,
+        ok: true,
+        result: { opened: true },
+      });
+      expect(openMapData).toHaveBeenCalledTimes(1);
+      expect(openMapData).toHaveBeenCalledWith(expect.objectContaining({ modId: "acme.tool" }));
+      // One PM won't open now is refused as asking too fast, and never said to be open.
+      openMapData.mockReturnValue(false);
+      expect(await ask(port, { id: 2, method: "ui.openMapData", args: {} })).toEqual({
+        id: 2,
+        ok: false,
+        error: {
+          code: MOD_ERRORS.rateLimited,
+          message:
+            "PM can't open the Map data window now: it was just closed, or something else is open.",
+        },
+      });
+    });
+
+    it("never says it opened where there is no window to open", async () => {
+      mount();
+      const { port } = connect(await theFrame());
+      expect(await ask(port, { id: 1, method: "ui.openMapData", args: {} })).toEqual({
+        id: 1,
+        ok: false,
+        error: { code: MOD_ERRORS.internal, message: INTERNAL_MESSAGE },
+      });
+    });
+  });
+
   it("answers a malformed binary reply as PM's own failure, never as vectors", async () => {
     const truncated = new ArrayBuffer(20);
     new DataView(truncated).setUint32(0, 1, true);

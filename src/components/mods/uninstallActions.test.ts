@@ -10,12 +10,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentModActions, resetModActions, runModAction } from "../../lib/modActions";
 import type { ModUninstalled, NotesPlan } from "../../lib/modsTypes";
-import { REMOVE_ALL_KEY, removeAllMods, removeAllNote, uninstallAction } from "./uninstallActions";
+import {
+  REMOVE_ALL_KEY,
+  removeAllMods,
+  removeAllNote,
+  uninstallAction,
+  type RemoveAllResult,
+} from "./uninstallActions";
 
-const uninstallMod = vi.fn<(id: string, also: boolean) => Promise<ModUninstalled>>();
+const uninstallMod = vi.fn<(id: string, also: boolean, map: boolean) => Promise<ModUninstalled>>();
 const uninstallNotesPlan = vi.fn<(id: string) => Promise<NotesPlan | null>>();
 vi.mock("../../lib/ipc", () => ({
-  uninstallMod: (id: string, also: boolean) => uninstallMod(id, also),
+  uninstallMod: (id: string, also: boolean, map: boolean) => uninstallMod(id, also, map),
   uninstallNotesPlan: (id: string) => uninstallNotesPlan(id),
 }));
 
@@ -23,6 +29,7 @@ const gone = (id: string, extra: Partial<ModUninstalled> = {}): ModUninstalled =
   id,
   filesRemoved: true,
   giftsDeleted: null,
+  mapDeleted: null,
   prune: { tab: `mod:${id}`, foldPrefix: `mods.mod.${id}` },
   ...extra,
 });
@@ -44,7 +51,8 @@ describe("uninstalling one mod", () => {
     uninstallMod.mockResolvedValue(gone("acme.tool"));
     const r = await uninstallAction("acme.tool", "Acme Tool", true);
     expect(r.ok).toBe(true);
-    expect(uninstallMod).toHaveBeenCalledWith("acme.tool", true);
+    // The map is asked about on its own: nobody ticked it here.
+    expect(uninstallMod).toHaveBeenCalledWith("acme.tool", true, false);
     expect(localStorage.getItem("pm.fold.mods.mod.acme.tool")).toBeNull();
     expect(notes()).toEqual(["info: “Acme Tool” was uninstalled."]);
   });
@@ -87,19 +95,20 @@ describe("uninstalling one mod", () => {
 });
 
 describe("the sentence after Remove all", () => {
+  const none: RemoveAllResult = { removed: [], filesLeft: [], mapLeft: false, failed: [] };
+
   it("counts the mods, and is not a warning when all went cleanly", () => {
-    expect(removeAllNote({ removed: ["A"], filesLeft: [], failed: [] })).toEqual({
+    expect(removeAllNote({ ...none, removed: ["A"] })).toEqual({
       warning: false,
       text: "Removed 1 mod.",
     });
-    expect(removeAllNote({ removed: ["A", "B"], filesLeft: [], failed: [] }).text).toBe(
-      "Removed 2 mods.",
-    );
+    expect(removeAllNote({ ...none, removed: ["A", "B"] }).text).toBe("Removed 2 mods.");
   });
 
   it("names a mod that stayed and why, and files left behind, and warns", () => {
     expect(
       removeAllNote({
+        ...none,
         removed: ["A"],
         filesLeft: ["A"],
         failed: [{ name: "B", error: "It is busy." }],
@@ -111,10 +120,16 @@ describe("the sentence after Remove all", () => {
   });
 
   it("says so when there was nothing to remove", () => {
-    expect(removeAllNote({ removed: [], filesLeft: [], failed: [] })).toEqual({
+    expect(removeAllNote(none)).toEqual({
       warning: false,
       text: "There were no mods to remove.",
     });
+  });
+
+  it("warns when some of the map is still here", () => {
+    const note = removeAllNote({ ...none, removed: ["A"], mapLeft: true });
+    expect(note.warning).toBe(true);
+    expect(note.text).toContain("couldn't delete all it kept of it");
   });
 });
 
@@ -126,6 +141,19 @@ describe("Remove all", () => {
       { id: "acme.b", name: "B" },
     ]);
     expect(uninstallMod.mock.calls.map((c) => c[1])).toEqual([false, false]);
+  });
+
+  it("ends the map with them, and says so when some of it couldn't go", async () => {
+    uninstallMod.mockImplementation(async (id) =>
+      gone(id, id === "atlas.world-map" ? { mapDeleted: false } : {}),
+    );
+    const r = await removeAllMods([
+      { id: "acme.a", name: "A" },
+      { id: "atlas.world-map", name: "World Map" },
+    ]);
+    expect(uninstallMod.mock.calls.map((c) => c[2])).toEqual([true, true]);
+    expect(r.ok && r.value.mapLeft).toBe(true);
+    expect(notes()[0]).toMatch(/^warning: .*couldn't delete all it kept of it/);
   });
 
   it("reports a mod that was busy with something else, and removes the rest", async () => {
@@ -144,6 +172,7 @@ describe("Remove all", () => {
     expect(r.ok && r.value).toEqual({
       removed: ["B"],
       filesLeft: [],
+      mapLeft: false,
       failed: [{ name: "A", error: "It was busy with something else. Try again in a moment." }],
     });
     expect(uninstallMod).toHaveBeenCalledTimes(1);

@@ -146,6 +146,7 @@ import type {
   LocalRecommendations,
   LocalRescanCadence,
   LocalServedModel,
+  MapDataInfo,
   LocalTestResult,
   LocalTestSnapshot,
   PowerScope,
@@ -2674,6 +2675,16 @@ export const changeOpenAnywhereKey = () => invoke<void>("change_open_anywhere_ke
  *  lock screen: what is taken is gone. */
 export const takeOpenRequest = () => invoke<string | null>("take_open_request");
 
+/** The map PM can show (#1269): whether it streams, and what is kept of it on this computer. */
+export const getMapData = () => invoke<MapDataInfo>("get_map_data");
+
+/** Turn streaming the map on or off. A refusal to turn it off means only that it couldn't be saved: it is
+ *  off, so ask `getMapData` again. */
+export const setMapStreaming = (on: boolean) => invoke<MapDataInfo>("set_map_streaming", { on });
+
+/** Delete the parts of the map PM kept on this computer. */
+export const clearMapData = () => invoke<MapDataInfo>("clear_map_data");
+
 /** Subscribe to `open-anywhere://pending`: something is waiting for {@link takeOpenRequest}. */
 export const onOpenRequested = (handler: () => void): Promise<UnlistenFn> =>
   listen("open-anywhere://pending", () => handler());
@@ -3369,10 +3380,12 @@ export const repairMod = (modId: string) => invoke<Repaired>("repair_mod", { mod
 export const uninstallPreview = (modId: string) =>
   invoke<UninstallPreview>("uninstall_preview", { modId });
 
-/** Uninstall, deleting what the mod made only with `alsoDeleteGifts`. Show the preview first: the mod's
- *  private storage goes with it. The answer says what to prune from `localStorage` (`prune`). */
-export const uninstallMod = (modId: string, alsoDeleteGifts: boolean) =>
-  invoke<ModUninstalled>("uninstall_mod", { modId, alsoDeleteGifts });
+/** Uninstall, deleting what the mod made only with `alsoDeleteGifts`. `alsoDeleteMap` lets go of what PM
+ *  kept of the map and stops streaming it, when this is the last mod that draws one. Show the preview
+ *  first: the mod's private storage goes with it. The answer says what to prune from `localStorage`
+ *  (`prune`). */
+export const uninstallMod = (modId: string, alsoDeleteGifts: boolean, alsoDeleteMap: boolean) =>
+  invoke<ModUninstalled>("uninstall_mod", { modId, alsoDeleteGifts, alsoDeleteMap });
 
 /** The Pinboard's notes as the uninstall dialog would keep them (null for any other mod). */
 export const uninstallNotesPlan = (modId: string) =>

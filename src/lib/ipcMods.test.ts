@@ -88,9 +88,9 @@ const CALLS: [string, () => Promise<unknown>, string, Record<string, unknown> | 
   ],
   [
     "uninstallMod",
-    () => ipc.uninstallMod("atlas.map", true),
+    () => ipc.uninstallMod("atlas.map", true, false),
     "uninstall_mod",
-    { modId: "atlas.map", alsoDeleteGifts: true },
+    { modId: "atlas.map", alsoDeleteGifts: true, alsoDeleteMap: false },
   ],
   [
     "uninstallNotesPlan",

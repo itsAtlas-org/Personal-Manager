@@ -17,8 +17,8 @@ the model API calls that power chat — to your cloud AI provider, or to a local
 run (one on this machine sends nothing off it; a remote or LAN one receives the chats you route to
 it) — a launch-time update check, a fetch of PM's signed mod safety list, a one-time first-run download of PM's local models, and — only if
 you set them up — a calendar fetch (plus the event changes you make, if you turn on editing for a
-Google account), a read-only sync of any cloud accounts you connect, and encrypted backups to your
-own cloud.
+Google account), the parts of a map you look at, if you turn on streaming, a read-only sync of any
+cloud accounts you connect, and encrypted backups to your own cloud.
 
 This repo is the **application code**. Your personal data is never committed — it lives
 in a separate, machine-local data directory (see [Where your data lives](#where-your-data-lives)).
@@ -324,7 +324,8 @@ a generic `PM-mods/1` user agent and which PM accepts only if they carry the pro
 and Python dependencies (your local model runner, if you use one, fetches model weights itself —
 PM does not); and — only if you turn them on — a calendar fetch (plus the event changes you make,
 if you turn on editing for a Google account), a read of the contacts of a Google account you link
-for People (plus the changes you make in PM, if you turn on sending them for that account), a
+for People (plus the changes you make in PM, if you turn on sending them for that account), the parts
+of a map you look at in one of PM's own mods (from OpenFreeMap, if you turn on streaming), a
 read-only sync of the cloud accounts you connect
 (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
 chosen cloud (Proton Drive or Google Drive). Nothing else leaves the machine from PM itself: it

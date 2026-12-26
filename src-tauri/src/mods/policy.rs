@@ -16,9 +16,10 @@ use super::package::{self, ApiRange, Manifest, Publisher};
 use super::store;
 
 /// The mod API this PM serves, `(major, minor)` (spec §1.5, "API versioning"). Separate from PM's
-/// own version; its public name is 1.1. An additive change bumps the minor, a breaking one the major.
-/// 1.1 added `reduceMotion` to the theme.
-pub const MOD_API_VERSION: (u16, u16) = (1, 1);
+/// own version; its public name is 1.2. An additive change bumps the minor, a breaking one the major.
+/// 1.1 added `reduceMotion` to the theme, 1.2 the map (`map.status`, `map.tile`, `ui.openMapData` and
+/// `map.changed`).
+pub const MOD_API_VERSION: (u16, u16) = (1, 2);
 /// The oldest API major still served: the deprecation window's far end. A mod built only for an
 /// older major is parked ("needs an update").
 pub const MOD_API_OLDEST_MAJOR: u16 = 1;
@@ -577,12 +578,13 @@ mod tests {
         assert_eq!(api_fit(range((1, 0), (1, 9)), host, 2), ApiFit::Retired);
         assert!(ApiFit::Fits.runs() && ApiFit::OlderMajor.runs());
         assert!(!ApiFit::NeedsNewerPm.runs() && !ApiFit::Retired.runs());
-        // Today's PM: 1.1 serves 1.0 and 1.1, and refuses 1.2.
+        // Today's PM: 1.2 serves 1.0 to 1.2, and refuses 1.3.
         let today =
             |min, target| api_fit(range(min, target), MOD_API_VERSION, MOD_API_OLDEST_MAJOR);
         assert_eq!(today((1, 0), (1, 0)), ApiFit::Fits);
         assert_eq!(today((1, 1), (1, 1)), ApiFit::Fits);
-        assert_eq!(today((1, 2), (1, 2)), ApiFit::NeedsNewerPm);
+        assert_eq!(today((1, 2), (1, 2)), ApiFit::Fits);
+        assert_eq!(today((1, 3), (1, 3)), ApiFit::NeedsNewerPm);
         assert_eq!(today((0, 9), (0, 9)), ApiFit::Retired);
     }
 

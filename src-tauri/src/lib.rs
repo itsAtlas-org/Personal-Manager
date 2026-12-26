@@ -137,6 +137,8 @@ mod location;
 mod locations;
 mod lock_session;
 mod made_by;
+// The map PM can show (World Map, #1269): streamed a square at a time once the person turns it on.
+mod map_data;
 // `PM --mcp`: the pipe a connected app's MCP client talks through. Answered by `main` before `run()`.
 mod mcp_shim;
 pub use mcp_shim::run_mcp_shim;
@@ -2038,6 +2040,9 @@ pub fn run() {
             // landing notes: `mods::api::events::Note`).
             app.manage(mods::api::events::Hub::default());
             mods::api::events::install_notes(handle.clone());
+            // The map a mod may draw: this computer's streaming switch, and the only way out to the
+            // map's site. Nothing is asked of it unless the person has turned streaming on.
+            app.manage(map_data::Map::new(paths::data_dir(handle)?));
             // The consent screens waiting for their answer (`mods::tab::stage`).
             app.manage(mods::tab::stage::Stage::default());
             // The reload-on-change watcher for developer test folders (no thread until one loads)
@@ -2046,6 +2051,8 @@ pub fn run() {
             app.manage(mods::folder_watch::FolderWatch::default());
             app.manage(mods::watchdog::Watchdog::default());
             mods::watchdog::spawn(handle.clone());
+            // Lets go of the parts of the map that are a month old, a few times a day.
+            map_data::spawn_tidier(handle.clone());
             // Whether the page holds text a quit would lose (`unsaved`), known before the page is.
             app.manage(unsaved::UnsavedText::default());
             mods::build_main_window(handle)?;
@@ -2879,6 +2886,9 @@ pub fn run() {
             commands::set_open_anywhere,
             commands::change_open_anywhere_key,
             commands::take_open_request,
+            commands::get_map_data,
+            commands::set_map_streaming,
+            commands::clear_map_data,
             commands::show_in_main_window,
             commands::destroy_calendar_window,
             commands::get_daily_briefing,

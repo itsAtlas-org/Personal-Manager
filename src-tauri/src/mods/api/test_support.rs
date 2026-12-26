@@ -17,6 +17,7 @@ use super::events::Hub;
 use super::{Calls, Host, Point};
 use crate::llm_gateway::{CallMeta, CloudArm, LlmOutcome, LocalArm, Provider, RoutePlan};
 use crate::local_slot::EndpointClass;
+use crate::map_data::MapData;
 use crate::mods::engine::Platform;
 use crate::mods::ids::ModId;
 use crate::mods::netfetch::fake::ScriptedHops;
@@ -187,6 +188,8 @@ pub struct Parts {
     pub locked: AtomicBool,
     /// The network, scripted: what `net.fetch` resolves and sends through.
     pub hops: ScriptedHops,
+    /// The map, streaming off, over a scripted network of its own and this host's folder.
+    pub map: MapData<ScriptedHops>,
     /// The model, scripted: what `ai.complete` resolves, prices and calls.
     pub model: FakeModel,
     /// What the writes left for after their guard (`Host::settle`), in order.
@@ -259,6 +262,7 @@ impl TestHost {
                 sealed: AtomicBool::new(true),
                 locked: AtomicBool::new(false),
                 hops: ScriptedHops::new(),
+                map: MapData::over(ScriptedHops::new(), dir.path().to_path_buf()),
                 model: FakeModel::default(),
                 settled: Mutex::new(Vec::new()),
                 engine: AtomicBool::new(false),
@@ -430,6 +434,12 @@ impl Host for TestHost {
 
     fn hops(&self) -> &ScriptedHops {
         &self.0.hops
+    }
+
+    type MapNet = ScriptedHops;
+
+    fn map(&self) -> &MapData<ScriptedHops> {
+        &self.0.map
     }
 
     type Model = FakeModel;
