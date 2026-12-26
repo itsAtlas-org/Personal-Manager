@@ -38,6 +38,7 @@ use crate::local_slot::{
 use crate::openai_compat::{self, LocalFailKind, LocalFailure};
 use crate::openrouter::{self, ChatMessage, Completion};
 use crate::power::{Consent, DirectConsent, PowerScope, PowerSettings, PowerSnapshot, PowerState};
+use crate::reply_shape::ReplyShape;
 use crate::secret::Secret;
 use crate::settings::{
     BACKGROUND_AUTO_SWITCH_KEY, BACKGROUND_MODELS_KEY, CHAT_AUTO_SWITCH_KEY, CHAT_MODELS_KEY,
@@ -1818,20 +1819,25 @@ fn local_chat_ready(app: &AppHandle, role: Role) -> bool {
 
 /// Run a non-streaming completion through the resolved route, returning the completion plus how it
 /// was served. Background consumers (summaries, titles, proposals) call this.
+///
+/// `shape` is the JSON the prompt asks for, or `None` where it asks for prose. Only the local arm is
+/// handed it, and only a recent Ollama is sent it (`openai_compat::post_chat`): a cloud request is the
+/// same with or without one. So the prompt still has to ask, and the parser still can't trust the reply.
 pub async fn complete(
     app: &AppHandle,
     plan: &Plan,
     messages: &[ChatMessage],
     cache_prefix: bool,
+    shape: Option<&ReplyShape>,
 ) -> Result<LlmOutcome> {
     match plan {
-        Plan::Route(plan) => complete_capped(app, plan, messages, cache_prefix, None).await,
+        Plan::Route(plan) => complete_capped(app, plan, messages, cache_prefix, None, shape).await,
         Plan::Ladder(ladder) => {
             // A list with a local row exists only because Local AI was on when it was resolved.
             if plan.needs_local_ai() {
                 local_ai_gate(&app.state::<AppState>().local_ai)?;
             }
-            complete_ladder(app, ladder, messages, cache_prefix, None).await
+            complete_ladder(app, ladder, messages, cache_prefix, None, shape).await
         }
     }
 }
@@ -1840,13 +1846,15 @@ pub async fn complete(
 /// the local arm and each cloud fallback alike, when `Some`. `None` is `complete` exactly (no
 /// request body changes: the other callers' bodies are held byte for byte by tests in
 /// `openrouter.rs` and `openai_compat.rs`); only a mod's `ai.complete` bounds an answer, because
-/// the worst-case price PM books for it is a bound only if the answer is.
+/// the worst-case price PM books for it is a bound only if the answer is. `shape` goes to the local
+/// arm and to nothing else.
 pub async fn complete_capped(
     app: &AppHandle,
     plan: &RoutePlan,
     messages: &[ChatMessage],
     cache_prefix: bool,
     max_tokens: Option<u32>,
+    shape: Option<&ReplyShape>,
 ) -> Result<LlmOutcome> {
     if plan.needs_local_ai() {
         local_ai_gate(&app.state::<AppState>().local_ai)?;
@@ -1861,10 +1869,11 @@ pub async fn complete_capped(
             })
         }
         RoutePlan::LocalOnly(local) => {
-            run_local_complete(app, local, messages, CloudTail::None, max_tokens).await
+            run_local_complete(app, local, messages, CloudTail::None, max_tokens, shape).await
         }
         RoutePlan::LocalThenCloud { local, cloud } => {
-            run_local_complete(app, local, messages, CloudTail::One(cloud), max_tokens).await
+            let tail = CloudTail::One(cloud);
+            run_local_complete(app, local, messages, tail, max_tokens, shape).await
         }
         // Straight to the cloud arm with the caller's own `cache_prefix`, NOT through `cloud_complete`,
         // which hard-codes `false`: the review and retag batches ask for the cached prefix and a
@@ -1912,6 +1921,7 @@ async fn run_local_complete(
     messages: &[ChatMessage],
     tail: CloudTail<'_>,
     max_tokens: Option<u32>,
+    shape: Option<&ReplyShape>,
 ) -> Result<LlmOutcome> {
     let state = app.state::<AppState>();
     let rt = &state.local_ai;
@@ -1936,7 +1946,17 @@ async fn run_local_complete(
         local,
         messages,
         tail,
-        || openai_compat::complete(&local.base_url, &local.model, token, messages, max_tokens),
+        || {
+            openai_compat::complete(
+                &local.base_url,
+                &local.model,
+                token,
+                messages,
+                max_tokens,
+                shape,
+            )
+        },
+        // Without the shape: no cloud request has one.
         |reason| {
             tail_complete(
                 app,
@@ -3102,7 +3122,8 @@ async fn attempt_complete_cloud(
 
 /// ONE request on a rung of a list walked from its first row: a cloud row as above, a Local row
 /// once on its own (all its gates and retries intact, no cloud behind it). `after` is the rows below
-/// it, which decide what a job chat pushed aside does. `max_tokens` reaches every rung.
+/// it, which decide what a job chat pushed aside does. `max_tokens` reaches every rung, `shape` the
+/// Local one.
 async fn attempt_complete(
     app: &AppHandle,
     rung: &Rung,
@@ -3110,13 +3131,14 @@ async fn attempt_complete(
     messages: &[ChatMessage],
     cache_prefix: bool,
     max_tokens: Option<u32>,
+    shape: Option<&ReplyShape>,
 ) -> std::result::Result<LlmOutcome, RungFailure> {
     match rung {
         Rung::Local(local) => {
             let state = app.state::<AppState>();
             let stay = AtomicBool::new(false);
             let tail = CloudTail::Walk { after, stay: &stay };
-            let ran = run_local_complete(app, local, messages, tail, max_tokens).await;
+            let ran = run_local_complete(app, local, messages, tail, max_tokens, shape).await;
             ran.map_err(|e| local_row_failure(e, &stay, state.local_ai.local_ai_on()))
         }
         other => attempt_complete_cloud(other, messages, cache_prefix, max_tokens).await,
@@ -3233,13 +3255,14 @@ async fn tail_complete(
 /// [`complete`] for a person's list. A Local head keeps every gate and retry of the local arm and
 /// falls to the rest of the list where it fell to one cloud arm; any other list is walked from its
 /// first rung, and a Local row that is not the head is tried once, on its own, when the rows before
-/// it walked or were passed over. `max_tokens` reaches every rung.
+/// it walked or were passed over. `max_tokens` reaches every rung, `shape` a Local one only.
 pub(crate) async fn complete_ladder(
     app: &AppHandle,
     ladder: &Ladder,
     messages: &[ChatMessage],
     cache_prefix: bool,
     max_tokens: Option<u32>,
+    shape: Option<&ReplyShape>,
 ) -> Result<LlmOutcome> {
     if let Some(Rung::Local(local)) = ladder.rungs.first() {
         return run_local_complete(
@@ -3248,12 +3271,13 @@ pub(crate) async fn complete_ladder(
             messages,
             CloudTail::Ladder(&ladder.rungs[1..], local_is_elsewhere(local)),
             max_tokens,
+            shape,
         )
         .await;
     }
     walk_complete(app, &ladder.rungs, messages, Start::default(), |i, rung| {
         let after = &ladder.rungs[i + 1..];
-        attempt_complete(app, rung, after, messages, cache_prefix, max_tokens)
+        attempt_complete(app, rung, after, messages, cache_prefix, max_tokens, shape)
     })
     .await
 }
@@ -3895,12 +3919,12 @@ mod tests {
             .and_then(|rest| rest.split("pub async fn complete_capped(").next())
             .expect("complete is followed by complete_capped");
         assert!(
-            plain.contains("complete_capped(app, plan, messages, cache_prefix, None)"),
+            plain.contains("complete_capped(app, plan, messages, cache_prefix, None, shape)"),
             "{plain}"
         );
         // A person's list is no different: `complete` hands its ladder no bound either.
         assert!(
-            plain.contains("complete_ladder(app, ladder, messages, cache_prefix, None)"),
+            plain.contains("complete_ladder(app, ladder, messages, cache_prefix, None, shape)"),
             "{plain}"
         );
         // The stream, whichever shape it runs, names no bound anywhere: not in `stream_chat`, and
@@ -3997,6 +4021,67 @@ mod tests {
             for site in found {
                 assert!(site.contains("max_tokens"), "{needle}: {site}");
             }
+        }
+    }
+
+    /// A reply's shape is for the local arm (#787). Every way into it carries the shape, and nothing
+    /// that leads to a cloud request can: the cloud functions have no place for one, so a cloud
+    /// request is byte for byte the same with a shape as without (each provider's body is held by its
+    /// own tests).
+    #[test]
+    fn a_shape_reaches_every_local_leg_and_no_cloud_one() {
+        let src = include_str!("llm_gateway.rs");
+        let live = src.split("#[cfg(test)]\nmod tests {").next().unwrap();
+        // Calls, from the name to the `.await`, and the definition, from the name to its body.
+        let sites = |needle: &str| -> Vec<&str> {
+            live.match_indices(needle)
+                .map(|(at, _)| {
+                    let end = if live[..at].ends_with("fn ") {
+                        "{\n"
+                    } else {
+                        ".await"
+                    };
+                    live[at..].split(end).next().unwrap()
+                })
+                .collect()
+        };
+        for (needle, count) in [
+            ("run_local_complete(app", 3),
+            ("run_local_complete(\n", 2),
+            ("openai_compat::complete(", 1),
+            ("attempt_complete(app", 1),
+            ("complete_ladder(app", 1),
+        ] {
+            let found = sites(needle);
+            assert_eq!(found.len(), count, "{needle}");
+            for site in found {
+                assert!(site.contains("shape"), "{needle}: {site}");
+            }
+        }
+        for needle in [
+            "cloud_complete(",
+            "cloud_complete_via(",
+            "tail_complete(",
+            "attempt_complete_cloud(",
+            "openrouter::complete(",
+            "openai_direct::complete(",
+            "gemini_direct::complete(",
+            "anthropic_direct::complete(",
+        ] {
+            let found = sites(needle);
+            assert!(!found.is_empty(), "{needle}");
+            for site in found {
+                assert!(!site.contains("shape"), "{needle}: {site}");
+            }
+        }
+        for (file, cloud) in [
+            ("openrouter.rs", include_str!("openrouter.rs")),
+            ("cloud_openai.rs", include_str!("cloud_openai.rs")),
+            ("openai_direct.rs", include_str!("openai_direct.rs")),
+            ("gemini_direct.rs", include_str!("gemini_direct.rs")),
+            ("anthropic_direct.rs", include_str!("anthropic_direct.rs")),
+        ] {
+            assert!(!cloud.contains("ReplyShape"), "{file}");
         }
     }
 

@@ -294,10 +294,11 @@ export function AiModelsSettings({
       const n = await importAiMemory(memoryText);
       setImportResult(
         n === 0
-          ? "No new preferences found — anything importable was already saved."
+          ? "PM found no new preferences in this text. It stays here, so you can change it or try again."
           : `${n} preference${n === 1 ? "" : "s"} imported. Review and keep them in Teach.`,
       );
-      setMemoryText("");
+      // None found is either nothing new or a model that missed them, and PM can't tell which.
+      if (n > 0) setMemoryText("");
     } catch (e) {
       setImportError(String(e));
     } finally {

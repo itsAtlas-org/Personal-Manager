@@ -20,7 +20,9 @@ const {
   routeStatus,
   getSettings,
   setBackgroundCloud,
+  importAiMemory,
 } = vi.hoisted(() => ({
+  importAiMemory: vi.fn(),
   getSettings: vi.fn(),
   setBackgroundCloud: vi.fn(),
   costSummary: vi.fn(),
@@ -49,6 +51,7 @@ const SETTINGS = {
 vi.mock("../../lib/ipc", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   costSummary: () => costSummary(),
+  importAiMemory: (text: string) => importAiMemory(text),
   hasOpenRouterKey: () => Promise.resolve(false),
   hasOpenRouterBackgroundKey: () => Promise.resolve(false),
   getSettings: () => getSettings(),
@@ -564,6 +567,31 @@ describe("the cloud for background work a chat interrupts (#787)", () => {
       expect(screen.queryByRole("switch", { name: NAME })).toBeNull();
       cleanup();
     }
+  });
+});
+
+describe("importing AI memory", () => {
+  async function importing(found: number) {
+    importAiMemory.mockResolvedValue(found);
+    render(<AiModelsSettings />);
+    const box = (await screen.findByLabelText("Import AI memory")) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "- answers in short sentences" } });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(importAiMemory).toHaveBeenCalledTimes(1));
+    return box;
+  }
+
+  // A model that missed everything answers the same as one with nothing new to find.
+  it("keeps the pasted text when nothing was found", async () => {
+    const box = await importing(0);
+    await screen.findAllByText(/found no new preferences/);
+    expect(box.value).toBe("- answers in short sentences");
+  });
+
+  it("clears it once something was imported", async () => {
+    const box = await importing(2);
+    await screen.findAllByText(/2 preferences imported/);
+    expect(box.value).toBe("");
   });
 });
 

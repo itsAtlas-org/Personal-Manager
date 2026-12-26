@@ -516,8 +516,9 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
     };
 
     let messages = flags::render_route_request(&text, &candidates, &project_names);
+    let shape = flags::route_shape();
     let llm_gateway::LlmOutcome { completion, meta } =
-        llm_gateway::complete(&app, &plan, &messages, false).await?;
+        llm_gateway::complete(&app, &plan, &messages, false, Some(&shape)).await?;
     {
         let state = app.state::<AppState>();
         let conn = state.conn()?;

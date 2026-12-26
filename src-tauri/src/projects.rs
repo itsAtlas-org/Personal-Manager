@@ -24,6 +24,7 @@
 
 use rusqlite::{named_params, params, Connection};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::collections::{HashMap, HashSet};
 
 use crate::calendar::{self, CalendarMatch};
@@ -31,6 +32,7 @@ use crate::error::Result;
 use crate::event_projects::{self, Links};
 use crate::milestones::{self, GoverningMilestone, Milestone};
 use crate::openrouter::{self, ChatMessage};
+use crate::reply_shape::{object, ReplyShape};
 
 /// A deadline this many days out (or sooner) reads as "Due soon".
 const DUE_SOON_DAYS: f64 = 7.0;
@@ -985,7 +987,7 @@ pub async fn propose(
     )>,
 ) {
     let messages = build_messages(project, samples, other_projects);
-    match crate::llm_gateway::complete(app, plan, &messages, false).await {
+    match crate::llm_gateway::complete(app, plan, &messages, false, Some(&reply_shape())).await {
         Ok(crate::llm_gateway::LlmOutcome {
             completion: c,
             meta,
@@ -1064,6 +1066,23 @@ fn build_messages(
              string}.",
         ),
     ]
+}
+
+/// The reply [`build_messages`] asks for. The deadline is any text: [`parse_proposal`] passes on what
+/// it is given, for the person to confirm.
+fn reply_shape() -> ReplyShape {
+    ReplyShape {
+        name: "triage",
+        schema: object(&[
+            (
+                "size",
+                json!({ "enum": ["quick", "standard", "large", null] }),
+            ),
+            ("blocked_by", json!({ "type": ["string", "null"] })),
+            ("deadline", json!({ "type": ["string", "null"] })),
+            ("reasoning", json!({ "type": "string" })),
+        ]),
+    }
 }
 
 /// Parse the model reply into a `ProjectProposal`, tolerating fences/prose by
@@ -1592,6 +1611,21 @@ mod tests {
         let self_blocked =
             "{\"size\":null,\"blocked_by\":\"Self\",\"deadline\":null,\"reasoning\":\"\"}";
         assert_eq!(parse_proposal(self_blocked, "Self").blocked_by, None);
+    }
+
+    /// The shape a local model is held to is the one the prompt spells out, and reads back.
+    #[test]
+    fn the_reply_shape_is_the_one_the_prompt_asks_for() {
+        use crate::reply_shape::check;
+        check::assert_follows_the_prompt(&reply_shape(), &build_messages("Atlas", &[], &[]));
+        let raw = "{\"size\":\"quick\",\"blocked_by\":\"Infra\",\"deadline\":\"2026-07-01\",\"reasoning\":\"small\"}";
+        check::assert_fits(&reply_shape(), raw);
+        assert_eq!(
+            parse_proposal(raw, "Atlas").blocked_by.as_deref(),
+            Some("Infra")
+        );
+        let unclear = "{\"size\":null,\"blocked_by\":null,\"deadline\":null,\"reasoning\":\"\"}";
+        check::assert_fits(&reply_shape(), unclear);
     }
 
     /// A model that still emits the retired `parent` key (a stale cached reply, or one that

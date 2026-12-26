@@ -811,7 +811,7 @@ pub async fn generate(
     let crate::llm_gateway::LlmOutcome {
         completion: c,
         meta,
-    } = crate::llm_gateway::complete(app, plan, &messages, false).await?;
+    } = crate::llm_gateway::complete(app, plan, &messages, false, None).await?;
     // A cut-off briefing is worse than no briefing, because of how the refresh gate works:
     // `save_briefing` stores the body together with the FINGERPRINT of the facts it was written
     // from, and `auto_refresh_due` only regenerates when that fingerprint changes. So a briefing

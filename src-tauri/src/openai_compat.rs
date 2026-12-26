@@ -7,11 +7,13 @@
 //! stays in [`crate::openrouter`]. The request body here is deliberately **minimal** — plain
 //! `model` + `messages` + `stream` — carrying NONE of OpenRouter's body fields (no `provider`
 //! ZDR pin, no `cache_control`, no `models` fallback array), because a local server understands
-//! none of them and rejecting or ignoring them varies by server. The one addition is Ollama's own
-//! `reasoning_effort: "none"`, sent only to a server that has said it is an Ollama recent enough to
-//! take it (see [`Thinking`]), because a model that thinks before it answers otherwise spends most of every call
-//! PM makes on thinking nobody reads. The chat Thinking button is the one exception: it leaves the
-//! field out so the user can watch the thinking, and only [`stream_chat`] can carry it.
+//! none of them and rejecting or ignoring them varies by server. There are two additions, both sent
+//! only to a server that has said it is an Ollama recent enough to take them (see [`Thinking`]).
+//! One is `reasoning_effort: "none"`, because a model that thinks before it answers otherwise spends
+//! most of every call PM makes on thinking nobody reads. The chat Thinking button is the one exception:
+//! it leaves the field out so the user can watch the thinking, and only [`stream_chat`] can carry it.
+//! The other is a `response_format` holding the reply to a [`ReplyShape`], on background calls that
+//! ask for JSON.
 //!
 //! Design: everything that can be wrong *without a socket* — SSE framing, failure classification,
 //! the degenerate-stream guard, URL normalisation, the `/v1/models` shape check, the request
@@ -33,6 +35,7 @@ use std::time::{Duration, Instant};
 use crate::error::{Error, Result};
 use crate::local_slot::tunables;
 use crate::openrouter::{drain_lines, ChatMessage, Completion, Usage};
+use crate::reply_shape::ReplyShape;
 
 /// HTTP clients for local-endpoint calls. Two of them, differing in connect timeout and in whether
 /// they honour a system proxy: a loopback server that isn't listening RSTs instantly (2 s is ample),
@@ -682,12 +685,16 @@ pub fn models_from_list(value: &serde_json::Value) -> Vec<String> {
 /// `max_tokens` is `None` for every caller PM has had, and the body is then what it always was (a
 /// test holds it byte for byte). Only a mod's `ai.complete` bounds the answer, so the worst-case
 /// price PM books for it is a real bound.
+///
+/// `shape` adds the reply's JSON schema as `response_format`, for the same endpoints as `thinking_off`.
+/// `None` adds nothing.
 pub fn chat_body(
     model: &str,
     messages: &[ChatMessage],
     stream: bool,
     thinking_off: bool,
     max_tokens: Option<u32>,
+    shape: Option<&ReplyShape>,
 ) -> serde_json::Value {
     let msgs: Vec<serde_json::Value> = messages
         .iter()
@@ -707,6 +714,12 @@ pub fn chat_body(
     }
     if let Some(limit) = max_tokens {
         body["max_tokens"] = serde_json::json!(limit);
+    }
+    if let Some(shape) = shape {
+        body["response_format"] = serde_json::json!({
+            "type": "json_schema",
+            "json_schema": { "name": shape.name, "strict": true, "schema": shape.schema },
+        });
     }
     body
 }
@@ -756,20 +769,37 @@ pub enum Thinking {
     Leave,
 }
 
-/// What PM has learned per endpoint, and which models on it refused the switch anyway. Only a
+/// What a request to a recent Ollama carries besides the plain body, and what a model can refuse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Extra {
+    /// [`THINKING_OFF`].
+    ThinkingOff,
+    /// A [`ReplyShape`].
+    Shape,
+}
+
+/// What PM has learned per endpoint, and which models on it refused an extra anyway. Only a
 /// definite answer is recorded (see [`thinking_from_version`]), so an endpoint that could not answer
 /// is asked again on the next call.
 #[derive(Default)]
 struct KnownThinking {
     endpoints: std::collections::HashMap<String, Thinking>,
-    refused: std::collections::HashSet<(String, String)>,
+    refused: std::collections::HashSet<(String, String, Extra)>,
+}
+
+impl KnownThinking {
+    fn refuses(&self, base_url: &str, model: &str, extra: Extra) -> bool {
+        self.refused
+            .contains(&(base_url.to_string(), model.to_string(), extra))
+    }
 }
 
 static THINKING: std::sync::LazyLock<std::sync::Mutex<KnownThinking>> =
     std::sync::LazyLock::new(Default::default);
 
-/// Forget everything learned about switching thinking off. Called whenever the endpoint or its token
-/// is saved: a new address may be a different server, and a new token can turn a 401 into an answer.
+/// Forget everything learned about switching thinking off and about reply shapes. Called whenever the
+/// endpoint or its token is saved: a new address may be a different server, and a new token can turn a
+/// 401 into an answer.
 pub fn forget_thinking() {
     if let Ok(mut known) = THINKING.lock() {
         *known = KnownThinking::default();
@@ -820,9 +850,8 @@ pub fn thinking_from_version(status: u16, body: Option<&serde_json::Value>) -> O
 /// Whether to switch thinking off for this model on this endpoint, asking the endpoint the first
 /// time.
 async fn thinking_for(base_url: &str, model: &str, token: Option<&str>) -> Thinking {
-    let key = (base_url.to_string(), model.to_string());
     if let Some(known) = THINKING.lock().ok().and_then(|k| {
-        if k.refused.contains(&key) {
+        if k.refuses(base_url, model, Extra::ThinkingOff) {
             return Some(Thinking::Leave);
         }
         k.endpoints.get(base_url).copied()
@@ -867,13 +896,39 @@ fn may_refuse_the_switch(status: u16) -> bool {
     status == 400 || status == 422
 }
 
+/// Whether this endpoint can hold this model's reply to a [`ReplyShape`], from what [`thinking_for`]
+/// has just learned about it: no request of its own.
+///
+/// Only an Ollama known to be recent. Read from its source by tag, `/v1` has taken a `json_schema`
+/// since 0.5.0, long before [`THINKING_OFF_SINCE`], so the one answer serves both. An unknown server
+/// is sent nothing, as with [`Thinking::Leave`]. Taking the field isn't always using it: before
+/// 0.31.2 (0.21.1 for gemma 4) Ollama drops it without a word for a thinking model told not to think.
+fn takes_a_shape(base_url: &str, model: &str) -> bool {
+    THINKING.lock().is_ok_and(|known| {
+        known.endpoints.get(base_url) == Some(&Thinking::Switchable)
+            && !known.refuses(base_url, model, Extra::Shape)
+    })
+}
+
+/// Whether a refusal is one the reply's shape could have caused, so PM resends without it. Ollama
+/// 0.33.0 answers a 400 for a schema it can't use. Before 0.30 it was a 500 with one of the two
+/// sentences below, which would otherwise count against the model on every call that asks for JSON.
+fn may_refuse_the_shape(status: u16, body: &str) -> bool {
+    match status {
+        400 | 422 => true,
+        500 => body.contains("required for format") || body.contains("schema in format"),
+        _ => false,
+    }
+}
+
 /// POST one chat request and return the response once the server has accepted it.
 ///
-/// Switches thinking off where [`thinking_for`] says the server takes it. If the server refuses the
-/// request with a 400 or 422, PM resends it once without the switch, and only when THAT succeeds —
-/// proof it was the switch the server objected to — does it stop sending the switch for this model
-/// on this endpoint. A refusal that has nothing to do with the switch fails the same way twice and
-/// is reported as it always was, with nothing remembered.
+/// Switches thinking off where [`thinking_for`] says the server takes it, and holds the reply to
+/// `shape` where [`takes_a_shape`] does. If the server refuses the request, PM resends it without the
+/// shape, and then without the switch: each is dropped once, so a refusal of both ends. The one whose
+/// removal made the request SUCCEED is the one the server is proved to object to, and only that one is
+/// left out for this model on this endpoint from then on. A refusal that has nothing to do with either
+/// fails the same way each time and is reported as it always was, with nothing remembered.
 ///
 /// `want_thinking` is the chat Thinking button, and only [`stream_chat`] can pass `true`.
 /// `max_tokens` bounds the answer; only a mod's call passes `Some`.
@@ -887,15 +942,19 @@ async fn post_chat(
     deadline: Option<Duration>,
     want_thinking: bool,
     max_tokens: Option<u32>,
+    shape: Option<&ReplyShape>,
 ) -> LocalResult<reqwest::Response> {
     // Thinking asked for: send the body PM sent before #852 — no field, no probe. Short-circuited so
     // the on path never touches THINKING (it can't resend, so it can't record a refusal either).
     let mut thinking_off =
         !want_thinking && thinking_for(base_url, model, token).await == Thinking::Switchable;
-    let mut resent = false;
+    // After the line above, which is what asks the endpoint.
+    let mut shape = shape.filter(|_| takes_a_shape(base_url, model));
+    // The last extra left out, if the request has been resent.
+    let mut dropped: Option<Extra> = None;
     let url = format!("{base_url}/v1/chat/completions");
     loop {
-        let body = chat_body(model, messages, stream, thinking_off, max_tokens);
+        let body = chat_body(model, messages, stream, thinking_off, max_tokens, shape);
         let mut req = client_for(base_url).post(&url);
         if stream {
             req = req.header(reqwest::header::ACCEPT, "text/event-stream");
@@ -912,19 +971,24 @@ async fn post_chat(
         })?;
         let status = response.status();
         if status.is_success() {
-            if resent {
+            if let Some(extra) = dropped {
                 if let Ok(mut known) = THINKING.lock() {
                     known
                         .refused
-                        .insert((base_url.to_string(), model.to_string()));
+                        .insert((base_url.to_string(), model.to_string(), extra));
                 }
             }
             return Ok(response);
         }
         let body = response.text().await.unwrap_or_default();
+        if shape.is_some() && may_refuse_the_shape(status.as_u16(), &body) {
+            shape = None;
+            dropped = Some(Extra::Shape);
+            continue;
+        }
         if thinking_off && may_refuse_the_switch(status.as_u16()) {
             thinking_off = false;
-            resent = true;
+            dropped = Some(Extra::ThinkingOff);
             continue;
         }
         return Err(LocalFailure::new(
@@ -1491,6 +1555,7 @@ where
         None,
         show_thinking,
         None,
+        None,
     )
     .await?;
 
@@ -1648,12 +1713,14 @@ async fn unfinished_thought(
 ///
 /// `max_tokens` bounds the answer's length when `Some`; every caller but a mod's `ai.complete`
 /// passes `None` (through `llm_gateway::complete`), which sends the body this call always sent.
+/// `shape` is what the reply must look like, sent where the server can hold the model to it.
 pub async fn complete(
     base_url: &str,
     model: &str,
     token: Option<&str>,
     messages: &[ChatMessage],
     max_tokens: Option<u32>,
+    shape: Option<&ReplyShape>,
 ) -> LocalResult<Completion> {
     complete_within_capped(
         base_url,
@@ -1662,6 +1729,7 @@ pub async fn complete(
         messages,
         tunables::BACKGROUND_TOTAL_TIMEOUT,
         max_tokens,
+        shape,
     )
     .await
 }
@@ -1682,10 +1750,11 @@ pub async fn complete_within(
     messages: &[ChatMessage],
     deadline: std::time::Duration,
 ) -> LocalResult<Completion> {
-    complete_within_capped(base_url, model, token, messages, deadline, None).await
+    complete_within_capped(base_url, model, token, messages, deadline, None, None).await
 }
 
-/// [`complete_within`] with the answer's length bounded when `max_tokens` is `Some`.
+/// [`complete_within`] with the answer's length bounded when `max_tokens` is `Some`, and its form
+/// held to `shape` when that is.
 async fn complete_within_capped(
     base_url: &str,
     model: &str,
@@ -1693,6 +1762,7 @@ async fn complete_within_capped(
     messages: &[ChatMessage],
     deadline: std::time::Duration,
     max_tokens: Option<u32>,
+    shape: Option<&ReplyShape>,
 ) -> LocalResult<Completion> {
     let response = post_chat(
         base_url,
@@ -1703,6 +1773,7 @@ async fn complete_within_capped(
         Some(deadline),
         false,
         max_tokens,
+        shape,
     )
     .await?;
     let value: serde_json::Value = response.json().await.map_err(|e| {
@@ -1769,7 +1840,7 @@ fn bench_body(model: &str, prompt: &str, thinking_off: bool, max_tokens: u32) ->
         role: "user".to_string(),
         content: prompt.to_string(),
     };
-    let mut body = chat_body(model, &[ask], true, thinking_off, Some(max_tokens));
+    let mut body = chat_body(model, &[ask], true, thinking_off, Some(max_tokens), None);
     body["temperature"] = serde_json::json!(0);
     body
 }
@@ -2968,7 +3039,7 @@ mod tests {
 
     #[test]
     fn request_body_carries_no_cloud_only_fields() {
-        let body = chat_body("llama3.2", &[msg("user", "hi")], true, false, None);
+        let body = chat_body("llama3.2", &[msg("user", "hi")], true, false, None, None);
         // The model is a plain string (never a `models` fallback array), messages are plain strings,
         // and NONE of OpenRouter's body fields appear.
         assert_eq!(body["model"], "llama3.2");
@@ -2984,7 +3055,7 @@ mod tests {
         assert_eq!(body["stream_options"]["include_usage"], true);
 
         // The non-streaming body omits stream_options too.
-        let buffered = chat_body("m", &[msg("user", "x")], false, false, None);
+        let buffered = chat_body("m", &[msg("user", "x")], false, false, None, None);
         assert_eq!(buffered["stream"], false);
         assert!(buffered.get("stream_options").is_none());
         assert!(body.get("reasoning_effort").is_none());
@@ -2993,12 +3064,12 @@ mod tests {
 
     /// Every caller PM had before a mod could ask for a bounded answer sends this body, byte for
     /// byte (keys are sorted, so the text is stable). The strings were taken from the code before
-    /// `max_tokens` existed.
+    /// `max_tokens` existed, and so before a reply could be held to a shape.
     #[test]
     fn every_local_body_that_asks_for_no_bound_is_what_it_always_was() {
         let msgs = [msg("system", "s"), msg("user", "u")];
         let text = |stream: bool, off: bool| {
-            serde_json::to_string(&chat_body("m", &msgs, stream, off, None)).unwrap()
+            serde_json::to_string(&chat_body("m", &msgs, stream, off, None, None)).unwrap()
         };
         assert_eq!(
             text(false, false),
@@ -3022,8 +3093,8 @@ mod tests {
     #[test]
     fn a_bound_adds_one_field_to_the_local_body() {
         for (stream, off) in [(false, false), (false, true), (true, false)] {
-            let plain = chat_body("m", &[msg("user", "u")], stream, off, None);
-            let bounded = chat_body("m", &[msg("user", "u")], stream, off, Some(300));
+            let plain = chat_body("m", &[msg("user", "u")], stream, off, None, None);
+            let bounded = chat_body("m", &[msg("user", "u")], stream, off, Some(300), None);
             assert_eq!(bounded["max_tokens"], serde_json::json!(300));
             let mut without = bounded.as_object().unwrap().clone();
             without.remove("max_tokens");
@@ -3033,8 +3104,31 @@ mod tests {
         }
     }
 
+    fn a_shape() -> ReplyShape {
+        ReplyShape {
+            name: "colours",
+            schema: crate::reply_shape::list_of(serde_json::json!({ "type": "string" })),
+        }
+    }
+
+    /// A shape adds `response_format` and nothing else.
+    #[test]
+    fn a_shape_adds_one_field_to_the_local_body() {
+        for off in [true, false] {
+            let plain = chat_body("m", &[msg("user", "u")], false, off, None, None);
+            let shaped = chat_body("m", &[msg("user", "u")], false, off, None, Some(&a_shape()));
+            assert_eq!(
+                shaped["response_format"].to_string(),
+                r#"{"json_schema":{"name":"colours","schema":{"items":{"type":"string"},"type":"array"},"strict":true},"type":"json_schema"}"#
+            );
+            let mut without = shaped.as_object().unwrap().clone();
+            without.remove("response_format");
+            assert_eq!(serde_json::Value::Object(without), plain);
+        }
+    }
+
     /// The test-the-endpoint call the Local AI settings make, which has no use for a bound, asks
-    /// for none: it passes `None` and no other value.
+    /// for none: it passes `None` and no other value. The same for a shape.
     #[test]
     fn the_endpoint_test_asks_for_no_bound() {
         let src = include_str!("openai_compat.rs");
@@ -3045,7 +3139,7 @@ mod tests {
             .expect("complete_within is followed by complete_within_capped");
         assert!(
             within.contains(
-                "complete_within_capped(base_url, model, token, messages, deadline, None)"
+                "complete_within_capped(base_url, model, token, messages, deadline, None, None)"
             ),
             "{within}"
         );
@@ -3054,8 +3148,8 @@ mod tests {
     #[test]
     fn the_thinking_switch_is_one_field_and_only_ever_none() {
         for stream in [true, false] {
-            let off = chat_body("gemma4", &[msg("user", "hi")], stream, true, None);
-            let plain = chat_body("gemma4", &[msg("user", "hi")], stream, false, None);
+            let off = chat_body("gemma4", &[msg("user", "hi")], stream, true, None, None);
+            let plain = chat_body("gemma4", &[msg("user", "hi")], stream, false, None, None);
             assert_eq!(off["reasoning_effort"], "none");
             // Exactly one field more than the body PM always sent, and nothing else changed.
             let mut off = off.as_object().unwrap().clone();
@@ -3176,8 +3270,10 @@ mod tests {
 
     /// A one-thread HTTP server for the thinking switch: it answers `/api/version` with `version`
     /// (or `version_status`), and a chat request with a 400 when it carries the switch and
-    /// `refuses_switch` says so, else with a one-word completion. Every request is logged as
-    /// `"<path> <model> switch|plain"`. Blocking std I/O on purpose: the crate's tokio has no `net`.
+    /// `refuses_switch` says so, else with a one-word completion. A model called `shapeless` refuses a
+    /// reply shape with Ollama 0.33's 400, `old-shapeless` with an older one's 500. Every request is
+    /// logged as `"<path> <model> switch|plain"`, with a bound and a shape's name after it when it
+    /// carries one. Blocking std I/O on purpose: the crate's tokio has no `net`.
     struct MockServer {
         base_url: String,
         log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
@@ -3271,12 +3367,27 @@ mod tests {
                         .iter()
                         .filter_map(|key| Some(format!(" {key}={}", json.get(key)?)))
                         .collect();
+                    // So does a shape, by the name it was sent with.
+                    let shape = json["response_format"]["json_schema"]["name"].as_str();
+                    let shaped = shape.map(|name| format!(" {name}")).unwrap_or_default();
                     seen.lock().unwrap().push(format!(
-                        "{path} {model} {}{bound}",
+                        "{path} {model} {}{bound}{shaped}",
                         if switch { "switch" } else { "plain" }
                     ));
                     if refuses_everything || (switch && refuses_switch(&model)) {
                         (400, json_type, r#"{"error":{"message":"no"}}"#.to_string())
+                    } else if shape.is_some() && model.starts_with("shapeless") {
+                        (
+                            400,
+                            json_type,
+                            r#"{"error":{"message":"JSON schema conversion failed"}}"#.to_string(),
+                        )
+                    } else if shape.is_some() && model.starts_with("old-shapeless") {
+                        (
+                            500,
+                            json_type,
+                            r#"{"error":{"message":"invalid JSON schema in format"}}"#.to_string(),
+                        )
                     } else if let (Some(sse), true) = (sse, streaming) {
                         (200, "text/event-stream", sse.to_string())
                     } else {
@@ -3386,7 +3497,7 @@ mod tests {
         let server = mock_server(200, "0.12.4", |_| false, false);
         let messages = [msg("user", "hi")];
         for bound in [Some(77), None] {
-            complete(&server.base_url, "m", None, &messages, bound)
+            complete(&server.base_url, "m", None, &messages, bound, None)
                 .await
                 .unwrap();
         }
@@ -3495,6 +3606,140 @@ mod tests {
         );
     }
 
+    // --- holding a reply to a shape -----------------------------------------------------------
+
+    async fn ask_shaped(server: &MockServer, model: &str) -> LocalResult<Completion> {
+        let shape = a_shape();
+        let messages = [msg("user", "hi")];
+        complete(&server.base_url, model, None, &messages, None, Some(&shape)).await
+    }
+
+    /// The version answer that turns thinking off is the one that sends the shape: asked once, and a
+    /// call without a shape goes out as it always did.
+    #[tokio::test]
+    async fn a_recent_ollama_gets_the_shape_and_is_not_asked_twice_for_it() {
+        let server = mock_server(200, "0.33.0", |_| false, false);
+        ask_shaped(&server, "m").await.unwrap();
+        ask_shaped(&server, "m").await.unwrap();
+        ask(&server, "m").await.unwrap();
+        assert_eq!(
+            server.take(),
+            [
+                "/api/version",
+                "/v1/chat/completions m switch colours",
+                "/v1/chat/completions m switch colours",
+                "/v1/chat/completions m switch"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_server_that_is_not_a_known_recent_ollama_never_sees_a_shape() {
+        for (status, version) in [(200, "0.12.4"), (404, ""), (401, "0.33.0")] {
+            let server = mock_server(status, version, |_| false, false);
+            ask_shaped(&server, "m").await.unwrap();
+            assert_eq!(
+                server.take(),
+                ["/api/version", "/v1/chat/completions m plain"],
+                "{status} {version}"
+            );
+        }
+    }
+
+    /// A refused shape costs one more request and no failure, so nothing is counted against the
+    /// model, and it is left out for that model from then on. The thinking switch stays.
+    #[tokio::test]
+    async fn a_model_that_refuses_the_shape_loses_it_and_keeps_the_switch() {
+        for model in ["shapeless", "old-shapeless"] {
+            let server = mock_server(200, "0.33.0", |_| false, false);
+            ask_shaped(&server, model).await.unwrap();
+            ask_shaped(&server, model).await.unwrap();
+            ask_shaped(&server, "other").await.unwrap();
+            assert_eq!(
+                server.take(),
+                [
+                    "/api/version".to_string(),
+                    format!("/v1/chat/completions {model} switch colours"),
+                    format!("/v1/chat/completions {model} switch"),
+                    format!("/v1/chat/completions {model} switch"),
+                    "/v1/chat/completions other switch colours".to_string(),
+                ]
+            );
+        }
+    }
+
+    /// Each is dropped once, and only the one whose removal helped is remembered. The model that
+    /// refuses the switch alone keeps the shape; the one that refuses both is found out in two calls.
+    #[tokio::test]
+    async fn a_refusal_of_the_switch_is_not_blamed_on_the_shape() {
+        let server = mock_server(200, "0.12.5", |m| m == "picky", false);
+        ask_shaped(&server, "picky").await.unwrap();
+        ask_shaped(&server, "picky").await.unwrap();
+        assert_eq!(
+            server.take(),
+            [
+                "/api/version",
+                "/v1/chat/completions picky switch colours",
+                "/v1/chat/completions picky switch",
+                "/v1/chat/completions picky plain",
+                "/v1/chat/completions picky plain colours"
+            ]
+        );
+
+        let server = mock_server(200, "0.12.5", |_| true, false);
+        for _ in 0..3 {
+            ask_shaped(&server, "shapeless").await.unwrap();
+        }
+        assert_eq!(
+            server.take(),
+            [
+                "/api/version",
+                "/v1/chat/completions shapeless switch colours",
+                "/v1/chat/completions shapeless switch",
+                "/v1/chat/completions shapeless plain",
+                "/v1/chat/completions shapeless plain colours",
+                "/v1/chat/completions shapeless plain",
+                "/v1/chat/completions shapeless plain"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refusal_neither_caused_ends_and_forgets_nothing() {
+        let server = mock_server(200, "0.33.0", |_| false, true);
+        for _ in 0..2 {
+            assert!(ask_shaped(&server, "m").await.is_err());
+        }
+        let once = [
+            "/v1/chat/completions m switch colours",
+            "/v1/chat/completions m switch",
+            "/v1/chat/completions m plain",
+        ];
+        assert_eq!(
+            server.take(),
+            [&["/api/version"][..], &once, &once].concat()
+        );
+    }
+
+    /// A 500 is resent only when it is Ollama's own words about the format; any other is the server's
+    /// trouble and counts as it always did.
+    #[test]
+    fn only_a_refusal_the_shape_could_cause_is_resent_without_it() {
+        assert!(may_refuse_the_shape(400, ""));
+        assert!(may_refuse_the_shape(422, ""));
+        for said in [
+            r#"{"error":{"message":"invalid JSON schema in format"}}"#,
+            r#"{"error":{"message":"failed to load model vocabulary required for format"}}"#,
+        ] {
+            assert!(may_refuse_the_shape(500, said), "{said}");
+            assert!(!may_refuse_the_shape(503, said), "{said}");
+        }
+        assert!(!may_refuse_the_shape(500, "model requires more memory"));
+        for status in [401, 403, 404, 408, 429] {
+            assert!(!may_refuse_the_shape(status, ""), "{status}");
+        }
+    }
+
     // --- timing a model -----------------------------------------------------------------------
 
     /// One piece of a reply on the wire, thinking or answer.
@@ -3541,7 +3786,7 @@ mod tests {
     #[test]
     fn the_timed_body_is_the_chat_body_with_a_length_and_a_temperature() {
         for off in [true, false] {
-            let chat = chat_body("gemma4", &[msg("user", "Explain.")], true, off, None);
+            let chat = chat_body("gemma4", &[msg("user", "Explain.")], true, off, None, None);
             let timed = bench_body("gemma4", "Explain.", off, 300);
             assert_eq!(timed["max_tokens"], 300);
             assert_eq!(timed["temperature"], 0);
