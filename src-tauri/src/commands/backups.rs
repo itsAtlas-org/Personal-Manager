@@ -436,6 +436,19 @@ fn store_is_pristine(db_path: &std::path::Path, key_hex: &str) -> bool {
     }
 }
 
+/// How the files of a restored vault are kept once it is private here: as they were in a private one, whose
+/// owner chose that; a shared one's are decrypted, as "Make private" does.
+fn private_files(restored: &vault::VaultMeta) -> Result<vault::MarkdownEncryption> {
+    if restored.key_mode == vault::KeyMode::Passphrase {
+        return Ok(vault::MarkdownEncryption::None);
+    }
+    let key = vault::current_db_key(restored)?
+        .ok_or_else(|| Error::Other("the key of the restored vault is missing".into()))?;
+    let master = vault::master_from_db_key_hex(key.expose())?;
+    // As they are, not as the settings file claims.
+    Ok(vault::MarkdownCipher::from_meta(restored, &master).policy())
+}
+
 /// Reconcile a just-activated restored vault to THIS machine (blocking; runs off the async thread).
 ///
 /// Three things happen, in order:
@@ -504,7 +517,7 @@ fn adopt_restored_vault<'a>(
             crate::vault::migrate::MigrationPlan {
                 target_key_mode: vault::KeyMode::Device,
                 new_passphrase: None,
-                target_markdown: vault::MarkdownEncryption::None,
+                target_markdown: private_files(restored_meta)?,
                 target_location,
                 owner: vault::OwnerOnRekey::Keep, // inert — see above
             }

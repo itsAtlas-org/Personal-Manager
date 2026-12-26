@@ -5,8 +5,9 @@
 # own webkit2gtk pin follows the version wry uses).
 #
 # Grouping: each ecosystem's minor and patch updates arrive as ONE pull request a week, not one
-# per package. Every Dependabot PR runs the whole PR workflow and both bundle dry-runs, and on
-# 2026-11-06 thirteen of them held the Actions queue for hours; PM merges them as one batch
+# per package. Every Dependabot PR runs the whole PR workflow, and one that moves an npm or cargo
+# package also builds the Linux and macOS installers. On 2026-11-06 thirteen of them held the
+# Actions queue for hours; PM merges them as one batch
 # anyway. Majors still arrive one per PR, because each needs its own decision (typescript 7,
 # jsdom 31) and closing a major's PR is how Dependabot remembers that it is held. Security
 # updates are not grouped, so a fix never waits behind an unrelated bump.

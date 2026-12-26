@@ -26,6 +26,7 @@ import type { ConsentPermission, ConsentScreen } from "../../lib/modsTypes";
 import { Button, Callout, Dialog, Input, RadioChoice } from "../ui";
 import { ModName } from "./ModName";
 import { makerCredit, modText } from "./modText";
+import { PermissionNote } from "./PermissionNote";
 import { classWords, permissionWords, standingLine } from "./permissionWords";
 import { TierBadge } from "./TierBadge";
 
@@ -164,6 +165,12 @@ export function UnsignedConsentDialog({
             PM judges all your unchecked mods together: between them they may read your data or use
             the internet, never both.
           </p>
+          {stark.judgedFirstParty && (
+            <p>
+              This folder is the exception: its id is one of Atlas&apos;s, so this development build
+              of PM judges it as one of Atlas&apos;s own mods.
+            </p>
+          )}
         </Callout>
 
         <div className="space-y-1">
@@ -260,6 +267,7 @@ export function UnsignedConsentDialog({
                       <span className="min-w-0 font-medium text-ink">{words}</span>
                       {cls && <span className="flex-none text-xs text-ink3">{cls}</span>}
                     </div>
+                    <PermissionNote id={p.id} />
                     {p.why && (
                       <p className="break-words text-xs text-ink3">
                         The file says: &ldquo;{modText(p.why)}&rdquo;

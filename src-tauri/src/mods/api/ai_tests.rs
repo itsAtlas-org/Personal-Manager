@@ -68,10 +68,14 @@ fn set_cap(host: &TestHost, cap: Option<f64>) {
 
 /// `(cap, spent)` of the mod's row.
 fn ledger(host: &TestHost) -> (Option<f64>, f64) {
+    ledger_of(host, MOD)
+}
+
+fn ledger_of(host: &TestHost, id: &str) -> (Option<f64>, f64) {
     host.sql(|c| {
         c.query_row(
             "SELECT ai_cap_usd, ai_spent_usd FROM mods WHERE id = ?1",
-            [MOD],
+            [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap()
@@ -261,20 +265,21 @@ async fn without_the_grant_the_call_is_asked_about_before_the_route_is_read() {
 /// are asked for the limit, the first-party one included.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_a_first_party_mod_runs_on_a_free_route_without_being_asked() {
-    for (tier, signed, asked) in [
-        ("first", true, false),
-        ("second", true, true),
-        ("third", false, true),
+    // Only an id of Atlas's own is ever read as first party.
+    for (id, tier, signed, asked) in [
+        ("atlas.chat", "first", true, false),
+        (MOD, "second", true, true),
+        (MOD, "third", false, true),
     ] {
         let host = TestHost::new();
         let row = if signed {
-            ModRow::signed(MOD, tier, &["ai"])
+            ModRow::signed(id, tier, &["ai"])
         } else {
-            ModRow::unsigned(MOD, &["ai"])
+            ModRow::unsigned(id, &["ai"])
         };
         host.sql(|c| insert_mod(c, &row));
-        serve(&host, MOD);
-        let s = live_session(&host, MOD, crate::mods::outbox::testing::discarding());
+        serve(&host, id);
+        let s = live_session(&host, id, crate::mods::outbox::testing::discarding());
         // No grant row: nothing was ever answered.
         host.model().set_plan(PlanSpec::Local);
         let free = dispatched(&host, &s, ask("hi", 10)).await;
@@ -299,7 +304,7 @@ async fn only_a_first_party_mod_runs_on_a_free_route_without_being_asked() {
             (Code::NeedsPrompt, Some("ai")),
             "{tier}"
         );
-        assert_eq!(ledger(&host), (None, 0.0), "{tier}");
+        assert_eq!(ledger_of(&host, id), (None, 0.0), "{tier}");
     }
 }
 

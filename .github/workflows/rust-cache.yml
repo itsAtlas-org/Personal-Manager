@@ -1,0 +1,70 @@
+name: Rust cache
+
+# Compiles PM's Rust dependencies for Linux on main and saves them, so that pr.yml's `rust` job starts with
+# them compiled. rust-os.yml does the same for Windows and macOS, in its own runs on main.
+#
+# WHY ON MAIN. GitHub lets a run read the caches of its own branch, its base and main, and nobody else's.
+# Nothing ran on main, so every pull request compiled the same six hundred crates again (about 6 minutes
+# on Linux, 17 to 25 December 2026) and saved a copy only it could read. A day of those is more than the
+# 10 GB the repository may keep, so they pushed each other out as well. Pull requests only read now.
+#
+# WHAT IT COSTS. The key is the Rust version, the runner's image, the dependencies and the build settings
+# (all of Cargo.toml but PM's own version, and .cargo/config.toml). After a merge that changes none of them
+# the entry is there already, and this ends after the restore.
+#
+# A build setting that recompiles every dependency needs a new `shared-key`, here, in pr.yml and in
+# rust-os.yml. Under the old name the old entry is restored first and both sets are saved together.
+#
+# This job and pr.yml's must agree on the runner, the toolchain, `shared-key` and `env-vars`, or a pull
+# request finds nothing. Its log says which: "Restored from cache key" or "No cache found". release.yml
+# reads no cache, on purpose.
+#
+# PM itself is compiled too, and thrown away: the cache action keeps dependencies only.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A run that has started is left to finish, or merges close together would never let one save. Of those
+# waiting GitHub keeps the newest, which has the others' dependencies in it.
+concurrency:
+  group: rust-cache
+  cancel-in-progress: false
+
+jobs:
+  save:
+    name: save the Linux dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        # See pr.yml's rust job for the impostor-commit / moving-ref rationale.
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable (re-pin to advance Rust) # zizmor: ignore[impostor-commit]
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        id: cache
+        with:
+          workspaces: src-tauri
+          shared-key: checks-o1
+          env-vars: ImageOS
+      - name: Install Linux Tauri build dependencies
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev libssl-dev libdbus-1-dev libayatana-appindicator3-dev
+      # The two commands of pr.yml's job, so that what they need is what gets saved.
+      - name: Compile what clippy and the tests need
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        run: |
+          node scripts/fetch-python.mjs
+          cargo clippy --all-targets --all-features --manifest-path src-tauri/Cargo.toml
+          cargo test --no-run --manifest-path src-tauri/Cargo.toml

@@ -63,8 +63,8 @@ pub const SIGNATURE: &str = "pmmod/signature.minisig";
 /// The only licence a mod may carry (spec §1.2; AGPL source is what keeps every mod reviewable).
 pub const LICENCE: &str = "AGPL-3.0-or-later";
 
-/// The permission ids API 1.0 defines (spec §1.5). The dispatcher's table becomes the source of
-/// truth with the API (slice 4); a test there should pin this list to it.
+/// The permission ids a manifest may declare (spec §1.5): API 1.0's sixteen, then first party's own
+/// two. `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
 pub const PERMISSIONS: &[&str] = &[
     "storage",
     "ui.tab",
@@ -82,7 +82,70 @@ pub const PERMISSIONS: &[&str] = &[
     "ai",
     "internet",
     "links",
+    "map.tiles",
+    "people.places",
 ];
+
+/// Whether `s` is shaped like a permission id: one word, or two joined by a dot, each of 1 to 32
+/// lowercase letters. A manifest may ask only for one of [`PERMISSIONS`]; this is for the signed index,
+/// which may name one a later PM added (`index.rs`, "Set aside"). A test holds every id above to it, so
+/// a new one is always one that the PMs before it can set aside.
+pub fn is_permission_id(s: &str) -> bool {
+    let word = |w: &str| (1..=32).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_lowercase());
+    match s.split_once('.') {
+        None => word(s),
+        Some((a, b)) => word(a) && word(b),
+    }
+}
+
+/// The permissions only a first-party manifest may declare, so no other package or folder that asks for
+/// one is ever a mod here (#1269). `scripts/pack-mod.mjs` mirrors this list and the next two, its test
+/// and `scripts/check-mods.mjs` hold them equal, and `tests/mod-permission-rules.json` is read by both
+/// sides' tests.
+pub const FIRST_PARTY_PERMISSIONS: &[&str] = &["map.tiles", "people.places"];
+
+/// Where the people in the address book live. A mod that may know that must have no way to pass it on.
+pub const PEOPLE_PLACES: &str = "people.places";
+
+/// All a manifest that asks for [`PEOPLE_PLACES`] may ask for beside it. A list of what may, not of
+/// what may not: a permission added later is shut out until someone puts it here on purpose.
+pub const BESIDE_PEOPLE_PLACES: &[&str] = &["storage", "ui.tab", "map.tiles"];
+
+/// The contributions such a manifest may have, by the same rule: a tab and help pages, whose words are
+/// fixed in its package. `calendar.overlay` isn't one. It puts words the mod writes while it runs into
+/// PM's own Calendar, under `storage` alone (`calendar.overlay.set`), so no permission would give it
+/// away.
+pub const CONTRIBUTIONS_BESIDE_PEOPLE_PLACES: &[&str] = &["nav.tab", "help"];
+
+/// What may not stand beside [`PEOPLE_PLACES`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotBeside<'a> {
+    Permission(&'a str),
+    Contribution(&'a str),
+}
+
+/// The first of `permissions`, else of `contributions`, that is on neither list above. One rule, asked
+/// three times: of a manifest that wants in ([`permission_fault`]), of the stored one whenever the
+/// permission is used or given (`api::grants`), and of an update to a mod that has had it
+/// (`policy::may_pass_on_places`).
+///
+/// The names needn't be ones PM knows.
+pub fn not_beside_people_places<'a>(
+    permissions: impl IntoIterator<Item = &'a str>,
+    contributions: impl IntoIterator<Item = &'a str>,
+) -> Option<NotBeside<'a>> {
+    let permission = permissions
+        .into_iter()
+        .find(|p| *p != PEOPLE_PLACES && !BESIDE_PEOPLE_PLACES.contains(p));
+    let contribution = || {
+        contributions
+            .into_iter()
+            .find(|c| !CONTRIBUTIONS_BESIDE_PEOPLE_PLACES.contains(c))
+    };
+    permission
+        .map(NotBeside::Permission)
+        .or_else(|| contribution().map(NotBeside::Contribution))
+}
 
 /// Headers a secret may never go in: hop-by-hop ones and those the request itself owns (spec §1.5).
 /// `api/net.rs` refuses a mod the same names (and more), and a test holds the two together.
@@ -309,6 +372,27 @@ pub struct Contributions {
     /// The overlay's label in the calendar's source list.
     pub calendar_overlay: Option<String>,
     pub help: Vec<HelpEntry>,
+}
+
+impl Contributions {
+    /// The ones it has, by the names a manifest gives them. The struct is taken apart without `..`, so a
+    /// contribution added to it doesn't compile until it has a name here, and then
+    /// [`CONTRIBUTIONS_BESIDE_PEOPLE_PLACES`] shuts it out until someone puts it there on purpose.
+    pub fn names(&self) -> Vec<&'static str> {
+        let Self {
+            nav_tab,
+            calendar_overlay,
+            help,
+        } = self;
+        [
+            ("nav.tab", nav_tab.is_some()),
+            ("calendar.overlay", calendar_overlay.is_some()),
+            ("help", !help.is_empty()),
+        ]
+        .into_iter()
+        .filter_map(|(name, has)| has.then_some(name))
+        .collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -579,7 +663,8 @@ pub fn verify_unsigned_with(
 /// third party, so no `atlas.` id passes, **except** `allow_atlas`, which the caller sets only in a
 /// development build (`cfg!(debug_assertions)`): there a folder may be an `atlas.` mod whose manifest
 /// says first party, so the Atlas mods' own source folders can be exercised before they are signed
-/// (L6 and L14). The loader stores the row as third party and unsigned either way.
+/// (L6 and L14). The loader stores the row as third party and unsigned either way; what such a mod may
+/// be granted is `api::permissions::PolicyTier::of_row`'s to say.
 pub fn verify_folder(
     files: BTreeMap<String, VerifiedFile>,
     allow_atlas: bool,
@@ -1187,6 +1272,10 @@ fn parse_manifest(
         }
         plain_text("a permission's why", &p.why, 160, false, false)?;
     }
+    let contributions = parse_contributions(raw.contributions, &granted)?;
+    if let Some(fault) = permission_fault(publisher.tier, &granted, &contributions.names()) {
+        return Err(manifest_error(fault));
+    }
 
     let mut hosts = BTreeSet::new();
     if raw.internet_hosts.len() > 32 {
@@ -1241,7 +1330,6 @@ fn parse_manifest(
         }
     }
 
-    let contributions = parse_contributions(raw.contributions, &granted)?;
     check_data(&raw.data, &granted)?;
 
     listed_app_file("entry page", &raw.entry.page, files)?;
@@ -1299,6 +1387,32 @@ fn parse_manifest(
         requires: rooms,
         answers_suspend: raw.answers_suspend.unwrap_or(false),
     })
+}
+
+/// Why a `tier` manifest may not ask for `asked` together, if it may not: [`FIRST_PARTY_PERMISSIONS`]
+/// outside first party, and [`PEOPLE_PLACES`] beside anything [`not_beside_people_places`] names, one of
+/// its `contributions` included.
+///
+/// The ids needn't be ones PM knows: the caller has refused those already, and a test asks about one
+/// PM doesn't have yet.
+fn permission_fault(tier: Tier, asked: &BTreeSet<&str>, contributions: &[&str]) -> Option<String> {
+    if tier != Tier::First {
+        if let Some(p) = FIRST_PARTY_PERMISSIONS.iter().find(|p| asked.contains(*p)) {
+            return Some(format!("only an Atlas mod may ask for {}", quote(p)));
+        }
+    }
+    if !asked.contains(PEOPLE_PLACES) {
+        return None;
+    }
+    let beside = not_beside_people_places(asked.iter().copied(), contributions.iter().copied())?;
+    Some(format!(
+        "a mod that asks for {} may not {}",
+        quote(PEOPLE_PLACES),
+        match beside {
+            NotBeside::Permission(p) => format!("ask for {} too", quote(p)),
+            NotBeside::Contribution(c) => format!("have a {c}"),
+        }
+    ))
 }
 
 /// Text PM draws as text: bounded, trimmed, and free of control characters and of the invisible
@@ -3079,6 +3193,253 @@ pub(crate) mod tests {
         refused_manifest("data without storage", Refusal::Manifest, |m| {
             m["permissions"].as_array_mut().unwrap().remove(0);
         });
+    }
+
+    /// `f`'s manifest asking for `ids`, with `contributions`, and nothing else that would get it refused:
+    /// the hosts `internet` needs, and no storage keys.
+    fn ask_for(f: &mut Fixture, ids: &[&str], contributions: &[&str]) {
+        let m = &mut f.manifest;
+        m["permissions"] = ids
+            .iter()
+            .map(|p| json!({"id": p, "why": "Needs it."}))
+            .collect();
+        m["data"] = json!({});
+        m["contributions"] = json!({});
+        for c in contributions {
+            m["contributions"][*c] = match *c {
+                "help" => json!([{"id": "dates", "title": "Dates", "body": "What it shows."}]),
+                _ => json!({"label": "Dates"}),
+            };
+        }
+        if ids.contains(&"internet") {
+            m["internetHosts"] = json!(["tiles.example.com"]);
+        }
+    }
+
+    /// `f`'s files as a developer's folder holds them.
+    fn folder_of(f: &Fixture) -> BTreeMap<String, VerifiedFile> {
+        f.listed()
+            .into_iter()
+            .map(|(path, bytes)| {
+                let sha256 = Sha256::digest(&bytes).into();
+                (path, VerifiedFile { sha256, bytes })
+            })
+            .collect()
+    }
+
+    /// Every way in for a `tier` mod that asks for `ids`: the signed package, or, for third party, the
+    /// unsigned file and the developer's folder (in a build that takes `atlas.` folders and one that
+    /// doesn't).
+    fn ways_in(tier: &str, ids: &[&str], contributions: &[&str]) -> Vec<Result<(), PackageError>> {
+        let mut f = match tier {
+            "third" => unsigned_fixture(),
+            _ => Fixture::new(),
+        };
+        if tier == "second" {
+            f.manifest["id"] = json!("acme.tool");
+            f.manifest["publisher"]["tier"] = json!("second");
+        }
+        ask_for(&mut f, ids, contributions);
+        if tier != "third" {
+            return vec![f.verify().map(drop)];
+        }
+        let files = folder_of(&f);
+        vec![
+            verify_unsigned(&f.bytes()).map(drop),
+            verify_folder(files.clone(), true).map(drop),
+            verify_folder(files, false).map(drop),
+        ]
+    }
+
+    /// The shape every permission id has, so that a PM can tell one it doesn't know from a mistake.
+    #[test]
+    fn every_permission_id_is_shaped_like_one() {
+        for id in PERMISSIONS {
+            assert!(is_permission_id(id), "{id}");
+        }
+        let word = "w".repeat(32);
+        for id in ["a", "photos.read", &word, &format!("{word}.{word}")] {
+            assert!(is_permission_id(id), "{id}");
+        }
+        for id in [
+            "",
+            ".",
+            ".read",
+            "photos.",
+            "photos..read",
+            "photos.read.all",
+            "Photos.read",
+            "photos.Read",
+            "photos-read",
+            "photos_read",
+            "photos.read2",
+            "photos read",
+            " photos",
+            "photos.read\n",
+            "photos/read",
+            "ph\u{f6}tos",
+            "*",
+            &"w".repeat(33),
+            &format!("{word}w.a"),
+            &format!("a.{word}w"),
+        ] {
+            assert!(!is_permission_id(id), "{id:?}");
+        }
+    }
+
+    /// The shared table (`tests/mod-permission-rules.json`, also read by `scripts/pack-mod.test.mjs` and
+    /// `scripts/check-mods.test.mjs`): who may ask for first party's permissions, and what may stand
+    /// beside `people.places`. The verifiers can't drift apart without one of the three failing.
+    #[test]
+    fn first_party_permissions_follow_the_shared_table() {
+        let table: Value =
+            serde_json::from_str(include_str!("../../../tests/mod-permission-rules.json")).unwrap();
+        fn list(v: &Value) -> Vec<&str> {
+            v.as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_str().unwrap())
+                .collect()
+        }
+        assert_eq!(list(&table["firstPartyOnly"]), FIRST_PARTY_PERMISSIONS);
+        assert_eq!(list(&table["besidePeoplePlaces"]), BESIDE_PEOPLE_PLACES);
+        assert_eq!(
+            list(&table["contributionsBesidePeoplePlaces"]),
+            CONTRIBUTIONS_BESIDE_PEOPLE_PLACES
+        );
+        fn contributions(case: &Value) -> Vec<&str> {
+            case.get("contributions").map(list).unwrap_or_default()
+        }
+        let accepted = table["accepted"].as_array().unwrap();
+        let refused = table["refused"].as_array().unwrap();
+        assert!(
+            accepted.len() >= 8 && refused.len() >= 8,
+            "a table, not a stub"
+        );
+        for case in accepted {
+            for way in ways_in(
+                case["tier"].as_str().unwrap(),
+                &list(&case["permissions"]),
+                &contributions(case),
+            ) {
+                assert!(way.is_ok(), "{case}: {way:?}");
+            }
+        }
+        for case in refused {
+            for way in ways_in(
+                case["tier"].as_str().unwrap(),
+                &list(&case["permissions"]),
+                &contributions(case),
+            ) {
+                let e = way.expect_err(&case.to_string());
+                assert_eq!(e.refusal, Refusal::Manifest, "{case}");
+                assert!(e.detail.contains(case["says"].as_str().unwrap()), "{e}");
+            }
+        }
+    }
+
+    /// Each first-party permission, asked for by everyone it isn't for: a second-party package, an
+    /// unsigned file, a developer's folder, and an unsigned file that says it is Atlas's.
+    #[test]
+    fn nobody_but_first_party_may_ask_for_a_first_party_permission() {
+        for p in FIRST_PARTY_PERMISSIONS.iter().copied() {
+            assert!(ways_in("first", &[p], &[])[0].is_ok(), "{p}");
+            for tier in ["second", "third"] {
+                for way in ways_in(tier, &["storage", p], &[]) {
+                    assert_eq!(way.unwrap_err().refusal, Refusal::Manifest, "{p} {tier}");
+                }
+            }
+            // Saying "first" on an unsigned file is no way round it, in anyone's id or Atlas's.
+            for id in ["acme.tool", "atlas.world-map"] {
+                let mut f = unsigned_fixture();
+                f.manifest["id"] = json!(id);
+                f.manifest["publisher"]["tier"] = json!("first");
+                ask_for(&mut f, &[p], &[]);
+                assert_eq!(unsigned_refusal(&f), Refusal::Manifest, "{p} {id}");
+            }
+            // An Atlas mod's own folder is a folder only where the build takes one. What it may then do
+            // with the permission is `PolicyTier::of_row`'s to say.
+            let mut f = Fixture::new();
+            ask_for(&mut f, &[p], &[]);
+            let files = folder_of(&f);
+            assert!(verify_folder(files.clone(), true).is_ok(), "{p}");
+            assert_eq!(
+                verify_folder(files, false).unwrap_err().refusal,
+                Refusal::Id,
+                "{p}"
+            );
+        }
+    }
+
+    /// `people.places` beside every other permission PM has, one at a time: the three that may stay, and
+    /// a refusal for each of the rest. Then beside one PM doesn't have yet, asked of the rule itself
+    /// (`parse_manifest` turns an unknown id away before it): what may stand there is a list, so a
+    /// permission added later is shut out until someone adds it on purpose.
+    #[test]
+    fn nothing_that_could_carry_an_address_out_stands_beside_people_places() {
+        let mut stay = Vec::new();
+        for p in PERMISSIONS.iter().copied().filter(|p| *p != PEOPLE_PLACES) {
+            match ways_in("first", &[p, PEOPLE_PLACES], &[]).remove(0) {
+                Ok(()) => stay.push(p),
+                Err(e) => {
+                    assert_eq!(e.refusal, Refusal::Manifest, "{p}");
+                    assert!(
+                        e.detail
+                            .contains(&format!("may not ask for {} too", quote(p))),
+                        "{e}"
+                    );
+                }
+            }
+        }
+        let may: BTreeSet<&str> = BESIDE_PEOPLE_PLACES.iter().copied().collect();
+        assert_eq!(stay.iter().copied().collect::<BTreeSet<_>>(), may);
+        assert_eq!(stay.len(), 3);
+
+        let table: Value =
+            serde_json::from_str(include_str!("../../../tests/mod-permission-rules.json")).unwrap();
+        let later = table["aLaterPermission"].as_str().unwrap();
+        assert!(!PERMISSIONS.contains(&later), "PM has it now: name another");
+        let beside = BTreeSet::from([PEOPLE_PLACES, later]);
+        let fault = permission_fault(Tier::First, &beside, &[]).expect("refused");
+        assert!(fault.contains(later), "{fault}");
+        assert_eq!(
+            permission_fault(Tier::First, &BTreeSet::from([later]), &["calendar.overlay"]),
+            None,
+            "alone, it is nobody's business here"
+        );
+    }
+
+    /// The same for contributions: every one a manifest can have, one at a time, then one it can't have
+    /// yet. Each has its name in [`Contributions::names`], which is what makes the next one compile only
+    /// once it has one too.
+    #[test]
+    fn people_places_stands_beside_a_tab_and_help_and_no_other_contribution() {
+        let all = Contributions {
+            nav_tab: Some("Map".into()),
+            calendar_overlay: Some("Dates".into()),
+            help: vec![HelpEntry {
+                id: "a".into(),
+                title: "A".into(),
+                body: "a".into(),
+            }],
+        };
+        assert_eq!(all.names(), ["nav.tab", "calendar.overlay", "help"]);
+        assert!(Contributions::default().names().is_empty());
+        let mut stay = Vec::new();
+        for c in all.names() {
+            let asks = ["storage", "ui.tab", PEOPLE_PLACES];
+            match ways_in("first", &asks, &[c]).remove(0) {
+                Ok(()) => stay.push(c),
+                Err(e) => {
+                    assert_eq!(e.refusal, Refusal::Manifest, "{c}");
+                    assert!(e.detail.contains(&format!("may not have a {c}")), "{e}");
+                }
+            }
+        }
+        assert_eq!(stay, CONTRIBUTIONS_BESIDE_PEOPLE_PLACES);
+        let asked = BTreeSet::from([PEOPLE_PLACES]);
+        let fault = permission_fault(Tier::First, &asked, &["nav.tab", "nav.badge"]);
+        assert!(fault.expect("refused").contains("nav.badge"));
     }
 
     fn with_internet(m: &mut Value) {

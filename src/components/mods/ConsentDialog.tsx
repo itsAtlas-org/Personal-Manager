@@ -30,6 +30,7 @@ import type { ConsentScreen } from "../../lib/modsTypes";
 import { Button, Callout, Dialog } from "../ui";
 import { ModName } from "./ModName";
 import { madeByLine, modText, quoteName } from "./modText";
+import { PermissionNote } from "./PermissionNote";
 import { classWords, permissionWords, standingLine, wideningWords } from "./permissionWords";
 import { TierBadge } from "./TierBadge";
 import { UnsignedConsentDialog } from "./UnsignedConsentDialog";
@@ -248,6 +249,7 @@ function SignedConsentDialog({
                       </span>
                       {cls && <span className="flex-none text-xs text-ink3">{cls}</span>}
                     </div>
+                    <PermissionNote id={p.id} />
                     {p.why && (
                       <p className="break-words text-xs text-ink3">
                         The maker says: &ldquo;{modText(p.why)}&rdquo;

@@ -559,6 +559,45 @@ describe("what the build config does for a mod", () => {
     expect(read(dir, "assets/app.js")).toContain("DYNAMIC-MODULE-MARKER");
   });
 
+  // The World Map's renderer (#1269), built the way its mod is told to: MapLibre and its own worker,
+  // which is a file of the package and not of the mod.
+  it("builds MapLibre with its own worker, in rules, and credits everything inside it", async () => {
+    const dist = `${repoRoot.split("\\").join("/")}/node_modules/maplibre-gl/dist`;
+    const dir = scratchMod({
+      "index.html": PAGE,
+      "main.ts":
+        `import { Map, setWorkerUrl } from ${JSON.stringify(`${dist}/maplibre-gl.mjs`)};\n` +
+        `import w from ${JSON.stringify(`inline-worker:${dist}/maplibre-gl-worker.mjs`)};\n` +
+        'setWorkerUrl(URL.createObjectURL(new Blob([w])) + "#worker.cjs");\n' +
+        'new Map({ container: "m", style: { version: 8, sources: {}, layers: [] } });',
+    });
+    await buildMod(dir);
+    const files = listFiles(join(dir, "dist", "app"));
+    expect(files).toEqual([join("assets", "app.js"), "index.html"]);
+    for (const f of files) {
+      const name = f.split("\\").join("/");
+      pack.checkBuiltFile(`app/${name}`, readFileSync(join(dir, "dist", "app", f)));
+    }
+    const record = JSON.parse(readFileSync(join(dir, MODULES_RECORD), "utf8"));
+    expect(record.modules).toEqual([
+      "node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs",
+      "node_modules/maplibre-gl/dist/maplibre-gl.mjs",
+    ]);
+    const names = pack.bundledPackages(dir, repoRoot).map((p) => p.name);
+    // One of each licence, one only the worker has, one its own dependencies bring, and the one whose
+    // licence is in its README alone.
+    for (const name of [
+      "maplibre-gl",
+      "earcut",
+      "pbf",
+      "bidi-js",
+      "quickselect",
+      "murmurhash-js",
+    ]) {
+      expect(names).toContain(name);
+    }
+  }, 60_000);
+
   it("refuses a worker build that yields anything but exactly one chunk", () => {
     const chunk = { type: "chunk", code: "x", moduleIds: [] };
     expect(onlyChunk({ output: [chunk] })).toBe(chunk);
@@ -595,6 +634,8 @@ describe("packageModulePath", () => {
     [join(repoRoot, "node_modules/a/node_modules/b/i.js"), "node_modules/a/node_modules/b/i.js"],
     [join(repoRoot, "mods/atlas.map/src/main.ts"), null],
     ["\0inline-worker:/anywhere/w.ts", null],
+    // A package's own worker: its build records it by its path, so the module that names it is not one.
+    [`\0inline-worker:${join(repoRoot, "node_modules/x/worker.mjs")}`, null],
     [join(repoRoot, "mods/atlas.map/src/index.html"), null],
   ])("%s", (id, expected) => {
     expect(packageModulePath(id)).toBe(expected);

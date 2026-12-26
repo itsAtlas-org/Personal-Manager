@@ -197,7 +197,9 @@ impl<S: LedgerStore> Ledger<'_, S> {
             name: &m.name,
             version: &version,
             // Third party and unsigned, whatever the manifest claims: a test folder is never
-            // first party, so no band, badge or policy can read it as one.
+            // first party, so no band or badge can read it as one. The permission policy reads an
+            // `atlas.` folder as one in a developer's build only (`PolicyTier::of_row`), from the
+            // row's id and source, never from a tier written here.
             tier: crate::mods::ids::Tier::Third.as_str(),
             author: &m.publisher.author,
             source_repo: &m.publisher.source_repo,

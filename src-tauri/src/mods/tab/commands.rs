@@ -245,20 +245,26 @@ pub async fn mod_icon(webview: Webview, mod_id: String) -> Result<Icon> {
 pub async fn list_catalogue(webview: Webview) -> Result<Catalogue> {
     blocking(&webview, |app| {
         let view = View::read(app)?;
-        let installed = installed_versions(app)?;
+        let installed = installed_mods(app)?;
         Ok(catalogue::list(view.index(), &installed, Utc::now()))
     })
     .await
 }
 
-fn installed_versions(app: &AppHandle) -> Result<BTreeMap<String, String>> {
+fn installed_mods(app: &AppHandle) -> Result<BTreeMap<String, catalogue::Have>> {
     let state = app.state::<AppState>();
     let conn = state.conn().map_err(|_| ModsError::no_store())?;
     let mut stmt = conn
-        .prepare("SELECT id, version FROM mods")
+        .prepare("SELECT id, version, installed_from = ?1 FROM mods")
         .map_err(ModsError::internal)?;
     let rows = stmt
-        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .query_map([store::FROM_CATALOGUE], |r| {
+            let have = catalogue::Have {
+                version: r.get(1)?,
+                from_catalogue: r.get(2)?,
+            };
+            Ok((r.get::<_, String>(0)?, have))
+        })
         .map_err(ModsError::internal)?;
     rows.collect::<rusqlite::Result<_>>()
         .map_err(ModsError::internal)
@@ -385,10 +391,10 @@ async fn catalogue_screen(
                 return Err(refusal);
             }
         }
-        let installed = installed_versions(app)?.remove(id.as_str());
+        let installed = installed_mods(app)?.remove(id.as_str());
         match (&installed, must_be_installed) {
             (None, true) => return Err(ModsError::not_installed()),
-            (Some(have), _) if !catalogue::is_newer(&entry, have) => {
+            (Some(have), _) if !catalogue::is_newer(&entry, &have.version) => {
                 return Err(ModsError::new(
                     Code::Refused,
                     "It is already installed, and the catalogue has nothing newer.",
@@ -396,9 +402,7 @@ async fn catalogue_screen(
             }
             _ => {}
         }
-        if installed.is_some()
-            && installed_from(app, &id)?.as_deref() != Some(store::FROM_CATALOGUE)
-        {
+        if installed.is_some_and(|have| !have.from_catalogue) {
             return Err(ModsError::new(
                 Code::NotFromCatalogue,
                 "This mod was installed from a file, so the catalogue doesn't update it.",

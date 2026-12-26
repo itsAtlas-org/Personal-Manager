@@ -204,10 +204,13 @@ in-repo via `GITHUB_TOKEN`.
 
 > **There is no draft step.** The workflow publishes the release as soon as every job is
 > green (about an hour after the tag), and installed copies are offered it at their next
-> launch. The only review window is before the tag. Linux and macOS bundles
-> are built on every PR; the Windows one isn't, so before you tag, start **Windows bundle
-> dry-run** by hand on main (Actions → Windows bundle dry-run → Run workflow) and wait for
-> it to pass.
+> launch. The only review window is before the tag. All three installers are built on the
+> release PR, because it changes `.github/RELEASE_NOTES.md`, and not on most others. If
+> anything was merged after it, or one of the three didn't get to run there, start that
+> **bundle dry-run** by hand on main before you tag (Actions → Windows, Linux or macOS bundle
+> dry-run → Run workflow) and wait for it to pass. Then look at the newest **Windows and
+> macOS** run on main: most PRs are merged without one, so it has to be green, and for the
+> commit you're about to tag.
 
 ### 6. Verify end-to-end — the test that actually matters
 
@@ -240,9 +243,11 @@ reinstalling the next release's package), `SHA256SUMS`, and `THIRD-PARTY-NOTICES
 
 > **Linux lane dry-run:** `.github/workflows/linux-bundle-dryrun.yml` builds the real
 > AppImage + rpm + deb and smoke-tests the bundled interpreter **without a tag and without
-> secrets** (it signs with a throwaway key). It runs automatically on every PR except one
-> that only touches a mod, and via manual dispatch — read its run on the release PR, and
-> use it to answer version-format questions. rpm rejects the `-` in
+> secrets** (it signs with a throwaway key). It runs automatically on the release PR (any PR
+> that changes `.github/RELEASE_NOTES.md`), on every PR that changes what the packages are made from
+> (`scripts/ci-changed.mjs` has the list; a version bump alone doesn't count), every Thursday
+> on `main`, and via manual dispatch. The macOS lane does the same. Read both on the release PR,
+> and use this one to answer version-format questions. rpm rejects the `-` in
 > `-alpha`, so `scripts/bundle-rpm.mjs` builds the rpm in its own pass labelled `+alpha`
 > (`rpm -q pm` shows `pm-3.155.1+alpha-1`) under the usual `PM-<version>-1.x86_64.rpm`
 > file name; the dry-run reads that label back out of the package.
@@ -277,6 +282,11 @@ version (for example, one that moves a feature out of core and into a mod) needs
 3. **Open a PM-Mods catalogue PR** that pins `{repo, commit, path: mods/<id>}` and that sha256, and
    merge it. (The first time only, turn on CodeQL default setup in PM-Mods:
    `gh api -X PATCH repos/itsAtlas-org/PM-Mods/code-scanning/default-setup -f state=configured`.)
+   **A mod that asks for `map.tiles` or `people.places` waits for the app:** list it only once a PM
+   release that sets such an entry aside is out (`src-tauri/src/mods/index.rs`, "Set aside"), so
+   after the app tag and not before it. An older PM refuses the whole index over a permission it
+   doesn't know: it takes no more pauses, removals or updates, for any mod, until the person updates
+   PM.
 4. **Approve the `mod-signing` run.** The build job checks out the pinned commit and packs it with no
    secrets; the sign job recomputes the sha256, refuses a mismatch, signs, uploads
    `<id>-v<version>` and replaces the signed `index` release (next `seq`, new `expires`).
@@ -287,7 +297,8 @@ version (for example, one that moves a feature out of core and into a mod) needs
 Then, before the PM tag (step 4 of the release), two checklist lines. Neither is a network gate in
 the release job, so nothing stops a tag that skips them:
 
-- The version in each shipped mod's `mods/<id>/manifest.json` is listed in the PM-Mods index.
+- The version in each shipped mod's `mods/<id>/manifest.json` is listed in the PM-Mods index (but
+  not yet one that has to wait for the app, step 3 above).
 - **The catalogue floor.** `MIN_INDEX_SEQ` in `src-tauri/src/mods/index.rs` equals the live
   index's `seq`, and is **never above it**. The live seq is on the `trusted comment` line (the
   third line) of `index.json.minisig` in the PM-Mods `index` release, as `seq:<n>` between tabs:

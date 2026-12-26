@@ -47,10 +47,11 @@ use crate::notes::Namespace;
 /// The first-party Pinboard's id: with tier First it is the one mod whose notes keep the legacy names.
 pub(super) const PINBOARD_ID: &str = "atlas.pinboard";
 
-/// Where `facts`' notes live. The id AND the tier: a signed First row is Atlas's own, and an unsigned
-/// folder mod's manifest can claim any tier it likes (`PolicyTier::of` reads only a signed row's).
+/// Where `facts`' notes live. The id, the signature AND the tier: a signed First row is Atlas's own, an
+/// unsigned folder mod's manifest can claim any tier it likes, and a developer's build may read an
+/// Atlas test folder as first party (`PolicyTier::of_row`), whose notes still aren't the Pinboard's.
 pub(super) fn namespace_for(facts: &ModFacts) -> Namespace {
-    if facts.id.as_str() == PINBOARD_ID && facts.tier == PolicyTier::First {
+    if facts.id.as_str() == PINBOARD_ID && facts.signed && facts.tier == PolicyTier::First {
         Namespace::Legacy
     } else {
         Namespace::Mod(facts.id.clone())

@@ -11,6 +11,8 @@
 //! and says why when it can't; and no package ever installs over a folder.
 
 use super::*;
+use crate::mods::api::error::ModError;
+use crate::mods::api::{grants, permissions};
 use crate::mods::devmode::{self, test_here};
 use crate::mods::folder::tests::{edit_manifest, tool_folder, write_files};
 use crate::mods::folder::{self, Scan};
@@ -1086,6 +1088,125 @@ fn the_screen_installs_nothing_and_the_typed_id_then_the_answers_load_the_folder
     assert_eq!(done.result.kind, "fresh");
     assert!(serving(&w) && loaded(&w));
     assert!(grants_of(&w, "acme.tool").values().all(|d| d == "granted"));
+}
+
+/// The World Map's source folder, as a developer loads it before the mod is signed (#1269): both of first
+/// party's permissions, asked for by an `atlas.` folder.
+fn world_map_dir() -> tempfile::TempDir {
+    let (bytes, key) = pkg("1.0.0", |m| {
+        m["id"] = json!("atlas.world-map");
+        m["name"] = json!("World Map");
+        m["contributions"] = json!({"nav.tab": {"label": "World Map"}});
+        m["data"] = json!({});
+        m["permissions"] = json!([
+            {"id": "ui.tab", "why": "Its own tab."},
+            {"id": "map.tiles", "why": "Draws the map."},
+            {"id": "people.places", "why": "Puts people on it."}
+        ]);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    write_files(dir.path(), &package::verify(&bytes, &[key]).unwrap().files);
+    dir
+}
+
+/// Where the dev test key's guard doesn't hold (a debug build on the real data folder; a release build
+/// takes no `atlas.` folder at all) the folder still loads, and neither permission can be had: the screen
+/// offers no answer and says why, a yes the page sends anyway is refused before anything is written, and
+/// a row that says granted counts for nothing.
+#[test]
+fn an_atlas_folder_gets_nothing_of_first_partys_outside_a_developers_build() {
+    let _dev = permissions::test_atlas_folders(false);
+    let w = world();
+    dev_on(&w);
+    let dir = world_map_dir();
+    let (mut screen, staged) =
+        folder_tab::prepare(&w.ledger(), scan(dir.path()), &env(None)).unwrap();
+    for p in &screen.permissions[1..] {
+        assert_eq!(
+            (p.permission.access, p.permission.when, p.answer_required),
+            ("off", "never", false),
+            "{}",
+            p.permission.id
+        );
+        assert!(p.permission.off_because.as_ref().unwrap().contains("Atlas"));
+    }
+    let staged = stage_and_take(&w, &mut screen, staged);
+    let finish = |said: &[(&str, bool)]| {
+        folder_tab::finish(
+            &w.ledger(),
+            staged.clone(),
+            &answers(said),
+            Some("atlas.world-map"),
+            &env(None),
+        )
+    };
+    for p in ["map.tiles", "people.places"] {
+        assert_eq!(finish(&[(p, true)]).unwrap_err().code, Code::GrantRefused);
+    }
+    assert_eq!(w.rows(), 0);
+    assert!(finish(&[]).unwrap().result.grants_saved);
+    assert!(grants_of(&w, "atlas.world-map").is_empty());
+    w.exec(
+        "INSERT INTO mod_grants(mod_id, permission, decision) \
+         VALUES ('atlas.world-map','people.places','granted')",
+    );
+    assert!(may(&w, "atlas.world-map", "people.places").is_err());
+}
+
+/// In a developer's build the same folder is asked what the signed mod will be: both permissions, one by
+/// one, on the stark screen that still calls it third party. D3's choice isn't offered, or both could
+/// never be tried together, and a yes to both is written and holds.
+#[test]
+fn an_atlas_folder_in_a_developers_build_is_asked_what_the_signed_mod_will_be() {
+    let _dev = permissions::test_atlas_folders(true);
+    let w = world();
+    dev_on(&w);
+    let dir = world_map_dir();
+    let (mut screen, staged) =
+        folder_tab::prepare(&w.ledger(), scan(dir.path()), &env(None)).unwrap();
+    assert_eq!((screen.tier.as_str(), screen.from), ("third", "folder"));
+    let stark = screen.unsigned.as_ref().unwrap();
+    assert!(stark.read_or_internet.is_none());
+    for p in &screen.permissions[1..] {
+        assert_eq!(
+            (p.permission.when, p.answer_required, p.default_answer),
+            ("install", true, false),
+            "{}",
+            p.permission.id
+        );
+        // Not "off", which is how the page reads one it can offer no answer to.
+        assert_eq!(p.permission.access, "asks", "{}", p.permission.id);
+        assert!(p.permission.off_because.is_none());
+    }
+    let staged = stage_and_take(&w, &mut screen, staged);
+    let done = folder_tab::finish(
+        &w.ledger(),
+        staged,
+        &answers(&[("map.tiles", true), ("people.places", true)]),
+        Some("atlas.world-map"),
+        &env(None),
+    )
+    .unwrap();
+    assert!(done.result.grants_saved, "{:?}", done.result.grants_problem);
+    assert_eq!(
+        w.sql::<String>("SELECT signed || tier || installed_from FROM mods"),
+        "0thirdfolder"
+    );
+    for p in ["map.tiles", "people.places"] {
+        assert!(may(&w, "atlas.world-map", p).is_ok(), "{p}");
+    }
+    // The same store under any other build: the rows are there, and they give nothing.
+    let _dev = permissions::test_atlas_folders(false);
+    for p in ["map.tiles", "people.places"] {
+        assert!(may(&w, "atlas.world-map", p).is_err(), "{p}");
+    }
+}
+
+/// What the dispatcher's own check says of `who` using `permission` now.
+fn may(w: &World, who: &str, permission: &'static str) -> Result<(), ModError> {
+    let c = w.store.conn.lock().unwrap();
+    let facts = grants::read_mod(&c, &id(who)).unwrap().unwrap();
+    grants::check(&c, &facts, permission, true)
 }
 
 #[test]

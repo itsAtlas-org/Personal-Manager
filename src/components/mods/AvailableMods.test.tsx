@@ -58,6 +58,7 @@ const entry = (extra: Partial<CatalogueEntry> = {}): CatalogueEntry => ({
 
 const list = (entries: CatalogueEntry[], extra: Partial<Catalogue> = {}): Catalogue => ({
   entries,
+  setAside: 0,
   usable: true,
   unavailable: null,
   ...extra,
@@ -303,6 +304,26 @@ describe("the list itself", () => {
   it("says when nothing is on offer", () => {
     draw(list([]));
     expect(screen.getByText("Nothing is on offer yet.")).toBeTruthy();
+    expect(screen.queryByText(/newer PM/)).toBeNull();
+  });
+
+  it("says how many mods need a newer PM, under the ones on offer", () => {
+    draw(list([entry()], { setAside: 1 }));
+    expect(screen.getByRole("heading", { name: "Map" })).toBeTruthy();
+    expect(
+      screen.getByText("1 mod in the catalogue needs a newer PM. Update PM to see it."),
+    ).toBeTruthy();
+    cleanup();
+    draw(list([entry()], { setAside: 2 }));
+    expect(
+      screen.getByText("2 mods in the catalogue need a newer PM. Update PM to see them."),
+    ).toBeTruthy();
+  });
+
+  it("doesn't say nothing is on offer when a newer PM would offer something", () => {
+    draw(list([], { setAside: 1 }));
+    expect(screen.queryByText("Nothing is on offer yet.")).toBeNull();
+    expect(screen.getByText(/needs a newer PM/)).toBeTruthy();
   });
 
   it("an empty catalogue that can't be used still says why", () => {

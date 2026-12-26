@@ -109,6 +109,8 @@ release remain the open post-v1 work.
     import only `src/kit/**`, packages and `import type` from `src/lib/types.ts` (ESLint, `kitFence.test.ts`),
     so `ipc` and Tauri can never ride in through it; `pack-mod --verify` is the second belt. The theme
     context is ONE object, here (`src/kit/theme.tsx`); core's `ThemeProvider` gives it the `ipc` store.
+    `mapData.ts` (the shapes and strict readers of the World Map's calls, #1269, which PM doesn't serve
+    yet) and its stand-in for PM, `fakeMapData.ts`, are held to `tests/map-data-fixtures.json`.
   - `src/lib/help.ts` — help-mode registry (`data-help` id → explanation) + context.
 - **Backend** — `src-tauri/src/` (Rust). Grouped by area; the roadmap board + `docs/` carry
   the living detail. Pure decision functions stay DB/network-free and unit-tested.
@@ -234,9 +236,13 @@ release remain the open post-v1 work.
     the keychain; bound to one host and header, never handed to the frame, stripped from backups and
     exports); and
     `src-tauri/src/doc_vectors.rs` is the document-vector assembly
-    `embeddings.documentVectors` (the Document Map's input) reads. `keys.rs` embeds the two
-    Atlas mod keys and builds the trusted set (less the revoked ids) every mod signature is checked
-    against; `index.rs` is the signed index's format, verification and acceptance rules, and
+    `embeddings.documentVectors` (the Document Map's input) reads. `map.tiles` and `people.places` are
+    first party's alone, and what may stand beside `people.places` (permissions and contributions) is
+    an allow-list; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
+    `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
+    (`api/grants.rs`), and an update can't get round the second (`policy::may_pass_on_places`).
+    `keys.rs` embeds the two Atlas mod keys and builds the trusted set (less the revoked ids) every mod
+    signature is checked against; `index.rs` is the signed index's format, verification and acceptance rules, and
     `index_state.rs` its per-machine record, `data_dir/mods-index.json` (INVARIANTS.md I-31).
     `fetch.rs` downloads the index and packages (pinned URL prefix, redirects to GitHub's asset
     hosts only, size and time caps) and owns the 6-hourly schedule; `safety.rs` is what the
@@ -528,7 +534,7 @@ and which tools the machine lacks (`cargo`, `ruff`, `gitleaks`).
 and `just mods --base origin/main`. For a change to Rust, install the Linux packages CI uses (the
 session runs as root):
 `apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev libssl-dev libdbus-1-dev libayatana-appindicator3-dev`,
-then run `just clippy`, `just cargo-check` and `just rust-test`. CI runs the whole gate on every pull
+then run `just clippy` and `just rust-test`. CI runs the whole gate on every pull
 request; name in its body each check you could not run here, and never call one green that did not
 finish.
 

@@ -5,7 +5,7 @@
 //! vault, repair, and the per-device lock session.
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result, VaultFault, VaultFaultCode};
@@ -415,7 +415,7 @@ pub fn create_replacement_store(app: AppHandle, state: State<'_, AppState>) -> R
     // gets a freshly minted device meta.
     let meta = match vault::load_meta(&resolved.vault_root)? {
         Some(meta) => meta,
-        None => vault::ensure_device_meta(&resolved.vault_root)?,
+        None => vault::remake_device_meta(&resolved.vault_root)?,
     };
     open_own_vault(&app, &state, claim, &resolved, &meta)
 }
@@ -634,6 +634,46 @@ pub async fn make_vault_private(app: AppHandle) -> Result<VaultOpOutcome> {
     change_vault(&app, plans, move || vault::pointer::clear(&data_dir)).await
 }
 
+/// Encrypt the files of a private vault, or keep them as plain Markdown again. Off unless somebody turns it
+/// on. The key is the one the store has already, in this account's keychain, so nothing is asked for at
+/// launch; what is given up is that other tools can read the files, and that they can be read without PM's
+/// key. The same journaled change as every other, with a copy to go back to until it is done.
+///
+/// A shared vault always encrypts (`MigrationPlan::validate`), so there is nothing to choose there.
+#[tauri::command]
+pub async fn set_files_encrypted(app: AppHandle, on: bool) -> Result<VaultOpOutcome> {
+    let meta = vault::load_meta(&vault::resolve(&app)?.vault_root)?
+        .ok_or_else(|| Error::Other("this vault has no metadata".into()))?;
+    if meta.key_mode != vault::KeyMode::Device {
+        return Err(Error::Other(
+            "A shared vault always keeps its files encrypted.".into(),
+        ));
+    }
+    if app
+        .state::<AppState>()
+        .markdown_io_to_read()?
+        .1
+        .encryption_on()
+        == on
+    {
+        return Ok(VaultOpOutcome {
+            warnings: Vec::new(),
+        });
+    }
+    let plan = vault::migrate::MigrationPlan {
+        target_key_mode: vault::KeyMode::Device,
+        new_passphrase: None,
+        target_markdown: if on {
+            vault::MarkdownEncryption::XChaCha20Poly1305
+        } else {
+            vault::MarkdownEncryption::None
+        },
+        target_location: None,
+        owner: vault::OwnerOnRekey::Keep, // a private vault has no owner to keep
+    };
+    change_vault(&app, vec![plan], || Ok(())).await
+}
+
 /// Move the vault to a new folder (e.g. a shared location), keeping its key and Markdown
 /// policy unchanged. Copy-verify-delete with the pointer flipped last, so an interrupted
 /// move leaves the vault safely at its current location. Refuses a folder that already
@@ -650,7 +690,7 @@ pub async fn move_vault(app: AppHandle, folder: String) -> Result<VaultOpOutcome
         vault::migrate::MigrationPlan {
             target_key_mode: meta.key_mode,
             new_passphrase: None,
-            target_markdown: meta.markdown.encryption,
+            target_markdown: app.state::<AppState>().markdown_io_to_read()?.1.policy(),
             target_location: Some(target),
             // A pure move: with no new passphrase the plan clones the old meta wholesale, owner and
             // all, so this never reaches `prepare_shareable`.

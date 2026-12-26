@@ -12,6 +12,7 @@ use super::note_calls::{check_key, checked_body, checked_title, namespace_for, P
 use super::test_support::{SavedNote, TestHost};
 use super::{limits, Code, Point};
 use crate::mods::api::grants;
+use crate::mods::api::permissions::{self, PolicyTier};
 use crate::mods::ids::ModId;
 use crate::notes::Namespace;
 
@@ -111,6 +112,19 @@ async fn the_namespace_is_chosen_from_the_row_and_never_from_a_call() {
         namespace_for(&facts(&host, PINBOARD_ID)),
         Namespace::Mod(ModId::parse(PINBOARD_ID).unwrap())
     );
+    // Nor in a developer's build that reads the Pinboard's own test folder as first party: nothing
+    // signed it, so the real board's notes aren't its to write over.
+    {
+        let _dev = permissions::test_atlas_folders(true);
+        host.sql(|c| c.execute("UPDATE mods SET installed_from = 'folder'", []))
+            .unwrap();
+        let facts = facts(&host, PINBOARD_ID);
+        assert_eq!(facts.tier, PolicyTier::First);
+        assert_eq!(
+            namespace_for(&facts),
+            Namespace::Mod(ModId::parse(PINBOARD_ID).unwrap())
+        );
+    }
     // A call that tries to name a source or a namespace is refused whole.
     let (host, s) = first(PINBOARD_ID, WRITE);
     host.set_engine_ready(true);

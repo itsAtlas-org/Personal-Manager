@@ -11,6 +11,10 @@ use serde::{Deserialize, Serialize};
 
 /// Manifest schema version (bumped only on a breaking manifest change).
 pub const SCHEMA: u32 = 1;
+/// The version written for a private vault whose files are encrypted, and for no other. Same fields. A PM
+/// from before that choice decrypts such a vault as it restores it and then forgets its key, so it has to
+/// refuse the backup.
+pub const SCHEMA_PRIVATE_ENCRYPTED: u32 = 2;
 /// The reserved bundle entry name for the manifest; read into memory (never to disk).
 pub const MANIFEST_ENTRY: &str = "backup-manifest.json";
 

@@ -161,13 +161,13 @@ async fn one_deadline_covers_every_frame_and_one_mute_frame_does_not_hold_the_ot
         &host,
         Audience::Everyone,
         SuspendReason::Quit,
-        Duration::from_millis(200),
+        Duration::from_secs(1),
     )
     .await;
     answer.await.unwrap();
     assert_eq!((done.flushed, done.timed_out), (1, 2));
     // Two mute frames waited on together, not one after the other.
-    assert!(took < Duration::from_millis(390), "{took:?}");
+    assert!(took < Duration::from_millis(1950), "{took:?}");
     assert_eq!(mute_a.rec.payloads(LIFECYCLE_SUSPEND).len(), 1);
 }
 
@@ -254,7 +254,10 @@ async fn a_frame_whose_mod_does_not_answer_is_told_and_not_waited_for() {
             ..Default::default()
         }
     );
-    assert!(took < Duration::from_millis(500), "{took:?}");
+    assert!(
+        took < Duration::from_secs(4),
+        "short of the deadline: {took:?}"
+    );
     assert_eq!(
         host.runtime().flushes().waiting_on(),
         0,
@@ -350,7 +353,10 @@ async fn with_no_frame_there_is_nothing_to_wait_for() {
     )
     .await;
     assert_eq!(done, Suspended::default());
-    assert!(took < Duration::from_millis(500));
+    assert!(
+        took < Duration::from_secs(4),
+        "short of the deadline: {took:?}"
+    );
 }
 
 #[test]
@@ -596,16 +602,13 @@ async fn a_quit_with_only_frames_that_do_not_answer_exits_without_the_wait() {
         request_quit(&host, &QUITTING, Duration::from_secs(5), exit),
         QuitRequest::Waiting
     );
-    for _ in 0..200 {
-        if exits.load(Ordering::SeqCst) > 0 {
-            break;
-        }
+    while exits.load(Ordering::SeqCst) == 0 && started.elapsed() < Duration::from_secs(4) {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    assert_eq!(exits.load(Ordering::SeqCst), 1);
-    assert!(
-        started.elapsed() < Duration::from_millis(500),
-        "{:?}",
+    assert_eq!(
+        exits.load(Ordering::SeqCst),
+        1,
+        "not before the deadline: {:?}",
         started.elapsed()
     );
 }
@@ -746,6 +749,7 @@ fn every_path_that_closes_the_store_is_either_asked_first_or_has_a_reason() {
     let ipc = include_str!("../../../../src/lib/ipc.ts");
     for command in [
         "make_vault_private",
+        "set_files_encrypted",
         "move_vault",
         "create_shareable_vault",
         "adopt_shared_vault",

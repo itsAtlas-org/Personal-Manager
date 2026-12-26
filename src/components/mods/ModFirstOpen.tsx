@@ -34,6 +34,7 @@ import { Button, Callout, Card, Collapsible } from "../ui";
 import { ModName } from "./ModName";
 import { madeByLine, modText } from "./modText";
 import { ModsDisclaimer } from "./ModsDisclaimer";
+import { PermissionNote } from "./PermissionNote";
 import { classWords, permissionWords, standingLine } from "./permissionWords";
 import { TierBadge } from "./TierBadge";
 
@@ -188,6 +189,7 @@ export function ModFirstOpen({
                         <span className="min-w-0 text-sm font-medium text-ink">{words}</span>
                         {kind && <span className="flex-none text-xs text-ink3">{kind}</span>}
                       </div>
+                      <PermissionNote id={p.id} />
                       {p.why && (
                         <p className="break-words text-xs text-ink3">
                           The maker says: &ldquo;{modText(p.why)}&rdquo;
