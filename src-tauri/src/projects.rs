@@ -41,6 +41,8 @@ const DUE_SOON_DAYS: f64 = 7.0;
 pub const MEETING_SOON_DAYS: f64 = 1.0;
 /// A project whose newest activity is older than this reads as "Take a look".
 const STALE_DAYS: f64 = 21.0;
+/// Nothing for this long on a project that is due soon reads as standing still.
+const STILL_DAYS: f64 = 7.0;
 /// How many of a project's documents to sample for an attribute proposal, and how
 /// much of each to send — enough to characterise the project, bounded for cost.
 const SAMPLE_DOCS: usize = 6;
@@ -97,6 +99,19 @@ pub fn derive_status(s: &StatusSignals) -> ProjectStatus {
         return ProjectStatus::TakeALook;
     }
     ProjectStatus::OnTrack
+}
+
+/// Whole days since anything happened on a project whose deadline is today or within
+/// [`DUE_SOON_DAYS`], once that is [`STILL_DAYS`] or more: the one case "Due soon" alone makes
+/// look like any other. `None` when either is unknown, and for an overdue deadline, which is
+/// already the loudest thing there is.
+pub fn standing_still(
+    days_until_deadline: Option<f64>,
+    days_since_activity: Option<f64>,
+) -> Option<i64> {
+    let due = days_until_deadline?;
+    let since = days_since_activity?;
+    ((0.0..=DUE_SOON_DAYS).contains(&due) && since >= STILL_DAYS).then_some(since as i64)
 }
 
 /// The signals behind a project's auto-importance tier — kept separate from storage so
@@ -213,6 +228,9 @@ pub struct ProjectOverview {
     /// The milestone driving the status + card line (nearest unmet), or `None` when the
     /// project has no unmet dated milestone.
     pub governing_milestone: Option<GoverningMilestone>,
+    /// The days nothing has happened, on a project due soon that is [`standing_still`]. Never set
+    /// for the Unsorted inbox, nor for an archived project, which nobody is meant to move.
+    pub standing_still: Option<i64>,
     /// The user archived this project (#1018). Focus shows it in its Archive folder instead of the
     /// list, and [`list_active_overviews`] leaves it out of the briefing and the flag layer. Its
     /// status is still derived, so unarchiving shows exactly what it would have shown.
@@ -443,6 +461,11 @@ pub fn list_overviews(conn: &Connection, today: &str) -> Result<Vec<ProjectOverv
             days_since_activity: dsince,
         })
         .map(str::to_string);
+        let standing_still = if archived || name.eq_ignore_ascii_case(UNSORTED) {
+            None
+        } else {
+            standing_still(deadline_days, dsince)
+        };
         out.push(ProjectOverview {
             name,
             status,
@@ -457,6 +480,7 @@ pub fn list_overviews(conn: &Connection, today: &str) -> Result<Vec<ProjectOverv
             next_meeting,
             milestones: project_milestones,
             governing_milestone,
+            standing_still,
             archived,
         });
     }
@@ -2059,6 +2083,71 @@ mod tests {
             quiet.last_activity.as_deref().unwrap() > "2020-01-01",
             "the active date should reflect the touch, not the ancient document"
         );
+    }
+
+    // --- a near deadline on a project nothing has moved on ---
+
+    #[test]
+    fn standing_still_needs_a_near_deadline_and_a_week_of_nothing() {
+        for (due, since, expected) in [
+            (Some(0.0), Some(7.0), Some(7)),
+            (Some(7.0), Some(30.0), Some(30)),
+            (Some(7.0), Some(6.0), None),
+            (Some(8.0), Some(30.0), None),
+            (Some(-1.0), Some(30.0), None),
+            (None, Some(30.0), None),
+            (Some(3.0), None, None),
+        ] {
+            assert_eq!(standing_still(due, since), expected, "{due:?} {since:?}");
+        }
+    }
+
+    #[test]
+    fn a_still_project_says_so_until_something_happens() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        // Real UTC dates, so they agree with `touch`'s strftime('now').
+        let now = chrono::Utc::now().date_naive();
+        let today = now.format("%Y-%m-%d").to_string();
+        let day = |offset: i64| {
+            (now + chrono::Duration::days(offset))
+                .format("%Y-%m-%d")
+                .to_string()
+        };
+        for (i, project) in ["Atlas", UNSORTED].into_iter().enumerate() {
+            conn.execute(
+                "INSERT INTO documents(vault_path, content_hash, project, last_activity) \
+                 VALUES (?1, ?1, ?2, ?3)",
+                params![format!("v{i}"), project, format!("{}T10:00:00Z", day(-10))],
+            )
+            .unwrap();
+            crate::milestones::add(&conn, project, "pitch", Some(day(3)), None).unwrap();
+        }
+        let still =
+            |name: &str| overview_for(&list_overviews(&conn, &today).unwrap(), name).standing_still;
+        let forget = || {
+            conn.execute("UPDATE projects SET last_touched = NULL", [])
+                .unwrap();
+        };
+        forget();
+        assert_eq!(still("Atlas"), Some(10));
+        assert_eq!(still(UNSORTED), None, "never for the inbox");
+
+        // A task write and a chat message both count through `touch`.
+        touch(&conn, "Atlas").unwrap();
+        assert_eq!(still("Atlas"), None);
+
+        forget();
+        // Its aftermath (a re-read of the views) has nothing to tell here.
+        let _ =
+            crate::milestones::ops::add(&conn, "Atlas", "rehearsal", Some(day(5)), None).unwrap();
+        assert_eq!(still("Atlas"), None, "a milestone edit counts");
+
+        forget();
+        set_archived(&conn, "Atlas", true).unwrap();
+        assert_eq!(still("Atlas"), None, "nobody is meant to move it");
+        set_archived(&conn, "Atlas", false).unwrap();
+        assert_eq!(still("Atlas"), Some(10));
     }
 
     // --- F-05: rename/merge migrates the name-keyed satellites ---

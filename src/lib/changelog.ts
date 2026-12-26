@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.261.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Focus now tells you when a deadline is close and nothing has happened on the project: “Nothing has moved for 12 days”. Your briefing says it too.",
+    ],
+  },
+  {
     version: "3.260.2-alpha",
     date: "2026-12-26",
     highlights: [

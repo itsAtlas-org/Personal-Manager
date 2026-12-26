@@ -1136,7 +1136,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-status-badge": {
     title: "Status",
-    body: "The one thing this project is telling you. Due soon = a deadline is near. Quick win = small enough to finish fast. Take a look = it's gone quiet. Blocked = waiting on another project. On track = nothing needed now.",
+    body: "The one thing this project is telling you. Due soon = a deadline is near. Quick win = small enough to finish fast. Take a look = it's gone quiet. Blocked = waiting on another project. On track = nothing needed now. A project due within seven days that nothing has happened on for seven or more also says how long nothing has moved.",
   },
   "focus-triage": {
     title: "Triage a project",

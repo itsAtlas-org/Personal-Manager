@@ -843,6 +843,14 @@ function ProjectCard({
                   {project.name}
                 </span>
               </div>
+              {/* A near deadline on a project nothing has happened on: at every Depth, as it's what
+                  the card is for then. It takes the place of the "active" date below. */}
+              {project.standing_still != null && (
+                <div className="mt-1 text-xs text-st-due">
+                  Nothing has moved for {project.standing_still} day
+                  {project.standing_still === 1 ? "" : "s"}
+                </div>
+              )}
               {showMeta && (
                 <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-xs text-ink4">
                   <span>
@@ -867,7 +875,9 @@ function ProjectCard({
                     </span>
                   )}
                   {project.blocked_by && <span>blocked by {project.blocked_by}</span>}
-                  {project.last_activity && <span>active {formatDate(project.last_activity)}</span>}
+                  {project.last_activity && project.standing_still == null && (
+                    <span>active {formatDate(project.last_activity)}</span>
+                  )}
                 </div>
               )}
               {/* The event taken for a deadline, then the next linked meeting, which is why a

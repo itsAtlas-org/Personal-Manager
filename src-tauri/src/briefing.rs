@@ -320,6 +320,12 @@ pub fn build_flag_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Op
                 .map(move |m| (m.id, (p.name.as_str(), m)))
         })
         .collect();
+    // A still project's days, on the milestone that governs it: said once, not on each of its
+    // milestones in the window.
+    let still_by_milestone: HashMap<i64, i64> = projects
+        .iter()
+        .filter_map(|p| Some((p.governing_milestone.as_ref()?.id, p.standing_still?)))
+        .collect();
     let mut event_by_uid: HashMap<&str, &CalendarEvent> = HashMap::new();
     for e in events {
         if let Some(uid) = e.uid.as_deref() {
@@ -370,7 +376,11 @@ pub fn build_flag_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Op
                 }
             }
             flags::TYPE_DEADLINE_APPROACHING => {
-                if let Some(line) = milestone_line(&milestone_by_id, &f.anchor, today, false) {
+                if let Some(mut line) = milestone_line(&milestone_by_id, &f.anchor, today, false) {
+                    let still = f.anchor.parse().ok();
+                    if let Some(days) = still.and_then(|id: i64| still_by_milestone.get(&id)) {
+                        line.push_str(&still_suffix(*days));
+                    }
                     due_soon.push(line);
                 }
             }
@@ -487,6 +497,12 @@ fn milestone_line(
         None => format!("due {date}"),
     };
     Some(format!("{} for {project} — {when}", m.label))
+}
+
+/// What the deadline line of a project that is standing still ends with.
+fn still_suffix(days: i64) -> String {
+    let s = if days == 1 { "" } else { "s" };
+    format!(", and nothing has moved on the project for {days} day{s}")
 }
 
 /// One calendar-anchored flag line: "`summary` — today at `time`" (happening-today) or
@@ -851,7 +867,8 @@ fn build_messages(snapshot: &str, profile: Option<&str>) -> Vec<ChatMessage> {
          focus today. The snapshot lists facts already decided for them — flagged deadlines, events, \
          and project statuses. Render THOSE faithfully; never invent a deadline, event, task, or \
          status that isn't in it, and never carry over something it no longer lists (a resolved item \
-         is simply gone). Lead with what's most pressing (overdue, due soon), then today's events and \
+         is simply gone). When a deadline says nothing has moved on its project, keep that with it, \
+         number and all. Lead with what's most pressing (overdue, due soon), then today's events and \
          what to prepare for, then blocked work and quick wins they could knock out in a gap, and \
          gently flag anything that's gone quiet. The task groups are the user's own to-do list for \
          today and the next few days, and the calendar groups are what is on their calendar this \
@@ -1006,6 +1023,7 @@ mod tests {
             next_meeting: None,
             milestones,
             governing_milestone: None,
+            standing_still: None,
             archived: false,
         }
     }
@@ -1135,6 +1153,49 @@ mod tests {
             NOW,
             Tz::UTC,
         )
+    }
+
+    /// A project standing still says so on its governing milestone's line alone, and a resolved
+    /// flag (not in the set) says nothing.
+    #[test]
+    fn a_still_project_is_said_on_the_governing_deadline_only() {
+        let mut p = overview(
+            "PM v1",
+            ProjectStatus::DueSoon,
+            vec![ms(1, "pitch", "2026-11-06"), ms(2, "demo", "2026-11-09")],
+        );
+        p.governing_milestone = Some(milestones::GoverningMilestone {
+            id: 1,
+            label: "pitch".into(),
+            due_date: Some("2026-11-06".into()),
+        });
+        p.standing_still = Some(12);
+        let projects = [p];
+        let snapshot = |flags: &[Flag]| {
+            build_flag_snapshot(
+                &SnapshotFacts {
+                    flags,
+                    projects: &projects,
+                    ..Default::default()
+                },
+                NOW,
+                Tz::UTC,
+            )
+        };
+        let due = |id| flag("milestone", id, flags::TYPE_DEADLINE_APPROACHING);
+
+        let snap = snapshot(&[due("1"), due("2")]).unwrap();
+        assert!(snap.contains(
+            "pitch for PM v1 — due 2026-11-06 (in 2 days), and nothing has moved on the \
+             project for 12 days"
+        ));
+        assert_eq!(snap.matches("nothing has moved").count(), 1, "{snap}");
+        assert!(snap.contains("demo for PM v1"));
+
+        // The governing flag resolved: the other line stays, without the tail.
+        let snap = snapshot(&[due("2")]).unwrap();
+        assert!(!snap.contains("nothing has moved"), "{snap}");
+        assert!(snapshot(&[]).is_none());
     }
 
     /// A task-only user has a briefing: tasks alone are something to brief on.

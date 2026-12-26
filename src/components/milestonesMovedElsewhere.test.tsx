@@ -50,6 +50,7 @@ vi.mock("../lib/ipc", () => {
         next_meeting: null,
         milestones: [milestone()],
         governing_milestone: null,
+        standing_still: null,
         archived: false,
       },
     ]),
