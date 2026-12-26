@@ -139,7 +139,8 @@ export function TerminalMonthTable({
       <div
         ref={weeksRef}
         onScroll={onScroll}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        // No scrollbar, as in Month's other look: where it floats, it lay over "+N more" on a Sunday.
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto pm-no-scrollbar"
       >
         {weeks.map((week, wi) => (
           <div
