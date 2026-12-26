@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The CONNECTED branch of an off-machine destination, written once and rendered by both Proton
-// Drive and Google Drive: the reconciliation banner, the Connected card with its Disconnect, the
+// The CONNECTED branch of a destination, written once and rendered by Proton Drive, Google Drive and
+// the backup folder: the reconciliation banner, the Connected card with its Disconnect, the
 // "Back up now" row or the passphrase hint that replaces it, the archive listing, and the
 // restore-with-passphrase sub-form.
 //
-// Only this branch is shared. The two setup flows have nothing in common (a CLI install/locate
-// flow against an OAuth account picker), and the two status models are different shapes, so those
-// stay in `ProtonDriveSection` / `GoogleDriveSection` with their own hooks behind them.
+// Only this branch is shared. The setup flows have nothing in common (a CLI install/locate flow, an
+// OAuth account picker, a folder window), and the status models are different shapes, so those stay in
+// `ProtonDriveSection` / `GoogleDriveSection` / `FolderSection` with their own hooks behind them.
 
 import type { ReactNode } from "react";
 
@@ -19,9 +19,18 @@ import { Button, Input } from "../ui";
 import { BackupRunProgress } from "./BackupRunProgress";
 
 export interface CloudDestinationPanelProps {
-  /** "Proton Drive" / "Google Drive" — also spoken in the archive-list head and the hint copy. */
+  /** "Proton Drive" / "Google Drive" / "your backup folder" — also spoken in the archive-list head and
+   *  the hint copy. */
   destinationName: string;
+  /** Whose it is, or where: a folder's path. */
   account: string | null;
+  /** The words of the card, where it isn't an account that is connected. */
+  words?: { connected: string; disconnect: string; list?: string };
+  /** A folder that isn't there now, or another one in its place, in the words to say so on the card and in
+   *  place of the list. Its backups can be neither made nor listed then. */
+  away?: { card: string; list: string } | null;
+  /** Further buttons of the card, under it. */
+  actions?: ReactNode;
   onDisconnect: () => void;
   /** Already rendered by the caller so the three banner actions stay at the panel root. */
   banner: ReactNode;
@@ -49,6 +58,9 @@ export interface CloudDestinationPanelProps {
 export function CloudDestinationPanel({
   destinationName,
   account,
+  words = { connected: "Connected", disconnect: "Disconnect" },
+  away = null,
+  actions = null,
   onDisconnect,
   banner,
   passphraseStored,
@@ -72,24 +84,36 @@ export function CloudDestinationPanel({
       {banner}
       <div className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-border2 bg-surface p-3">
         <div className="min-w-0">
-          <p className="text-sm text-st-quick">Connected</p>
-          {account && (
-            <p className="truncate text-xs text-ink4" title={account}>
-              {account}
-            </p>
+          {away ? (
+            <p className="break-words text-sm text-ink3">{away.card}</p>
+          ) : (
+            <>
+              <p className="text-sm text-st-quick">{words.connected}</p>
+              {account && (
+                <p className="truncate text-xs text-ink4" title={account}>
+                  {account}
+                </p>
+              )}
+            </>
           )}
         </div>
-        <Button variant="tertiary" onClick={onDisconnect} disabled={busy}>
-          Disconnect
+        <Button variant="tertiary" className="shrink-0" onClick={onDisconnect} disabled={busy}>
+          {words.disconnect}
         </Button>
       </div>
+      {actions}
       {passphraseStored ? (
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs text-ink4">
               Backs up with your remembered passphrase and keeps the last {keepN}.
             </p>
-            <Button variant="secondary" onClick={onBackupNow} disabled={busy} className="shrink-0">
+            <Button
+              variant="secondary"
+              onClick={onBackupNow}
+              disabled={busy || away !== null}
+              className="shrink-0"
+            >
               {running ? "Backing up…" : "Back up now"}
             </Button>
           </div>
@@ -114,8 +138,12 @@ export function CloudDestinationPanel({
       )}
 
       <div>
-        <p className="font-mono text-xs uppercase tracking-wide text-ink3">On {destinationName}</p>
-        {listError ? (
+        <p className="font-mono text-xs uppercase tracking-wide text-ink3">
+          {words.list ?? `On ${destinationName}`}
+        </p>
+        {away ? (
+          <p className="mt-1 text-xs text-ink4">{away.list}</p>
+        ) : listError ? (
           <div className="mt-1 flex items-center gap-2">
             <span className="text-xs text-st-due">Couldn&rsquo;t load your backups.</span>
             <Button variant="tertiary" onClick={onRetryList} disabled={busy}>
@@ -179,7 +207,7 @@ export function CloudDestinationPanel({
         )}
       </div>
 
-      {restoreName && (
+      {restoreName && !away && (
         <div className="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-border2 bg-surface p-3">
           <p className="text-xs text-ink4">
             Restore <span className="break-all font-medium">{restoreName}</span> — enter its

@@ -12,7 +12,7 @@
 //
 // A second instance therefore renders inside the destination panel that started the run, gated on
 // `activeDest` — `BackupEvent` carries no destination and running/phase/fraction are global, so
-// without that gate a Proton-only run would paint "Uploading" under Google Drive's button too.
+// without that gate a Proton-only run would paint its progress under Google Drive's button too.
 // `showStop` keeps exactly one Stop button on the page: two would be ambiguous both to a user and
 // to the section-scoped tests, which find controls by walking up from a section heading.
 
@@ -29,7 +29,8 @@ const PHASE_LABEL: Record<BackupPhase, string> = {
   // deleted words can stay in the search index, and a backup does hold the vault's own key.
   strip: "Leaving out what stays on this computer",
   pack: "Compressing & encrypting",
-  upload: "Uploading",
+  // To every place there is, a folder too, which nothing is uploaded to.
+  upload: "Saving your backup",
   download: "Downloading",
   restore: "Decrypting & unpacking",
   validate: "Verifying",

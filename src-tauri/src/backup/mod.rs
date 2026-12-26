@@ -21,13 +21,16 @@
 //! the header JSON) so it can't be swapped or downgraded without failing auth.
 //!
 //! The compress→encrypt core produces a destination-agnostic archive on disk; where it goes
-//! afterwards is a [`destination::BackupDestination`] — today Proton Drive (via its CLI) or
-//! Google Drive (via the Drive v3 REST API). Naming/validation/retention selection is shared
-//! (`naming`), so both destinations name and trim archives identically.
+//! afterwards is a [`destination::BackupDestination`] — today Proton Drive (via its CLI),
+//! Google Drive (via the Drive v3 REST API) or a folder the person chose (`folder`), on this
+//! computer or on a USB drive. Naming/validation/retention selection is shared (`naming`), so every
+//! destination names and trims archives identically.
 
 pub mod adopt_mods;
 pub mod bundle;
 pub mod destination;
+pub(crate) mod folder;
+pub(crate) mod folder_choice;
 pub mod format;
 pub mod gdrive;
 pub mod manifest;
@@ -102,7 +105,7 @@ pub enum BackupPhase {
     Strip,
     /// Stream the bundle through zstd + the STREAM cipher into the archive, or write the export's zip.
     Pack,
-    /// Push the finished archive to the cloud (PR2).
+    /// Push the finished archive to the cloud (PR2), or copy it to the folder the person chose.
     Upload,
     /// Pull an archive from the cloud (PR2).
     Download,
@@ -130,10 +133,11 @@ pub enum BackupKind {
 /// Revoking and re-granting access, or signing in under a different client, leaves earlier archives
 /// perfectly visible and listable while refusing every write to them. Counting refusals separately
 /// is what lets a pass trim what it can and explain the rest, instead of failing at the first one
-/// and trimming nothing.
+/// and trimming nothing. In a folder it is a file that another program has open, or that PM may not delete.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct RetentionOutcome {
-    /// Moved to the destination's trash (recoverable, never a hard delete).
+    /// Moved to the cloud's trash (recoverable, never a hard delete). In a folder there is no trash, and
+    /// these are deleted for good.
     pub trashed: usize,
     /// Selected for trimming, but the destination refused PM write access to them.
     pub skipped: usize,
@@ -172,7 +176,7 @@ pub struct BackupReport {
 /// live listing without string-matching a name that is allowed to be reworded.
 #[derive(Debug, Clone, Serialize)]
 pub struct RetentionNote {
-    /// `"proton"` / `"gdrive"` — `BackupDestination::kind()`.
+    /// `"proton"` / `"gdrive"` / `"folder"` — `BackupDestination::kind()`.
     pub kind: String,
     /// Ready-to-show sentence, already naming the destination.
     pub message: String,

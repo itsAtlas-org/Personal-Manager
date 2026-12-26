@@ -1698,7 +1698,7 @@ window says that files of areas may be left in folders the person chose (`Shelf:
 "Remove PM data" and the uninstall delete it, and they say the same as they do.
 
 A folder the person chose is never waited for with the map's lock held, and nobody waits for one for ever
-(`map_data/looks.rs`): what is only shown waits two seconds, and what is to be done or drawn there twenty.
+(`looks.rs`): what is only shown waits two seconds, and what is to be done or drawn there twenty.
 Turning streaming off and stopping a download wait for none. A folder inside the vault, PM's own data or a folder PM reads documents from is refused
 (`map_data/folders.rs`).
 
@@ -1714,6 +1714,44 @@ Tests that count at the network edge (`map_data/tests.rs`, `map_data/download_te
 (`commands/map_data.rs`), one that reads the map's for anything that prints, and one in `backup/pack.rs`
 keep this true. When a mod may read people's places beside the map, how near PM streams is lowered in PM,
 not left to the mod.
+
+### I-45 · In a backup folder PM touches only its own vault's backups — **Enforced**
+
+Somebody can have PM save its backups in an ordinary folder, on a USB drive for example. That folder is theirs
+and holds whatever else they keep there. `backup/folder.rs` is the only file that writes or deletes anything
+in it:
+
+- An archive is copied beside its place as `<name>.part`, flushed, measured and only then given its name, and
+  that never replaces anything. A stop, an error or a full disk takes the `.part` away. One that a crash left
+  goes before the next is written, or when the folder is given up for another or for none, if it has this
+  vault's own exact name and no other PM is writing it.
+- PM knows the folder by more than its path, which can be there without the drive or with another drive in it.
+  When it is chosen PM leaves `.pm-backup-folder` there: a sentence that says what the file is, and a random id,
+  which is kept beside the path. A folder without that file, or with another id, isn't the one that was chosen:
+  that is asked before anything is written, deleted or listed there. The file is never followed when it is a
+  link, no more than 4 KB of it are read, one that is there already is taken over, and what PM can't read is not
+  replaced (only an empty one is). PM never deletes it, also not when the folder is given up for another or for
+  none: another computer or vault may go by it, even one that hasn't saved there yet, and PM can't know. The
+  person may delete it once no PM backs up there.
+- An older backup is deleted, for good, only after the new one is in its place, and only if it is a plain file
+  whose whole name is one PM gives an archive of this vault, with a real moment that isn't still to come, and
+  it begins as an archive does. PM neither counts nor touches anything else, and the page's count is this one
+  (`folder::own_among`). Stop ends the deleting as well.
+- PM never makes the folder: one that isn't there can be where a drive appears.
+- Nobody waits for it for ever, and nobody waits with the database lock held: a look goes through `looks.rs`,
+  and longer work is watched (`folder::attended`).
+
+Which folder it is belongs to this computer (`data_dir/backup-folder.json`), not to the vault: no backup holds
+it, and the page never gives PM a path, only a name from the folder's own list. When a backup last reached it,
+and what is said of one that didn't, stand there too and never in the store, and are written only while the
+folder is still the one they are about (`folder_choice::update`). No log has its path
+(`folder::Failed::for_the_log`). "Remove PM data" forgets it, names it and leaves the backups in it.
+
+**Why.** A cloud has a trash and a folder has none, so a mistake here can't be undone. And a path in a restored
+or shared vault could mean somebody else's folder on another computer.
+
+**Co-signers.** `backup/folder_tests.rs`, `backup/folder_choice.rs`, `commands/backup_folder.rs`. Whatever else
+PM comes to write in a folder of the person's keeps to the same: whole or not at all, and never over anything.
 
 ---
 

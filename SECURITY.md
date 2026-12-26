@@ -34,7 +34,10 @@ place in the map's grid from OpenFreeMap, `tiles.openfreemap.org`, with a fixed 
 nothing about you; the site and its network provider, Cloudflare, see your internet address, as any website
 does, and so which area you asked for), a read-only sync of the
 cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
-own cloud. PM itself has no
+own cloud (one to a folder or a USB drive goes over the network only if you choose a network folder; whoever
+has the drive sees a backup's name and size, and a small file with a random number that PM knows the folder by,
+which stays when you stop using the folder and which you can delete once no PM backs up there,
+and needs the passphrase to open a backup). PM itself has no
 telemetry, analytics, or crash reporting, and switches off the usage reporting of the libraries in
 its document engine (onnxruntime, huggingface_hub, hf-xet) and the system profile pip would send
 PyPI. Two components do reporting of their own: on Windows, Microsoft's Edge WebView2 Runtime

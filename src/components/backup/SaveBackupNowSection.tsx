@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Section 2 · Save a backup now. The three buttons spend the TYPED passphrase, so the handlers are
+// Section 2 · Save a backup now. The buttons spend the TYPED passphrase, so the handlers are
 // bound at the panel root where that draft lives and this component never sees it. (Distinct from
 // the "Back up now" inside a connected destination panel, which uses the STORED passphrase and
 // prunes to keep-last-N.)
@@ -14,9 +14,12 @@ export interface SaveBackupNowSectionProps {
   busy: boolean;
   protonConnected: boolean;
   gdriveGranted: boolean;
+  /** A backup folder is chosen, and it is there now. */
+  folderHere: boolean;
   onSaveLocal: () => void;
   onSaveProton: () => void;
   onSaveGdrive: () => void;
+  onSaveFolder: () => void;
 }
 
 export function SaveBackupNowSection({
@@ -25,9 +28,11 @@ export function SaveBackupNowSection({
   busy,
   protonConnected,
   gdriveGranted,
+  folderHere,
   onSaveLocal,
   onSaveProton,
   onSaveGdrive,
+  onSaveFolder,
 }: SaveBackupNowSectionProps) {
   return (
     <div className="mt-6">
@@ -47,15 +52,21 @@ export function SaveBackupNowSection({
               Save to Google Drive…
             </Button>
           )}
+          {folderHere && (
+            <Button variant="secondary" onClick={onSaveFolder} disabled={!backupValid || busy}>
+              Save to your backup folder…
+            </Button>
+          )}
         </div>
         {!backupValid && !running && (
           <p className="text-xs text-ink4">
             Enter a matching, strong passphrase (10+ characters) above to enable these buttons.
           </p>
         )}
-        {backupValid && !protonConnected && !gdriveGranted && (
+        {backupValid && !protonConnected && !gdriveGranted && !folderHere && (
           <p className="text-xs text-ink4">
-            Connect Proton Drive or Google Drive below to also save backups off-machine.
+            Connect Proton Drive or Google Drive below, or choose a folder on a USB drive, to also
+            keep backups away from this computer.
           </p>
         )}
       </div>

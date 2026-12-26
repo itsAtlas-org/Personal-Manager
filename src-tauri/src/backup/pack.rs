@@ -130,7 +130,7 @@ pub(crate) fn back_up_open_vault(
     let vault_id = copied.settings.vault_id.clone();
     let is_here = order.dest.is_none();
     let path = order.dest.unwrap_or_else(|| {
-        let stamp = order.created_at.format("%Y%m%dT%H%M%SZ").to_string();
+        let stamp = order.created_at.format(naming::STAMP).to_string();
         work.path().join(naming::archive_name(&vault_id, &stamp))
     });
     let inputs = PackInputs {

@@ -2193,7 +2193,7 @@ export interface BackupReport {
 
 /** One destination's keep-last-N trouble (mirrors the Rust `RetentionNote`). */
 export interface RetentionNote {
-  /** `BackupDestination::kind()` — the stable machine key ("proton" | "gdrive"), never the label,
+  /** `BackupDestination::kind()` — the stable machine key ({@link BackupPlace}), never the label,
    *  so the UI can match a note to that destination's live listing without string-matching a name
    *  that is allowed to be reworded. */
   kind: string;
@@ -2212,9 +2212,11 @@ export interface RetentionNote {
  *  listable while refusing every write, so a trim can legitimately succeed at nothing. `trashed: 0`
  *  on its own can't tell "nothing was over the limit" from "PM wasn't allowed to touch any of it". */
 export interface RetentionOutcome {
-  /** Moved to the destination's trash — recoverable, never a hard delete. */
+  /** Moved to the cloud's trash — recoverable, never a hard delete. In a folder there is no trash: these
+   *  are deleted for good. */
   trashed: number;
-  /** Chosen for trimming, but the destination refused PM write access. */
+  /** Chosen for trimming, but the destination refused PM write access; in a folder, files that couldn't
+   *  be deleted. */
   skipped: number;
 }
 
@@ -2320,9 +2322,32 @@ export interface BackupMissedNote {
   /** When that run was, RFC3339. */
   at: string;
   missed: {
-    kind: "proton" | "gdrive";
-    why: "tool_missing" | "signed_out" | "tool_failed" | "no_access" | "failed";
+    kind: BackupPlace;
+    why:
+      | "tool_missing"
+      | "signed_out"
+      | "tool_failed"
+      | "no_access"
+      | "away"
+      | "not_it"
+      | "no_room"
+      | "failed";
   }[];
+}
+
+/** A place backups go to, by `BackupDestination::kind()`. */
+export type BackupPlace = "proton" | "gdrive" | "folder";
+
+/** The folder or USB drive backups go to on this computer (`backup_folder_status`). */
+export interface BackupFolderStatus {
+  /** Its path, to be shown. Null when none was chosen for this vault on this computer. */
+  folder: string | null;
+  /** Whether it is there now: false for a drive that isn't connected. */
+  here: boolean;
+  /** There is a folder at that path, and it isn't the one that was chosen: another drive, or none. */
+  not_it: boolean;
+  /** PM couldn't read all of what it had written down, so one may have been chosen and be forgotten. */
+  unread: boolean;
 }
 
 /** A browser sign-in PM is waiting on (`signin://open`, oauth_loopback.rs `SignInPage`): Google's,
@@ -2340,12 +2365,20 @@ export interface SignInPage {
   opened: boolean;
 }
 
-/** One of PM's encrypted archives already at a backup destination (Proton or Google Drive), for
- *  the restore picker. Both destinations use the same archive naming, so this shape is shared. */
+/** One of PM's encrypted archives already at a backup destination (Proton Drive, Google Drive, a folder),
+ *  for the restore picker. All use the same archive naming, so this shape is shared. */
 export interface BackupEntry {
   name: string;
   /** Cleartext size in bytes, when reported. */
   size: number | null;
+}
+
+/** What is in the backup folder (`list_folder_backups`). */
+export interface FolderBackups {
+  /** The newest first: this vault's, and any other that is there. */
+  backups: BackupEntry[];
+  /** How many of them trimming to the last few would count. Rust's to say: a name alone doesn't tell. */
+  own: number;
 }
 
 /** Automatic-backup schedule: one cadence + keep-last-N retention + the keychain opt-in state,
@@ -2368,6 +2401,11 @@ export interface BackupSchedule {
    *  succeeding. */
   proton_last_backup_at: string | null;
   gdrive_last_backup_at: string | null;
+  /** The folder backups go to on this computer, or null when none was chosen; whether scheduled runs use
+   *  it; and when a backup last reached it. This computer's own, not the vault's. */
+  folder: string | null;
+  folder_enabled: boolean;
+  folder_last_backup_at: string | null;
 }
 
 // `DriveBackupAccount` used to live here: a hand-copied second mirror of the Rust `DriveAccount`,

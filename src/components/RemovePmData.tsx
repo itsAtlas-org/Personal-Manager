@@ -467,9 +467,9 @@ export function RemovePmData({ biometricAvailable }: Props) {
           <div className="mt-4 border-t border-border pt-3">
             <p className="text-xs text-ink4">
               <span className="font-medium text-ink3">Encrypted backups</span> aren&apos;t removed
-              here. Any local <span className="font-mono">.pmbackup</span> files and your Proton /
-              Google Drive backups live outside PM — delete those yourself at the destination if you
-              want them gone.
+              here. Any <span className="font-mono">.pmbackup</span> files on this computer or on a
+              USB drive, and your Proton / Google Drive backups, live outside PM. Delete those
+              yourself, where they are, if you want them gone.
             </p>
             {oldVaults && oldVaults.count > 0 && (
               <p className="mt-2 text-xs text-ink4">

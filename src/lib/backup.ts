@@ -3,8 +3,10 @@
 
 import { formatDate } from "./format";
 import type {
+  BackupFolderStatus,
   BackupMissedNote,
   BackupPhase,
+  BackupPlace,
   BackupSchedule,
   GdriveBackupStatus,
   ProtonCliStatus,
@@ -22,7 +24,7 @@ import type {
  *
  * - `upload`/`download`: the fraction is a coarse per-destination fan-out step (0 then 1 for a
  *   single destination) — the Proton CLI has no byte callback and the Google resumable upload
- *   isn't metered — so a percent bar sits frozen at 0% through a minutes-long transfer.
+ *   isn't metered, nor is the copy to a folder — so a percent bar sits frozen at 0% through a minutes-long transfer.
  * - `validate`: one long SQLite check, with 0 reported before it and 1 after it (backup/restore.rs) and
  *   nothing in between.
  * - `strip`: what mustn't leave is taken out of the copy of the database, which is then written out anew
@@ -147,9 +149,41 @@ export function gdriveReach(status: GdriveBackupStatus | null): DestinationReach
   return status.has_write_scope ? READY : { usable: false, note: "no access on this computer" };
 }
 
+/** The folder is there or it isn't. A drive that is put away is how it is meant to be used, and PM catches up
+ *  when it is back, so nobody is told that their backups won't run. */
+export function folderReach(status: BackupFolderStatus | null): DestinationReach {
+  if (!status) return STILL_CHECKING;
+  if (!status.folder) return { usable: false, note: "none chosen on this computer" };
+  if (status.here) return READY;
+  return { usable: null, note: status.not_it ? "another folder is in its place" : "not there now" };
+}
+
+/** What the card says of a folder that isn't there, or of another one in its place, as the backend does
+ *  (`not_found` and `NOT_IT` in `backup::folder`), and what stands where its backups would be listed. Null
+ *  when it is there. */
+export function folderAwayWords(status: BackupFolderStatus): { card: string; list: string } | null {
+  if (status.here) return null;
+  return status.not_it
+    ? {
+        card: "This isn’t the folder you chose, or its drive isn’t connected. If it is the right one, choose it again.",
+        list: "You’ll see them here once PM finds the folder you chose.",
+      }
+    : {
+        card: `PM can’t find ${status.folder} now. If it’s on a drive, connect the drive.`,
+        list: "You’ll see them here once it’s back.",
+      };
+}
+
+/** What a destination is called in a sentence. */
+export const BACKUP_PLACE_NAME = {
+  proton: "Proton Drive",
+  gdrive: "Google Drive",
+  folder: "your backup folder",
+} as const satisfies Record<BackupPlace, string>;
+
 /** One destination of the schedule as the panel names it. */
 export interface ScheduledDestination {
-  name: "Proton Drive" | "Google Drive";
+  name: (typeof BACKUP_PLACE_NAME)[BackupPlace];
   /** Ticked, and not only by default. */
   ticked: boolean;
   reach: DestinationReach;
@@ -159,42 +193,76 @@ export interface ScheduledDestination {
 
 export function scheduledDestinations(
   schedule: BackupSchedule | null,
-  reach: { proton: DestinationReach; gdrive: DestinationReach },
+  reach: Record<BackupPlace, DestinationReach>,
 ): ScheduledDestination[] {
   if (!schedule) return [];
   // Proton Drive is ticked from the start, so its tick alone says nothing: someone who only ever set up
-  // Google Drive isn't told about a destination they never chose.
+  // Google Drive or a folder isn't told about a destination they never chose.
   const unusedProton =
     reach.proton.usable === false &&
     !schedule.proton_last_backup_at &&
-    schedule.gdrive_enabled &&
-    reach.gdrive.usable === true;
+    ((schedule.gdrive_enabled && reach.gdrive.usable === true) || schedule.folder_enabled);
   return [
     {
-      name: "Proton Drive",
+      name: BACKUP_PLACE_NAME.proton,
       ticked: schedule.proton_enabled && !unusedProton,
       reach: reach.proton,
       lastAt: schedule.proton_last_backup_at,
     },
     {
-      name: "Google Drive",
+      name: BACKUP_PLACE_NAME.gdrive,
       ticked: schedule.gdrive_enabled,
       reach: reach.gdrive,
       lastAt: schedule.gdrive_last_backup_at,
     },
+    {
+      name: BACKUP_PLACE_NAME.folder,
+      ticked: schedule.folder_enabled,
+      reach: reach.folder,
+      lastAt: schedule.folder_last_backup_at,
+    },
   ];
 }
 
-const MISSED_NAME: Record<BackupMissedNote["missed"][number]["kind"], string> = {
-  proton: "Proton Drive",
-  gdrive: "Google Drive",
-};
+/**
+ * What "Delete oldest" came to. A folder has no trash and no Google sign-in, so it gets words of its own; the
+ * backend says the same after a backup (`retention_refusal_message`).
+ *
+ * `skipped` is not a failure: Google Drive only lets PM modify files its own sign-in created, so archives
+ * uploaded under an earlier grant stay listed but refuse to be trashed. Saying so beats "Moved 0" over a
+ * banner that still shows ten. Proton Drive never reports one (`proton::apply_retention`).
+ */
+export function prunedNote(place: BackupPlace, trashed: number, skipped: number): string {
+  const older = (n: number) => `${n} older backup${n === 1 ? "" : "s"}`;
+  const them = skipped === 1 ? "it" : "them";
+  if (trashed === 0 && skipped === 0) {
+    return "Nothing to trim — none of this vault's archives were over the limit.";
+  }
+  if (place === "folder") {
+    const gone = trashed > 0 ? `Deleted ${older(trashed)}.` : "";
+    const stayed =
+      skipped > 0
+        ? `PM couldn’t delete ${older(skipped)}. Another program may have ${them} open, or PM isn’t allowed to delete there. Delete ${them} yourself to free the space.`
+        : "";
+    return [gone, stayed].filter(Boolean).join(" ");
+  }
+  const moved = trashed > 0 ? `Moved ${older(trashed)} to the trash. ` : "";
+  if (skipped === 0) return moved.trim();
+  return `${moved}PM can only remove backups it uploaded with the current Google sign-in, so ${skipped} older archive${
+    skipped === 1 ? "" : "s"
+  } stayed put. Delete ${them} in Google Drive to free the space.`;
+}
+
 const MISSED_WHY: Record<BackupMissedNote["missed"][number]["why"], string> = {
   tool_missing: "PM can’t find the proton-drive tool on this computer",
   signed_out: "you’re signed out of it on this computer",
   tool_failed:
     "the proton-drive tool didn’t work: check your connection, and if that’s fine the tool may be out of date",
   no_access: "PM has no permission to save there from this computer",
+  away: "PM couldn’t find it: if it’s on a drive, connect the drive, and PM backs up to it by itself",
+  not_it:
+    "it isn’t the folder you chose: connect its drive, or choose the folder again in Settings, under Backup",
+  no_room: "there wasn’t enough room for the backup",
   failed: "the backup there failed",
 };
 
@@ -212,7 +280,7 @@ export function whyNot(kind: "backup" | "export", message: string): string {
 
 /** What the strip says about an automatic backup that didn't reach every ticked destination. */
 export function missedBackupWords(note: BackupMissedNote): string {
-  const each = note.missed.map((m) => `${MISSED_NAME[m.kind]} (${MISSED_WHY[m.why]})`);
+  const each = note.missed.map((m) => `${BACKUP_PLACE_NAME[m.kind]} (${MISSED_WHY[m.why]})`);
   return `The automatic backup on ${formatDate(note.at)} didn’t reach ${each.join(" or ")}.`;
 }
 

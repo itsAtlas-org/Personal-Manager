@@ -20,7 +20,7 @@ you set them up — a web search for a chat message you switch it on for (what y
 message goes to Brave with your own key), a calendar fetch (plus the event changes you make, if you
 turn on editing for a Google account), the parts of a map you look at, if you turn on streaming, or of an
 area you choose to download, a read-only sync of any cloud accounts you connect, and encrypted backups
-to your own cloud.
+to your own cloud (or to a folder or a USB drive, which sends nothing).
 
 This repo is the **application code**. Your personal data is never committed — it lives
 in a separate, machine-local data directory (see [Where your data lives](#where-your-data-lives)).
@@ -118,8 +118,8 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
 - **Private by design.** The local store is always encrypted, PM's secrets live in the OS
   keychain (a key you type for a mod is the one exception, kept in the encrypted store), and ingested content is treated as untrusted data — never as instructions.
 - **Encrypted, restore-anywhere backups.** Pack your whole vault into a single
-  passphrase-protected file — on demand or on a schedule — straight to your own Proton Drive
-  or Google Drive, and restore it on any machine.
+  passphrase-protected file, on demand or on a schedule, straight to your own Proton Drive
+  or Google Drive, or to a folder or a USB drive, and restore it on any machine.
 - **Portable when you want it.** Keep a vault private to one device, or protect it with
   a passphrase to open it from another profile or machine; either way you can export
   everything to plain Markdown at any time. Encryption protects your notes; it never
@@ -258,7 +258,7 @@ your settings. The archive is fully cross-platform — its only lock is the pass
 you set (the app-lock plays no role in backups).
 
 On the new machine: install PM, then **Settings → Backup → Restore** (from a copied
-file, or straight from Proton Drive / Google Drive), enter the passphrase, and
+file, or straight from a USB drive, Proton Drive or Google Drive), enter the passphrase, and
 **Switch to restored vault**. The store's encryption key travels inside the encrypted
 archive and is re-seeded into the new machine's keychain automatically.
 
@@ -333,7 +333,8 @@ for People (plus the changes you make in PM, if you turn on sending them for tha
 of a map you look at in one of PM's own mods (from OpenFreeMap, if you turn on streaming) or of an
 area of it you choose to download, a read-only sync of the cloud accounts you connect
 (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
-chosen cloud (Proton Drive or Google Drive). Nothing else leaves the machine from PM itself: it
+chosen cloud (Proton Drive or Google Drive; one to a folder or a USB drive goes over the
+network only if you choose a network folder). Nothing else leaves the machine from PM itself: it
 has no telemetry, analytics, or crash reporting, and it switches off the usage reporting of the
 libraries in its document engine. Two pieces PM relies on do reporting of their own. On Windows,
 PM's windows are drawn by Microsoft's Edge WebView2 Runtime, part of Windows, which sends Microsoft

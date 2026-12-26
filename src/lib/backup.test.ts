@@ -6,10 +6,12 @@ import {
   archiveStampIso,
   describeFailures,
   describeForgetConsequences,
+  folderReach,
   isOpaquePhase,
   missedBackupWords,
   noDestinationWarning,
   protonReach,
+  prunedNote,
   scheduledDestinations,
   visibleRetentionNotes,
   whyNot,
@@ -208,7 +210,7 @@ describe("which destinations this computer can use", () => {
       gdrive_last_backup_at: null,
     } as unknown as BackupSchedule;
     const named = (schedule: BackupSchedule, gdrive: DestinationReach) =>
-      scheduledDestinations(schedule, { proton: out, gdrive })
+      scheduledDestinations(schedule, { proton: out, gdrive, folder: folderReach(null) })
         .filter((d) => d.ticked)
         .map((d) => d.name);
     expect(named(plan, ready)).toEqual(["Google Drive"]);
@@ -216,6 +218,38 @@ describe("which destinations this computer can use", () => {
     const used = { ...plan, proton_last_backup_at: "2026-12-01T10:00:00Z" };
     expect(named(used, ready)).toEqual(["Proton Drive", "Google Drive"]);
     expect(named(plan, { usable: false, note: "no access on this computer" })).toHaveLength(2);
+    // Only a folder was ever set up, and its drive needn't be connected for that.
+    const folderOnly = { ...plan, gdrive_enabled: false, folder_enabled: true };
+    expect(named(folderOnly, out)).toEqual(["your backup folder"]);
+  });
+
+  it("takes a folder that isn't there for a drive put away, not for one that can't be used", () => {
+    const of = (over: object) =>
+      folderReach({ folder: "/media/usb", here: true, not_it: false, unread: false, ...over });
+    expect(of({})).toEqual({ usable: true, note: null });
+    expect(of({ here: false })).toEqual({ usable: null, note: "not there now" });
+    expect(of({ here: false, not_it: true })).toEqual({
+      usable: null,
+      note: "another folder is in its place",
+    });
+    expect(of({ folder: null }).usable).toBe(false);
+    expect(folderReach(null).usable).toBeNull();
+    expect(noDestinationWarning([reached(of({ here: false }))])).toBeNull();
+  });
+});
+
+describe("prunedNote", () => {
+  it("says what is gone for good and what is in a trash", () => {
+    expect(prunedNote("folder", 2, 0)).toBe("Deleted 2 older backups.");
+    expect(prunedNote("gdrive", 2, 0)).toBe("Moved 2 older backups to the trash.");
+    expect(prunedNote("proton", 1, 0)).toBe("Moved 1 older backup to the trash.");
+  });
+
+  it("never sends somebody with a folder to Google Drive, or to a trash", () => {
+    const note = prunedNote("folder", 1, 2);
+    expect(note).toMatch(/^Deleted 1 older backup\. PM couldn’t delete 2 older backups\./);
+    expect(note).not.toMatch(/Google|trash/i);
+    expect(prunedNote("gdrive", 0, 1)).toContain("Delete it in Google Drive");
   });
 });
 
@@ -231,6 +265,18 @@ describe("missedBackupWords", () => {
     expect(said).toMatch(/^The automatic backup on 08-12-2025 didn’t reach Proton Drive \(/);
     expect(said).toContain("may be out of date");
     expect(said).toContain("or Google Drive (PM has no permission to save there");
+  });
+
+  it("says of a folder that its drive wasn't there, or was full", () => {
+    const words = (why: "away" | "not_it" | "no_room") =>
+      missedBackupWords({ at: "2025-12-08T09:00:00Z", missed: [{ kind: "folder", why }] });
+    expect(words("away")).toContain("didn’t reach your backup folder (PM couldn’t find it");
+    expect(words("away")).toContain("connect the drive, and PM backs up to it by itself");
+    expect(words("no_room")).toContain("wasn’t enough room");
+    // Another folder in its place: waiting for a drive may do nothing, so it isn't promised.
+    expect(words("not_it")).toContain("(it isn’t the folder you chose: ");
+    expect(words("not_it")).toContain("choose the folder again in Settings, under Backup");
+    expect(words("not_it")).not.toContain("by itself");
   });
 });
 
