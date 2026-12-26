@@ -948,25 +948,13 @@ fn a_message_and_its_reply_are_each_saved_under_a_hold() {
 /// What reads the vault, or takes something out of it, waits as well, and then finds everything by the
 /// name it has afterwards.
 #[test]
-fn a_delete_a_sweep_an_export_and_a_rename_wait_for_the_change() {
-    let these = ["a delete", "a sweep", "an export", "a rename"];
+fn a_delete_an_export_and_a_rename_wait_for_the_change() {
+    let these = ["a delete", "an export", "a rename"];
     with_every_change(&these, |what, change| {
         let world = World::new();
         let chat = world.chat(true);
         let document: i64 =
             world.one("SELECT id FROM documents WHERE source_type != 'chat' ORDER BY id");
-        let stray = world
-            .state
-            .markdown_io_to_read()
-            .unwrap()
-            .0
-            .join("stray.md");
-        if what == "a sweep" {
-            std::fs::write(&stray, "Left behind.").unwrap();
-            // It looks for none before that.
-            let conn = world.state.conn().unwrap();
-            crate::db::set_bool(&conn, crate::settings::ONBOARDING_DONE_KEY, true).unwrap();
-        }
         let exported = world.dir.path().join("exported");
         std::fs::create_dir(&exported).unwrap();
 
@@ -981,10 +969,6 @@ fn a_delete_a_sweep_an_export_and_a_rename_wait_for_the_change() {
                 "a delete" => {
                     commands::delete_document_blocking(&state, document, &|_| {}).map(|()| 1)
                 }
-                "a sweep" => runtime.block_on(crate::sweep::delete_orphans(
-                    &state,
-                    vec!["stray.md".into()],
-                )),
                 "an export" => export_plain(&state, &to),
                 _ => runtime
                     .block_on(commands::rename(&state, chat, "Walruses".into()))
@@ -1003,12 +987,6 @@ fn a_delete_a_sweep_an_export_and_a_rename_wait_for_the_change() {
             ("a delete", _) => {
                 assert_eq!(world.one::<i64>("SELECT count(*) FROM documents"), 1);
             }
-            // It has another name now than the one that was approved, so it stays for the next look.
-            ("a sweep", Change::Key | Change::Files) => {
-                assert_eq!(done, 0);
-                std::fs::remove_file(stray.with_file_name("stray.md.pmenc")).unwrap();
-            }
-            ("a sweep", Change::Place) => assert_eq!(done, 1),
             ("an export", _) => {
                 assert_eq!(done, 2, "the note and the chat");
                 let (files, _) = walk_vault_markdown(&exported).unwrap();

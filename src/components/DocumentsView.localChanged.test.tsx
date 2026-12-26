@@ -51,7 +51,6 @@ vi.mock("../lib/ipc", () => {
     },
   });
 });
-vi.mock("./OrphanSweepBanner", () => ({ OrphanSweepBanner: () => null }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
