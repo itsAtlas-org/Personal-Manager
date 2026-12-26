@@ -941,7 +941,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-local-folders": {
     title: "Folders on this device",
-    body: "Point PM at folders on your own computer and it indexes the documents inside them, so their contents turn up in search alongside your cloud sources. Nothing is copied — PM only reads each file to index it, and watches the folder to stay current as files change. Each folder shows what it's indexed and when; removing a folder just stops the watching, and what's already indexed stays findable.",
+    body: "Point PM at folders on your own computer and it indexes the documents inside them, so their contents turn up in search alongside your cloud sources. Nothing is copied — PM only reads each file to index it, and watches the folder to stay current as files change. Each folder shows what it's indexed and when; removing a folder just stops the watching, and what's already indexed stays findable. PM won't add a folder that is inside one it already watches, or that contains one, because the files in both would come in twice. The exception is a folder PM always skips, such as a hidden one: you can add that on its own. A subfolder you have unticked doesn't count, because you can tick it again.",
   },
   "settings-local-report": {
     title: "Folder sync results",

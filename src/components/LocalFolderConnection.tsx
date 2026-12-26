@@ -24,6 +24,48 @@ import { SyncProgress } from "./SyncProgress";
 import { SyncReport } from "./SyncReport";
 import { ConnectorItemRow } from "./ConnectorItemRow";
 
+/** Whether a folder's row offers Choose subfolders: only while PM can read the folder, since the picker
+ *  walks it. A folder in state "error" can be read (one file in it couldn't), so it has the picker. */
+const offersSubfolders = (f: LocalFolder) => f.present && f.state !== "unreachable";
+
+/** What a sentence calls a folder: its name, or its path when another watched folder has that name. */
+const nameIn = (all: LocalFolder[], f: LocalFolder) =>
+  all.some((o) => o.key !== f.key && o.label === f.label) ? f.path : f.label;
+
+/** What becomes of a folder PM stops watching. PM refuses to add it again while it still watches one
+ *  inside or around it (a pair from before #1212), so only a folder on its own can simply come back. */
+function afterRemoving(f: LocalFolder, all: LocalFolder[]): string {
+  const outer = all.find((o) => o.key === f.inside);
+  if (outer) {
+    const name = nameIn(all, outer);
+    if (f.twice) return `“${name}” goes on watching the same files.`;
+    const howBack = offersSubfolders(outer)
+      ? ` To watch its files again, tick it under Choose subfolders on “${name}”.`
+      : "";
+    return `It is inside “${name}”, and PM won’t add it again while it watches that one.${howBack}`;
+  }
+  const inner = all.find((o) => o.key === f.contains);
+  return inner
+    ? `PM goes on watching “${nameIn(all, inner)}” inside it, and won’t add this folder again while it does.`
+    : "Add the folder again to resume.";
+}
+
+/** The note on a folder whose files another watched folder, `outer`, takes in as well. PM can't tell
+ *  which copy holds the filing that matters, so it changes neither and says how to end up with one. */
+function InTwiceNote({ outer, all }: { outer: LocalFolder; all: LocalFolder[] }) {
+  const name = nameIn(all, outer);
+  const keepThese = offersSubfolders(outer)
+    ? `untick it under Choose subfolders on “${name}”, then sync “${name}”`
+    : `untick it in “${name}” once PM can reach that folder again`;
+  return (
+    <Callout tone="warning" body="ink" className="mt-2 text-ink3">
+      This folder is inside “{name}”, so PM has its files twice. To keep this folder’s copies,{" "}
+      {keepThese}. To keep the copies from “{name}”, remove this folder from the list. The other
+      copies stay in Documents until you delete them.
+    </Callout>
+  );
+}
+
 /**
  * **Local folders** (index-only) — the filesystem connector (board card 6), under the Connectors tab.
  * Unlike the cloud connectors it has no provider and no sign-in: you point PM at a folder on this
@@ -40,7 +82,10 @@ import { ConnectorItemRow } from "./ConnectorItemRow";
  * UI, and restores an in-flight sync's bar from the backend snapshot on (re)mount.
  */
 export function LocalFolderConnection() {
-  const [folders, setFolders] = useState<LocalFolder[]>([]);
+  // `null` until the first list arrives. It asks the disk about every folder, so a network share that
+  // doesn't answer holds it up, and "no folders yet" would be untrue meanwhile.
+  const [listed, setListed] = useState<LocalFolder[] | null>(null);
+  const folders = listed ?? [];
   const [confirmRemove, setConfirmRemove] = useState<LocalFolder | null>(null);
   // Which folder's subfolder picker is expanded (one at a time), keyed by folder key.
   const [pickerKey, setPickerKey] = useState<string | null>(null);
@@ -57,11 +102,16 @@ export function LocalFolderConnection() {
   });
   const { busy, error, setError, syncing, target: syncKey, queued, report, progress } = ds;
 
+  // Answers can come back out of order (one waiting on a share, a later one not), and only the newest
+  // question's answer is the list as it stands.
+  const asked = useRef(0);
   const refresh = useCallback(async () => {
+    const mine = ++asked.current;
     try {
-      setFolders(await listLocalFolders());
+      const rows = await listLocalFolders();
+      if (mine === asked.current) setListed(rows);
     } catch (e) {
-      setError(String(e));
+      if (mine === asked.current) setError(String(e));
     }
   }, [setError]);
   useEffect(() => {
@@ -133,9 +183,14 @@ export function LocalFolderConnection() {
                 actionLabel="Remove"
                 actionDisabled={anyBusy}
                 onAction={() => setConfirmRemove(f)}
-              />
-              {/* Subfolder excludes — only when the folder is readable right now (the picker walks it). */}
-              {f.present && f.state === "ok" && (
+              >
+                {folders
+                  .filter((outer) => f.twice && outer.key === f.inside)
+                  .map((outer) => (
+                    <InTwiceNote key={outer.key} outer={outer} all={folders} />
+                  ))}
+              </ConnectorItemRow>
+              {offersSubfolders(f) && (
                 <div className="mt-1 pl-8">
                   <button
                     type="button"
@@ -155,7 +210,7 @@ export function LocalFolderConnection() {
         </ul>
       )}
 
-      {folders.length === 0 && !syncing && (
+      {listed?.length === 0 && !syncing && (
         <p className="mt-3 text-xs text-ink4">
           No folders tracked yet. Add one below — its documents become searchable and appear in
           Documents, and PM keeps the folder up to date as you work in it.
@@ -189,7 +244,7 @@ export function LocalFolderConnection() {
       <div className="mt-3">
         {/* Gated on `busy` only, not `anyBusy` — you can add another folder while a sync runs. */}
         <Button
-          variant={folders.length === 0 ? "primary" : "secondary"}
+          variant={listed?.length === 0 ? "primary" : "secondary"}
           onClick={add}
           disabled={busy != null}
         >
@@ -225,7 +280,8 @@ export function LocalFolderConnection() {
       >
         PM stops watching <span className="text-ink2">{confirmRemove?.label}</span> and won’t index
         its changes anymore. Its already-indexed items are kept and stay findable, but marked
-        “source unreachable” — they are never deleted. Add the folder again to resume.
+        “source unreachable” — they are never deleted.{" "}
+        {confirmRemove && afterRemoving(confirmRemove, folders)}
       </ConfirmDialog>
     </div>
   );

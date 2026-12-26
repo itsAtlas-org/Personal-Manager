@@ -418,18 +418,35 @@ indexed but answers nothing.
    OS file id, which a save by replace changes; their correspondence is path continuity (#1211): a
    new id at a path a document of the same folder is stored at, whose own id is gone from the
    folder, moves that document onto the new id (`localfolder::successor`, `adopt_file_id`). A known
-   id always follows its own file. Every re-key of an index-only id (this, and Drive's namespace
-   moves) goes through `index_only::rekey_document`, which moves the id everywhere it is stored in
-   the caller's transaction and notes it there for the manifest, so the next manifest write carries
-   it even across a crash (the open renames it in the file before reading the file as truth, and a
-   Rebuild applies it to its snapshot); none is made while a Rebuild runs, by the watcher, a walk,
-   a Drive sync or the open's Drive sweeps.
+   id always follows its own file. The id carries its volume's number, which Linux and macOS give out
+   when a drive is mounted, so between two volumes a gone id says nothing: it may be the same drive
+   mounted again, or another one at the same place. There a document moves only onto a file that is
+   recognised (`localfolder::allowed_moves`, #1212): by the bytes PM last read, or on a complete walk
+   by its drive (`recognised_drives`), when most of its files kept the modified time PM stored, or
+   when what differs is only what editing the drive elsewhere would do, and no other drive's
+   documents fit the same files better, or as well while they differ on them. Files PM already knows
+   on the drive are weighed too. Never by the inode. Windows reads the number off the drive itself, so
+   there another number is another drive, and only the bytes count.
+   The key names the tracked folder too, so a file under two tracked folders would be two documents:
+   a folder inside a tracked one, or one that contains a tracked one, is refused
+   (`localfolder::track_folder`). A folder the outer walk skips by its name (a hidden one, or one of
+   the names PM skips) is indexed once, and is allowed; one left out under Choose subfolders is still
+   refused, since it can be ticked again. Every re-key of an index-only id (this, and
+   Drive's namespace moves) goes through `index_only::rekey_document`, which moves the id everywhere
+   it is stored in the caller's transaction and notes it there for the manifest, so the next manifest
+   write carries it even across a crash (the open renames it in the file before reading the file as
+   truth, and a Rebuild applies it to its snapshot); none is made while a Rebuild runs, by the
+   watcher, a walk, a Drive sync or the open's Drive sweeps.
 2. **A reachability state**, not a deletion. Enumeration that no longer sees an item marks it
    unreachable; it does not delete the row. "We never saw it" and "the user deleted it" are
    different facts and must stay distinguishable.
 3. **A partial-enumeration signal.** A walk that was truncated or hit an error reports the picture
    as incomplete, and an incomplete picture withholds any sweep that would reap rows, and local
-   path continuity, which reads absence the same way. The gap this leaves: in a folder PM can never
+   path continuity, which reads absence the same way. The one move it still makes reads no absence: a
+   file on another volume with the very bytes PM last read at that path (point 1), so a drive back
+   under a new number keeps those documents; or, when an earlier such move was cut short and PM has
+   no bytes to compare, with the time PM stored, on a drive most of whose files have theirs. The gap
+   this leaves: in a folder PM can never
    list completely (a subfolder it may not open; `lost+found` and a Windows volume's `System Volume
    Information` and `$Recycle.Bin` are skipped, and a file it may not read is still listed), the
    walk marks nothing missing (the watcher still marks a path whose file was removed) and a file

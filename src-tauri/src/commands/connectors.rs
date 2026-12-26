@@ -15,8 +15,7 @@ use crate::google;
 use crate::ingest::{self, Document};
 use crate::vault::hold::HeldFor;
 use crate::{
-    cloud_sync, db, drive, index_only, localfolder, microsoft, onedrive, pathguard, secrets,
-    AppState,
+    cloud_sync, db, drive, index_only, localfolder, microsoft, onedrive, secrets, AppState,
 };
 
 use super::archivist::refuse_if_rebuilding;
@@ -504,19 +503,14 @@ pub fn resume_drive_sync(app: AppHandle) -> Result<bool> {
 }
 
 /// Register a local folder to index (the path comes from the frontend's native folder picker). Returns
-/// the folder's stable key; the UI then triggers a sync. Idempotent — re-adding reactivates the row.
-#[tauri::command]
+/// the folder's stable key; the UI then triggers a sync. Idempotent — re-adding reactivates the row. A
+/// folder inside or around one already tracked is refused, in words for the page to show.
+///
+/// `command(async)`, like [`list_local_folders`]: both ask the disk where every tracked folder is, and
+/// one on a network share that has gone would freeze the window until the system gives up on it.
+#[tauri::command(async)]
 pub fn add_local_folder(state: State<'_, AppState>, path: String) -> Result<String> {
-    // L-5: the path is a webview string (from the native picker, but a compromised webview could
-    // supply any path). Require a real, absolute, well-formed location before we register a root
-    // whose whole subtree we then walk and read.
-    pathguard::sanitize_source(&path)?;
-    let root = std::path::PathBuf::from(&path);
-    if !root.is_dir() {
-        return Err(Error::Other("That path isn't a folder we can read.".into()));
-    }
-    let conn = state.conn()?;
-    localfolder::add_folder(&conn, &root)
+    localfolder::track_folder(&state, &path)
 }
 
 /// Stop tracking a local folder: its items stay findable (flagged `unreachable`), the registry row drops.
@@ -527,10 +521,10 @@ pub fn remove_local_folder(state: State<'_, AppState>, key: String) -> Result<()
 }
 
 /// Every tracked local folder (path, state, indexed count, present?, excludes), for the Settings list.
-#[tauri::command]
+/// `command(async)`: see [`add_local_folder`].
+#[tauri::command(async)]
 pub fn list_local_folders(state: State<'_, AppState>) -> Result<Vec<localfolder::LocalFolder>> {
-    let conn = state.conn()?;
-    localfolder::list_folders(&conn)
+    localfolder::list_folders(&state)
 }
 
 /// The immediate child subfolders of `rel` (root-relative, `/`-joined; `None`/empty = the folder root)

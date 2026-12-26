@@ -2420,6 +2420,13 @@ export interface LocalFolder {
   present: boolean;
   /** Root-relative subfolders excluded from indexing (empty = the whole folder is indexed). */
   exclude: string[];
+  /** The key of a watched folder this one is inside, whether or not that one leaves it out. PM refuses
+   *  to add such a pair now, so neither of one from before could be added again (#1212). */
+  inside: string | null;
+  /** Whether that folder takes this one's files in as well, so that PM has them twice. */
+  twice: boolean;
+  /** The key of a watched folder inside this one. */
+  contains: string | null;
 }
 
 /** One immediate subfolder for the local folder picker: its root-relative path (what an exclude
