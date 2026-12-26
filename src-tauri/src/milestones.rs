@@ -382,6 +382,19 @@ pub fn any_linked_to(conn: &Connection, ical: &str) -> Result<bool> {
     )?)
 }
 
+/// The project and name of a milestone linked to the calendar event `ical`: the first by project,
+/// then by its place in that project's list, which is what an event's details name (#1333).
+pub fn first_linked_to(conn: &Connection, ical: &str) -> Result<Option<(String, String)>> {
+    Ok(conn
+        .query_row(
+            "SELECT project_name, label FROM project_milestones WHERE event_uid = ?1 \
+             ORDER BY project_name, sort_order, id LIMIT 1",
+            [ical],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}
+
 /// Every milestone, resolved and grouped by project name — one pass for `list_overviews`.
 pub fn all_by_project(conn: &Connection, today: &str) -> Result<HashMap<String, Vec<Milestone>>> {
     let uid_dates = calendar_dates_by_uid(conn, today)?;

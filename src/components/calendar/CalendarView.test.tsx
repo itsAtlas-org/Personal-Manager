@@ -66,6 +66,9 @@ const ipc = vi.hoisted(() => ({
   respondToCalendarEvent: vi.fn(),
   getSeriesSummary: vi.fn(),
   eventFlags: vi.fn(),
+  eventProject: vi.fn(),
+  setEventProject: vi.fn(),
+  onEventProjectsChanged: vi.fn(),
   eventGuests: vi.fn(),
   owedMeetings: vi.fn(),
   answerMeeting: vi.fn(),
@@ -349,6 +352,9 @@ beforeEach(() => {
   ipc.listHeldDeletes.mockResolvedValue([]);
   ipc.onCalendarDeleteSettled.mockResolvedValue(() => {});
   ipc.eventFlags.mockResolvedValue([]);
+  // No answer by default: the details pop-up's Project line has its own tests.
+  ipc.eventProject.mockReturnValue(new Promise(() => {}));
+  ipc.onEventProjectsChanged.mockResolvedValue(() => {});
   ipc.owedMeetings.mockResolvedValue([]);
   ipc.peopleGuestMatches.mockResolvedValue([]);
   // The Repeat row in quick create and the full editor: no ready-made rules, so just its own rows.
@@ -3583,7 +3589,8 @@ describe("CalendarView: the event's right-click menu", () => {
       ipc.calendarOverview.mockResolvedValue({ ...overview, editing: { [ME]: "off" } });
       await mount();
       fireEvent.contextMenu(chip());
-      expect(labels()).toEqual(["Open details", "Log who you met"]);
+      // Choosing its project is PM's own, so it stays.
+      expect(labels()).toEqual(["Open details", "Log who you met", "Project…"]);
     } finally {
       vi.useRealTimers();
     }
@@ -3599,6 +3606,25 @@ describe("CalendarView: the event's right-click menu", () => {
     choose("Delete…");
     expect(await screen.findByRole("dialog", { name: "Delete this event?" })).toBeTruthy();
     expect(ipc.deleteCalendarEvent).not.toHaveBeenCalled();
+  });
+
+  it("Project… opens the details with the project choice open and focused", async () => {
+    rows = [{ ...standup, uid: "standup@example.org" }];
+    ipc.eventProject.mockResolvedValue({
+      linkable: true,
+      repeats: false,
+      project: null,
+      only_this: false,
+      dismissed: false,
+      suggestion: null,
+      projects: ["Atlas"],
+    });
+    await mount();
+    fireEvent.contextMenu(chip());
+    choose("Project…");
+    const panel = await screen.findByRole("dialog", { name: "Standup" });
+    await act(async () => {});
+    expect(document.activeElement).toBe(within(panel).getByRole("combobox", { name: "Project" }));
   });
 
   it("opens a milestone chip's project, and a task chip's status as radios", async () => {

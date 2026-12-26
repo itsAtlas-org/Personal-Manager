@@ -25,6 +25,8 @@ vi.mock("../lib/ipc", () => {
     getPref: vi.fn(async () => null),
     setPref: vi.fn(async () => {}),
     vaultStatus: vi.fn(async () => null),
+    // No meetings: their panel has its own tests (ProjectView.meetings.test.tsx).
+    projectMeetings: vi.fn(async () => ({ upcoming: [], suggested: [] })),
   };
   return new Proxy(known, {
     has: () => true,

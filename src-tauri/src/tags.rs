@@ -707,7 +707,18 @@ pub fn prune_orphan_group_tags(conn: &Connection) -> Result<usize> {
 /// which has the same shape of problem for the same reason.
 pub fn rename_project_tag(conn: &Connection, old: &str, new: &str) -> Result<()> {
     let (old_norm, new_norm) = (normalize(old), normalize(new));
-    if old_norm.is_empty() || new_norm.is_empty() || old_norm == new_norm {
+    if old_norm.is_empty() || new_norm.is_empty() {
+        return Ok(());
+    }
+    // Letter case alone: the key stands, and the name shown still has to follow, or everything
+    // re-keyed to the new spelling is asked for under the old one.
+    if old_norm == new_norm {
+        if old.trim() != new.trim() {
+            conn.execute(
+                "UPDATE tags SET name = ?2 WHERE kind = 'project' AND norm = ?1",
+                params![new_norm, new.trim()],
+            )?;
+        }
         return Ok(());
     }
     let Some(old_id) = lookup(conn, KIND_PROJECT, &old_norm)? else {

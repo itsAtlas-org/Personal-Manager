@@ -141,15 +141,15 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
           <>
             Add an Apple calendar by its public iCal/ICS link, with no password and no account.
             Read-only; powers your agenda, schedule questions in chat, and the “Due soon” status
-            when an event names a project.
+            when a one-off event is linked to a project or names it.
           </>
         ) : (
           <>
             Paste any calendar’s private iCal/ICS link — from{" "}
             <span className="text-ink2">Google</span>, <span className="text-ink2">Outlook</span>,
             or any provider. No OAuth — works even with Advanced Protection. Read-only; powers your
-            agenda, schedule questions in chat, and the “Due soon” status when an event names a
-            project.
+            agenda, schedule questions in chat, and the “Due soon” status when a one-off event is
+            linked to a project or names it.
           </>
         )}
       </p>

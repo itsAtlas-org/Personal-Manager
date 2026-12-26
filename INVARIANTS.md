@@ -325,6 +325,10 @@ meeting holds the iCal UID and the occurrence's start, with the title copied bes
 mirror rebuild or a provider re-sync never orphans it. `meet_prompt_answers` keys the same way, and a
 "don't ask about this series" answer stores an empty start so it names the series.
 
+An event's project signs it too (`event_projects`, v70): the UID and an empty start for the whole event or
+series, or the occurrence's slot as flags key one (`flags::occurrence_of`), never a row id or a calendar. A
+change that makes Google give the event a new UID copies the link to it (`event_projects::carry`).
+
 ### I-05 · Flags anchor only on durable ids — **Held**
 
 `flags.anchor_kind` names the identity space (`calendar` → an iCal UID; `milestone` → a milestone

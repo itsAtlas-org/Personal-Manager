@@ -13,6 +13,9 @@ function proj(over: {
   importance?: ProjectOverview["importance"];
   auto?: ProjectOverview["auto_importance"];
   active?: string | null;
+  /** The next linked meeting's start, and whether the backend calls it soon (yes unless said). */
+  meeting?: string;
+  later?: boolean;
 }): ProjectOverview {
   return {
     name: over.name,
@@ -26,6 +29,9 @@ function proj(over: {
     milestones: [],
     governing_milestone: over.due ? { due_date: over.due } : null,
     calendar_event: null,
+    next_meeting: over.meeting
+      ? { summary: "Kick-off", start: over.meeting, soon: !over.later }
+      : null,
   } as unknown as ProjectOverview;
 }
 
@@ -108,5 +114,66 @@ describe("Smart sort", () => {
   it("keeps name as a stable tiebreak when every key ties", () => {
     const out = sortProjects([proj({ name: "b" }), proj({ name: "a" })], SMART);
     expect(names(out)).toEqual(["a", "b"]);
+  });
+});
+
+// #1333: a linked meeting today or tomorrow, between projects otherwise equal.
+describe("Smart sort and a project's next meeting", () => {
+  const SOON = "2026-07-27T15:00:00Z";
+
+  it("lifts a meeting above activity, never above a priority or a deadline", () => {
+    const out = sortProjects(
+      [
+        proj({ name: "active", importance: "medium", active: "2026-07-26" }),
+        proj({ name: "meeting", importance: "medium", meeting: SOON }),
+        proj({ name: "low-with-meeting", importance: "low", meeting: SOON }),
+        proj({ name: "high", importance: "high" }),
+        proj({ name: "due", status: "due_soon", due: "2026-07-30" }),
+      ],
+      SMART,
+    );
+    expect(names(out)).toEqual(["due", "high", "meeting", "active", "low-with-meeting"]);
+  });
+
+  it("puts the earlier of two soon meetings first, an all-day one as its day begins", () => {
+    const out = sortProjects(
+      [
+        // No Z: the machine's own zone, as the all-day date is read, so this holds in any.
+        proj({ name: "later", meeting: "2026-07-27T00:30:00", active: "2026-07-26" }),
+        proj({ name: "all-day", meeting: "2026-07-27" }),
+        proj({ name: "earlier", meeting: "2026-07-26T23:30:00" }),
+      ],
+      SMART,
+    );
+    expect(names(out)).toEqual(["earlier", "all-day", "later"]);
+  });
+
+  it("ignores a meeting further off, and keeps due-soon projects in date order", () => {
+    const out = sortProjects(
+      [
+        proj({ name: "far", meeting: "2026-08-20T09:00:00Z", later: true }),
+        proj({ name: "active", active: "2026-07-26" }),
+        proj({ name: "due-late", status: "due_soon", due: "2026-08-01", meeting: SOON }),
+        proj({ name: "due-first", status: "due_soon", due: "2026-07-28" }),
+      ],
+      SMART,
+    );
+    expect(names(out)).toEqual(["due-first", "due-late", "active", "far"]);
+  });
+
+  it("leaves every other sort as it was", () => {
+    const list = [
+      proj({ name: "a", importance: "low" }),
+      proj({ name: "b", importance: "high", meeting: SOON }),
+      proj({ name: "c", due: "2026-07-27", active: "2026-07-26" }),
+    ];
+    const without = list.map((p) => ({ ...p, next_meeting: null }));
+    for (const key of ["deadline", "importance", "size", "recent"] as const) {
+      for (const dir of ["asc", "desc"] as const) {
+        expect(names(sortProjects(list, { key, dir }))).toEqual(
+          names(sortProjects(without, { key, dir })),
+        );
+      }
+    }
   });
 });

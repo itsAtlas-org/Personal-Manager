@@ -11,6 +11,7 @@ import {
   listCalendarEvents,
   listProjectOverviews,
   onCalendarSynced,
+  onEventProjectsChanged,
   proposeProjectMetadata,
   resolveFlag,
   routeFocusInput,
@@ -18,6 +19,7 @@ import {
 } from "../lib/ipc";
 import { useArchiveProject } from "../lib/archiveProject";
 import { useDocumentWrites } from "../lib/documentWrites";
+import { subscribeUntilCleanup } from "../lib/subscribe";
 import { projectMenuItems } from "../lib/projectMenu";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { MilestoneList } from "./MilestoneList";
@@ -245,6 +247,10 @@ export function FocusView({
       unlisten?.();
     };
   }, []);
+
+  // An event was put in a project or taken out of one, here (Upcoming's pop-up) or in another window:
+  // a card's status, meeting line and place in the list can turn on it.
+  useEffect(() => subscribeUntilCleanup(() => onEventProjectsChanged(() => void refresh())), []);
 
   const names = useMemo(() => projects.map((p) => p.name), [projects]);
   // How the project list is ordered. Defaults to "Smart" (status precedence); remembered per-device.
@@ -751,6 +757,14 @@ export function FocusView({
   );
 }
 
+/** The card's next-meeting line: the project's next linked meeting, unless it's the event the
+ *  deadline line already names. */
+function meetingBeside(p: ProjectOverview) {
+  const m = p.next_meeting;
+  const same = m?.summary === p.calendar_event?.summary && m?.start === p.calendar_event?.start;
+  return same ? null : m;
+}
+
 function ProjectCard({
   project,
   otherProjects,
@@ -852,12 +866,17 @@ function ProjectCard({
                   {project.last_activity && <span>active {formatDate(project.last_activity)}</span>}
                 </div>
               )}
-              {showMeta && project.calendar_event && (
-                <div className="mt-1 break-words text-xs text-accent-text">
-                  📅 {project.calendar_event.summary} ·{" "}
-                  {formatEventWhen(project.calendar_event.start)}
-                </div>
-              )}
+              {/* The event taken for a deadline, then the next linked meeting, which is why a
+                  project can sit above its equals; said once when they're the same event. */}
+              {showMeta &&
+                [project.calendar_event, meetingBeside(project)].map(
+                  (event, i) =>
+                    event && (
+                      <div key={i} className="mt-1 break-words text-xs text-accent-text">
+                        📅 {event.summary} · {formatEventWhen(event.start)}
+                      </div>
+                    ),
+                )}
             </button>
             <button
               onClick={onEdit}

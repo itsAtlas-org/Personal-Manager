@@ -210,7 +210,8 @@ export function DeleteProjectDialog({
                   : ""}
                 .
               </>
-            )}
+            )}{" "}
+            Its meetings stay in your calendar, no longer linked.
           </Callout>
 
           <label className="mt-4 block text-xs text-ink3" htmlFor="delete-confirm">

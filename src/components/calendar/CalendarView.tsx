@@ -974,7 +974,12 @@ export function CalendarView({
   // paging the grid under an open popover leaves it pointing at an event no longer on screen.
   const popoverOpenRef = useRef(false);
   // The event popup that's open, anchored at the clicked element's rect (null = closed).
-  const [eventPopup, setEventPopup] = useState<{ ev: CalendarEvent; anchor: DOMRect } | null>(null);
+  // `pickProject`: opened from the right-click menu to choose its project.
+  const [eventPopup, setEventPopup] = useState<{
+    ev: CalendarEvent;
+    anchor: DOMRect;
+    pickProject?: boolean;
+  } | null>(null);
   // The event "Log who you met" was asked on (from its details or its right-click menu): the card
   // opens over the calendar, in the main window and in the pop-out alike.
   const [metEvent, setMetEvent] = useState<CalendarEvent | null>(null);
@@ -1637,6 +1642,7 @@ export function CalendarView({
     openDetails: onEventClick,
     editTask: (task) => setTaskEditing({ task }),
     logMeeting: setMetEvent,
+    pickProject: (ev, anchor) => setEventPopup({ ev, anchor, pickProject: true }),
     onOpenProject,
     onOpenPinboard,
     quickOpen,
@@ -2297,13 +2303,9 @@ export function CalendarView({
         <CalendarEventPopover
           event={popupEvent}
           anchor={eventPopup.anchor}
+          pickProject={eventPopup.pickProject}
           calendar={overview?.calendars.find((c) => c.id === popupEvent.calendar_id) ?? null}
           color={colorOf(popupEvent.calendar_id)}
-          milestone={
-            popupEvent.uid
-              ? (milestones.find((m) => m.event_uid && m.event_uid === popupEvent.uid) ?? null)
-              : null
-          }
           onClose={() => setEventPopup(null)}
           closeRef={popoverCloseRef}
           onOpenProject={

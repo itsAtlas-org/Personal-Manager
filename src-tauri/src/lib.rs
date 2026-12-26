@@ -65,6 +65,9 @@ mod drive;
 mod duplicates;
 mod entities;
 mod error;
+// Which project a calendar event belongs to: the user's own links, kept in PM by the event's iCal
+// UID, and the guess from its title (#1333).
+mod event_projects;
 // Pure model-fit scoring (#296): sizes a model against a machine's memory and picks the best
 // (quant, context) that fits. No I/O — a pure projection of hardware + catalog inputs.
 mod fit;
@@ -2754,6 +2757,9 @@ pub fn run() {
             commands::search_calendar_events,
             commands::flight_evidence,
             commands::event_flags,
+            commands::event_project,
+            commands::set_event_project,
+            commands::project_meetings,
             commands::connect_drive,
             commands::disconnect_drive,
             commands::drive_status,

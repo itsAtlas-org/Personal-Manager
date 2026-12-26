@@ -181,6 +181,8 @@ import type {
   ImportResult,
   DupesReport,
   EventGuests,
+  EventProject,
+  EventProjectReach,
   InteractionDraft,
   MeetingAnswer,
   MeetingAnswered,
@@ -213,6 +215,7 @@ import type {
   TaskStackKind,
   TaskStatus,
   PlaintextExportOutcome,
+  ProjectMeetings,
   ProjectOverview,
   ProjectProposalEvent,
   ProjectSize,
@@ -2109,6 +2112,29 @@ export const flightEvidence = () => invoke<FlightEvidence>("flight_evidence");
 
 /** The active PM flags anchored on a calendar event's iCal UID — for the event detail popup. */
 export const eventFlags = (uid: string) => invoke<Flag[]>("event_flags", { uid });
+
+// Which project an event belongs to (#1333). Kept in PM: neither call reads or writes the calendar's
+// provider, so an event on a read-only or iCloud calendar has it too.
+
+/** The event's project, or the one PM guesses. `eventId` is PM's own id for the row. */
+export const eventProject = (eventId: string) => invoke<EventProject>("event_project", { eventId });
+
+/** Say which project the event belongs to (null: none, which also stops the guessing). Resolves to how
+ *  it reads now. */
+export const setEventProject = (
+  eventId: string,
+  project: string | null,
+  reach: EventProjectReach,
+) => invoke<EventProject>("set_event_project", { eventId, project, reach });
+
+/** A project page's meetings: those linked to it, and those PM thinks may belong there. */
+export const projectMeetings = (project: string) =>
+  invoke<ProjectMeetings>("project_meetings", { project });
+
+/** Fire when an event's project may read differently: one was chosen in any window, a change to a
+ *  repeating event carried its project to a new part, or a project was renamed, merged or deleted. */
+export const onEventProjectsChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("calendar://projects-changed", () => handler());
 
 // Repeat rules (#884, C11): pure reads for the editor's Repeat row. They change nothing.
 
